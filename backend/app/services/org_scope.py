@@ -1,0 +1,308 @@
+"""
+Entity-scoped HR access, enforced for every query of a request (Phase 6 A).
+
+An HR Head with HRScope rows sees only the employees of those entities (or
+divisions): once get_current_user has signed them in, apply(db, user) puts the
+ids they may see on the session, and the do_orm_execute hook below adds
+"employee id in (those)" to every ORM SELECT on Employee and on every table
+with an employee_id (attendance, punches, payroll, leave, documents, ...), plus
+their entities' sites and kiosks. So lists, reports, analytics, AI assistant
+tools and new screens are all scoped without each router doing it.
+
+Group HR (an HR Head with no rows), managers and employees are not changed
+here: their own rules (team, self) apply as before. A query that must see
+everyone (e.g. "is this e-mail already used?") opts out with
+.execution_options(skip_scope=True).
+"""
+from dataclasses import dataclass
+
+from sqlalchemy import event, or_
+from sqlalchemy.orm import Session, with_loader_criteria
+
+from app.core.database import Base
+from app.models.employee import Employee
+from app.models.location import Location
+from app.models.org import Division, HRScope, LegalEntity
+
+SCOPE_KEY = "org_scope"
+
+
+@dataclass
+class Scope:
+    entity_ids: frozenset
+    employee_ids: set          # grows when this HR Head adds someone (see _check_writes)
+    location_ids: set
+    label: str
+    default_in: bool = False   # staff with no site are in this scope
+
+
+def default_entity(db: Session) -> LegalEntity | None:
+    return (db.query(LegalEntity).execution_options(skip_scope=True)
+            .filter(LegalEntity.is_default == True).first())  # noqa: E712
+
+
+def entity_of_location(db: Session, loc: Location | None) -> LegalEntity | None:
+    if loc is not None and loc.entity_id:
+        return db.get(LegalEntity, loc.entity_id)
+    return default_entity(db)
+
+
+def letterhead(ent: LegalEntity | None) -> dict:
+    """A letter's company block: the entity's own name, address and registration (CIN, email, phone,
+    website as keys of its registration), else the COMPANY_* settings."""
+    from app.core.config import settings
+    reg = {str(k).strip().lower(): str(v).strip() for k, v in ((ent.registration or {}) if ent else {}).items() if v}
+
+    def pick(setting: str, *keys: str) -> str:
+        return next((reg[k] for k in keys if reg.get(k)), "") or (getattr(settings, setting) or "")
+    return {"name": ((ent.legal_name or ent.name) if ent else None) or settings.COMPANY_NAME,
+            "address": ((ent.address or "") if ent else "") or settings.COMPANY_ADDRESS or "",
+            "email": pick("COMPANY_EMAIL", "email", "e-mail", "hr email"),
+            "phone": pick("COMPANY_PHONE", "phone", "tel", "telephone"),
+            "website": pick("COMPANY_WEBSITE", "website", "web"),
+            "cin": pick("COMPANY_CIN", "cin")}
+
+
+def initials(company: dict) -> str:
+    """A letter reference's prefix from the company name: Shreeji Auto Components Pvt. Ltd. -> SAC."""
+    skip = {"pvt", "private", "ltd", "limited", "llc", "fze", "fzco", "inc", "co", "the", "and", "of", "&"}
+    words = [w.strip(".,()") for w in str(company.get("name") or "").split()]
+    out = "".join(w[0] for w in words if w and w.lower().strip(".") not in skip and w[0].isalnum()).upper()
+    return out[:4] or "HR"
+
+
+def entity_of(db: Session, employee: Employee) -> LegalEntity | None:
+    """The employee's entity: their site's, else the default site's, else the default entity."""
+    from app.services import location_service
+    return entity_of_location(db, location_service.location_for(db, employee))
+
+
+def is_group_hr(db: Session, user: Employee) -> bool:
+    return user.role == "admin" and not db.query(HRScope.id).execution_options(skip_scope=True).filter(
+        HRScope.employee_id == user.id).first()
+
+
+def _in_entities(db: Session, entity_ids: set) -> tuple:
+    """(SQL condition "the employee belongs to one of these entities", their site ids).
+    Staff with no site belong to the default site's entity (or the default entity)."""
+    loc_ids = [i for (i,) in db.query(Location.id).execution_options(skip_scope=True)
+               .filter(Location.entity_id.in_(entity_ids or [-1]))]
+    default_loc = (db.query(Location).execution_options(skip_scope=True)
+                   .filter(Location.is_default == True).first())  # noqa: E712
+    ent = default_entity(db)
+    no_site_entity = (default_loc.entity_id if default_loc is not None and default_loc.entity_id
+                      else ent.id if ent is not None else None)
+    cond = Employee.location_id.in_(loc_ids or [-1])
+    if no_site_entity in entity_ids:
+        cond = or_(cond, Employee.location_id.is_(None))
+    return cond, loc_ids
+
+
+def compute(db: Session, user: Employee) -> Scope | None:
+    """None = no entity limit (Group HR, or not an HR Head)."""
+    if user.role != "admin":
+        return None
+    rows = db.query(HRScope).execution_options(skip_scope=True).filter(HRScope.employee_id == user.id).all()
+    if not rows:
+        return None
+    whole = {r.entity_id for r in rows if r.division_id is None}
+    divisions = {r.division_id for r in rows if r.division_id is not None}
+    entity_ids = whole | {r.entity_id for r in rows}
+    whole_cond, _ = _in_entities(db, whole)
+    _, loc_ids = _in_entities(db, entity_ids)
+    who = or_(whole_cond, Employee.division_id.in_(divisions)) if divisions else whole_cond
+    ids = {i for (i,) in db.query(Employee.id).execution_options(skip_scope=True).filter(who)} | {user.id}
+    names = [e.name for e in db.query(LegalEntity).execution_options(skip_scope=True)
+             .filter(LegalEntity.id.in_(entity_ids))]
+    loc_default = db.query(Location).execution_options(skip_scope=True).filter(
+        Location.is_default == True, Location.id.in_(loc_ids or [-1])).first() is not None  # noqa: E712
+    return Scope(frozenset(entity_ids), ids, set(loc_ids), ", ".join(sorted(names)), loc_default)
+
+
+def apply(db: Session, user: Employee) -> Scope | None:
+    scope = compute(db, user)
+    if scope is None:
+        db.info.pop(SCOPE_KEY, None)
+    else:
+        db.info[SCOPE_KEY] = scope
+    return scope
+
+
+def current(db: Session) -> Scope | None:
+    return db.info.get(SCOPE_KEY)
+
+
+def _employee_tables():
+    """Every mapped class with an employee_id column (attendance, payroll, leave, ...)."""
+    out = []
+    for mapper in Base.registry.mappers:
+        cls = mapper.class_
+        if "employee_id" in mapper.columns and cls is not HRScope and cls.__name__ != "Journey":
+            out.append(cls)
+    return out
+
+
+_EMPLOYEE_TABLES: list = []
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _scope_queries(state):
+    if not state.is_select or state.execution_options.get("skip_scope"):
+        return
+    scope = state.session.info.get(SCOPE_KEY)
+    if scope is None:
+        return
+    if not _EMPLOYEE_TABLES:
+        _EMPLOYEE_TABLES.extend(_employee_tables())
+    ids, locs, ents = tuple(sorted(scope.employee_ids)), tuple(sorted(scope.location_ids)), tuple(scope.entity_ids)
+    from app.models.device import BiometricDevice, Camera, DeviceOutage, UnmatchedFace
+    from app.models.shopfloor import ProductionLine, SafetyIncident
+    from app.models.kiosk import KioskDevice
+    from app.models.shift import Shift
+    from app.models.candidate import Candidate          # Phase 11 B: joiners by site
+    options = [with_loader_criteria(Employee, lambda cls: cls.id.in_(ids), include_aliases=True),
+               with_loader_criteria(Location, lambda cls: cls.id.in_(locs), include_aliases=True),
+               with_loader_criteria(KioskDevice, lambda cls: cls.location_id.in_(locs), include_aliases=True),
+               # Phase 7 A: cameras, machines, their outages and unmatched faces by site
+               *[with_loader_criteria(m, lambda cls: cls.location_id.in_(locs), include_aliases=True)
+                 for m in (Camera, BiometricDevice, DeviceOutage, UnmatchedFace, ProductionLine, SafetyIncident,
+                           Candidate)],
+               with_loader_criteria(LegalEntity, lambda cls: cls.id.in_(ents), include_aliases=True),
+               with_loader_criteria(Division, lambda cls: cls.entity_id.in_(ents), include_aliases=True),
+               with_loader_criteria(Shift, lambda cls: or_(cls.entity_id.is_(None), cls.entity_id.in_(ents)),
+                                    include_aliases=True)]
+    options += [with_loader_criteria(t, lambda cls: cls.employee_id.in_(ids), include_aliases=True)
+                for t in _EMPLOYEE_TABLES]
+    # stage 7: company-level rows (runs, batches, dues) by entity; the audit log by who did it
+    from app.models.audit_log import AuditLog
+    from app.models.dues import StatutoryDue
+    from app.models.payout import PayoutBatch
+    from app.models.payroll import OffCycleRun, PayrollRun
+    options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
+                for m in (PayrollRun, OffCycleRun, PayoutBatch, StatutoryDue)]
+    options.append(with_loader_criteria(AuditLog, lambda cls: cls.performed_by.in_(ids), include_aliases=True))
+    # 29: hiring rows by company; templates with no company are for all
+    from app.models.gate import MaterialPass, Visitor     # 33: by site
+    options += [with_loader_criteria(m, lambda cls: cls.location_id.in_(locs), include_aliases=True)
+                for m in (Visitor, MaterialPass)]
+    from app.models import recruit as R
+    options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
+                for m in (R.Requisition, R.Vacancy, R.Applicant, R.Application, R.RecruitMessage, R.MeeraSession,
+                          R.InterviewSlot, R.Interview, R.WalkInDrive, R.ChannelAccount, R.ChannelPost, R.Referral)]
+    options.append(with_loader_criteria(R.JobTemplate, lambda cls: or_(cls.entity_id.is_(None), cls.entity_id.in_(ents)),
+                                        include_aliases=True))
+    # Phase 11 C: a journey is an employee's, or (before Day 1) a joiner's at one of the HR's sites
+    from sqlalchemy import select
+
+    from app.models.journey import Journey
+    options.append(with_loader_criteria(
+        Journey, lambda cls: or_(cls.employee_id.in_(ids),
+                                 cls.candidate_id.in_(select(Candidate.id).where(Candidate.location_id.in_(locs)))),
+        include_aliases=True))
+    state.statement = state.statement.options(*options)
+
+
+OUTSIDE = "This employee is outside the entities you manage."
+NO_SITE = "Your company has no site yet. Ask the system root (or Group HR) to add a factory first."
+CHOOSE_SITE = "Choose the site: you manage more than one."
+
+
+def scoped_site_ids(db: Session) -> list[int] | None:
+    """The active sites of an HR Head limited to some companies whose scope doesn't include the
+    default site (a new employee with no site must go to one of them). None when the default site
+    is fine (no scope, or it is in scope)."""
+    scope = current(db)
+    if scope is None or scope.default_in:
+        return None
+    return [i for (i,) in db.query(Location.id).execution_options(skip_scope=True)
+            .filter(Location.id.in_(scope.location_ids or [-1]), Location.is_active == True)  # noqa: E712
+            .order_by(Location.id)]
+
+
+def first_site_id(db: Session) -> int | None:
+    """The site for a new employee with no site: None = the default site is fine; their only site;
+    -1 = their companies have no active site; -2 = more than one: they must choose (roadmap 22)."""
+    sites = scoped_site_ids(db)
+    if sites is None:
+        return None
+    if not sites:
+        return -1
+    return sites[0] if len(sites) == 1 else -2
+
+
+@event.listens_for(Session, "before_flush")
+def _check_writes(session, flush_context, instances):
+    """A scoped HR Head can't change, or add records for, people outside their
+    entities (an insert has no SELECT for the read rule to filter)."""
+    scope = session.info.get(SCOPE_KEY)
+    if scope is None:
+        return
+    from fastapi import HTTPException
+    for obj in list(session.new) + list(session.dirty):
+        if isinstance(obj, Employee):
+            if obj.id is None:                       # a new employee: at one of their sites
+                ok = (obj.location_id in scope.location_ids) if obj.location_id else scope.default_in
+            else:
+                ok = obj.id in scope.employee_ids
+            if not ok:
+                raise HTTPException(403, OUTSIDE if obj.id else
+                                    "Pick a site of an entity you manage for the new employee.")
+        elif isinstance(obj, Location):
+            if obj.id is not None and obj.id not in scope.location_ids:
+                raise HTTPException(403, "This site is outside the entities you manage.")
+            if obj.entity_id is not None and obj.entity_id not in scope.entity_ids:
+                raise HTTPException(403, "That entity is outside the ones you manage.")
+        else:
+            emp_id = getattr(obj, "employee_id", None)
+            if emp_id is not None and type(obj) in (_EMPLOYEE_TABLES or _employee_tables())                     and emp_id not in scope.employee_ids:
+                raise HTTPException(403, OUTSIDE)
+
+
+@event.listens_for(Session, "after_flush")
+def _grow_scope(session, flush_context):
+    """Someone this HR Head just added is in their scope for the rest of the request."""
+    scope = session.info.get(SCOPE_KEY)
+    if scope is None:
+        return
+    for obj in session.new:
+        if isinstance(obj, Employee) and obj.id is not None:
+            scope.employee_ids.add(obj.id)
+        elif isinstance(obj, Location) and obj.id is not None and obj.entity_id in scope.entity_ids:
+            scope.location_ids.add(obj.id)
+
+
+def ensure_entity(db: Session, entity_id: int | None) -> int | None:
+    """The company a scoped HR Head's run / batch is for: theirs (their only one when not given)."""
+    s = current(db)
+    if s is None:
+        return entity_id
+    from fastapi import HTTPException
+    if entity_id is None:
+        if len(s.entity_ids) == 1:
+            return next(iter(s.entity_ids))
+        raise HTTPException(422, "Choose the company: you manage more than one.")
+    if int(entity_id) not in s.entity_ids:
+        raise HTTPException(403, "That company is outside the ones you manage.")
+    return int(entity_id)
+
+
+class unscoped:
+    """A company-wide recompute (e.g. the statutory dues) inside a scoped request."""
+    def __init__(self, db: Session):
+        self.db, self.saved = db, None
+
+    def __enter__(self):
+        self.saved = self.db.info.pop(SCOPE_KEY, None)
+        return self.db
+
+    def __exit__(self, *exc):
+        if self.saved is not None:
+            self.db.info[SCOPE_KEY] = self.saved
+        return False
+
+
+def visible_entity_ids(db: Session) -> set | None:
+    s = current(db)
+    return set(s.entity_ids) if s else None
+
+

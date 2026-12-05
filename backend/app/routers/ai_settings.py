@@ -1,0 +1,143 @@
+"""
+Which AI server and model the HRMS uses (services/ai_model.py).
+
+  GET  /ai/settings?refresh=      server, key (hint only), Auto or the pinned
+                                  model, the model in use, the server's models  (HR Head)
+  PUT  /ai/settings               change the server / key / model                (HR Head)
+  POST /ai/test                   a tiny prompt: does the model answer, how fast (HR Head)
+  GET  /ai/model                  the model in use, for the AI pages            (anyone signed in)
+  "ocr" in the view / ocr_model in the PUT: the vision model that reads photos (roadmap 30 A; "" = Auto)
+
+Changes apply at once (saved in app_settings) and are audited.
+"""
+import time
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.dependencies import get_current_user, require_admin
+from app.models.employee import Employee
+from app.services import ai_model
+from app.services.audit_service import log_action
+
+router = APIRouter(prefix="/ai", tags=["AI settings"])
+
+
+def _view(db: Session, refresh: bool = False) -> dict:
+    cfg = ai_model.get_config(db)
+    key = cfg["api_key"]
+    out = {
+        "url": cfg["url"],
+        "env_url": settings.OLLAMA_URL,
+        "api_key_set": bool(key),
+        "api_key_hint": f"…{key[-4:]}" if len(key) >= 8 else ("set" if key else ""),
+        "pinned_model": cfg["model"],          # "" = Auto
+        "env_model": cfg["env_model"],         # OLLAMA_MODEL: used when nothing is pinned
+        "active": None,
+        "warning": None,
+        "error": None,
+        "models": [],
+    }
+    try:
+        choice = ai_model.choose(db, force=refresh)
+        out.update(active={"model": choice.model, "auto": choice.auto, "thinking": choice.thinking,
+                           "source": choice.source},
+                   warning=choice.warning, models=choice.models)
+    except ai_model.AIUnavailable as err:
+        out["error"] = str(err)
+    out["ocr"] = _ocr_view(db)
+    return out
+
+
+def _ocr_view(db: Session) -> dict:
+    from app.services import ai_ocr
+    view = {"pinned_model": ai_ocr.pinned(db), "active": None, "warning": None, "error": None, "models": []}
+    try:
+        view["models"] = [{"name": m["name"], "parameter_size": m["parameter_size"]} for m in ai_ocr.vision_models(db)]
+        model, view["warning"] = ai_ocr.choose(db)
+        view["active"] = model["name"]
+    except (ai_model.AIUnavailable, ai_ocr.OcrUnavailable, ai_ocr.OcrNoModel) as err:
+        view["error"] = str(err)
+    return view
+
+
+@router.get("/settings")
+def get_settings(refresh: bool = False, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    return _view(db, refresh)
+
+
+class AISettingsIn(BaseModel):
+    url: Optional[str] = Field(default=None, max_length=300)      # "" = back to OLLAMA_URL in .env
+    api_key: Optional[str] = Field(default=None, max_length=300)  # omit to keep; "" = none
+    model: Optional[str] = Field(default=None, max_length=200)    # "" = Auto
+    ocr_model: Optional[str] = Field(default=None, max_length=200)  # "" = Auto
+
+
+@router.put("/settings")
+def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    url = payload.url.strip().rstrip("/") if payload.url is not None else None
+    if url and not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "The AI server address must start with http:// or https://")
+    from app.services.login_security import not_own_password
+    not_own_password(current_user, {"AI server's API key": payload.api_key})
+    if payload.model:
+        # The model must be one the (new) server offers and can use tools.
+        cfg = ai_model.get_config(db)
+        target = url if url is not None else cfg["url"]
+        target = target or settings.OLLAMA_URL
+        key = payload.api_key if payload.api_key is not None else cfg["api_key"]
+        try:
+            models = ai_model.list_models(target.rstrip("/"), key, force=True)
+        except ai_model.AIUnavailable as err:
+            raise HTTPException(400, str(err))
+        found = next((m for m in models if m["name"] == payload.model), None)
+        if found is None:
+            raise HTTPException(400, f"{payload.model} is not on the AI server")
+        if not found["usable"]:
+            raise HTTPException(400, f"{payload.model} can't chat with tools (the AI Assistant needs that)")
+    if payload.ocr_model:
+        from app.services import ai_ocr
+        try:
+            names = [m["name"] for m in ai_ocr.vision_models(db, force=True)]
+        except ai_model.AIUnavailable as err:
+            raise HTTPException(400, str(err))
+        if payload.ocr_model not in names:
+            raise HTTPException(400, f"{payload.ocr_model} can't read images (or is not on the AI server)")
+    if payload.ocr_model is not None:
+        from app.services import ai_ocr
+        ai_ocr.save_pinned(db, payload.ocr_model)
+    ai_model.save_config(db, url=url, api_key=payload.api_key, model=payload.model)
+    log_action(db, "ai_settings_updated", current_user.id,
+               {"url": url, "model": payload.model, "ocr_model": payload.ocr_model,
+                "api_key_changed": payload.api_key is not None},
+               request=request, resource_type="settings", resource_id="ai_model")
+    return _view(db, refresh=True)
+
+
+@router.post("/test")
+def test_model(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    started = time.monotonic()
+    try:
+        choice = ai_model.choose(db, force=True)
+        resp = ai_model.client_for(choice).chat.completions.create(
+            **ai_model.model_kwargs(choice), max_tokens=20,
+            messages=[{"role": "user", "content": "Reply with just the word OK."}])
+        reply = (resp.choices[0].message.content or "").strip()
+    except Exception as err:  # noqa: BLE001 - reported, not raised
+        return {"ok": False, "error": ai_model.describe_error(err), "seconds": round(time.monotonic() - started, 1)}
+    return {"ok": bool(reply), "model": choice.model, "auto": choice.auto, "reply": reply[:200],
+            "seconds": round(time.monotonic() - started, 1)}
+
+
+@router.get("/model")
+def current_model(db: Session = Depends(get_db), _: Employee = Depends(get_current_user)):
+    try:
+        choice = ai_model.choose(db)
+    except ai_model.AIUnavailable as err:
+        return {"available": False, "error": str(err)}
+    return {"available": True, "model": choice.model, "auto": choice.auto}

@@ -1,0 +1,32 @@
+# 34 D: the control plane on the company's own Linux server (one stack per client, each on its own port).
+#   cp controlplane/.env.example controlplane/.env    # fill it (python -m cp.tools master-key / hash-password)
+#   docker compose -f controlplane/docker-compose.yml --env-file controlplane/.env up -d --build
+# Sign-up: http://<server>:7100/   operator console: /console   status: /status
+# CP_HOME is the same path on the host and in the container, so the client compose files it writes
+# (and their ./initdb, ./backup-scripts bind mounts) resolve on the host's Docker.
+name: hrms-cp
+
+services:
+  cp:
+    build: .
+    image: hrms-controlplane:${CP_VERSION:-latest}
+    env_file: .env
+    environment:
+      CP_DATA_DIR: ${CP_HOME:?set CP_HOME}/data
+      CP_CLIENTS_DIR: ${CP_HOME}/clients
+      CP_HRMS_BACKUP_SCRIPTS: ${CP_HOME}/backup-scripts
+      CP_STACK_HOST: host.docker.internal
+      CP_INTERNAL_URL: http://host.docker.internal:${CP_PORT:-7100}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CP_HOME}:${CP_HOME}
+    ports:
+      - "${CP_PORT:-7100}:7100"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

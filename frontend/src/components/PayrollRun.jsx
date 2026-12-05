@@ -1,0 +1,176 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Play, Loader2, Download, Check, RotateCcw, AlertTriangle, History } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../services/api'
+import { money } from '../services/money'
+import { errorText } from '../services/errors'
+
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
+const TONE = { ok: 'bg-green-100 text-green-700', warnings: 'bg-amber-100 text-amber-800', failed: 'bg-red-100 text-red-700', final: 'bg-blue-100 text-blue-700', skipped: 'bg-slate-100 text-slate-600' }
+const LABEL = { ok: 'OK', warnings: 'Warnings', failed: 'Failed', final: 'Was final', skipped: 'Skipped' }
+async function saveBlob(path) {
+  try {
+    const r = await api.get(path, { responseType: 'blob' })
+    const url = URL.createObjectURL(r.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'payroll.xlsx'
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch { toast.error('Could not download') }
+}
+const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return { year: d.getFullYear(), month: d.getMonth() + 1 } }
+
+/* Run payroll: a month for everyone (or an entity / a site), then finalise. */
+export default function PayrollRun() {
+  const qc = useQueryClient()
+  const [form, setForm] = useState(() => ({ ...lastMonth(), scope: '' }))
+  const [runId, setRunId] = useState(null)
+  const [filter, setFilter] = useState('all')
+  const [picked, setPicked] = useState(new Set())
+  const { data: entities = [] } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
+  const { data: sites = [] } = useQuery({ queryKey: ['locations'], queryFn: () => api.get('/api/locations').then((r) => r.data) })
+  const { data: runs = [] } = useQuery({ queryKey: ['payroll-runs'], queryFn: () => api.get('/api/payroll/runs').then((r) => r.data) })
+  const { data: notComputed = [] } = useQuery({
+    queryKey: ['advances-not-computed', Number(form.year), Number(form.month)], enabled: Number(form.year) >= 2000,
+    queryFn: () => api.get('/api/advances/not-computed', { params: { year: Number(form.year), month: Number(form.month) } }).then((r) => r.data),
+  })
+  // The full run (every person's result) once; while it is running, only the light progress
+  // answer (the counts) every 2 s, then the full run again when it has finished (Stage 4).
+  const { data: full } = useQuery({
+    queryKey: ['payroll-run', runId], enabled: !!runId,
+    queryFn: () => api.get(`/api/payroll/runs/${runId}`).then((r) => r.data),
+  })
+  const { data: progress } = useQuery({
+    queryKey: ['payroll-run-progress', runId], enabled: !!runId && full?.status === 'running',
+    queryFn: () => api.get(`/api/payroll/runs/${runId}/progress`).then((r) => r.data),
+    refetchInterval: (q) => (q.state.data && q.state.data.status !== 'running' ? false : 2000),
+  })
+  const run = full && full.status === 'running' && progress?.id === full.id ? { ...full, ...progress, results: full.results || [] } : full
+  useEffect(() => {
+    if (full?.status === 'running' && progress?.id === full.id && progress.status !== 'running') {
+      qc.invalidateQueries({ queryKey: ['payroll-run', runId] })
+    }
+  }, [progress?.status, progress?.id, full?.status, full?.id, runId, qc])
+  // When the run finishes, the History list shows its final counts
+  useEffect(() => { if (run && run.status !== 'running') { qc.invalidateQueries({ queryKey: ['payroll-runs'] }); qc.invalidateQueries({ queryKey: ['advances-not-computed'] }) } }, [run?.status, run?.id, qc])
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['payroll-run', runId] }); qc.invalidateQueries({ queryKey: ['payroll-runs'] }) }
+  const start = useMutation({
+    mutationFn: (b) => api.post('/api/payroll/run', b).then((r) => r.data),
+    onSuccess: (r) => { setRunId(r.id); setPicked(new Set()); qc.invalidateQueries({ queryKey: ['payroll-runs'] }); qc.invalidateQueries({ queryKey: ['advances-not-computed'] }); toast.success(`Payroll run started: ${MONTHS[r.month - 1]} ${r.year}`) },
+    onError: (e) => toast.error(errorText(e, 'Could not start the run')),
+  })
+  const finalise = useMutation({
+    mutationFn: (ids) => api.post('/api/payroll/finalise', { record_ids: ids }).then((r) => r.data),
+    onSuccess: (r) => { refresh(); setPicked(new Set()); toast.success(`${r.finalised} payslip(s) final`) },
+    onError: (e) => toast.error(errorText(e, 'Could not finalise')),
+  })
+  const reopen = useMutation({
+    mutationFn: (id) => api.post(`/api/payroll/records/${id}/reopen`).then((r) => r.data),
+    onSuccess: () => { refresh(); toast.success('Reopened: it is a draft again') },
+    onError: (e) => toast.error(errorText(e, 'Could not reopen')),
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const [kind, id] = form.scope.split(':')
+    start.mutate({ year: Number(form.year), month: Number(form.month),
+      entity_id: kind === 'e' ? Number(id) : null, location_id: kind === 's' ? Number(id) : null })
+  }
+  const rows = (run?.results || []).filter((r) => filter === 'all' || r.status === filter)
+  const skipped = (run?.results || []).filter((r) => r.status === 'skipped').length
+  const drafts = (run?.results || []).filter((r) => r.record_id && r.record_status === 'draft')
+  const okDrafts = drafts.filter((r) => r.status === 'ok')
+  const running = run?.status === 'running'
+  const pct = run?.total ? Math.round(100 * run.done / run.total) : 0
+  const toggle = (id) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
+
+  return (
+    <div className="space-y-5" data-testid="payroll-run">
+      <form onSubmit={submit} className="card p-5 grid gap-3 md:grid-cols-[1.2fr_0.8fr_2fr_auto] items-end">
+        <div><label className="label" htmlFor="run-month">Month</label>
+          <select id="run-month" className="input" value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value })}>
+            {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></div>
+        <div><label className="label" htmlFor="run-year">Year</label>
+          <input id="run-year" type="number" className="input" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} /></div>
+        <div><label className="label" htmlFor="run-scope">Who</label>
+          <select id="run-scope" className="input" value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })}>
+            <option value="">Everyone</option>
+            <optgroup label="An entity">{entities.filter((x) => x.is_active).map((x) => <option key={x.id} value={`e:${x.id}`}>{x.name}</option>)}</optgroup>
+            <optgroup label="A site">{sites.filter((x) => x.is_active).map((x) => <option key={x.id} value={`s:${x.id}`}>{x.name}</option>)}</optgroup>
+          </select></div>
+        <button className="btn-primary" disabled={start.isPending || running}>{start.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run payroll</button>
+        <p className="md:col-span-4 text-xs text-slate-400">Each person's pay is computed as a draft (final ones are left as they are). Check the results, then finalise: final payslips are locked, shown to the employee and used for the monthly files. On the 1st of each month last month runs by itself.</p>
+        {notComputed.length > 0 && (
+          <p className="md:col-span-4 flex items-start gap-1.5 text-xs font-medium text-amber-800" data-testid="run-advances-not-computed">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> Salary advances paid to {notComputed.length} {notComputed.length === 1 ? 'person' : 'people'} not computed yet: {notComputed.map((x) => x.name).join(', ')}
+          </p>
+        )}
+      </form>
+
+      {run && (
+        <div className="card p-5 space-y-4" data-testid="run-result">
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="font-semibold text-slate-900 flex-1">{MONTHS[run.month - 1]} {run.year} · run #{run.id}{run.trigger === 'auto' ? ' (automatic)' : ''}</h3>
+            <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/payroll/runs/${run.id}.xlsx`)} disabled={running}><Download size={14} /> Excel</button>
+          </div>
+          <div>
+            <div className="flex justify-between text-xs text-slate-500 mb-1"><span>{running ? 'Computing…' : run.status === 'failed' ? `Failed: ${run.error}` : 'Done'}</span><span data-testid="run-progress">{run.done} / {run.total}</span></div>
+            <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full ${run.status === 'failed' ? 'bg-red-500' : 'bg-brand-600'} transition-all`} style={{ width: `${pct}%` }} /></div>
+          </div>
+          <div className="flex flex-wrap gap-2 text-sm" role="group" aria-label="Show">
+            {[['all', `All ${run.results.length}`], ['ok', `OK ${run.ok}`], ['warnings', `Warnings ${run.warned}`], ['failed', `Failed ${run.failed}`], ...(run.locked ? [['final', `Was final ${run.locked}`]] : []), ...(skipped ? [['skipped', `Skipped ${skipped}`]] : [])].map(([k, l]) => (
+              <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}
+                className={`px-3 py-1 rounded-full border text-xs ${filter === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
+            ))}
+            <span className="flex-1" />
+            {okDrafts.length > 0 && <button className="btn-primary text-xs" disabled={finalise.isPending} onClick={() => finalise.mutate(okDrafts.map((r) => r.record_id))}><Check size={14} /> Finalise all OK ({okDrafts.length})</button>}
+            {picked.size > 0 && <button className="btn-secondary text-xs" disabled={finalise.isPending} onClick={() => finalise.mutate([...picked])}><Check size={14} /> Finalise selected ({picked.size})</button>}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[720px]" data-testid="run-table">
+              <thead className="table-head"><tr>{['', 'Employee', 'Result', 'Gross', 'Net', 'Payslip', 'Notes'].map((h, i) => <th key={i} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((r) => (
+                  <tr key={r.employee_id} data-testid={`run-row-${r.employee_id}`}>
+                    <td className="px-3 py-2">{r.record_status === 'draft' && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.record_id)} onChange={() => toggle(r.record_id)} />}</td>
+                    <td className="px-3 py-2 font-medium text-slate-900">{r.name}</td>
+                    <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${TONE[r.status]}`}>{LABEL[r.status]}</span></td>
+                    <td className="px-3 py-2">{r.gross != null ? money(r.gross, r.currency) : '—'}</td>
+                    <td className="px-3 py-2 font-medium">{r.net != null ? money(r.net, r.currency) : '—'}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {r.record_status === 'final' ? <span className="text-xs text-blue-700">Final <button className="ml-1 text-slate-500 hover:text-red-600" aria-label={`Reopen ${r.name}`} onClick={() => reopen.mutate(r.record_id)}><RotateCcw size={12} /></button></span>
+                        : r.record_status === 'draft' ? <span className="text-xs text-slate-500">Draft <button className="ml-1 text-brand-700 hover:underline" aria-label={`Finalise ${r.name}`} onClick={() => finalise.mutate([r.record_id])}>finalise</button></span> : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-600 max-w-md">
+                      {r.error && <span className={r.status === 'skipped' ? 'text-slate-600' : 'text-red-600'}>{r.error}</span>}
+                      {r.warnings?.length > 0 && <details><summary className="cursor-pointer text-amber-700"><AlertTriangle size={12} className="inline mr-1" />{r.warnings.length} warning(s)</summary>
+                        <ul className="list-disc pl-4 mt-1 space-y-0.5">{r.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
+                      {!r.signed_off && !['failed', 'skipped'].includes(r.status) && <span className="block text-slate-400">attendance not signed off</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {runs.length > 0 && (
+        <div className="card p-4">
+          <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><History size={15} /> History</h3>
+          <ul className="divide-y divide-slate-100 text-sm" data-testid="run-history">
+            {runs.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 py-2">
+                <button className="font-medium text-brand-700 hover:underline" onClick={() => { setRunId(r.id); setFilter('all'); setPicked(new Set()) }}>#{r.id} · {MONTHS[r.month - 1]} {r.year}</button>
+                <span className="text-xs text-slate-500">{r.trigger === 'auto' ? 'automatic' : 'by HR'} · {new Date(r.started_at + 'Z').toLocaleString()}</span>
+                <span className="flex-1" />
+                <span className="text-xs">{r.status === 'running' ? `running ${r.done}/${r.total}` : `${r.ok} OK · ${r.warned} warnings · ${r.failed} failed`}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}

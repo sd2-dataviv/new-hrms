@@ -1,0 +1,655 @@
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  Scale, Timer, FileDown, Coins, Landmark, HandCoins, HardHat, Gift, LogOut, Check, X, Loader2, Plus, Trash2,
+  Download, AlertTriangle, Upload, Receipt,
+} from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../services/api'
+import LoadingSpinner from '../components/LoadingSpinner'
+import { useAuth } from '../context/AuthContext'
+import { money } from '../services/money'
+import { errorText } from '../services/errors'
+import StatutoryDues from '../components/StatutoryDues'
+import StatutoryRates from '../components/StatutoryRates'
+import EmployeePick from '../components/EmployeePick'
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
+const GRADES = [['unskilled', 'Unskilled'], ['semi_skilled', 'Semi-skilled'], ['skilled', 'Skilled'], ['highly_skilled', 'Highly skilled']]
+const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fine'], ['damage', 'Damage or loss'], ['other', 'Other']]
+const REASONS = [['resignation', 'Resignation'], ['termination', 'Termination'], ['retirement', 'Retirement'], ['death', 'Death'], ['end_of_contract', 'End of contract'], ['other', 'Other']]
+const STATUS_TONE = { pending: 'bg-amber-100 text-amber-800', approved: 'bg-green-100 text-green-700', rejected: 'bg-red-100 text-red-700', cancelled: 'bg-slate-100 text-slate-500', active: 'bg-blue-100 text-blue-700', closed: 'bg-slate-100 text-slate-600', draft: 'bg-amber-100 text-amber-800' }
+
+async function saveBlob(path) {
+  try {
+    const r = await api.get(path, { responseType: 'blob' })
+    const url = URL.createObjectURL(r.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'file'
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch { toast.error('Could not download') }
+}
+
+const Badge = ({ s }) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_TONE[s] || 'bg-slate-100'}`}>{s}</span>
+
+
+function MonthPicker({ value, onChange, id = 'cm' }) {
+  return (
+    <div className="flex gap-2">
+      <select aria-label="Month" id={`${id}-month`} className="input w-36 py-1.5" value={value.month} onChange={(e) => onChange({ ...value, month: Number(e.target.value) })}>
+        {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+      </select>
+      <input aria-label="Year" id={`${id}-year`} type="number" className="input w-24 py-1.5" value={value.year} onChange={(e) => onChange({ ...value, year: Number(e.target.value) })} />
+    </div>
+  )
+}
+const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return { year: d.getFullYear(), month: d.getMonth() + 1 } }
+
+/* ─────────────────────────────────────── Overtime: approved before it is worked */
+function Overtime({ isHR }) {
+  const qc = useQueryClient()
+  const [status, setStatus] = useState('pending')
+  const [form, setForm] = useState({ employee_id: '', date: iso(new Date()), hours: '2', reason: '' })
+  const [ym, setYm] = useState(lastMonth)
+  const { data: rows = [], isLoading } = useQuery({ queryKey: ['ot-team', status], queryFn: () => api.get(`/api/overtime?scope=team&status=${status}`).then((r) => r.data) })
+  const limits = useQuery({ queryKey: ['factory-limits', ym], enabled: isHR, queryFn: () => api.get(`/api/compliance/factory-limits?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['ot-team'] }); qc.invalidateQueries({ queryKey: ['factory-limits'] }) }
+  const add = useMutation({
+    mutationFn: (b) => api.post('/api/overtime', b).then((r) => r.data),
+    onSuccess: (r) => { refresh(); toast.success(`${r.hours} h overtime approved for ${r.employee_name}`); setForm({ ...form, reason: '' }) },
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
+  })
+  const decide = useMutation({
+    mutationFn: ({ id, ok }) => api.post(`/api/overtime/${id}/${ok ? 'approve' : 'reject'}`, {}).then((r) => r.data),
+    onSuccess: (r) => { refresh(); toast.success(`Overtime ${r.status}: ${r.employee_name}`) },
+    onError: (e) => toast.error(errorText(e, 'Could not decide')),
+  })
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">In a factory entity with "overtime approved first", only approved overtime hours are paid. Staff ask on their Attendance page; you can also approve hours for them here.</p>
+      <form className="card p-4 grid gap-3 md:grid-cols-[2fr_1fr_1fr_2fr_auto] items-end" data-testid="ot-form"
+        onSubmit={(e) => { e.preventDefault(); add.mutate({ employee_id: Number(form.employee_id), date: form.date, hours: Number(form.hours), reason: form.reason || null }) }}>
+        <div><label className="label" htmlFor="ot-emp">Employee</label>
+          <EmployeePick id="ot-emp" required value={form.employee_id} onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+            placeholder="Select…" optionLabel={(p) => p.name} /></div>
+        <div><label className="label" htmlFor="ot-date">Date</label><input id="ot-date" type="date" className="input" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></div>
+        <div><label className="label" htmlFor="ot-hours">Hours</label><input id="ot-hours" type="number" step="0.5" min="0.5" max="12" className="input" required value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} /></div>
+        <div><label className="label" htmlFor="ot-reason">Reason</label><input id="ot-reason" className="input" placeholder="e.g. urgent dispatch" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></div>
+        <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Approve</button>
+      </form>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-slate-500">Show</span>
+        <select aria-label="Status" className="input w-36 py-1" value={status} onChange={(e) => setStatus(e.target.value)}>
+          {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((s) => <option key={s}>{s}</option>)}
+        </select>
+      </div>
+      {isLoading ? <LoadingSpinner /> : rows.length === 0 ? <p className="text-sm text-slate-400">No overtime requests.</p> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]" data-testid="ot-table">
+            <thead className="table-head"><tr>{['Employee', 'Date', 'Hours', 'Reason', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-4 py-3 font-medium">{r.employee_name}</td><td className="px-4 py-3">{r.date}</td><td className="px-4 py-3">{r.hours} h</td>
+                  <td className="px-4 py-3 text-slate-600">{r.reason || '—'}{r.approved_after && <span className="ml-1 text-xs text-amber-700">(approved after the day)</span>}</td>
+                  <td className="px-4 py-3"><Badge s={r.status} /></td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    {r.status === 'pending' && (<>
+                      <button className="btn-secondary text-xs mr-1" aria-label={`Approve overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: true })}><Check size={13} /> Approve</button>
+                      <button className="btn-secondary text-xs" aria-label={`Reject overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: false })}><X size={13} /> Reject</button>
+                    </>)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {isHR && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between"><h3 className="font-semibold text-slate-800">Factories Act limits</h3><MonthPicker id="fl" value={ym} onChange={setYm} /></div>
+          {limits.isLoading ? <LoadingSpinner /> : (limits.data?.rows || []).length === 0 ? <p className="text-sm text-slate-400">No limit broken, no unapproved overtime (factory entities only).</p> : (
+            <div className="card divide-y divide-slate-100" data-testid="factory-limits">
+              {limits.data.rows.map((r) => (
+                <div key={r.employee_id} className="p-4 text-sm">
+                  <p className="font-medium text-slate-900">{r.name} <span className="text-xs text-slate-400">{r.entity}</span></p>
+                  <ul className="mt-1 space-y-0.5 text-slate-600">
+                    {r.breaches.map((b, i) => <li key={i} className="flex gap-1"><AlertTriangle size={13} className="mt-0.5 text-red-500 shrink-0" />{b.rule === 'daily_hours' || b.rule === 'spread_over' ? `${b.date}: ` : ''}{b.text}</li>)}
+                    {r.unapproved_ot.map((u) => <li key={u.date} className="flex gap-1"><Timer size={13} className="mt-0.5 text-amber-600 shrink-0" />{u.date}: {u.hours} h overtime not approved (not paid)</li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Monthly files and registers */
+function Files() {
+  const [ym, setYm] = useState(lastMonth)
+  const [picked, setPicked] = useState(null)
+  const base = `year=${ym.year}&month=${ym.month}`
+  const all = useQuery({ queryKey: ['comp-files', ym, null], queryFn: () => api.get(`/api/compliance/files?${base}`).then((r) => r.data) })
+  // Each company (PF establishment) files its own ECR and ESIC return
+  const companies = all.data?.companies || []
+  const ent = companies.length > 1 ? (companies.some((c) => c.id === picked) ? picked : companies[0].id) : null
+  const q = ent ? `${base}&entity_id=${ent}` : base
+  const scoped = useQuery({ queryKey: ['comp-files', ym, ent], queryFn: () => api.get(`/api/compliance/files?${q}`).then((r) => r.data), enabled: all.isSuccess })
+  const data = scoped.data
+  const isLoading = !data
+  const files = [
+    ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && `${data.pf.in_file} member(s)`],
+    ['ESIC contribution', `/api/compliance/esic.xlsx?${q}`, data && `${data.esi.in_file} IP(s)`],
+    ['Bank NEFT file', `/api/compliance/bank-file.csv?${q}`, data && `${data.bank.in_file} · ${money(data.bank.amount, 'INR')}`],
+    ['Cash register', `/api/compliance/cash-register.xlsx?${q}`, data && `${data.cash.count} · ${money(data.cash.amount, 'INR')}`],
+    ['Registers: muster roll, overtime, wages, fines & deductions', `/api/compliance/registers.xlsx?${q}`, ''],
+  ]
+  // One line per issue, the first names shown and the rest folded (a plant may have hundreds)
+  const missing = data ? [
+    ['no UAN: left out of the PF ECR (add it on their employee page)', data.pf.missing_uan],
+    ['no ESIC IP number: left out of the ESIC file', data.esi.missing_ip],
+    ['paid below the state minimum wage', data.below_min_wage],
+  ].filter(([, people]) => people.length) : []
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">From the month's final payroll (India entities). Run and finalise payroll first, then download.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {companies.length > 1 && (
+            <select className="input w-auto" aria-label="Company" value={ent ?? ''} onChange={(e) => setPicked(Number(e.target.value))} data-testid="files-company">
+              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
+          <MonthPicker id="files" value={ym} onChange={setYm} />
+        </div>
+      </div>
+      {isLoading ? <LoadingSpinner /> : (<>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="files-totals">
+          {[['Payroll records', data.payroll_records], ['PF (employee + employer)', money(data.totals.employee_pf + data.totals.employer_pf, 'INR')],
+            ['ESI', money(data.totals.esi, 'INR')], ['Prof. tax + LWF', money(data.totals.professional_tax + data.totals.lwf_employee + data.totals.lwf_employer, 'INR')]]
+            .map(([l, v]) => <div key={l} className="card p-3"><p className="text-xs text-slate-500">{l}</p><p className="text-lg font-semibold text-slate-900">{v}</p></div>)}
+        </div>
+        {data.drafts > 0 && (
+          <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800 flex gap-1" data-testid="files-drafts">
+            <AlertTriangle size={14} className="mt-0.5 shrink-0" />{data.drafts} payroll record(s) for this month are still drafts and are not in these files. Finalise them on Payroll → Run payroll.</p>
+        )}
+        {missing.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 space-y-0.5" data-testid="files-missing">
+            {missing.map(([what, people]) => (
+              <details key={what}>
+                <summary className="cursor-pointer flex gap-1 list-none"><AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <span><strong>{people.length}</strong> {people.length === 1 ? 'person' : 'people'} {what}: {people.slice(0, 3).map((p) => p.name).join(', ')}{people.length > 3 ? ` and ${people.length - 3} more (show all)` : ''}</span></summary>
+                {people.length > 3 && <p className="pl-5 pt-1 text-xs">{people.map((p) => p.name).join(', ')}</p>}
+              </details>
+            ))}
+          </div>
+        )}
+        <div className="card divide-y divide-slate-100">
+          {files.map(([label, path, note]) => (
+            <div key={label} className="flex items-center gap-3 p-4">
+              <FileDown size={18} className="text-brand-600" />
+              <div className="flex-1"><p className="font-medium text-slate-900">{label}</p>{note && <p className="text-xs text-slate-500">{note}</p>}
+                {label === 'Bank NEFT file' && <p className="text-xs text-slate-500" data-testid="files-held-note">Held salaries are left out; released ones are in <Link to="/payroll?tab=holds" className="text-brand-700 hover:underline">Payroll → Holds → Released salaries file</Link></p>}</div>
+              <button className="btn-secondary text-xs" aria-label={`Download ${label}`} onClick={() => saveBlob(path)}><Download size={14} /> Download</button>
+            </div>
+          ))}
+        </div>
+      </>)}
+      <GulfFiles ym={ym} />
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Gulf: WPS SIF (UAE), Mudad and GOSI (Saudi Arabia) */
+function GulfFiles({ ym }) {
+  const q = `year=${ym.year}&month=${ym.month}`
+  const { data, isLoading } = useQuery({ queryKey: ['gulf-files', ym], queryFn: () => api.get(`/api/gulf/files?${q}`).then((r) => r.data) })
+  if (isLoading) return <LoadingSpinner />
+  if (!data?.entities?.length) return null
+  return (
+    <div className="space-y-3" data-testid="gulf-files">
+      <h3 className="font-semibold text-slate-800">Gulf</h3>
+      {data.entities.map((e) => {
+        // Phase 6 D: the server lists each country's files (UAE SIF; Mudad, GOSI; Qatar / Oman SIF; bank file; contributions)
+        const files = (e.files || []).map((f) => [f.path === 'wps-sif' ? 'WPS salary file (SIF)' : f.path === 'mudad.xlsx' ? 'Mudad payroll'
+          : f.path === 'gosi.xlsx' ? 'GOSI contributions' : f.label, `/api/gulf/${f.path}?entity_id=${e.entity_id}&${q}`])
+        return (
+          <div key={e.entity_id} className="card p-4 space-y-2" data-testid={`gulf-entity-${e.entity_id}`}>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="flex-1 font-medium text-slate-900">{e.entity} <span className="text-xs text-slate-400">{e.payroll_records} payroll record(s) · net {money(e.net, e.currency)}
+                {e.social_employer ? ` · social insurance ${money(e.social_employee + e.social_employer, e.currency)}` : ''}</span></p>
+              {files.map(([label, path]) => (
+                <button key={label} className="btn-secondary text-xs" aria-label={`Download ${label} for ${e.entity}`} onClick={() => saveBlob(path)}><Download size={14} /> {label}</button>
+              ))}
+            </div>
+            {e.drafts > 0 && <p className="text-xs text-blue-700">{e.drafts} still draft(s), not in the files: finalise them on Payroll → Run payroll.</p>}
+            {e.setup_missing.length > 0 && <p className="text-xs text-red-600 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />Set the {e.setup_missing.join(' and ')} on Organisation → {e.entity} → Country rules.</p>}
+            {e.missing.length > 0 && <p className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
+              {e.missing.length} left out (no ID no., IBAN{['uae', 'qatar', 'oman'].includes(e.pack) ? ' or bank code' : ''}): {e.missing.slice(0, 3).map((m) => m.name).join(', ')}{e.missing.length > 3 ? ` and ${e.missing.length - 3} more` : ''}</p>}
+            <GulfBankFile entity={e} q={q} />
+          </div>
+        )
+      })}
+      <p className="text-xs text-slate-400">Built from the public WPS, Mudad and insurer formats: check them once with your bank, Mudad and the insurer before the first real upload.</p>
+    </div>
+  )
+}
+
+/* 34 G: the salaries in the Gulf bank's own layout (Al Rajhi, SNB, SAB, Riyad Bank WPS; Emirates NBD SIF) */
+function GulfBankFile({ entity, q }) {
+  const qc = useQueryClient()
+  const id = entity.entity_id
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const s = useQuery({ queryKey: ['gulf-bank-settings', id], enabled: open,
+    queryFn: () => api.get('/api/gulf/bank-file-settings', { params: { entity_id: id } }).then((r) => r.data) })
+  const cur = form || (s.data ? { layout_id: s.data.layout_id ? String(s.data.layout_id) : '', debit_iban: s.data.debit_iban, bank_customer_id: s.data.bank_customer_id, mol_id: s.data.mol_id } : null)
+  const set = (k, v) => { setForm({ ...cur, [k]: v }); setError('') }
+  const save = useMutation({
+    mutationFn: () => api.put('/api/gulf/bank-file-settings', { entity_id: id, ...cur, layout_id: cur.layout_id ? Number(cur.layout_id) : null }).then((r) => r.data),
+    onSuccess: () => { setForm(null); qc.invalidateQueries({ queryKey: ['gulf-bank-settings', id] }); qc.invalidateQueries({ queryKey: ['gulf-files'] }); toast.success('Bank file settings saved') },
+    onError: (e) => setError(errorText(e, 'Could not save')),
+  })
+  const download = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const r = await api.get(`/api/gulf/bank-file?entity_id=${id}&${q}`, { responseType: 'blob' })
+      const url = URL.createObjectURL(r.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'salaries.txt'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      let text = 'Could not make the bank file'
+      try { text = JSON.parse(await e.response.data.text()).detail || text } catch { /* not JSON */ }
+      setError(typeof text === 'string' ? text : 'Could not make the bank file')
+    }
+    setBusy(false)
+  }
+  const left = entity.bank_file?.left_out || []
+  const p = `gbf-${id}`
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid={`gulf-bank-file-${id}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="flex-1 text-sm text-slate-700">Bank salary file (your bank's own layout)</p>
+        <button type="button" className="btn-secondary text-xs" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Settings</button>
+        <button type="button" className="btn-secondary text-xs" disabled={busy || !entity.bank_file?.layout_id} onClick={download} aria-label={`Download the bank salary file for ${entity.entity}`}>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Bank file</button>
+      </div>
+      {!entity.bank_file?.layout_id && <p className="text-xs text-slate-500">Pick the bank's layout under Settings first.</p>}
+      {left.length > 0 && <p className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
+        {left.length} not in the bank file: {left.slice(0, 3).map((m) => `${m.name} (${m.why})`).join(', ')}{left.length > 3 ? ` and ${left.length - 3} more` : ''}</p>}
+      {open && (s.isLoading || !cur ? <LoadingSpinner /> : (
+        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(ev) => { ev.preventDefault(); save.mutate() }}>
+          <div><label className="label" htmlFor={`${p}-layout`}>Bank layout</label>
+            <select id={`${p}-layout`} className="input" value={cur.layout_id} onChange={(ev) => set('layout_id', ev.target.value)} disabled={save.isPending}>
+              <option value="">Not chosen</option>
+              {(s.data.layouts || []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select></div>
+          <div><label className="label" htmlFor={`${p}-iban`}>IBAN paid from</label>
+            <input id={`${p}-iban`} className="input font-mono" dir="ltr" maxLength={40} value={cur.debit_iban} onChange={(ev) => set('debit_iban', ev.target.value)} disabled={save.isPending} /></div>
+          <div><label className="label" htmlFor={`${p}-cust`}>Company's ID at the bank</label>
+            <input id={`${p}-cust`} className="input font-mono" dir="ltr" maxLength={20} value={cur.bank_customer_id} onChange={(ev) => set('bank_customer_id', ev.target.value)} disabled={save.isPending} /></div>
+          <div><label className="label" htmlFor={`${p}-mol`}>MOL / establishment ID</label>
+            <input id={`${p}-mol`} className="input font-mono" dir="ltr" maxLength={20} value={cur.mol_id} placeholder={s.data.mol_id_used || ''} onChange={(ev) => set('mol_id', ev.target.value)} disabled={save.isPending} />
+            {!cur.mol_id && s.data.mol_id_used && <p className="text-xs text-slate-400 mt-1">Empty: {s.data.mol_id_used} from the country rules is used.</p>}</div>
+          <p className="sm:col-span-2 text-xs text-slate-500">{(s.data.layouts || []).find((l) => String(l.id) === cur.layout_id)?.note || 'The layouts are on Payroll → Payouts → Bank file layouts; copy one to change it.'}</p>
+          <div className="sm:col-span-2 flex justify-end">
+            <button className="btn-primary text-xs" disabled={save.isPending}>{save.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
+          </div>
+        </form>
+      ))}
+      {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Minimum wages */
+function MinimumWages() {
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery({ queryKey: ['min-wages'], queryFn: () => api.get('/api/compliance/minimum-wages').then((r) => r.data) })
+  const [form, setForm] = useState({ state: '', skill_grade: 'unskilled', monthly: '', daily: '', effective_from: iso(new Date()), notes: '' })
+  const add = useMutation({
+    mutationFn: (b) => api.post('/api/compliance/minimum-wages', b).then((r) => r.data),
+    onSuccess: (m) => { qc.invalidateQueries({ queryKey: ['min-wages'] }); toast.success(`Minimum wage saved: ${m.state}, ${m.skill_grade}`) },
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
+  })
+  const del = useMutation({
+    mutationFn: (id) => api.delete(`/api/compliance/minimum-wages/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['min-wages'] }),
+  })
+  if (isLoading) return <LoadingSpinner />
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">The state minimum (basic + VDA) for each skill grade, from a date. When VDA changes, add a new row from its date. Payroll flags anyone paid less (their site's state and their grade on the Employees page).</p>
+      <form className="card p-4 grid gap-3 md:grid-cols-[1.4fr_1.2fr_1fr_1fr_1fr_auto] items-end" data-testid="mw-form"
+        onSubmit={(e) => { e.preventDefault(); add.mutate({ ...form, monthly: form.monthly ? Number(form.monthly) : null, daily: form.daily ? Number(form.daily) : null, notes: form.notes || null }) }}>
+        <div><label className="label" htmlFor="mw-state">State</label><input id="mw-state" className="input" required placeholder="Maharashtra" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} /></div>
+        <div><label className="label" htmlFor="mw-grade">Skill grade</label>
+          <select id="mw-grade" className="input" value={form.skill_grade} onChange={(e) => setForm({ ...form, skill_grade: e.target.value })}>{GRADES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        <div><label className="label" htmlFor="mw-monthly">A month</label><input id="mw-monthly" type="number" min="0" step="0.01" className="input" value={form.monthly} onChange={(e) => setForm({ ...form, monthly: e.target.value })} /></div>
+        <div><label className="label" htmlFor="mw-daily">A day</label><input id="mw-daily" type="number" min="0" step="0.01" className="input" value={form.daily} onChange={(e) => setForm({ ...form, daily: e.target.value })} /></div>
+        <div><label className="label" htmlFor="mw-from">From</label><input id="mw-from" type="date" className="input" required value={form.effective_from} onChange={(e) => setForm({ ...form, effective_from: e.target.value })} /></div>
+        <button className="btn-primary" disabled={add.isPending}><Plus size={15} /> Add</button>
+      </form>
+      <div className="card overflow-x-auto">
+        <table className="w-full text-sm min-w-[560px]" data-testid="mw-table">
+          <thead className="table-head"><tr>{['State', 'Grade', 'A month', 'A day', 'From', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+          <tbody className="divide-y divide-slate-100">
+            {data.rows.length === 0 && <tr><td colSpan={6} className="px-4 py-3 text-slate-400">None yet: add your states' notified rates.</td></tr>}
+            {data.rows.map((m) => (
+              <tr key={m.id}><td className="px-4 py-3">{m.state}</td><td className="px-4 py-3">{GRADES.find(([v]) => v === m.skill_grade)?.[1]}</td>
+                <td className="px-4 py-3">{m.monthly ? money(m.monthly, 'INR') : '—'}</td><td className="px-4 py-3">{m.daily ? money(m.daily, 'INR') : '—'}</td>
+                <td className="px-4 py-3">{m.effective_from}</td>
+                <td className="px-4 py-3 text-right"><button className="p-1 text-slate-400 hover:text-red-600" aria-label={`Delete ${m.state} ${m.skill_grade}`} onClick={() => del.mutate(m.id)}><Trash2 size={14} /></button></td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Loans, advances and deductions */
+function LoansDeductions() {
+  const qc = useQueryClient()
+  const [ym, setYm] = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() + 1 } })
+  const loans = useQuery({ queryKey: ['loans'], queryFn: () => api.get('/api/compliance/loans').then((r) => r.data) })
+  const deds = useQuery({ queryKey: ['deductions', ym], queryFn: () => api.get(`/api/compliance/deductions?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
+  const [loan, setLoan] = useState({ employee_id: '', kind: 'advance', amount: '', instalment: '', reason: '' })
+  const [ded, setDed] = useState({ employee_id: '', kind: 'canteen', amount: '', note: '' })
+  const [dedErr, setDedErr] = useState('')
+  const addLoan = useMutation({
+    mutationFn: (b) => api.post('/api/compliance/loans', b).then((r) => r.data),
+    onSuccess: (l) => { qc.invalidateQueries({ queryKey: ['loans'] }); toast.success(`${l.kind === 'loan' ? 'Loan' : 'Advance'} added for ${l.employee_name}`); setLoan({ ...loan, amount: '', instalment: '', reason: '' }) },
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
+  })
+  const cancelLoan = useMutation({ mutationFn: (id) => api.post(`/api/compliance/loans/${id}/cancel`), onSuccess: () => qc.invalidateQueries({ queryKey: ['loans'] }) })
+  const addDed = useMutation({
+    mutationFn: (b) => api.post('/api/compliance/deductions', b).then((r) => r.data),
+    onSuccess: (d) => { setDedErr(''); qc.invalidateQueries({ queryKey: ['deductions'] }); qc.invalidateQueries({ queryKey: ['pay-inputs'] }); toast.success(`Deduction added for ${d.employee_name}`); setDed({ ...ded, amount: '', note: '' }) },
+    onError: (e) => setDedErr(errorText(e, 'Could not save')),
+  })
+  const delDed = useMutation({
+    mutationFn: (id) => api.delete(`/api/compliance/deductions/${id}`),
+    onSuccess: () => { setDedErr(''); qc.invalidateQueries({ queryKey: ['deductions'] }); qc.invalidateQueries({ queryKey: ['pay-inputs'] }) },
+    onError: (e) => setDedErr(errorText(e, 'Could not remove')),
+  })
+  const pick = (v, on, id) => (
+    <EmployeePick id={id} required value={v} onChange={(e) => on(e.target.value)} placeholder="Employee…" optionLabel={(p) => p.name} />)
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-slate-500">Payroll takes them automatically when it computes the month. In India all deductions together stay within 50% of wages and fines within 3% (Payment of Wages Act); what doesn't fit waits (a loan instalment) or is reported.</p>
+      <section className="space-y-2">
+        <h3 className="font-semibold text-slate-800 flex items-center gap-2"><HandCoins size={16} /> Advances and loans</h3>
+        <form className="card p-4 grid gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_2fr_auto] items-end" data-testid="loan-form"
+          onSubmit={(e) => { e.preventDefault(); addLoan.mutate({ employee_id: Number(loan.employee_id), kind: loan.kind, amount: Number(loan.amount), instalment: Number(loan.instalment), start_year: ym.year, start_month: ym.month, reason: loan.reason || null }) }}>
+          <div><label className="label" htmlFor="ln-emp">Employee</label>{pick(loan.employee_id, (v) => setLoan({ ...loan, employee_id: v }), 'ln-emp')}</div>
+          <div><label className="label" htmlFor="ln-kind">Kind</label><select id="ln-kind" className="input" value={loan.kind} onChange={(e) => setLoan({ ...loan, kind: e.target.value })}><option value="advance">Advance</option><option value="loan">Loan</option></select></div>
+          <div><label className="label" htmlFor="ln-amount">Amount</label><input id="ln-amount" type="number" min="1" step="0.01" className="input" required value={loan.amount} onChange={(e) => setLoan({ ...loan, amount: e.target.value })} /></div>
+          <div><label className="label" htmlFor="ln-inst">A month</label><input id="ln-inst" type="number" min="1" step="0.01" className="input" required value={loan.instalment} onChange={(e) => setLoan({ ...loan, instalment: e.target.value })} /></div>
+          <div><label className="label" htmlFor="ln-reason">Reason</label><input id="ln-reason" className="input" value={loan.reason} onChange={(e) => setLoan({ ...loan, reason: e.target.value })} /></div>
+          <button className="btn-primary" disabled={addLoan.isPending}><Plus size={15} /> Add</button>
+          <p className="md:col-span-6 text-xs text-slate-400">Recovered from {MONTHS[ym.month - 1]} {ym.year} (the month picked below).</p>
+        </form>
+        {loans.isLoading ? <LoadingSpinner /> : (
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm min-w-[640px]" data-testid="loans-table">
+              <thead className="table-head"><tr>{['Employee', 'Kind', 'Amount', 'A month', 'Recovered', 'Balance', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {loans.data.length === 0 && <tr><td colSpan={8} className="px-4 py-3 text-slate-400">None.</td></tr>}
+                {loans.data.map((l) => (
+                  <tr key={l.id}><td className="px-4 py-3 font-medium">{l.employee_name}</td><td className="px-4 py-3">{l.kind}</td><td className="px-4 py-3">{money(l.amount, 'INR')}</td>
+                    <td className="px-4 py-3">{money(l.instalment, 'INR')}</td><td className="px-4 py-3">{money(l.recovered, 'INR')}</td><td className="px-4 py-3 font-medium">{money(l.balance, 'INR')}</td>
+                    <td className="px-4 py-3"><Badge s={l.status} /></td>
+                    <td className="px-4 py-3 text-right">{l.status === 'active' && <button className="text-xs text-slate-500 hover:text-red-600" onClick={() => cancelLoan.mutate(l.id)}>Stop</button>}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="space-y-2">
+        <div className="flex items-center justify-between"><h3 className="font-semibold text-slate-800 flex items-center gap-2"><Coins size={16} /> Deductions for a month</h3><MonthPicker id="ded" value={ym} onChange={setYm} /></div>
+        <form className="card p-4 grid gap-3 md:grid-cols-[2fr_1fr_1fr_2fr_auto] items-end" data-testid="ded-form"
+          onSubmit={(e) => { e.preventDefault(); addDed.mutate({ employee_id: Number(ded.employee_id), year: ym.year, month: ym.month, kind: ded.kind, amount: Number(ded.amount), note: ded.note || null }) }}>
+          <div><label className="label" htmlFor="dd-emp">Employee</label>{pick(ded.employee_id, (v) => setDed({ ...ded, employee_id: v }), 'dd-emp')}</div>
+          <div><label className="label" htmlFor="dd-kind">Kind</label><select id="dd-kind" className="input" value={ded.kind} onChange={(e) => setDed({ ...ded, kind: e.target.value })}>{DEDUCTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+          <div><label className="label" htmlFor="dd-amount">Amount</label><input id="dd-amount" type="number" min="1" step="0.01" className="input" required value={ded.amount} onChange={(e) => setDed({ ...ded, amount: e.target.value })} /></div>
+          <div><label className="label" htmlFor="dd-note">What for</label><input id="dd-note" className="input" placeholder={ded.kind === 'fine' ? 'the act or omission (required)' : ''} value={ded.note} onChange={(e) => setDed({ ...ded, note: e.target.value })} /></div>
+          <button className="btn-primary" disabled={addDed.isPending}><Plus size={15} /> Add</button>
+          {dedErr && <p className="md:col-span-5 text-sm text-red-700 flex items-start gap-1.5" role="alert" data-testid="ded-error"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {dedErr}</p>}
+        </form>
+        {deds.isLoading ? <LoadingSpinner /> : (
+          <div className="card divide-y divide-slate-100" data-testid="ded-list">
+            {deds.data.length === 0 && <p className="p-4 text-sm text-slate-400">No deductions this month.</p>}
+            {deds.data.map((d) => (
+              <div key={d.id} className="flex items-center gap-3 p-3 text-sm">
+                <span className="flex-1"><span className="font-medium">{d.employee_name}</span> · {DEDUCTIONS.find(([v]) => v === d.kind)?.[1]}{d.note ? `: ${d.note}` : ''}</span>
+                {d.source === 'sheet' && <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700 whitespace-nowrap" data-testid={`ded-sheet-${d.id}`}>from the sheet</span>}
+                <span className="font-medium text-red-600">− {money(d.amount, 'INR')}</span>
+                <button className="p-1 text-slate-400 hover:text-red-600" aria-label={`Delete deduction ${d.id}`} onClick={() => delDed.mutate(d.id)}><Trash2 size={14} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Contractors: challans and licences */
+function ChallanUpload({ row, kind, ym, onDone }) {
+  const [busy, setBusy] = useState(false)
+  const [challan_no, setNo] = useState('')
+  const upload = async (file) => {
+    if (!file) return
+    const fd = new FormData()
+    Object.entries({ agency_id: row.agency_id, year: ym.year, month: ym.month, kind, challan_no }).forEach(([k, v]) => fd.append(k, v))
+    fd.append('file', file)
+    setBusy(true)
+    try { await api.post('/api/compliance/challans', fd); toast.success(`${kind.toUpperCase()} challan uploaded for ${row.agency}`); setNo(''); onDone() }
+    catch (e) { toast.error(errorText(e, 'Could not upload')) } finally { setBusy(false) }
+  }
+  const c = row[kind]
+  return (
+    <div className="flex items-center gap-2">
+      {c ? <button className="text-xs text-brand-700 underline" onClick={() => saveBlob(`/api/compliance/challans/${c.id}/file`)}>{c.challan_no || c.file_name}</button>
+        : <span className={`text-xs ${row.missing.includes(kind) ? 'text-red-600 font-medium' : 'text-slate-400'}`}>{row.missing.includes(kind) ? 'Missing' : '—'}</span>}
+      <input aria-label={`${kind.toUpperCase()} challan no. for ${row.agency}`} className="input py-1 text-xs w-28" placeholder="Challan no." value={challan_no} onChange={(e) => setNo(e.target.value)} />
+      <label className="btn-secondary text-xs cursor-pointer" aria-label={`Upload ${kind} challan for ${row.agency}`}>
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+        <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" data-testid={`challan-${kind}-${row.agency_id}`} onChange={(e) => upload(e.target.files?.[0])} />
+      </label>
+    </div>
+  )
+}
+
+function Contractors() {
+  const qc = useQueryClient()
+  const [ym, setYm] = useState(lastMonth)
+  const { data, isLoading } = useQuery({ queryKey: ['challans', ym], queryFn: () => api.get(`/api/compliance/challans?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
+  const refresh = () => qc.invalidateQueries({ queryKey: ['challans'] })
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">Each agency's PF and ESI challans for the month, and its contract labour licence (Agencies page). Missing ones are flagged.</p>
+        <MonthPicker id="ch" value={ym} onChange={setYm} />
+      </div>
+      {isLoading ? <LoadingSpinner /> : data.rows.length === 0 ? <p className="text-sm text-slate-400">No active agencies.</p> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm min-w-[720px]" data-testid="challans-table">
+            <thead className="table-head"><tr>{['Agency', 'Staff', 'Licence', 'PF challan', 'ESI challan'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.rows.map((r) => (
+                <tr key={r.agency_id} data-testid={`challan-row-${r.agency_id}`}>
+                  <td className="px-4 py-3 font-medium">{r.agency}</td><td className="px-4 py-3">{r.staff}</td>
+                  <td className="px-4 py-3">{r.licence === 'ok' ? <span className="text-xs text-green-700">{r.licence_no}{r.licence_expiry ? ` · until ${r.licence_expiry}` : ''}</span>
+                    : <span className="text-xs font-medium text-red-600">{r.licence === 'expired' ? `Expired ${r.licence_expiry}` : 'No licence on file'}</span>}</td>
+                  <td className="px-4 py-3"><ChallanUpload row={r} kind="pf" ym={ym} onDone={refresh} /></td>
+                  <td className="px-4 py-3"><ChallanUpload row={r} kind="esi" ym={ym} onDone={refresh} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Statutory bonus */
+function Bonus() {
+  const now = new Date()
+  const [fy, setFy] = useState(now.getMonth() >= 3 ? now.getFullYear() - 1 : now.getFullYear() - 2)
+  const { data, isLoading } = useQuery({ queryKey: ['bonus', fy], queryFn: () => api.get(`/api/compliance/bonus?fy=${fy}`).then((r) => r.data) })
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">Payment of Bonus Act, from the computed payroll: staff up to the eligibility salary who worked 30 days or more, on wages capped at the ceiling (or the minimum wage), at the entity's bonus %.</p>
+        <div className="flex items-center gap-2">
+          <select aria-label="Financial year" className="input w-44 py-1.5" value={fy} onChange={(e) => setFy(Number(e.target.value))}>
+            {Array.from({ length: 5 }, (_, i) => now.getFullYear() - i).map((y) => <option key={y} value={y}>FY {y}–{String(y + 1).slice(2)}</option>)}
+          </select>
+          <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/bonus.xlsx?fy=${fy}`)}><Download size={14} /> Excel</button>
+        </div>
+      </div>
+      {isLoading ? <LoadingSpinner /> : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]" data-testid="bonus-table">
+            <thead className="table-head"><tr>{['Employee', 'Months', 'Paid days', 'Bonus wages', '%', 'Bonus'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.rows.length === 0 && <tr><td colSpan={6} className="px-4 py-3 text-slate-400">No payroll computed in {data.label}.</td></tr>}
+              {data.rows.map((r) => (
+                <tr key={r.employee_id}><td className="px-4 py-3 font-medium">{r.name}</td><td className="px-4 py-3">{r.months}</td><td className="px-4 py-3">{r.paid_days}</td>
+                  <td className="px-4 py-3">{money(r.bonus_wages, r.currency)}</td><td className="px-4 py-3">{r.percent}</td>
+                  <td className="px-4 py-3">{r.eligible ? <span className="font-medium">{money(r.bonus, r.currency)}</span> : <span className="text-xs text-slate-400">Not eligible: {r.why_not}</span>}</td></tr>
+              ))}
+            </tbody>
+            {data.rows.length > 0 && <tfoot><tr><td colSpan={5} className="px-4 py-3 text-right font-semibold">Total</td><td className="px-4 py-3 font-semibold">{money(data.total, 'INR')}</td></tr></tfoot>}
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────── Full & final settlement */
+function Settlement() {
+  const qc = useQueryClient()
+  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', extras: [] })
+  const [preview, setPreview] = useState(null)
+  const list = useQuery({ queryKey: ['settlements'], queryFn: () => api.get('/api/compliance/settlements').then((r) => r.data) })
+  const body = () => ({ employee_id: Number(form.employee_id), last_working_day: form.last_working_day, reason: form.reason,
+    notice_shortfall_days: Number(form.notice_shortfall_days || 0), extra_items: form.extras.filter((x) => x.label && x.amount !== '').map((x) => ({ label: x.label, amount: Number(x.amount) })) })
+  const run = useMutation({ mutationFn: (b) => api.post('/api/compliance/settlements/preview', b).then((r) => r.data), onSuccess: setPreview, onError: (e) => toast.error(errorText(e, 'Could not work it out')) })
+  const save = useMutation({
+    mutationFn: (b) => api.post('/api/compliance/settlements', b).then((r) => r.data),
+    onSuccess: (s) => { qc.invalidateQueries({ queryKey: ['settlements'] }); toast.success(`Full & final saved for ${s.employee_name} (draft)`) },
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
+  })
+  const approve = useMutation({
+    mutationFn: (id) => api.post(`/api/compliance/settlements/${id}/approve`).then((r) => r.data),
+    onSuccess: (s) => { qc.invalidateQueries({ queryKey: ['settlements'] }); qc.invalidateQueries({ queryKey: ['loans'] }); toast.success(`Full & final approved: ${s.employee_name}`) },
+    onError: (e) => toast.error(errorText(e, 'Could not approve')),
+  })
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">On exit: the last month's salary to the last working day, unused earned leave, gratuity (5 years' service; 15/26 of the monthly basic a year), less notice not served and loan balances. Save as a draft, then approve.</p>
+      <form className="card p-4 space-y-3" data-testid="fnf-form" onSubmit={(e) => { e.preventDefault(); run.mutate(body()) }}>
+        <div className="grid gap-3 md:grid-cols-4">
+          <div><label className="label" htmlFor="fnf-emp">Employee</label>
+            <EmployeePick id="fnf-emp" required value={form.employee_id} onChange={(e) => { setForm({ ...form, employee_id: e.target.value }); setPreview(null) }}
+              placeholder="Select…" optionLabel={(p) => p.name} /></div>
+          <div><label className="label" htmlFor="fnf-lwd">Last working day</label><input id="fnf-lwd" type="date" className="input" required value={form.last_working_day} onChange={(e) => setForm({ ...form, last_working_day: e.target.value })} /></div>
+          <div><label className="label" htmlFor="fnf-reason">Reason</label><select id="fnf-reason" className="input" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+          <div><label className="label" htmlFor="fnf-notice">Notice days not served</label><input id="fnf-notice" type="number" min="0" step="0.5" className="input" value={form.notice_shortfall_days} onChange={(e) => setForm({ ...form, notice_shortfall_days: e.target.value })} /></div>
+        </div>
+        {form.extras.map((x, i) => (
+          <div key={i} className="grid grid-cols-[2fr_1fr_auto] gap-2">
+            <input aria-label={`Extra item ${i + 1}`} className="input py-1" placeholder="e.g. pending bonus / damage" value={x.label} onChange={(e) => setForm({ ...form, extras: form.extras.map((y, j) => (j === i ? { ...y, label: e.target.value } : y)) })} />
+            <input aria-label={`Extra amount ${i + 1}`} className="input py-1" type="number" step="0.01" placeholder="+ pay / − recover" value={x.amount} onChange={(e) => setForm({ ...form, extras: form.extras.map((y, j) => (j === i ? { ...y, amount: e.target.value } : y)) })} />
+            <button type="button" className="p-1 text-slate-400" onClick={() => setForm({ ...form, extras: form.extras.filter((_, j) => j !== i) })}><X size={14} /></button>
+          </div>
+        ))}
+        <div className="flex gap-2 justify-end">
+          <button type="button" className="btn-secondary text-xs" onClick={() => setForm({ ...form, extras: [...form.extras, { label: '', amount: '' }] })}><Plus size={13} /> Item</button>
+          <button className="btn-secondary" disabled={run.isPending}>{run.isPending && <Loader2 size={15} className="animate-spin" />} Work it out</button>
+          <button type="button" className="btn-primary" disabled={!preview || save.isPending} onClick={() => save.mutate(body())}>Save draft</button>
+        </div>
+      </form>
+      {preview && (
+        <div className="card p-4 space-y-2" data-testid="fnf-preview">
+          <p className="font-semibold text-slate-900">{preview.employee_name}</p>
+          {preview.warnings.map((w) => <p key={w} className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="shrink-0 mt-0.5" />{w}</p>)}
+          <table className="w-full text-sm"><tbody className="divide-y divide-slate-100">
+            {preview.items.map((i, k) => (
+              <tr key={k}><td className="py-2">{i.label}<span className="block text-xs text-slate-400">{i.detail}</span></td>
+                <td className={`py-2 text-right font-medium ${i.amount < 0 ? 'text-red-600' : ''}`}>{money(i.amount, preview.currency)}</td></tr>
+            ))}
+            <tr><td className="py-2 font-semibold">{preview.total < 0 ? 'They owe the company' : 'Total payable'}</td><td className={`py-2 text-right text-lg font-bold ${preview.total < 0 ? 'text-red-700' : 'text-brand-700'}`} data-testid="fnf-total">{money(Math.abs(preview.total || 0), preview.currency)}</td></tr>
+          </tbody></table>
+        </div>
+      )}
+      {list.data?.length > 0 && (
+        <div className="card divide-y divide-slate-100" data-testid="fnf-list">
+          {list.data.map((s) => (
+            <div key={s.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+              <span className="flex-1"><span className="font-medium">{s.employee_name}</span> · last day {s.last_working_day} · {s.reason.replaceAll('_', ' ')}</span>
+              <span className="font-semibold">{money(s.total, s.currency)}</span><Badge s={s.status} />
+              <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/settlements/${s.id}.xlsx`)}><Download size={13} /> Excel</button>
+              {s.status === 'draft' && <button className="btn-primary text-xs" aria-label={`Approve full and final of ${s.employee_name}`} onClick={() => approve.mutate(s.id)}><Check size={13} /> Approve</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* India factory compliance (Phase 6 B). Managers see the overtime tab (their team); HR sees everything. */
+export default function Compliance() {
+  const { user, can } = useAuth()
+  const isHR = user?.role === 'admin'
+  const [params, setParams] = useSearchParams()
+  const tabs = [['overtime', 'Overtime', Timer],
+    ...(isHR ? [['files', 'Monthly files', FileDown], ...(can('payroll.compute') ? [['dues', 'Dues & challans', Receipt]] : []), ['wages', 'Minimum wages', Scale], ['rates', 'PT & LWF', Landmark],
+      ['deductions', 'Loans & deductions', HandCoins], ['contractors', 'Contractors', HardHat], ['bonus', 'Bonus', Gift], ['fnf', 'Full & final', LogOut]] : [])]
+  const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'overtime'
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="page-title flex items-center gap-2"><Scale size={22} className="text-brand-600" /> Compliance</h1>
+        <p className="text-sm text-slate-500 mt-0.5">India factory compliance and Gulf payroll files: overtime rules, statutory files and registers, wages, deductions and exits. Every rate is data, to confirm with your compliance advisor.</p>
+      </div>
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
+        {tabs.map(([key, label, Icon]) => (
+          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
+            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
+            <Icon size={15} /> {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'overtime' && <Overtime isHR={isHR} />}
+      {isHR && tab === 'files' && <Files />}
+      {isHR && tab === 'dues' && <StatutoryDues />}
+      {isHR && tab === 'wages' && <MinimumWages />}
+      {isHR && tab === 'rates' && <StatutoryRates />}
+      {isHR && tab === 'deductions' && <LoansDeductions />}
+      {isHR && tab === 'contractors' && <Contractors />}
+      {isHR && tab === 'bonus' && <Bonus />}
+      {isHR && tab === 'fnf' && <Settlement />}
+    </div>
+  )
+}

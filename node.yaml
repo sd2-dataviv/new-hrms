@@ -1,0 +1,11 @@
+# HRMS on WorkflowHub (zip root, next to docker-compose.yml).
+name: HRMS
+key: hrms                  # permanent id: uploading the same key again adds a new version
+description: HR management with payroll, leave, attendance (desktop agent + face recognition), documents and an AI assistant.
+
+# No "path" here on purpose: that is what makes this an APPLICATION (something to open),
+# not a NODE (something to call). 5175 is the container port of hr-frontend (nginx: the
+# page + /api proxy to hr-backend).
+entrypoint:
+  type: http
+  port: 5175

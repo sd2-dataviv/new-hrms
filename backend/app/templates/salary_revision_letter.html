@@ -1,0 +1,31 @@
+{% extends "_base_letter.html" %}
+{# Phase 15 D: a pay change (job changes and pay revision cycles).
+   revised_salary = the new amount; message = the pay before, as text ("Rs. 20,000.00 per month");
+   remarks = how it is paid ("per month" / "per day" / "per hour"); note = an optional line. #}
+
+{% block title %}SALARY REVISION LETTER{% endblock %}
+{% block subtitle %}PRIVATE &amp; CONFIDENTIAL{% endblock %}
+
+{% block content %}
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>We are pleased to inform you that your pay has been revised with effect from
+     <b>{{ effective_date or today }}</b>.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    {% if message %}<tr><td class="k">Pay Until Now</td><td>{{ message }}</td></tr>{% endif %}
+    <tr><td class="k">Revised Pay</td><td><b>{{ currency_label }} {{ revised_salary | inr }}</b> {{ remarks }}</td></tr>
+    <tr><td class="k">Effective Date</td><td>{{ effective_date or today }}</td></tr>
+  </table>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>The revised pay will be reflected in your payslip from the effective date; any amount due for a month
+     already paid is paid as arrears with the next salary. All other terms and conditions of your employment
+     remain unchanged.</p>
+
+  <p>We appreciate your contribution and look forward to your continued growth with {{ company.name }}{{ '' if company.name.endswith('.') else '.' }}</p>
+{% endblock %}

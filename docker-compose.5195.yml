@@ -1,0 +1,12 @@
+# 5195 (testers' site): starts again by itself after Docker Desktop or the PC restarts
+services:
+  db:
+    restart: unless-stopped
+  backend:
+    restart: unless-stopped
+  backend-hr:
+    restart: unless-stopped
+  face-stub:
+    restart: unless-stopped
+  frontend:
+    restart: unless-stopped

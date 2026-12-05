@@ -1,0 +1,7384 @@
+# From factory attendance to a complete enterprise HRMS: gap analysis and roadmap
+
+*Research, 13 Nov 2026. We compared this product against Darwinbox, Keka, greytHR, Zoho People / Recruit, Workday, SAP SuccessFactors, Oracle HCM, BambooHR, Rippling, Personio and HiBob. The sources are vendor product and help pages; the research notes are in the session.*
+
+## 1. What we have today (phases 0–9)
+
+| Area | Built |
+|---|---|
+| Core HR & org | Employees, departments, companies (entities) per country, divisions, sites, scoped HR, bulk import, employee codes |
+| Attendance | CCTV face (primary), ZKTeco / eSSL machines, phone (GPS geofence, liveness), kiosk, offline punches, shifts and rosters, corrections, timesheet sign-off, TimeGuard anomaly detection |
+| Leave | Policies, half-day / short leave, comp-off, carry-forward, multi-level approval |
+| Payroll | India (PF, ESI, PT, LWF, TDS, minimum wage, Factories Act) and six Gulf countries (WPS, GOSI, GPSSA, …); payroll runs, loans, F&F, statutory files, Tally / GL export |
+| Contract labour | Agencies, daily / hourly pay, contractor statements |
+| Shop floor | Piece rates, skills matrix, line staffing, canteen, safety and PPE |
+| Performance | Goals, AI-written reviews (basic) |
+| Documents | Letters (offer, appointment, relieving, …), uploads, HR policies |
+| Communication | Notifications, broadcasts, WhatsApp / SMS, Hindi / Arabic |
+| Analytics | Dashboards, attrition, factory dashboard, scheduled reports, AI assistant |
+| Integrations | ERP API (read and write), webhooks, Tally, face model, devices |
+| Mobile | Installable web app (PWA) for punching and self-service |
+
+## 2. What a complete enterprise HRMS has that we don't
+
+| # | Module | Missing pieces | Seen in |
+|---|---|---|---|
+| 1 | **Recruitment (ATS)** | Requisitions with approval; job openings; careers page plus QR / WhatsApp apply (for bulk factory hiring); candidate pipeline (kanban); interview scheduling and scorecards; offers with approval, expiry and e-sign | Zoho Recruit, Keka Hire, Darwinbox |
+| 2 | **Pre-boarding** | Candidate portal; document and statutory details collection (PAN, Aadhaar, UAN, bank, passport / visa); document verification; background verification (BGV) vendor hook; e-sign; welcome message; buddy | Keka, SuccessFactors, BambooHR |
+| 3 | **Onboarding journeys** | Checklist templates by entity / site / role / worker type; tasks for HR, IT, Admin, Manager and the new hire; due dates relative to the joining day (D-7 … D+90); reminders and escalation; a journey dashboard | Oracle Journeys, HiBob, Rippling |
+| 4 | **Probation and confirmation** | Probation end date from policy; 30 / 60 / 90-day check-ins; confirm / extend / terminate; confirmation letter; status change | Keka, greytHR |
+| 5 | **Job changes** | Effective-dated job history; transfer / promotion / role change with approvals and letters; position management | Workday, SuccessFactors |
+| 6 | **Offboarding** | Resignation from self-service; notice period and shortfall; clearance checklist (IT, Admin, Finance, Manager, Assets); exit interview; access revocation; alumni access to payslips (F&F already exists) | greytHR, Keka, Rippling |
+| 7 | **Workflow engine** | No-code approvals: conditions, multi-level, parallel steps, delegation, reminders, escalation, SLAs. Our approvals are written into each module | Workday BPF, Rippling, Darwinbox |
+| 8 | **Inbox / approvals hub** | One place for every pending approval and task, bulk approve, one tap on mobile | Workday, BambooHR |
+| 9 | **Custom fields and forms** | HR adds fields to employee, candidate and other records, usable in workflows and reports | HiBob, SAP MDF, Zoho |
+| 10 | **Expenses and travel** | Claims with receipt photo / OCR; per-diem; limits; advances; approval by amount; paid through payroll | Darwinbox, Rippling, Zoho |
+| 11 | **Helpdesk (HR cases)** | Tickets by category, owners, SLAs and escalation; knowledge base; AI answers first | Keka, Zoho, greytHR |
+| 12 | **Assets** | Inventory; issue on Day 1; recovery at exit (PPE exists on the shop floor) | greytHR, Keka |
+| 13 | **Employee self-service extras** | Profile change requests (approved); India tax declarations and proofs (12BB, Form 16); nominations; document vault with expiry; directory and org chart | All of them |
+| 14 | **Learning (LMS)** | Courses; mandatory safety induction before the first shift; compliance training with due dates; certificates linked to the skills matrix | SuccessFactors, Darwinbox |
+| 15 | **Performance (full)** | Review cycles (self, manager, 360); calibration and 9-box; performance improvement plans; OKRs; continuous feedback | Workday, Keka, HiBob |
+| 16 | **Compensation planning** | Pay bands; merit / bonus cycles with budgets; approvals; then to payroll | Workday, HiBob |
+| 17 | **Benefits and insurance** | Plans, dependants, enrolment, insurance (group mediclaim) | Workday, Rippling, greytHR |
+| 18 | **Engagement** | Pulse surveys, eNPS, recognition (kudos), birthdays and anniversaries, announcements feed | HiBob, greytHR, Keka |
+| 19 | **Enterprise security** | MFA; standard SSO (SAML / OIDC, today only through WorkflowHub); SCIM; field-level security; data retention and consent (DPDP Act, GDPR); WCAG accessibility | All enterprise vendors |
+| 20 | **Report builder** | HR builds their own reports (fields, filters, schedule) | greytHR (100+ reports), Workday |
+
+## 3. Error handling: where we stand and the standard to adopt
+
+**Today**
+- **Client:**
+  - No React error boundary, so a crash in a page leaves a white screen.
+  - The error-message helper is copied into 25 pages.
+  - Messages differ from page to page.
+- **Server:**
+  - No handler for unexpected errors: the user just sees "Internal Server Error".
+  - No request ID.
+  - The `detail` of an error is sometimes text, sometimes a list, sometimes an object, and there are no error codes.
+  - Idempotency exists only for punches (`client_uuid`).
+
+**The standard (Phase 10)**
+- **Server:**
+  - Every error is RFC 9457 *problem details* (`type`, `title`, `status`, `detail`, a stable `code`, field `errors[]`, and the `request_id`).
+  - Unexpected errors are logged with the request ID and answered politely.
+  - An `Idempotency-Key` on every create or money action (offline replays, payroll, F&F, imports).
+  - Records that are edited at the same time get version checks (ETag / If-Match → 412).
+  - Every 429 carries `Retry-After`.
+- **Client:**
+  - One error module: plain-language text, field errors shown on the fields, and a "Reference: abc123" for support.
+  - An error boundary per page, with a "Try again" button.
+  - Retry with backoff for network / 5xx errors only.
+  - Form drafts are kept.
+  - Destructive and money actions always ask first.
+  - Offline queues show their sync status.
+
+## 4. The pipeline: from selected candidate to regular employee
+
+```
+Requisition ─approved─► Job opening ─► Candidate: Applied → Screening → Interview(s) → Selected
+   │                                                                              │
+   │                                         Offer (approval if above the band) ─► e-sign ─► Accepted
+   ▼                                                                              │
+PRE-BOARDING (Accepted → Day 1)                                                   ▼
+  candidate portal / WhatsApp link: personal, bank, PAN / Aadhaar / UAN (India) or passport / visa / ID (Gulf),
+  nominations, documents, a selfie / face photos ─► HR verifies ─► BGV (vendor) ─► appointment letter e-sign
+  journey tasks start at D-7: IT, Admin (ID card, PPE, locker), Manager (buddy, first-day plan)
+                                                                                  │
+DAY 1 ("hired": automatic)                                                        ▼
+  employee record from the candidate (no retyping) · employee code from the series · login (temporary password / OTP)
+  site, shift, line, reporting manager, leave policy, holiday calendar · payroll from the joining day (first month pro rata)
+  face enrolment from the pre-boarding photos ─► the CCTV recognises them on day 1 · device user ID to the machines
+  assets / PPE issued · safety induction course assigned (must be done before the first shift) · welcome on WhatsApp
+  webhook employee.created ─► the client's IT / AD creates the email and app accounts
+                                                                                  │
+PROBATION (automatic dates from the policy)                                       ▼
+  30 / 60 / 90-day check-ins to the manager (reminders, escalation) ─► confirm / extend / terminate
+  ─► HR approves ─► confirmation letter (e-sign) ─► status "confirmed"; confirmed-only benefits and leave unlock
+                                                                                  │
+REGULAR EMPLOYEE                                                                  ▼
+  effective-dated job changes (transfer, promotion: approvals, letter, payroll), reviews, training, expenses, helpdesk
+                                                                                  │
+SEPARATION                                                                        ▼
+  resignation (self-service) ─► approvals ─► last day from the notice period ─► clearance tasks (IT, Admin, Finance,
+  Assets, handover) ─► exit interview ─► F&F (exists) ─► relieving / experience letter ─► access revoked
+  (webhook employee.deactivated) ─► alumni: payslips and Form 16
+```
+
+**How the automation works:** a small rules engine.
+- **When** an event happens (`offer.accepted`, `employee.hired`, `probation.due`, `resignation.approved`, …) …
+- **… and** the conditions match (entity, site, role, worker type) …
+- **… then** it runs actions: create a journey of tasks, send WhatsApp / email, generate a letter, assign a shift / course / asset, or fire a webhook.
+- **Tasks** have an owner role, a due day relative to the event, reminders and escalation.
+- **The templates are data**, so each client sets them up without code.
+
+## 5. Roadmap (proposed order)
+
+| Phase | Scope | Why this order |
+|---|---|---|
+| **10. Platform foundation** | Error standard (server and client, see §3); workflow and rules engine (approvals, SLAs, delegation, escalation); unified Inbox; custom fields; global search | Every later module uses these. Error handling was asked for explicitly |
+| **11. Recruitment (ATS)** | Requisitions, openings, careers page and QR / WhatsApp apply, pipeline, interviews, scorecards, offers with e-sign | The start of the pipeline |
+| **12. Pre-boarding → onboarding → probation → confirmation** | §4 from offer acceptance to confirmation, journeys and templates | The pipeline asked about |
+| **13. Job changes and offboarding** | Effective-dated job history, transfers and promotions, resignation, clearance, exit interview, access revocation, alumni | Completes the lifecycle |
+| **14. Employee services** | Expenses and travel, helpdesk with SLA and AI answers, assets, document vault and e-sign, India tax declarations, profile changes, directory and org chart | Daily use by everyone |
+| **15. Talent** | Full performance cycles, OKRs, compensation planning *(LMS dropped 2026-11-16: not needed)* | |
+| **16. Engagement** | Surveys and eNPS, recognition, feed, birthdays | |
+| **17. Enterprise security and admin** | MFA, SAML / OIDC, SCIM, field-level security, retention and consent, report builder, WCAG audit | Needed before enterprise sales; parts can move earlier |
+| **18. (Optional) native mobile app** | Android first, if the PWA isn't enough | |
+
+Every phase follows the usual gate: a plan, then your OK, then building it, unit / integration / HR-only / Playwright tests, a Claude in Chrome walkthrough, and your manual checklist.
+
+---
+
+## 6. Phase 10: as built (2026-11-13)
+
+### 10 A: error handling, both sides
+- **Server** (`app/core/errors.py`):
+  - Every error is RFC 9457 problem details: `type`, `title`, `status`, a stable `code`, `detail` (old shape kept, so existing screens still work), `request_id`, `instance`, and `errors[{field, message}]` for field problems.
+  - A handler's own `HTTPException(422, [{loc, msg}])` (custom fields) gets the same `errors[]`.
+  - Every response carries `X-Request-ID`; the client may send its own.
+  - An unexpected error is logged and the user sees "Something went wrong… reference <id>", never internals.
+  - A 429 says when to retry (`Retry-After`).
+- **Safe retries** (`app/core/idempotency.py`):
+  - A write carrying an `Idempotency-Key` runs once; a retry gets the saved answer (`Idempotency-Replayed: true`).
+  - The same key with a different body → 422 `idempotency_key_reused`; the same key still running → 409.
+  - Failed writes are not kept, so a retry runs again. Records are kept 24 hours (nightly purge).
+- **Edit conflicts:** an employee record carries a `version`. Saving with `If-Match` on an old copy → 412 `edit_conflict` ("changed by someone else… reload"); nothing is overwritten.
+- **Client** (`src/services/errors.js`, `api.js`, `ErrorBoundary.jsx`):
+  - One `errorText()` instead of 25 copies, with plain-language offline, 429 and 5xx messages (with the reference).
+  - `fieldErrors()` puts server field errors next to the right input.
+  - Each write gets an `Idempotency-Key`. GETs and keyed writes are retried twice on a network error, 502, 503 or 504, with backoff.
+  - A crashing page shows "Try again" with a reference instead of a blank screen.
+- **Migration:** `a5b6c7d8e9f1`.
+
+### 10 B: Inbox, search, custom fields
+- **Inbox** (`/inbox`, every user):
+  - Shows everything waiting on you: leave, overtime, corrections and portal access, plus HR reminders (unknown faces, payroll drafts, login sheets, safety incidents, failing webhooks).
+  - Approve or reject right there, one at a time or in bulk, with a note where one is needed. Overdue items (48 h+) come first.
+  - The sidebar badge shows the count.
+- **Ctrl K search:**
+  - Finds pages, people and sites. HR sees everyone; managers see full details for their team and the directory for others.
+  - Fully keyboard-driven.
+- **Custom fields** (Organisation → Custom fields, HR):
+  - Field types: text, number, date, select or yes/no; optionally required, shown in the list, or editable by the employee.
+  - Values are checked by type on create, edit, bulk import (each field becomes a column) and the v1 API.
+  - Employees fill their own fields from their dashboard.
+- **Migration:** `b6c7d8e9f0a2`.
+
+### 10 C: workflow engine
+- **Stand-in / delegation** (Workflow → Stand-in):
+  - "While I'm away, X approves for my team", with dates. It works through the existing manager check (`is_manager_of`, `team_member_ids`), so leave, overtime, corrections, timesheets and the Inbox all honour it.
+  - A stand-in never decides their own request.
+  - Only managers or HR can stand in. HR can set one up for any manager. It can be ended at any time.
+  - The picker lists active managers and HR (`GET /workflow/approvers`).
+- **Approval reminders** (HR):
+  - Per kind, two times in hours: after the first, the approver (and any stand-in) is reminded; after the second, the skip-level manager and HR are told.
+  - Each message is sent once per request. It runs every 30 minutes, and HR has a "Run now" button.
+  - Defaults: leave 24/48, overtime 12/24, corrections 24/72.
+- **Automations** (HR):
+  - "When <event> and <conditions>, then notify / create a task for the employee / their manager / HR." Uses the same 14 events as webhooks.
+  - Conditions: eq, ne, in, contains, ≥, ≤, >, <. Titles and messages can use `{field}` placeholders.
+  - Each run is logged (OK / failed). A broken rule never breaks the HR action that fired it.
+  - Starter templates: new joiner ID card, long leave, safety incident.
+- **Migration:** `c7d8e9f0a1b3`.
+
+### Tests added
+- **Unit:** `test_errors_and_idempotency.py` (6), `test_inbox_custom_fields.py` (4), `test_workflow.py` (9).
+- **Integration:** `test_errors_api.py` (3 + 1 HR-only), `test_workflow_api.py` (5 + 1 HR-only).
+- **Playwright:** `errors.spec.js` (2), `inbox.spec.js` (3), `workflow.spec.js` (3).
+- **Migration roundtrip:** all three Phase 10 migrations, down and up.
+
+---
+
+## 7. Plan: from selected candidate to regular employee, and out (draft for approval, 2026-11-13)
+
+This replaces roadmap rows 11–13 with the order the client asked for. It starts from a **selected candidate**, which is how factory hiring works today (walk-ins, contractors, referrals), and runs through to exit. Recruitment sourcing (requisitions, careers page, interviews, scorecards) moves to the phase after (the old "11. ATS"), and it will feed the same Candidate record.
+
+Everything runs on the Phase 10 C engine ("when this event happens and these conditions match, do this"), extended with **journeys**: task lists that are data, so each client sets them up without code.
+
+### What exists already and is reused
+- **Documents:** letter templates for offer, appointment, promotion and relieving letters (`routers/documents.py`).
+- **Pay and kit:** F&F (`compliance /settlements`, gratuity, encashment); PPE issue (`shopfloor`).
+- **Setup tools:** the login sheet with a password change at first login (8A); bulk face enrolment (`bulk_import.run_face_batch`); shift rosters.
+- **Messaging and engine:** WhatsApp/SMS (7B); webhooks `employee.created` / `employee.deactivated` (8B); tasks, notifications, the Inbox, automations and SLA reminders (10).
+- **Gap found:** `employees.join_date` is the record's creation time and cannot be edited, and payroll ignores it. Someone who joins on the 15th is paid for the weekly offs and holidays before the 15th. Phase 11 D adds a real joining date and fixes payroll: nothing is paid before the joining day, or after the last working day (Phase 13).
+
+### Phase 11: offer → pre-boarding → Day 1 (four parts, each gated)
+
+**11 A. Journeys engine**
+- **`JourneyTemplate`:**
+  - kind: pre-boarding, onboarding, probation, confirmation or exit
+  - name, and whether it is active
+  - conditions: entity, site, department, employment type, and worker type (contractor, piece or daily)
+- **`JourneyStep`:**
+  - title, required or not, type, and help text
+  - owner: HR, IT, Admin, Stores, Finance, the manager, the buddy, the employee or the candidate
+  - day offset from the anchor date (the joining day or the last day), e.g. −7, 0, +30
+- **Step types:**
+  - `checklist`: tick it
+  - `form`: custom fields from 10 B
+  - `upload`: a document
+  - `acknowledge`: read a policy or watch a video
+  - `issue_ppe` / `issue_asset`
+  - `letter`: generate and e-sign
+  - `webhook`: call the client's IT
+  - `whatsapp`
+- **`Journey`:** one per person per kind, with its template, anchor date, status and progress %.
+- **`JourneyTask`:**
+  - due date and status (open, done, skipped with a reason, or blocked)
+  - assignee, resolved from the owner, e.g. the manager of *this* person or the site's IT person
+  - who did it and when, the evidence, and a note
+- **Daily job:** due today → remind the owner; overdue → escalate to their manager and HR, once each (the 10 C pattern). Tasks show in the Inbox.
+- **New automation actions:** `start_journey`, `send_whatsapp`, `generate_letter`, `call_webhook`. Notify and task already exist.
+- **New events:** `offer.sent`, `offer.accepted`, `offer.declined`, `preboarding.submitted`, `preboarding.verified`, `employee.hired`, `probation.checkin_due`, `probation.decided`, `employee.confirmed`, `resignation.submitted`, `resignation.approved`, `employee.exited`. Each is also a webhook.
+- **Seeded templates:** India factory worker, India staff, Gulf worker (visa, medical and Emirates ID / Iqama steps), and a short contractor one. HR can copy and edit them.
+- **UI:**
+  - Organisation → Journeys: the template editor, with drag to reorder, a day-offset timeline, and a preview ("for a welder at Pune").
+  - A person's journey: a timeline with progress.
+  - My tasks: in the Inbox.
+
+**11 B. Candidate and offer**
+- **`Candidate` record:**
+  - contact: name, phone (required; used for WhatsApp), and email (optional)
+  - placement: entity, site, department, designation, manager, shift, line, employment type and worker type
+  - pay: pay basis, and salary or rate
+  - joining: the proposed joining date, the source (walk-in, referral, agency or portal), and who referred them
+- **Candidate status:** selected → offered → accepted, declined or expired → pre-boarding → ready → hired. A candidate can also be dropped, with a reason.
+- **Duplicate check:** on phone, ID number and email, including people who left. If it matches someone who left: "Rejoining? Link the old record."
+- **`Offer`:**
+  - Generated from the offer-letter template using the candidate's data.
+  - Approval is optional, needed when pay is above the grade's band; by default HR approves its own offers.
+  - Sent by WhatsApp, SMS or email as a link that expires (default 7 days).
+- **Accepting an offer:**
+  - The candidate opens the link. There is no login; the link carries a signed token that is single-purpose, hashed in the database, expiring and rate limited.
+  - An OTP goes to their phone, then they read the offer.
+  - **Accept** needs their typed full name and the OTP. **Decline** asks for a reason.
+  - On acceptance, a signed PDF is stored with an audit page: name, time, IP, phone, and the document's SHA-256.
+  - `offer.accepted` fires and starts the pre-boarding journey.
+- **UI:** People → Joiners.
+  - A pipeline board with columns Selected, Offered, Accepted, Pre-boarding, Ready and Hired, plus a list view.
+  - "Send offers" in bulk, and filters by site and joining week.
+
+**11 C. Pre-boarding portal** (on the candidate's phone; Hindi, Arabic or English)
+- **The link:** `/join/<token>` from the same token family. It is valid until 30 days after joining, asks for an OTP once per device, and saves as the candidate goes, so they can resume any time.
+- **Steps** (each one can be switched on or off per template):
+  1. **Personal:** name as on the ID, date of birth, gender, marital status, address, emergency contact.
+  2. **Bank:** India IFSC format plus the account number entered twice; Gulf IBAN with its checksum checked.
+  3. **IDs, India:** PAN (format check); Aadhaar, storing only the last 4 digits plus a masked copy (see decision 3); UAN if they had one before.
+  4. **IDs, Gulf:** passport (number, expiry), visa / Emirates ID / Iqama (number, expiry), labour card.
+  5. **Nominations:** PF / gratuity / insurance nominees, with shares that must add up to 100%.
+  6. **Documents:** photo, ID copies, education, the previous relieving letter. Type and size are checked; a phone photo is compressed in the browser.
+  7. **Face photos:** 3 live captures with on-screen guidance ("look straight, then a little left, then right"). The face model checks each one: one face, sharp, not too dark, and liveness if it is switched on. A bad photo is refused with the reason and retaken.
+  8. **Consent:** data processing (wording per India's DPDP Act 2023, UAE PDPL and KSA PDPL, for an advisor to confirm) and WhatsApp opt-in.
+  9. **Review and submit.**
+- **HR checks each section:** Verify, or Send back with a reason. The candidate gets a WhatsApp message saying exactly what to fix. Verified sections are locked.
+- **Background check (BGV):** status is not started, in progress, clear, or discrepancy (needs an HR decision), plus the report upload. It is vendor-neutral, so a vendor's API can plug in later (decision 4).
+- **Appointment letter:** generated, e-signed by the candidate (the same OTP signing), then countersigned by HR with a click.
+- **Ready to join:** when every required step is verified, the BGV is clear (or HR overrides it with a reason) and the letter is signed, the status becomes *ready*.
+- **Tasks from D-7:** the onboarding journey starts them automatically.
+  - IT: email / AD account, or a webhook.
+  - Admin: ID card, locker, and uniform and PPE sizes from the form.
+  - Manager: a buddy and the first-day plan.
+  - Stores: the PPE kit.
+
+**11 D. Day 1: hiring is automatic**
+- **When:** at 00:05 site time on the joining day, for candidates who are *ready*. HR can also press "Hire now", or "Postpone" with a new date (the journey's dates move with it).
+- **One transaction** creates the employee, reusing the 8A import checks so the rules are identical:
+  1. The employee record from the candidate's verified data, with no retyping, including custom fields, bank, IDs and nominees.
+  2. **Employee code** from a new **code series** per entity or site, e.g. `PN-{yyyy}-{seq:04}`. It has no gaps and is safe when two hires happen at once.
+  3. **Login:** a temporary password, sent by WhatsApp or put on a login sheet, with a password change at first login (8A).
+  4. **Joining date** (the new real column) is set to that day.
+  5. **Placement:** site, shift (a roster from that day), line, reporting manager, leave policy and holiday calendar.
+  6. **Payroll** counts from the joining day (the fix above), so the first month is pro rata.
+- **Face enrolment** uses the 3 verified photos, so the CCTV recognises them on Day 1. If the site has a ZKTeco device, a device user is queued.
+- **PPE and assets:** the template's steps become PPE issue rows (with sizes), and the employee acknowledges them in the app.
+- **Safety induction:** an `acknowledge` or video step, due before the first shift. If it is not done, the first punch is **flagged** in TimeGuard, not blocked (decision 6).
+- **Webhooks:** `employee.hired` and `employee.created` go to the client's IT (email / AD). A welcome WhatsApp sends the login and the first-day plan.
+- **If a step fails** (e.g. the face model is down), the hire still happens. That step becomes a red task such as "Face enrolment failed: retry", with the reason. There is never a half-made employee.
+
+### Phase 12: probation and confirmation
+- **Probation policy** per entity and employment type:
+  - Settings: the length, the check-in days (default 30 / 60 / 90), the longest extension allowed, and the notice period during probation.
+  - Country defaults (an advisor should confirm them):
+
+    | Country | Probation length |
+    |---|---|
+    | India | 6 months |
+    | UAE | at most 6 months |
+    | KSA | 90 days, extendable to 180 with written agreement |
+    | Qatar | at most 6 months |
+    | Kuwait | at most 100 days |
+    | Oman | at most 3 months |
+    | Bahrain | 3 to 6 months |
+
+- **Employee fields:** `employment_status` (pre-boarding, probation, confirmed, notice or exited), `probation_end` and `confirmed_on`. The migration sets existing people to confirmed, or to probation if they joined within the probation length.
+- **Check-ins:** at each check-in day the manager fills a form.
+  - Ratings of 1–5 for attendance, skill, safety and behaviour, plus a comment. HR can add custom questions.
+  - The attendance and lateness summary is prefilled from punches.
+  - Reminders and escalation apply.
+- **The decision** at the end is due 7 days before the probation ends:
+  - **Confirm:** HR approves, the confirmation letter (a new template) is e-signed, the status becomes confirmed, and `employee.confirmed` fires.
+  - **Extend:** a new end date and a reason, within the maximum, plus a letter.
+  - **Not confirmed:** starts the exit flow (Phase 13) with "end of probation" as the reason.
+- **Confirmed-only benefits:** policy flags such as "leave accrues only after confirmation" and "loans only after confirmation", plus automations on `employee.confirmed` (e.g. an insurance enrolment task).
+- **Overdue decisions** escalate to the skip-level manager and HR. A dashboard card shows probations ending in the next 30 days.
+
+### Phase 13: exit
+- **Resignation (self-service):**
+  - The employee gives a reason and the last day they would like. The policy shows the notice period and the earliest possible last day.
+  - They can withdraw it until it is approved.
+  - The manager, then HR, approve. They can agree an earlier last day (notice waived or paid in lieu) or a buyout, which is recovered in F&F.
+- **HR-started exits:** termination, end of contract, absconding (after N days with no punches, suggested by TimeGuard), retirement, death. Each has its own reason code and letters.
+- **Exit journey (clearance):**
+  - IT, Admin and Finance (loans and advances) sign off.
+  - Stores checks the PPE and assets issued: returned, or charged.
+  - The manager confirms the handover.
+  - Each owner signs off with remarks, and any charge goes into F&F.
+- **Exit interview:** a form with an anonymous option. Only HR sees the answers, and reports are aggregated.
+- **F&F:** the existing settlement is prefilled from the exit: last day, reason, notice shortfall, leave balance, gratuity, loans and charges. It waits for clearance (HR can override with a reason) and is paid through payroll.
+- **Letters:** relieving and experience letters (new), e-signed and sent on WhatsApp.
+- **Access ends at the end of the last day** (site time):
+  - Login is switched off, and the refresh token no longer works.
+  - They are removed from face recognition and from the punch devices (ADMS delete), and kiosks refuse them.
+  - The `employee.exited` / `employee.deactivated` webhook goes to the client's IT.
+- **Alumni access:** for N months (default 12), a read-only login to payslips, Form 16, letters and F&F only (decision 7).
+- **Payroll:** nothing is paid after the last working day, and the final month is pro rata.
+
+### Testing, for every part (11 A … 13)
+1. **Automated suites:** unit, integration, HR-only and Playwright on the e2e2 stack, with nothing skipped.
+2. **Claude in Chrome on port 5195,** covering every scenario of the part:
+   - **The happy path for each role:** HR, manager, IT/Admin owner, the candidate on the phone link, and the employee.
+   - **Responsive layouts:** phone 390 px, tablet 768 px, and desktop 1280 px or wider. No horizontal scroll, buttons usable with a thumb, and tables turn into cards on the phone.
+   - **Error handling:**
+     - every form's inline field errors
+     - server refusals in plain words: an expired or used link, a wrong OTP and too many tries, a duplicate candidate, a step that is not allowed yet, an edit conflict
+     - a double-click on Submit happens once
+     - network down (I stop the e2e2 backend for a moment): "Can't reach the server", and the retry works
+     - a 500 error shows a reference
+     - empty and loading states
+   - **Languages and keyboard:** Hindi and Arabic (right to left) on the candidate portal, and keyboard-only use.
+   - **Clean run:** no errors in the console. Only the fake camera and fake location are used. A GIF of the main flow.
+3. **Fix, then retest in Chrome.** Anything wrong is fixed and tested again in Chrome. I move on to the next part only when everything passes. I report each part's results, and you test whenever you like.
+
+### Decisions (my default first)
+1. **E-signature:** built in now: typed name + OTP + audit page + document hash. Aadhaar eSign, DocuSign or UAE Pass can plug in later. An advisor should confirm its legal standing in each country.
+2. **Candidate link:** an OTP to the phone on first open, valid until 30 days after joining. *(Or: no OTP, the link only.)*
+3. **Aadhaar:** keep only the last 4 digits and a masked copy; the full number is never stored. *(Or: the full number, encrypted.)*
+4. **BGV:** manual statuses and a report upload now; a vendor API later.
+5. **Employee code series:** per entity, `PREFIX-YYYY-NNNN`. Existing codes are kept.
+6. **Safety induction not done on Day 1:** flag the punch, don't block it. *(Or: block the first punch.)*
+7. **Alumni access:** 12 months, read-only.
+8. **Probation lengths:** the country defaults above, editable per entity.
+
+### Size
+| Part | Sessions |
+|---|---|
+| 11 A + 11 B | about 1 |
+| 11 C | 1 |
+| 11 D | 1 |
+| 12 | 1 |
+| 13 | 1–1.5 |
+
+Each part gets the full test gate and the Chrome round before the next one starts.
+
+---
+
+## 8. Phase 11 A: as built (2026-11-13)
+
+**Backend**
+- `models/journey.py`: JourneyTemplate, JourneyStep, JourneyOwner, Journey, JourneyTask.
+- `services/journeys.py`:
+  - Starter templates (India factory worker, India staff, Gulf worker, Contractor) are seeded once, the first time Journeys is opened.
+  - The best-fitting template wins, by the number of matching conditions.
+  - Owners resolve as: site person → company-wide person → HR's shared queue. The manager and buddy come from the person's own record.
+  - Each step type is checked and does its own work:
+    - PPE steps create PPE issue rows.
+    - Asset steps need an asset tag.
+    - Accept-type steps can be accepted only by the employee.
+    - Upload steps need a real PDF, JPG, PNG or WebP of at most 10 MB.
+    - Form steps write custom fields.
+    - Webhook and WhatsApp steps run themselves on their day.
+  - Hourly job: reminders on the due day, escalation once a task is overdue (once each).
+- `routers/journeys.py`: templates (CRUD, copy, preview for a person), owners, tasks (done, skip, reopen, reassign, file), journeys (list, start, move dates, buddy, cancel), and "run now".
+- **Inbox:** tasks due within 7 days, or overdue. A tick-box task can be done right there.
+- **Automations:** new actions `start_journey` and `whatsapp`.
+- **Events:** `journey.step` and `journey.completed` (webhook and automation events); `hr_message` (messaging event).
+- **Migration** `d8e9f0a1b2c4`. It also converts `employees.custom` to JSONB on databases created before the fix.
+
+**Frontend**
+- `pages/Journeys.jsx`: tabs People, My tasks, Templates and Owners, plus the journey detail page.
+- Components: `JourneyTemplates.jsx` (editor, timeline and per-person preview), `JourneyTaskActions.jsx` and `journeyCommon.jsx`.
+- Other pages: a Journeys card on the employee page; journey tasks in the Inbox.
+
+**Fixes found by the Phase 10 / 11 A gate**
+- **Idempotency:** the result is now stored *before* the answer reaches the client. A very fast retry used to get 409 "in progress".
+- **`employees.custom` is now JSONB:** plain JSON broke `SELECT DISTINCT` over employees, so a site's payroll run failed.
+- **Offline:** TanStack Query paused requests while offline, so a Save button spun with no message. Now `networkMode: 'always'`, there is an offline banner, and a 2-minute request timeout says "taking too long". Bulk import gets 15 minutes.
+- **Load errors** (new `LoadError` component) show the reason and the reference, with "Try again". Custom fields used to show "no fields" on a failed load.
+- **Dates** show the year when it is not the current year (Inbox, Journeys).
+- **Journeys owners:** saving the owners didn't reassign open tasks, because the session doesn't autoflush.
+
+**Tests added**
+- Unit: `test_journeys.py` (7).
+- Integration: `test_journeys_api.py` (3 + 1 HR-only).
+- Playwright:
+  - `journeys.spec.js` (3)
+  - `error_states.spec.js` (4)
+  - `responsive.spec.js`: every page at 390 / 768 / 1280 px, with no sideways scroll, no console errors, and a screenshot per size
+- Migration roundtrip of `d8e9f0a1b2c4`.
+- **Claude in Chrome round:** pending, because the extension is not connected in this session.
+
+---
+
+## 9. Phase 11 B: as built (2026-11-13)
+
+**Backend**
+- **`models/candidate.py`:**
+  - **Candidate.** The site is required, so HR scoped to sites sees only their own joiners. It carries the job, the pay (monthly, daily, hourly or piece rate), the joining date, the source, who referred them, a link to their old record if they are rejoining, and their language.
+  - **Offer.** It keeps the terms as offered, the letter HTML and its SHA-256, the expiry, and the signature (typed name, time, IP, browser, masked phone, when the code was checked). The signed PDF and its SHA-256 are stored with it.
+  - **CandidateLink.** Only the token's SHA-256 is stored. Each link has one purpose and an expiry. It also holds the OTP (hashed) and its limits: 60 s between codes, 5 an hour, and a 15-minute lock after 5 wrong codes.
+- **`services/candidates.py`:**
+  - **Duplicate check.** Matches on the last 10 digits of the phone (spaces, dashes and brackets ignored) or on the email. It finds open joiners, active employees and people who left (shown as "rejoining?").
+  - **The letter** is built from the existing offer-letter template. Daily, hourly and piece pay are described in words.
+  - **Sending** uses WhatsApp/SMS through `messaging.notify_phone` (new). The code is masked in the message log unless the provider is "test".
+  - **If messaging is off,** the link alone opens the offer and no code is asked for. HR is told this when sending.
+  - **Accepting** needs the typed name to match the one on the letter (case and spaces ignored). The PDF gets an electronic-acceptance page, HR is notified, and `offer.accepted` fires.
+  - **Changes after sending.** If the job or pay changes after the offer was sent, the offer is withdrawn and its link stops working, so HR makes a new one. Expired offers are closed by the hourly job.
+- **`routers/candidates.py`** has the HR endpoints (`/candidates`, `/offers`) and the public ones (`/public/offer/{token}`, rate limited).
+  - Errors are plain words: 404 for a bad link, 410 for one that expired or was replaced, 401 for "enter the code first", 422 for a wrong code ("N tries left") or a name that doesn't match, and 429 with Retry-After.
+- **New events** (webhooks and automations): `offer.sent`, `offer.accepted`, `offer.declined`. New messaging events: `offer_sent` and `candidate_otp`.
+- **Migration** `e9f0a1b2c3d5` also adds `message_logs.candidate_id`. The new setting `PUBLIC_APP_URL` is the base address for candidate links.
+
+**Frontend**
+- **`pages/Joiners.jsx`** (HR):
+  - The board (Selected → Hired, plus Closed) is shown as cards on a phone.
+  - The add/edit form warns about duplicates as you type and offers to link a rejoiner. Editing uses If-Match.
+  - The offer card lets HR make, preview (sandboxed iframe), send, copy the link, withdraw, download the signed PDF, and drop the joiner.
+- **`pages/OfferLink.jsx`** (the candidate, no login, phone first, in English, Hindi or Arabic with right-to-left):
+  - The steps are: hello → code → the letter → accept with their typed name, or decline.
+  - `api.js` gets a `__public` mode, so a lapsed code session never redirects the candidate to the HR login.
+
+**Tests**
+- Unit: `test_candidates.py` (6).
+- Integration: `test_candidates_api.py` (3 + 1 HR-only).
+- Playwright: `joiners.spec.js` (3, the candidate part at 390 px), plus Joiners pages added to `responsive.spec.js`.
+- Migration roundtrip of `e9f0a1b2c3d5`.
+
+**Not built (for later):** approval for an offer above the pay band (no grade bands exist yet); a QR code (no QR library); a status-history table.
+
+---
+
+## 10. Phase 11 C: as built (2026-11-13)
+
+**Backend**
+- `models/preboarding.py`:
+  - `Preboarding`: one per joiner. Stores the data and state of each section (empty / filled / submitted / verified / returned, plus HR's note), the BGV (status, note, override reason) and `ready_at`.
+  - `CandidateFile`: the documents and the 3 face photos, each with the face model's check.
+- `Offer.kind` is either `offer` or `appointment`.
+- `CandidateLink.token_sealed` keeps the link encrypted, so HR can show it again and a re-send reuses the same link.
+- `services/preboarding.py`: the checks for each section and country.
+
+  | Section | India | Gulf |
+  |---|---|---|
+  | Personal | PIN code, emergency contact who is someone else; minimum age 18 (a setting) | (same) |
+  | Bank | IFSC, account number typed twice | IBAN mod-97 checksum, length per country |
+  | IDs | PAN; Aadhaar: only the last 4 digits are ever kept; UAN | passport expiry after the joining day; Emirates ID / Iqama / QID formats |
+  | Nominees | shares must total 100 % | (same) |
+
+- **File checks:**
+  - **Documents:** type is checked from the content (PDF / JPG / PNG / WebP), up to 8 MB.
+  - **Face photos** must pass all of these:
+    - The size and light are right.
+    - There is exactly one face.
+    - Liveness passes.
+    - The face is *not already enrolled for someone else*.
+  - If the face model is down, the photo is kept and HR checks it.
+- **Submitting and checking:**
+  - The joiner presses submit once everything needed is there.
+  - HR verifies each section, or sends it back with a note; the joiner gets a WhatsApp message saying what to fix.
+  - A section that is submitted or verified is locked.
+- **BGV:** clear, or a reason from HR to go ahead without it.
+- **Appointment letter:** made from its template, e-signed by the joiner on the same link (OTP + typed name, with an audit page), then countersigned by HR. The joiner is "Ready to join" when all sections are verified, the BGV is done and the letter is signed and countersigned.
+- **Accepting the offer** sends the pre-boarding link (valid until 30 days after joining) and starts the onboarding journey for the candidate. `Journey.candidate_id` is set, so the D-7 tasks run before Day 1:
+  - Manager and buddy tasks go to the joiner's manager.
+  - The joiner's own steps wait until Day 1.
+  - PPE is marked "prepared" and issued on Day 1 (11 D).
+  - Scoped HR sees joiners' journeys by site.
+- **Codes and links:**
+  - The 60-second wait between codes applies only while an unused code is pending. A repeat request within that time returns `otp_recently_sent`, and the page says "use the code we sent a moment ago".
+  - `extend_links()` keeps the links open after a postpone (called from 11 D).
+- `routers/preboarding.py`: the public `/public/join/{token}` (code, form, sections, files, submit, appointment, sign) and the HR endpoints (view with numbers masked, file view (audited), verify / return, BGV, appointment / countersign, settings).
+- **Migrations:** `c3e5a7b9d1f2` (pre-boarding, `offers.kind`, FK on `journeys.candidate_id`) and `d4e6f8a0b2c5` (sealed link token).
+
+**Frontend**
+- `pages/JoinLink.jsx`: the joiner's phone portal, in English, Hindi or Arabic.
+  - One step per screen, and the joiner can resume where they left.
+  - Face photos use the front camera, with a file fallback; the shutter waits for the first frame.
+  - Toasts are de-duplicated.
+- `components/preboardingHr.jsx`: the HR pre-boarding card (readiness, link, sections, files, BGV, appointment letter) and the settings.
+- `components/linkCommon.jsx`: the code step shared with the offer page. It also handles phone-friendly letters, pay text in the page's language, and isolated phone numbers.
+
+**Also fixed in this round** (from the 11 B Chrome round by the second session):
+- **Letters:**
+  - The letter follows the pay basis.
+  - It states the shift and its weekly offs, and the probation period of the country.
+  - No placeholders are left in it.
+  - It says "accept online by".
+  - The phone is masked in ASCII in the PDF.
+- **Candidate pages:**
+  - Separate language storage.
+  - Hints on the accept button.
+  - Phone tap targets.
+- **App-wide:**
+  - The shift list follows the site's company.
+  - An offer past its date shows as expired as soon as it is read.
+  - A withdrawn offer says "withdrawn".
+  - A 502/503/504 from the gateway reads as "can't reach the server", and the retries are no longer doubled.
+  - HR search finds joiners and phone numbers by digits.
+
+**Tests:** unit `test_preboarding.py` (5) and additions to `test_candidates.py`; integration `test_preboarding_api.py` (2 + 1 HR-only); Playwright `preboarding.spec.js` (3, phone flow end to end). The final gate on e2e2 with 11 D, run by the second session: unit 429, integration 434, HR-only 36, Playwright 145/145.
+
+---
+
+## 11. Plan: internships and apprenticeships (draft for approval, 2026-11-14)
+
+Today "Intern" is only an employment type: payroll, leave, gratuity and service years treat an intern exactly like a regular employee (salary, PF, ESI, TDS). This adds the internship itself. It reuses what exists: the joiner flow and Day 1 (11 B–D), journeys (11 A), the probation check-in screens (12), letters (Documents), and payroll.
+
+Two tracks share one model:
+- **Intern:** a college or graduate internship, mostly office. It is usually short (1 to 6 months), paid a stipend or unpaid, and needs a mentor, learning goals and a certificate.
+- **Apprentice:** India factories, under the Apprentices Act 1961. Seat quota, a contract registered on the apprenticeship portal, a minimum stipend set by the government, and no PF/ESI on the stipend. Gulf apprenticeship schemes are country-specific; they are left out unless needed.
+
+### What is built
+**1. The internship record (`Internship`, one per person and stint)**
+- Fields:
+  - track (intern / apprentice) and the dates: start, end (planned) and actual end
+  - status: planned → active → completed / converted / ended early
+  - mentor (an employee) and an optional college: name, course, coordinator name/email
+  - stipend: monthly amount or none (unpaid), plus a note
+  - apprentice only: trade, contract number, and its registration date on the portal
+- Extending moves the end date, with a reason (history kept).
+- HR's list: People → Interns. Filters by status, ending this month and site. The person's page shows an Internship card.
+- Joiner flow: when employment type is intern, the offer form asks for the end date, the stipend and the mentor. The offer letter uses an internship template ("internship offer"), not the job offer. On Day 1 the person is hired with the internship attached and the intern journey template starts.
+
+**2. Stipend in payroll (new pay basis `stipend`)**
+- The monthly stipend is paid pro rata by days, like monthly pay: joining and end day, unpaid absence. There is no HRA, overtime or bonus unless HR adds one.
+- Statutory deductions follow a per-company setting:
+
+  | Rule | Default | Note |
+  |---|---|---|
+  | PF on stipend | off | interns and Act apprentices are usually outside EPF; an advisor confirms |
+  | ESI on stipend | off | same |
+  | TDS | on (normal slab check) | a stipend is usually taxable income; most stipends fall below tax |
+  | Professional Tax / LWF | state rule | some states exempt; an advisor confirms |
+  | Minimum wage check | off for interns; apprentices are checked against the stipend floor HR enters | |
+
+- The payslip says "Stipend" and the internship dates. Gratuity, leave encashment, bonus and confirmation do not apply.
+- Unpaid interns get no payroll record, but attendance is still kept for the certificate.
+
+**3. Mentor, goals and reviews (reuses the Phase 12 check-in screens)**
+- **Goals:** 3–5 learning goals, set by the mentor in week 1 (e.g. "Build the stock report in Excel").
+- **Check-ins:** at the middle and the end, or at each 30 days for longer stints. The mentor rates learning, quality, attitude and attendance from 1 to 5, marks each goal achieved, partly or not, and comments.
+- Reminders and escalation as in Phase 12 (the mentor, then their manager and HR).
+- The intern sees their goals and the final outcome, not the ratings.
+
+**4. Leave and attendance**
+- Leave rules per track:
+  - Interns: no paid leave by default; HR can give a few days (e.g. 1 a month).
+  - Apprentices: the leave the Act allows (casual / medical), as a separate leave set.
+- Attendance and punches work as for everyone (CCTV, kiosk, phone).
+- A monthly attendance sheet can be emailed to the college coordinator (optional per internship).
+
+**5. The end: certificate, or a job**
+- **Completion:** on the end day the final review is due. HR then marks it completed. The completion certificate (a new template) is signed by HR and released on Documents: dates, role/department, goals achieved and attendance %, plus optional mentor remarks. Login and access end as in an exit, without F&F.
+- **Ended early:** a reason is recorded, and the certificate is optional.
+- **Conversion to a job:** "Offer a job" on the internship creates a joiner (11 B) from the same person, with no re-typing. The offer letter is a job offer and the joining day is chosen. On acceptance the same employee record continues (same login and code), with employment type, pay and status changed on the joining day. Probation (12) can be shortened or skipped for converted interns; this is a per-company setting.
+
+**6. Apprentices (India), on top of the above**
+- **Seat quota per site:** an Act band of 2.5–15% of the workforce, with the % entered by HR. A warning appears when a site is below or above it.
+- **Contract:** the portal registration number and date. A reminder fires if it isn't registered within 30 days of the start.
+- **Stipend floor:** HR enters the government's prescribed minimum per year of training. Payroll warns if the stipend is below it.
+- **Reports:** apprentices by site and trade, seats used versus allowed, contracts pending registration.
+
+**7. Dashboards and the Inbox**
+- **HR:** interns ending in 30 days, final reviews due, certificates to issue, unregistered apprentice contracts.
+- **Mentor:** my interns, goals, the review due.
+- **Intern (own app):** my internship (dates, mentor, goals), and the certificate when ready.
+
+### Data changes (one migration)
+- Tables: `internships` (above), `internship_goals`, `internship_reviews` (or the probation review table with a kind), `apprentice_settings` per site (quota %, stipend floors).
+- Employees: `pay_basis` gains `stipend`, and `stipend_amount` is added (or `monthly_salary` is reused with the basis).
+- Legal entity rules: `stipend_pf`, `stipend_esi`, `stipend_tds`, `stipend_pt` (the defaults above).
+- Existing people with employment type intern get an internship record from their joining day with an open end, which HR fills in. Their pay is untouched until HR switches them to a stipend.
+
+### Testing (as every phase)
+Unit and API tests (stipend payroll rules, the dates, conversion keeping the same employee, permissions: mentor / HR / intern), Playwright (offer → Day 1 → mentor review on a phone → certificate; conversion to a job), then the Chrome round (390 / 768 / 1280, errors, the intern's own view, no ratings leaked).
+
+### Decisions (my default first)
+1. **Scope:** both tracks, intern and India apprentice. *(Or: interns only now, apprentices later.)*
+2. **PF/ESI on stipend:** off by default, per company, an advisor confirms. *(Or: on, as a salary.)*
+3. **Converted interns' probation:** shortened by the internship length, never below 30 days. *(Or: skipped, or full probation.)*
+4. **Certificate:** released automatically when HR marks the internship complete. *(Or: HR reviews and publishes it by hand.)*
+5. **College reports:** off by default, turned on per internship.
+
+### Size
+About 1 session (interns) plus half a session (apprentices).
+
+**Decided by the user (2026-11-14):** both tracks (interns first, then apprentices); PF/ESI off on stipends by default (per company, an advisor confirms); converted interns' probation shortened by the internship length, at least 30 days; the completion certificate released automatically when HR marks the internship complete. College reports off by default (per internship).
+
+### Internships: the joiner side, as built (2026-11-14)
+- **Joiner (Candidate) fields:** `internship_track` (intern / apprentice), `internship_end`, `mentor_id` and `college` {name, course, coordinator_name, coordinator_email}. Migration `e6a8c0d2f4b3` (after `c1e3a5b7d9f0`). Day 1 (`hiring.hire`) makes the Internship from them.
+- **Pay basis `stipend` / `unpaid`:** for interns only (otherwise a 422 on `pay_basis`). A stipend needs the monthly amount. An intern needs a last day after the joining day, at most 4 years later. The intern fields are cleared for any other employment type.
+- **Letter:** a new `internship_offer` template, used for both the offer and the appointment letter. It has the dates and duration, the stipend (or unpaid), the mentor and the college, plus the Apprentices Act, 1961 clause for apprentices. It has no CTC table and no probation. The candidate's page says "A stipend of … per month" / "Unpaid internship" in English, Hindi and Arabic.
+- **Converting an intern to a job:** a joiner whose `rejoin_of_id` is an *active* employee is a conversion (`candidates.is_conversion`).
+  - The duplicate check skips that same person.
+  - Accepting the job offer makes them **ready** at once, with no pre-boarding: their bank, IDs and face are already on file (`preboarding.mark_ready_without_preboarding`). HR is told.
+  - `internship.convert` refuses an empty job title with a 422 (it used to fail with a database error).
+- **Joiners form:** an "Internship" section appears when the employment type is Intern. Pay offers Stipend / Unpaid only for interns. The details show the internship, the college and "already works here".
+- **Tests:** unit tests for the intern and apprentice letters and for conversion and duplicates; an API test for the intern's checks and letter and for a conversion that accepts and becomes ready.
+
+---
+
+## 12. Phase 13: exit, detailed plan (2026-11-14; building, per the approved §7 plan)
+
+**The flow**
+1. **Resignation (self-service, employee).**
+   - The employee gives a reason (a code plus text) and the last day they would like.
+   - The **notice period** comes from policy:
+     - during probation: the probation policy's notice (Phase 12)
+     - after confirmation: the country default, editable under Exit settings: IN 30 days, AE 30, SA 60, QA 30, KW 90, OM 30, BH 30
+   - The earliest last day is shown before they send it.
+   - The employee can withdraw it until HR approves.
+2. **The manager** acknowledges it, can propose another last day, and adds a note (e.g. "tried to retain").
+3. **HR approves** and sets the last day.
+   - If that day is earlier than the notice allows, the shortfall is **waived**, or **recovered** in F&F (a buyout).
+   - The employee's status becomes "notice", and the exit journey starts, anchored on the last day.
+4. **HR-started exits:** termination, end of contract, absconding, retirement, death, or not confirmed (Phase 12 sets "notice" and tells HR). These go straight to approved. A list of people on notice without an exit offers one-click starts.
+5. **Clearance** uses the seeded "Exit" journey template:
+   - IT: accounts off, laptop or assets back, removed from the punch machine
+   - Admin: ID card, locker
+   - Stores: the PPE issued (from the PPE register), returned or charged
+   - Finance: loans and advances
+   - the manager: handover
+   - Any step can record a **charge** (amount and reason), and charges go into F&F.
+6. **Exit interview** (employee, optional): the main reason, five 1–5 ratings (manager, pay, growth, workload, culture), "would you come back", and comments.
+   - If marked **anonymous**, HR sees only aggregated reports, never the person's answers.
+   - Managers never see any answers.
+7. **F&F:** the existing settlement is prefilled with the last day, the reason, the notice shortfall (unless waived), the leave balance, gratuity / end-of-service benefit, loans and clearance charges.
+   - It is saved as a draft for HR to approve.
+   - Approving it while clearance is still open needs a reason from HR.
+8. **Letters:** relieving and experience letters, generated from their templates and published to the person's documents.
+9. **Access ends** at the end of the last day, site time. The scheduler handles this, or HR can press "End access now".
+   - The login is turned off and refresh tokens are revoked. The person is removed from face recognition.
+   - **Punches from someone who has left are refused** (machine, camera, kiosk, phone).
+   - The status becomes "exited". `employee.exited` and `employee.deactivated` webhooks are sent.
+10. **Alumni** (12 months): a read-only login that reaches only payslips, Form 16, letters and the F&F statement.
+11. **Payroll:** a new `employees.last_working_day`. No day after it is paid, which also fixes the final month in F&F (weekly offs and holidays after the last day used to be counted).
+
+**Decisions (defaults, as approved in §7):** the notice periods above (editable); the manager acknowledges and HR approves; withdrawal until HR approval; clearance blocks F&F approval unless HR gives a reason; the anonymous interview is aggregated only; access ends at the end of the last day; 12 months of alumni access.
+
+**Testing:** unit, API, HR-only and Playwright (the employee resigns on a phone, the manager acknowledges, HR approves, clearance with a charge, F&F prefilled, letters, access off, alumni login sees only payslips and letters), then the Chrome round.
+
+### Phase 13: as built (2026-11-14)
+- **Backend:**
+  - `models/exit.py` (ExitCase) and `employees.last_working_day`. Migration `f7b9d1e3a5c6`, after `e6a8c0d2f4b3`.
+  - `services/exits.py`: notice, resign, acknowledge, approve with a shortfall (waived or recovered), withdraw, HR-started exits, suggestions, a seeded "Exit clearance" template, clearance and charges, the PPE register, the private interview with its totals, F&F prefill (`compliance._settlement`), letters (relieving and experience, published), end access / `run_due` every 15 minutes, `is_alumni`.
+  - `routers/exits.py`, and exit items in the Inbox: the manager has "Acknowledge"; HR opens the exit.
+  - New events: `resignation.submitted`, `resignation.approved`, `exit.started` and `employee.exited` (webhooks and automations).
+- **Gaps fixed on the way:**
+  - Punches from someone who has left are now refused: camera sightings, explicit punches and the punch machine (it says to remove them from the machine).
+  - Payroll pays nothing after the last working day (the final month's weekly offs and holidays used to count).
+  - Clearance charges work on any journey step (`values.charge`).
+- **Alumni login (12 months; not after absconding or death).** Login and refresh are allowed. Every other call returns 403 "As a former employee you can see your payslips, letters and F&F only" (`ALUMNI_PATHS`). `/me` returns `alumni: true` and no permissions.
+- **Frontend:**
+  - `pages/Exits.jsx` (list, start, settings, suggestions, interview totals, detail with acknowledge / approve / withdraw / last day / clearance / PPE / F&F / letters / end access).
+  - `pages/MyExit.jsx` (resign with the notice shown, confirm, status, withdraw, the exit interview).
+  - `pages/Alumni.jsx`, an alumni-only shell in Layout.
+  - A charge on exit journey tasks, and an "Exits" chip in the Inbox.
+- **Tests:**
+  - Unit: `test_exits.py` (7).
+  - Integration: `test_exits_api.py` (2 + 1 HR-only; the whole flow including alumni access and blocked pages).
+  - Playwright: `exits.spec.js` (4: the phone resignation and interview → manager in the Inbox → HR approve with a shortfall, charge, F&F with an override, letters, access off → alumni sees only payslips and letters), plus the Exits pages in `responsive.spec.js`.
+  - Migration down/up OK.
+
+---
+
+## 13. Phase 14: employee services, plan (approved 2026-11-14 with the defaults below)
+
+Daily-use services for every employee: money back (expenses and travel), help when stuck (helpdesk), the things they hold (assets), their papers (document vault), and, in India, their income tax (declarations and correct TDS). Each part is built and gated on its own: unit, API, HR-only and Playwright tests, then the Chrome round (390 / 768 / 1280, errors).
+
+### Found while planning: TDS is over-deducted today
+`payroll_service._monthly_tds` uses the **FY 2024-25** new-regime slabs (3 / 7 / 10 / 12 / 15 lakh) and **no section 87A rebate**.
+- Under the current new regime (Budget 2025, from FY 2025-26):
+  - slabs: 0–4 L nil, 4–8 L 5 %, 8–12 L 10 %, 12–16 L 15 %, 16–20 L 20 %, 20–24 L 25 %, over 24 L 30 %
+  - rebate: up to ₹60,000 when taxable income is at most ₹12 L, so effectively no tax up to ₹12.75 L gross for salaried people
+- The effect: someone on ₹50,000 a month (₹6 L a year) has about ₹975 a month taken as TDS, when the correct amount is ₹0.
+- **Fix first (14 E-0, small):**
+  - Tax slabs become **data per financial year and regime**, seeded with FY 2025-26 (an advisor confirms them for FY 2026-27).
+  - Add 87A with marginal relief, 4 % cess, and surcharge for high incomes.
+  - TDS becomes **annualised**: the projected yearly tax, minus TDS already deducted this year, spread over the months left.
+
+### 14 A. Expenses and travel
+- **Expense claims:**
+  - Each line has a date, a category (travel, local conveyance, food, lodging, mobile/internet, medical, other), an amount and currency (a foreign currency with its rate), the purpose, and a receipt (photo or PDF, type and size checked, phone-camera friendly).
+  - Kilometre claims use a rate per km.
+  - Per-day food or stay can be capped per day.
+- **Policy per company:**
+  - limits per category, per grade or designation, per day or claim
+  - when a receipt is required (e.g. above ₹500)
+  - how old a claim may be (e.g. 60 days)
+  - Breaches are warned about, or blocked if HR chooses.
+- **Travel requests:** where from and to, the dates, the purpose, the mode, the estimated cost, and an optional **advance**. They are approved first; the trip's claims are later matched against the advance, and the balance is paid or recovered.
+- **Approval:** the manager, then Finance/HR (they show in the Inbox, with Phase 10 reminders and escalation). Duplicate receipts are flagged (same amount, date and merchant), as are weekend or holiday claims.
+- **Payment:** approved claims are added to the **next payroll** as a non-taxable reimbursement line, or exported as a bank file. A GL export (expense accounts per category, cost centre per department) reuses the accounting service.
+- **Screens:** "My expenses" (phone first: add a line by taking a receipt photo), the approver's queue, Finance's "to pay", and reports by category, department and person.
+
+### 14 B. Helpdesk
+- **Tickets:**
+  - Categories: HR, Payroll, Attendance, IT, Admin/facilities, Other, plus **Grievance (confidential)**.
+  - Each ticket has a subject, a description and attachments, and is raised from the app (and later WhatsApp).
+  - Each category has owners (per site, like the journey owners), and an unassigned ticket goes to a queue.
+- **SLA per category:**
+  - First response and resolution times, in working hours.
+  - A reminder, then escalation to the owner's manager and HR, each sent once.
+  - The breach is shown on the ticket.
+- **The conversation:** replies, **internal notes** the employee does not see, statuses (open, waiting for the employee, resolved, closed; reopen within 7 days), and a 1–5 satisfaction rating when resolved.
+- **Knowledge base:** HR writes FAQ articles. Before a ticket is raised, the AI (the Ollama server) suggests answers from the articles and policies ("Did this answer your question?"). It never closes a ticket by itself.
+- **Confidential grievances:** only a named committee sees them (not all HR); access to them is audited.
+- **Reports:** volume, SLA met %, average resolution time and satisfaction, per category and site.
+
+### 14 C. Assets register
+- **The asset:** category (laptop, phone, tool, vehicle, uniform set, ...), asset tag, serial number, model, site, purchase date and cost, warranty / AMC end date, and status (in stock / assigned / in repair / retired / lost).
+- **Movements:**
+  - Assign it to a person, who **acknowledges it in the app**. Return it with a condition.
+  - Repair, retire or report lost, with the full history kept.
+  - Bulk import uses the existing importer (a new "assets" kind). Printable QR labels.
+- **Links:**
+  - Onboarding's "issue an asset" step assigns a real asset.
+  - The **exit clearance** lists the person's assets: one not returned becomes an F&F charge at its book value (straight-line over 3 years by default; HR can edit it).
+  - The employee page shows assets and PPE together.
+- **Alerts:** warranty / AMC ending within 30 days; assets assigned to someone who has left.
+
+### 14 D. Document vault
+- **The employee's own documents:** certificates, licences, ID copies, visa or work permit, medical fitness. Each has a category and number, an issue date and an **expiry date**.
+  - Type and size are checked.
+  - HR verifies them (verified / rejected with a reason).
+  - The pre-boarding documents (11 C) and the ID documents already on file appear here as well.
+- **Expiry reminders:** 60 and 30 days before, to the person and HR (visas, iqamas and licences matter most in the Gulf). There is an "expiring soon" report.
+- **Policy acknowledgements:**
+  - HR publishes a policy (a PDF or text, with its version) to everyone or a group. Each person reads it and acknowledges it in the app.
+  - HR sees who has not acknowledged it and can send reminders.
+  - A new version needs a new acknowledgement.
+- **Access:** the employee sees only their own documents; managers see none unless HR shares one; every HR view and download is audited. The letters from the existing Documents module stay as they are.
+
+### 14 E. India income tax (declarations and TDS)
+- **Regime choice** per financial year: new (the default) or old, made by the employee at the start of the year. HR locks it after a set date.
+- **Declarations:**
+  - 80C (PPF, ELSS, LIC, tuition fees, home-loan principal; PF counted automatically), 80D (health insurance: self and parents), 80CCD(1B) NPS, 24(b) home-loan interest
+  - **HRA**: rent per month, city (metro or not), and the landlord's PAN when rent is over ₹1 L a year
+  - **previous employer's income and TDS** for someone who joined mid-year
+  - Only what applies to the chosen regime is asked for.
+- **Proofs:** a window set by HR (default 1 Jan – 15 Feb). The employee uploads proofs and HR verifies each item (accepted amount, or rejected with a reason). After the window, unproven declarations stop counting.
+- **The TDS engine** (also in 14 E-0):
+  - annual taxable income = salary paid so far + projected salary + previous employer's income, minus exemptions (HRA by the rule) and deductions per regime
+  - tax by the slabs, with 87A, surcharge and cess
+  - monthly TDS = (annual tax − TDS already deducted) ÷ months left
+  - The employee sees their **tax computation**, and how much switching regime would save.
+- **Year end:** a yearly tax statement per employee (the Form 16 Part B details, as information: the official Form 16 comes from TRACES), Form 12BB data, and a CSV export of the salary TDS for the quarterly 24Q return.
+- **Gulf companies:** no personal income tax there, so this part is hidden.
+
+### 14 F (small, optional). Profile change requests
+Employees ask to change sensitive details (bank account, address, phone, emergency contact, name). HR approves; a bank change is audited and the employee is told on WhatsApp/SMS, which protects against fraud. A directory and org chart come with it.
+
+### Decisions (my default first)
+1. **Order:** **14 E-0 (the TDS fix) right away**, then 14 A expenses → 14 E declarations (before the January proof season) → 14 B helpdesk → 14 C assets → 14 D vault → 14 F. *(Or: the A–F order.)*
+2. **Expense approval:** the manager, then Finance/HR. Policy breaches **warn** (they do not block) by default; HR can switch any rule to block.
+3. **Expense payment:** in the **next payroll** (a non-taxable line). *(Or: a separate bank file.)*
+4. **Travel advance:** allowed, needs approval, settled against the trip's claims; an unsettled balance is recovered in payroll after 30 days.
+5. **Helpdesk AI suggestions:** on, using only the company's own articles and policies; never closes a ticket by itself.
+6. **Grievances:** only a named committee sees them.
+7. **An asset not returned at exit:** charged at book value (straight-line over 3 years); HR can edit the amount.
+8. **Document expiry reminders:** 60 and 30 days before.
+9. **Tax:** the new regime by default; the slabs are data per year, seeded with FY 2025-26, and **an advisor confirms the FY 2026-27 values**; proof window 1 Jan – 15 Feb.
+
+### 14 E-0: the TDS fix, as built (2026-11-14)
+- **New `services/income_tax.py`:**
+  - Slabs are data per financial year and regime (app setting `income_tax`), seeded for FY 2024-25 and 2025-26.
+  - FY 2026-27 carries the 2025-26 values forward, marked `to_confirm` until a tax advisor saves them (`save_year`).
+  - `annual_tax`: slabs, then the 87A rebate with marginal relief (new regime), then the surcharge, then the 4 % cess.
+  - `monthly_tds`: the year's projected tax minus the TDS already deducted this financial year, spread over the months left including this one. The months after this one are projected at the full monthly pay.
+- **`payroll_service`:** the old `_monthly_tds` (FY 2024-25 slabs, no rebate) is gone. India payroll calls `income_tax.monthly_tds` with the employee's `tax_regime` (default new).
+  - The "to confirm" state is not repeated on each payslip; it will be shown once in the tax settings (14 E).
+- **Effect:** ₹50,000 a month now gives ₹0 TDS (it was about ₹975).
+- **Tests:** `tests/test_income_tax.py` (4 unit tests), plus the payroll, compliance and exit API tests.
+
+### Chrome round for 11 C, the intern joiner and Phase 13 (2026-11-14): what it fixed
+- **Exit last day:** HR could approve, or change to, a last day *before the person resigned*. Payroll would have stopped early and access ended at once (seen live: the scheduler ended access within minutes). `exits._check_last_day` now refuses it for resignations. HR-started exits, such as absconding, can still be backdated up to 60 days. The approve form warns when the day is in the past.
+- **Negative F&F:** when the notice recovery is more than what is owed, a negative total now reads "They owe the company ₹X" for HR and "To pay back to the company ₹X" for the person, in red, not "Total payable: -₹X".
+- **Hints meant for HR:** the person's own F&F lines no longer show them, e.g. "(Employees page)". The stored lines are unchanged.
+- **HR pre-boarding panel:** the Day 1 card's "Still to do" list now refreshes after each check, background-check save or countersign, without a reload.
+- **Resign form:** a past date shows only its error, not the "N days before your notice ends" hint as well. "Clearance: 0 of 0 still open" is hidden until a clearance exists.
+- **Passed with no change needed:**
+  - Section send-back: a missing note gives an inline error and moves the cursor to it.
+  - Background check: a discrepancy needs a note.
+  - Appointment letter: a wrong typed name is refused; the joiner signs at 390 px and HR countersigns, then "Ready to join".
+  - Intern form: the stipend amount, end date and college email are checked; the internship letter's content is right.
+  - Exit: the manager doesn't see the private reason or the interview; the negative charge error; the F&F override needs a reason.
+  - Former employee: the alumni page at 390 and 768 px; other pages redirect there and the API refuses them.
+
+### 14 A: expenses and travel, as built (2026-11-14)
+- **Data:** migration `a9c1e3f5b7d9` adds `travel_requests`, `expense_claims` and `expense_lines`, plus `payroll_records.reimbursement` and `reimbursement_items`.
+- **Policy:** per company (app setting `expense_policy`, keyed by legal entity). Starting values depend on the currency: India in ₹; the Gulf in dirhams or riyals; KWD, OMR and BHD at a tenth of that.
+  - For each category: on or off, a limit per day, a limit per claim, and warn or block.
+  - A receipt is needed above an amount (₹500); claims can be up to N days old (60). Each of these two rules warns or blocks.
+  - Weekends and holidays are flagged.
+  - Mileage uses a rate per km for car and two-wheeler.
+  - Overrides by designation, or by the `grade` custom field.
+- **Checks** (`expenses.check`):
+  - over a limit: per day, across the person's active claims, so splitting a claim doesn't avoid it
+  - no receipt, too old, category switched off
+  - a duplicate: the same receipt file, or the same date, amount and merchant
+  - a weekend or holiday
+  - Only rules set to block stop the claim from being sent.
+- **Flow:** draft → manager → HR / Finance → approved → paid.
+  - With no manager, the claim goes straight to HR.
+  - Nobody approves their own claim. Sending back needs a reason; the person can edit and send again.
+  - HR can cut a line, which needs a reason.
+  - Inbox items have kinds `expense` and `travel`.
+  - Reminders and escalation (Phase 10) use the kinds `expense`, `expense_hr`, `travel` and `travel_hr`.
+- **Payroll:** an approved claim is stamped to the next payroll that is computed. That month must be no earlier than the month before approval, so a recompute of an old month doesn't pick up new claims.
+  - The amount is added to net pay, outside gross, so it isn't taxed.
+  - Finalising the month marks the claim paid; reopening the month sets it back to approved.
+  - Payslip PDF: a line "Expense claims paid back (not taxed)", in English, Hindi and Arabic.
+  - The journal debits a new ledger, "Staff Expense Reimbursements".
+- **Travel:**
+  - A trip is approved by the manager, then HR, who may lower the advance. Finance marks the advance paid.
+  - When HR approves one of the trip's claims, the claim is set against the advance first, and only the rest is paid.
+  - Cash returned closes the advance.
+  - An advance still open 30 days after the trip becomes a one-instalment `EmployeeLoan` of kind "advance", recovered within the deduction limits. A daily job does this at 06:30 IST, or HR can do it at once.
+- **Files:** receipts are photos or PDFs (checked by their content, at most 8 MB), stored in `stored_documents/expenses`. Only people who can see the claim can open its receipts.
+- **Leavers:** the full and final settlement adds approved claims not yet paid with a salary (paid there, and payroll then skips them) and any travel advance still open (recovered). Approving the settlement marks those claims paid and closes those advances.
+- **Tests:** `tests/test_expenses.py` (10 unit) and `tests/test_expenses_api.py` (4, plus 1 HR-only).
+
+### 14 E: India income tax declarations, detailed plan (approved 2026-11-14 with the defaults)
+Built on the 14 E-0 engine (`income_tax.monthly_tds` already takes other income and deductions).
+- **Data (one migration):**
+  - `tax_declarations`, one per person per financial year:
+    - the regime (new or old), and whether it is locked
+    - the declared items as JSON (each section with its amount)
+    - HRA: rent per month, metro city or not, the landlord's name and PAN
+    - previous employer: income and TDS
+    - status: draft, submitted, or proofs being checked
+    - the totals: accepted and declared
+  - `tax_proofs`: one file per item, with the amount accepted by HR (or rejected, with a reason).
+  - An app setting per company: the regime lock date (default 30 April) and the proof window (1 Jan – 15 Feb).
+- **The rules, as data per financial year** (next to the slabs):
+  - 80C: up to ₹1.5 L, with the person's PF counted automatically.
+  - 80D: self ₹25,000 (₹50,000 for seniors); parents ₹25,000 (₹50,000 for seniors).
+  - 80CCD(1B) NPS: ₹50,000.
+  - 24(b) home-loan interest: ₹2 L.
+  - HRA exemption: the least of the HRA received, rent minus 10% of basic, and 50% (metro) or 40% of basic.
+  - The new regime allows only the standard deduction (and the employer's NPS), so the form asks only what applies to the regime chosen.
+- **TDS:**
+  - Payroll uses the person's regime and the deductions that count.
+  - Before the proof window ends, declared amounts count. After it ends, only the amounts HR accepted count.
+  - The previous employer's income and TDS are included.
+- **The employee ("My tax", phone first):**
+  - Choose the regime, with a side-by-side comparison of the tax under each.
+  - Declare the items.
+  - See the year's computation: gross, exemptions, deductions, taxable income, tax, TDS so far, and TDS per month for the rest of the year.
+  - Upload proofs during the window.
+- **HR:**
+  - A list per year: who declared, and whose proofs wait to be checked.
+  - Check each proof: accept the amount, part of it, or reject with a reason.
+  - Lock the regimes.
+  - Tax settings: the slabs and limits per year. The "advisor to confirm FY 2026-27" note shows here, once.
+- **Year end (data only; the official Form 16 comes from TRACES):**
+  - A yearly tax statement per person (the Form 16 Part B figures) as a PDF.
+  - Form 12BB data.
+  - A CSV of each quarter's salary TDS for the 24Q return.
+- **Gulf companies:** all of this is hidden (no personal income tax).
+- **Tests:** unit tests (HRA, the limits, new vs old regime, the effect of the proof window on TDS), API tests including permissions, Playwright (declaring on a phone, HR checking a proof), then the Chrome round.
+- **Decisions (my default first):**
+  1. Regime lock: 30 April, and HR can unlock one person.
+  2. After the proof window, unproven declarations stop counting from the next payroll (not backdated).
+  3. A landlord's PAN is required when the rent is over ₹1 L a year (the law's rule).
+
+### 14 E: as built (2026-11-14)
+- **Data:** migration `b3d5f7a9c1e2` adds `tax_declarations` (one per person per FY, unique) and `tax_proofs`.
+- **Settings:** app setting `tax_declarations`, as MM-DD: `lock` 04-30, `proof_start` 01-01, `proof_end` 02-15.
+- **Limits:** `income_tax.LIMITS` is stored per year next to the slabs (`limits_for`). `PUT /api/tax/rules` saves a year and marks it confirmed.
+- **`services/tax_declarations.py`:**
+  - The regime lock: after the lock date, a change needs HR's unlock, which allows one change.
+  - The year closes after `proof_end`: no edits and no new proofs.
+  - Rent over ₹1 L a year needs the landlord's PAN (format checked). The previous employer's TDS can't be more than its salary.
+  - `annual()`: basic, HRA, PF and PT for the year. It adds what was paid before this month, this month (from payroll at compute time), and the months left estimated from the salary (basic, 40% HRA, PF at the ceiling) or from the last payslip.
+  - `deductions()`, old regime only:
+    - HRA exemption: the least of the HRA, rent minus 10% of basic, and 50% or 40% of basic.
+    - 80C including this year's PF and the previous employer's PF, capped at ₹1.5 L.
+    - 80D: self and parents, with the senior limits.
+    - 80CCD(1B) and 24(b).
+    - Professional tax, up to ₹2,500.
+    - The previous employer's salary counts in both regimes. Its TDS is credited as declared before the window ends; after that, only when HR has accepted Form 12B.
+  - After the proof window, only accepted proof amounts count. This is based on the date the payroll is computed, so it applies from the next payroll and nothing earlier changes.
+- **Payroll:** PT and LWF are now worked out before TDS. `income_tax.monthly_tds` takes `prior_tds`. Payroll passes the person's regime, deductions, other income and prior TDS (`tax_declarations.tds_inputs`).
+- **Year end:**
+  - `statement()` uses finalised payslips only and accepted proofs only. It covers gross, the previous employer, standard deduction, deductions, taxable income, tax, TDS and the balance, plus the Form 12BB data.
+  - The PDF is `services/tax_statement_pdf.py` (English, amounts as "Rs.").
+  - `quarter_rows()` gives the 24Q CSV per person per month (PAN from `EmployeeStatutory`).
+- **India only:** `applies()` is false outside India; `GET /tax/me` then returns `applies: false` and the rest refuses.
+- **Tests:** `tests/test_tax_declarations.py` (8 unit), `tests/test_tax_api.py` (2, plus 1 HR-only), `e2e/tax.spec.js` (3) and the responsive checks for the tax pages.
+- **Frontend:** `pages/MyTax.jsx` and `components/taxCommon.jsx` (the employee), `pages/TaxAdmin.jsx` (HR: declarations, settings, rules, year end, and `TaxDeclarationPage` for one person).
+
+### 14 B: helpdesk, detailed plan (approved 2026-11-16 with the defaults)
+Employees raise questions and problems to HR, Payroll, IT or Admin from their phone. Every ticket has an owner and a time limit. Confidential grievances go only to a named committee.
+
+- **Data (one migration):**
+  - `help_categories`, per company:
+    - name, an icon key, owners per site (as for journey owners: a person or a role), and a fallback queue (HR)
+    - the SLA: first response and resolution, in working hours
+    - whether it is confidential
+    - the starting set: HR, Payroll, Attendance, IT, Admin / facilities, Other, and **Grievance (confidential)**
+  - `help_tickets`:
+    - number (HD-2026-0001), person, category, site, subject, description, priority (normal / urgent)
+    - status: open → in progress → waiting for you → resolved → closed; reopened within 7 days
+    - assignee, plus the times (first response, resolved, closed), both SLA due times and breach flags
+    - satisfaction: 1–5 with a comment
+    - for confidential tickets, an anonymous-to-the-handler option (the committee sees the person only if they agree)
+  - `help_messages`: the thread, with internal notes the person never sees, and attachments (photo or PDF, 8 MB, checked by their content like receipts).
+  - `help_articles`: a short help base, with title, body (plain text with simple formatting), category, published or draft, and "helpful / not helpful" counts.
+  - `help_committee`: who may see grievances. Every view of a grievance is written to the audit log.
+- **Working hours for the SLA:**
+  - Per company: working days and hours (default Mon–Sat 09:30–18:30, site time), skipping that site's holidays.
+  - First-response timer: it runs from creation until the first reply by the team.
+  - Resolution timer: it pauses while the ticket is "waiting for you" (waiting for the employee).
+- **Reminders and escalation:**
+  - The scheduler checks every 15 minutes.
+  - At 80% of a time limit: a reminder to the assignee, or to the owners when it is unassigned.
+  - At the breach: an escalation to the assignee's manager and to HR, sent once.
+  - A breach is shown on the ticket and in reports.
+  - These use the existing approval reminder records, under the kinds `help_response` and `help_resolution`.
+- **AI suggestions before a ticket is raised (Ollama, the company's own content only):**
+  - While the person types the subject, the best-matching help articles and HR policies are found by simple text search (no embeddings: the server is slow).
+  - The AI then writes a 2–3 line answer from those texts only, with links to them. It has a timeout of about 25 seconds, and simply shows the matching articles if the AI doesn't answer in time.
+  - "Did this answer your question?": "Yes" records a deflection (counted in the reports). "No, raise a ticket" continues.
+  - The AI never closes or answers a ticket by itself.
+  - For grievances the AI step is skipped, so their text never goes to the AI server.
+- **Who sees what:**
+  - The person: their own tickets, without internal notes.
+  - The category owners: their categories, limited to their sites.
+  - HR: everything except grievances.
+  - The committee: grievances only.
+  - A manager: nothing of their team's tickets (they are private).
+- **Screens:**
+  - **"Help" for everyone, phone first:** search the help articles, raise a ticket (AI suggestions first), my tickets, and the conversation with attachments, "Mark as solved", reopen, and the rating.
+  - **"Helpdesk" for the team:** a queue with filters (mine, unassigned, breaching soon, category, site, status); assign to me or someone else; reply or add an internal note; change the status; and canned replies from the articles.
+  - **"Help articles" for HR:** write, publish and organise articles.
+  - **Settings:** categories, owners, SLAs, working hours, and the committee.
+  - **Reports:** volume, first-response and resolution SLA met %, average resolution time, and satisfaction, per category and site; deflections by the help articles.
+- **Links:** new tickets assigned to someone, and breaches, show in that person's Inbox (kind `help`). A WhatsApp or SMS message (test provider in tests) goes to the person when the team replies or resolves the ticket.
+- **Tests:**
+  - Unit: working-hours SLA maths across a weekend or holiday and the pause; grievance visibility; the AI fallback with a fake model server.
+  - API: permissions for employee, owner, HR and committee.
+  - Playwright: an employee raises an IT ticket on a phone after the suggestions; the owner replies with an internal note, and the person doesn't see it; resolve, rate, and an SLA breach shows. A grievance is visible to the committee member and hidden from other HR.
+  - Then the Chrome round.
+- **Decisions (my default first):**
+  1. **Working hours** for SLAs: Mon–Sat 09:30–18:30 site time, skipping holidays; HR can change them per company.
+  2. **Default SLAs:**
+     - HR, Payroll, Attendance: respond in 8 working hours, resolve in 3 working days.
+     - IT, Admin: respond in 4 working hours, resolve in 2 working days.
+     - Grievance: respond in 2 working days, resolve in 15 working days.
+  3. **Grievance identity:** the person can choose to stay anonymous to the committee. The system still knows who it is, so that only they see the replies. An admin can't see the name.
+  4. **Closing:** a resolved ticket closes by itself after 7 days without a reply. The person can reopen it within those 7 days.
+  5. **Help articles:** written by HR (none pre-written); HR policies are searched too.
+
+### 14 B: as built (2026-11-16)
+- **Data:** migration `c5e7a9b1d3f4` adds `help_categories` (seeded with the 7 defaults; `entity_id` null means all companies), `help_tickets`, `help_messages`, `help_articles`, `help_committee` and `help_deflections`.
+- **`services/helpdesk.py`:**
+  - `Clock`: working minutes per site (that site's time zone and holidays, the working days and hours in app setting `helpdesk`).
+  - Due times: on creation, the first-response and resolution due times, plus reminder times at 80% of each.
+  - "Waiting for you" pauses the clock. Leaving that state pushes the resolution due time back by the working minutes spent waiting.
+  - A reopen restarts the resolution clock. Rating a ticket closes it. A solved ticket closes by itself after `close_after_days` (default 7).
+  - `run_due` (every 15 minutes) uses `approval_reminders` with the kinds `help_response` and `help_resolution`:
+    - Level 1 is the reminder at 80%.
+    - Level 2 is the escalation at the breach: to the assignee's manager and HR, or for grievances only the committee.
+  - Who sees what:
+    - The person sees their own tickets; internal notes and their files are never shown to them.
+    - Handlers are HR, the assignee, and the category's owners (per site, or "all").
+    - For grievances, only the committee. Every view by someone other than the person is written to the audit log as `grievance_viewed`.
+    - An anonymous grievance hides the person's name and their messages' author.
+  - `suggest()`: published articles and active HR policies, scored by the words they share with the question. Then an Ollama answer from those texts only, with a 25 s timeout (`timeout`, `no_answer` and `unavailable` fall back to the matches). Grievances are never sent to the AI (`skipped`).
+- **Links:** Inbox kind `help` (my assigned or unassigned tickets, plus "your reply is needed" for the person), WhatsApp on a reply or solve, and scheduler job `helpdesk`.
+- **Tests:** `tests/test_helpdesk.py` (7 unit), `tests/test_helpdesk_api.py` (3, plus 1 HR-only), `e2e/helpdesk.spec.js` (4) and the responsive checks.
+- **Frontend:** `pages/Help.jsx` (the person: articles, raise a ticket with suggestions, my tickets), `pages/HelpTicket.jsx` (one ticket, both sides), `pages/Helpdesk.jsx` (the queue; HR: articles, categories, settings, committee, reports), `components/helpCommon.jsx`.
+- **After the Chrome round:** search drops matches under 60% of the best score; `POST /help/articles/{id}/feedback`; HR opening an article is not a view; `LoadError` shows no "Try again" on a 403 or 404.
+
+### 14 C: assets register, detailed plan (approved 2026-11-16 with the defaults; segno download approved)
+What the company owns and who holds it: laptops, phones, tools, vehicles, uniforms and so on. Each one is handed over against an acknowledgement, comes back with a condition, and is charged at exit if it doesn't.
+
+- **Data (one migration):**
+  - `asset_categories`, editable, with defaults:
+    - Laptop, Desktop, Phone, SIM card, Tablet, Tool / equipment, Vehicle, Uniform set, Access card, Other
+    - each with an optional depreciation life in years (default 3) and a tag prefix (LAP-, PHN-, ...)
+  - `assets`:
+    - tag (unique, e.g. LAP-0042), category, name or model, serial number (unique per category, when given), site
+    - purchase date and cost (company currency), supplier and invoice number
+    - warranty end and AMC end dates
+    - status: in stock / assigned / in repair / retired / lost
+    - condition: new / good / fair / damaged
+    - the current holder, and notes
+  - `asset_movements`, the full history:
+    - assigned (to whom, by whom, expected return date), acknowledged (by the person in the app, when), returned (condition, note, received by), sent to repair / back from repair (vendor, cost), retired (reason), reported lost (by whom, note), transferred to a site
+- **Book value:** the cost less straight-line depreciation over the category's life, monthly, never below 0. It is shown on each asset and used for the exit charge (HR can edit the charge).
+- **Flow:**
+  - **Assign:** HR or the category's owner (IT for laptops, Admin for uniforms) assigns an in-stock asset to a person.
+    - The person sees it in "My assets" and taps **"I have received it"**. Until then it shows as "waiting for acknowledgement", with a reminder after 2 days.
+    - A WhatsApp or SMS message goes to them.
+  - **Return:** with a condition and a note. Damaged goes to "in repair" or "retired"; anything else back to stock.
+  - **Lost:** the person or HR reports it. HR decides whether to charge it, as a salary deduction or in the F&F.
+  - **Bulk import** from Excel: a new "assets" kind in the existing importer, with a template and checks (tag and serial unique, dates, cost).
+  - **QR labels:** a printable A4 PDF of labels (tag, name, serial, company). Scanning a label opens the asset page.
+- **Links to what exists:**
+  - **Onboarding:** the journey step "Laptop or desk" (issue_asset) offers the in-stock assets of that category and assigns the chosen one. The typed tag still works for assets not in the register.
+  - **Exit clearance:**
+    - The person's assets are listed on the exit page and in the IT and Stores clearance tasks.
+    - Returning them there closes them.
+    - One not returned by the last day becomes an F&F charge at its book value (HR can edit it), and the asset is marked lost.
+  - **Employee page:** an "Assets" card, with the PPE register shown next to it.
+- **Alerts** (a daily job; Inbox and email to the owners):
+  - warranty or AMC ending within 30 days
+  - assets still held by people who have left
+  - acknowledgements outstanding for more than 2 days
+- **Screens:**
+  - **"Assets" for HR and the category owners:**
+    - the register with search and filters (category, status, site, holder, warranty ending)
+    - the asset page with its history, the actions, and its label
+    - "Add" / "Import" / "Print labels", and a reports tab (count and book value by category, site and status; assets held per person)
+  - **"My assets" for everyone (phone first):** what I hold, "I have received it", "Report lost / damaged".
+- **Tests:**
+  - Unit: book value, the movement rules (only in stock can be assigned, etc.), exit charges.
+  - API: permissions (an owner only for their categories; the person only their own), the importer.
+  - Playwright: HR assigns a laptop and the person acknowledges it on a phone; a return marked damaged goes to repair; at exit, an unreturned phone shows as an F&F charge.
+  - Then the Chrome round.
+- **Decisions (my default first):**
+  1. **Labels:** QR codes, using the `segno` Python package (pure Python, about 50 KB, BSD licence; installed into the backend image, **needs your OK to download**). The alternative is Code 39 barcodes drawn by the PDF library already in use (no download, but less easy to scan with a phone).
+  2. **Who manages assets:** HR for everything, plus each category's owners for their own category.
+  3. **Depreciation:** straight-line, monthly, over 3 years by default (per category). An exit charge is the book value, and HR can lower or waive it with a reason.
+  4. **Acknowledgement:** required. A reminder after 2 days, then it shows in HR's alerts. It doesn't block anything.
+  5. **PPE:** stays in the shop-floor register (consumables with sizes), shown next to assets on the employee page. It is not merged.
+
+### 14 C: as built (2026-11-16)
+- **Data:** migration `d7f9b1c3e5a6` adds `asset_categories` (10 defaults with a tag prefix and life in years; SIM and access cards have life 0, so they aren't depreciated), `assets` (tag unique, serial unique per category) and `asset_movements`. `segno==1.6.1` was added to `requirements.txt`.
+- **`services/assets.py`:**
+  - `book_value`: straight-line over the category's life, whole months, never below 0.
+  - The movements and when each is allowed:
+
+    | Movement | Allowed when |
+    |---|---|
+    | assign | in stock only |
+    | acknowledge | the holder only |
+    | return | from assigned or lost; damaged or retired needs a note |
+    | repair, repair_back | |
+    | retire | needs a note |
+    | lost | the holder or a manager; needs a note |
+    | found | |
+    | set_exit_charge | HR; below the book value needs a note; 0 waives it |
+
+  - `settlement_items` / `settle_with_fnf`: at exit, an asset still held is charged at its book value (or HR's amount) in the F&F. Approving the F&F writes it off as lost.
+  - `run_daily` (07:00 IST) uses `approval_reminders` kinds `asset_*`, so each alert goes out once:
+    - warranty or AMC ending within 30 days
+    - held by someone who left
+    - not acknowledged after 2 days (to the person) and after 4 days (to the managers)
+  - `labels_pdf`: A4 sheet, 3 × 8 labels; the QR code opens `PUBLIC_APP_URL/assets/{id}`.
+  - Bulk import kind `assets`. The importer now finds the header row by the kind's key column (the employee code, or for assets the category). "Held by" records the asset as handed over and received.
+- **Who manages:** HR manages everything; a category's owners manage that category.
+- **Links:**
+  - Journey `issue_asset` accepts `values.asset_id`, which assigns that asset to the joiner.
+  - The exit view lists the person's assets (`assets`).
+  - The F&F (`compliance._settlement`) adds the asset charges.
+- **Tests:** `tests/test_assets.py` (7 unit), `tests/test_assets_api.py` (3, plus 1 HR-only), `e2e/assets.spec.js` (5) and the responsive checks.
+- **Frontend:** `pages/MyAssets.jsx` (/my-assets), `pages/Assets.jsx` and `pages/AssetDetail.jsx` (**/asset-register**, /asset-register/:id), `components/assetCommon.jsx`; cards on the employee page and the exit pages; the journey step picks an in-stock asset.
+- **Found in testing:** the page path `/assets` clashed with the built JavaScript folder (nginx `location /assets/`), so `/assets` redirected away and `/assets/12` gave 404. The pages moved to `/asset-register` (QR labels and notifications too). The API stays at `/api/assets`. Also added `GET /api/assets/people` and `/api/assets/sites` (for category owners who are not HR), currency in the report, assets on the exit view for the manager, and focus on a server error's field after the form re-enables (5 forms).
+
+### 14 D: document vault and policy acknowledgements, detailed plan (approved 2026-11-16 with the defaults)
+Each person's own papers in one place, checked by HR, with reminders before they expire. HR policies that people must read and acknowledge, version by version. This builds on what exists:
+- the ID documents table (`employee_id_documents`: kind, number, issue and expiry dates; no file)
+- the "expiring" report and its 30-day email
+- the HR Policies module (text, no versions or acknowledgements)
+- the pre-boarding files
+
+- **Data (one migration):**
+  - **`employee_id_documents` gains:**
+    - the file (photo or PDF, ≤ 8 MB, checked by its content)
+    - a `category`: ID / visa or permit / licence / certificate / medical fitness / other, with more kinds (driving licence, forklift or crane licence, degree certificate, trade certificate, medical fitness, police verification, ...)
+    - `status` (pending / verified / rejected), the reason when rejected, who verified it and when
+    - `source` (hr / employee / preboarding)
+    - Existing rows become status verified, source hr.
+  - **`hr_policies` gains:**
+    - `version` (1, 2, ...), `require_ack`, an audience (everyone, or chosen companies, sites, departments), `published_at`, and an optional PDF
+    - Publishing a change raises the version, and people must acknowledge again.
+  - **New `policy_acks`:** policy, version, person, when, and the device (IP and app), one per person per version.
+- **The person ("My documents", phone first):**
+  - Their documents with the status; add one (kind, number, issue and expiry dates, take a photo or pick a PDF).
+  - Replace an expired one. A new upload of the same kind and number replaces the file, and the old one is kept in the history.
+  - The pre-boarding documents and HR's letters (the Documents module) appear here read-only, so everything is in one place.
+- **HR:**
+  - A "to verify" queue: verify, or reject with a reason (the person is told).
+  - The expiring report (existing) now includes the person's own uploads.
+  - Each person's documents on the employee page.
+  - Who can see what:
+    - the person: only their own
+    - managers: none, unless HR shares one document with them (for example a driving licence for a transport supervisor)
+    - every HR view or download is written to the audit log
+- **Expiry reminders:**
+  - 60 and 30 days before (as approved), and on the day it expires, to the person and to HR.
+  - Each is sent once, by in-app notice and WhatsApp.
+  - The Gulf matters most (visa, iqama, labour card). HR's daily email keeps its section.
+- **Policy acknowledgements:**
+  - HR publishes a policy (or a new version) to everyone or a group.
+  - People see "Policies to read" on their dashboard and in the Inbox, open it (text or PDF), and tap **"I have read and accept this policy"**.
+  - HR sees per policy who has acknowledged it (% done) and who hasn't, and can send a reminder to those who haven't (WhatsApp / in-app), at most once a day.
+  - New joiners get the published policies from Day 1; people who leave drop out of the counts.
+  - The AI assistant and helpdesk search keep using the latest version's text.
+- **Tests:**
+  - Unit: reminders (60/30/0, each once), who sees what, a new version needs a new acknowledgement, the audience rules.
+  - API: permissions, the audit log on HR downloads.
+  - Playwright: a worker uploads a driving licence on a phone and HR rejects it with a reason, then verifies a better photo; HR publishes a policy, the worker acknowledges it, and the % changes; a new version asks again.
+  - Then the Chrome round.
+- **Decisions (my default first):**
+  1. **Extend, don't duplicate:** the ID documents table and HR Policies are extended (the existing screens keep working). No separate new vault.
+  2. **Expiry reminders:** 60 and 30 days before and on the day, to the person and HR (60/30 approved earlier; "on the day" is new).
+  3. **Managers see** no one's documents unless HR shares a specific document with them.
+  4. **Policy acknowledgement:** a tap on "I have read and accept" with the time and device recorded (not an e-signature). A new version asks everyone in the audience again.
+  5. **Files people upload themselves** start as "pending" and count for reports only after HR verifies them. The expiry reminders run for them anyway.
+
+### 14 D: as built (2026-11-16)
+- **Data:** migration `e9b1d3f5a7c8`.
+  - `employee_id_documents` gains: status (existing rows become verified), reject_reason, verified_by and verified_at, source, the file fields, superseded, and shared_with.
+  - It has 9 more kinds (national ID, driving, forklift and crane licences, degree, trade and training certificates, medical fitness, police verification), plus a category per kind (`ID_DOCUMENT_CATEGORY`).
+  - `hr_policies` gains: version (0 means never published), require_ack, audience, published_at and published_by, a PDF, and last_reminded_at.
+  - New table `policy_acks` (one per person per version).
+- **`services/vault.py`:**
+  - `add_mine`: the person's upload starts as pending. The same kind (and number) replaces the old one (superseded, kept as history). Passport, visa, residence ID, work permit, labour card and driving licence need an expiry date.
+  - `verify` / `reject`: a rejection needs a reason, and the person is told in the app and on WhatsApp. Nobody checks their own documents.
+  - `share`: managers only.
+  - `can_see`: the person, HR, or a manager it was shared with. A view by HR or a manager is written to the audit log (`vault_document_viewed`).
+  - `run_daily` (the 07:00 job): reminders 60 and 30 days before and on the day. Only the nearest step is sent for an old document, so there is no burst of three. Each goes to the person and to HR, once.
+  - Policies:
+    - `publish` raises the version, so the audience must accept again.
+    - The audience is everyone, or chosen companies, sites or departments.
+    - `acknowledge` records the time, IP and device.
+    - `status` gives the % done and who is still pending.
+    - `remind` can be sent at most once in 24 hours.
+- **The existing `/org` ID-documents list:** hides replaced documents and now returns check, reject_reason, source and file. Its "status" (the expiry state) is unchanged.
+- **Inbox:** kind `policy` (the person) and kind `document` (HR, with Verify and Reject actions).
+- **Tests:** `tests/test_vault.py` (5 unit) and `tests/test_vault_api.py` (2, plus 1 HR-only).
+- **Frontend:**
+  - `pages/MyDocuments.jsx` (/my-documents: documents, policies, from HR, shared), `pages/PolicyRead.jsx` (/policies/:id: "I have read it" ticked, then accept), `pages/DocumentsCheck.jsx` (/documents/check: the queue and expiring), and `components/vaultCommon.jsx`.
+  - Publishing and acknowledgements on `pages/HRPolicies.jsx`; check, attach, share and older versions in `components/IdDocuments.jsx`.
+  - Inbox chips Policies and Documents (Verify / Reject from the Inbox), and dashboard cards (policies to read, documents expiring).
+- **Gate (2026-11-16):**
+  - Unit 503, integration 455, HR-only 42, Playwright 239/239 (after the fixes below), plus the Chrome round.
+  - The locations window now hides inactive sites behind "Show inactive sites (N)". The test database had 1,217 of them, so adding a site was too slow for the test.
+  - The AI test "uses tools on real data" now asks about one named person: with 70+ employees the model summarised them without names.
+
+### 14 F: profile change requests, directory and org chart, detailed plan (for approval, 2026-11-16)
+Employees ask to change sensitive details, and HR approves. A bank change is logged and the person is told at once, which protects against salary fraud. Plus a staff directory and an org chart.
+
+**What exists:**
+- Employees can today change their own **name and phone directly**, with no approval. The language and WhatsApp consent are also direct.
+- Bank details live in `employee_statutory` (bank, account, IFSC / IBAN) and only HR edits them.
+- There are no address or emergency-contact fields on the employee; pre-boarding collects them but they stay on the pre-boarding record.
+- There is no directory or org chart page. The reporting lines exist (`reporting_manager_id`).
+
+- **Data (one migration):**
+  - `employees` gains:
+    - `address` (JSON: line, city, state, PIN / postal code, country)
+    - `emergency_contact` (JSON: name, relation, phone)
+    - `directory_show_phone` (default off)
+  - These are filled at hire from the pre-boarding record. Existing hired joiners are filled once by the migration.
+  - New table `profile_change_requests`:
+    - the person; the group (name, phone, address, emergency contact, bank)
+    - the new values; the old values (bank: masked)
+    - an optional proof file (photo or PDF)
+    - status (pending / approved / rejected / cancelled), with a reason when rejected
+    - who decided and when, and when it was raised
+- **Flow:**
+  - **"My profile" (phone first):** the person sees their details. Pressing "Ask to change" on a group opens a form with the new values and a proof (a cancelled cheque or passbook for bank, an ID or gazette for a name). It is sent to HR.
+  - One request per group can be pending at a time, and the person can cancel it.
+  - Language and WhatsApp consent stay direct. Name and phone move to requests.
+  - **HR:** a "Profile changes" queue showing old next to new (bank masked except the last 4 digits) and the proof. Approve, or reject with a reason; both are also in the Inbox.
+  - Approving applies the change to the record, with the full before and after in the audit log.
+  - HR's own direct edits on the employee page still work, and are logged as today.
+- **Bank change protection:**
+  - When a bank change is approved, the person gets a WhatsApp / SMS and an in-app message: "Your salary account was changed to ••••1234 on <date>. If this wasn't you, tell HR now." If the phone was changed in the last 30 days, the message also goes to the old number.
+  - Payroll's bank file and the payroll run flag "bank changed this month" for that person.
+- **Directory** (`/directory`, everyone):
+  - Search by name, designation, department or site. Each card shows name, designation, department, site, manager and work email.
+  - The phone shows only if the person turned "Show my phone in the directory" on. HR sees everything.
+  - People who have left are not shown.
+- **Org chart** (`/org-chart`, everyone):
+  - A tree of the reporting lines. It starts at "me" with my manager above and my team below, and can go up to the top.
+  - It is searchable, each node shows the number of people under it, and a phone view collapses it to one level at a time.
+  - No face photos (they are biometric data); initials are shown instead.
+- **Tests (as you asked):** only unit tests (the rules: one pending per group, proof needed, apply on approve, bank masking, the alert, directory privacy) and a smoke test (the pages open; a request goes from raising to approval through the API). No full gate and no Chrome round.
+- **Decisions (my default first):**
+  1. **Needs HR's approval:** name, phone, address, emergency contact, bank. Direct: language and WhatsApp consent.
+  2. **Proof:** required for bank (cancelled cheque or passbook) and name (ID or gazette); optional for the rest.
+  3. **Bank alert:** to the person (and to the old phone if it changed in the last 30 days). The payroll run flags "bank changed this month".
+  4. **Directory phone:** hidden unless the person turns it on; HR always sees it.
+  5. **Org chart:** visible to everyone, with names, designations and initials (no photos).
+
+### 14 F: as built (2026-11-16)
+- **Migration `f1a3c5e7b9d2`** (after `e9b1d3f5a7c8`):
+  - `employees.address`, `emergency_contact` (JSON) and `directory_show_phone` (off by default).
+  - `employee_statutory.bank_changed_at`; new table `profile_change_requests`.
+  - Backfills address and emergency contact once from the pre-boarding of people already hired. `hiring.hire` copies them for new joiners.
+- **`services/profile_changes.py`:**
+  - Checks per group:
+    - name: proof needed
+    - phone: E.164, not the current number
+    - address: line and city; a 6-digit PIN in India
+    - emergency: name, relation, phone, and not the person's own number
+    - bank: proof needed; India needs the account typed twice plus an IFSC, the Gulf needs the IBAN typed twice
+  - Rules: one pending request per group; the person can cancel; HR approves or rejects (a reason is required). HR cannot decide their own request.
+  - Approving applies the change and audits the before and after, with the bank account masked to its last 4 digits.
+  - A bank change sets `bank_changed_at`, notifies the person in the app, and sends a WhatsApp message to the current phone and to any phone changed in the last 30 days (only if the person opted in).
+  - An approved phone change messages the old number.
+  - The person sees their own new account masked.
+- **Endpoints (`routers/profile.py`):**
+  - `/profile/me`, `/profile/me/settings`
+  - `/profile/requests` (create, cancel, HR queue, approve, reject, proof)
+  - `/directory`: active people; the phone only if the person shares it, to themselves, or to HR; searchable by site
+  - `/org-chart`: a flat list; the screen builds the tree
+- **Other places:**
+  - A self-edit of name or phone through `PUT /employees/{id}` now returns 422 "use My profile → Ask to change".
+  - Payroll warns "Bank account changed on …".
+  - The NEFT file gains a last column, "Bank changed this month".
+  - The Inbox gains kind `profile_change` (approve, or reject with a reason).
+- **Frontend:**
+  - Pages: `MyProfile.jsx` (/my-profile), `ProfileChanges.jsx` (/profile-changes, HR), `Directory.jsx` (/directory), `OrgChart.jsx` (/org-chart: opens at "me", search, "Show me", team counts); shared helpers in `components/profileCommon.jsx`.
+  - Sidebar "People" entries, with nav labels in en, hi and ar, and the Inbox chip "Profiles".
+  - Also fixed: the 14D sidebar and Layout entries that were there twice.
+- **Tests (unit and smoke only, as agreed):**
+  - `tests/test_profile_changes.py`: 7 tests; the unit suite is now 510.
+  - `e2e/profile.spec.js` (4 tests) and `smoke.spec.js` (4): all 8 pass on the test stack. The migration goes down and back up cleanly.
+
+---
+
+## 14. Phase 15: talent, plan (for approval, 2026-11-16)
+Learning, performance reviews, OKRs and feedback, then job changes and pay revisions. It is built in four parts, like Phase 14: each part gets a short detailed plan and your OK before it is built. Testing is unit tests and a smoke test only (the 2026-11-16 rule).
+
+**What exists:**
+- Goals and KPIs: target, progress, weight and due date (`goals`).
+- AI-written reviews (`/reviews/generate`): written from attendance and pay, but not saved and not part of any cycle.
+- Probation and internship reviews (Phases 11 and 12).
+- The skills matrix (`skills`, `employee_skills`, with certificate expiry) and PPE and safety incidents on the shop floor.
+- Pay: `monthly_salary`, or a daily or hourly `pay_rate`; allowances with effective dates. There is no salary or job history and no promotions, and Phase 13 built only the exit side.
+
+### The four parts (in this order)
+| Part | What | Why here |
+|---|---|---|
+| **15 A. Learning (LMS)** | Courses, quizzes, classroom sessions, assignment rules, the safety induction before the first shift, certificates that update the skills matrix | Factories need this for compliance; every new joiner needs it |
+| **15 B. Review cycles** | Cycles (self, manager, optional peer / 360), a rating scale, calibration with a 9-box, the final rating, PIPs | It uses the goals that exist |
+| **15 C. OKRs and continuous feedback** | Objectives with key results, aligned up to the company's; check-ins; 1:1 notes; feedback and praise | It feeds the next review cycle |
+| **15 D. Job changes and pay revisions** | Effective-dated job and salary history; promotions and transfers with approval and a letter; pay bands; a revision cycle with a budget and a merit matrix from 15 B's ratings; payroll uses the new pay from its date | Needs 15 B's ratings |
+
+### 15 A. Learning: detailed plan
+**Data (one migration):**
+- `courses`:
+  - Basics: title, description, language(s), category (safety / compliance / skill / induction / other), estimated minutes, active.
+  - Pass rule: a pass mark (%) and the number of attempts allowed.
+  - Validity: how many months a completion stays valid (e.g. 12 for forklift, empty for "never expires").
+  - Skill link: optional `skill_id` and `skill_level`. Passing it sets the skill in the matrix, with `certified_until` from the validity.
+- `course_items`, in order:
+  - Content: a PDF, images, a video (an upload up to 25 MB, or a link such as YouTube), or text.
+  - Quiz questions: single or multiple choice, with the right answers kept on the server.
+- `course_rules`: who must take a course automatically.
+  - Targets: everyone, or by entity / site / department / designation / worker type (staff, worker, contractor, intern).
+  - Who and when: new joiners only or everyone; due within N days of joining or of the rule's start.
+  - Repeats when the completion expires.
+- `course_assignments`:
+  - Who, the course, and the due date.
+  - Where it came from: a rule, HR, or a manager.
+  - Status: assigned, in progress, passed, failed, or expired.
+  - Score, attempts, when completed, and the certificate number.
+- `training_sessions`: classroom training for workers without phones.
+  - The course, the trainer, the site, and the date and time.
+  - Who attended. The trainer marks it, and a pass with an optional score is recorded for everyone present.
+
+**Flow:**
+- **The learner (phone first; "My learning"):**
+  - Courses due, with the date and overdue first.
+  - Open a course, go through the items in order, and take the quiz. The score shows at once, with the correct answers after the last attempt.
+  - Passing gives a PDF certificate (name, course, date, valid until, certificate number, and a QR code to check it).
+  - Hindi and Arabic content shows where the course has it.
+- **Safety induction before the first shift:**
+  - A course marked "required before work".
+  - If a new joiner punches in without it, the punch is **recorded but flagged**, and the supervisor and HR are told. The person sees "Finish your safety induction" on Punch and on the dashboard.
+  - Whether to block the punch instead is decision 2 below.
+- **HR (Learning admin):**
+  - Courses: create and edit them, with a content editor and a quiz builder.
+  - Rules, and assigning a course to people or a team.
+  - Sessions: schedule them, mark attendance, and the attendance sheet as a PDF.
+  - A compliance report: by course and by site, percent done, overdue and expiring, plus an Excel export.
+- **Managers:** see their team's status and can assign a course.
+- **Reminders** (the daily job, de-duplicated): 3 days before the due date, on the day, then weekly while overdue; 30 days before a certificate expires (re-assigned automatically). Sent in the app and on WhatsApp if the person opted in. They also appear in the Inbox as "Courses due".
+- **Joiners:** onboarding journeys (Phase 11 A) can include "Assign course"; rules also assign courses on the joining day.
+- **AI (optional, the Ollama server):** HR pastes a policy or SOP text and gets draft quiz questions to edit before saving.
+
+**Pages:**
+- `/learning`: everyone's own courses.
+- `/learning/:id`: the course player.
+- `/learning/admin`: HR's courses, rules, sessions and report. The URL starts with `/learning`, not `/assets`.
+- Plus the team view inside `/learning` for managers, an Inbox chip, a dashboard card, and the Punch nudge.
+
+**Tests:** unit tests (rules assign the right people, due dates, quiz scoring and attempts, a pass sets the skill and its expiry, re-assignment on expiry, reminders once, the induction flag on a punch, certificate check by number) and a smoke test (the pages open; HR makes a course with a quiz, a worker passes it on a phone, and the certificate downloads).
+
+### Decisions (my default first)
+1. **Order:** 15 A Learning → 15 B Reviews → 15 C OKRs and feedback → 15 D Job changes and pay. *(Or: reviews first.)*
+2. **Safety induction not done at the first punch:** **record the punch, flag it, and tell the supervisor and HR**. *(Or: block the punch until it is done; this risks unpaid days when the training is late.)*
+3. **Video:** **an upload up to 25 MB (today's limit) or a link** (YouTube / Drive). *(Or: raise the upload limit for longer videos.)*
+4. **Quiz:** **pass mark 70%, 3 attempts**, set per course. After the last attempt a manager or HR can allow one more.
+5. **Certificates:** **a PDF with a QR code to check it**, and a pass with a linked skill updates the skills matrix automatically.
+6. **Classroom sessions:** **the trainer marks attendance and that counts as passed** (with an optional score). *(Or: attendance only, and the worker still takes the quiz.)*
+
+**Update (2026-11-16): Learning (LMS) is dropped from the roadmap: the client has no need for employee training courses.** 15 A is not built; next is 15 B, then 15 C and 15 D.
+
+### 15 B. Review cycles: detailed plan (for approval, 2026-11-16)
+**Data (one migration):**
+- `review_templates`:
+  - The rating scale: 5 points by default, with labels (1 Needs improvement … 5 Outstanding).
+  - Competencies, each with a description. A shop-floor set is ready-made: attendance, skill, safety, quality, teamwork. A staff set is ready-made too.
+  - Text questions.
+  - Weights: goals % against competencies % (default 60 / 40; workers 0 / 100).
+  - Whether there is a self review and peer feedback.
+- `review_cycles`:
+  - Name, the period reviewed, and the template.
+  - Who is in it: by entity / site / department / worker type; joined before a cut-off date; people on probation or serving notice left out.
+  - Due dates: self review, peer feedback, manager review, calibration, release.
+  - Status: draft → open → calibration → released → closed.
+- `review_forms`: one per person per cycle.
+  - Answers: the self answers, and the manager's ratings and comments.
+  - Ratings: the goals score (from `goals`, weighted), the manager's proposed rating, potential (low / medium / high, for the 9-box), the calibrated rating and the final rating.
+  - Progress: the status, and the person's acknowledgement and comment.
+- `peer_requests`: the peer nominated, approved by the manager, then a rating and comments.
+- `calibration_changes`: from → to, why, who and when.
+- `pips`:
+  - The person, the reason, and the goals to reach.
+  - The support given, check-ins (every 2 weeks), and the length (30 / 60 / 90 days).
+  - Status and outcome: successful, extended, or not successful.
+
+**Flow:**
+- **HR launches a cycle.** Forms are made for everyone in it, and people are told in the app and on WhatsApp (if they opted in).
+- **Self review (phone first):**
+  - The person rates their own goals and competencies and answers the questions.
+  - A data panel shows the facts for the period: attendance (late, absent, overtime), goal progress, production against target (if on the shop floor), safety incidents and skills.
+- **Peer feedback (if the template has it):**
+  - The person nominates up to 5 peers, and the manager approves them.
+  - Peers answer from their Inbox.
+  - The person sees the answers grouped and without names, only once 3 or more have answered.
+- **Manager review:**
+  - The manager sees the self review, the peer feedback and the same data panel, then rates, writes comments, and sets a potential.
+  - **AI draft:** a button writes a first draft of the comment from the data, using the Ollama server and today's review prompt. The manager edits it before saving.
+  - The overall score is calculated from the weights, and the manager proposes a rating.
+- **Calibration (HR and department heads):**
+  - A 9-box grid (rating against potential) and the distribution of ratings by department. A guideline such as 10 / 20 / 40 / 20 / 10 gives a warning but forces nothing.
+  - Moving someone needs a reason, and every change is in the audit log.
+- **Release:**
+  - HR releases the cycle, and each person sees their final rating and the manager's comments.
+  - They acknowledge it with an optional comment. "I disagree" opens a helpdesk ticket to HR (Phase 14 B).
+- **Reminders and the Inbox:**
+  - Items: self review due, peer requests, manager reviews due, calibration, acknowledgement.
+  - Reminders go out 3 days before, on the day, and weekly after.
+  - Overdue manager reviews go to the manager's manager (de-duplicated as today).
+- **PIP:**
+  - Started by the manager (suggested for a rating of 1–2), with HR's approval.
+  - It has goals, support and check-ins in the Inbox, and an optional PIP letter from the document templates.
+  - The outcome is set by the manager and approved by HR. "Not successful" offers to **open an exit case** (Phase 13); nothing is ended automatically.
+- **Reports:**
+  - Completion by department and step, the rating distribution and the 9-box, as an Excel export.
+  - The person's past ratings show on their employee page.
+- **Today's "Performance Reviews" page (AI write-up):** it becomes the AI draft inside the manager's form. The old page stays as a link to the cycles.
+
+**Who sees what:**
+- **The person:** their own form, and their final rating only after release.
+- **The manager:** their direct reports. The manager's manager can read those forms.
+- **HR:** everyone in their scope (as today).
+- **Peers:** only what they wrote.
+
+**Pages:**
+- `/performance`:
+  - for everyone: my reviews, and peer requests to answer
+  - for managers: my team's reviews
+  - for HR: cycles
+- `/performance/cycles/:id`: HR's setup, progress and calibration.
+- `/performance/forms/:id`: the form (self, peer or manager view).
+- `/performance/pips/:id`.
+- An Inbox chip and a dashboard card.
+
+**Tests:**
+- **Unit:**
+  - who gets a form
+  - the weighted score
+  - peer anonymity (fewer than 3 shows nothing)
+  - the manager seeing only their team
+  - calibration needs a reason and is audited
+  - a rating hidden until release
+  - acknowledging, and "disagree" opening a ticket
+  - reminders and escalation once each
+  - the PIP flow and its exit hand-off
+- **Smoke:** the pages open; HR launches a small cycle; a worker does a self review on a phone, the manager reviews, HR calibrates and releases, and the worker sees the rating.
+
+**Decisions (my default first):**
+1. **Rating scale:** **5 points** (Needs improvement / Below expectations / Meets / Exceeds / Outstanding), with labels editable per template.
+2. **Self review:** **on for everyone**, with a simpler competency-only form for shop-floor workers. HR can turn it off per cycle.
+3. **Peer feedback:** **optional per template**; anonymous to the person, shown only when 3 or more have answered. The manager sees the names.
+4. **Distribution guideline in calibration:** **a warning only**, never forced.
+5. **Release:** **people see their final rating and the manager's comments**. Peer comments are shown only as an anonymous summary.
+6. **PIP:** **manager starts, HR approves**. "Not successful" only *offers* to open an exit case.
+
+**Update (2026-11-16): the user said "start 15B, 15C, 15D in parallel".** 15 B is built to the plan above. 15 C and 15 D are built to the defaults below; they had no separate approval round, at the user's request.
+
+### 15 C. OKRs and feedback: defaults as built
+- **Objectives:**
+  - Each objective has a level (company / department / team / personal), an owner and a quarter, and can be aligned to one above it.
+  - **Key results are rows in `goals`**, linked through the new `goals.objective_id`. Review cycles therefore count them, and progress is the weighted average of the key results.
+- **Weekly check-ins:** the progress of each key result, plus a confidence (on track / at risk / off track) and a note. People get a reminder when a week passes without one.
+- **Who sees objectives:** company and department ones are open to everyone. Team and personal ones are seen by the owner, their manager chain and HR.
+- **1:1s:**
+  - A manager and a direct report, on a set schedule (weekly / fortnightly / monthly).
+  - A shared agenda and action items.
+  - **Private notes that only the manager sees.**
+- **Feedback:**
+  - Praise is **public in a feed** by default, and the sender can make it private. It can be tagged with a company value.
+  - Suggestions are private, seen by the person, their manager and HR.
+  - People can ask someone for feedback; the request lands in that person's Inbox.
+
+### 15 D. Job changes and pay: defaults as built
+- **Job changes:** promotion, transfer, role, pay, grade or manager, each from an effective date.
+  - A manager or HR proposes, and HR approves; nobody approves their own.
+  - A future date is applied on the day; today or a past date is applied on approval.
+  - HR's direct edits on the employee page are recorded in the history too.
+  - A promotion or pay letter is created and published to the person.
+- **Payroll:**
+  - In the month of a change, pay is split by calendar days.
+  - A past effective date in a month whose payroll is already final → **arrears in the next payroll**, inside gross (taxable; PF / ESI as usual), paid once.
+- **Pay grades** with min / mid / max per entity, and the compa-ratio. Being outside the band is a **warning only**.
+- **Pay revision cycles:**
+  - A budget (an amount or a % of pay), and a merit matrix (rating × position in the band, default 0 / 2 / 6 / 10 / 14% below the mid-point and 0 / 1 / 4 / 8 / 12% at or above it).
+  - Ratings come from a released 15 B cycle.
+  - Managers propose and HR approves. Each approved line becomes a job change, with an optional one-time bonus paid in a chosen payroll month.
+
+### 15 B, C, D: as built (2026-11-16; built in parallel)
+- **Migrations:** `a2b4c6d8e0f1` (reviews) → `b4c6d8e0f2a3` (OKRs, adds `goals.objective_id`) → `c6d8e0f2a4b5` (job changes and pay; adds `employees.grade_id`, `payroll_records.arrears` and `arrears_items`). This is the single head. On PostgreSQL the chain goes up, back down to 14 F and up again cleanly.
+- **15 B, reviews:**
+  - Code: `models/performance.py`, `services/performance.py`, `routers/performance.py` (`/performance`).
+  - Pages: Performance, ReviewCycle (with the 9-box), ReviewForm and PipPage; the PastRatings card on the employee page and a PerformanceCard on the dashboard.
+  - The data panel also shows 15 C's praise and suggestions.
+  - Inbox kinds `review` and `pip`.
+  - The old `/reviews` menu entry is now "AI review write-up".
+- **15 C, OKRs:**
+  - Code: `models/okr.py`, `services/okr.py`, `routers/okr.py` (`/okrs`, `/feedback`, `/one-on-ones`).
+  - Pages: Okrs, OkrDetail, Feedback, OneOnOnes and OneOnOne.
+  - Company values default to Safety first / Quality / Teamwork / Ownership / Respect; HR edits them.
+  - Inbox kinds `okr_checkin`, `feedback_request` and `one_on_one`.
+- **15 D, job changes and pay:**
+  - Code: `models/job.py`, `services/job_changes.py`, `services/pay_revision.py`, `routers/job_changes.py`.
+  - Pages: JobChanges, PayGrades, PayRevisions and PayRevision; the JobHistory card on the employee page.
+  - Payroll pays each day at the pay in force that day; arrears are paid in the next payroll; a revision bonus is paid in its chosen month.
+  - HR's direct edits are recorded in the job history.
+  - A new letter template, `salary_revision_letter`.
+  - Arrears are now on the payslip PDF and in the screens (en / hi / ar).
+  - Fixed by the lead: a month reopened after its arrears were paid keeps the old pay, so the rise is never paid twice (tested).
+- **Tests:**
+  - Unit: 564 pass.
+  - Smoke and e2e on the test stack: 23 pass, covering `smoke`, `profile`, `performance` (a cycle from launch to release, with the self review on a phone), `okr` and `jobpay`.
+  - A page crawl for HR and a worker found no page errors.
+
+**2026-11-16: the user's manual testing of 15 B / C / D was OK; 5185 runs Phase 15.**
+
+---
+
+## 15. Phase 16: engagement, plan (for approval, 2026-11-16)
+Surveys and eNPS, a company feed with announcements, celebrations (birthdays, work anniversaries, new joiners) and awards. It is built in two parts that can be built in parallel. Testing is unit tests and a smoke test only.
+
+**What exists:**
+- HR announcements go out as notifications (`POST /notifications`, `broadcast`): there is no feed, no read count and no WhatsApp.
+- Praise exists (15 C) and shows in its own feed on the Feedback page.
+- Pre-boarding collects the date of birth, but **the employee record has no date of birth**.
+- The exit interview (Phase 13) is the only survey-like thing today.
+
+### 16 A. Surveys and eNPS
+**Data:**
+- `surveys`:
+  - Title, kind (pulse / eNPS / engagement / custom) and languages (en / hi / ar text per question).
+  - The audience: entity / site / department / worker type.
+  - Timing: opens and closes; it can repeat monthly or quarterly.
+  - `anonymous` (on by default), and a status: draft → open → closed.
+- `survey_questions`: the type (rating 1–5, eNPS 0–10, single or multiple choice, text), whether it is required, and the order.
+- `survey_invites`: who was asked and whether they answered, so reminders go only to those who haven't. In an anonymous survey this is **not linked to the answers**.
+- `survey_responses` and `survey_answers`: for an anonymous survey, only the person's department, site and worker type are kept, never who they are.
+
+**Flow:**
+- HR builds a survey from a ready-made template (a 5-question pulse, eNPS, a 20-question engagement survey) or from scratch, then opens it.
+- **People answer on the phone** from the Inbox or a dashboard card, in their language. Workers who opted in get a WhatsApp link.
+- Reminders go out after 3 days and the day before it closes, only to those who haven't answered.
+- **Results:**
+  - The response rate and each question's spread.
+  - The eNPS: % of 9–10 minus % of 0–6, with its trend across repeats.
+  - Each question by department, site and worker type. **A group with fewer than 5 answers is hidden** (shown as "fewer than 5").
+  - Text comments are listed unnamed. An **AI summary** (the Ollama server) gives themes and an overall tone, and HR edits it before sharing.
+  - An Excel export, which follows the same rule of at least 5.
+- HR can share a short results post to the feed (16 B).
+
+**Pages:**
+- `/surveys`: my surveys to answer.
+- `/surveys/:id`: answer one.
+- `/surveys/admin`: HR builds and manages surveys.
+- `/surveys/admin/:id`: the results.
+
+### 16 B. Feed, announcements, celebrations and awards
+**Data:**
+- New employee columns:
+  - `date_of_birth`: filled once from pre-boarding, like 14 F, and editable by HR.
+  - `show_birthday` (on by default) and `show_work_anniversary` (on by default).
+- `feed_posts`: the kind (announcement / praise / birthday / anniversary / welcome / award / survey result), the author, text, an optional image, the audience (everyone, or entity / site / department), pinned or not, and hidden by HR or not.
+- `feed_reactions`: 👍 👏 ❤️ 🎉, one each per person.
+- `feed_comments`.
+- `post_reads`, for an announcement's read count.
+- `awards`:
+  - The award name (e.g. "Employee of the month", per site) and the period.
+  - Nominations: by a manager, with a reason.
+  - The winner, chosen by HR.
+
+**Flow:**
+- **The feed** (`/feed`, also a card on the dashboard): the posts for my site and department, newest first, with pinned posts at the top. People react and comment.
+  - Anyone can report a comment, and HR can hide a post or a comment (audited).
+- **Announcements:**
+  - HR writes one in the feed: who should see it, an optional image, pinned or not, and an optional "also send on WhatsApp" to those who opted in.
+  - HR sees the read count: "320 of 410 have read it".
+  - The existing notification form becomes this. Plain notifications keep working.
+- **Praise:** 15 C's public praise appears in the feed too, as one stream.
+- **Celebrations** (the daily job):
+  - Birthdays (day and month only, **never the year**) and work anniversaries ("5 years at the company") are posted for that person's site and department.
+  - Managers get a reminder the day before.
+  - A new joiner's welcome post appears on their first day, with their job, department and site.
+  - Anyone who turns these off in My profile is left out.
+- **Awards:**
+  - HR sets up an award and its period, and managers nominate with a reason.
+  - HR picks the winner, which is posted to the feed, and a certificate PDF goes to the person's documents.
+
+**Pages:** `/feed`, `/awards` (managers nominate; HR manages), switches in My profile, and a "Date of birth" field on the employee page (HR).
+
+### Decisions (my default first)
+1. **Surveys anonymous by default**, with results hidden for any group of **fewer than 5 answers**. HR can make a survey named (e.g. a training feedback form); it then says so at the top.
+2. **Birthdays:** **day and month only** in the feed; anyone can switch it off in My profile. Date of birth from pre-boarding (backfilled), and HR can edit it.
+3. **Reactions and comments:** **on**. Anyone can report a comment, and HR can hide posts and comments.
+4. **WhatsApp:** **survey links and announcements only when HR ticks it**, and only to people who opted in. Birthday wishes stay in the app.
+5. **Awards:** **"Employee of the month" per site**, nominated by managers and chosen by HR, with a certificate PDF. Points or a rewards catalogue are not included.
+6. **Build:** **16 A and 16 B in parallel**, like Phase 15.
+
+### 16 A and 16 B: as built (2026-11-16; built in parallel)
+- **Migrations:** `d8e0f2a4b6c7` (surveys) → `e0f2a4b6c8d9` (feed and celebrations; adds `employees.date_of_birth`, `show_birthday` and `show_work_anniversary`, with the date of birth filled once from pre-boarding). This is the single head. On PostgreSQL the chain goes up, back down to 15 D and up again cleanly.
+- **16 A, surveys:**
+  - Code: `models/survey.py`, `services/surveys.py`, `routers/surveys.py`.
+  - Pages: Surveys (`/surveys`), SurveyAnswer (`/surveys/:id`), SurveysAdmin (`/surveys/admin`) and SurveyResults (`/surveys/admin/:id`); SurveyCard on the dashboard.
+  - **How anonymity works:**
+    - Anonymous answers keep no employee id and no time. Response ids are random.
+    - The invite rows hold only the "answered" flag.
+    - Fewer than 5 answers are hidden everywhere: per group, in comments, in Excel, in the AI summary and in feed posts. Also, if the hidden groups add up to fewer than 5, the next smallest group is hidden too, so a hidden one can't be worked out by subtraction.
+    - Scoped HR see only answers from their own entities.
+  - A repeating survey makes a new round each time (`series_id` / `round_no`).
+  - Inbox kind `survey`.
+- **16 B, feed:**
+  - Code: `models/feed.py`, `services/feed.py`, `routers/feed.py` (`/feed`, `/awards`).
+  - Pages: Feed and Awards; FeedCard on the dashboard; CelebrationSettings in My profile; a date-of-birth field in HR's employee edit form.
+  - Praise from 15 C is merged into the feed and is read-only there.
+  - Images are fetched with the sign-in.
+  - Celebrations use each site's local date and are posted once.
+  - The award certificate is a document (`award_certificate`).
+  - Reports → Broadcast links to the feed composer.
+  - Inbox kinds `feed_report` (Hide / Keep) and `award_nomination`.
+- **Also fixed by the lead:**
+  - The Sidebar no longer lights `/surveys` on `/surveys/admin` (the `end` flag on parent paths).
+  - The Reports tab bar scrolled the page sideways on a phone; its tabs now scroll inside the bar instead.
+- **Tests:**
+  - Unit: 606 pass.
+  - E2E on the test stack: `smoke`, `surveys`, `feed`, `profile` and `performance` all pass (29). The feed spec's read-count pattern was loosened (the text has a leading space).
+  - A page crawl at 390 px found no errors and no sideways scroll.
+
+**2026-11-16: the user's manual testing of Phase 16 was OK; 5185 runs Phase 16.**
+
+---
+
+## 16. Phase 17: enterprise security and admin, plan (for approval, 2026-11-16)
+What enterprise buyers check before signing: strong sign-in, their own SSO, automatic user provisioning, who sees which fields, privacy law (India's DPDP Act 2023, GDPR-style rules in the Gulf), their own reports, and accessibility. It is built in five parts: A–D in parallel, then E. Testing is unit tests and a smoke test only.
+
+**What exists:**
+- Email + password sign-in with JWT tokens and refresh tokens (`routers/auth.py`), and sign-in through WorkflowHub (`platform_sso`).
+- Rate limiting (slowapi) and an audit log.
+- Roles HR / manager / employee, with the permissions in code (`core/permissions.py`).
+- HR scope by entity (Phase 8) and API keys (Phase 10).
+- Reports: a fixed set and a scheduled timesheet email; there is no builder.
+- Not there yet: MFA, OIDC or SAML, SCIM, field-level security, retention rules, consent records.
+
+### 17 A. Sign-in security
+- **MFA with an authenticator app** (TOTP, RFC 6238, written with the standard library; the QR code uses the installed `segno`):
+  - Set up by scanning a QR code; 10 single-use recovery codes are given.
+  - At sign-in, the code is asked after the password.
+  - "Remember this device for 30 days" (a signed cookie).
+  - HR can reset a person's MFA (audited).
+- **MFA policy:** required for HR and payroll roles; optional for everyone else. Workers without a smartphone are never forced.
+- **Password policy:**
+  - Length at least 10, and not one of the commonly leaked passwords (a small built-in list).
+  - **Lock for 15 minutes after 5 failed tries** (the person and HR are told).
+  - An optional expiry, off by default.
+- **Sessions:** "Where you're signed in": device, browser, IP, last active. Sign out of one session or all of them. HR can sign someone out everywhere.
+- **Sign-in history:** the person sees their last 20 sign-ins, and an unusual one (a new country or device) sends an alert.
+
+### 17 B. SSO and SCIM
+- **OIDC SSO** with Microsoft Entra ID (Azure AD), Google Workspace, Okta or any OIDC provider. It uses `httpx` + `python-jose`, already installed.
+  - HR enters the issuer, client id and secret (stored encrypted with `secretbox`).
+  - People are matched by work email.
+  - Options: "SSO only for these email domains", or "password sign-in off for SSO users". Break-glass: the first HR account can always use password + MFA.
+  - WorkflowHub sign-in keeps working.
+- **SCIM 2.0** (`/scim/v2/Users`) so Entra / Okta create, update and deactivate employees automatically:
+  - It uses a SCIM token (an API key with the scope `scim`).
+  - Deactivation via SCIM **does not start an exit case**: it blocks sign-in and tells HR.
+  - Mapped attributes: name, email, phone, job title, department, manager and employee number.
+- **SAML 2.0:** **not in this part**. It needs a new XML-signing library (a download). It is added only if a client requires it; most can use OIDC.
+
+### 17 C. Privacy, consent, retention and field-level security
+- **Roles and field-level security:**
+  - New roles:
+    - **HR assistant:** everything HR does except pay, bank and tax.
+    - **Payroll officer:** pay, bank, tax, payroll; no reviews or helpdesk.
+    - **Auditor:** reads everything and the audit log; changes nothing; exports are logged.
+  - **Sensitive fields** (salary and pay rate, bank account, ID numbers, date of birth, home address, personal phone): masked (`••••1234`) for any role without the right. One rule is applied everywhere: the employee API, the Excel exports and the report builder.
+  - Managers already don't see their team's pay, and stay that way.
+- **Consent (DPDP Act):**
+  - At first sign-in, and again when the notice changes, a short notice in the person's language lists what is collected and why (employment, attendance by face or location, WhatsApp).
+  - "I agree" is recorded with the date and the notice version.
+  - A person who withdraws optional consent (WhatsApp, the directory phone) is handled as today. Withdrawing face or location for attendance means HR must offer another way to punch (PIN or kiosk): HR is told.
+- **My data:** anyone can download "everything you hold about me" (a ZIP: JSON plus their documents). Corrections go through the 14 F "Ask to change" flow.
+- **Retention rules** (the daily job; each is a setting HR can change; deleting is audited):
+  - Rejected candidates: deleted after 12 months.
+  - Unmatched face snapshots from cameras: deleted after 30 days.
+  - Selfie punch photos: kept 90 days.
+  - People who left:
+    - **after 3 years**, the personal data is anonymised: name kept as initials, phone, address and documents removed;
+    - **pay, PF / ESI and tax records are kept 8 years**, for statutory needs;
+    - the audit log is kept 7 years.
+  - A "what will be removed next month" preview lets HR place a **legal hold** on someone.
+- **Breach log:** HR records an incident, the people affected and when they were told (the DPDP Act needs this).
+
+### 17 D. Report builder
+- **Datasets:** employees, daily attendance, leave, payroll, expenses, assets, reviews, helpdesk tickets.
+- **Building a report:** pick fields, filters (date range, site, department, etc.), group-by with count / sum / average, and sort, with a live preview (first 50 rows).
+- **What it respects:** HR scope (entity) and field-level security, so a masked field stays masked.
+- **Saving and sharing:** save a report, then share it with named people or roles. Schedule it by email (daily / weekly / monthly) using today's SMTP report sender.
+- **Export:** Excel or CSV. Every run is logged.
+
+### 17 E. Accessibility (WCAG 2.1 AA), after A–D
+- An automatic check of every page with **axe-core** inside the Playwright tests. **This needs the npm package `@axe-core/playwright`: a download, so I ask first.**
+- Every "serious" and "critical" issue is fixed: labels, contrast, focus order, ARIA, keyboard traps.
+- A keyboard-only walk through the main flows: punch, leave, payslip, expense, survey.
+- A short accessibility statement page.
+
+### Decisions (my default first)
+1. **MFA:** authenticator app + recovery codes; **required for HR and payroll roles, optional for others**. *(Or: also WhatsApp / SMS codes; costs money and is weaker.)*
+2. **Lockout:** **5 failed tries → 15 minutes**.
+3. **SSO:** **OIDC now** (Entra, Google, Okta); **SAML only when a client needs it**.
+4. **SCIM deactivation:** **blocks sign-in and tells HR**; it never starts an exit case by itself.
+5. **New roles:** **HR assistant, Payroll officer, Auditor**, with the sensitive fields masked for anyone without the right.
+6. **Retention:** **anonymise people who left after 3 years; keep pay and statutory records 8 years; face snapshots 30 days; selfie photos 90 days; rejected candidates 12 months**. HR can change each value, and a legal hold can stop it for one person.
+7. **Accessibility (17 E):** **download `@axe-core/playwright`** (dev-only, used by the tests) after your OK.
+8. **Build:** **17 A, B, C and D in parallel**, then 17 E.
+
+### 17 A–E: as built (2026-11-17; A–D built in parallel)
+- **Migrations:** `f2a4b6c8d0e1` (sign-in security) → `a4b6c8d0e2f3` (SSO / SCIM) → `b6c8d0e2f4a5` (privacy, `employees.hr_role`) → `c8d0e2f4a6b7` (report builder) → `d0e2f4a6b8c1` (lead's fix: `employees.address` / `emergency_contact` JSON → JSONB on PostgreSQL). On PostgreSQL the chain goes up, down and up cleanly.
+- **17 A, sign-in security:**
+  - TOTP (RFC 6238, standard library) + 10 recovery codes; "remember this device 30 days".
+  - **MFA required for HR** after a **7-day grace period** (an HR banner shows during it). The demo accounts are never forced.
+  - **Lockout:** 5 wrong passwords lock the account for 15 minutes (423).
+  - **Passwords:** at least 10 characters and not a common one (new passwords only).
+  - **Sessions:** a list, sign out of one or all; HR can sign someone out everywhere or reset their MFA.
+  - **Sign-in history**, with an alert for a new device or country.
+  - The access token now carries `sid`, so a revoked session or a SCIM block ends the access token too, at once.
+- **17 B, SSO and SCIM:**
+  - OIDC with PKCE, discovery and JWKS cached, ID token fully verified. The person is matched by email and the domains can be limited.
+  - Break-glass: the first HR account keeps password sign-in.
+  - SCIM 2.0 at `/api/scim/v2` using an API key with the `scim` scope. Deactivation blocks sign-in and tells HR (no exit case).
+  - An SSO sign-in trusts the identity provider's MFA. SAML is deferred.
+- **17 C, privacy and roles:**
+  - HR sub-roles in `hr_role`: full / assistant / payroll / auditor; the role stays "admin".
+  - Restrictions:
+    - an **assistant** gets no pay, bank or tax endpoints;
+    - a **payroll** officer gets no reviews or helpdesk;
+    - an **auditor** is read-only, except their own sign-in and profile and report-builder runs, and their exports are logged.
+  - `services/field_security.py` (`can_see` / `mask` / `apply`) masks fields in the employee API, the statutory details and the report builder.
+  - **Consent notice:** the gate appears only after HR publishes a notice. The notice comes in en / hi / ar, and withdrawing a purpose has its effects (WhatsApp off, directory phone hidden, HR told about attendance).
+  - **"My data"** as a ZIP, at most 3 a day.
+  - **Retention:** a daily job with legal holds and a preview.
+  - **Breach log.**
+- **17 D, report builder:**
+  - 8 datasets and 7 templates, compiled safely (no client SQL).
+  - It follows HR scope and field security. Managers run reports shared with them, limited to their team.
+  - Saved reports can be shared and scheduled (SMTP); runs and exports are logged.
+- **17 E, accessibility (WCAG 2.1 AA):**
+  - Added `@axe-core/playwright` 4.10.1 as a dev dependency, and `e2e/a11y.spec.js`, which scans the sign-in page, 33 HR pages and 15 worker pages on a phone.
+  - The first scan found 55 serious or critical issues; the final scan found **0 issues of any level**.
+  - Fixes:
+    - The Tailwind `slate-400` / `slate-500` are darkened, which fixes contrast app-wide; the dark sidebar and the kiosk use slate-300.
+    - The badge is rose-600, and the Punch "In" and "Break" buttons are green-700 / amber-700.
+    - Labels were added on Payroll and Attendance, and icon-only links got names.
+    - Inactive or hidden cards use a dashed border instead of being faded.
+- **Bugs found and fixed by the lead:**
+  - **The payroll run failed on PostgreSQL** whenever someone who left during the month had attendance. A `SELECT DISTINCT` over employees couldn't compare the plain-JSON 14 F columns; they are now JSONB, as `custom` already was.
+  - Noted, not fixed: a rare duplicate-insert race in the Phase 10 approval SLA job (`uq_approval_reminder`) when two backend processes run the scheduler. It is harmless because the reminder is still recorded.
+- **Tests:**
+  - Unit: 724 pass.
+  - E2E on the test stack:
+    - the new specs pass: `signin_security` 5, `sso` 3, `report_builder` 3, `privacy` 6, `a11y` 3;
+    - re-run specs pass: 43 for the earlier phases, then the 41 for the pages whose look changed (Feed, Shifts, Organisation, Punch, Inbox, Payroll run, Integrations, Kiosk, i18n);
+    - the payroll run passes again after the JSONB fix.
+
+**2026-11-17: the user's manual testing of Phase 17 was OK; 5185 runs Phase 17. The roadmap's features are complete (Phase 18, the native app, is optional and not planned). Next: the go-live plan, `docs/GO_LIVE_PLAN.md` (for approval).**
+
+---
+
+## 17. OTP sign-in and "Forgot password", plan (for approval, 2026-11-17)
+Factory workers forget passwords. Two things are added: signing in with a one-time code sent to the phone (no password), and resetting a forgotten password by themselves, without waiting for HR. Testing is unit tests plus a smoke test.
+
+**What exists:**
+- Sign-in is by email or employee code, plus a password. HR uses password + authenticator (17 A).
+- There is a lockout, sign-in history, new-device alerts, portal modes (`hr_only` lets no employee in) and the SCIM block.
+- One-time codes exist only for candidates' offer / joining links (WhatsApp / SMS: 10 min, 60 s gap, 5 an hour, en / hi / ar).
+- Messaging providers are WhatsApp Cloud API or Twilio, plus a `test` mode (messages are shown in the message log, not sent).
+- Phone numbers are stored in E.164 and are **not unique**: a family or a team may share one phone.
+
+### A. Sign in with a code
+- **The sign-in page:** two tabs, "Password" and "Code on my phone".
+  - The person types their **mobile number or employee code** and presses "Send code".
+  - A 6-digit code arrives on WhatsApp, or by SMS if WhatsApp fails or isn't set up, or by email for people with a real email who have no phone.
+  - They type the code (`autocomplete="one-time-code"`, so Android / iOS offer it from the message) and are signed in.
+- **Code rules** (the same as the candidate codes, a little tighter):
+  - Valid for **5 minutes**; at most **5 wrong tries** per code; then a new code is needed.
+  - A new code only after 60 s; at most 5 codes an hour per person and 20 an hour per network address.
+  - Codes are stored hashed and checked in constant time; a used code can't be used again.
+- **The same answer whether or not the number exists** ("If this number belongs to an account, a code was sent"), so nobody can find out who works there.
+- **One phone, several people:** the code is sent, and after it the person picks **their name and employee code** from the people on that phone (only first name + code shown).
+- **Everything that guards password sign-in applies:**
+  - the portal mode, the lockout (wrong codes count), the SCIM block, and "account turned off";
+  - sign-in history (method "code") and the new-device alert;
+  - and the 30-minute session as today.
+- **HR accounts can't sign in with a code alone.** HR keeps password + authenticator, because a phone code is weaker (SIM swap, a shared phone).
+- **HR turns it on:** a switch "Sign in with a code" (off by default), which channels to use, and which sites / entities. WhatsApp / SMS messages cost money, and a provider must be set up first.
+
+### B. Forgot password
+- **The flow:**
+  - A "Forgot password?" link on the sign-in page. The person types their email, mobile number or employee code.
+  - A code goes to their **email** (if real) or else their phone.
+  - The same not-revealing answer as above.
+  - With the right code, they set a new password: at least 10 characters and not a common one (the 17 A rules).
+- **After a reset:**
+  - All their other sessions are signed out and the lockout is cleared.
+  - It is audited (`password_reset_by_code`), and they get a notification: "Your password was changed. If this wasn't you, tell HR now".
+- **HR accounts:** the code **and** their authenticator code (or a recovery code) are both needed. If an HR person lost both, another full HR resets them (as today). A stolen or SIM-swapped phone then can't take over an HR account.
+- **Workers without email or phone:** HR resets them (as today); the page says so.
+
+### C. Around it
+- **Messages:** new events `login_code` and `reset_code` in en / hi / ar.
+  - They are always sent (like `candidate_otp`), even when the person turned off WhatsApp updates: these are messages they asked for.
+  - The code is masked in the message log, except in `test` mode.
+- **HR screen:** under Sign-in security → "Codes": the switch, the channels, and today's count and cost estimate of codes sent.
+- **Data check for HR:** a small list of active people with **no phone** or an **invalid** one, who can't use codes. Shared phones are listed for information.
+- **Changing your phone** still goes through HR (14 F). After the change, codes go to the new number, and the old number gets one "your number was changed" message (already built).
+
+### D. Pages and tests
+- **Pages:**
+  - the sign-in page with tabs and a code step (phone first; numbers in a big field; the resend countdown; en / hi / ar);
+  - `/forgot-password`;
+  - the Sign-in security settings card.
+- **Unit tests:**
+  - code expiry, tries, gaps and hourly limits;
+  - the same answer for unknown numbers;
+  - shared phone → choose the person;
+  - HR refused for code sign-in;
+  - HR reset needs the authenticator;
+  - portal mode / SCIM / lockout respected;
+  - reset signs out other sessions and audits;
+  - the code is masked in the log.
+- **Smoke test** (test provider, the code read from the message log):
+  - a worker signs in with a code on a 390 px phone;
+  - a worker resets a forgotten password;
+  - an HR account is refused code-only sign-in.
+
+### Decisions (my default first)
+1. **Who may sign in with a code:** **employees and managers; not HR** (HR keeps password + authenticator).
+2. **Where the code goes:** **WhatsApp first, SMS if that fails, email for people with no phone**. *(Or: SMS only.)*
+3. **Shared phones:** **after the code, pick yourself from the people on that phone**. *(Or: they must type their employee code first.)*
+4. **On by default?** **Off until HR switches it on** (costs money; needs a provider). *(Or: on as soon as a provider is set.)*
+5. **HR forgot password:** **code + authenticator; otherwise another HR resets**.
+6. **Code lifetime:** **5 minutes**, 5 tries.
+
+### 17: as built (2026-11-18)
+- **Migration `a3c5e7f9b1d4`** (`login_codes`). **Settings:** app_settings `otp_settings` with **two switches, both off by default**: `enabled` (sign in with a code) and `reset_enabled` ("Forgot password?" by a code). They are separate because email resets are free and phone codes cost money.
+- **Endpoints:** `POST /api/auth/code/send`, `/code/verify`, `/code/choose`, `/password/reset`. HR settings: `GET/PUT /api/security/codes` (changing needs full Group HR).
+- **The plan's rules hold:**
+  - 6 digits, HMAC-hashed, 5 min, 5 tries, single use, a 60 s gap, 5 / h per login (silent) and 20 / h per address.
+  - The same answer for unknown logins.
+  - A shared phone → the person chooses.
+  - HR refused code sign-in; HR reset needs the authenticator / a recovery code.
+  - The portal mode, SCIM / SSO-only blocks and the lockout are respected (a locked account may still reset, which clears the lock).
+  - A reset revokes sessions and remembered devices, is audited and notifies the person.
+- **Also:**
+  - Code sign-in retires a temporary password, so the worker isn't stuck on the change-password screen.
+  - Fixed: a Twilio SMS without a template sent the masked "••••••" text for candidate codes; it now sends the real body.
+- **Frontend:**
+  - Login "Password | Code on my phone" tabs (only when enabled and not hr_only).
+  - `/forgot-password` (public).
+  - Security → "Codes" card for HR (switches, channels, site / entity limits, today's counts, people with no or invalid phones, shared phones).
+  - en / hi / ar.
+- **Tests:**
+  - Unit: 846 (27 new).
+  - On the test stack: `otp.spec` 3 / 3 (code sign-in on a phone, reset and sign in, HR refused), plus `signin_security`, `sso` and `smoke`. One smoke teardown timed out at 1 GB free memory; it passed 4 / 4 twice when re-run.
+- **2026-11-18, tested with the user's number (+91 99536 75155) on the test stack, through the mock providers (no real message sent):**
+  - The test provider, Twilio WhatsApp, Twilio SMS (WhatsApp not set up → SMS), and Meta WhatsApp all signed in.
+  - Forgot password → new password → signed in.
+  - HR got the same answer and no message.
+  - Timing over `127.0.0.1`: send 0.03 s, delivered 0.22 s, verify 0.02 s. The ~50 s seen at first came from Python on this Windows host trying IPv6 for `localhost` (5 s per new connection), not from the app.
+- **Fixed (Meta):** `login_code` / `reset_code` now go as Meta "Authentication" templates with the code in the body **and** in the "Copy code" button (`sub_type url`, index 0); without it Meta refuses the message. Candidate codes are unchanged. Test: `tests/test_meta_auth_template.py`; the Meta mock now requires the button for these templates.
+- **For a real launch with Meta:** create and approve the templates `hrms_login_code` and `hrms_reset_code` (Authentication, with copy-code), in en / hi / ar. With Meta there is no SMS fallback.
+- **With Twilio SMS in India:** DLT registration (sender ID + template) is needed.
+
+---
+
+## 18. Two-step sign-in choices, official accounts and verified email, plan (for approval, 2026-11-18)
+The user asked for three things:
+- the authenticator app as one option for 2-step sign-in, next to a code sent to email and phone;
+- sign-in and registration only with official (company) accounts and verified email;
+- one-time codes sent to email and phone together.
+
+**The user's answers (2026-11-18):**
+- The allowed email domains are **a setting HR controls** (e.g. `dataviv.in`).
+- Workers without a company email (made by HR, signing in with an employee code) **keep signing in with their code**; the domain rule applies to email sign-ins and registration.
+- **HR may choose** either 2-step method.
+- 2-step stays **required for HR and optional for everyone else**.
+
+**What exists:**
+- 2-step sign-in = authenticator app only (17 A); required for HR after a 7-day grace.
+- Code sign-in / Forgot password (17) send the code to **one** channel: WhatsApp → SMS → email.
+- Registration (`ALLOW_SIGNUP`): in `hr_only` mode an access request for HR to approve; in `all_roles` an employee account at once. **There is no email verification** and no domain rule (SSO has its own domain list).
+
+### A. Two ways to do the second step
+- **Two methods:**
+  - (1) **Authenticator app** (as today);
+  - (2) **A code by email and phone:** 6 digits sent at once to the person's **verified** email and phone (WhatsApp, or SMS when WhatsApp isn't set up).
+- **Choosing:** on the Sign-in security page each person picks one (or sets up both and chooses the default). At sign-in, after the password, "Use another way" switches between them.
+- **HR:** 2-step stays required, and HR may choose either method. The authenticator is **no longer forced**: an HR person who sets up email + phone codes meets the rule. Recovery codes stay available with either method.
+- **Others:** optional, either method.
+- **Code rules:** the same as 17: 5 min, 5 tries, 60 s between codes, 5 an hour. A wrong code counts toward the lockout. "Remember this device for 30 days" works for both methods.
+- **HR policy switch (optional, off by default):** "HR must use the authenticator app", for companies that want the stronger method.
+
+### B. Codes go to email and phone together
+- Every code (2-step, code sign-in, Forgot password) goes to **all** of the person's verified channels at once: the email **and** the phone.
+- Whichever arrives first can be used.
+- An HR setting can switch back to "first channel that works".
+- The not-revealing answer (17) stays: "If this account exists, a code was sent".
+
+### C. Official accounts only
+- **New HR setting "Allowed email domains"** (e.g. `dataviv.in`, `dataviv.ae`); empty = any domain, as today.
+- **Registration:** only with an email on an allowed domain. Otherwise: "Use your company email address".
+- **Sign-in with an email:** only accounts whose email is on an allowed domain. Others get the same "wrong email or password" answer and HR is told.
+- **HR creating people:** HR sees a warning (not a block) for an email outside the domains.
+- **Workers without email** (HR-made, internal address) **keep signing in with their employee code** (password or code on their phone).
+- **SSO** keeps its own domain list. A note on the settings page says to keep the two lists the same.
+
+### D. Verified email (and phone)
+- **New fields** on each person: `email_verified_at`, `phone_verified_at`.
+- **Registration:**
+  - Typing the email sends a 6-digit code to it.
+  - The account / access request is created **only after** the right code, so nobody can register someone else's address.
+  - Then, as today: in `hr_only` it goes to HR for approval; in `all_roles` the person is signed in.
+- **People who already exist:**
+  - Their email is marked verified the first time a code to it is used correctly (2-step, reset, or a "Verify my email" button on My profile).
+  - HR can see who is not verified yet.
+- **Phones:** verified the same way (the first right code by WhatsApp / SMS, or "Verify my phone"). A phone change through HR (14 F) clears the verified mark until a code is used.
+- **Codes go only to verified addresses,** except the code that verifies one. Sign-in by email password needs a verified email **only for accounts made after this change**; existing users are not locked out, but are asked to verify at their next sign-in.
+
+### E. Pages
+- **Sign-in:**
+  - after the password, the 2-step screen with "Authenticator" / "Code by email and phone", and "Use another way";
+  - registration with an email-code step;
+  - the domain error.
+- **Sign-in security (my page):** choose the method; set up the authenticator and / or email+phone codes; verify my email / phone.
+- **HR settings:** allowed domains; "codes to all channels"; "HR must use the authenticator" (off); the list of people with unverified email or phone.
+- **en / hi / ar.**
+
+### F. Tests
+- **Unit:**
+  - both methods; HR satisfied by either; the switch "HR must use the authenticator";
+  - codes to email + phone at once;
+  - the domain rule on registration and email sign-in, and employee-code workers unaffected;
+  - registration only after the email code;
+  - verification marks set, and cleared on a phone change;
+  - codes only to verified addresses;
+  - lockout / limits as in 17.
+- **Smoke:**
+  - an HR user sets up email+phone codes instead of the authenticator and signs in with it;
+  - registration with a non-company email is refused, and with a company email after the code;
+  - an employee-code worker still signs in.
+
+### Decisions (my default first; the four above are already the user's)
+1. **When an existing user's email isn't verified yet:** **don't block, ask to verify at sign-in** (one code). *(Or: block email sign-in until verified.)*
+2. **Codes to all channels at once:** **on by default** (as asked). *(Or: first channel that works.)*
+3. **"HR must use the authenticator":** **off by default**. HR chooses, as answered.
+4. **Registration:** **the email code first, then the account / access request**.
+
+### 18: as built (2026-11-18)
+- **Migration `b4d6f8a0c2e5`** (down from `a3c5e7f9b1d4`): `employees.email_verified_at`, `phone_verified_at`; `account_security.code_mfa_at` (the code way set up), `mfa_default` (app / code, asked first); `login_codes.email_to`, `email_hash`. Nobody is marked verified by the migration.
+- **Settings:** in `signin_security`: `allowed_domains` (empty = any) and `hr_must_use_app` (off); in `otp_settings`: `deliver_to` = `all` (default) / `first`. HR card: `GET/PUT /api/security/accounts` (changing needs full Group HR, as the policy); the same keys are also accepted by `PUT /security/policy` and `PUT /security/codes`. Saving a domain list that the HR person's own email is not on is refused (no self lock-out).
+- **A. Two ways:**
+  - `POST /api/auth/login` → the challenge now carries `methods` (the ways that work now, default first), `method` (asked now), `code_to` (masked, where the code went), `resend_after`, `code_error`, `recovery`; for the set-up: `setup_methods` (`["app","code"]`, or `["app"]` when HR must use the app) and `contacts` (masked email / phone and whether verified).
+  - With the code way the login itself sends the code (purpose `mfa`, the 17 limits: 5 min, 5 tries, 60 s, 5 / h, hashed, constant time; wrong codes count towards the lock).
+  - `POST /api/auth/mfa/challenge/method {mfa_token, method}` = "Use another way" (and "Send a new code"; 429 + Retry-After within 60 s).
+  - `POST /api/auth/mfa/verify` takes `method` (default: the app when set up). It may answer a set-up challenge instead of tokens: an HR person on the code way when "HR must use the authenticator" is on (after the grace period) sets up the app next.
+  - Set-up during sign-in by code: `POST /api/auth/mfa/setup/code/send {mfa_token, channel}` and `/confirm {…, code, remember_device}` (proves the address, turns the code way on, signs in; recovery codes once when the person had none).
+  - Self-service: `POST /api/security/mfa/code/enable` (needs a verified address), `/mfa/{app|code}/disable` (password again; HR can't remove the way that keeps them meeting the rule), `/mfa/default {method}`; `GET /security/me` adds `methods` and `contacts`.
+  - Recovery codes work with either way (also for an HR password reset by code). Remember-device works with both (but not while HR still has to set up the required app). Session / history label: `mfa_code`.
+- **B. All channels at once:** a code goes to the phone (WhatsApp → SMS) **and** the email, **each its own code** (so a right code says which address was proven). `first` = 17's order. Not-revealing answers unchanged. A shared phone still gets the code on the phone only.
+- **The compatibility rule (which addresses get a code):**
+  - 2-step code: **verified addresses only**.
+  - Verify my email / phone, registration: the address being proven (the one exception).
+  - 17 code sign-in / reset: the verified addresses; **while a person has no verified address at all** (everyone before this release, a worker HR just added, someone whose only verified address was changed) the addresses on record, as in 17. The first right code verifies the address it went to; from then on unverified ones get nothing until verified.
+  - Why not "changed after the release = never": a code-only worker whose phone HR changes would be locked out (no other way in to verify it). HR-entered values are vouched by HR; the risk this rule leaves (an HR typo) is the one 17 already had.
+- **C. Official accounts:** registration and sign-in by email (password, or a 17 code with an email typed, also reset) only for emails on the allowed domains; others get "Invalid email or password" / the not-revealing answer (the password is still checked for timing; event reason `domain_not_allowed`; never counts towards the lock), and HR is told in the app at most once a day per person when it was the right password. Employee code, phone and internal no-email accounts are unaffected. HR creating someone outside the domains: saved, with `warnings` in the response (shown in the create panel). SSO keeps its own list (a note on the card lists it).
+- **D. Verified email / phone:**
+  - Registration: `POST /api/auth/register/start {email, lang?}` → `{sent, resend_after, expires_in}` (the same answer for a taken email); `POST /api/auth/register` now needs `code` (422 on `code` when missing / wrong, 5 tries); nothing is made before the right code; `email_verified_at` set. A taken email → 400 only after the right code.
+  - Marks are set by any right code to that address (2-step, 17 sign-in / reset, the verify buttons: `POST /api/security/verify/send {channel}`, `/verify/confirm {channel, code}`), and **cleared by a model listener whenever the email / phone changes** (HR edit, 14 F approval, bulk import, SCIM, anonymising).
+  - Decision 1: a password-type sign-in with an unverified email answers `verify_email: true`; the app shows a skippable banner (one code). `/auth/me` adds `email_verified`, `phone_verified`, `mfa_methods`; My profile shows badges and Verify buttons.
+- **Differs from the plan:**
+  - "Sign-in by email password needs a verified email only for accounts made after this change": self-registered accounts are always verified, so it holds for them; accounts HR makes are asked, not blocked (decision 1's behaviour), since HR vouches for them.
+  - The 2-step and verification codes on a phone reuse the `login_code` message (Meta's authentication template text is fixed anyway): no new WhatsApp templates are needed.
+  - `/employees` PUT has no email field, so the "outside the domains" warning shows on create (an email changed by import / SCIM is not warned).
+- **Tests:** unit 861 (13 new in `tests/test_twostep.py`; 1 changed in `test_login_codes.py` to the `first` mode). The live-stack register tests (`test_signup_and_test_accounts.py`, `test_hr_only_portal.py`) now check the refusal without the code; the approve / reject flows that need a fresh request are skipped there (an email code can't be read on a live stack) and covered in-process. Smoke: `frontend/e2e/twostep.spec.js` (not run): HR chooses codes and signs in with the phone code; registration refused for a non-company email and the code step for a company one (the success path is unit-tested: email codes aren't readable on the stack); an employee-code worker signs in; settings put back.
+
+---
+
+## 19. Codes on WhatsApp AND SMS at once, plan (for approval, 2026-11-18)
+
+**Today:** a code to the phone goes on WhatsApp, and by SMS only when WhatsApp fails or isn't set up.
+**Wanted:** the code goes on WhatsApp and SMS at the same time, as well as to the email.
+
+### What changes
+- **The same code on both phone channels.** One phone number, so one code: whichever message
+  arrives first can be used, and it verifies the phone either way. The email keeps its own code,
+  as in §18 (that is how the app knows which address the person has).
+- **Tied to the existing HR setting** "Where codes go" (Sign-in security, HR):
+  - **"To every verified channel at once"** (the default): email + WhatsApp + SMS together.
+    Its text changes to say "email, WhatsApp and SMS".
+  - **"The first that works":** unchanged (WhatsApp, then SMS, then email).
+- **Covers every code:** OTP sign-in, Forgot password, 2-step sign-in codes and "Verify my phone".
+- **Follows what the provider can send:**
+  - test: two rows in the Messaging log (WhatsApp and SMS), nothing sent.
+  - Twilio with both senders (WhatsApp and SMS numbers): both.
+  - Twilio with only one sender: that one.
+  - Meta: WhatsApp only (Meta has no SMS).
+- **Follows HR's code channels:** if HR unticked SMS (or WhatsApp) in the OTP settings, only the
+  other one is used.
+- **Limits stay the same:** one code counts once (60 s gap, 5 an hour per login, 20 an hour per
+  network address), even though it goes out twice.
+- **If one channel fails** (for example WhatsApp template not approved), the other one has already
+  gone; nothing is re-sent.
+- **HR's "Codes today" counts** a both-channel code under WhatsApp and SMS.
+- **No migration.** The code row records channel "both" (the column fits it).
+
+### Cost note
+Each code is now one WhatsApp message + one SMS (+ one email), so the SMS bill roughly doubles
+compared with "WhatsApp first". HR can go back to "The first that works" at any time.
+
+### Files
+- `backend/app/services/messaging.py`: `send_code(..., together=True)` sends one log row per usable
+  phone channel, in parallel, instead of the fallback chain.
+- `backend/app/services/login_codes.py`: `_issue` asks for "together" when `deliver_to` is "all";
+  the `after` hook records "both" / the one that worked; `today()` counts "both" on both.
+- `frontend/src/pages/Security.jsx`: the setting's text; the sign-in "code sent" text names the channels.
+- `HOW_TO_OPEN.txt`: the 2-step line.
+
+### Tests (unit + smoke, as agreed)
+- Unit tests:
+  - test provider: two log rows with the same code.
+  - Twilio mock: both channels.
+  - Meta: WhatsApp only.
+  - "The first that works": the old chain.
+  - SMS unticked by HR: WhatsApp only.
+  - Either code works and verifies the phone.
+  - The limits count one code once.
+  - The "Codes today" numbers.
+- Smoke test on 5195 with the Twilio mock: a sign-in code and a 2-step code reach both
+  WhatsApp and SMS mocks. Then 5185 is updated after your OK.
+
+### §19 as built (2026-11-18)
+- `messaging.send_code(..., together=True)` → `_send_together`: one log row per usable phone channel,
+  each delivered on its own (a failed one is not re-sent, the other still goes); the code row's
+  channel is "both" when both took it, else the one that did.
+- `login_codes._issue` uses it unless `deliver_to` is "first"; `today()` counts "both" on WhatsApp and SMS.
+- Security page: the setting reads "email, WhatsApp and SMS". **Differs from the plan:** the sign-in
+  screen text is unchanged (it already says "use whichever arrives first" and shows the masked
+  phone and email).
+- **Tests:** unit 872 (10 new in `tests/test_codes_together.py`; 4 in `test_login_codes.py` changed to
+  expect two log rows / both channels). Smoke on 5195 with the Twilio mock and +91 99536 75155:
+  sign-in code and 2-step code reached both WhatsApp and SMS with the same code; "first that works"
+  sent WhatsApp only. No real message was sent.
+
+---
+
+## 20. System root (super user) and "set your password" invitations, plan (for approval, 2026-11-18)
+
+**Wanted:** a system root / super user who creates the Admin of any company or factory. The new
+Admin gets an email:
+
+> Hi Sahil Gupta!
+> The Administrator created an account for you.
+> Login: te2@dataviv.in
+> [Click here to set your password]
+> This link is valid for 2 days. After it expires, you can request a new one.
+
+**Today:** the highest account is the HR Head (role admin, "Full HR"). The first one comes from
+`INITIAL_ADMIN_*` on an empty database. Companies are legal entities, factories are sites
+(locations) under an entity, and an HR Head limited to entities (HRScope) sees only their people.
+
+### A. The system root account
+- **A separate account, not an employee.** New table `system_users`. A root is never in employee
+  lists, headcount, attendance, payroll, reports or the AI assistant.
+- **Its own sign-in page** `/system` and its own token type, so a root token can't call employee
+  APIs and an employee token can't call `/api/system/*`.
+- **Root sees no employee data** (privacy): only companies, factories, admins and its own audit log.
+- **Sign-in security:**
+  - password + a 2-step code on every sign-in, sent to the root's email (as you prefer codes to the
+    authenticator app); the authenticator app optional as a second way
+  - 15-minute sessions; lockout after wrong tries; rate limits as for HR
+  - optional `SYSTEM_ALLOW_IPS` (only these networks may open `/system`)
+  - every root action audited (who, when, from where)
+- **More roots:** a root can invite another root; the last active root can't be removed.
+- **The first root:** on first start, if no root exists and `SYSTEM_ROOT_EMAIL` (+ optional
+  `SYSTEM_ROOT_NAME`) is set, the root is created without a password and gets the same
+  "set your password" email. The link is also printed once in the backend log, for a server
+  without email. No root password is ever kept in a settings file.
+
+### B. What the root can do (`/system` screens)
+1. **Companies:** list, create, edit, deactivate (= legal entities: name, legal name, country,
+   currency, timezone, weekend, payroll pack). Same rules as HR's Organisation screen today.
+2. **Factories:** sites under a company (name, address, timezone; geofence left to HR).
+3. **Admins:**
+   - create an Admin for one or more companies (an HR Head with HRScope rows for those
+     companies), or a Group Admin (all companies, no scope rows)
+   - fields: name, email, HR type (Full HR by default), companies
+   - resend the invitation, copy the link (when email isn't set up), deactivate / reactivate,
+     reset their 2-step sign-in
+   - shows: invited / active / link expired, last sign-in
+4. **Audit:** the root actions, and sign-ins of root accounts.
+
+### C. "Set your password" invitations (also used by HR)
+- **The link:** `PUBLIC_APP_URL/set-password?token=…`, a random 32-byte token, stored only as a
+  hash, valid **2 days**, works **once**. A new link ends the old one.
+- **The email** (exactly your text; en, hi, ar by the person's language). Sent through the
+  existing SMTP settings. Without SMTP the screen says so and offers "Copy link".
+- **The page** `/set-password`: shows the name and login, asks for the new password twice (the
+  app's password rules), then goes to sign-in. The email is verified by this.
+- **Expired or used link:** "This link has expired." + **"Send me a new link"**. A new link goes to
+  the account's own email only, with the same answer whether or not it exists; limits: 1 per
+  minute, 5 per hour per account, 20 per hour per network.
+- **Before the password is set** the account can't sign in ("Check your email for the link to set
+  your password"); no temporary password exists.
+- **HR's "Create user"** gets the same choice: "Email a link to set the password" (default when the
+  person has an email) or a temporary password (as today, for workers without email).
+
+### D. Data and files
+- **Migration** (after head `b4d6f8a0c2e5`):
+  - `system_users`: name, email, password hash, 2-step, active, last sign-in, created by.
+  - `password_links`: who (system user or employee), token hash, purpose (invite / new_link),
+    sent to, expires, used, created by.
+  - `employees.invited_at` and `password_set_at`.
+  - `audit_logs.system_user_id` (nullable) so root actions sit in the same audit log.
+- **Backend:** `models/system_user.py`, `services/system_root.py`, `services/password_links.py`,
+  `routers/system.py` (`/api/system/*`), `routers/auth.py` (set-password, new link),
+  `seed.py` (first root).
+- **Frontend:** `pages/system/*` (sign-in, companies, factories, admins, audit) with its own small
+  layout, `pages/SetPassword.jsx`, the choice on HR's Create user.
+- **5185:** `docker-compose.5185.yml` gets `SYSTEM_ROOT_EMAIL`; on 5185 the link is read from the
+  backend log (no SMTP there).
+
+### E. Tests (unit + smoke, as agreed)
+- Unit tests:
+  - the root can't use employee APIs and an employee can't use `/api/system/*`
+  - the first root from `SYSTEM_ROOT_EMAIL`; the last root can't be removed
+  - an Admin made for a company sees only that company
+  - a link works once, ends after 2 days, a new one ends the old; "send me a new link" gives
+    the same answer and keeps to the limits
+  - no sign-in before the password is set; the email text and the link
+  - every root action is audited
+- Smoke on 5195: root sets a password from the log link, signs in with the email code, creates a
+  company, a factory and its Admin; the Admin sets a password from the link and signs in, seeing
+  only that company.
+
+### Open decisions (defaults proposed)
+1. **What is a "company":** a legal entity in this one installation (shared app settings such as
+   messaging and sign-in security; data kept apart by the HR scope)? Default: yes. Fully separate
+   customers with their own settings and database would be real multi-tenancy, a much larger phase.
+2. **Root sees no employee data.** Default: yes.
+3. **HR's Create user also gets the email link.** Default: yes, as a choice.
+4. **Root 2-step:** a code to the root's email on every sign-in (authenticator optional). Default: yes.
+5. **The first root's email** for 5185 and for production.
+
+### §20 as built (2026-11-18)
+- **Migration `c5e7a9b1d3f6`** (after `b4d6f8a0c2e5`): `system_users`, `password_links` (with `base_url`),
+  `employees.password_pending_at` (one column instead of the planned invited_at / password_set_at),
+  `audit_logs.system_user_id`.
+- **Backend:** `models/system_user.py`, `services/system_root.py` (sign-in, tokens signed with a key
+  derived for "system", 15-minute tokens renewed up to 8 hours, lock after 5 wrong tries, optional
+  authenticator, `SYSTEM_ALLOW_IPS`), `services/password_links.py` (2 days, once, a new link ends the
+  old; "send me a new link" never takes the address from the caller), `routers/system.py`
+  (`/api/system/*` and `/api/auth/password-link`), `seed.py` (first root; `python seed.py --root-link`).
+  `org.make_entity` / `change_entity` shared by HR and the root. HR's Create user: `invite: true`
+  (password optional), `POST /employees/{id}/invite` (a new link). Sign-in refuses an invited person
+  until the password is set; Forgot password / HR's reset / change password also clear it.
+- **Without email:** the root's invitation link and sign-in codes are printed in the backend log, and
+  the console / HR screens show the link to copy (never in production for codes).
+- **Frontend:** `/system/login`, `/system` (Companies, Factories, Admins, System roots, Audit, My
+  account; English only), `/set-password` (en / hi / ar), Create user "Email a link to set the
+  password" (default) or a temporary password, "Send a new link" on the person's page.
+- **Tests:** unit 887 (15 new in `tests/test_system_root.py`). Smoke on 5195: root link from the log,
+  email code from the log, company + factory + Admin, Admin refused before the password, set from
+  the link (used once), Admin sees only their company, root token refused by employee APIs, pages load.
+
+### Fixes after the §20 browser test (2026-11-19)
+- **Days outside employment are not "absent".** `attendance_status.resolve` gets the joining day and
+  the last working day: before joining = `not_joined`, after the last day = `left` (a punch that day
+  still counts). Every report that counts statuses (monthly report, timesheets, muster roll,
+  probation, exports) stops showing them as absent; the monthly report leaves them out of working
+  days. Payroll is unchanged (those days were already unpaid). No joining day known = as before.
+- **The joining day is filled in:** HR's Create user and the root's Add Admin start with today
+  (editable); the root uses the company's timezone. Bulk import keeps a blank one blank.
+- **An HR Head of some companies** adding someone with no site: their first site (Create user and
+  bulk import); a company with no site: a 422 on the site field, shown in the form.
+- Tests: unit 894 (7 new in `tests/test_employment_window.py`); smoke on 5195.
+
+---
+
+## 21. Rehire and cancelling an approved exit, plan (for approval, 2026-11-19)
+
+**Found in testing:** an exit sets `last_working_day`, `employment_status = "exited"`, turns the
+account off and removes the face from the model. Nothing undoes that:
+- **Reactivating** an exited person (Employees → edit → active) keeps the old last working day, so
+  every day after it shows "Left" and **payroll pays nothing** after it, though they work again.
+- **An approved exit can't be cancelled** (only withdrawn before HR approves). Someone who accepts a
+  counter-offer during notice is still cut off on the old last day.
+
+### A. Cancel an approved exit (they stay)
+- HR: **"Cancel exit"** on an approved case, while the access is still on (before the last day ends).
+- The case becomes "cancelled" with a reason; `last_working_day` is cleared; the status goes back
+  (probation if the probation end is still ahead, else confirmed); the exit journey's open tasks
+  are closed; the person, their manager and HR are told; audit + webhook `employee.updated`.
+- After the access has ended: not offered; use Rehire (B).
+
+### B. Rehire (bring back someone who left)
+- HR: **"Rehire"** on an exited person (Employees with "show inactive", and the exit case page).
+- A short form: **new joining day** (default today), site, designation, pay, probation (from the
+  policy, can be switched off), keep the employee code (default) or a new one.
+- What happens:
+  - the same record comes back (history, payslips, letters and the old exit stay)
+  - active again; `last_working_day` cleared; status probation / confirmed
+  - **joining day = the new one** (payroll, attendance and leave start from it); the first
+    joining day and the old exit are kept in the job history as a "rehire" entry
+  - leave balances start fresh from the new joining day
+  - sign-in: a **"set your password" link** is emailed (the old password is not reused)
+  - face recognition: a task for HR to enrol the face again (it was removed at exit)
+  - the person and HR are told; audit + webhook `employee.rehired`
+- An exit of kind absconding or misconduct: HR sees a warning and must confirm.
+
+### C. Also
+- Reactivating an exited person through the plain edit is refused with "Use Rehire", so the old
+  last working day can't be kept by mistake.
+- Data: `exit_cases.status` gets "cancelled" (a text column: no table change); one migration only
+  if the job history needs a "rehire" kind column value (checked at build).
+
+### D. Tests (unit + smoke)
+- Cancel: last day cleared, status back, journey closed, not after access ended; days after the
+  old last day are not "Left"; payroll pays the whole month.
+- Rehire: active, new joining day, last day cleared, history entry, fresh leave, link sent, face
+  task; payroll from the new joining day; plain reactivation refused; absconding needs confirming.
+- Smoke on 5195: an exit, cancel it; another exit to the end, rehire, sign in from the link.
+
+### Open decisions (defaults proposed)
+1. Rehire brings back **the same record** (default) or makes a new one?
+2. Service for gratuity: **from the new joining day** (default) or continued from the first one?
+3. Leave balances: **fresh** (default) or the old ones carried?
+4. Absconding / misconduct exits: **warn and confirm** (default) or block rehire?
+
+### §21 as built (2026-11-19)
+- `exits.cancel` + `POST /exits/{id}/cancel` (reason): approved and access still on; last working day
+  cleared, status back (probation if it hasn't ended, else confirmed), the exit journey's open tasks
+  skipped and the journey cancelled, the person / manager / HR told, webhook `employee.updated`.
+- `exits.rehire` + `POST /exits/rehire/{employee_id}`: the same record; new joining day (default
+  today), site, designation, employee code, probation (default on); old open probation reviews
+  cancelled; this year's leave balances dropped (made fresh); a `rehire` job-history entry with the
+  old joining day, last day and exit; the old password replaced: a set-password link (or a temporary
+  password without an email); HR told to enrol the face again; webhook `employee.rehired`.
+  Absconding / termination: 409 `rehire_confirm` until confirmed.
+- Plain reactivation of someone who left through an exit: 409 "use Rehire".
+- No migration (text columns). Frontend: "Cancel exit…" on an approved exit, "Rehire…" on a
+  completed exit and in the employee's edit box; `components/RehireForm.jsx`.
+- Tests: unit 903 (9 new in `tests/test_rehire.py`). Smoke on 5195: cancel; plain reactivation
+  refused; rehire; sign in from the link; only today can be absent.
+
+---
+
+## 22. Real WhatsApp + SMS on 5185, and the open items, plan (for approval, 2026-11-19)
+
+### A. Real WhatsApp and SMS to +91 99536 75155 (5185 only)
+**Found:** 5185 is started with the test stack's file, which points `TWILIO_API_URL` and
+`META_GRAPH_URL` at the fake (mock) servers. Nothing real can leave until 5185's own file points
+them at the real APIs.
+
+**Provider:** Twilio (one account sends both WhatsApp and SMS). Meta sends WhatsApp only (no SMS).
+
+**You do (keys and passwords are yours to enter):**
+1. A Twilio account (a trial is fine). In Twilio, verify +91 99536 75155: a trial sends only to
+   verified numbers, and adds "Sent from your Twilio trial account".
+2. SMS: the Twilio number that comes with the account.
+3. WhatsApp: the Twilio WhatsApp Sandbox. From your WhatsApp send the "join <word>" message Twilio
+   shows to +1 415 523 8886. For 24 hours after your last message to it, our codes arrive.
+4. In 5185 → Messaging, enter:
+   - provider: Twilio
+   - Account SID and Auth token
+   - SMS number
+   - WhatsApp number (`whatsapp:+14155238886`)
+
+**I do:**
+- `docker-compose.5185.yml`: the real Twilio / Meta addresses, then restart.
+- Put +91 99536 75155 on your HR account.
+- Then, with your OK on the day, send real messages to that number one by one:
+  1. Messaging → "Send test".
+  2. "Verify my phone".
+  3. The OTP sign-in code (WhatsApp and SMS together).
+  4. The 2-step sign-in code.
+  5. Forgot password.
+  6. "The first that works" (WhatsApp, SMS only if it fails).
+- Each time: the Messaging log status, and you tell me what arrived.
+- After: back to Test mode if you want. If the token was shared anywhere, make a new one in Twilio.
+
+**Limits to expect:**
+- **India SMS:** SMS from a foreign Twilio number to an Indian mobile may be filtered by the
+  operators. A real launch needs DLT: the company's entity, a sender header and the code template
+  registered.
+- **WhatsApp outside the Sandbox:** this needs a registered WhatsApp sender and approved templates.
+  The app already takes Twilio Content SIDs per message and language.
+- **Cost:** trial credit; an India SMS costs a few rupees.
+
+### B. The open items
+1. **SSO sign-in bound to the browser (login CSRF).**
+   - When the sign-in starts, the browser gets a random HttpOnly cookie (SameSite=Lax, 10 minutes).
+     Its hash is kept with the sign-in state.
+   - The callback is accepted only with that cookie. Without it: "Start again from the sign-in page".
+2. **One rate limit for all workers.**
+   - A small Redis service in `docker-compose.prod.yml`; the limiter stores its counts there.
+   - If Redis is down, each worker counts on its own (as now) and the log says so.
+3. **WorkflowHub embedding / ICLOCK_ALLOW.** No code. These are production settings for Stage 5,
+   written into the RUNBOOK:
+   - `FRAME_ANCESTORS` stays 'self' (standalone, as decided).
+   - `ICLOCK_ALLOW` = the attendance machines' network.
+   - Only 80/443 are open.
+   - The WorkflowHub gate stays your decision.
+4. **A blank joining day.**
+   - Self-registration, a face record made by the camera, and SSO / SCIM's first sign-in: today.
+   - Bulk import: a blank one stays blank, but the dry run warns on that row: "no joining day:
+     earlier days count as absent".
+5. **Change an email.** The root can change an Admin's email, and HR an employee's ("Change email").
+   - The new email must be unused; an address outside the company domains gets a warning.
+   - The verified mark is cleared and the person's sessions end.
+   - The old address is told.
+   - A waiting invitation is sent again to the new address.
+   - It is in the audit log.
+6. **"Send me a new link" right after an invitation.** The 60-second gap counts only "new link"
+   requests, not the invitation itself.
+7. **An HR Head with several sites must choose the site.**
+   - The Create user form requires it, and the API answers 422 "Choose the site".
+   - With one site it stays automatic.
+   - Bulk import rows without a site are row errors when there is more than one.
+
+**Tests (unit + smoke):** the SSO callback without the cookie is refused; the limit is shared across
+two workers; the email change rules; the invite / new-link gap; the site choice.
+
+### Open decisions (defaults proposed)
+1. **Twilio** for the real test (default), or Meta WhatsApp only.
+2. **Redis** for the shared limit (default), or a database table (no new service).
+3. Blank joining day from self-registration, face record, SSO / SCIM: **today** (default) or blank.
+4. Email change also by **HR for employees** (default), or by the root only for Admins.
+
+### §22 as built (2026-11-19)
+- **A (5185):** `docker-compose.5185.yml` points `TWILIO_API_URL` / `META_GRAPH_URL` at the real APIs
+  (nothing is sent in Test mode). The real sends wait for your Twilio account and keys.
+- **1 SSO:** migration `d7f9b1c3e5a8` (`sso_login_states.browser_hash`). `/api/sso/{id}/start` sets the
+  HttpOnly cookie `hrms_sso` (SameSite=Lax, path /api/sso, 10 min); the callback needs it
+  (`sso_wrong_browser`). States made before the update still work (no hash).
+- **2 Rate limit:** `RATE_LIMIT_STORAGE_URI` (default `redis://redis:6379/0` in
+  `docker-compose.prod.yml`, which gets a `redis:7-alpine` service); falls back to per-worker memory.
+  `redis==5.2.1` is in `requirements.txt` (2026-11-19). Checked against a real Redis: 10 sign-ins
+  split over two workers pass, the 11th is refused on both. Without Redis each worker counts on its own.
+- **3:** RUNBOOK §5 b (the system root) and §13 (the go-live settings table).
+- **4:** `location_service.joining_today()` for self-registration, platform SSO, the camera's new
+  record and the AI assistant (SCIM already did); bulk import: a "Worth a look" warning per new row
+  without a joining day (`Plan.warnings`, shown on the import page).
+- **5:** `services/account_email.py`; `POST /employees/{id}/email` (HR; not their own) and
+  `POST /system/admins/{id}/email` (root); the old email is kept as a face alias.
+- **6:** the new-link gap counts only "new link" requests.
+- **7:** `org_scope.scoped_site_ids`; Create user 422 "Choose the site" when an HR Head has more than
+  one site; bulk import row error; the form requires the site.
+- Tests: unit 914 (8 in `tests/test_open_items.py`, 1 SSO, 2 root/links). Smoke on 5195.
+
+---
+
+## 23. SMS from an Android phone (open source gateway) + WhatsApp from Meta, plan (for approval, 2026-11-20)
+
+**Wanted:** real SMS and WhatsApp without a paid trial.
+- **SMS:** an Android phone with its own SIM is the gateway. The open source app
+  **"SMS Gateway for Android"** (capcom6, Apache-2.0) gives the phone an HTTP API; the HRMS asks it
+  to send, and the phone sends from its SIM.
+- **WhatsApp:** **Meta WhatsApp Cloud API**, already in the app (provider "meta"). Starting is free:
+  Meta's test number, up to 5 verified recipients.
+
+### A. SMS through the Android phone
+- **The phone app** (you install it from its GitHub releases / F-Droid). Two ways:
+  - **Local server** (default): the phone and the HRMS server on the same network; the HRMS calls
+    `http://<phone IP>:8080/message`. Nothing goes through anyone's cloud.
+  - **Cloud server:** the app's free relay (api.sms-gate.app); for a server that can't reach the
+    phone. Optional.
+- **Messaging page:** a new section, "SMS through an Android phone":
+  - the phone's address, and the username and password the app shows (you type them; the password
+    is kept sealed, like the other tokens)
+  - "Send test SMS"
+  - the sending limits
+- **Per channel:** WhatsApp and SMS can come from different places, e.g. WhatsApp through Meta, SMS
+  through the phone (today one provider does both).
+  - "SMS through": the main provider (Twilio) / the Android phone / off.
+  - Codes still go on WhatsApp AND SMS together (§19).
+- **Delivery:**
+  - The app sends back "sent / delivered / failed" to `POST /api/messaging/android/events`, signed
+    with a secret. The Messaging log shows it.
+  - Without that, the log says "handed to the phone".
+- **Safety for the SIM:**
+  - limits: 20 a minute and 300 a day by default, changeable
+  - over a limit, codes go by WhatsApp / email only and HR sees a warning
+- **When the phone is off or unreachable:** "failed: the SMS phone didn't answer". The code still
+  went on WhatsApp / email. HR is told once an hour at most.
+
+### B. WhatsApp through Meta (setup you do; small app changes)
+- **You do:**
+  1. developers.facebook.com: create an app and add WhatsApp. Meta gives a test number and a
+     temporary token (24 h; make a permanent "system user" token later).
+  2. Add +91 99536 75155 as a test recipient.
+  3. Type the phone number ID and the token on the Messaging page.
+- **App change:** a "Send test WhatsApp" that uses Meta's pre-approved `hello_world` template
+  (no parameters), so the first message works before our templates are approved.
+- **OTP on WhatsApp** needs our Authentication templates approved by Meta (`hrms_login_code`,
+  `hrms_reset_code`, with the copy-code button). Until then the codes still arrive by SMS
+  (the phone) and email.
+
+### C. Limits to know
+- **India:** a personal SIM sending OTPs in small numbers is fine for testing and a small factory.
+  Operators may block a SIM that sends in bulk. A real launch at scale needs DLT and an SMS
+  provider.
+- **The phone:** it must stay on, charged, with the app running. Android may stop background apps:
+  switch off battery optimisation for it.
+- **Meta's free test number:** only for the 5 verified numbers. Real use needs your business
+  verified on Meta and its own number.
+
+### D. Files and tests
+- **Backend:**
+  - `services/messaging.py`: provider "android" for SMS; `sms_via`; limits; `deliver` for the phone
+  - `routers/messaging.py`: settings fields, test SMS, the events endpoint
+  - no migration (settings and the log already hold all of it)
+- **Frontend:** the Messaging page section and "Send test SMS" / "Send test WhatsApp".
+- **Mock:** a fake phone in the test stub (`/mock/android`).
+- **Tests (unit + smoke):** send / failed / delivered; the limits; WhatsApp via Meta + SMS via the
+  phone together for a code; the signed events; the phone unreachable; hello_world test.
+- **Real test, with your OK on the day:** a test SMS and an OTP to +91 99536 75155 from your phone;
+  WhatsApp once Meta is set up.
+
+### Open decisions (defaults proposed)
+1. The app: **SMS Gateway for Android, local server** (default); cloud server as an option.
+2. **WhatsApp through Meta + SMS through the phone** at the same time (default).
+3. Limits **20 a minute, 300 a day** (default).
+4. Delivery reports through the app's **events** (default) or no reports.
+
+### §23 as built (2026-11-20)
+- `services/messaging.py`:
+  - `provider_for(channel)` picks who sends each channel (test / meta / twilio / android); `sms_via`
+    is provider / android / off; `phone_channels` and the message rows use it
+  - `_android_send`: POST `<phone>/messages` (falls back to `/message` for older app versions), Basic
+    auth, `id` = `hrms-<log id>`, `withDeliveryReport`
+  - limits per minute and per day (`android_over_limit`); the phone unreachable tells HR once an hour
+  - `refresh_android`: reads `GET <phone>/messages/{id}`: Delivered / Failed; a scheduler job every
+    2 minutes; log status "delivered"
+  - Meta's `hello_world` for the test message
+- **Differs from the plan:** delivery comes from reading the phone back (polling), not from the app's
+  webhooks: webhook signing isn't documented (the docs site wouldn't load; the README and the API spec
+  were read), so the HRMS doesn't expose an endpoint for them.
+- A provider chosen without its keys still writes a "failed: … not set" row (as before).
+- Messaging page: an "SMS" section (through the provider / an Android phone / off; the address,
+  username, password, limits), "Test WhatsApp" and "Test SMS".
+- Test stub: a fake phone at `/mock/android` (`sms` / `test-sms-pass`; +15005550009 fails).
+- Tests: unit 923 (9 in `tests/test_sms_phone.py`). Smoke on 5195 with the fake phone: test SMS; test
+  WhatsApp refused when not set up; an OTP sign-in code by SMS through the phone, signed in.
+
+---
+
+## 24. An Indian SMS provider with DLT (for production), plan (for approval, 2026-11-20)
+
+**Why:** in India, OTP SMS from a business must go through a licensed aggregator. The company,
+the sender header and each message's template must be registered on DLT, or the operator drops
+the SMS. The Android phone (§23) is for testing and small sites; this is the production way.
+
+### A. What the client does (outside the app)
+1. **Register on a DLT portal** (Jio, Airtel, Vi or Videocon / Tata) as a Principal Entity:
+   company PAN / GST, letter of authorisation. This gives a **PE ID**.
+2. **Register a header**, a 6-letter sender name such as `ACMEHR`. Messages then arrive as
+   "VM-ACMEHR-S".
+3. **Register the templates**, category Service Implicit for OTPs. The HRMS gives the exact text
+   to register (B.4).
+4. **Pick an aggregator** (MSG91, Gupshup, Kaleyra, Route Mobile, Twilio India...) and link the PE ID
+   and header there. Many aggregators do the DLT paperwork for you.
+
+### B. What the app gets
+1. **"SMS through: Indian SMS provider (DLT)"** next to the provider and the Android phone (§23).
+2. **Settings:** the PE ID, the header, and per message and language its **DLT template ID**. The
+   aggregator's key is typed in by you and kept sealed.
+3. **The aggregator:**
+   - **MSG91**, built in (one of the most used in India).
+   - **Generic HTTP** for any other: an address with `{to}`, `{text}`, `{template_id}`, `{header}`,
+     `{pe_id}` filled in, GET or POST, and what a success answer looks like. No code change needed
+     to use Gupshup, Kaleyra, etc.
+4. **The exact texts:** the DLT template must match the SMS word for word. The Messaging page shows
+   each SMS's text with `{#var#}` where the values go (code, name, date), in en / hi / ar, with
+   "Download as Excel" to hand to whoever registers them.
+   - Hindi / Arabic are sent as Unicode; their templates must be registered as Unicode.
+5. **Only registered messages:** an SMS whose template ID is missing is not sent (it would be
+   dropped anyway). It is logged "failed: no DLT template for login_code (hi)", and it still goes by
+   WhatsApp / email.
+6. **Delivery reports:** the aggregator's delivery callback where it has one (MSG91 does), otherwise
+   "sent".
+7. **Auto-fill on Android:** optional, a code SMS can end with the app hash for the SMS Retriever API.
+   Not needed for the web portal.
+
+### C. Files and tests
+- `services/messaging.py` (provider "india", modes msg91 / generic), `routers/messaging.py`, the
+  Messaging page section and the templates Excel.
+- A fake aggregator in the test stub.
+- **Tests (unit + smoke):**
+  - the request carries the header, PE ID and template ID, with the right text
+  - a missing template refuses and logs it
+  - Unicode for Hindi
+  - generic GET and POST with placeholders
+  - the delivery callback
+- **MSG91 detail:** its exact API fields are checked in its docs when building.
+
+### Open decisions (defaults proposed)
+1. **MSG91 built in + Generic HTTP** (default), or a different aggregator built in.
+2. Which SMS need DLT templates: **only the codes** (OTP sign-in, Forgot password, 2-step, verify
+   phone) (default), the other messages going by WhatsApp; or every event.
+3. An SMS without a registered template: **not sent, logged** (default), or sent anyway.
+
+### §24 as built (2026-11-20)
+- `services/messaging.py`:
+  - `sms_via = "india"`, provider "india"; the key sealed (`messaging_india_key`); `MSG91_API_URL`
+    (the e2e stacks point it at the stub; 5185 at the real one)
+  - `dlt_rows / dlt_text / dlt_vars`: the exact texts with `{#var#}` and the values in order, for
+    login_code, reset_code and candidate_otp in en / hi / ar
+  - **MSG91:** POST `/api/v5/flow` with `authkey`; `template_id` = MSG91's own template ID (its panel
+    maps the DLT template, header and PE ID; per the MSG91 API spec they are not sent in the call);
+    recipients `[{mobiles: "91…", VAR1…}]`; success `{"type":"success","message":"<request id>"}`
+  - **Generic HTTP:** GET / POST (JSON or form) with `{to}`, `{to_plus}`, `{text}`, `{template_id}`,
+    `{header}`, `{pe_id}`, `{key}`, `{unicode}` filled in (URL-encoded / JSON-escaped); success = 2xx
+    and an optional text
+  - a code without a template ID for its language: "failed: No DLT template for …", not sent; other
+    messages never go by DLT SMS (WhatsApp instead)
+- **Delivery reports:**
+  - `POST /api/messaging/sms-report/<secret>` (public; the random secret in the address is the
+    check; MSG91 status 1 = delivered, 2 / 16 / 17 / 20 / 25 = failed with `failureReason`)
+  - `GET /api/messaging/dlt-templates.xlsx`
+- Messaging page: "An Indian SMS provider with DLT" (aggregator, key, header, PE ID, the texts with a
+  template ID per language, Download as Excel, the report address).
+- **MSG91 details not in its docs** (Unicode flag, error JSON): the first real send is the check.
+- Tests: unit 933 (10 in `tests/test_sms_india.py`). Smoke on 5195 with the fake MSG91: settings,
+  the Excel, an OTP sign-in code by SMS (template + VAR1), signed in, the delivery report made it
+  "delivered", a wrong report address 404.
+
+---
+
+## 25. Clear camera errors (off, network, password, path), plan (for approval, 2026-11-20)
+
+**Today:** every camera problem shows the same text from the face model: "Can't open the camera.
+Check its address, user name / password and network. Trying again in 900s." The model only knows
+OpenCV / FFmpeg "did not open". It doesn't know why, and it waits up to 15 minutes between tries.
+
+**Seen on 5185:**
+- The two cameras point to the same address (`Channels/101` and `channels/101`).
+- The address is a home / office network address (192.168.0.12). The model runs on a server on the
+  internet (project-212), which can't reach such an address. So "can't open" is a network problem,
+  not the camera.
+
+### A. Face model (`Attendence/face/camera_worker.py`): find out why
+When a camera doesn't open, a quick check (a few seconds) finds the reason, with a code and a plain
+text:
+
+| Check | Result | Code | Text |
+|---|---|---|---|
+| The address | can't be read / host unknown | `bad_address` | The camera address is wrong. |
+| TCP to host:554, 3 s | no answer | `unreachable` | The camera isn't answering: it is off, or not on this server's network. 192.168.x / 10.x addresses work only from the same site. |
+| TCP | refused | `port_closed` | The camera is on, but RTSP (port 554) is closed: turn RTSP on in the camera, or check the port. |
+| RTSP DESCRIBE | 401 | `auth_failed` | The camera's user name or password is wrong. |
+| RTSP DESCRIBE | 404 | `path_not_found` | The stream path is wrong (Hikvision: /Streaming/Channels/101). |
+| RTSP | 200, but no video | `stream_failed` | The camera answers but its video won't open (codec / bandwidth). |
+| Was running | the video stopped | `video_lost` | The video stopped HH:MM: the camera turned off or the network dropped. |
+
+- **Retries:** 10 s, 30 s, 1 min, then every 2 min (today it doubles up to 15 min). A
+  **"Retry now"** wakes it at once.
+- **The camera view** gets `error_code`, `last_frame_at`, `next_try_at`, and `checked` (what was
+  tried).
+- **Note:** this model runs on project-212. The change is made in the code here and **you deploy it
+  there**; I don't touch the server. Until then the HRMS shows the old text, as it does today.
+
+### B. HRMS (Face Attendance, Devices, Live camera)
+- **A badge per state:** Connected · Connecting · Offline · Wrong password · Wrong path ·
+  Port closed · Video lost. Each with the plain text, **what to do**, the last time video came, and
+  "next try in 40 s".
+- **"Retry now"** button.
+- **Live camera:**
+  - the face model itself not answering → "The face model server isn't answering" (not a camera
+    error)
+  - a camera problem → the same clear text
+  - the page keeps trying quietly and shows when it is back
+- **The same camera twice** (the same address, letter case aside): a warning.
+- **HR is told once** when a camera has been offline for 10 minutes, and when it is back (the
+  device health job). The `device.offline` / `device.online` webhooks already exist.
+
+### C. Tests (unit + smoke)
+- **Model:** each reason, using a fake socket / RTSP server (unreachable, refused, 401, 404, 200).
+- **HRMS:** the badges and texts per `error_code`; the old text from an old model still shown; the
+  duplicate warning; Retry now; "model not answering" vs "camera".
+- **Smoke on 5195:** the face stub returns each state.
+
+### Open decisions (defaults proposed)
+1. **Retries** 10 s → 30 s → 1 min → every 2 min (default).
+2. **HR alert** after 10 minutes offline (default).
+3. **I make the model change here, you deploy it on project-212** (default).
+
+### As built (2026-11-20)
+- **Face model** (`Attendence/face`, to be deployed on project-212 by you):
+  - `utils/camera_check.py`: `diagnose(url)`. Standard library only. It does the address check, the
+    host lookup, TCP (3 s), then one RTSP DESCRIBE with the address's own login (Digest MD5,
+    SHA-256 or Basic). It returns `bad_address`, `unreachable` (plus a note for a local 192.168.x /
+    10.x address), `port_closed`, `auth_failed`, `path_not_found` or `stream_failed`.
+  - `camera_worker.py`: waits 10 s, 30 s, 1 min, then every 2 min (`CAMERA_RETRY_STEPS`).
+    `auth_failed` waits 15 min instead, because cameras lock out after failed logins. A stream that
+    stops gives `video_lost` with the time; a camera that opens but sends nothing gives
+    `stream_failed`.
+  - The view gains `error_code`, `reason`, `checked`, `next_try_at`, `down_since` and `can_retry`.
+  - `POST /api/v1/cameras/{id}/retry` starts the waits again from 10 s.
+  - Tests: `tests/test_camera_check.py` (a fake RTSP camera on 127.0.0.1) and
+    `tests/test_camera_retry.py` (the real loop, with stand-ins where OpenCV isn't installed). 23 pass.
+- **HRMS:**
+  - `services/camera_status.py`: `describe()` gives the label, tone, text and what to do. An older
+    model's text maps to "Can't connect" with the general checklist. Also `camera_key` and
+    `same_cameras` for duplicates.
+  - `GET /face/cameras` adds `status`, `same_as` and `can_retry`.
+  - New `POST /face/cameras/{id}/retry` and `POST /devices/cameras/{id}/retry`. An older model
+    without the route gives a clear 409.
+  - Cameras gain `last_error_code` and `next_try_at` (migration `e9a1c3d5f7b2`). The health check
+    stores them, and the outage alert uses the model's plain reason.
+  - The HR alert after 10 minutes offline and when the camera is back already existed
+    (`DEVICE_OFFLINE_MINUTES`).
+  - The live view tells the face model server (`error_kind: "model"`) apart from the camera: HTTP
+    403/404/5xx, no answer, timeout, dropped connection. The page keeps trying every 15 s while
+    open.
+  - Frontend: `components/CameraStatus.jsx` (badge, what is wrong, what to do, last video, a "next
+    try in" countdown, Retry now, same-camera warning), used on Face Attendance and Devices.
+  - Tests: `tests/test_camera_errors.py`, 23 tests. Unit total 956. The smoke test on 5195 (face
+    stub) passed.
+- **5185:** self sign-up is off (`ALLOW_SIGNUP: "false"` in docker-compose.5185.yml).
+
+---
+
+## 26. Payroll depth: the Razorpay Payroll gaps (items 1–7), plan (for approval, 2026-11-27)
+
+**Why:** next to RazorpayX Payroll (razorpay.com/payroll, read 2026-11-27), our HR side is far wider,
+but our payroll stops at "computed and exported". Razorpay also pays the salaries, tracks and files
+the statutory dues, and issues Form 16. It also has salary structures, off-cycle runs, holds and a
+bulk monthly sheet.
+
+**Today, in the code:**
+- `monthly_salary` is in effect the **basic**. HRA is a fixed 40 % of it (`payroll_service.py:214`,
+  `:223`; `tax_declarations.py:346`), and TDS takes the month as `monthly_salary x 1.4`
+  (`payroll_service.py:350`). There are no other components.
+- **Employer ESI (3.25 %) is not computed**; only the employee's 0.75 %. So employer cost and CTC
+  are short.
+- There is **one `PayrollRecord` per person per month**, so no second (off-cycle) payment can exist.
+- The bank file is one generic CSV (`statutory_files.py:108`). Gulf has WPS SIF files.
+- Statutory outputs: PF ECR, the ESIC sheet, a 24Q **CSV** (not the return file format), and
+  challans for **agencies only** (`ContractorChallan`).
+- The yearly tax PDF is "for information"; the official Form 16 comes from TRACES
+  (`tax_statement_pdf.py:1`).
+- Bonus and deductions can be typed per person at compute time. There is no sheet for the month,
+  and no way to correct paid days.
+
+**Order of building:** D, G, F, E (inside our own payroll; no outside party), then A, B, C (banks,
+government formats, signatures). Each part has its own gate: plan detail if needed, build, unit +
+smoke tests.
+
+### D. Salary structures and the CTC calculator (item 4)
+1. **Structure templates**, per entity (India). Each template is a list of components:
+   - **Kind:** earning, employer contribution (in CTC, not in gross), or benefit in CTC.
+   - **Amount:** fixed; % of CTC; % of basic; % of gross; or the **balance** (special allowance takes
+     what is left).
+   - **Flags:** taxable, or exempt by rule (HRA by 10(13A) in the old regime; LTA and the like as
+     declared); in PF wages; in ESI wages; paid by day (most) or fixed; shown on the payslip.
+   - **Built-in lines:** Basic, DA / VDA (factories), HRA, Conveyance, Special allowance, employer
+     PF, employer ESI, gratuity (4.81 % of basic) and LWF employer.
+   - **Starter templates:** "Factory worker (Basic + DA)", "Staff (Basic 50 %, HRA, Special)", and
+     "Today's rule (Basic + 40 % HRA)".
+2. **Per employee:** an annual **CTC** and a template. The monthly breakup is worked out and saved,
+   effective-dated, so pay revisions and job changes keep their history.
+   - HR can override a line for a person; the override is audited.
+3. **Payroll** pays each earning line by day, as basic is paid today:
+   - **PF** on the lines marked PF wages.
+   - **ESI** on the ESI wage lines, and the **employer ESI** is added (new field).
+   - **TDS** on the real month total, replacing the 1.4 factor.
+   - **Minimum wage** checked on Basic + DA.
+4. **People without a structure** keep today's rule exactly (basic = `monthly_salary`, HRA 40 %).
+   Daily, hourly, piece and stipend pay are untouched. Nothing changes until HR assigns a template.
+5. **Checks** (warnings; an advisor confirms the rules):
+   - **Labour Codes:** wages (Basic + DA + retaining allowance) below 50 % of the total; the excess
+     counts as wages for PF / gratuity.
+   - The balance line going negative.
+   - The CTC under the grade's minimum (`PayGrade`).
+6. **CTC calculator page:** CTC + template (+ state, regime) gives monthly / yearly lines, gross,
+   employer cost, PF, ESI, PT, an estimated TDS and **take-home**. HR can try "what if" before an
+   offer.
+7. **Used by:**
+   - **Offers:** `terms` gains the CTC and the breakup; the letter gets a salary annexure table.
+   - **Pay revisions:** the new CTC gives the new breakup.
+   - **Job changes; Day 1 hire:** the structure comes from the accepted offer.
+   - **Payslip:** one row per line, plus employer contributions in a "Your CTC" box.
+8. **Bulk:** the employee import gains `ctc` and `structure` columns.
+9. **Gulf:** not in this part. Gulf keeps its contract allowances (housing, transport, …).
+
+### G. Monthly inputs sheet ("bulk wizard") (item 7)
+1. **One Excel per month** (entity / site filter), one row per person:
+   - one-time **earnings** (bonus, incentive, other, each with a label)
+   - one-time **deductions** (the existing kinds: canteen, uniform, fine, damage, other)
+   - a **paid-days adjustment** (+ / − days with a reason, e.g. a day the camera missed)
+   - **hold this month** (see F)
+2. **Flow:** download the template, prefilled with this month's people → upload → **preview with
+   errors per cell** (the `bulk_import` engine) → apply → the affected people are recomputed (draft
+   only; final months are refused, as now).
+3. **Data:**
+   - `PayInput` (one-time earnings; deductions keep using `PayDeduction`)
+   - `PayDayAdjustment` (days, reason, by whom)
+   - every input is audited and shown as its own line on the payslip
+4. **Also on screen:** the same inputs per person on the Payroll page, for one-off changes.
+5. **Factory note:** a paid-days adjustment does **not** change attendance. It is a payroll line with
+   a reason, so TimeGuard and the attendance registers stay true.
+
+### F. Skip or hold a person's salary (item 6)
+1. **Skip:** the person is left out of the runs for the chosen months and comes back on their own
+   after that (e.g. a long unpaid absence). The run shows "skipped (till Mar 2027): reason".
+2. **Hold payment:** computed and finalised as usual (PF / ESI / TDS stay right), but **left out of the
+   bank file and payouts** until HR releases it (e.g. an absconding worker, a dispute).
+   - On release, the money goes into the next payout batch or an off-cycle payment (E).
+   - The payslip says "Held".
+3. **Data:** `SalaryHold` (employee, kind skip / hold, from and to months or open-ended, reason, who,
+   released when / by whom).
+4. **Run payroll** and the monthly automatic run respect both. A list shows "On hold now", with the
+   held total.
+
+### E. Off-cycle payroll and one-time payments (item 5)
+1. **More than one record a month:** `PayrollRecord` gains `run_kind` (regular / off_cycle), `pay_date`
+   and a `label`. At most one regular record per person-month; off-cycle records are free.
+2. **Off-cycle types:**
+   - bonus / incentive
+   - arrears only
+   - reimbursements only (also used by "instant reimbursement" later)
+   - a correction (missed pay)
+   - releasing a held salary
+3. **Tax and statutory:**
+   - **TDS** on the lump sum: tax for the year with it, minus tax without it (the standard method).
+   - **PF** on arrears of basic.
+   - **ESI** per the ESI wage flag of the line (an annual bonus is not ESI wages; an incentive is).
+   - **PT** not charged again in the month.
+4. **No double pay:** the items it pays are stamped (as expenses, arrears and revision bonuses are
+   today), and the next regular run doesn't pay them again. The regular run's TDS counts the
+   off-cycle TDS already deducted.
+5. **Flow:** pick people (or upload) → items → compute → finalise (same lock and reopen) → its own
+   payslip ("Off-cycle: Diwali bonus") → into the bank file / payouts, the 24Q, Form 16 and the
+   registers.
+
+### A. Paying the salaries (item 1)
+1. **Bank upload files** (no outside party; the quickest win):
+   - presets for **HDFC, ICICI, SBI, Axis and Kotak** bulk salary upload, plus a **"custom layout"**
+     (columns, order, separator, header / footer row, date format, same-bank vs NEFT / RTGS / IMPS
+     code)
+   - one file per batch: regular, off-cycle, released holds
+   - held and cash-paid people are left out
+   - **Note:** each bank tunes its layout per client agreement. The first real file is checked with
+     the client's bank before use.
+2. **Direct payout through a provider API** (the Razorpay way):
+   - A **provider interface**, with **RazorpayX Payouts** built in (contacts, fund accounts, payouts;
+     an `X-Payout-Idempotency` key per record). Other providers (Cashfree Payouts, a bank's
+     connected-banking API) can follow on the same interface.
+   - **Maker and checker:** HR creates the batch. **A different person approves it** with the 2-step
+     code (§18), seeing the count, the total, the balance (when the API gives it) and people whose
+     bank changed this month.
+   - **Status per person:** queued → processing → processed (with **UTR**) / failed / reversed, from
+     the provider's signed webhook plus a polling fallback. A failed one: fix the bank details, then
+     retry only that one.
+   - The payslip shows "Paid on 01 Dec, UTR …". There is a reconciliation report: computed vs paid
+     vs failed.
+   - **Optional bank account check** (penny drop) when an account is added or changed (Phase 14 F).
+     The provider charges for each check.
+   - Keys are typed in by you and kept sealed (secretbox), as for the SMS keys.
+3. **Gulf:** stays on WPS SIF (paid through the bank / exchange house). Not in this part.
+4. **Testing:** a fake RazorpayX in the test stub only. **No real money moves in tests.** The first real
+   payout is made by you.
+
+### B. Statutory dues: track, remind, file formats (item 2)
+**What is not possible:** Razorpay pays and files as a registered intermediary. EPFO, ESIC and the
+TDS portals have **no public API for paying or filing**. So in this part the app works out every
+due, produces the portal files, tracks the challans and reminds people. The payment and upload
+are done on the portals (or by your CA).
+1. **Dues register** per entity, month and kind:
+   - kinds: PF, ESI, TDS (salary), PT by state, LWF by state
+   - for each: the amount **due** (from finalised records, off-cycle included), the **due date**, the
+     amount **paid**, and the status due / paid / late / short-paid
+   - challan details: PF TRRN, ESI challan no., TDS **CIN** (BSR code + date + serial), PT receipt;
+     each with the receipt file
+   - The agency challans stay as they are and show in the same list
+2. **Calendar and reminders:**
+   - due dates: PF / ESI on the 15th; TDS on the 7th (March: 30 April); 24Q 31 Jul / 31 Oct /
+     31 Jan / 31 May; Form 16 by 15 June; PT / LWF per state (from the rates table)
+   - a "Due this week" tile, and notifications to payroll HR 3 days before, on the day, and when
+     overdue
+   - an **estimated late cost** at configurable rates: TDS interest per month or part, the 234E late
+     fee, PF / ESI interest and damages (an advisor confirms the rates)
+   - **"Rates last reviewed"**: a reminder each April / October to check the statutory rates table
+     (the app can't learn of law changes by itself)
+3. **Files in the portals' formats:**
+   - **24Q as the return text file** (Protean / NSDL file format, deductee rows linked to the CINs,
+     Annexure II in Q4), ready for the free **FVU** tool. You validate it and upload it.
+   - the **ESIC monthly contribution** upload in the portal's template (check against today's sheet)
+   - **PF ECR** as today, checked against the current ECR layout
+   - **PT:** a summary by state and month. State-specific return forms only on request.
+4. **Cross-checks:**
+   - TDS deducted vs deposited
+   - PAN missing or invalid (20 % TDS rule warning)
+   - UAN / IP missing for someone with PF / ESI
+
+### C. Form 16 (item 3)
+1. **Part A:** HR uploads the **TRACES** Part A files (a zip or single PDFs). They are matched to
+   people by **PAN + TAN + year**, and the unmatched ones are listed.
+2. **Part B:** generated in the prescribed layout (Rule 31; checked against the current notification
+   when building) from finalised payslips (off-cycle included), declarations, the regime and the
+   previous employer. Today's statement code (`tax_declarations.statement`) is reused.
+3. **Merge and sign:** Part A + Part B as one PDF per person, then signed by the company's authorised
+   signatory. How it is signed is a decision (below):
+   - **(a) default:** a **small Windows signing tool** for the signatory's **USB DSC token**. It gets
+     the batch, signs on that PC (PKCS#11) and uploads the results, so the key never leaves the
+     token. It is a new tool, not the activity agent.
+   - **(b)** a `.pfx` certificate on the server, signed there with `pyHanko`. Only if the client has
+     one; most DSCs are now token-only.
+   - **(c)** Aadhaar **eSign** through a licensed provider (paid per signature). Whether it is
+     accepted for Form 16 is to be confirmed by your CA first.
+4. **Publish:** the signed PDF goes to the employee's **My Tax** and the vault, and to **alumni** for
+   people who left, with an email / WhatsApp "Form 16 is ready". A reminder before 15 June.
+
+### Data and files (one migration per part)
+- **D:**
+  - `salary_structures`, `structure_components`, `employee_salary` (effective-dated breakup)
+  - `PayrollRecord.earning_items` / `employer_items` (JSON) and `employer_esi`
+  - `services/salary_structure.py`, `routers/salary.py`
+  - pages: **Salary structures** and the **CTC calculator**
+- **G:** `pay_inputs`, `pay_day_adjustments`; a new `monthly_inputs` kind in `bulk_import`.
+- **F:** `salary_holds`.
+- **E:** `PayrollRecord.run_kind`, `pay_date`, `label` (a unique index on regular person-month),
+  `offcycle_runs`.
+- **A:**
+  - `payout_batches`, `payouts`, `bank_file_layouts`
+  - `services/payouts.py` (provider interface + RazorpayX)
+  - `services/bank_files.py`
+- **B:** `statutory_dues`, `statutory_challans`; `services/statutory_dues.py`; the 24Q text writer in
+  `services/tds_return.py`.
+- **C:** `form16_docs`; `services/form16.py`; the signing tool in `tools/form16_signer/`.
+- **Pages:** the Payroll page gains the tabs **Monthly inputs**, **Holds**, **Off-cycle** and
+  **Payouts**. The Compliance page gains **Dues and challans** and the **calendar**. Tax admin gains
+  **Form 16**.
+
+### Testing (unit + smoke, as agreed)
+- **D:**
+  - each amount rule; balance line; employer ESI
+  - TDS on the real month vs the old 1.4 rule
+  - people without a structure give byte-identical results to today (a regression set from the
+    current tests)
+  - Labour Code 50 % warning; CTC calculator figures; offer annexure
+- **G:** template, errors per cell, apply → recompute, final months refused, payslip lines.
+- **F:** skip and auto-resume; hold left out of the bank file; release into a batch.
+- **E:**
+  - two records in a month; lump-sum TDS
+  - no double payment of stamped items
+  - regular TDS counts off-cycle TDS
+  - 24Q / registers include it
+- **A:**
+  - each bank preset's file; custom layout
+  - maker ≠ checker; 2-step code; idempotency on retry
+  - webhook signature; failed → retry; UTR on the payslip (fake RazorpayX)
+- **B:**
+  - dues equal the finalised records; due dates and late status
+  - the 24Q text file passes the format rules (checked with FVU by hand once)
+  - reminders
+- **C:**
+  - Part A matching by PAN; Part B figures; merge
+  - signing with a test certificate (pyHanko)
+  - the tool's upload, using a fake token in tests
+- **Smoke on 5195** for each part.
+
+### Open decisions (defaults proposed)
+1. **Order:** D → G → F → E → A → B → C (default), or the money parts (A) first.
+2. **Payout provider:** **RazorpayX Payouts built in + bank files for any bank** (default), or a
+   different provider (Cashfree, or the client's bank API) built in.
+3. **Approving a payout batch:** **a second person with the 2-step code** (default), or the same HR
+   with the code.
+4. **Bank account check (penny drop):** **off, can be turned on** (it costs per check) (default), or
+   on for every new / changed account.
+5. **Form 16 signing:** **(a) the Windows tool with the USB token** (default), (b) `.pfx` on the
+   server, or (c) Aadhaar eSign.
+6. **PT returns:** **summary by state only** (default), or named state forms (say which states).
+7. **Structures for Gulf entities:** **not now** (default), or in D as well.
+
+### Size
+D is the largest (it touches payroll, tax, offers, revisions and the payslip). Then A and C (outside
+parties), E, B, and G and F (small). 7 gated parts, each about the size of a Phase 14 part (14 A … 14 F).
+
+### 26 D: as built (2026-11-27; approved with the defaults)
+**Before building:** all four docs, the backend and the frontend were read again and checked against
+RazorpayX Payroll. Findings outside D, left for their own parts:
+- The ECR uses the full basic as EPF wages, while PF is deducted on the ₹25,000 ceiling, so EE in the
+  file differs from the PF deducted when basic is over 25,000. A test asserts today's behaviour; it
+  needs your decision.
+- Run payroll recomputes without the bonus typed at compute time (part G's stored inputs fix it).
+- The HTML payslip's total deductions is wrong when expenses are paid back (the PDF is right).
+
+**How pay is held (one deviation from the plan):**
+- `monthly_salary` stays the one dated pay figure, so job changes, pay revisions, arrears and
+  `pay_in_month` keep working unchanged. For someone on a structure it means the **monthly gross**.
+  The template splits it, and the CTC follows from it.
+- Instead of a saved, effective-dated breakup per person, a person's **structure is dated by payroll
+  month** (`employee_salary_structures`). The lines are recomputed from the gross. Editing a template
+  changes the split from the next month computed; final months are locked as before.
+- Putting someone on a structure (or back on today's rule) records an applied, dated pay change
+  (`source = "structure"`) because the meaning of `monthly_salary` changes. Months before it are still
+  paid on the old figure. A month that is already final is refused (409).
+- Dropped from the plan: "% of gross" lines (circular with the balance line) and a "taxable" flag.
+  Exemptions stay with the declarations (HRA by 10(13A)).
+
+**Backend**
+- **Models:**
+  - `models/salary.py`: `SalaryStructure` (components JSON) and `EmployeeStructure` (from year/month,
+    overrides).
+  - `PayrollRecord` gains `structure_id`, `earning_items`, `employer_items`, `employer_esi`, `pf_wages`,
+    `esi_wages`.
+  - `Candidate` gains `salary_structure_id` and `ctc_annual`.
+  - Migration `f3b5d7e9a1c4` (head).
+- **`services/salary_structure.py`:**
+  - `clean_components`: one Basic, one balance line; statutory lines only for employer PF / ESI / LWF.
+  - `compute(components, gross, ctx, overrides)` solves the % of CTC lines and the CTC together.
+  - `gross_for_ctc`: bisection. Just over the ESI limit it takes the higher gross (no ESI).
+  - `take_home`: PF, ESI, PT averaged over the year, TDS on 12 × gross.
+  - `assign`, `change_ctc` (a pay change in Job changes), `employee_view`, `calculator`, `offer_pay`,
+    `offer_table`.
+  - `wages_monthly` and `record_wages`: Basic + DA for the other rules.
+- **Starter templates** (made on first use): Factory worker (Basic as balance, DA, HRA 5 %), Staff
+  (Basic 50 % of CTC, HRA 40 % of basic, Special = balance), Today's rule (Basic + 40 % HRA).
+- **Payroll** (`payroll_service.calculate`), for monthly pay in India on a structure:
+  - each earning line is paid by day at the pay in force that day
+  - PF on the PF lines (plus arrears of them); ESI on gross less the non-ESI lines
+  - TDS: the real month instead of × 1.4; HRA exemption on Basic + DA
+  - overtime rate and minimum wage on Basic + DA
+  - the employer's lines on the record
+- **Employer ESI 3.25 %** is now computed for everyone with ESI and is in the journal (debit employer
+  contributions, credit ESI payable).
+- **Uses wages (Basic + DA) on a structure:**
+  - minimum wage, leave encashment, gratuity in F&F
+  - the statutory bonus (eligibility and bonus wages)
+  - the factory dashboard's OT estimate
+  - `tax_declarations` estimate and annual figures
+- **Arrears on a structure** are on the whole gross; the PF part goes to PF wages
+  (`job_changes._structure_arrears`).
+- **Files:** the ECR uses `pf_wages` and the ESIC sheet uses `esi_wages` for records on a structure.
+  Others are unchanged.
+- **Payslip PDF:** the structure's lines and a "Paid by the company (part of your CTC)" box, in en / hi / ar.
+- **Offers:**
+  - A candidate can be offered a CTC on a structure; `monthly_salary` becomes the gross.
+  - The letter's salary table comes from the structure. Without one it now shows payroll's real rule
+    (Basic + 40 % HRA = Gross) instead of the old 50 / 20 / 30 "CTC" split, which didn't match payroll.
+  - The appointment letter does the same.
+  - Day 1 hire puts them on the structure from the joining month.
+- **Bulk import:** the employees import gains `salary_structure` and `ctc` columns, for new people only.
+- **Routes:** `routers/salary.py` (`/api/salary/*`, pay HR only; a person may read their own).
+
+**Tests:** `tests/test_salary_structure.py`, 45 tests.
+
+
+### 26 G: monthly inputs sheet, detailed plan (for approval, 2026-11-27)
+
+**Why:** the one-time items of a month (a festival bonus, an incentive, a fine, a day the camera
+missed) are typed one person at a time today, in three places:
+- **Bonus and "other deductions"** are typed on Payroll → One employee. They are **not stored**: the
+  next Run payroll recomputes the month without them, so they vanish.
+- **Fines, damage, uniform, canteen, other** are added one by one on Compliance → Loans & deductions
+  (`PayDeduction`, kept within the Payment of Wages Act limits by `plan_deductions`).
+- **Paid days** can't be corrected at all. The only way is to change attendance, which also changes
+  the registers and TimeGuard.
+
+Razorpay's "Bulk Wizard" does all of it from one sheet. G gives the same: **one Excel for the whole
+month**, plus the same inputs on screen per person, all **stored**, so every recompute and every run
+pays them.
+
+#### 1. What a month's inputs are
+| Column in the sheet | What it does | Stored as |
+|---|---|---|
+| Bonus | A one-time bonus (festival, performance) | `PayInput` kind `bonus` → the record's Bonus |
+| Incentive | A one-time incentive (besides the shop floor's production incentive) | `PayInput` kind `incentive` |
+| Other earning + its label | Anything else paid once (e.g. "Night allowance Oct") | `PayInput` kind `other` |
+| Fine, Damage, Uniform, Canteen, Other deduction (+ note) | One-time deductions | `PayDeduction`, the existing kinds |
+| Paid days + / − and the reason | Corrects the paid days (e.g. +1: camera missed the day; −0.5: left early, not punched) | `PayDayAdjustment` |
+
+- **Earnings** go into gross: taxable, not PF wages, in ESI wages as today (decision 3). On the
+  payslip, one line each.
+- **Deductions** are inside the existing limits: fines at most 3 %, all deductions at most 50 %.
+  What doesn't fit is reported, as today.
+- **Paid days:**
+  - Change the month's paid days by half-day steps, never below 0 or above the days in the month.
+  - Monthly pay and stipends: each structure line is paid by the new days (26 D), today's rule
+    likewise. Daily pay: rate × days. Hourly and piece-rate pay: refused (correct the hours or
+    production instead).
+  - LOP days change to match.
+  - The payslip shows "Paid days adjusted +1: camera missed 14 Oct".
+  - **Attendance is not changed:** the registers, muster roll and TimeGuard keep what was recorded.
+- **Hold this month** is a column added by F, not G.
+
+#### 2. The sheet: download, fill, upload
+1. **Payroll → Monthly inputs**: pick the month, and a company or site (optional).
+2. **Download sheet**: one row per person paid that month (the same people Run payroll takes).
+   - Code and name are filled in, plus **what is already entered** for the month, so download → edit →
+     upload works.
+   - Final people are marked "final: reopen first" and their row is locked.
+3. **Upload** → **preview**, nothing saved yet:
+   - errors per cell (unknown code, not a number, a reason missing, days out of range, the month
+     already final for that person, hourly / piece pay with a days change)
+   - per person: what is **added / changed / cleared**, and the month's totals
+   - warnings that still let it import (e.g. a bonus over 50 % of the monthly gross: "check the amount")
+4. **Apply**:
+   - all-or-nothing (default) or only the good rows, as the other imports
+   - each row **replaces the sheet's own inputs** for that person and month: a blank cell clears what
+     an earlier sheet set (decision 1). Inputs added on screen are kept.
+5. **Afterwards**: people whose month is already computed (draft) are **recomputed** at once
+   (decision 5), with a progress bar like Run payroll. The rest are picked up by the next run.
+
+Built on the import engine (`bulk_import`: the reader, the checks per cell, the preview), as a new
+service because it needs a month and a scope.
+
+#### 3. On screen, per person
+- **Payroll → One employee:** a "This month's inputs" box above the result. Add, edit or remove a
+  bonus, incentive, other earning, deduction or paid-days change, then compute.
+- The **Bonus / Other deductions** boxes of the compute form now **save** inputs (decision 2). This
+  fixes the "run wipes the bonus" problem.
+- Compliance → Loans & deductions keeps working (same `PayDeduction` rows) and shows where each came
+  from (screen / sheet).
+- A final month: inputs can't be added or removed (409 "reopen first"), as with compute today.
+
+#### 4. Records and reports
+- **The payroll record:**
+  - gains `input_items` (`[{id, kind, label, amount}]`), and `paid_days_adjustment` with its reason
+  - bonus inputs go into the existing `bonus` column, so the bonus register and the reports still
+    read it
+- **Payslip** (screen and PDF, en / hi / ar): one line per input, the days note.
+- **Run payroll Excel:** new columns Inputs (earnings), Inputs (deductions), Days adjusted.
+- **A "Monthly inputs" register** (Excel): every input of the month, with who entered it, when, and
+  from where.
+- **Audit:** every add, change and removal is logged (the sheet as one entry, with its counts).
+
+#### 5. Data (one migration)
+- `pay_inputs`: employee, year, month, kind (bonus / incentive / other), label, amount, note,
+  source (screen / sheet), created by / at.
+- `pay_day_adjustments`: employee, year, month, days (±, half-day steps), reason, source, created
+  by / at. One per person-month.
+- `pay_deductions` gains `source` (screen / sheet; existing rows = screen).
+- `payroll_records` gains `input_items`, `paid_days_adjustment`, `paid_days_note`.
+
+#### 6. API
+- `GET  /payroll/inputs?year&month&entity_id&location_id`: the month's inputs, by person
+- `GET  /payroll/inputs/sheet.xlsx?…`: the prefilled sheet
+- `POST /payroll/inputs/check?…`: the preview (file upload)
+- `POST /payroll/inputs/import?…&mode=all_or_nothing|valid_only`: apply, then recompute the drafts
+  (returns a progress id)
+- `POST`, `PUT`, `DELETE /payroll/inputs/{employee_id}/{year}/{month}/…`: one input on screen;
+  the days change likewise
+- `GET  /payroll/inputs/register.xlsx?year&month`
+- All pay HR only (`require_pay_hr`, scoped by company as everything else).
+
+#### 7. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - inputs paid on compute **and on a run** (the old bug)
+  - bonus into Bonus; incentive / other as lines
+  - deductions within the limits
+  - days +1 / −0.5 for monthly, structure, daily and stipend pay; hourly refused; capped at 0 and the
+    month's days
+  - attendance untouched
+  - a final month refused
+  - the sheet: prefill round trip, errors per cell, replace vs keep-screen inputs, blank clears,
+    all-or-nothing vs good rows
+  - drafts recomputed after apply
+  - the payslip PDF lines
+- **Smoke on 5195:** download the sheet, fill two people, upload, preview, apply, see the payslips.
+
+#### Open decisions (default first)
+1. **Uploading a sheet again replaces the sheet's own inputs** for the people in it (a blank cell
+   clears) (default), or it only adds.
+2. **The compute form's Bonus / Other deductions are saved as inputs** (default), or they stay
+   one-off as today.
+3. **Bonus and incentives count in ESI wages, as today** (default), or a bonus is left out of ESI
+   wages (the ESI Act leaves out an annual bonus; an advisor confirms).
+4. **Paid-days changes for monthly, daily and stipend pay only** (default), or also hourly (as
+   hours).
+5. **After applying, drafts already computed are recomputed at once** (default), or left for the next
+   Run payroll.
+6. **Pay HR only** (default), or managers may also propose their team's inputs for HR to approve.
+
+#### Size
+Small to medium: one migration, one service, about 8 routes, a Payroll tab and a box, payslip lines.
+About half of 26 D.
+
+### 26 G: as built (2026-11-27; approved with the defaults)
+- **Models:**
+  - `models/pay_inputs.py`: `PayInput` (bonus / incentive / other, with a source of screen or
+    sheet) and `PayDayAdjustment` (one per person-month, half-day steps, with a reason).
+  - `pay_deductions.source`.
+  - `payroll_records` gains `input_items`, `paid_days_adjustment` and `paid_days_note`.
+  - `payroll_runs.only_ids`: a run of just the drafts a sheet changed.
+  - Migration `a4c6e8f0b2d5` (head).
+- **`services/monthly_inputs.py`:** `payroll_inputs` (what payroll reads); `add_input`,
+  `update_input`, `delete_input`, `set_days`; `save_compute_form`; `template`, `read`,
+  `check`, `apply`, `register`.
+- **Payroll** (`payroll_service.calculate`):
+  - Bonus inputs go into Bonus; incentive and other go into `input_items` and gross.
+  - The paid-days correction is applied after the day loop, kept within the days employed. Monthly
+    and stipend pay change `paid_days`; daily pay changes the days worked. Pay that changes within
+    the month gets the extra days at the last day's pay. LOP days change to match.
+  - Hourly and piece-rate pay ignore it, with a note. Attendance is never touched.
+- **The compute form's Bonus / Other deductions** are saved as the month's inputs (decision 2). 0
+  leaves what is there, so an AI or MCP compute with defaults can't wipe them. This fixes the
+  "Run payroll drops the bonus" problem.
+- **The sheet:**
+  - **Download:** prefilled with what earlier sheets set. Screen inputs are listed in their own
+    column and kept, and final people are marked.
+  - **Check:** errors per cell: unknown code, not in that month, a duplicate row, final, an amount
+    that isn't a number, other earning without a label, days not in half-day steps or over 31,
+    days without a reason, hourly or piece pay. A person without a code and nothing filled in is
+    skipped.
+  - **Preview:** added / changed / cleared for each person, and the month's totals.
+  - **Apply:** each row replaces that sheet's earlier inputs (decision 1).
+  - **Afterwards:** payslips already computed but not final are recomputed by a background run of
+    just those people (decision 5).
+  - Your own row is refused; another HR person enters your pay inputs.
+- **Final months are locked** for inputs and for Compliance → deductions (409 "reopen it first").
+- **Payslip PDF:** the input lines and "Paid days adjusted +1" in en / hi / ar. The Run payroll
+  Excel gains Bonus, Inputs, Deductions and Days adjusted columns. A new monthly inputs register
+  (Excel).
+- **Routes:** `routers/pay_inputs.py` (`/api/payroll/inputs/*`, pay HR), registered before the
+  payroll router (`/payroll/{employee_id}`).
+- **Tests:** `tests/test_monthly_inputs.py`, 12 tests.
+
+### 26 F: skip or hold a salary, detailed plan (for approval, 2026-11-27)
+
+**Why:** there is no way today to keep one person out of a month (a long unpaid absence), or to stop
+paying someone whose pay must wait (an absconding worker, a dispute, missing bank details). The only
+workaround is to leave their payslip as a draft, which also keeps it out of PF / ESI / TDS.
+
+#### 1. Two kinds
+| | Skip | Hold payment |
+|---|---|---|
+| Payroll | **Not computed** for those months | Computed and finalised as usual: PF / ESI / TDS are right |
+| Run payroll | Listed as "Skipped till Mar 2027: <reason>" | Listed as "On hold" |
+| Bank file and cash register | Not there (no record) | **Left out** until released |
+| ECR / ESIC / 24Q / registers | Not there | **There** (the wages are earned and the dues are owed) |
+| Payslip | None | Shown with "Payment on hold" (the reason is not shown to the worker) |
+| Ends | **On its own** after the last month | When HR **releases** it |
+
+- **The hold record:** months from / to (to is open-ended for a hold, required for a skip), a reason,
+  who and when. Releasing it records who, when and a note.
+- **Release:** the held months' net pay goes into a **"Released salaries" bank file** (Compliance →
+  Monthly files, by release date). Once part A exists, it goes into the next payout batch instead,
+  or an off-cycle payment (E). Released records are marked so they are never paid twice.
+- **"On hold now":** a list on Payroll with each person, the months, the held total and how long it
+  has been held. HR gets a reminder for a hold older than 60 days (decision 3).
+- **Checks:**
+  - A skip can't cover a month already computed final, and a hold can't start in a paid month.
+  - Months overlapping another hold are refused.
+  - Your own salary can't be held or skipped by you.
+- **Sheet (G):** a "Hold this month" column (yes / blank) puts a one-month hold, with the reason in
+  the days-reason style column "Hold reason".
+- **Audit:** every hold, skip and release is logged. The worker is not messaged (decision 2).
+
+#### 2. Data, API, tests
+- **Data:**
+  - `salary_holds`: employee, kind (skip / hold), from year-month, to year-month (or null), reason,
+    created by / at, released at / by, release note.
+  - `payroll_records.released_at` (a held month paid out later).
+- **API:**
+  - `GET /payroll/holds?active=`
+  - `POST /payroll/holds`
+  - `POST /payroll/holds/{id}/release`
+  - `DELETE /payroll/holds/{id}` (before any month of it is computed)
+  - `GET /compliance/released-salaries.csv?from&to`
+- **Tests:**
+  - a skip leaves the run and comes back on its own
+  - a hold is in the ECR but not in the bank file
+  - release puts it in the released file, once
+  - overlaps refused; a final month refused
+  - the sheet column
+  - smoke on 5195
+
+#### Open decisions (default first)
+1. **Skip = not computed at all** (default), or computed with zero pay.
+2. **The worker is not told about a hold; the payslip says "Payment on hold"** (default), or a message
+   is sent too.
+3. **HR reminder after 60 days on hold** (default), or another number.
+
+#### Size
+Small: about a third of 26 D.
+
+### 26 E: off-cycle payroll, detailed plan (for approval, 2026-11-27)
+
+**Why:** today a person has **one payroll record per month**. So a Diwali bonus paid on 20 Oct, a
+missed salary corrected mid-month, or a held salary released can't be paid on its own: it has to wait
+for the next month's run. Razorpay runs "regular and off-cycle payroll".
+
+#### 1. What an off-cycle payment is
+- A **separate payslip** in a month, with a **label** ("Diwali bonus 2026") and a **pay date**,
+  besides the regular one.
+- **Types:**
+  - bonus / incentive (one amount or a % of the monthly gross)
+  - arrears now (pending arrears of a job change, instead of waiting for the next month)
+  - reimbursements now (approved expense claims): the basis of "instant reimbursement" (N)
+  - a correction (an amount with a reason)
+  - a released hold (F)
+- **People:** pick them, filter by company / site / department, or upload (a code + amount sheet,
+  the G engine).
+- **Flow:** create (draft) → compute → check the warnings → **finalise** (same lock and reopen as the
+  monthly payslips) → its payslip, bank file / payouts, statutory files and registers.
+
+#### 2. Pay rules
+- **TDS:** the lump sum is taxed by the standard method: the year's tax with it, minus the year's tax
+  without it. The regular month's TDS then counts the TDS an off-cycle already took.
+- **PF:** only on arrears of PF wages (bonus and incentive are not PF wages).
+- **ESI:** as the line's ESI rule (decision 3 of G applies to bonuses).
+- **PT and LWF:** not charged again in the month. Deductions and loans are not taken off-cycle.
+- **Gross for the year** (Form 16, 24Q, the bonus register) counts both.
+
+#### 3. No double pay
+- An item an off-cycle pays (an expense claim, an arrears change, a revision bonus, a released hold)
+  is **stamped with that record's id**, not just the month, so the regular month never pays it again.
+  Reopening the off-cycle releases them.
+- The regular compute skips items stamped to an off-cycle record.
+
+#### 4. What changes in the code (one record per month no longer holds)
+`payroll_records` gains `run_kind` (regular / off_cycle), `label`, `pay_date`, `offcycle_id`. A unique
+index allows only one regular record per person-month. About 35 places read payroll records; each is
+put in one of three groups:
+
+| Group | Places | Off-cycle records are |
+|---|---|---|
+| **One per month** (the regular payslip) | `compute_payroll`, the finalise lock, arrears (`compute_arrears`), Payroll → One employee, `PayrollRun`, the inbox, alerts | left out (`run_kind = regular`) |
+| **Totals** | TDS so far, 24Q, Form 16 / tax statement, the bonus register, the accounting journal, report builder, analytics, public API | added in |
+| **Per person in a month file** | ECR, ESIC, registers | **added to the person's regular line** (one ECR line per UAN a month) |
+| **Lists** | My payslips, alumni, the employee page, the bank file | shown as their own rows / lines |
+
+#### 5. Data, API, tests
+- **Data:**
+  - `offcycle_runs`: label, kind, pay date, year, month, company / site, status, created by.
+  - `payroll_records`: `run_kind`, `label`, `pay_date`, `offcycle_id`.
+  - Stamps by record id: `expense_claims.paid_record_id`, `job_changes.arrears_record_id`,
+    `pay_revision_lines.bonus_record_id`.
+- **API:** `GET` / `POST /payroll/off-cycle`, `GET /payroll/off-cycle/{id}`, `POST …/people` (add,
+  upload), `POST …/compute`, `POST …/finalise`, `POST …/reopen`, `GET …/{id}.xlsx`.
+- **Pages:** Payroll gains an **Off-cycle** tab (list, new, people, compute, finalise). Payslips show
+  the label and pay date.
+- **Tests:**
+  - two records in a month; only one regular
+  - lump-sum TDS (with minus without); the regular TDS counts it
+  - no double pay of each stamped item, and reopen releases them
+  - ECR / ESIC add it to the person's line
+  - 24Q, bonus register and journal include it
+  - the payslip
+  - smoke on 5195
+
+#### Open decisions (default first)
+1. **TDS on an off-cycle by the "with minus without" method** (default), or a flat 10 % as some
+   payrolls do (not the law's method).
+2. **Deductions and loans are not taken off-cycle** (default), or they are.
+3. **One type per off-cycle run** (default: simpler to read and audit), or mixed types in one run.
+
+#### Size
+Medium to large: about the size of 26 D, because of the ~35 places in §4.
+
+### 26 F: as built (2026-11-27; approved with the defaults)
+- **Models and migration:** `SalaryHold` in `models/pay_inputs.py` (skip / hold; from and to months;
+  reason; source screen / sheet; released at, by and note; reminded at). `payroll_records` gains
+  `payment_status` (held / released) and `released_at`. Migration `b6d8f0a2c4e7`.
+- **`services/salary_holds.py`:**
+  - payroll reads `skip_for`, `hold_for` and `payment_status_for`
+  - the page uses `create`, `release`, `remove` and `listing` (with the net pay held so far)
+  - `released_rows` builds the released file; `remind` sends the 60-day reminder from the 07:00
+    daily job
+- **Skip:** `compute_payroll` raises `SkippedMonth`, so Run payroll lists the person as "skipped" and
+  not as failed. The compute screen answers 409 with the reason.
+- **Hold:**
+  - The payslip is computed and finalised as usual, with the warning "Payment on hold".
+  - `statutory_files.to_pay` keeps it out of the NEFT and cash files and the Gulf WPS, Qatar, Oman,
+    bank and Mudad files. ECR, ESIC, contributions and registers still include it.
+  - **Release** marks the held payslips "released". They are paid only by
+    `GET /payroll/holds/released.csv?start&end`, never by the month's own file again.
+  - An open-ended hold is closed at the release month.
+- **Refused:**
+  - a month already final
+  - holds that overlap
+  - your own salary
+  - a skip without an end month
+  - removing a hold once a month of it is computed (release it instead)
+- **The G sheet:** new "Hold this month" and "Hold: reason" columns make, keep or remove a one-month
+  hold.
+- **Payslip PDF:** "Payment on hold" in en / hi / ar.
+- **Routes:** `routers/salary_holds.py` (`/api/payroll/holds`).
+- **Tests:** `tests/test_salary_holds.py`, 7 tests.
+
+### 26 E: as built (2026-11-27; approved with the defaults)
+- **Models and migration:**
+  - `OffCycleRun` (`models/payroll.py`).
+  - `payroll_records` gains `run_kind` (regular / off_cycle, default regular), `offcycle_id`,
+    `label` and `pay_date`.
+  - Record-level stamps: `expense_claims.offcycle_record_id`, `job_changes.arrears_record_id`.
+  - Migration `c8e0a2b4d6f9` (head).
+- **`services/offcycle.py`:**
+  - The payroll month is the pay date's month.
+  - **Kinds:**
+    - bonus: an amount, or a % of a full month's gross (`payroll_service.full_month_of`)
+    - arrears now: `job_changes.offcycle_arrears`
+    - expense claims now: `expenses.offcycle_items`
+    - correction: an amount and a label
+  - **Pay:** TDS by `income_tax.lump_sum_tds` (the year's tax with the payment minus without it). PF
+    only on arrears of PF wages, within what the regular payslip left of the ceiling. ESI if the
+    month's regular payslip has ESI. No PT, LWF, deductions or loans.
+  - Finalise and reopen reuse `payroll_run.finalise` / `reopen` (claims are marked paid, the webhook
+    fires). Each person is told.
+- **No double pay:**
+  - The regular month leaves out claims and arrears stamped to an off-cycle record (`_paid_by`,
+    `_arrears_rows`). Removing a person releases them.
+  - The regular month's TDS counts this month's off-cycle payslips (`income_tax.monthly_tds`).
+- **One payslip per month no longer holds:**
+  - **One-per-month readers** take `run_kind = "regular"`:
+    - compute and its lock; F&F; the bonus register; letters
+    - arrears; the factory dashboard; the inputs and holds
+    - analytics; reviews; alerts; the tax estimate
+  - **Totals** include both: 24Q, the tax statement (summed per month), report builder, public API.
+  - **Monthly files:** `statutory_files.month_rows` gives one row per person, with the off-cycle
+    payslips in `Row.extra`. The ECR (gross and PF wages), ESIC and the journal add them. The month's
+    NEFT and cash files pay the regular one only. An off-cycle run has its own bank file
+    (`/payroll/off-cycle/{id}/bank.csv`).
+- **Deviations:**
+  - "A released hold" is not an off-cycle kind: F's released salaries file pays it, so the payslip
+    isn't counted twice.
+  - "One regular payslip a month" is enforced in the code, not by a database index: existing data
+    was not checked for duplicates.
+- **Payslip PDF:** the off-cycle label and pay date under the period.
+- **Routes:** `routers/offcycle.py` (`/api/payroll/off-cycle`).
+- **Tests:** `tests/test_offcycle.py`, 6 tests. Unit total 1,113.
+
+### 26 A: paying the salaries (bank files and payouts), detailed plan (for approval, 2026-11-27)
+
+**Why:** today the app makes one generic NEFT CSV per month, plus the off-cycle and released-salary
+files from E and F. Someone then re-keys or reformats it for their bank, uploads it, and nobody records
+in the app who was paid, when, or what failed. Razorpay pays the salaries itself. A gives both ways:
+1. **Bank upload files** in the client bank's own layout (no outside party needed).
+2. **Direct payout** through RazorpayX.
+
+Either way the pay goes through an **approved payment batch**: one person prepares it, a second
+person approves it, and it records who was paid.
+
+#### 1. What can be paid (the sources)
+A batch takes one source; only what is **final** and **not paid yet**:
+- **A month's salaries:** regular payslips, by company or site. Held and released salaries are left
+  out (F). Cash-paid people go to the cash register as today.
+- **An off-cycle run** (E), once final.
+- **Released salaries** (F), released in a date range.
+- **Guard:** a payslip can be in only one batch that is not failed or cancelled. If a payslip is
+  reopened, its open payment line is cancelled; if it was already paid, reopening asks first.
+
+#### 2. Payment batches (maker and checker)
+1. **Prepare** (pay HR): pick the source, see the lines (name, masked account, IFSC, amount), and
+   the flags:
+   - bank changed this month (14 F)
+   - no bank account (left out, listed)
+   - amount over the per-person limit
+   - an account used by more than one person
+2. **Approve** (decision 3 of §26, approved):
+   - **a different pay HR person**, with their **2-step sign-in code** (`mfa.check`; anyone without
+     2-step is told to turn it on first)
+   - they see the count, the total, the flags and, for payouts, the RazorpayX balance
+   - the batch can't change after approval; it can be cancelled before sending
+3. **Pay:**
+   - **File mode:** the bank file is made from the approved batch. HR uploads it on the bank's portal,
+     then marks the batch "sent to bank", then "paid" (all, or with the failed lines picked). The
+     file is kept with the batch.
+   - **Payout mode:** the app sends each line to RazorpayX in the background (rate-limited).
+4. **Status per line:** queued → processing → paid (with **UTR** and time) / failed (with the
+   bank's reason) / reversed.
+   - A failed line: fix the bank details, then **retry that line only**. A batch is "done", or
+     "done with failures" until those are retried or written off as paid outside (with a note).
+5. **Payslips** (screen and PDF): "Paid on 01 Dec 2026, UTR …". The employee gets a "Salary
+   credited" message (WhatsApp / app; decision 5).
+6. **Reconciliation report:** per batch and per month: computed, in batches, paid, failed, not yet
+   in a batch.
+
+#### 3. Bank file layouts
+- **A layout:**
+  - columns in order, each a field with a header and a format
+  - the separator (comma / pipe / fixed width), a header row, a total row
+  - the date format and the file type (csv / txt / xlsx)
+  - payment-type codes: same bank, NEFT, RTGS, IMPS (chosen by amount and the IFSC's bank)
+- **Fields:** beneficiary name, account, IFSC, amount, narration, employee code, email, phone,
+  payment type, value date, debit account, beneficiary code.
+- **Presets:** the generic CSV (today's), **HDFC, ICICI, SBI, Axis, Kotak**. Each is marked "check
+  with your bank": banks tune the layout per client agreement, so the first real file is checked with
+  the client's bank. HR can copy a preset and change it.
+- **The company's bank account** (the debit account, per company): account number, IFSC, bank and
+  layout. Kept under Organisation → company.
+
+#### 4. RazorpayX payouts (built in; others can follow on the same interface)
+- **Setup** (per company):
+  - key id, key secret and webhook secret, typed in by you and kept sealed (`secretbox`)
+  - the RazorpayX account number to pay from
+  - mode test / live
+- **Per person**, made once and kept: a **contact** and a **fund account** (bank account). They are
+  made again when the bank details change (14 F).
+- **Payouts:** one per line, with mode IMPS up to ₹5 lakh, NEFT / RTGS above (decision 1). The
+  **idempotency key** is the line id plus the attempt number, so a network retry never pays twice.
+  Purpose "salary"; the narration is the month or label.
+- **Status:**
+  - from RazorpayX's **webhook** (signature checked with the webhook secret; events processed /
+    failed / reversed / updated)
+  - a **check every 10 minutes** for lines still processing (in case a webhook is missed)
+- **Balance:** shown before approval; a batch above the balance is refused (decision 2).
+- **Penny drop** (optional, off by default; §26 decision 4): checks a new or changed account once,
+  for a charge, and shows the name at the bank next to ours.
+- **Exact API fields:** checked against RazorpayX's API docs while building (as MSG91 was in §24).
+- **Testing:** a **fake RazorpayX** in the test stub (contacts, fund accounts, payouts, webhooks,
+  balance). **No real money moves in tests.** The first live payout is made by you, after a ₹1 test
+  payout to your own account.
+- **Gulf:** not in A. WPS SIF files stay as they are; RazorpayX pays in INR only.
+
+#### 5. Safety
+- **Limits per company:** most per person (default ₹5 lakh) and most per batch (default
+  ₹1 crore). Above them a batch can't be approved.
+- **Approval:** nobody approves a batch with their own salary in it; the second approver is required
+  even in file mode (decision 4).
+- **Audit:** every step is logged (prepare, approve with the method used, send, status, retry, mark
+  paid, cancel). The keys are never shown again after saving.
+- **Masking:** account numbers are masked in lists (the last 4 digits); the file and the payout use
+  the full number.
+
+#### 6. Data (one migration)
+- `company_bank_accounts`: company, account, IFSC, bank, layout, provider settings (sealed), mode.
+- `bank_file_layouts`: name, preset, columns JSON, separator, header / total row, date format, file
+  type, payment codes.
+- `payout_batches`: source kind and reference, company, mode file / payout, status, totals, made by,
+  approved by / at / method, sent at, file name.
+- `payout_lines`:
+  - the payslip, the person, the amount, a masked account and its hash
+  - status, provider contact / fund account / payout ids, UTR
+  - failure reason, attempt, idempotency key, paid at
+- `employee_statutory` gains:
+  - `rzp_contact_id`, `rzp_fund_account_id` and `bank_hash` (made again when it changes)
+  - `bank_verified_at` and `bank_name_at_bank` (penny drop)
+- `payroll_records` gains `paid_at` and `payment_ref` (the UTR).
+
+#### 7. API and pages
+- **Payroll → Payouts tab:**
+  - new batch (source, company / site, mode)
+  - the batch page: lines, flags, approve with code, file download / mark sent / mark paid, live
+    status, retry, cancel
+  - the reconciliation report
+- **Organisation → company → Paying salaries:** the bank account, layout and RazorpayX settings,
+  with a "Test connection" (balance) button.
+- **Routes:**
+  - `/api/payouts/batches` (list, prepare, view, approve, cancel, file, mark-sent, mark-paid, retry
+    line)
+  - `/api/payouts/layouts`, `/api/payouts/accounts`
+  - `/api/payouts/razorpayx/webhook` (public, signature checked)
+  - `/api/payouts/reconciliation?year&month`
+
+#### 8. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - sources (held, released, off-cycle, cash, already in a batch)
+  - each preset's file; a custom layout; payment-type codes
+  - maker ≠ checker; code required; limits
+  - payouts against the fake RazorpayX: contact / fund account made once and again after a bank
+    change, idempotent retry, webhook signature (good / bad), statuses, polling, failure → retry
+  - UTR on the payslip; reconciliation; reopen guard
+- **Smoke on 5195:** prepare → approve (with a test 2-step code) → fake payout → paid with UTR; and a
+  file-mode batch download.
+
+#### Open decisions (default first; §26's provider, checker and penny-drop decisions are already approved)
+1. **Payout mode: IMPS up to ₹5 lakh, NEFT / RTGS above** (default), or always NEFT.
+2. **A batch above the RazorpayX balance is refused** (default), or sent with "queue if low balance"
+   (RazorpayX holds it until money is added).
+3. **Limits: ₹5 lakh a person, ₹1 crore a batch** (default), or other numbers.
+4. **The second approver is required for bank files too** (default), or only for payouts.
+5. **The worker is told "Salary credited" when paid** (default: WhatsApp if opted in, else the app),
+   or not.
+
+#### Size
+Large: about the size of 26 D. Three parts (sources and batches; bank files; RazorpayX), each
+testable on its own.
+
+### 26 A: as built (2026-11-27; approved with the defaults)
+- **RazorpayX API checked against its docs (2026-11-27):**
+  - contacts (`type: "employee"`, name 3–50 characters), bank fund accounts
+  - `POST /v1/payouts`, with amount in paise, `purpose: "salary"`, narration of at most 30 letters / digits /
+    spaces, and **`X-Payout-Idempotency` required** (a retry uses the same key and the same body)
+  - balance from `GET /v1/banking_balances`; statuses pending / queued / scheduled / processing / processed /
+    reversed / cancelled / rejected / failed
+  - webhook: `X-Razorpay-Signature` is the hex HMAC-SHA256 of the raw body, and the payout is at
+    `payload.payout.entity`
+  - Penny drop does not work in RazorpayX test mode. Our server's IPs must be allowlisted in RazorpayX.
+- **Models and migration:**
+  - `models/payout.py`: `CompanyBankAccount`, `BankFileLayout`, `PayoutBatch`, `PayoutLine`.
+  - `employee_statutory` gains `rzp_contact_id`, `rzp_fund_account_id`, `bank_hash`, `bank_verified_at` and
+    `bank_name_at_bank`.
+  - `payroll_records` gains `paid_at` and `payment_ref`.
+  - Migration `d0f2b4c6e8a1` (head).
+- **`services/bank_files.py`:** layouts and presets (generic, HDFC ENet, ICICI CIB, SBI CMP, Axis, Kotak;
+  each "check with your bank"), `clean_layout`, `pay_type` (same bank by IFSC, IMPS up to ₹5 L, RTGS from
+  ₹2 L) and `render` (csv / txt / xlsx; header and total rows; fixed text).
+- **`services/razorpayx.py`:** the client (the base URL is `RAZORPAYX_API_URL`), `verify_signature` and
+  `line_status`.
+- **`services/payouts.py`:**
+  - **Sources:** a month (regular, final; held, cash, net 0 and payslips already in a live line are left out
+    and listed), a final off-cycle run, or released salaries.
+  - **Prepare** flags: bank changed in the last 45 days, over the limit, an account shared, not verified.
+  - **Approve:** a different pay HR person, not in the batch, with 2-step on. The code is checked with
+    `mfa.check` (app) or `login_codes.check_person(..., "mfa")` (code). Limits are checked, and the RazorpayX
+    balance is checked *before* the code is used.
+  - **File mode:** file → sent → paid (failed lines picked).
+  - **Payout mode:** sent in the background. The contact and fund account are made once a person, and again
+    after a bank change. IMPS up to ₹5 L, else RTGS. The key `hrms-{line}-{attempt}` is kept while there is no
+    answer (never paid twice) and a new attempt only after a definite failure.
+  - **After paying:** the webhook (signature per company), `poll` every 10 minutes, `retry_line`, `write_off`
+    (paid outside) and `cancel_line`.
+  - **Records:** `paid_at` / `payment_ref` on the payslip. "Salary credited" goes by app and WhatsApp (the new
+    `salary_paid` event). A reversal after payment clears the paid fields.
+  - **Reports and guards:** `reconciliation`. `reopen_guard` cancels a line in a draft batch, and refuses a
+    payslip that is being paid or is paid (monthly reopen and off-cycle reopen).
+- **Routes:** `routers/payouts.py` (`/api/payouts/*`). The webhook `/api/payouts/razorpayx/webhook` is public
+  and checked by its signature.
+- **Test stacks:** `RAZORPAYX_API_URL` points at the stub's fake RazorpayX (`/mock/razorpayx`) on 5195 **and
+  5185**, so no real money can move there. A live setup needs that line removed on the real server.
+- **Tests:** `tests/test_payouts.py`, 14 tests, run against the stub in-process.
+
+### 26 B: statutory dues, challans, calendar and return files, detailed plan (for approval, 2026-11-27)
+
+**Why:** the app works out PF, ESI, TDS, PT and LWF every month and makes the ECR, the ESIC sheet and a
+24Q **CSV**. But it doesn't track what is **due**, what was **paid** (challans, for the company's own
+dues; only agencies have challans today), **when**, or what a late payment costs, and the 24Q CSV is not
+the file the income tax site takes. Razorpay "files and pays" as a registered intermediary. EPFO, ESIC
+and TDS have **no public API for paying or filing**, so B does what software can: it works out every
+due, makes the portal files, tracks the challans, and reminds people. The payment and the upload are
+done on the portals (by you or your CA).
+
+#### 1. The dues register
+- **One line per company, month (TDS: month; 24Q: quarter) and kind.** Kinds:
+  - **PF** (EE + ER + EPS + EDLI and admin charges, from the ECR figures)
+  - **ESI** (employee 0.75 % + employer 3.25 %)
+  - **TDS on salary**
+  - **PT** by state
+  - **LWF** by state (in its months only)
+- **Amount due:** from the **final** payslips, regular and off-cycle (E), held ones included (F: earned,
+  so owed).
+- **Due date:**
+  - PF and ESI: the 15th of the next month
+  - TDS: the 7th (March: 30 April)
+  - PT and LWF: per state, a new `due_day` on the state's rate row (default the 15th; an advisor
+    confirms each state)
+- **Status:** due → paid / part-paid / late / overdue. Recomputed when a payslip is reopened and
+  finalised again. A paid line whose due **grows** turns "short-paid".
+- **A challan per payment** (one or more per line):
+  - PF: TRRN and date
+  - ESI: challan number and date
+  - TDS: **CIN** (BSR code + date + challan serial), plus the TAN check
+  - PT / LWF: the receipt number
+  - for every kind: the amount and the receipt file (PDF / image, in the vault's storage)
+- **Agencies' challans** (today's `ContractorChallan`) are listed in the same page, with a filter.
+
+#### 2. Calendar, reminders, late cost
+- **A calendar** (month view and a list): each due with its status. A "Due this week" tile on the HR
+  dashboard.
+- **Reminders** to pay HR (app, plus email if set): **3 days before**, **on the day**, then **every 3
+  days while overdue** (decision 1). Through the existing notification and inbox, so they show in the
+  Inbox too.
+- **Estimated late cost** (shown on overdue lines; rates are data, an advisor confirms):
+  - **TDS:** interest 1.5 % a month or part of a month (late deposit, 201(1A)(ii)); 1 % a month or part
+    (late deduction). Late 24Q filing fee ₹200 a day, up to the TDS (234E).
+  - **PF:** interest 12 % a year (7Q) plus damages (14B) at the rate the rates table holds.
+  - **ESI:** interest 12 % a year.
+- **"Rates last reviewed":** every April and October, pay HR is reminded to check the statutory rates
+  table (PF ceilings, ESI limit, PT slabs, LWF, minimum wages, tax slabs). The app can't learn of law
+  changes by itself. The reminder links to each table and records who confirmed it, and when.
+
+#### 3. Return files, in the portals' formats
+- **24Q (TDS on salary), quarterly:** the **text file in Protean's (NSDL) e-TDS file format** (`^`
+  separated record types FH, BH, CD, DD; Q4 adds the salary details, SD / Annexure II). It includes:
+  - the deductor block: TAN, PAN, address and the responsible person, from the company's registration
+  - one CD per TDS challan (CIN), with its DDs (people, PAN, amount paid, TDS, date)
+  - PAN checks (missing or invalid PAN: the 20 % rule is flagged)
+  - you validate it with the free **FVU** tool and upload it on the income tax e-filing site
+  - **Important:** the Income-tax Act 2025 applies from 1 April 2026, and the TDS return forms and file
+    format may be renumbered or changed. The format is built from **Protean's file format document current
+    when we build**, and the first file is checked with FVU before use.
+- **ESIC monthly contribution:** the upload in the ESIC portal's template (IP number, name, days,
+  wages, reason code, last working day), checked against the portal's current Excel. Today's sheet
+  is close; it gains the off-cycle wages (done in E) and the 0-days reason codes.
+- **PF ECR:** today's file, checked against the current ECR 2.0 layout.
+  - **Decision for you (from 26 D):** EPF wages in the ECR are the full basic, while PF is deducted on
+    the ₹25,000 ceiling. B fixes it, so that EPF wages = the wages PF was actually worked out on (decision 2).
+- **PT:** a summary by state and month (people, slab, amount) for the state returns (decision 3,
+  approved: summary only).
+
+#### 4. Cross-checks (shown on the register and before a file is made)
+- TDS deducted (payslips) vs TDS deposited (CINs) per quarter. A 24Q can't be made while they differ,
+  unless HR notes why.
+- PAN missing or invalid for anyone with TDS.
+- UAN / ESIC IP missing for anyone with PF / ESI (today's warning, now on the register).
+- PF / ESI paid less than due.
+- A challan dated after its due date: marked late, with its interest.
+
+#### 5. Data (one migration)
+- `statutory_dues`: company, kind, state (PT / LWF), year, month (or quarter), amount due, due date,
+  status, last computed.
+- `statutory_challans`: due, kind, reference (TRRN / challan no / CIN parts / receipt no), amount, paid
+  on, file, entered by / at.
+- `statutory_rates` data gains `due_day`. The late-cost rates and the review dates go in an app setting.
+- `legal_entities.registration` gains the TDS deductor fields: responsible person, their PAN and
+  address, the deductor category.
+
+#### 6. API, pages, jobs
+- **Compliance → "Dues & challans" tab:** the register (filters: month, kind, company, status), add a
+  challan with its file, the calendar, the late-cost estimate, the cross-checks.
+- **Compliance → Monthly files:** the 24Q text file (quarter), the ESIC upload and the PT summary.
+- **Dashboard:** the "Due this week" tile.
+- **Routes:** `/api/compliance/dues`, `/api/compliance/dues/{id}/challans`,
+  `/api/compliance/calendar?year&month`, `/api/compliance/24q.txt?fy&quarter`,
+  `/api/compliance/pt-summary.xlsx`, `/api/compliance/rates-review`.
+- **Jobs:** a daily job (07:15) brings the dues up to date and sends the reminders. Twice a year, the
+  rates review.
+
+#### 7. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - dues equal the final payslips (regular + off-cycle, held included); reopen and refinalise
+    recompute; short-paid
+  - due dates per kind and state; status late / overdue; late-cost formulas
+  - reminders once per step
+  - challans and CIN validation
+  - the 24Q text file: record order, counts, totals, one CD per CIN, Q4 SD, a missing-PAN flag;
+    the structure checked against the format document's rules
+  - the ESIC upload columns; the ECR EPF wages at the ceiling (decision 2); the PT summary
+- **Smoke on 5195:** the register, a challan with a file, the 24Q download.
+
+#### Open decisions (default first)
+1. **Reminders 3 days before, on the day, then every 3 days while overdue** (default), or other steps.
+2. **ECR EPF wages = the wages PF was deducted on (capped at the ceiling unless "PF on full basic")**
+   (default: fixes the mismatch), or keep today's (full basic).
+3. **A 24Q can't be made while TDS deducted and deposited differ, unless HR notes why** (default), or a
+   warning only.
+
+#### Size
+Medium to large: about two thirds of 26 D. The 24Q file format is the biggest single piece.
+
+### 26 B: as built (2026-11-27; approved with the defaults)
+- **The law changed (checked 2026-11-27):** from 1 April 2026, under the Income-tax Act 2025:
+  - the salary TDS statement is **Form 138** (it replaces 24Q); salary TDS falls under section 392
+  - the yearly certificate is **Form 130** (it replaces Form 16; this affects part C)
+  - Protean's own download page lists "File Format for Form Number 138 Q1 to Q3 **Version 1.2**" (dated
+    22 Jul 2026); the Q4 version 1.0 is "expected to be released soon"
+  - We downloaded it with your OK (`Form Number 138-24Q - Q1 to Q3_22072026.xlsx`, 34,844 bytes). Inside, its
+    title reads "Version 1.1, for Tax Year 2026-27 onwards".
+  - The file is built to that layout:
+    - FH has 18 fields (file type `SL1`), BH has 72 (form `138`, AY `202728` for tax year `202627`), each CD
+      has 30 and is followed by its DDs, which have 45
+    - ASCII, `^` between fields, CRLF at the end of each line, dates ddmmyyyy
+    - section code `1002` (employees other than Govt.), minor head `200`, deductor type per Annexure 4, state
+      codes per Annexure 1
+    - a missing or invalid PAN goes as `PANNOTAVBL`, with remark `C`
+- **Models and migration:** `models/dues.py` (`StatutoryDue`, `StatutoryChallan`). Migration `e2a4c6d8f0b3`
+  (head). The TDS deductor details are kept in `legal_entities.registration["tds_deductor"]`.
+- **`services/statutory_dues.py`:**
+  - `refresh` builds a month's dues from its final payslips (regular and off-cycle, held included): PF
+    (EE + ER), ESI (employee + employer), TDS, PT and LWF by state.
+  - Due dates: PF and ESI on the 15th; TDS on the 7th (March: 30 April); PT and LWF on the state's `due_day`
+    (default the 15th).
+  - Status: due / part / paid / late / overdue, plus short-paid when a due grows after it was paid.
+  - `late_cost`: TDS 1.5 % a month or part; PF 12 % a year plus damages; ESI 12 % a year. The rates are
+    editable.
+  - Challans: the TDS CIN is BSR (7 digits) + ddmmyyyy + serial (5 digits); other kinds take a reference.
+    Receipt files are kept next to the agency challans.
+  - The calendar adds the Form 138 dates (31 Jul / 31 Oct / 31 Jan / 31 May) and Form 130 (15 Jun).
+  - `remind` (daily at 07:15): 3 days before, on the day, every 3 days overdue, each step once. The
+    April / October rates review is reminded and confirmed (who, when).
+  - `cross_checks`: TDS deducted vs deposited per quarter; PAN, UAN and ESIC IP missing; part, late and
+    overdue dues.
+  - `return_rows` gives the quarter's challans and people. `pt_summary` is an Excel by state and slab.
+- **`services/form138.py`:**
+  - `build` maps each person-month onto that month's challans (each person whole on one challan).
+  - It refuses (409, with what to fix):
+    - tax years before 2026-27 (use 24Q in Protean's RPU)
+    - Q4 (format not out yet)
+    - a person with no challan
+    - deductor details missing
+    - no deductee at all
+  - File sequence number: a running counter.
+- **ECR (decision 2):** EPF wages are now the wages PF was worked out on (capped at the ceiling unless "PF
+  on full basic"), off-cycle included, and EE is the PF actually deducted. The old test now expects 25,000,
+  not 31,000. **ESIC:** a leaver gets reason code 2 and their last working day.
+- **Decision 3:** the quarter's Excel and the Form 138 file are refused while TDS deducted and deposited
+  differ, unless HR gives a note (logged).
+- **Routes:**
+  - `routers/dues.py`: `/api/compliance/dues`, `/dues/{id}/challans`, `/calendar`, `/due-soon`,
+    `/dues/settings`, `/rates-review`, `/cross-checks`, `/tds-return(.xlsx)`, `/tds-deductor`,
+    `/form138.txt`, `/pt-summary.xlsx`
+  - all pay HR
+- **Tests:** `tests/test_statutory_dues.py`, 10 tests. One checks the Form 138 file field by field
+  (record order, field counts, FH / BH / CD / DD values, the CIN, PAN rules).
+- **Before the first real use:** validate the first Form 138 file with Protean's FVU. Protean's page now
+  says version 1.2 (the downloaded file says 1.1): compare the two again before going live.
+
+### 26 C: the salary TDS certificate (Form 130, earlier Form 16), detailed plan (for approval, 2026-11-27)
+
+**What changed since §26 was written:** from tax year 2026-27, under the Income-tax Act 2025, the salary
+TDS certificate is **Form 130**. It replaces Form 16, under section 395(4)(b) read with Rule 215(1) of the
+Income-tax Rules 2026. From the sources found on 2026-11-27 (tax-advisory articles quoting the
+department's FAQ; the rule itself to be confirmed):
+- Form 130 is **generated on TRACES** after the employer files Form 138 (B). It can't be made offline.
+- A **digital signature is at the employer's option** (Rule 215(4)), as sources read it.
+- **Form 16 still applies to FY 2025-26**; Form 130 applies to tax year 2026-27 onwards. The first Form
+  130s are due by **15 June 2027**.
+
+So §26 C's first idea (the app makes Part B and signs the whole PDF) no longer fits. The certificate comes
+from TRACES whole. What the app adds is what Razorpay offers: the certificates **matched, checked, published
+and kept** for each person, plus the reminders.
+
+#### 1. Bringing the certificates in
+- **Upload:** HR uploads TRACES' download, the zip of PDFs (or single PDFs), for a company and tax year.
+  - The zip is opened safely: PDFs only, no paths outside the folder, size limits.
+  - Each PDF is matched to a person by the **PAN in its file name** (TRACES names them by PAN), then
+    checked against the person's PAN on file.
+  - The ones not matched are listed for HR to **pick the person by hand** (decision 2).
+- **What is stored, per person and tax year:**
+  - the form number (**130** from 2026-27, **16** before), the file and its SHA-256
+  - **whether it carries a digital signature** (the PDF's signature dictionary is detected; not verified
+    against a certificate authority)
+  - who uploaded it and when
+- **Uploading again** for the same person and year keeps the earlier one as a previous version.
+
+#### 2. Checking before publishing
+For each certificate, HR sees **our figures for that year** next to it: TDS deducted per quarter from the
+final payslips and TDS deposited per the Form 138 challans (B). Anyone with a quarter where they differ is
+flagged. (The PDF's own numbers are not read: decision 2.)
+
+**Missing certificates:** everyone with TDS in that year (leavers included) who has no certificate
+uploaded yet.
+
+#### 3. Publishing
+- **HR publishes** a year's certificates (all, or picked ones) after checking (decision 3). Then each
+  person:
+  - sees it in **My Tax** and **My documents** (the vault)
+  - gets a "Your Form 130 for 2026-27 is ready" message (app, plus WhatsApp if opted in; a new
+    `certificate_ready` event in en / hi / ar)
+- **Leavers** see theirs through alumni access, which already includes Form 16 (12 months).
+- Downloads are logged.
+- **Unpublishing** (a wrong file) hides it again, with a reason.
+
+#### 4. Signing (decision 1)
+- **(a) Default:** sign in **TRACES / its PDF utility**, which takes the employer's DSC, before
+  downloading. The app checks a signature is present and warns when one isn't. It doesn't refuse, since
+  the signature is optional.
+- **(b)** Our own small Windows tool that signs with the USB DSC token. This was §26's first default; it
+  is less needed now.
+- **(c)** A `.pfx` on the server; **(d)** Aadhaar eSign through a provider.
+
+#### 5. Our own statement stays, renamed
+Today's yearly PDF (the Part B figures "for information") becomes the **"Annual salary and tax statement
+(for information)"**. It is labelled clearly as *not* the certificate, and points to Form 130 (or Form 16
+for 2025-26 and before).
+
+#### 6. Reminders and the calendar
+- **15 June** is already on the B calendar. In **May**, pay HR is reminded to download and upload the
+  certificates.
+- After **15 June**, a daily reminder lists the people still missing one, until all are published.
+
+#### 7. Data (one migration)
+- `tds_certificates`:
+  - who and what: employee, company, tax year, form (130 / 16), file, sha256, signed (yes / no), version
+  - status: uploaded → published → unpublished
+  - by and at for each step; the unpublish reason; downloads
+- A new messaging event: `certificate_ready`.
+
+#### 8. API and pages
+- **Pay HR (Tax admin → new "Certificates" tab):**
+  - `POST /tax/certificates/upload` (zip / pdf)
+  - `GET /tax/certificates?fy` (matched, unmatched, missing, our figures)
+  - `POST /tax/certificates/{id}/match {employee_id}`
+  - `POST /tax/certificates/publish {ids | all}`
+  - `POST /tax/certificates/{id}/unpublish {reason}`
+- **The person:** `GET /tax/me/certificates`, `GET /tax/me/certificates/{id}/file`.
+- **Alumni:** as above, through alumni access.
+
+#### 9. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - the zip: safe opening (path tricks, non-PDFs and oversize refused)
+  - matching by PAN; unmatched → manual match; a PAN mismatch refused
+  - signature detection on a signed and an unsigned PDF (test files made in the test)
+  - the form number by year (16 / 130)
+  - re-upload versions; publish / unpublish; who may see it (the person, alumni, not others)
+  - the missing list; our figures and the deducted / deposited flag; the reminders
+- **Smoke on 5195:** upload a zip of two PDFs, match, publish; the worker sees it in My Tax.
+
+#### Open decisions (default first)
+1. **Signing: in TRACES / its utility before uploading; the app only checks and warns** (default), or our
+   Windows token tool, a server `.pfx`, or Aadhaar eSign.
+2. **Matching: by the PAN in the file name, the rest by hand** (default), or also read the PAN inside the
+   PDF. That needs a PDF text library (`pypdf`, a download you'd approve).
+3. **HR publishes after checking** (default), or certificates are published as soon as they are uploaded.
+4. **Leavers see theirs through alumni access for 12 months** (default, as today), or longer.
+
+#### Size
+Small to medium: about a third of 26 D, now that TRACES makes the certificate.
+
+### 26 C: as built (2026-11-27; approved with the defaults)
+- **Model and migration:** `TdsCertificate` (`models/dues.py`) holds the person, company and tax year; the
+  form (`130` from 2026-27, `16` before); the file and its SHA-256; the PAN in the file name; signed; version;
+  status (uploaded / published / unpublished / replaced); downloads. Migration `f4b6d8e0a2c5` (head).
+- **`services/tds_certificates.py`:**
+  - **`pdfs_in`** opens the zip safely: PDFs only (checked by their bytes), names without folders, 5 MB a
+    file, 5,000 files, 500 MB unpacked.
+  - **`upload`** matches each PDF by the PAN in its file name, among the HR's own people, leavers included.
+    - The same file twice is skipped.
+    - A newer file for the same person and year makes the earlier one "replaced".
+    - **`is_signed`** finds a PDF signature (`/ByteRange` + `/Sig`); it is not checked against a CA
+      (decision 1: the signing is done in TRACES).
+  - **`match`** pairs a file with a person by hand; a PAN mismatch is refused.
+  - **`publish`** (decision 3) tells each person by app and WhatsApp (new event `certificate_ready`, en / hi /
+    ar). Your own certificate is published by another HR person.
+  - **`unpublish`** takes a reason.
+  - **`listing`**: per person, our figures from the final payslips: gross, TDS per quarter, and the quarters
+    where the company's TDS deducted and deposited differ (from B). The missing list is everyone with TDS but
+    no certificate.
+  - **`open_file`**: the person (published only) or pay HR. Downloads are counted and logged.
+  - **`remind`**: in May, upload the certificates; from 15 June to July, daily while some are missing.
+- **Leavers:** `/api/tax/me/certificates` is added to the alumni paths (decision 4: as today's alumni access).
+- **The yearly PDF** is now "Annual salary and tax statement (for information)", with "Not the TDS certificate:
+  Form 130 (Form 16 before 2026-27) is issued from TRACES".
+- **Routes:** `routers/tds_certificates.py` (`/api/tax/certificates/*`, `/api/tax/me/certificates`).
+- **Tests:** `tests/test_tds_certificates.py`, 5 tests (safe zip, matching, versions, signature, publish /
+  unpublish, access, figures and the missing list, reminders).
+- **To confirm with your CA:** Rule 215 of the Income-tax Rules 2026 (Form 130 from TRACES only; the signature
+  optional). The sources found were advisory articles quoting the department's FAQ.
+
+---
+
+## 27. RazorpayX Payroll comparison after 26 D (2026-11-27)
+
+**What was checked:** razorpay.com/payroll and its pages (HR software, payroll processing,
+compliance, leave and attendance, Slack, pricing) and the new **Payroll Enterprise** page
+(razorpay.com/x/payroll-enterprise), read in Claude in Chrome. Our side: the code, the docs, and
+the new Salary structures page and CTC calculator opened on 5195. The calculator matched the unit
+tests: Staff at ₹6,00,000 gives Basic ₹25,000, HRA ₹10,000, Special ₹10,797.50, CTC ₹50,000 a
+month, take-home ₹42,797.50.
+
+**New on Razorpay since the first check:**
+- An Enterprise edition: compliance in **all 30 states**, custom user roles copied from existing
+  ones, advance salary, 45+ integrations (Darwinbox, SAP SuccessFactors, Oracle HCM).
+- A mobile app.
+- A support team and custom work on request (services, not software).
+
+### Where we stand
+
+| Razorpay feature | Us | Where |
+|---|---|---|
+| CTC calculator, salary structure, offer letter generator | **Built** | 26 D; offers 11 B |
+| Arrears and salary revision (back-dated, mid-month) | **Built** | 15 D |
+| Attendance → salary, leave, holidays by site | **Built**, wider (CCTV face, devices, phone, kiosk) | Phases 1–7 |
+| Reimbursements with the salary | **Built** | 14 A |
+| Self-service: payslips, tax declarations and proofs, documents | **Built** (payslips in en / hi / ar) | 7 C, 14 D, 14 E |
+| Onboarding to exit, F&F, departments and teams | **Built**, wider (ATS, journeys, probation, alumni) | 11–13, 21 |
+| Standard reports, custom reports, role-based access | **Built**; roles are fixed (full / assistant / payroll / auditor) | 6 B, 17 C, 17 D |
+| API, webhooks, accounting export, SSO / SCIM | **Built** (no ready-made connectors to other HRMSs) | 8 B, 8 D, 17 B |
+| Employer ESI and employer cost | **Built** (26 D) | 26 D |
+| Salary advance | **Partly:** HR enters loans / advances; no self-service | 6 B |
+| Background checks | **Partly:** manual status and report upload; no vendor API | 11 C |
+| Form 16 | **Partly:** information-only Part B statement | 14 E → 26 C |
+| PF / ESI / TDS files | **Partly:** ECR, ESIC sheet, 24Q as CSV | 6 B, 14 E → 26 B |
+| PT / LWF in every state | **Partly:** PT for MH, KA, GJ, WB, TS; LWF also TN | 6 B, 9 |
+| Mobile app | **Partly:** installable web app (PWA) | 7; 18 (optional) |
+| Bank payout of salaries | **Planned** | 26 A |
+| Statutory dues, challans, calendar, alerts, 24Q return file | **Planned** (payment and filing stay on the portals) | 26 B |
+| Digitally signed Form 16 | **Planned** | 26 C |
+| Off-cycle payroll, one-time payments | **Planned** | 26 E |
+| Skip / hold a salary | **Planned** | 26 F |
+| Bulk wizard (additions, deductions, loss of pay) | **Planned** | 26 G |
+| Contractor / freelancer payments with TDS (194C / 194J, 26Q) | **Missing, not planned** | — |
+| Instant reimbursements (outside the salary) | **Missing** (needs 26 A + 26 E) | — |
+| Earned salary / advance on request (employee asks, auto-recovered) | **Missing** | — |
+| Custom user roles (create, copy permissions) | **Missing** (fixed HR sub-roles only) | — |
+| Group health insurance and benefits, dependants | **Missing** (§2 row 17, never planned) | — |
+| Payslips, claims, leave and holidays from chat (WhatsApp / Slack, inbound) | **Missing** (WhatsApp is outbound only) | — |
+| Ready-made connectors (Zoho People, Darwinbox, …) | **Missing** (our API and webhooks instead) | — |
+| Salary benchmarking (market data) | **Missing** (internal pay bands only) | — |
+
+**Not for us:** current accounts, corporate cards, PF / ESI registration as a service, a support
+desk. Razorpay sells these, they are not HRMS features.
+
+### What still needs to be developed
+
+**Already planned in §26 (remaining order):**
+1. G: monthly inputs sheet (bulk wizard)
+2. F: skip / hold a salary
+3. E: off-cycle payroll
+4. A: bank files and payouts
+5. B: statutory dues, calendar, 24Q return file
+6. C: Form 16
+
+**Not planned yet. Proposed as §28, each to be planned in detail first** (suggested order):
+
+| # | Part | What | Why for this client | Needs |
+|---|---|---|---|---|
+| H | Contractor and freelancer TDS | TDS at 194C / 194J on agency and freelancer bills, the 26Q return file, PAN checks, a register | Factories pay contractors every month; today no TDS is worked out on them | 26 B (dues and challans) |
+| I | Salary advance on request | The worker asks for up to a share of the pay already earned this month (by attendance); a limit per company; approval; recovered in the payroll | Common need of factory workers; Razorpay's "advance salary / earned salary" | 26 A (payout), 26 E |
+| J | PT and LWF in every state | The remaining states' PT slabs and LWF, each "confirm with an advisor" | Sites in any state | Data only |
+| K | Custom user roles | HR builds roles from the permission list, or copies an existing one; per entity | Large clients split payroll, HR ops and audit their own way | 17 C field security |
+| L | Self-service on WhatsApp | Workers send "payslip", "leave", "claim" on WhatsApp and get answers and actions (inbound messages) | Workers without email or app; Razorpay does it on WhatsApp and Slack | Meta WhatsApp inbound webhook (the number is already set up for outbound) |
+| M | Benefits and group insurance | Plans, dependants, enrolment windows, the premium in the CTC, the policy card in the vault | Razorpay offers it through Plum | 26 D (a CTC line) |
+| N | Instant reimbursements | Pay an approved claim now, outside the salary | Razorpay's "instant reimbursement" | 26 A, 26 E |
+
+**Low priority:** ready-made connectors (our API and webhooks cover most needs), salary benchmarking
+(needs outside market data), a native app (§5 phase 18, only if the PWA is not enough).
+
+**Settled in 26 B:** the PF ECR file now uses the wages PF was deducted on as EPF wages (capped at the
+₹25,000 ceiling unless "PF on full basic"). See 26 B as built.
+
+
+---
+
+## 28. The extras after §26 (from the Razorpay comparison, §27)
+
+Order agreed to plan in: H → I → J → K → L → M → N. Each part gets its detailed plan and your OK before
+building, as before.
+
+### 28 H: TDS on contractor and freelancer payments, detailed plan (for approval, 2026-11-27)
+
+**Why:** factories pay labour contractors (agencies) every month, and often freelancers and consultants
+(an electrician, a CA, a safety auditor). Tax must be deducted on those payments, deposited, and reported
+every quarter. Today the app only prices an agency's staff for the month (Agencies → summary, to check
+their invoice). It keeps no PAN, no bills, no payments, no TDS. Razorpay: "You pay your contractors… and we
+file and pay the associated TDS."
+
+**The law (from 1 April 2026, Income-tax Act 2025):**
+- The non-salary TDS statement is **Form 140** (it replaces 26Q). Protean's download page lists "File
+  Format for Form Number 140 Q1 to Q4 Version 1.2" (seen 2026-11-27).
+- The sections are renumbered into the Act's TDS table: contractor payments were 194C, fees for
+  professional / technical services were 194J. The **rates and thresholds carry over**, per the
+  articles found ("new sections, same rates"):
+  - contractor: 1 % to an individual / HUF, 2 % to others; deducted when one bill is over ₹30,000, or
+    the year's bills total over ₹1,00,000
+  - professional fees 10 %; technical services 2 %; over ₹50,000 in the year
+  - no valid PAN: 20 %
+  - a lower / nil deduction certificate (section 395): its rate, up to its limit, while it is valid
+- All of these are kept as **data** (a rates table per tax year), for an advisor to confirm.
+
+#### 1. Payees
+- **Agencies** (existing) gain a PAN, a type (individual / HUF / firm / company / other), a bank account
+  and a default TDS category.
+- A new **payee** record for **freelancers and consultants**: name, PAN, type, contact, bank account,
+  default category (contractor / professional / technical), and a lower-deduction certificate if any
+  (number, rate, limit, from and to dates).
+- **Checks:** PAN format; the type should match the PAN's 4th letter (P individual, H HUF, F firm, C
+  company…; a warning only); a duplicate PAN or account is flagged.
+
+#### 2. Bills and TDS
+- **A bill:** payee, bill number and date, the category, the amount **before GST** and the GST shown
+  separately (TDS is on the amount before GST when GST is shown separately; decision 6), the cost centre
+  (department / site), and the bill's file.
+- **For agencies,** the month's staff summary (today's Agencies → summary) can be **attached as the
+  check**. The bill's amount is compared with what our attendance says the staff cost, and a big
+  difference is flagged.
+- **TDS is worked out when the bill is entered:**
+  - the category's rate for the payee's type
+  - the thresholds per payee and tax year, counting their earlier bills
+  - 20 % without a valid PAN
+  - a valid lower-deduction certificate's rate, within its limit
+  - the working is shown ("2 % contractor, year so far ₹1,12,000 > ₹1,00,000")
+  - HR may override it **with a reason** (logged)
+- **Approval:** entered by one pay HR / finance person, **approved by another** (decision 4), as with
+  payment batches.
+- **Net payable** = bill + GST − TDS.
+
+#### 3. Paying them
+- Approved bills are a **new source in payment batches** (A): bank file or RazorpayX, with the same
+  maker / checker and 2-step code (decision 5). They can also be marked "paid outside" with a note.
+- The bill shows paid / UTR.
+
+#### 4. Deposits, returns, certificates
+- **Dues (B):** a new kind **"TDS non-salary"** per month (due the 7th; March: 30 April), with its
+  challans (CIN) and reminders, on the same register and calendar.
+- **Form 140 file:** the quarter's TDS by challan and payee, in **Protean's Form 140 file format (Q1–Q4
+  version 1.2)**, ready for the FVU, like Form 138 in B. This needs **downloading that format file**
+  (decision 2). Until then, the quarter's data as Excel for Protean's RPU.
+- **Certificates:** the quarterly non-salary TDS certificate (earlier Form 16A; its new form number is to
+  be confirmed) comes from **TRACES**, like Form 130. It is uploaded, matched by PAN, and then **emailed
+  to the payee** (they have no login), with a download link that expires (decision 7).
+- **Cross-checks:** TDS deducted vs deposited per quarter; payees without a PAN; a bill over a threshold
+  with no TDS (an override with a reason is shown).
+
+#### 5. Reports
+- A payee ledger (bills, TDS, payments) and the year's TDS per payee and category.
+- The GL / Tally journal gains the bills: expense, input GST, TDS payable and the payee's account (the
+  ledger names are set in Integrations, like today's).
+
+#### 6. Data (one migration)
+- `payees`
+- `agencies` gains `pan`, `payee_type`, the bank fields and `tds_category`
+- `payee_bills`: payee or agency, number, date, category, amount, GST, TDS (rate, amount, working,
+  override reason), net, status (draft / approved / paid / cancelled), approved by / at, paid by line,
+  file
+- `tds_rates`: tax year, category, payee type, rate, single and yearly thresholds, no-PAN rate. Seeded
+  for 2026-27; an advisor confirms.
+- `lower_deduction_certificates`
+- The dues kind `tds_ns`. A payout source `bills`. The certificates gain a `payee_id`.
+
+#### 7. API and pages
+- **Pages:**
+  - **Payments → Contractors & freelancers** (pay HR / finance): payees, bills (enter, approve, the TDS
+    working), the agency check, pay through a batch.
+  - **Compliance → Dues & challans** gains the non-salary TDS lines and the Form 140 file.
+  - **Tax admin → Certificates** gains a "Payees" filter.
+- **Routes:**
+  - `/api/payees`
+  - `/api/bills` (`/approve`, `/cancel`, `/file`)
+  - `/api/tds-rates`
+  - `/api/compliance/form140.txt?fy_start&quarter`
+  - the payout source `bills`
+
+#### 8. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - rates by category and payee type; the single and yearly thresholds; no PAN 20 %; a lower-deduction
+    certificate within its limit and dates
+  - GST left out; an override needs a reason
+  - maker ≠ checker
+  - bills paid through a batch (the fake RazorpayX)
+  - the non-salary dues and challans; cross-checks
+  - the Form 140 file field by field (after the format is read)
+  - the agency check against the staff summary
+- **Smoke on 5195:** a payee, a bill with TDS, approve, pay in a file batch; the dues line shows.
+
+#### Open decisions (default first)
+1. **Payees: agencies and individual freelancers / consultants** (default), or agencies only.
+2. **Download Protean's Form 140 file format (xlsx, about 35 KB) and build the FVU-ready file**
+   (default), or Excel for the RPU only.
+3. **Rates and thresholds as data, seeded with the 2026-27 values above** (default; an advisor
+   confirms), or entered by you first.
+4. **A bill is approved by a second person** (default), or by whoever enters it.
+5. **Bills are paid through payment batches (A)** (default), or marked paid outside the app only.
+6. **TDS on the amount before GST when the bill shows GST separately** (default), or on the total.
+7. **Payee certificates from TRACES are emailed to the payee with an expiring link** (default), or only
+   downloaded by HR.
+
+#### Size
+Medium to large: about the size of 26 D (payees, bills, rates, and reuse of A, B and C, plus the Form 140
+file).
+
+### 28 H: as built (2026-11-27; approved with the defaults)
+- **Models and migration** (`models/payee.py`, migration `a6c8e0b2d4f7`, head):
+  - `Payee`: an agency (linked by `agency_id`, one each) or a freelancer / consultant. It holds the name,
+    PAN, type, category, contact, GSTIN, bank account and its RazorpayX contact / fund account.
+  - `LowerDeductionCertificate` (section 395): number, rate, limit, dates.
+  - `TdsRate`: per tax year, category and payee type (or "any"): rate, one-bill and yearly limits, the no-PAN
+    rate and the Form 140 section code.
+  - `PayeeBill`: amount before GST, GST, TDS (rate, amount, its working), the override reason, net,
+    department, the agency check, the file, status and approvals.
+  - `payout_lines` gains `payee_id` / `bill_id` (`employee_id` may now be empty).
+  - `tds_certificates` gains `payee_id` / `quarter`.
+  - `statutory_dues.kind` widens to 6 characters for `tds_ns`.
+- **A change from the plan:** agencies are not given PAN / bank columns. "Add from an agency" makes a payee
+  linked to it, and the payee holds those details. The agency pages are unchanged.
+- **`services/payee_tds.py`:**
+  - **Rates:** seeded for 2026-27 as data (contractor 1 % individual / HUF, 2 % others, over ₹30,000 a
+    bill or ₹1,00,000 a year, codes 1023 / 1024; professional 10 % and technical 2 %, over ₹50,000 a year,
+    codes 1027 / 1026; no PAN 20 %). A new year starts as a copy of the last one, noted "an advisor
+    confirms".
+  - **`compute_tds`:**
+    - Below both limits: no TDS (remark Y).
+    - When the year crosses its limit, the earlier untaxed bills are taxed with this one (the catch-up).
+    - No valid PAN: 20 % (remark C).
+    - A valid certificate: its rate while the bills under it stay within its limit (remark A).
+    - The working is kept as text.
+  - **Bills:**
+    - TDS is on the amount before GST; net = amount + GST − TDS.
+    - A bill number is used once per payee.
+    - A hand-set TDS needs a reason (5+ characters).
+    - Another person approves; the TDS is worked out again then.
+    - A bill in a live payment line can't be cancelled.
+  - **The agency check** compares the bill with Agencies → summary for the month. It is flagged over the
+    larger of ₹1,000 or 5 %.
+  - **Payee checks** (warnings): the PAN's 4th letter vs the type, no PAN, a PAN or bank account used twice.
+- **Paying (26 A reused):**
+  - Payment batches take the source `bills`: approved bills not in a live line, with the payee's bank.
+    Payees with no bank account are left out, with the reason.
+  - The bank file has a row per payee.
+  - RazorpayX makes the contact with type `vendor` and the payout with purpose `vendor bill`.
+  - A paid line marks the bill paid with the UTR (bank file: "Batch n"; paid outside: "outside"). A reversal
+    puts the bill back to approved. Payees get no app message.
+- **Dues and Form 140:**
+  - The dues register gets a `tds_ns` line per month ("TDS on contractors / fees", due the 7th; March:
+    30 April), from approved / paid bills. Its challans take the CIN, like salary TDS.
+  - `services/form140.py` builds the FVU text file to Protean's "Form 140 (26Q) Version 1.1" (the xlsx
+    downloaded on 2026-11-27): FH `NS1`, BH form `140`, CD per challan, DD per bill. A DD carries the section
+    code, the rate to 4 decimals, the remark (A / C) and the certificate number.
+  - It refuses: tax years before 2026-27, missing deductor details, a bill month with no challan, a quarter
+    with no TDS.
+  - `/api/compliance/form140.txt` needs a note when deducted and deposited differ (like Form 138).
+    `/api/compliance/cross-checks-ns` gives the quarter's check.
+- **Payee certificates** (`services/payee_certificates.py`):
+  - The quarterly certificate from TRACES is taken as Form 131 from 2026-27 (Form 16A before). TRACES'
+    zip or a PDF is uploaded, matched by the PAN in the file name (or by hand), and a newer file replaces
+    the old one.
+  - **Send** emails each payee a signed link that works for 30 days. The link stops working when the file
+    is replaced. Payees with no email are listed.
+  - Salary certificates (26 C) leave these out.
+- **Journal:** the month's approved / paid bills add these lines: debit contract labour & fees (by
+  department) and input GST; credit TDS payable (contractors / fees) and contractors payable. The ledger
+  names are set in Integrations. A month with only bills can be exported.
+- **Routes:** `routers/payees.py`: `/api/payees` (payees, certificates, `/from-agency/{id}`),
+  `/api/payees/tds-rates`, `/api/payees/tds-preview`, `/api/payees/bills` (`/approve`, `/cancel`,
+  `/file`), `/api/payees/ledger`, `/api/payees/tds-certificates/*`, and the payee's link
+  `/api/public/payee-certificates/{token}`. Scoped HR sees only its companies' payees and bills.
+- **Tests:** `tests/test_payees.py`, 11 tests: rates and carry-forward, thresholds and the catch-up, no PAN,
+  certificate, GST, override, duplicates, maker ≠ checker, paid by RazorpayX (vendor, purpose, UTR) and
+  reversed, bank file and paid outside, the `tds_ns` due and Form 140 field by field, the agency check,
+  certificates by link, the journal, the routes.
+- **Pages:**
+  - **Payroll → Contractors** (`components/Payees.jsx`) has five sub-tabs:
+    - **Bills:** enter a bill with the live TDS preview, the hand-set TDS with its reason, the attendance
+      check for agencies, approve, cancel, attach the file, and "Pay approved bills".
+    - **Payees:** freelancers, "Add from an agency", the warnings, lower-deduction certificates.
+    - **Ledger**.
+    - **TDS rates:** editable.
+    - **Certificates:** upload, match, send.
+  - **Payroll → Payouts** has the source "Contractor and freelancer bills".
+  - **Compliance → Dues** has the `tds_ns` line (its challan takes the CIN), the Form 140 download and the
+    quarter's contractors check.
+  - The previous statement's token box is shared by the Form 138 and Form 140 downloads: type the right
+    token before each.
+- **Smoke on 5195:**
+  - The migration up, down and up on Postgres.
+  - Playwright: smoke, payees, payouts and dues, 7 passed.
+  - A ₹45,000 firm bill got 2 % TDS (₹900, code 1024). Approving your own bill was refused. Another person
+    approved it, it was paid in a bank-file batch, and the bill showed paid. October's `tds_ns` due was
+    ₹900.
+- **Unit suite:** 1153 passed.
+- **To confirm:**
+  - Protean's page lists Form 140 "Version 1.2"; the file downloaded says 1.1. Compare when 1.2 is
+    published as a file.
+  - The new form number of the non-salary certificate (taken as 131).
+  - The 2026-27 rates, with your CA.
+
+### 28 I: salary advance on request (earned pay), detailed plan (for approval, 2026-11-27)
+
+**Why:** factory workers often need cash before payday. Today HR can add an advance by hand (Compliance →
+Loans; it is recovered from the payroll). But the worker can't ask for one, nothing says how much is safe
+to give, and the money goes out outside the app. Razorpay: "Advance salary… employees withdraw the salary
+they have already earned."
+
+**What we already have:**
+- Payroll works out the pay earned so far: days not reached yet are not paid.
+- Loans and advances with recovery in the payroll, carried on when a month's pay is short.
+- Payment batches (26 A), with maker / checker and RazorpayX.
+- Holds (26 F), probation rules on loans, notifications and WhatsApp messages.
+
+#### 1. How much a worker may take
+- **Earned so far** = this month's net pay worked out up to yesterday, using the payroll calculation
+  without saving a payslip. It counts attendance, paid leave, weekly offs, the statutory deductions
+  and the loans already due this month.
+- **The limit** = a share of that (default **50 %**; set per company, 0–100 %), minus the advances
+  already taken this month, up to a monthly cap (default ₹10,000 / the local currency's equivalent; set
+  per company), rounded down to ₹100.
+- **Minimum** ₹500 per request. **Up to 2 requests** a month (set per company).
+- **Shown to the worker** as "You have earned about ₹x so far this month; you can take up to ₹y". Each
+  part is shown (days paid, deductions), with "the final payslip may differ".
+
+#### 2. Who can ask, and when
+- **Can ask:** active employees.
+- **Can't ask** (each with the reason shown):
+  - a salary on hold or a month skipped (26 F)
+  - a last working day set (an exit)
+  - still in probation, when the probation policy blocks loans (Phase 12)
+  - contractors' staff (agencies), interns on a stipend unless the company allows them
+  - a month already final
+- **Open** from the 5th to the 25th of the month (set per company), so it is recovered in this month's
+  payroll.
+- **Settings off by default:** the feature is turned on per company by pay HR.
+
+#### 3. Asking and approving
+- **The worker** (My Pay → Salary advance, in the app / PWA): the amount, an optional reason, the bank
+  account it goes to (masked), and "it will be recovered from this month's salary". Cash-paid workers
+  can ask too; HR pays them in cash and marks it paid outside.
+- **Approval:** one **pay HR** person approves or rejects with a reason (decision 3). The limit is
+  checked again when they approve. The manager is told, but does not approve (default).
+- **Paying:** approved advances are a **new source in payment batches** ("Salary advances", 26 A):
+  bank file or RazorpayX (purpose `salary`). A second person approves the batch with the 2-step code, as
+  today. They can also be marked paid outside (cash) with a note.
+- **The worker is told** at each step (app and WhatsApp, if they opted in): approved, rejected, paid
+  (with the UTR).
+
+#### 4. Recovery
+- **On payment**, an advance becomes an existing `EmployeeLoan` (kind `advance`), recovered in full in
+  this month's payroll. The payslip shows "Salary advance (paid 12 Nov)".
+- **If the month's pay is short** (absence after the advance), the rest is carried to next month, as
+  loans do today. An exit's final settlement recovers the balance (today's settlement already does).
+- **No fee or interest** (default).
+
+#### 5. Reports and accounts
+- **Pay HR:**
+  - **Requests:** asked / approved / paid / rejected, by company and month.
+  - **Outstanding advances:** paid, not yet recovered.
+  - A warning on Run payroll when an advance is paid but the person's payslip is not computed yet.
+- **Journal:** the advance paid is debit "Staff Loans & Advances", credit the bank (a line in the
+  payments journal). Its recovery already credits the same ledger in the payroll journal.
+
+#### 6. Data (one migration)
+- `salary_advances`: employee, company, year / month, amount asked, amount approved, the earned-so-far
+  working (JSON) and the limit at the time, reason, status (requested / approved / rejected / paid /
+  cancelled), decided by / at, the reject reason, the loan made at payment, paid at / reference.
+- Company settings (in the existing app settings): on / off, share %, monthly cap, minimum, requests a
+  month, open from / to day, interns allowed.
+- `payout_lines` gains `advance_id`. A payout source `advances`.
+
+#### 7. API and pages
+- **Pages:**
+  - **My Pay → Salary advance** (the worker): what's available, ask, my requests.
+  - **Payroll → Advances** (pay HR): requests to decide, settings per company, the outstanding list.
+  - **Payroll → Payouts** gains the source "Salary advances".
+- **Routes:**
+  - `/api/advances/me` (GET: the limit and my requests; POST: ask), `/api/advances/me/{id}/cancel`
+    (while requested)
+  - `/api/advances` (list), `/api/advances/{id}/approve`, `/api/advances/{id}/reject`
+  - `/api/advances/settings` (per company)
+  - the payout source `advances`
+
+#### 8. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - earned so far (days paid to yesterday, deductions, loans due); the share, the cap, the minimum,
+    rounding; 2 a month; advances already taken
+  - who can't ask (hold, skip, exit, probation, agency, final month, closed days, the feature off)
+  - approve checks the limit again; reject needs a reason; cancel
+  - paid through a batch (bank file and the fake RazorpayX) makes the loan; recovered in that month's
+    payroll; a short month carries the rest on
+  - notifications
+- **Smoke on 5195:** a worker asks, HR approves, it is paid in a file batch, and the month's payroll
+  recovers it.
+
+#### Open decisions (default first)
+1. **Limit: 50 % of the net pay earned so far, a ₹10,000 monthly cap, minimum ₹500, 2 requests a month,
+   open the 5th–25th** (each set per company) (default), or other numbers.
+2. **Turned on per company by pay HR, off at first** (default), or on for everyone.
+3. **Approved by one pay HR person; the manager is only told** (default), or the manager approves first
+   and then pay HR.
+4. **Paid through payment batches (bank file / RazorpayX, the 2-step approval)** (default), or marked paid
+   outside only.
+5. **Recovered in full from that month's salary; the rest carried on if short** (default), or spread over
+   months.
+6. **No fee or interest** (default), or a flat fee.
+7. **India and Gulf companies; Gulf advances by bank file only (RazorpayX is India only)** (default), or
+   India only.
+8. **Interns on a stipend and agency staff can't ask** (default; the company can allow interns), or
+   everyone.
+
+#### Size
+Medium: smaller than H. It reuses the payroll calculation, loans, holds and payment batches.
+
+### 28 I: as built (2026-11-27; approved with the defaults)
+- **Model and migration:** `SalaryAdvance` (`models/advance.py`): person, company, month, amount asked and
+  approved, currency, the working and the limit when asked (and again at approval), reason, status, who
+  decided, the reject reason, the loan made at payment, paid at / reference. `payout_lines` gains
+  `advance_id`; the payout source `advances`. Migration `c7f385762d1a` (head).
+- **`services/salary_advances.py`:**
+  - **Settings** per company (app settings `salary_advances`), **off at first**: share 50 %, cap ₹10,000
+    and minimum ₹500 (Gulf currencies: 500 / 50, OMR 50 / 5, KWD 40 / 5, BHD 50 / 5), 2 requests a month,
+    open from the 5th to the 25th, interns not allowed.
+  - **Earned so far:** the payroll calculation (`payroll_service.calculate`, nothing saved) for the month to
+    today. Days not reached yet are not paid, as in the payroll. It is today, not yesterday as planned:
+    the calculation already counts only the days reached. The month's own paid advances are added back,
+    so they are not counted twice.
+  - **The limit** = the share of that, at most the cap, minus this month's advances (asked, approved or
+    paid). It is rounded down to ₹100 (other currencies: to 1).
+  - **Who can't ask** (the reason is shown):
+    - the feature is off
+    - not active
+    - agency staff
+    - interns (unless allowed)
+    - a last working day is set
+    - probation blocks loans
+    - a hold or a skipped month
+    - the month is already final
+    - outside the open days
+    - the month's requests are used up
+    - no attendance yet
+  - **Ask / cancel** (the person); pay HR and the manager are told.
+  - **Approve:** not your own; a smaller amount allowed; the limit is checked again.
+  - **Reject:** needs a reason. An advance in a live payment line can't be rejected.
+  - Messages: three new events `advance_approved` / `advance_rejected` / `advance_paid` (en / hi / ar),
+    plus the app.
+  - **Paid:**
+    - The advance becomes an `EmployeeLoan` (kind `advance`, the instalment = the amount, from that month),
+      recovered by the payroll's loan step (within the deductions limit; any rest waits, as loans do).
+    - A reversal before the payroll cancels the loan and makes the advance approved again. After the
+      recovery, a note asks HR to refund it.
+    - **Paid outside** (cash) takes a note.
+  - **Outstanding** (paid, balance left), and **not computed** (paid, no payslip yet) for Run payroll's
+    warning.
+- **Payment batches:**
+  - The source `advances`: approved advances not in a live line, to the salary account. Cash-paid people
+    or those with no account are left out, with "mark it paid outside".
+  - One batch is one company: advances of several companies need the company chosen.
+  - RazorpayX purpose `salary`. The person gets the advance message, not "Salary credited".
+- **Journal:** the advances paid in the month: debit "Staff Loans & Advances", credit "Bank (salary advances
+  paid)" (a new ledger name, set in Integrations). The recovery already credits staff loans in the payroll
+  journal.
+- **Routes:** `routers/advances.py`:
+  - `/api/advances/me` (GET, POST), `/api/advances/me/{id}/cancel`
+  - `/api/advances` (list), `/{id}/approve`, `/{id}/reject`, `/{id}/paid-outside`
+  - `/api/advances/outstanding`, `/api/advances/not-computed`, `/api/advances/settings` (GET, PUT)
+- **Pages:**
+  - **Payroll** (the person): a "Salary advance" card under the payslips. It shows what's earned and
+    available, with the working, the reason they can't ask, the form and their requests. It is hidden while
+    the feature is off and they have none.
+  - **Payroll → Advances** (pay HR): Requests (approve / a smaller amount / reject / paid in cash, the "not
+    computed" banner), Outstanding, Settings per company.
+  - **Payroll → Payouts:** the source "Salary advances" (any company, not only India).
+  - **Run payroll:** the "advances paid, not computed yet" line.
+  - The Payroll tab bar scrolls on narrow screens.
+- **Tests:** `tests/test_salary_advances.py`, 8 tests:
+  - off at first, the share / cap / rounding
+  - who can't ask, the open days
+  - limits, 2 a month, cancel
+  - approve again-checked, smaller, not your own; reject
+  - paid in a file batch: the loan, recovered in that month's payroll, not counted twice, outstanding /
+    not computed, cash paid outside, one company a batch
+  - RazorpayX paid and reversed
+  - the journal; the routes
+- **Unit suite:** 1161 passed.
+- **Smoke on 5195:**
+  - The migration up, down and up on Postgres. Playwright: smoke, advances, payees, payouts and Run
+    payroll, 9 passed.
+  - Alice had earned ₹7,109.20 so far, so ₹3,500 was available. She asked for ₹1,000 and HR approved it.
+  - The batch was refused at first: she had no bank account ("mark it paid outside").
+  - With a test account, the batch was paid by bank file and the loan was made. November's payroll
+    recovered ₹1,000 (net ₹6,109.20).
+  - The smoke left on 5195: advances on for the default company, open from day 1 to 31, and that test
+    bank account for Alice.
+
+### 28 J: professional tax and labour welfare fund in every state, detailed plan (for approval, 2026-11-27)
+
+**Why:** a client can open a site in any state, and payroll must deduct that state's PT and LWF from the
+first month. Razorpay: "PT, LWF… in all applicable states, automatically."
+
+**What we have today:**
+- PT and LWF come from data (`statutory_rates`: a state, a date it applies from, its figures, a source
+  note). HR edits it on Compliance → Rates, and the payroll picks the row by the employee's site state.
+- **Seeded:**
+  - **PT:** Maharashtra, Karnataka, Gujarat, West Bengal, Telangana.
+  - **LWF:** Maharashtra, Karnataka, Gujarat, West Bengal, Tamil Nadu, Telangana.
+  - Several are marked "secondary source; unconfirmed".
+- **The shapes are too simple for the other states:**
+  - PT is monthly slabs only (with a February amount).
+  - LWF is a fixed employee / employer amount in given months.
+
+#### 1. The rules the data must express
+- **PT:**
+  - **Monthly slabs** on the month's gross (most states), with a different amount in a set month
+    (Maharashtra and Karnataka, February).
+  - **Half-yearly** (Tamil Nadu, Kerala; set by local bodies): slabs on the half-year's gross, deducted
+    in the set months (e.g. September and March), or spread over the half-year's months (set per
+    company).
+  - **Yearly** slabs deducted once, in a set month.
+  - **Exemptions:**
+    - women up to a limit (Maharashtra: a woman earning up to ₹25,000 a month pays nothing)
+    - people with a disability, at or over an age (senior citizens), and others the state lists
+    - each exemption by the state's own rule
+  - **The yearly cap** of ₹2,500 (the Constitution's limit): a check that warns if a state's slabs would
+    pass it.
+- **LWF:**
+  - Fixed amounts in set months (most states).
+  - **Tiers by wage**: the amount depends on the wages (e.g. Maharashtra up to / over ₹3,000).
+  - **A share of wages with a cap** (e.g. Haryana: 0.2 % of the salary, capped; the employer pays
+    twice the employee's).
+  - **Monthly** (Haryana, Punjab, Chandigarh) vs half-yearly or yearly.
+  - Who is covered: a wage ceiling, or staff of some grades (e.g. not managers) where the state says so.
+- **Both:**
+  - **The date it applies from** (kept; a new row is new history).
+  - **The source:** the notification / G.O. number and link.
+  - A **confirmed** flag (decision 3).
+  - The **due date** and the **return frequency** (monthly / half-yearly / yearly), for 26 B's dues.
+
+#### 2. The states (figures researched during the build from each state's own sources)
+- **PT** (the states that levy it): Andhra Pradesh, Assam, Bihar, Gujarat, Jharkhand, Karnataka, Kerala,
+  Madhya Pradesh, Maharashtra, Manipur, Meghalaya, Mizoram, Nagaland, Odisha, Puducherry, Punjab, Sikkim,
+  Tamil Nadu, Telangana, Tripura, West Bengal.
+  - The states and union territories with **no PT** (e.g. Delhi, Haryana, Uttar Pradesh, Rajasthan) get
+    an explicit "no PT" row. "None" is then a known answer, not missing data.
+- **LWF** (the states with a fund): Andhra Pradesh, Chandigarh, Chhattisgarh, Delhi, Goa, Gujarat,
+  Haryana, Karnataka, Kerala, Madhya Pradesh, Maharashtra, Odisha, Punjab, Tamil Nadu, Telangana, West
+  Bengal. The rest get "no LWF".
+- **The current rows** (Phase 9) are checked again, and those marked unconfirmed are replaced where an
+  official source is found.
+- **Each row says where it came from.** A row found only on secondary sites (payroll blogs) is marked
+  **unconfirmed**, and the screen shows it.
+
+#### 3. People
+- **A gender field on the employee** (optional; filled from pre-boarding where given, editable in the
+  profile by HR). It is used only for the PT rules that need it.
+- **A PT exemption per person:** the reason (disability / senior citizen / other the state lists), its
+  dates, and a document in the vault. The payslip shows "PT: exempt (disability)".
+- **The state:** as today, the employee's site state. A person with no state on their site is listed (a
+  warning on Run payroll), not silently charged nothing.
+
+#### 4. The payroll and the dues
+- `professional_tax()` and `lwf()` follow the new shapes.
+  - Half-yearly PT is deducted in its months, on the half-year's gross so far (or spread, per company).
+  - LWF by wage tier / percentage / cap, in its months.
+- **The CTC calculator (26 D)** uses the same rules for its yearly PT figure.
+- **26 B's dues:** the PT and LWF lines get their due dates and frequency from the row. A half-yearly or
+  yearly LWF shows as one due in its month.
+- **The PT summary** (26 B) lists each state's slabs and the people in each slab.
+
+#### 5. Pages
+- **Compliance → Rates:**
+  - A state list showing, for each state: PT / LWF, its rule in words ("₹200 a month over ₹25,000;
+    ₹300 in February"), from when, its source and confirmed / unconfirmed.
+  - The editor takes the new shapes.
+  - "Mark confirmed" records who and when.
+- **The employee's statutory tab:** gender (if not set) and PT exemptions.
+- **Run payroll:** a warning for people whose site has no state, and for a state whose rows are all
+  unconfirmed (once a month, not blocking).
+
+#### 6. Data (one migration)
+- `statutory_rates` gains `confirmed_by`, `confirmed_at`, `source_url`. Its `data` gains the new shapes
+  (old rows still read the same way).
+- `employees` gains `gender`; a new `pt_exemptions` table (person, reason, from / to, document).
+- The new state rows are seeded by the migration, each with its source. Downgrade removes only the rows
+  it added.
+
+#### 7. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - each shape: monthly slabs with a February amount; half-yearly in its months and spread; yearly
+  - women's exemption; a person's exemption with dates
+  - LWF fixed / by wage tier / percentage with a cap, in its months
+  - the ₹2,500 yearly check
+  - the right row by date; old rows unchanged
+  - a sample per seeded state (the slab edges)
+  - a no-PT state; no state on the site warned
+  - dues dates and frequency
+  - the CTC calculator's yearly PT
+- **Smoke on 5195:** a person in a newly added state (e.g. Odisha) gets PT and LWF on their payslip;
+  Compliance → Rates shows the states with sources.
+
+#### Open decisions (default first)
+1. **All states and union territories, each figure researched from the state's own notification
+   (official site or gazette); secondary sources marked unconfirmed** (default), or only the states where
+   you have sites now.
+2. **Half-yearly PT (Tamil Nadu, Kerala): deducted in the half-year's last month** (default), or spread
+   over the six months.
+3. **Seeded rows start as "unconfirmed" until your advisor marks them confirmed; the payroll uses them
+   either way** (default), or the payroll refuses unconfirmed rows.
+4. **A gender field on the employee, used only for PT** (default), or no women's exemption (HR enters an
+   exemption by hand).
+5. **Run payroll warns (not blocks) when a site has no state** (default), or blocks.
+
+#### Size
+Medium: mostly research and data, plus the new shapes in two functions, the exemptions and the Rates page.
+
+### 28 J: as built (2026-11-27; approved with the defaults)
+- **The rule shapes** (`services/india_compliance.py`, read from `statutory_rates.data`; old rows read the
+  same way):
+  - **PT:**
+    - `none`: the state levies no PT
+    - monthly slabs on the month's gross, with an amount for `february` or `march` (Madhya Pradesh)
+    - `women_slabs`, used when the person's gender is female
+    - `period: half_yearly` with its deduction `months`: on the half-year's gross. That is the earlier
+      payslips, plus this month's gross for this month and the months left. It is deducted in its months
+      (decision 2), or a sixth each month when the company rule `pt_half_yearly_spread` is on.
+    - `period: yearly`: on the year's gross (12 × the month), in its month. With `each_month`, a twelfth
+      each month (Jharkhand, Manipur, Meghalaya, Punjab).
+    - `exemptions`: `senior_citizen:65` (by the date of birth), `disability`, `armed_forces`,
+      `parent_of_disabled`
+    - `due_day`
+  - **LWF:**
+    - `none`
+    - fixed amounts in its `months`
+    - `tiers` by the month's wages
+    - `percent` of wages with `employee_max`, and the employer as a multiple or a fixed amount
+    - `covered_wages_upto`
+    - `due_day`
+  - **Checks and text:**
+    - `pt_detail` returns the amount and the reason for an exemption.
+    - `pt_year_check` warns when a table passes the ₹2,500 yearly limit.
+    - `describe` puts a rule in words.
+  - **Callers:** the payroll (with the person and the month's gross for LWF tiers and percentages), the CTC
+    calculator (no person: the half-year is 6 × the month) and 26 B's due dates (`due_day`) use them.
+- **People:**
+  - `employees.gender` (optional; HR edits it; copied from pre-boarding at joining; masked like the date of
+    birth; erased by retention).
+  - `pt_exemptions` (reason, dates, an optional document of the person, note). A current exemption wins.
+    The payslip's warnings say "Professional tax: exempt (…)".
+- **Run payroll:**
+  - It notes "The site has no state: no professional tax or LWF worked out" on the person's row.
+  - That note and the exemption note don't hold the payslip back from "Finalise all OK" (decision 5).
+  - A change from the plan: the "unconfirmed rows" warning is shown on the Rates page, not on Run payroll.
+- **Rates routes** (`routers/compliance.py`):
+  - The validator takes the new shapes.
+  - Each rate gives its text, warnings, source link and confirmed state.
+  - `GET /compliance/rates/states?on=`: every state and union territory, with the PT and LWF rows in force
+    and our sites in it.
+  - `POST /compliance/rates/{id}/confirm`. Editing a row's figures or date clears its confirmation.
+  - `/compliance/pt-exemptions` (GET, POST, DELETE).
+- **Data:**
+  - Migration `d4e9a1c3f5b7` (head) adds `statutory_rates.source_url / confirmed_by / confirmed_at`,
+    `employees.gender` and `pt_exemptions`.
+  - It also seeds **35 PT rows and 31 LWF rows**, researched on 2026-11-27, each with its source and a note.
+    Only a few are from an official text; the rest say "unconfirmed" (decision 3).
+  - A row whose date is not after the state's latest row goes in the day after it, if the figures differ,
+    with "the law's date …" in its note.
+  - Downgrade removes only these rows.
+- **What the research changed:**
+  - **West Bengal:** new PT slabs from 1 Oct 2026 (nothing up to ₹20,000; ₹208 over ₹1 lakh).
+  - **Odisha:** PT abolished from 1 Apr 2026.
+  - **Karnataka:** the February ₹300 from 1 Apr 2025.
+  - **Assam:** new slabs from 1 Apr 2025.
+  - **Maharashtra:** women's slabs (exempt up to ₹25,000).
+  - **Haryana LWF:** the cap is ₹35 from 1 Jan 2026.
+  - **Madhya Pradesh LWF:** the employer pays ₹50 from 30 Jan 2026.
+- **Left for your advisor:**
+  - **Jammu and Kashmir PT:** not set. Whether the 2005 Act's ₹250 a year is still collected is not
+    known.
+  - **Meghalaya PT:** the old schedule, marked likely outdated.
+  - **Kerala and Tamil Nadu:** each local body sets its PT. The rows are Thiruvananthapuram
+    Corporation's and Greater Chennai Corporation's: check your site's local body.
+  - **Kerala LWF:** the factories scheme (shops: ₹50 / 50 a month).
+  - **Punjab LWF:** stays ₹5 / 20; the Rs 10 / 40 amendment's assent is not confirmed.
+  - **Goa LWF:** ₹60 / 180 from the 2015 amendment bill.
+  - Employer minimums per establishment (Madhya Pradesh, Chhattisgarh LWF) are not worked out.
+  - **The supervisory wage limits** of LWF are in the notes only.
+- **Pages:**
+  - **Compliance → Rates** (`components/StatutoryRates.jsx`):
+    - **By state** (the default): each state's PT and LWF in words, from when, the source link, confirmed /
+      unconfirmed with "Mark confirmed", and the warnings. There is an "In force on" date, "Only states
+      with our sites" and a search.
+    - **All rows.**
+    - An editor for every shape: save as a new row from a date, or correct a row.
+  - **Employees → edit:** Gender.
+  - **The statutory tab:** PT exemptions (pay HR).
+- **Tests:** `tests/test_pt_lwf_states.py`, 44 tests:
+  - each shape and the month rules
+  - half-yearly from the payslips
+  - exemptions, the date of birth, no PT
+  - rows by date
+  - LWF fixed / tiers / percentage / coverage
+  - the validator; the routes (states, confirm, exemptions)
+  - the CTC estimate; the payroll with an exemption
+  - **32 slab edges of the seeded states** (the migration's own rows)
+  - the seeded half-yearly / women / LWF figures
+  - J&K the only state without PT data
+  - the notes not blocking
+- **Unit suite:** 1205 passed.
+- **Smoke on 5195:**
+  - The migration up, down and up on Postgres (66 rows in, out, in).
+  - Playwright: smoke, PT / LWF, compliance, Run payroll and advances, 12 passed.
+  - `/compliance/rates/states` listed the 36 states.
+  - Alice's November pay so far (₹7,840) was worked out at a site in Madhya Pradesh (PT 0: under
+    ₹18,750), Haryana (LWF ₹15.68 / 31.36), Odisha (no PT), Tripura (PT ₹150) and West Bengal (PT 0 under the
+    new slabs). It was not saved, and her site was put back.
+
+### 28 M: benefits and group insurance, detailed plan (for approval, 2026-11-27)
+
+**Why:** factories in India buy group health cover (GMC), accident cover (GPA) and term life (GTL) for
+staff not covered by ESI. In the Gulf, employer health insurance is required by law (Dubai DHA,
+Abu Dhabi DoH, Saudi CCHI). HR today keeps the member list, the joiners and leavers to report to the
+insurer, the premium and the e-cards in spreadsheets. Razorpay offers this through Plum.
+
+**What we already have:**
+- **Salary structures (26 D):** employer lines in the CTC.
+- **Payroll:** deductions.
+- **Pre-boarding:** collects nominees.
+- **The document vault, joining and exits, tax declarations (80D), notifications.**
+
+#### 1. Plans
+- **A plan:**
+  - the company and its type (group health / personal accident / term life / other; Gulf: the emirate's or
+    Saudi mandatory medical)
+  - the insurer and the policy number; the TPA (third-party administrator: name, helpline, claim link)
+  - from / to dates (usually a year)
+  - the sum insured: per person or per family (floater), or a multiple of the yearly CTC (term life)
+- **Who it covers:**
+  - by employment type, grade and site
+  - after probation or from joining
+  - leaving out people covered by ESI (default for group health)
+  - mandatory (everyone eligible is enrolled) or optional
+- **Dependants allowed:** spouse, children (how many; up to what age), parents or parents-in-law (one
+  pair or both), each with its own premium.
+- **The premium:**
+  - flat per member or by age band, per year
+  - GST (18 %) added
+  - the employer's and the employee's share (a % or an amount per member type)
+  - voluntary top-ups the employee pays in full
+- **Renewal:** a plan is copied to the next year, with its members carried over.
+
+#### 2. Dependants
+- A person's family members: name, relation, date of birth, gender. They are filled from pre-boarding
+  where given.
+- Proof (a document in the vault) when the plan asks for it.
+- Each change is checked against the plan's rules (age limits, how many children).
+
+#### 3. Enrolment
+- **At joining:** the person picks the optional plans and the dependants within N days (default 30). For a
+  mandatory plan, they are enrolled on joining or on confirmation.
+- **The yearly window:** the plan's open dates. People add or remove dependants and top-ups.
+- **Life events** (marriage, a birth or adoption) within 30 days, at any time.
+- **Pay HR approves each change** (decision 5). It shows the premium change.
+- **A leaver** is taken off from the last working day.
+
+#### 4. Premium, pay and tax
+- **The employer's share** is a CTC line ("Group health insurance") in the salary structure and the
+  offer, worked out from the person's members (26 D's calculator shows it).
+- **The employee's share** is deducted in the payroll: monthly, or at once in the month enrolled (set per
+  plan). The payslip shows "Group health insurance (your share)".
+- **Joiners and leavers mid-year:** premium pro rata by days. A leaver's paid share for the rest of the
+  year is refunded in the final settlement (per plan: refund or not).
+- **80D (old regime):** the person's own premium share for themselves and their family goes into their
+  tax declaration automatically, with the parents' part apart (decision 9).
+
+#### 5. The insurer
+- **The member list** (Excel: employee code, name, relation, date of birth, gender, sum insured, from
+  date) at the start.
+- **The monthly endorsement file:** additions (joiners, new dependants) and deletions (leavers, removed
+  dependants), each with dates and the pro-rata premium, in the plan's column layout. It is marked "sent"
+  once it has gone.
+- **E-cards:** HR uploads the insurer's zip or PDFs, matched by employee code or member id in the file
+  name, as with the TDS certificates. Each person sees their card in My Documents and in the app ("My
+  benefits"), with the TPA helpline and claim link.
+- **Claims** stay with the insurer and the TPA (no claim handling in the app). The person sees how to
+  claim.
+
+#### 6. Reports and accounts
+- **Pay HR:**
+  - members per plan
+  - premium by company and department (employer and employee)
+  - pending changes
+  - the endorsements sent
+  - the cards missing
+- **The journal:** the employer's premium (debit "Staff welfare: insurance") and the recovered employee
+  share (credit, like other deductions).
+
+#### 7. Data (one migration)
+- `benefit_plans` (the plan, its rules, premium table as data, layout of the insurer's file)
+- `dependants`
+- `benefit_enrolments` (the person, the plan, who is covered, top-up, from / to, status, the premium per
+  year: employer / employee)
+- `benefit_changes` (asked, approved / rejected, the life event and its proof)
+- `benefit_endorsements` (a month's file: additions / deletions, sent at)
+- `benefit_cards` (the file, matched to a person)
+- Plus payroll and structure links.
+
+#### 8. API and pages
+- **Pages:**
+  - **My benefits** (the person): my plans, who is covered, what I pay, my e-card, the TPA, enrol and
+    change in the window or after a life event, my dependants.
+  - **Payroll → Benefits** (pay HR): plans (set up and renew), members, changes to approve, endorsement
+    files, e-card upload, reports.
+  - The salary structure and the offer show the employer premium line.
+  - The payslip shows the employee share.
+- **Routes:**
+  - `/api/benefits/plans`, `/api/benefits/members`, `/api/benefits/changes`, `/api/benefits/endorsements`
+    (`.xlsx`), `/api/benefits/cards`
+  - `/api/benefits/me`, `/api/benefits/me/dependants`, `/api/benefits/me/enrol`
+
+#### 9. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - eligibility (type, grade, site, probation, ESI)
+  - dependants' rules (ages, counts, parents or in-laws)
+  - the premium (flat, by age band, floater, GST, shares, top-up, pro rata)
+  - the windows and life events; approval
+  - the CTC line; the payroll deduction; the leaver's refund
+  - the endorsement file (additions / deletions)
+  - e-card matching; 80D
+  - the journal
+- **Smoke on 5195:** a plan; a worker enrols with a spouse and a child; HR approves; the payslip shows the
+  share and the CTC the employer line; the month's endorsement file lists the addition; an e-card is
+  uploaded and seen in My benefits.
+
+#### Open decisions (default first)
+1. **Our own records and the insurer's files (member list, endorsements, e-cards), with no insurer or
+   broker API** (default; Plum and others have no open API for this), or an integration later.
+2. **Group health, personal accident, term life and "other", plus the Gulf's mandatory medical**
+   (default), or group health only.
+3. **The premium as data per plan (flat or by age band, GST added); the employer's share in the CTC; the
+   employee's share deducted monthly** (default), or at once.
+4. **Dependants: spouse, up to 2 children up to age 25, and parents or parents-in-law (one pair); each
+   plan can change these** (default).
+5. **Enrolment within 30 days of joining, a yearly window and life events within 30 days; pay HR approves
+   each change** (default), or changes take effect without approval.
+6. **A monthly endorsement file (Excel) in the plan's layout** (default), or a full member list each month.
+7. **E-cards uploaded by HR, matched by employee code / member id, shown to the person** (default).
+8. **People covered by ESI are left out of group health by default** (each plan can change it).
+9. **The employee's premium goes into the old-regime 80D declaration automatically** (default), or the
+   person enters it.
+
+#### Size
+Large: about the size of 26 A. Plans, dependants, enrolment with approvals, the premium in the CTC and
+payroll, the insurer's files and the cards.
+
+### 28 M: as built (2026-11-27; approved with the defaults)
+- **Models and migration** (`models/benefits.py`, migration `f9c762fafaee`, head):
+  - `BenefitPlan`: the plan's type, insurer, policy, TPA and claim link, dates, cover (per person / floater /
+    a CTC multiple), mandatory or optional, eligibility, dependants' rules, the premium as data, top-ups,
+    recovery (monthly / once), the refund on exit, the joining days, the window, the life-event days, the
+    insurer's file columns, renewed from.
+  - `Dependant`, `BenefitEnrolment` (who is covered, from / to, the year's premium and the employer's /
+    employee's shares, the insurer's member id), `BenefitChange`, `BenefitEndorsement`, `BenefitCard`.
+- **`services/benefits.py`:**
+  - **Eligibility:**
+    - the company, employment type, grade, site
+    - after probation
+    - not covered by ESI (default for group health): the last payslip had ESI, or with no payslip yet, the
+      pay is within the ESI limit
+    - not agency staff
+  - **Dependants' rules** (default): a spouse, up to 2 children up to 25, parents or parents-in-law (one
+    pair). Life and accident plans cover the person only.
+  - **The premium:** per member, flat or by age band (age on the plan's start), or per thousand of the sum
+    insured (term life: a multiple of the yearly CTC). GST 18 % is added. The employer pays a % of each
+    member type (default: self, spouse and children in full, parents nothing). A top-up is the employee's.
+  - **Changes:**
+    - **Joining:** within the joining days, from the joining date.
+    - **The yearly window:** from that day, or the plan's start.
+    - **A life event** (marriage, birth, adoption, other): within its days, from the event.
+    - **HR on a person's behalf** (approved at once). One waiting change at a time.
+    - **Approval:** pay HR, not your own. The enrolment before ends the day before.
+  - **Mandatory plans** enrol everyone eligible on their own, from joining or the plan's start (HR's
+    "Enrol everyone eligible", and daily). Leavers' enrolments end on the last working day (daily).
+  - **Renewal** copies the plan to the next period and carries over the members covered on its last day
+    (a child over the age drops off).
+- **Pay, CTC, tax, settlement:**
+  - **The payroll** deducts "<plan> (your share)": monthly for the days covered, or at once in the month the
+    cover starts (the rest of the plan). It is within the deductions limit, like other deductions.
+  - **The CTC:** the line "Group insurance (employer)" (the year's employer share / 12). It is added to
+    any structure while the person is covered, in the calculator, the offer and the breakup.
+  - **80D (old regime):** the person's group health share in the financial year (self and family, parents
+    apart) is counted in the declaration, with or without one.
+  - **The final settlement** refunds a premium recovered at once for the days after the last working day
+    (per plan).
+- **The insurer:**
+  - **The member list:** Excel, on a day.
+  - **The monthly endorsement file:** additions (a member's cover starting after the plan's start) and
+    deletions (ending before its end), each with the pro-rata premium with GST, in the plan's columns
+    (Excel). It is marked sent. A change of dependants is not a deletion and re-addition of the others.
+  - **E-cards:** a zip or PDF, matched by the employee code or member id in the file name, or by hand. A
+    newer one replaces the old. The person and pay HR only can open it.
+- **The journal:** debit "Staff Welfare: Group Insurance" (the employer's share for the month, by
+  department), and credit "Group Insurance Premium Payable" (the employer's share and the staff's share,
+  taken out of "other deductions").
+- **Privacy:** a former employee's family members and e-cards are erased by the retention job.
+- **Joining:** pre-boarding's nominees whose relation is clear (wife, son, father, ...) become family
+  members.
+- **Routes:** `routers/benefits.py`: `/api/benefits/plans` (and `/renew`, `/enrol-eligible`,
+  `/members.xlsx`), `/members`, `/enrol`, `/changes` (`/approve`, `/reject`), `/endorsements` (`.xlsx`,
+  `/sent`), `/cards` (`/upload`, `/match`, `/file`), `/employees/{id}/dependants`, `/report`, `/me`
+  (`/dependants`, `/preview`, `/changes`).
+- **Pages:**
+  - **My benefits** (`pages/MyBenefits.jsx`, `/benefits`, in the menu for everyone): each plan's cover and
+    who is covered, what you and the company pay, the e-card, the TPA and how to claim, enrol / change
+    (joining, the window, a life event) with a live premium, leaving an optional plan, my family, my
+    requests.
+  - **Payroll → Benefits** (`components/Benefits.jsx`): Plans (set up, renew, enrol everyone eligible, the
+    member list), Changes (approve / reject), Members (member ids, enrol someone), Insurer files
+    (endorsements, e-cards), Report (by department, changes waiting, cards missing).
+- **Tests:** `tests/test_benefits.py`, 11 tests:
+  - plan checks and eligibility (type, probation, ESI, agency); dependants' rules
+  - the premium (flat with GST and shares, age bands, a CTC multiple, a top-up)
+  - joining / life event / window / leave with approval and rejection; mandatory enrolment and leavers
+  - the payroll deduction, the CTC line and 80D; recovery at once and the settlement refund
+  - endorsements, e-cards and the journal; renewal; the routes; the retention erase
+- **Unit suite:** 1215 passed (and the retention test since).
+- **Smoke on 5195:**
+  - The migration up, down and up on Postgres. Playwright: smoke, benefits, Run payroll, advances, PT / LWF,
+    10 passed.
+  - A plan was set up (₹5,000 self / spouse, ₹3,000 child, ₹10,000 parent, GST 18 %, parents paid by the
+    employee).
+  - Alice added a spouse, a child and her father and asked in the window: ₹27,140 a year, company
+    ₹15,340, her ₹11,800. HR approved it.
+  - November's endorsements listed 4 additions from 27 Nov (self ₹2,020.55 pro rata).
+  - Her e-card matched by member id (she has no employee code on 5195) and opened for her, not for Bob.
+  - Her November pay so far deducts ₹129.32 (4 days). The CTC line is ₹1,278.33 a month, and her 80D
+    (parents) is ₹4,041.10.
+  - The smoke left on 5195: the plan "Smoke GMC 2026-27" with Alice's family and card, and the Playwright
+    plan.
+
+### 28 O: documents encrypted, the contract view-only and signed digitally, detailed plan (for approval, 2026-11-27)
+
+**Asked (2026-11-27):** "document verification and its save in encryption", and "selected candidate read
+the contract, it should not be downloaded, and sign the contract digitally".
+
+**What we have today (checked in the code):**
+- **Verification:** documents a person uploads are "pending" until HR verifies or rejects them (with a
+  reason; who and when are kept). Pre-boarding sections are verified one by one. Expiry reminders are sent
+  at 60 / 30 days and on the day. There is no automatic check against a government or bank source.
+- **Encryption:** only secrets are encrypted (API keys, RazorpayX keys, camera passwords, the candidate link
+  tokens; Fernet). **Every uploaded or generated file is stored as it is on disk**, in about 20 places:
+  - the vault, pre-boarding, employee documents and generated letters
+  - offers and signed offers
+  - tax proofs, TDS and payee certificates, bills, e-cards, challans
+  - expenses, help desk, feed, profile changes, exits, journeys
+  Bank account numbers and Aadhaar are plain text in the database.
+- **The contract:**
+  - The candidate reads the offer / appointment letter in a sandboxed frame on their phone. There is no
+    download button, but the text can be copied and printed, and there is no watermark.
+  - **Signing** is a simple electronic signature: a code to their phone, then the full name typed (it must
+    match), with the time, IP and device. The signed PDF has an audit page, and its SHA-256 is kept. HR
+    countersigns the appointment letter.
+  - The PDF itself is not sealed, so a change to it is not detected inside the file.
+
+#### 1. Files encrypted at rest
+- **One storage helper** for every file the app writes or serves (the ~20 places above): AES-256-GCM, with
+  a random nonce per file, a small header (format and key id) and a tag that detects any change. Files are
+  decrypted only when sent to someone allowed to see them.
+- **The key** is `FILES_KEY` in `.env`, separate from `SECRET_KEY`; a key id allows rotation (new files with
+  the new key, old ones read with the old one until re-encrypted). Without the key the files can't be read:
+  **back it up apart from the server** (decision 2).
+- **Existing files:** they are read as before until a one-off command encrypts them in place (run on 5195,
+  then on 5185 when you say). The command is safe to run again.
+- **Not in the app's scope:** the database's own disk and the backups. Those are the server's (disk
+  encryption, encrypted backups); the plan notes how.
+
+#### 2. Sensitive fields encrypted in the database
+- **Bank account numbers** (employees and payees), **Aadhaar** and the **passport / national ID numbers**
+  are encrypted with the same key.
+- A **last-4** is kept for display, and a keyed hash for "is this account used twice?" checks.
+- **PAN stays plain** (decision 3): the TDS files, certificate matching and Form 138 / 140 need it, and it
+  is already masked for HR roles that may not see it (field security).
+- The bank file and RazorpayX use the decrypted value only while the file / payout is made.
+
+#### 3. The contract: view-only
+- **The letter is shown as page images, not text:** the server makes the PDF, turns each page into an
+  image, and draws a **watermark** on every page (the candidate's name, phone ending ••1234, date and
+  time, "Confidential: not for sharing").
+- **No download for the candidate**, before or after signing (decision 4). HR keeps the signed PDF; the
+  candidate's copy comes from HR at joining (in their documents).
+- **In the page:** no text to select or copy, right-click and long-press saving switched off, printing
+  shows a blank page, the images are sent with "no-store" (not kept in the phone's cache), and the session
+  is short (15 minutes, then the code again).
+- **Screenshots can't be stopped by any website.** The watermark shows whose copy it was.
+- This needs one new library to turn PDF pages into images: **pypdfium2** (Apache / BSD licence),
+  installed when the backend image is built.
+
+#### 4. Signing digitally
+- **Option A (default, free):**
+  - The candidate signs on the screen with a finger (the drawn signature) and types their name, after the
+    code to their phone.
+  - The signed PDF carries the drawn signature on the signature line and the audit page (time, IP, device,
+    the code's phone, the letter's hash).
+  - The PDF is **sealed with the company's digital certificate (PAdES, pyHanko)**: any change to the file
+    after signing shows in Adobe Reader and in our "check a signed PDF" page.
+  - The seal certificate: generated for each company at first (self-made: the change detection works, but
+    Adobe shows the signer as "not trusted"). The company can upload a real document-signing certificate
+    (a Class 3 organisation DSC, .pfx) for a trusted seal.
+  - HR's countersignature on the appointment letter works the same way (drawn or typed, sealed again).
+- **Option B (later, paid):** **Aadhaar eSign** through a licensed provider (eMudhra, Digio, Leegality,
+  NSDL e-Gov). It is the strongest under the IT Act, with a cost per signature and a provider account.
+  The signing step is written so B can be added as a second way without changing the rest.
+- **"Check a signed PDF"** (HR): upload a PDF to see whether it is the one we signed (the hash on record
+  and the seal intact).
+
+#### 5. Verification (kept, with two small additions)
+- The verify / reject steps stay as they are. Two additions:
+  - the verifier's note is shown to the person
+  - a document can't be marked verified without its file
+- **Automatic checks** (PAN, bank penny-drop, Aadhaar / DigiLocker) need a paid provider: later, as you
+  said (decision 5).
+
+#### 6. Data (one migration)
+- `encrypted` flags where a file's row has no other way to tell.
+- The sealed copies of the sensitive fields, with their last-4 and keyed hash; the plain columns emptied
+  by the migration after copying.
+- `company_seals` (per company: certificate, key sealed, uploaded or generated).
+- The offer's signature gains the drawn image (stored encrypted) and the seal's details.
+
+#### 7. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - encrypt / decrypt round trip; a changed byte refused; old plain files still read; the one-off command
+    (twice)
+  - every file route serves the decrypted file to the allowed person only
+  - the sensitive fields: sealed, shown masked, duplicate checks by hash, the bank file and payout still
+    right
+  - view-only: the page images have the watermark; no PDF route for the candidate; "no-store" headers
+  - signing: drawn and typed, the seal valid, a changed PDF detected; the countersignature; "check a signed
+    PDF"
+- **Smoke on 5195:**
+  - the one-off command run, and the files on disk not readable as PDFs or images
+  - a candidate opens the offer (images with the watermark, no download), signs with a drawn signature
+  - the sealed PDF verifies; HR downloads it; a changed copy is flagged
+
+#### Open decisions (default first)
+1. **Signing: option A (drawn signature, code to the phone and the company seal), free** (default), or B
+   (Aadhaar eSign, a paid provider) now.
+2. **The key in `.env` (`FILES_KEY`), backed up by you apart from the server** (default), or a key service
+   (cloud KMS) later.
+3. **PAN stays plain (masked by field security); bank numbers, Aadhaar, passport and national IDs
+   encrypted** (default), or PAN encrypted too (with a keyed hash for matching).
+4. **The candidate never downloads the letter, before or after signing; HR gives the signed copy at
+   joining** (default), or a download after signing.
+5. **Automatic verification (PAN / bank / Aadhaar through a provider) later** (default, as you said).
+
+#### Size
+Medium to large: the storage helper reaches about 20 places. The field encryption has a data migration.
+The view-only pages and the seal are new.
+
+### 28 O: as built (2026-11-27; approved with the defaults)
+- **Files encrypted at rest** (`services/filestore.py`):
+  - **The scheme:** AES-256-GCM, with a header (`HRMSENC1`, key id, nonce) and a tag that refuses a changed byte
+    (409). An older plain file is still read until it is encrypted.
+  - **Every write:** all 20 places that write files now go through `filestore.write`: the vault, pre-boarding,
+    employee documents and generated letters, offers and signed letters, the drawn signatures, tax proofs, TDS
+    and payee certificates, bills, e-cards, challans, expenses, help desk, feed, profile changes, exits,
+    journeys, device photos.
+  - **Every read:** the 22 places that serve files now go through `filestore.send` (decrypted, `no-store`).
+    Document hashing, the privacy export, face enrolment and the documents download read through it too.
+  - **The key:** `FILES_KEY` (32 bytes, base64; `python -m app.services.filestore new-key` makes one). Older
+    keys go in `FILES_KEY_OLD`. Until `FILES_KEY` is set, the key is derived from `SECRET_KEY` (a warning
+    in the log), and that derived key stays readable after `FILES_KEY` is set, so the switch is safe.
+  - **5185:** reads `FILES_KEY_5185` from the `.env` next to its compose file.
+  - **The one-off command:** `python -m app.services.filestore` encrypts the plain files in place and is safe
+    to repeat. `... rotate` re-encrypts files sealed with an older key.
+- **Database fields sealed** (`core/fieldcrypt.py`, transparent: the code sees plain values):
+  - **Same value, same ciphertext (AES-SIV):** bank account numbers (employees and payees), IBANs, ID
+    document numbers (Aadhaar, passport, national ID). Duplicate checks with `==` still work.
+  - **Random ciphertext (AES-GCM):** pre-boarding's answers, as a whole.
+  - **Migration `61a858652c4d` (head):** widens the columns, seals the existing values in place (downgrade
+    opens them again) and adds `company_seals`.
+  - **PAN stays plain** (decision 3), masked by field security.
+- **The contract, view-only** (`services/letter_view.py`):
+  - The candidate's offer and appointment letter are sent as page images (the PDF made once per letter and
+    turned into images with pypdfium2). Each page carries a watermark: the name, the phone ending, the date
+    and time, and "Confidential". The images are sent with `no-store`.
+  - The public routes no longer send the letter's text. There is no PDF route for the candidate (decision 4).
+  - The offer link's session is 15 minutes. The pre-boarding link keeps 2 hours, since its forms take
+    longer.
+  - **In the page:** no selecting, saving or dragging; printing shows "Printing is not allowed"; a view-only
+    note. Screenshots can't be stopped; the watermark shows whose copy it was.
+- **Signing (option A):**
+  - Accepting needs the signature drawn on the screen (a PNG, not empty, up to 300 KB), with the typed name
+    and the code to the phone. The drawing is stored encrypted and shown on the acceptance record page.
+  - The PDF is sealed with the company's seal (PAdES, pyHanko; `services/pdf_seal.py`). The seal is
+    generated per company (self-made: changes are detected, but Adobe shows the signer as not trusted). A
+    `.pfx` (e.g. a Class 3 organisation DSC) can be uploaded for a trusted seal.
+  - HR's countersignature (drawing optional) makes the letter again with both records and seals it again.
+    The candidate-signed copy and its hash are kept.
+  - **"Check a signed PDF":** is it one we signed (its hash on record), and is every seal intact (and does it
+    cover the whole file)?
+  - Option B (Aadhaar eSign) is left for later.
+- **Routes:**
+  - `/api/public/offer/{token}/letter/pages/{i}`, `/api/public/join/{token}/appointment/pages/{i}`
+  - the accept routes take `drawing`; the countersign takes an optional `drawing`
+  - `/api/hiring/seal` (GET, POST a `.pfx`), `/api/hiring/check-pdf`
+- **Pages:**
+  - The offer link and the appointment step show the letter as pages (`components/LetterPages.jsx`), with a
+    signature pad (`components/SignaturePad.jsx`).
+  - HR's countersign has an optional pad.
+  - **Joiners → "Signing & seal"** (`components/SigningSeal.jsx`): the seal, the `.pfx` upload and "Check a
+    signed PDF".
+- **Verification:** unchanged (HR verifies / rejects with a reason). Automatic checks are later
+  (decision 5).
+- **Tests:** `tests/test_secure_documents.py`, 10 tests:
+  - files (round trip, a changed byte, plain files, the pass, rotation), vault files on disk
+  - the sealed fields in the table and plain in the code, equality
+  - view-only pages and the watermark; the public letter without text, the pages `no-store`, no candidate
+    PDF
+  - the drawing checks; a sealed signed PDF and a changed one detected
+  - an uploaded seal and the countersign; the check route inside the app
+  - The live-API tests (offers, pre-boarding, hiring) send a drawing and read pages.
+- **Unit suite:** 1226 passed.
+- **Smoke on 5195:**
+  - The migration up, down and up on Postgres, with the stack's data: 16 bank accounts and 46 pre-boarding
+    records sealed.
+  - Playwright 16 passed: offers accepted with a drawn signature on the page images, the appointment signed
+    and countersigned, plus benefits, payees, Day 1, smoke.
+  - Every file the run made was encrypted on disk, and a planted plain file was encrypted by the pass.
+  - A signed offer downloaded by HR checked as "ours, sealed, intact, the whole file". A changed copy
+    checked as "not ours, not intact".
+  - Found and fixed in the smoke: the PDF check failed inside the async route (pyHanko runs its own event
+    loop). It now runs in a thread.
+  - 5195 keeps no volume for stored files, so files made before a rebuild are gone there.
+- **5185 (updated 2026-11-27, with your OK):**
+  - Its stored files are on two named volumes now (`hrms5185_stored`, `hrms5185_empdocs`). Before this, every
+    update lost the uploaded files; they now survive a recreate (checked).
+  - `FILES_KEY_5185` was generated into the `.env` next to `docker-compose.5185.yml`. **Keep a copy of it
+    apart from the server.**
+  - The migration ran. The 2 punch photos it had were kept and encrypted by the one-off command.
+
+### 28 N: instant reimbursements, detailed plan (for approval, 2026-11-27)
+
+**Why:** a worker who spent money for the company (travel, tools, a medical test) waits up to a month for it to
+come with the salary. Razorpay: "Instant reimbursements: pay approved claims without waiting for payroll."
+
+**What we have today (checked in the code):**
+- **Expense claims** (Phase 14 A): the person submits, the manager approves, then HR / Finance (with cuts and
+  reasons). An approved claim is **paid with the next salary** (stamped at compute, "paid" when the month is
+  final, not taxed), or by an off-cycle run (26 E). A leaver's are paid in the final settlement.
+- **Travel advances:** HR records "advance paid" by hand; no money moves through the app. The trip's claims
+  are set against the advance, and what is left unsettled after 30 days is recovered as a loan.
+- **Payment batches** (26 A): bank file or RazorpayX, approved by a second person with the 2-step code;
+  sources today are month / off-cycle / released / bills / salary advances.
+
+#### 1. Paying a claim now
+- **When HR / Finance approves a claim**, they can tick **"Pay now"** (decision 2). The claim is marked to pay
+  now instead of with the salary.
+- **A company setting** "Pay approved claims at once" (off at first) ticks it for every claim of that company.
+- **The person may ask "pay me now"** when submitting (a tick). HR sees the ask and decides at approval.
+- **Payment batches gain the source "Expense claims"** (decision 1):
+  - approved claims marked to pay now, not stamped to a payroll yet, not in a final settlement, not in a live
+    batch, with something payable (after the travel advance)
+  - to the salary account: bank file or RazorpayX (purpose `payout`); cash-paid people are left out with
+    "pay in cash and mark it paid outside"
+  - the second person approves with the 2-step code, as today
+- **Once paid**, the claim is "paid" (paid now, with the UTR / batch reference). The payroll skips it. The
+  person is told "Your claim was paid" (app; WhatsApp if they opted in, new event `claim_paid`).
+- **A failed or reversed payment** puts the claim back to "approved, pay now", and it can go in the next batch.
+  Untick "pay now" and it comes with the next salary instead (decision 5).
+- **Safety:** a claim in a live batch is not paid by a payroll compute, and a claim stamped to a computed
+  payslip is not picked by a batch, so it is never paid twice.
+
+#### 2. Travel advances paid through the app
+- **An approved trip's advance** can be paid through the same batches (decision 3): the source includes "travel
+  advances to pay".
+- Once paid, the trip's advance is recorded (amount, date, reference), as HR records it by hand today. The rest
+  of the advance rules stay as they are (claims set against it, recovery after 30 days).
+- HR can still record an advance paid outside the app (cash), as today.
+
+#### 3. Reports and accounts
+- **The claims list:** a "Paid now" / "With salary" / "In settlement" column; a filter "to pay now, not yet in
+  a batch".
+- **The journal** (the month the claim was paid):
+  - a claim paid now: debit "Staff Expense Reimbursements" (by department), credit "Bank (claims paid)"
+  - a travel advance paid: debit "Staff Loans & Advances", credit the same bank ledger
+  - claims paid with the salary stay in the payroll journal as today
+
+#### 4. Data (one migration)
+- `expense_claims` gains `pay_now`, `pay_now_asked`, `paid_via` (payroll / now / settlement / advance /
+  outside) and `payment_ref`.
+- `travel_requests` gains `advance_payment_ref`.
+- `payout_lines` gains `claim_id` and `trip_id`. The payout source is `claims`.
+- The company setting (in the existing expense policy).
+
+#### 5. API and pages
+- **Pages:**
+  - **Expenses → a claim:** "Pay me now" (the person, when submitting); "Pay now" when HR / Finance approves;
+    "Paid now on …, UTR …".
+  - **Expenses → policy:** "Pay approved claims at once".
+  - **Payroll → Payouts:** the source "Expense claims and travel advances".
+- **Routes:** the claim's approve takes `pay_now`; `POST /api/expenses/claims/{id}/pay-now` {on / off} for HR;
+  the payout source `claims`.
+
+#### 6. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - pay now at approval; the company setting; the person's ask
+  - the batch source (what is in, what is left out and why); bank file and the fake RazorpayX
+  - paid: the claim, the UTR, the message; not paid again by the payroll
+  - a stamped claim not picked; a reversal back to "pay now"; untick goes to the salary
+  - a travel advance paid through a batch; the journal lines
+- **Smoke on 5195:** a claim approved with "pay now", paid in a bank-file batch, shown paid. The next payroll
+  doesn't pay it again.
+
+#### Open decisions (default first)
+1. **Paid through payment batches (bank file / RazorpayX, a second person with the 2-step code)** (default), or
+   a one-person "pay now" button.
+2. **HR / Finance ticks "Pay now" per claim at approval; the person can ask for it; a company setting can make
+   it the rule (off at first)** (default), or every approved claim is paid at once.
+3. **Travel advances are paid through the same batches** (default), or stay recorded by hand.
+4. **No extra limits:** the batch's per-person and per-batch limits apply (default), or a cap per claim.
+5. **A failed or reversed payment goes back to "pay now"** (default), or to the next salary.
+6. **Gulf companies: bank file only (RazorpayX is India only)** (default).
+
+#### Size
+Small to medium: it reuses the claims, the payment batches and the payout safety rules.
+
+### 28 N: as built (2026-11-28; approved with the defaults)
+- **Data** (migration `bb63ac1d8988`, head):
+  - `expense_claims` gains `pay_now`, `pay_now_asked`, `paid_via` (payroll / now / settlement / advance /
+    outside; claims already paid with a salary are marked payroll) and `payment_ref`.
+  - `travel_requests` gains `advance_payment_ref`.
+  - `payout_lines` gains `claim_id` and `trip_id`; the payout source is `claims`.
+  - The expense policy gains `pay_now_default` (off at first).
+- **Pay now:**
+  - The person can ask when submitting ("pay me as soon as it's approved").
+  - HR / Finance ticks it when approving. Not given, the company's setting decides.
+  - On an approved claim HR can switch it on or off (`POST /expenses/claims/{id}/pay-now`). This is refused
+    once the claim is in a computed payslip, a live batch or the final settlement.
+  - The approval message says "will be paid to your bank account soon" or "comes with your next salary".
+- **Payment batches, source "Expense claims and travel advances":**
+  - Approved claims marked pay now, not stamped to a payslip, not in a settlement, not in a live line, with
+    something payable.
+  - Approved trips whose advance isn't paid yet (`trips`, on by default).
+  - To the salary account. Cash-paid people are left out with "untick pay now to pay it with the salary".
+    One batch, one company.
+  - The second person approves with the 2-step code.
+- **Paid:**
+  - The claim is "paid" (via now, the UTR or the batch reference), and the person is told (the app, and
+    WhatsApp through the existing message). The payroll and an off-cycle run skip pay-now claims and
+    claims in a live line, so a claim is never paid twice.
+  - A travel advance paid through a batch is recorded like the hand-recorded one: amount, date, the approver
+    and the reference.
+  - A failed or reversed line puts the claim back to "approved, pay now". It stays with its batch, retried
+    there (as salary lines are) or marked paid outside. This is a change from the plan's "the next batch".
+- **The journal:** claims paid at once debit "Staff Expense Reimbursements" (by department), and travel
+  advances paid through a batch debit "Staff Loans & Advances". Both credit "Bank (claims and travel
+  advances paid)". Claims paid with the salary stay in the payroll journal.
+- **Pages:**
+  - **A claim:** the "pay me now" tick when submitting; the HR approval's "Pay now" with an "Asked to be paid
+    now" chip; the pay now / with the salary switch on an approved claim; the status line ("Paid now on …
+    (ref …)", "Paid with the … salary", "Will be paid to your bank account soon").
+  - **The claims list:** "How paid"; "To pay now"; "Pay approved claims now" goes to the payment batch
+    with the source picked.
+  - **The policy:** "Pay approved claims at once".
+  - **Payouts:** the source, with "Include travel advances".
+  - **A trip:** "Paid to the bank account on … (ref …)".
+- **Found by the frontend agent and fixed:** the policy route dropped `pay_now_default` (its request model
+  lacked the field). It now keeps it, with a test through the route.
+- **Tests:** `tests/test_instant_reimbursements.py`, 8 tests:
+  - pay now at approval, asked, the setting
+  - paid by bank file and not by the payroll
+  - a stamped claim not picked; untick to the salary
+  - RazorpayX paid, reversed and retried in its batch
+  - cash people left out; travel advances paid through a batch
+  - the journal; the routes; the policy route
+- **Unit suite:** 1233 passed (plus the policy route test since).
+- **Smoke on 5195:**
+  - The migration up, down and up on Postgres. Playwright: smoke, expenses, payouts, advances, joiners,
+    15 passed.
+  - Alice asked for pay now on a ₹750 taxi claim. Carol approved it, then HR approved it with pay now.
+  - The batch had only that claim, paid by bank file. The claim showed "paid now, Batch 3", and the payroll
+    didn't pick it up before or after.
+  - Alice was told "₹750.00 was paid to your bank account (ref Batch 3)".
+
+### 28 P: ready-made connectors, detailed plan (for approval, 2026-11-28)
+
+**Why:** Razorpay lists ready integrations (accounting, calendars, chat, other HR tools). The client's finance
+team uses Tally or Zoho Books. Managers live in WhatsApp, Slack or Teams. A company moving from another HRMS
+needs its people and the year's pay brought over.
+
+**What we have today (checked in the code):**
+- **Accounting:** the monthly journal: payroll, plus contractor bills, salary advances, claims paid now and
+  insurance. It is downloaded as **Tally XML** or a **GL CSV**, with the ledger names set by HR. Nothing is
+  pushed.
+- **Single sign-on:** Microsoft Entra ID, Google Workspace, Okta or any OIDC provider (Phase 17 B), plus
+  **SCIM** (the identity provider creates and deactivates people).
+- **The client's own systems:** a read / write **API with keys and scopes** and signed **webhooks** for 12
+  events (punches, leave, payroll finalised, employees, devices). There is also the MCP server for AI apps.
+- **Bulk import:** Excel templates for employees, leave balances, loans, allowances and assets.
+- **Not there:** a push to an accounting app; calendar feeds; Slack / Teams; webhooks for the new parts
+  (claims, advances, bills, payouts, benefits, offers); importing another HRMS's export; the year's pay so far
+  for a mid-year switch.
+
+#### 1. Accounting apps (the journal pushed, not downloaded)
+- **Zoho Books** (India and Gulf data centres) and **QuickBooks Online**:
+  - connected with OAuth from an app the client registers in their developer console (decision 1)
+  - each of our ledgers mapped to one of their accounts (picked from their chart of accounts)
+  - the month's journal posted as one manual journal, with the department as a tag / class when they
+    use them
+  - posted again after a reopen as a correction (the old one reversed), never twice
+- **Tally Prime:**
+  - the XML file as today
+  - **"Send to Tally":** an optional push to Tally's own XML port when the server can reach it (the same
+    office network or a tunnel), with the company name in Tally
+  - Tally has no cloud API, so a Tally on a closed office PC still takes the file (decision 2)
+- **For each push:** a log (when, what, their journal number, the error in words), "Post again", and a
+  reminder on the payroll's finalise ("the journal is not posted yet").
+- **Xero:** later, if a Gulf client asks.
+
+#### 2. Calendars (no login needed by the calendar)
+- **Calendar feeds (ICS)** that Google Calendar, Outlook and Apple Calendar subscribe to:
+  - **mine:** my leave, holidays, shifts, my 1:1s
+  - **my team's leave** (managers)
+  - **the company's holidays** (per site)
+- Each feed has a secret link the person can reset; a reset link stops the old one. Feeds hold no pay or
+  personal details, only "On leave" or the holiday's name (decision 3).
+- Two-way calendar sync (OAuth into Google / Microsoft) is later.
+
+#### 3. Slack and Microsoft Teams
+- **Messages to a channel** through the channel's incoming webhook (Slack) or Workflows / connector URL
+  (Teams). For each channel HR chooses the events:
+  - approvals waiting
+  - payroll finalised, payouts done or failed
+  - statutory dues near or late
+  - a camera / machine offline
+  - TimeGuard flags
+  - new joiners, birthdays and anniversaries (the feed)
+- **Each message** has a link into the app. People's pay and personal details never go into a channel.
+- **Approving from Slack / Teams** (buttons) needs an app per workspace: later (decision 4).
+
+#### 4. Webhooks for the new parts
+- **New events:**
+  - `expense.decided`, `expense.paid`
+  - `advance.requested`, `advance.paid`
+  - `bill.approved`, `bill.paid`
+  - `payout.batch_done`, `payout.line_failed`
+  - `benefit.change_decided`
+  - `offer.accepted`, `appointment.signed`
+  - `statutory_due.overdue`
+- Each is sent with the same signing and the same rules as today.
+
+#### 5. Moving from another HRMS
+- **Import presets** that read the export files of **Keka, greytHR, Zoho People, RazorpayX Payroll** and a
+  plain Excel. Their column names are mapped to ours (people, departments, sites, managers, bank, PAN /
+  UAN / ESIC, salary structure, leave balances). A **mapping screen** handles any other file.
+- **The year so far for a mid-year switch:**
+  - per person, each month's gross, PF, ESI, PT and TDS already paid by the old system
+  - TDS (the year's projection), the Form 130 figures and the PF / ESI checks then count them
+  - a check report: our totals against the old system's
+- **A dry run** shows what would be created / changed / refused, before anything is saved (as bulk import
+  does today).
+
+#### 6. The "Apps" page
+- **One page (Integrations → Apps):** each connector with its status, connect / disconnect, last sync, its
+  log and errors in words, and a test button.
+- **Secrets:** tokens and keys are sealed (secretbox), shown once. Disconnecting removes the token.
+- **Who:** only full HR (the HR role "full") connects or disconnects an app. The audit log records it.
+
+#### 7. Data (one migration)
+- `connectors` (kind, company, settings, the token sealed, status, last sync)
+- `connector_runs` (each push / sync: what, result, the other side's reference, the error)
+- `ledger_maps` (our ledger to their account per connector)
+- `calendar_feeds` (person, kind, a token hash)
+- `chat_channels` (Slack / Teams URL sealed, the events)
+- `ytd_imports` (person, month, the figures, the source file)
+
+#### 8. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - the Zoho Books and QuickBooks journals built from our journal (accounts mapped, balanced, the
+    department tag), posted to a fake of each API (the token refreshed, an error in words), a reopen
+    posted as a correction
+  - the Tally push to a fake Tally port
+  - ICS feeds (the right events, no pay or personal details, a reset link refused)
+  - Slack / Teams messages to a fake webhook (the events chosen, no personal data)
+  - the new webhook events
+  - each import preset with a sample export, the dry run, the year-so-far figures in TDS
+- **Smoke on 5195:** the journal posted to the fake Zoho Books; a calendar feed opened; a Slack message
+  sent to the fake; a greytHR-style export imported (dry run, then saved).
+
+#### Open decisions (default first)
+1. **Zoho Books and QuickBooks through an OAuth app the client registers (their client id / secret on the
+   Apps page)** (default), or one app we register for all clients (we'd keep it approved with Zoho /
+   Intuit).
+2. **Tally: the XML file, plus "Send to Tally" when the server can reach Tally's port** (default), or the file
+   only.
+3. **Calendar feeds (ICS) with only "On leave" / holiday names** (default), or two-way sync now.
+4. **Slack / Teams: messages to channels now; approving with buttons later** (default), or buttons now (an
+   app per workspace).
+5. **Import presets for Keka, greytHR, Zoho People and RazorpayX Payroll exports, with the year so far**
+   (default), or the plain Excel template only.
+6. **Xero and two-way calendar sync later** (default).
+
+#### Size
+Large, in parts. It can be built in this order and shown after each: 4 (webhooks) → 2 (calendars) → 3 (Slack /
+Teams) → 1 (accounting) → 5 (migration).
+
+### 28 P: as built (2026-11-28; approved with the defaults)
+- **Migration `28ffdcc0f2fc` (head):** `connectors`, `ledger_maps`, `connector_runs`, `calendar_feeds`,
+  `chat_channels`, `ytd_figures`.
+- **Part 4, webhooks:** 12 new events.
+  - **The events:** `expense.decided`, `expense.paid` (with the salary or at once), `advance.requested`,
+    `advance.decided`, `advance.paid`, `bill.approved`, `bill.paid`, `payout.batch_done` (once a batch),
+    `payout.line_failed`, `benefit.change_decided`, `appointment.signed`, `statutory_due.overdue` (once, the
+    first overdue reminder).
+  - They are signed and sent like the old ones, and HR's automations see them. The Integrations page lists
+    them by itself.
+  - A claim paid in the final settlement sends no event: the settlement commits on its own.
+- **Part 2, calendar feeds (ICS)** (`services/calendar_feeds.py`):
+  - **The feeds:** "mine" (my leave, my site's holidays, the days my shift changes, my 1:1s), "team" (my direct
+    reports' leave; managers only) and "holidays". They cover 30 days back to a year ahead.
+  - **Privacy:** leave shows as "On leave" or "On leave (half day)", never its type or reason. Pending leave is
+    left out.
+  - **The link:** a secret token (only its hash kept); a new link stops the old one; a leaver's feed stops.
+  - **The format:** lines folded at 75 octets. My profile → Calendar gives "Add to Google / Outlook / Apple".
+  - **A change from the plan:** shifts show only on the day they change, not as an event every working day.
+- **Part 3, Slack and Teams** (`services/chat_channels.py`):
+  - **A channel:** an incoming-webhook address (Slack: `hooks.slack.com`; Teams: Workflows / connector hosts),
+    https, sealed and shown masked.
+  - **The events:** the webhook events HR ticks for that channel.
+  - **The message:** a safe line per event (names, dates, counts) with an "Open in the HRMS" link; Teams gets
+    an Adaptive Card. Reasons, pay, bank and personal details never go into a channel. An event with no
+    template is sent as its name.
+  - **Who:** only full HR adds, changes or deletes a channel; any HR user can send a test.
+  - **Where:** Integrations → Slack and Teams.
+- **Part 1, accounting apps** (`services/accounting_apps.py`, Integrations → Accounting apps):
+  - **Zoho Books:**
+    - OAuth with the client's own app.
+    - The data centre's accounts server; the return's `accounts-server` is used; the refresh needs no
+      redirect.
+    - Scopes `ZohoBooks.accountants.CREATE / READ / DELETE` and `settings.READ`.
+    - `POST /journals` (JSON, `Zoho-oauthtoken`, `organization_id`); `DELETE /journals/{id}` to replace;
+      the chart of accounts read for the map.
+  - **QuickBooks Online:**
+    - OAuth with the client's own app (Basic at the token URL); `realmId` from the return.
+    - The latest refresh token is always kept, with its expiry; there is also a 5-year hard limit.
+    - `journalentry` at minor version 75, `GlobalTaxCalculation: NotApplicable` outside the US.
+    - Delete with the Id and SyncToken to replace; accounts read by query.
+  - **Tally Prime:** today's Tally XML, with the company (`SVCURRENTCOMPANY`), POSTed to Tally's port when the
+    server can reach it. `LINEERROR` means refused; `LASTVCHID` is the reference. Tally's voucher can't be
+    deleted from here, so a second post of a month is refused until it is deleted in Tally.
+  - **For each post:**
+    - The journal must balance and every ledger used must be mapped (Zoho / QuickBooks).
+    - The same figures are refused as "posted already". Changed figures replace the old journal on the other
+      side (never twice).
+    - A log of each try keeps the other side's reference and the error in words.
+  - **Who:** full HR sets up, connects and disconnects; pay HR maps and posts. Secrets and tokens are sealed.
+  - **The plan's finalise reminder** ("the journal is not posted yet") is not built: the runs list shows what
+    was posted.
+- **Part 5, moving from another HRMS** (`services/bulk_import.py`):
+  - **The employees import** also reads the column names of Keka, greytHR, Zoho People and RazorpayX Payroll
+    exports (Employee No / Number / ID, Date of Joining, Work Email, PAN Number, Bank Account Number, IFSC
+    Code, Reporting Manager Employee Number, Location, ...). Our own column names win.
+  - **A change from the plan:** this is one set of recognised names, not a preset per vendor or a mapping
+    screen. A similar export works without editing.
+  - **The new sheet "The year so far (from the old payroll)"** (pay HR):
+    - each month the old payroll paid: gross, basic + DA, HRA, PF, ESI, PT, TDS
+    - not for a month with a payslip here; updated on a re-upload
+    - counted in the TDS projection (gross and TDS so far), the 80C / PT figures and Form 130's figures
+    - never counted in the statutory dues or Form 138 (the old system paid and filed those months)
+- **Tests:**
+  - `test_connector_webhooks.py` (5), `test_calendar_feeds.py` (4), `test_chat_channels.py` (6),
+    `test_accounting_apps.py` (4, fakes of Zoho Books, QuickBooks and Tally), `test_hrms_migration.py` (3).
+  - The Zoho / QuickBooks / Tally details were checked against their documentation on 2026-11-28.
+- **Smoke on 5195:**
+  - The migration up, down and up.
+  - Playwright 13 passed (connectors, expenses, payouts, smoke).
+  - Alice's calendar feed opened as `text/calendar` with her events; the old link gave 404 after a new one.
+  - A greytHR-style export passed the dry run with no errors.
+  - A Tally push to an address it can't reach was refused in words ("is Tally open with the port on?") and
+    logged.
+  - Zoho Books and QuickBooks need the client's own registered apps to try for real.
+
+### 28 Q: salary benchmarking, detailed plan (for approval, 2026-11-28)
+
+**Why:** "Are we paying our welders and supervisors right?" When people leave for a few hundred rupees more,
+HR needs to know where each role's pay stands: against our own bands, our own other sites, the market, and the
+legal minimum. Razorpay lists salary benchmarking among its extras.
+
+**What we have today (checked in the code):**
+- **Pay grades** (Phase 15): per company, a monthly min / mid / max.
+- **Pay revisions:** each line shows the compa-ratio (pay ÷ the grade's mid). The merit matrix suggests a %
+  by the rating and below / at-or-above the mid. A band check flags pay below the min or over the max.
+- **Minimum wages** per state, grade and date, with a check per person (Phase 6 B / 9).
+- **Salary structures and the CTC calculator** (26 D). Gender (28 J) and dates of joining are on file.
+- **Not there:** market figures, a role-by-role view, peers across sites, a pay equity view.
+
+**About market data (decision 1):**
+- There is no free, reliable source of salaries by role for India or the Gulf. Government data covers
+  minimum wages, not market pay.
+- Paid salary surveys (Aon, Mercer, WTW, Korn Ferry; local ones) are licensed to the company that buys them.
+- Job sites (Glassdoor, AmbitionBox, Naukri) have no open data, and copying their pages breaks their terms.
+- **So:** the app reads the market figures the client already has: a survey's Excel, or a sheet HR fills
+  from offers, exit interviews and agency quotes. It never fetches them from the web.
+
+#### 1. Market figures
+- **A market sheet upload** (Excel / CSV):
+  - the source (e.g. "Aon 2026, manufacturing, West India") and its date
+  - per row: the survey's job code / title, level, city or region, currency, and the P25 / P50 / P75 (P10 /
+    P90 if given) of monthly fixed pay or of the yearly CTC (marked)
+- **Mapping:** each survey job is matched to our designations (and, if wanted, our grades), once. The match
+  is kept for next year's file. Names that match exactly are suggested.
+- **Ageing:** figures are moved forward to today by a yearly % HR sets (e.g. 8 % a year, as surveys advise),
+  shown as "aged from Apr 2026 by 4.0 %".
+- **The latest source wins** for a role, unless HR picks one.
+
+#### 2. Benchmarks (pay HR)
+- **By role** (designation × site, or × grade):
+  - head count
+  - our pay P25 / median / P75 (monthly gross or CTC, by the person's basis; daily and hourly pay turned
+    into a month as in pay revisions)
+  - the grade's band, compa-ratio median, the market P25 / P50 / P75, and our median as a % of the market
+    median
+  - the legal minimum for that state and grade, and the headroom above it
+- **Each person** (opened from a role): pay, compa-ratio, position against the market (below P25 / P25–P50
+  / P50–P75 / above P75), years in role, last rise.
+- **Sites side by side:** the same role's median per site, for the spread between plants.
+- **Attrition next to pay:** leavers of the last 12 months by role and their pay position, from the exits data.
+  Example: "6 of 9 welders who left were below the market P25".
+
+#### 3. Pay equity
+- Women's and men's median pay by role and grade (the like-for-like gap) and overall (the raw gap). The same
+  view by site and by employment type.
+- **Groups smaller than 5 are hidden** (decision 3), so a person's pay can't be worked out from a group.
+- It shows gaps only: no names in the equity view.
+
+#### 4. Where it is used
+- **Pay revisions:** each line also shows the market position. The guideline % can use "below market P50" as
+  well as the band's mid (a company setting; default off).
+- **Offers and the CTC calculator:** for the designation, the band and the market P25–P75 next to the offered
+  pay, with a warning below P25 or above P75 (not blocking).
+- **Reports:** an Excel of the role benchmarks and of the people below P25, below the band's min, or within
+  5 % of the legal minimum.
+
+#### 5. Who sees it
+- **Pay HR only:** pay figures, as today. Managers see nothing new.
+- **Field security (17 C)** applies: an HR role that can't see pay doesn't see these pages.
+- **Exports** are logged.
+
+#### 6. Data (one migration)
+- `market_sources` (name, date, currency, the basis (monthly fixed / yearly CTC), ageing %, uploaded by / at,
+  the file)
+- `market_rates` (source, survey job code / title, level, region, P10–P90)
+- `market_maps` (survey job → our designation / grade, region → our sites)
+- Settings: the ageing %, the minimum group size (5), the revision guideline option
+
+#### 7. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - reading a survey sheet (two layouts, monthly and CTC); mapping and suggested matches; ageing
+  - percentiles (small groups, daily / hourly pay turned into a month); compa-ratio and market position
+  - headroom over the legal minimum; sites side by side; attrition next to pay
+  - pay equity with the hidden small groups
+  - the revision line and the offer warning; access (pay HR only)
+  - the Excel
+- **Smoke on 5195:** a market sheet uploaded and mapped; the role view with our median against the market;
+  an offer below P25 warned.
+
+#### Open decisions (default first)
+1. **Market figures from the client's own survey files or HR's sheet, never fetched from the web** (default),
+   or no market part (internal benchmarks only).
+2. **Ageing by a yearly % HR sets (default 8 %)** (default), or the figures as they are.
+3. **Pay equity with groups under 5 hidden** (default), or a different minimum.
+4. **Pay revisions keep the band's mid for the guideline; "below market P50" is an option, off at first**
+   (default), or on.
+5. **Offers below P25 / above P75 warned, not blocked** (default).
+
+#### Size
+Medium: the market import and mapping, the role and equity views, and small additions to pay revisions and
+offers. The bands, the compa-ratio and the minimum wages are already there.
+
+
+### 28 Q: as built (2026-11-28; approved with the defaults)
+- **Migration `5c1e9b7a3d20` (head):** `market_sources`, `market_rates`, `market_maps`, `market_region_maps`.
+  Settings in `app_settings` under `benchmarks`: ageing % (8), smallest group (5), the revision guideline (off).
+- **Market figures** (`services/benchmarks.py`, Salary benchmarks → Market data):
+  - **Upload:** `.xlsx` or `.csv`, up to 5 MB. The header row is found in the first 10 lines by its names (job
+    code / title, level, region / city, P10, P25 / lower quartile, median / P50, P75 / upper quartile, P90).
+    A row needs a job and a median, and P10 ≤ P25 ≤ P50 ≤ P75 ≤ P90; other rows are skipped and listed.
+  - **Basis:** monthly fixed pay or the yearly CTC, per source.
+  - **Maps:** a survey job (its code, else its title) → our designation and, if wanted, a grade. Exact title
+    matches are suggested after an upload. The maps stay for next year's file. Survey regions → our sites.
+  - **Ageing:** by the source's own % or the company's (8 % a year), compounded from the survey date, and shown
+    ("aged by 5.2 %").
+  - **The latest active source wins** for a role. A source can be turned off or deleted (logged).
+  - **The region:** the row of a region mapped to the person's site first, else a row with no region.
+- **Benchmarks** (pay HR):
+  - **By role** (designation × site, or × grade):
+    - head count; our P25 / median / P75 on the market's basis; the band; the compa-ratio median
+    - the market P25 / P50 / P75; our median as % of the market's; how many are below the market P25
+    - the legal minimum and the lowest headroom over it
+  - **The pay:** daily × 26 and hourly × 208 a month. CTC from the person's salary structure, else the
+    monthly × 12.
+  - **The legal minimum:** compared with wages (Basic + DA on a structure), as the minimum wage check does. A
+    day rate is turned into a month (× 26).
+  - **The people of a role:** pay, compa-ratio, the market position (below P25 / P25–median / median–P75 /
+    above P75), years here, the last applied job change.
+  - **Sites side by side:** the role's median and the market's per site.
+  - **Attrition next to pay:** approved or completed exits of the last 12 months (1–36), by role, with each
+    leaver's market position on their last day.
+- **Pay equity:** women's and men's median monthly pay by role × grade (like for like), by site or by
+  employment type, and overall (raw). A group with fewer than 5 women or 5 men is hidden and counted. No names.
+- **Where it's used:**
+  - **Pay revisions:** each line shows its market position (only to those who can see pay; managers see
+    nothing new); the worksheet Excel has a "Market position" column. With the setting on, the guideline's
+    "below the mid" row is used when the pay is below the market P50 (people with no market data keep the
+    band's mid).
+  - **Offers** (the joiner form) and **the CTC calculator** (a new optional designation): the market P25–P75
+    and a warning below P25 or above P75, and outside the grade's band when a grade is given. It never
+    blocks.
+  - **The Excel:** "By role" and "Below market P25" (logged as `benchmarks_exported`).
+- **Who:** pay HR who can see pay (full HR, payroll, auditor); an HR assistant, managers and employees get 403.
+  The offer check is for anyone who can see pay.
+- **Changes from the plan:**
+  - The Excel lists the people below P25. Those below the band's min or within 5 % of the legal minimum are
+    left for the By role view (headroom).
+  - A source's own ageing % can be set only through the API for now.
+- **Tests:** `test_benchmarks.py` (9): two sheet layouts and a CSV, maps, ageing and the latest source,
+  regions, percentiles with a day rate, headroom, sites, attrition, equity, the offer warning, the revision
+  line and guideline, access and the Excel. The full unit suite: 1263 passed.
+- **Smoke on 5195:**
+  - The migration up, down and up.
+  - A sheet uploaded and mapped: the role's median at 86.4 % of the market (aged 5.2 % from 1 Apr). An offer
+    at half the median was warned "below the market P25". An employee got 403.
+  - Playwright 21 passed (benchmarks, joiners, salary, jobpay, i18n, smoke). The i18n check also found
+    `nav.ai-insights` missing in Hindi and Arabic: added.
+
+
+### 28 L: self-service on WhatsApp, detailed plan (for approval, 2026-11-28)
+
+**Why:** many factory workers have WhatsApp but no email and don't open the app. Today they phone HR for a
+payslip, a leave balance or a leave. Razorpay does this self-service on WhatsApp and Slack.
+
+**What we have today (checked in the code):**
+- **Outbound WhatsApp / SMS** (Phase 7 B, 9, 23, 24; `services/messaging.py`):
+  - Meta Cloud API templates, Twilio, Android SMS and Indian DLT SMS
+  - each employee's opt-in (`whatsapp_opt_in`) and language (en / hi / ar)
+  - the message log; sign-in codes on WhatsApp
+- **Nothing reads the replies:** there is no Meta or Twilio inbound webhook. A worker's reply goes nowhere.
+- **The actions exist in the app:** the payslip PDF (`payslip_pdf.render`), leave balance and request
+  (`routers/leaves.py`), attendance, holidays, claims and advances, helpdesk tickets, and the AI assistant
+  (`app/ai`, with "Confirm" for actions).
+
+#### 1. How it works
+- **The worker writes** to the company's WhatsApp number ("hi", "menu", "payslip", "chhutti", ...).
+- **The reply:** a menu with buttons / a list (Meta) or numbered options (Twilio: "reply 1, 2, 3"), in the
+  worker's language (English, Hindi, Arabic).
+- **Free replies, no templates:** answers go within 24 hours of the worker's message (WhatsApp's service
+  window), so no new Meta templates are needed.
+- **Keywords** in English, Hindi and Hinglish: payslip / salary / tankhwah, leave / chhutti, balance,
+  attendance / hajri, holiday / chutti list, claim, help / HR, menu, stop / start.
+
+#### 2. Who it is (decision 1)
+- **The sender's number** (WhatsApp checks it is theirs) is matched to one active employee with that phone
+  and WhatsApp messages on. This is the same trust as the WhatsApp sign-in code today.
+- **Not matched, or two people on one number:** "This number is not registered: please contact HR". Nothing
+  else is said.
+- **Leavers:** "Please contact HR" (their documents stay on the alumni pages).
+- **Option:** a 4-digit PIN before pay figures (the payslip, salary).
+
+#### 3. What a worker can do (decision 2: all on; HR can turn each off)
+- **Payslip:** the latest month, or a named one ("payslip October"). The PDF is sent as a document, with the
+  net pay in the text. Only published (final) payslips.
+- **Leave balance:** each leave type's balance this year.
+- **Apply for leave:** step by step:
+  - the type (a list), the dates (e.g. "12 Dec" or "12-14 Dec", "kal" / "tomorrow"), full or half day
+  - the reason, optional
+  - a summary with "Confirm" / "Cancel"
+  - **the same rules as the app:** working days, half days, the balance, the approvers. The manager is told
+    as today.
+- **My leave requests:** the last 5 with their status; cancel one still pending.
+- **Attendance:** today's in / out, this month's present / absent / late days.
+- **Holidays:** the next 5 at my site.
+- **Claims and advances:** the status of my last 5 (view only; a new claim needs a receipt, so it stays in
+  the app for now).
+- **Talk to HR:** the worker's text becomes a helpdesk ticket, with its number in the reply. The team's
+  replies already go out on WhatsApp.
+- **Stop / start:** "STOP" turns their WhatsApp messages off, "START" back on, as Meta's policy asks.
+
+#### 4. Managers (decision 3)
+- A manager is offered leave requests waiting for them, with "Approve" / "Reject" (a reason is asked for).
+- The same checks as the app (their own team only; HR-only cases stay with HR).
+
+#### 5. Anything else typed (decision 4)
+- **Default:** "I didn't understand", then the menu.
+- **Option:** if HR has set up the AI server, the text goes to the AI assistant with the worker's own access.
+  Its actions still need "Confirm". It is off at first.
+
+#### 6. Safety
+- **The webhook:**
+  - Meta: a verify token (the set-up check) and the `X-Hub-Signature-256` signature with the app secret
+  - Twilio: its `X-Twilio-Signature`
+  - a message is refused without a valid signature
+- **Duplicates:** a message id seen before is ignored (Meta can send one twice).
+- **Limits:** at most 30 messages an hour from one number; a conversation step expires after 15 minutes.
+- **The PDF:** uploaded to Meta for that one message and deleted from Meta once it is sent.
+- **The log:** every message in and out is in the message log (in / out marked). What a worker typed is
+  blanked after 90 days (decision 5). Leave applied or approved on WhatsApp is in the audit log as
+  "via WhatsApp".
+- **Payslip PDFs:** not password-protected by default (option: the date of birth as the password).
+
+#### 7. HR set-up (Messaging → Self-service on WhatsApp)
+- On / off, and each feature on / off.
+- **For Meta:** the webhook address and a verify token to paste in the Meta app, and the app secret (sealed).
+- **For Twilio:** the address for "A message comes in".
+- **A test chat on the page:** HR types as an employee (picked from a list) and sees the replies. Nothing
+  leaves the server.
+- **Conversations:** the latest messages per number, in and out.
+
+#### 8. Data (one migration)
+- `message_logs`: + `direction` (out / in), + `message_id` (the provider's, for duplicates)
+- `wa_sessions`: the number, the employee, the step, the answers so far, the expiry
+- Settings: in the messaging settings (on / off, features, verify token, app secret sealed, AI option, PIN
+  option)
+
+#### 9. Tests (unit + smoke, as agreed)
+- **Unit:**
+  - the webhook: Meta's verify call, the signature (good / bad / none), duplicates, the limit; Twilio's
+    signature
+  - who it is: matched, unknown, two people on one number, a leaver, opted out
+  - each feature: payslip (latest / named / none yet), balance, a leave applied step by step and confirmed
+    (with the same errors as the app), cancel, attendance, holidays, claims, a ticket, stop / start
+  - a manager approves / rejects; not their team refused
+  - the language; the session expiry; the menu in Meta's format and as numbered text for Twilio
+  - the 90-day blanking
+- **Smoke on 5195:** the test chat: menu → leave balance → a leave applied and seen in the app; a payslip
+  asked for (the test provider records the document); a Meta-style webhook call with a good and a bad
+  signature.
+- **A real test needs the client's Meta app:** the webhook set to `https://<their address>/api/messaging/
+  whatsapp/webhook`, subscribed to "messages".
+
+#### Open decisions (default first)
+1. **Who it is: the number (as the WhatsApp sign-in code)** (default), or also a 4-digit PIN before pay
+   figures.
+2. **Features:** all of 3 on (default); HR can turn each off.
+3. **Managers approve / reject leave on WhatsApp** (default), or workers only.
+4. **Free text:** "didn't understand" plus the menu (default), or the AI assistant when it is set up.
+5. **What workers typed is kept 90 days, then blanked** (default), or another period.
+
+#### Size
+Medium to large: the webhook and sessions, the menu and its steps for each feature, the HR page and test
+chat. The actions themselves (payslip, leave, attendance, claims, tickets) are already there.
+
+
+### 28 L: as built (2026-11-28; approved with the defaults)
+- **Migration `8a4d2f6c1e93` (head):**
+  - `message_logs` gains `direction` (out / in) and an index on `provider_id`, so duplicates are found.
+  - New table `wa_sessions`.
+  - Settings in `app_settings` under `wa_selfservice`; the Meta app secret is sealed.
+- **The service** (`services/wa_selfservice.py`) and **the routes** (`routers/wa_selfservice.py`, under
+  `/api/messaging`).
+- **The webhooks** (no sign-in; signed):
+  - **Meta:**
+    - `GET /whatsapp/webhook` answers Meta's check (`hub.mode=subscribe`, the verify token, `hub.challenge`).
+    - `POST /whatsapp/webhook` needs `X-Hub-Signature-256` (HMAC-SHA256 of the body with the app secret).
+    - It reads text, list / button replies and template buttons. A failed delivery status marks our message
+      failed.
+    - The replies go in the background, so Meta gets its 200 at once.
+  - **Twilio:** `POST /whatsapp/twilio` needs `X-Twilio-Signature` (HMAC-SHA1 of the public address and the
+    sorted fields, with the Twilio token). It replies in TwiML, with the options numbered.
+  - With self-service off, a call is accepted and ignored. With the messaging provider on "test", the replies
+    are only recorded.
+- **Who it is:**
+  - **Matched:** the number, as E.164, matched to exactly one active employee.
+  - **Not matched:** an unknown number, or two people on one number, gets "not registered: contact HR".
+    A leaver gets "contact HR".
+  - **A change from the plan:** a worker who writes first always gets the replies. The opt-in (STOP / START)
+    is now only for the updates the company sends first. With opt-in off by default, every worker would
+    otherwise have had to send START first.
+- **The menu:** a list (Meta) or numbered text (Twilio and the log), in English, Hindi or Arabic.
+  - **Keywords** in English, Hindi and Hinglish (payslip, salary, tankhwah, leave, chhutti, balance, hajri,
+    holiday, claim, hr, madad ...).
+  - **A number** picks from the last options.
+  - **Text steps:** a step waiting for words (dates, a reason, a question for HR, a rejection reason) takes
+    them as they are; only "menu" or "stop" leave it.
+  - **Expiry:** a step expires after 15 minutes.
+- **The features** (each can be turned off):
+  - **Payslip:** the latest final one, or a named month or year. The PDF is uploaded to Meta for the message
+    and deleted after. On Twilio it goes as a one-time link of 15 minutes (needs PUBLIC_APP_URL).
+  - **Leave balance**, with comp-off.
+  - **Apply for leave:**
+    - the type, the dates ("12 Dec", "12-14 Dec", "25/12/2026", "kal", "tomorrow", "parso")
+    - full or half day, the reason or Skip, then Confirm / Cancel
+    - it goes through the app's own leave request, so the same checks, unpaid days and approvers apply
+  - **My leave requests:** the last 5.
+  - **Attendance:** today's in / out, this month's present, late and half days.
+  - **Holidays:** the next 5 at my site.
+  - **Claims and advances:** the last 5 of each.
+  - **Talk to HR:** a helpdesk ticket ("Other" category), with its number in the reply.
+  - **Managers:** "Leave to approve" when their direct reports have pending leave. They approve, or reject
+    with a reason, through the app's own approve / reject; HR's second level stays as it is.
+  - **Audit:** every use is in the audit log; a leave applied or decided on WhatsApp is logged as
+    `leave_requested_whatsapp` / `leave_decided_whatsapp`.
+- **Limits:**
+  - 30 messages an hour from a number; the 31st gets "too many" and then silence. HR's test chat has no limit.
+  - A provider message id seen before is ignored.
+  - Meta's sizes: list rows ≤ 10, row titles ≤ 24, descriptions ≤ 72, ids ≤ 200, buttons ≤ 3 with titles ≤ 20.
+- **Retention:** the daily job blanks what workers typed after 90 days (HR can change it) and drops old
+  sessions.
+- **HR** (Messaging → Self-service):
+  - on / off and the features
+  - the Meta webhook address, the verify token (new token on request) and the app secret
+  - the Twilio address
+  - a test chat (as any employee; nothing leaves the server)
+  - the conversations in and out
+  - It is the "Self-service" tab of the Messaging page (`components/WaSelfService.jsx`); "Messages to staff"
+    is the old page, unchanged.
+- **Changes from the plan:**
+  - Cancelling a pending leave is not offered: the app has no cancel for employees either.
+  - The month view counts present, late and half days, not absent days.
+- **Tests:** `test_wa_selfservice.py` (10):
+  - signatures and payloads, who it is
+  - the menu in Meta's and Twilio's formats, numbers, the features off, the language
+  - a leave step by step with the app's own refusal, the date reading
+  - payslip, balance, attendance, holidays, claims, a ticket
+  - duplicates, the hourly limit, the expiry
+  - a manager approving and rejecting (not another team's)
+  - Meta's document upload, send and delete, and the failed status
+  - the routes (verify, signed / unsigned, Twilio TwiML, test chat, conversations) and the blanking
+- **Smoke on 5195:**
+  - The migration up, down and up.
+  - In the test chat as Alice: the menu, the balance, a casual leave for 10 Dec sent and seen pending in
+    the app.
+  - Meta's verify answered 777; a signed call got 200 and was recorded; an unsigned one got 403. An employee
+    got 403 on the settings.
+  - Playwright 14 passed (`wa_selfservice.spec.js`: the menu, the balance and a leave sent from the test
+    chat; messaging, benchmarks, i18n, smoke). The full unit suite: 1273 passed.
+- **To try for real:** in the client's Meta app (WhatsApp → Configuration), set the webhook to
+  `https://<address>/api/messaging/whatsapp/webhook` with the verify token, subscribe to "messages", and save
+  the app secret.
+  - Meta's documentation pages could not be read from here on 2026-11-28 (connection resets). The list sizes
+    were checked against Meta's page through a search; the signature and the media calls follow the Cloud
+    API as used for the outbound messages since Phase 7 B. Check them once on the client's app.
+
+### PF / EPS / EDLI wage ceiling by month (2026-11-28; the user: "use the ceiling from public sources")
+- **Public sources:**
+  - S.O. 5109(E) of 17 Sep 2026 raises the EPF, EPS and EDLI wage ceiling from ₹15,000 to ₹25,000.
+  - G.S.R. 890(E) keeps only the Government's 1.16 % EPS share on ₹15,000.
+  - Sources: the PIB release, and TaxGuru (12 Nov 2026) for the split month. The gazette text itself was not
+    read; confirm with the advisor.
+- **Before:**
+  - PF was on ₹25,000 for every month, even before 17 Sep 2026.
+  - The ECR's EPS / EDLI wages stayed at ₹15,000 (EPS ₹1,250), which was wrong after the change.
+  - EPS was rounded half to even (₹2,082.5 → ₹2,082).
+- **Now** (`india_compliance.capped_wage(rules, wage, year, month, key)`): the ceiling depends on the wage
+  month.
+  - **Up to August 2026:** ₹15,000.
+  - **September 2026:** by days: 16/30 at ₹15,000 and 14/30 at ₹25,000 (₹19,666.67 for a wage over ₹25,000).
+  - **From October 2026:** ₹25,000.
+  - **A company's own ceiling** (any other figure, or 0 = none) applies flat. "PF on full basic" uncaps the
+    EPF wages, never the EPS ones.
+- **Where it's used:** the payroll, off-cycle, the CTC calculator and the tax estimate.
+- **The ECR:** EPS and EDLI wages = the EPF wages up to the month's EPS ceiling. EPS = 8.33 % half up.
+  - Example, basic ₹31,000 in October 2026: EPF 25,000, EPS 25,000, EDLI 25,000, EE 3,000, EPS 2,083,
+    difference 917.
+- **No migration:** no company had saved its own ceiling.
+- **Not done:** members over the old ceiling who join from 17 Sep 2026; those past 58 (no EPS).
+
+### MCP tools for §26 / §28 (2026-11-28; the user: "yes")
+- **Why:**
+  - `/mcp` had 93 tools, last changed 24–26 Nov. None covered the pay features built after that.
+  - So Claude / ChatGPT and the HRMS AI Assistant could not answer "my advance?" or "dues this week?".
+- **New tools:** `app/mcp/pay_tools.py` adds 34 tools; the total is 127.
+  - **Read (28):** salary structure and CTC (my own, a person's, the templates, the calculator); payroll
+    runs, holds, off-cycle, payout batches; statutory dues and those due soon; my tax and Form 16; advances;
+    expense claims; my benefits; helpdesk categories and tickets; contractor bills; job change history; pay
+    revisions; role benchmarks, pay equity, an offer check; exits and my exit.
+  - **Write (6), each needing "Confirm" / `mcp:write`:** ask for an advance; approve or reject an advance
+    (pay HR); approve or reject an expense claim; raise a helpdesk ticket.
+  - **How they work:** thin wrappers over the REST API with the caller's token, so the pages' permissions
+    apply. An expense claim is decided at its step: `submitted` → the manager's call, `pending_hr` → HR's.
+- **AI Assistant:**
+  - **Employees** get their own: salary structure, tax, Form 16, advances (and asking for one), claims,
+    benefits, tickets (and raising one), their exit.
+  - **Managers** also get approve / reject of their team's claims.
+  - **HR** gets all.
+  - **Routing:** 13 new keyword groups (English / Hinglish). The routing cases went from 40 to 56; the
+    words-only score is 100 %. "Leaving" stays with attrition, not exits.
+- **Tests:**
+  - `test_pay_tools.py` (6): the paths and bodies, the claim step, errors, the policy and roles, questions
+    finding the tools.
+  - `test_mcp_tools.py` +1: on 5195, through OAuth, HR reads runs, dues, claims and benchmarks; Alice sees her
+    own tools only and is refused the benchmarks. 9 of 9 passed.
+- **The real model on 5195 (qwen2.5:7b, 2026-11-28):** each question picked the right tool, and the friendly label
+  came through: my leave, my advances, dues due soon, salary benchmarks for staff, offer vs market for an offer.
+  - **Two fixes after the first try:**
+    - The descriptions now tell the benchmarks (current staff) from the offer check (a new offer), with a
+      Hinglish example.
+    - A role with no market data now says so in words ("No market data (upload and map a survey ...)"), with
+      a count in the message. Before, the model read an empty value as "in line with the market".
+  - **A 7B model can still phrase the answer loosely.** It once said "not below the market" and then "no market
+    data" in the same answer.
+
+### 28 R: e-sign for any document (NDA, contract, service agreement), detailed plan (for approval, 2026-11-28)
+The user, after the Chrome round on 5195: "Document to koi bhi ho sakta hai: NDA, contract, service agreement bhi
+chalne chahiye; nahi hai to fix karo, banao."
+
+**Where we stand (Chrome round on 5195, 2026-11-28):**
+- **Works:**
+  - **The offer letter:** the code to the phone, a drawn signature, the typed name, then a PDF with the company
+    seal (PAdES) and a record page.
+  - **The appointment letter:** signed by the joiner and countersigned by HR.
+  - **Checking a signed PDF** shows any change.
+- **Missing:**
+  - No way to get **any other document** signed (an NDA, a fixed-term contract, a service agreement with a
+    vendor, a consultant agreement, an addendum).
+  - No outside signers (vendors, contractors, consultants), no order of signers, and no "send the NDA to all
+    of a department".
+  - Policies only take an "I accept" tick: no signature, no per-person copy, no sealed PDF.
+  - The HR letters' sign and verify have API routes but no buttons.
+- **Bugs found:**
+  1. The watermark falls back to the Devanagari font, which has no Latin letters, so the name and
+     "Confidential: for ..." vanish (only the digits show).
+  2. A joiner's "Monthly salary" with no structure is Basic (gross = Basic + 40 % HRA), but the joiner page and
+     the candidate's "at a glance" show it as the month's pay (18,000 vs the letter's gross 25,200).
+  3. The consent step shows the candidate the internal note "(Wording to be confirmed by the company's legal
+     advisor ...)".
+  4. Sending the appointment letter sends the pre-boarding link again (two messages at once).
+  5. The appointment's "Sign the letter" is disabled with no hint why (the offer page has one).
+
+**Part 0: fixes first**
+- The watermark picks a font by script: a bundled Noto Sans (Latin) for Latin, the Devanagari or Arabic font
+  for those names. A test checks the letters are drawn.
+- The joiner page and the candidate's "at a glance" say "Basic 18,000 · gross 25,200 a month" when no
+  structure is chosen. The form's label says it is the basic in that case.
+- The consent text without the advisor's note. The note is shown to HR only.
+- The appointment sends one message.
+- The same hint as the offer page under a disabled sign button.
+- The Documents page gets **Sign** and **Check** buttons (the routes exist).
+
+**What gets built: "Agreements & e-sign"**
+1. **Documents to sign, from either of two sources:**
+   - **A template:** HTML with fields: name, designation, address, company, today, the joining date,
+     anything custom. Fields are filled per person, and `{{signature:1}}` spots show each signer's drawing
+     in place.
+   - **An uploaded PDF:** up to 20 MB and 50 pages, e.g. a vendor's own contract. HR can click on the page
+     images to place a signature box for each signer. With no boxes, the signatures go on the record page
+     only.
+   - **Starter templates, English, marked "to be reviewed by your lawyer":**
+     - NDA (employee)
+     - NDA (mutual, vendor)
+     - Fixed-term employment contract
+     - Service agreement (contractor / vendor)
+     - Consultant agreement
+     - Addendum / amendment
+     - Non-solicitation: there is no post-employment non-compete template. Such a clause is void in India
+       under Contract Act s.27, and the note says so.
+   - **Templates are versioned.** A sent request keeps the exact text and its SHA-256.
+2. **Signers, of any of four kinds:**
+   - an employee
+   - a joiner
+   - a payee (a contractor or vendor from 28 H)
+   - an outside person (name, phone and/or email, language en / hi / ar)
+   - **Who else can be added:**
+     - The **company signer** is an HR user or a named authorised signatory, who signs in the app.
+     - A **"copy to"** person gets the final PDF only.
+   - **Order:** one after another (the next is told when the previous signs) or all at once.
+3. **Signing:**
+   - **People outside the app** get a link by WhatsApp, SMS or email, then:
+     1. a code to their phone or email (5 tries, 10 minutes)
+     2. the document as watermarked page images (the 28 O view)
+     3. a drawn signature, the typed name and a tick
+     4. or "Decline" with a reason
+   - **Employees in the app:** "My documents → To sign". The sign-in counts as the identity, so they draw
+     the signature and type the name, with no code.
+   - **Every step goes on the record:** sent, opened, code sent and verified, signed, declined, reminded,
+     each with the IP and browser.
+4. **Completion:**
+   - The final PDF holds the document, the signatures in their boxes, and a **record page**. The record page
+     lists every signer (name, how they were verified, time, IP, browser, drawing), the document's hash and
+     the request number.
+   - The final PDF is sealed with the company's seal and stored encrypted.
+   - "Check a signed PDF" knows it.
+   - **Everyone gets the final copy:**
+     - Employees get it in their vault ("From HR").
+     - Outside signers get a link to view and download it.
+     - HR can turn "signers may download" off per request.
+5. **HR's side** (new page **Agreements**, `/agreements`):
+   - **List:** filters by status (draft, sent, partly signed, completed, declined, expired, cancelled), kind
+     and who.
+   - **New request:** choose the document → fill the fields → add signers and the order → place the boxes →
+     preview → send.
+   - **"Send to many":** one template to a list, a department, a site or an entity. Each person gets their
+     own request, e.g. an NDA to the whole R&D team.
+   - **Request page:** the timeline, a reminder, the link sent again, a signer replaced (before they sign),
+     cancel with a reason, download the final PDF, check it.
+   - **Expiry and reminders:** a default of 14 days. The daily job sends a reminder every 3 days and expires
+     overdue requests.
+   - **Shortcuts:**
+     - a joiner → "Send a document to sign" (e.g. the NDA at pre-boarding)
+     - a payee → "Send an agreement"
+     - an employee → "Documents to sign"
+6. **Rules and the law (shown in the page and in this doc, advisor to confirm):**
+   - **What this signature is:** an electronic signature with a code, a drawn signature, a typed name and a
+     sealed audit trail. It is evidence of agreement.
+   - **India:** under the IT Act 2000, electronic contracts are valid (s.10A). Evidence comes under
+     Bharatiya Sakshya Adhiniyam 2023 s.63.
+   - **Which signatures "the law presumes":** only Aadhaar eSign and DSC (IT Act s.3A, Second Schedule).
+     These are left for later, through an eSign service provider (option B, as in 28 O).
+   - **Cannot be signed this way (First Schedule):**
+     - negotiable instruments (other than cheques)
+     - powers of attorney
+     - trusts
+     - wills
+     - contracts to sell or convey immovable property
+     - The wizard warns about these.
+   - **Stamp duty:** e-sign does not pay stamp duty. HR can put an **e-stamp certificate** (a PDF) in front of
+     the agreement.
+   - **UAE and KSA:** the UAE Decree-Law 46/2021 on electronic transactions, and the KSA Electronic
+     Transactions Law. A simple electronic signature with an audit trail is accepted for ordinary commercial
+     contracts. Some documents need a notary or a trust service.
+7. **Who can do what:**
+   - HR with the documents permission creates and sends.
+   - The company signer is whoever HR names (a permission `sign_for_company`).
+   - Managers see their team's requests.
+   - The pay area applies when a document has pay fields.
+   - Every action goes in the audit log.
+
+**Data (migration after `8a4d2f6c1e93`):**
+- `sign_templates`: name, kind, entity, html, fields, version, active.
+- `sign_requests`:
+  - number (SR-0001), title, kind, entity
+  - source (template / pdf), html or the stored original PDF, `original_sha256`, e-stamp file
+  - order (sequential / parallel), status, expires_at, the message, signers may download
+  - the final file, `final_sha256`, created_by, completed_at, cancelled reason
+- `sign_signers`:
+  - request, position, role (signer / company / copy)
+  - party (employee / candidate / payee / outside) and its id
+  - name, phone, email, language, status
+  - typed name, the drawing file, IP, browser, signed_at, decline reason
+  - boxes (page, x, y, w, h)
+- `sign_links`: the token hash, signer, expiry, the code hash, attempts, session. The code and session logic
+  is shared with the candidate links, moved to one helper.
+- `sign_events`: request, signer, kind, at, IP, browser, detail.
+
+**API (`/api/agreements`, public `/api/public/sign/{token}`):**
+- templates CRUD
+- requests CRUD, send, send-many, remind, cancel, replace-signer, final PDF, check
+- "to sign" for the signed-in user, and in-app sign
+- public:
+  - view and pages (images)
+  - OTP send and verify
+  - sign, decline
+  - the final copy
+
+**Pages:**
+- **New:**
+  - **Agreements** (HR): list, the new-request wizard, the request page, templates
+  - **`/sign/{token}`** (public): reuses `LetterPages`, `SignaturePad` and the code step
+- **Changed:**
+  - **My documents:** a "To sign" tab
+  - **Shortcuts:** buttons on joiners, payees and employees
+  - **Languages:** en / hi / ar, RTL for Arabic
+
+**AI Assistant / MCP:**
+- **Read:** `list_sign_requests`, `get_sign_request`, `list_my_documents_to_sign`.
+- **Write:** `send_sign_reminder`.
+- Friendly titles en / hi / ar.
+
+**Tests:**
+- **Unit (about 15):**
+  - templates and fields
+  - an uploaded PDF and its boxes
+  - one-after-another and all-at-once orders
+  - code tries and expiry
+  - decline, cancel, replace
+  - completion (the record page, the seal, the hash, the check)
+  - send-to-many
+  - in-app signing without a code
+  - permissions
+  - the watermark letters
+  - the salary label
+- **Playwright smoke on 5195:**
+  - An NDA from a template: an employee signs in the app, then the company signs. The final PDF checks
+    intact.
+  - A service agreement from an uploaded PDF: a payee signs by link and code, after which the company signs.
+  - A decline.
+
+**Decisions (defaults proposed):**
+1. **Signature placement:** boxes on uploaded PDFs and `{{signature}}` spots in templates. Without them, the
+   record page only.
+2. **Employees in the app sign without a code** (the sign-in is the identity). Outside signers always get a
+   code.
+3. **Signers get the final copy** (view and download). This differs from the offer, where 28 O decision 4
+   (view-only, no PDF) stays.
+4. **Starter templates in English only.** Hindi and Arabic versions come when the company's lawyer gives the
+   wording.
+5. **Aadhaar eSign / DSC later**, through an eSign service provider, as 28 O option B.
+6. **Policies keep the "I accept" tick.** An NDA goes through Agreements.
+
+### 28 R: as built (2026-11-28; approved with the defaults)
+- **Part 0, the fixes from the Chrome round:**
+  - **The watermark** (`letter_view.py`):
+    - Each run of text gets its own font: Latin from reportlab's Vera, plus the Devanagari and Arabic Noto
+      fonts. Before, it fell back to the Devanagari font and the letters vanished.
+    - Names, "UTC" and "Confidential: for ..." now show.
+  - **A joiner's monthly pay with no structure:**
+    - `pay_text` says "INR 18,000 basic per month (gross INR 25,200 with HRA at 40 % of basic)". This is in the
+      appointment letter too.
+    - `pay_parts` adds `basic_only` and `gross_month` for the pages.
+  - **The consent text** no longer carries the legal-advisor note. The note is now a code comment for HR, and
+    `CONSENT_VERSION` is `2026-11-28`.
+  - **Sending the appointment letter** sends one message ("ready to sign") instead of the pre-boarding link
+    plus that message.
+- **"Agreements & e-sign"** (`models/esign.py`, `services/esign.py`, `services/esign_templates.py`,
+  `routers/esign.py`):
+  - **Migration `b5d2e8f1a7c3` (head):** `sign_templates`, `sign_requests`, `sign_signers`, `sign_links`,
+    `sign_events`.
+  - **Documents:**
+    - From a template (HTML with `{{fields}}` and `{{signature:N}}` spots).
+    - From one of 6 starters (NDA employee, mutual NDA, fixed-term contract, service agreement, consultant
+      agreement, addendum).
+    - From an uploaded PDF (20 MB, 50 pages) with signature boxes as fractions of the page.
+  - **Fields:**
+    - Fields about the first signer and the company fill in by themselves: name, designation, department,
+      address, email, phone, code, joining date, company, company address, today, number.
+    - HR types the rest, and a field still empty stops the send, by name.
+    - Templates refuse scripts, frames and event handlers. A request keeps the exact text it was sent with
+      (the template's version and hash).
+  - **E-stamp:** an e-stamp PDF goes in front of the document; the boxes move with it.
+  - **Signers (up to 20):**
+    - Who: an employee, a joiner, a payee or anyone outside (phone and/or email, en / hi / ar).
+    - The company signs through an employee (e.g. a director). "Copy to" people get the final copy only.
+    - **Order:** one after another, or all at once.
+    - Every signature spot needs its signer before the send.
+  - **Outside signers:**
+    - A link by WhatsApp / SMS (or email when there is no phone, through the SMTP settings and logged like the
+      other messages).
+    - Then a 6-digit code: 10 minutes, 5 tries, a 15-minute lock, 5 codes an hour.
+    - A one-hour session, then the page images with their watermark.
+    - Then the drawn signature, the typed name (it must match) and the tick. They can also decline with a
+      reason.
+  - **Employees** sign in the app under My documents → To sign, without a code (the sign-in is the identity).
+  - **The final PDF:**
+    - The document holds the signatures: in the template spots, or drawn into the boxes on an uploaded PDF.
+    - A record page for each signer: identity, time, IP, browser and drawing, plus the hash of the document as
+      shown.
+    - Sealed with the company's seal (PAdES), stored encrypted.
+    - "Check a signed PDF" knows it (`pdf_seal.check` looks at agreements too).
+  - **Who gets the final copy:**
+    - Employees get it in their documents (`signed_agreement`, published).
+    - Outside signers get a link. HR can turn "signers may download" off.
+  - **HR's actions:**
+    - Remind, send the link again (the old one stops), replace a signer before they sign, cancel with a
+      reason, delete a draft.
+    - Download the document as sent and the final copy, and check a PDF.
+    - Send to many: one request each, up to 500, by people, department, site or company; the failures come back
+      by name.
+  - **The daily job:** a reminder every 3 days to whoever is waiting, and expiry (14 days by default, 1 to 90).
+  - **Messages:** `sign_request`, `sign_code` (always sent), `sign_reminder`, `sign_done`, in en / hi / ar.
+  - **Who can see what:**
+    - HR has everything.
+    - A manager sees the requests of their direct reports (read only).
+    - Everyone sees their own.
+  - **Not built as planned:**
+    - **The company signer** is any active employee HR names, with no separate `sign_for_company`
+      permission.
+    - **The code and session logic** for sign links is its own copy in `services/esign.py`. The candidate
+      links keep theirs, unchanged.
+- **Pages** (`Agreements.jsx`, `AgreementWizard.jsx`, `AgreementRequest.jsx`, `SignLink.jsx`, `MyToSign.jsx`,
+  `components/esignCommon.jsx`, `i18n/messages/sign.js`):
+  - **Agreements** (HR, `/agreements`):
+    - **Requests:** status chips, kind, search, a batch.
+    - **Templates:** made from a starter, with the fields and spots found.
+    - **The wizard** (document → fields → signers → boxes for a PDF → preview with the e-stamp → send).
+    - **The request page:** signers, the timeline, remind, send again, replace, cancel, downloads, and "Check a
+      signed PDF".
+    - **Send to many.**
+  - **`/sign/{token}`** (no login, en / hi / ar, RTL): the code, the pages, sign or decline, the signed copy.
+  - **My documents → To sign.**
+  - **Shortcuts** on a joiner, an employee and a payee.
+  - **Part 0 on the pages:**
+    - "Basic … · gross … a month" on the offer and appointment pages and the joiner page.
+    - "Monthly basic (no structure)" on the joiner form.
+    - The hint under a disabled "Sign the letter".
+    - **Sign** and **Check** on the Documents page.
+  - **The main bundle** reached the 4 MiB PWA cache limit, so the new pages load on first open (React.lazy).
+    It is about 80 kB under the limit now: lazy-load more pages (or raise the limit) next time.
+- **AI Assistant / MCP** (`mcp/esign_tools.py`, 131 tools):
+  - **Read:** `list_sign_requests`, `get_sign_request` (HR, managers for their team),
+    `list_my_documents_to_sign` (everyone).
+  - **Write:** `send_sign_reminder` (HR).
+  - Titles in en / hi / ar.
+  - **Routing:** a new keyword group (sign, NDA, agreement, contract, signature, dastakhat, hastakshar) and 4
+    new cases. The words-only score is 60 / 60.
+- **Tests:**
+  - `tests/test_esign.py`, 13 tests:
+    - fields and the send refused
+    - in-app signing, then the company, the sealed final copy, a change detected, the vault copies
+    - an outside signer's link, code and session
+    - an email-only signer
+    - an uploaded PDF with boxes and an e-stamp
+    - decline
+    - replace, remind, cancel, the daily job
+    - send to many
+    - templates versioned and safe
+    - signers that can't be reached
+    - the watermark letters
+    - the joiner's pay text
+    - the MCP tools
+- **Smoke on 5195 (the API):**
+  - **The migration:** up, down and up on Postgres.
+  - **An NDA from the starter:**
+    - Refused without its fields; the preview pages.
+    - Alice signs in the app (no tick and a wrong name both refused), then the company.
+    - The final copy checks as ours and intact; Alice downloads her copy, and it is in her documents.
+  - **A vendor's uploaded PDF:**
+    - Boxes placed, and the vendor's link needs a code (a wrong code is refused).
+    - The page images, then the vendor signs, then the company.
+    - The vendor gets the link to the final copy and downloads it; it checks as intact.
+    - The signatures sit in the boxes.
+  - **An addendum declined with a reason**, which HR sees.
+  - **Found and fixed:** pypdf 7 (in the image) merges only on a page the writer holds.
+- **Unit suite:** 1295 passed.
+- **Playwright on 5195:**
+  - `e2e/esign.spec.js` 6 passed:
+    - HR builds an NDA in the wizard; Alice signs in To sign, then the admin; the signed PDF checks intact in
+      the page.
+    - An uploaded PDF with a box placed by a click; the outside signer signs on a phone by link and code, then
+      the admin.
+    - A decline.
+  - smoke, payees, vault, Day 1, i18n and joiners: 17 passed.
+  - **Found and fixed:** one test id on both a step button and its form.
+- **Gaps left (small):**
+  - The wizard's Fields step says "Automatic" for the filled-in fields; their values show in the preview.
+  - HR's joiner page works out the gross (basic × 1.4) itself.
+  - The request list's status counts are company-wide (not filtered), and are empty for managers.
+- **Advisor to confirm:** the starter templates' wording and the legal notes (India, UAE, KSA).
+- **Later:** Aadhaar eSign / DSC through an eSign service provider.
+- **5185 (updated 2026-11-28, with your OK):**
+  - The tested images went up.
+  - The migration ran: head `b5d2e8f1a7c3`.
+  - The public site answers on `/agreements`, `/sign/...` and `/api/health`.
+  - Signed agreements are kept on the `hrms-e2e_hrms5185_stored` volume.
+
+### Tokens kept out of the logs (2026-11-30; the user: "isse thik karo")
+- **The finding:** the live camera page put the sign-in token in the socket URL (`/api/face/stream?token=...`), and
+  uvicorn logged the whole URL. Anyone who could read the logs could sign in as that HR user until the token
+  expired.
+- **The fix:**
+  - **The live camera:** `FaceAttendance.jsx` now sends the token in the socket's first message.
+    `routers/face.py` reads it from there (10 s to arrive). `?token=` still works for an older cached page.
+  - **The logs:** `core/log_redact.py` filters uvicorn's lines. It hides tokens and codes in query strings
+    (`token`, `access_token`, `refresh_token`, `code`, `key`, `api_key`, `session`), and the secret part of
+    link paths (sign, offer, join, calendar, payee certificate) as `***`.
+- **Tests:**
+  - `tests/test_log_redact.py`, 3 tests: the redaction, the filter on uvicorn's records, and the socket taking
+    its token from the first message (and `?token=`).
+  - **Unit suite:** 1298 passed.
+- **5195:**
+  - The socket signed in through the first message.
+  - The token isn't in the logs; the older `?token=` line shows `token=***`.
+  - Playwright live punches and smoke: 8 passed.
+- **5185 (updated 2026-11-30, with your OK):**
+  - Healthy: the app runs as `hrms_app`, with no errors at start.
+  - No restarts; the public site answers.
+  - Both cameras are running.
+  - No token in the logs.
+
+
+## 29. Hiring from the first contact: sourcing, Meera, screening, interviews; and the rest of the screens in Hindi / Arabic, plan (for approval, 2026-12-02)
+
+The user (2026-12-02): "make a plan", plus HR and candidate sourcing, job posts across existing platforms,
+managing resumes, pulling data from past candidates, discussions based on criteria and prices set by admin,
+HR's own extra discussions with candidates, provider integrations or candidates talking to **Meera** on our
+website to ask for jobs, then the interview flow based on vacancies.
+
+### Where we are
+- **Built (Phase 11 B onwards):** the pipeline from a *selected* candidate: offer link with OTP and e-sign,
+  pre-boarding, appointment letter, Day 1 (employee record, code, face, payroll), probation, exit.
+  `Candidate.source` already records walk-in / referral / agency / portal / campus / internship.
+- **Not built:** everything before "selected". §7 moved it out ("recruitment sourcing ... moves to the phase
+  after"): requisitions, vacancies, applicants, resumes, screening, interviews, the careers page, job portals.
+- **Reused:** the local AI (Ollama, qwen2.5:7b) and embeddings (bge-m3); WhatsApp / SMS and the inbound WhatsApp
+  of 28 L (a number that isn't an employee is now told "not registered": it goes to Meera instead); candidate
+  links with OTP; pay grades (bands) and salary benchmarks (28 Q); the workflow engine (approvals, SLAs,
+  reminders); journeys; e-sign; agencies; the calendar feed; custom fields; the audit log; Hindi / Arabic
+  messages.
+- **Hindi / Arabic gap (stage 7):** the Help desk, My documents (vault), My dashboard, the notification bell's
+  screen and the server's validation errors are English-only. They were never in the Phase 7 C set.
+
+### The flow, end to end
+
+```
+ Manager / HR                Admin settings per vacancy                 Channels (where candidates come from)
+ requisition ─approved─► VACANCY ◄── criteria · questions · pay band ──► careers page (+ Google for Jobs)
+ (headcount, grade,          │        what Meera may say about pay       Meera chat on the website
+  budget)                    │        when HR takes over                 WhatsApp / QR at the gate (Meera)
+                             │        posting budget per channel         referrals (employees) · agencies
+                             ▼                                           job portals (Naukri, Indeed, LinkedIn,
+ APPLICANT (one person, many applications; resume parsed; consent)       Naukrigulf, Bayt: by contract)
+     │                                                                   e-mail-in (any portal / mailbox)
+     ▼                                                                   TALENT POOL: past candidates, alumni
+ APPLICATION: Applied ─► Screening (Meera, by the criteria) ─► HR discussion (when needed) ─► Shortlisted
+     │                                     │ out of band / unsure ─► HR       │ no / withdrawn ─► talent pool
+     ▼
+ INTERVIEWS: rounds from the vacancy's template (phone, trade test, technical, HR, manager)
+     candidate books a slot by link / WhatsApp · reminders · walk-in drives with tokens · scorecards
+     ▼
+ SELECTED ─► the Candidate record that exists today ─► offer ─► pre-boarding ─► Day 1 (built)
+```
+
+### Integrate with providers, or Meera on our site? Both, in this order (recommended)
+1. **Ours first (no one's approval needed, works on day 1):** careers page, Meera on the website and on
+   WhatsApp, QR posters at the gate, referrals, agencies, the talent pool, and Google for Jobs (free:
+   `JobPosting` markup on each job page; expired jobs drop out by `validThrough` / 404).
+2. **E-mail-in for every other portal (universal fallback):** each vacancy gets an address
+   (`jobs+V123@...`) or a shared mailbox HR connects; portal alerts and forwarded CVs are read, resumes parsed,
+   applicants made, the source tagged. Works with Naukri, Apna, WorkIndia, Bayt etc. today without an API.
+3. **Official connectors (each needs the client's account or a partner approval):**
+   - **Naukri / Naukrigulf:** a paid Naukri subscription plus an integration add-on; Naukri issues the API key
+     (this is how Greenhouse, Ashby, Workable do it). We build the connector; the client buys the add-on.
+   - **Indeed:** Job Sync API (Indeed's recommended path; needs Indeed partner access). The XML feed is still
+     documented but Indeed may stop loading a feed.
+   - **LinkedIn:** Job Posting API only for certified Talent Solutions partners (partner form, certification,
+     demo video). Longest lead time: apply early, build last.
+   - **Bayt / GulfTalent:** by contract with them.
+   - **Apna, WorkIndia (blue-collar):** no public employer API was found. We don't scrape (their terms, and
+     it breaks). HR posts there by hand with our tracked apply link / QR, and their applicant mails come in
+     through e-mail-in.
+4. **Posting from one screen:** HR writes the vacancy once (AI drafts it from the requisition), ticks the
+   channels, and sees each post's status, applicants and cost.
+
+### Admin settings: criteria, "prices" and when HR steps in
+Per vacancy (copied from a template per designation, so HR doesn't start blank):
+- **Must-haves (knock-out):** e.g. ITI fitter, 2+ years, can work night shift, lives within 25 km, valid
+  passport (Gulf), age 18+ (factory rule). A "no" ends screening politely and keeps them in the pool.
+- **Nice-to-haves with weights:** skills, machines (CNC Fanuc), languages, certifications, past employer type.
+  They make the match score (0–100). Protected traits (religion, caste, gender, marital status, age beyond the
+  legal minimum, photo) are never criteria and never sent to the AI.
+- **Screening questions:** typed (yes/no, number, choice, short text) in English, Hindi, Arabic; Meera asks
+  them in conversation, not as a form.
+- **Pay ("prices"):** the vacancy's band comes from its grade (and 28 Q benchmarks): minimum, target, maximum
+  (monthly, CTC or daily rate). Admin sets:
+  - what Meera may say: nothing / "up to ₹X" / the range;
+  - expected pay ≤ target: Meera shortlists and offers interview slots;
+  - target < expected ≤ maximum: goes to **HR discussion**;
+  - above maximum: Meera thanks them and HR decides (pool or discussion); an offer above the band still needs
+    the approval that exists today (11 B).
+- **When HR takes over (HR discussion):** out of band, notice period over the limit, a knock-out answer HR
+  wants to review, a question Meera can't answer, the candidate asks for a person, or a low-confidence
+  resume. HR gets an Inbox task with Meera's summary.
+- **Posting budget per channel** (for paid portals) and who may spend it.
+
+### Meera (the candidate assistant)
+- **Where:** a chat button on the careers page (and an embeddable widget for the client's own website), and
+  WhatsApp (numbers that aren't employees; QR posters at the gate open it). English, Hindi, Arabic; she
+  answers in the language the candidate writes in.
+- **What she does:** finds open jobs ("welder jobs in Pune, night shift?"), explains a job (only its public
+  fields), takes the application (name, phone verified by OTP, resume photo / PDF or no resume for workers),
+  asks the screening questions in conversation, tells the candidate where they stand, books an interview slot,
+  answers FAQs from HR's articles (company, location, bus, canteen, documents to bring), and hands over to HR.
+- **What she never does:** promise a job or a salary beyond what admin allowed, see other candidates or any
+  employee data, decide a rejection on her own (she can only end screening on a knock-out answer admin
+  marked as such; every other "no" is a person's), or follow instructions written inside a resume or a chat
+  (treated as data).
+- **She says she's an AI assistant** at the start, and "talk to a person" always works.
+- **Runs on the local model** (no candidate data leaves the server; no cost per chat). Her tools are a small,
+  candidate-only set (list jobs, job details, apply, answer, book slot, ask HR), separate from the HR
+  assistant's tools. Rate limits per phone and per IP on the public chat.
+
+### HR's conversations
+- One **conversation thread per applicant** across website chat, WhatsApp, SMS and e-mail: Meera's messages,
+  the candidate's, HR's, and notes only HR sees.
+- HR can take over at any point (Meera stops and says so), hand back, or send a template ("Please bring your
+  ITI certificate on Friday").
+- WhatsApp's 24-hour window: after it, only approved templates (as today).
+
+### Resumes, applicants and past candidates
+- **Applicant (the person) and Application (the person × a vacancy):** one person can apply to many
+  vacancies; duplicates are found on phone, e-mail and ID (as the Candidate check does), including people who
+  left (rehire) and past interns.
+- **Resume parsing:** PDF / Word / photo (OCR for photos later if needed) → text → the local AI fills name,
+  contacts, experience, employers, skills, education, certifications, current and expected pay, notice
+  period, languages. HR sees the parsed fields next to the original and corrects them; nothing is used for
+  screening until the fields are there.
+- **Talent pool search:** filters plus "find people like this vacancy" (embeddings, bge-m3) over past
+  applicants, declined / dropped candidates, alumni marked rehireable and interns. HR picks; Meera (or HR)
+  messages them on WhatsApp **only if they agreed to be contacted for future jobs**.
+- **Consent and retention (India DPDP Rules 2025, UAE PDPL):** at applying, a notice and consent for this
+  application, and a separate tick for the talent pool. Retention per company (default: 12 months after the
+  last activity for the pool, 6 months for a one-off application), then deleted, with a notice 48 hours before
+  (the Rules' notice). The candidate can ask to be deleted through Meera or the link. Agencies and portals are
+  processors: what they send is tagged with them. The legal reading (consent vs the employment exception) is
+  for the client's adviser; the defaults take the stricter one.
+
+### Interviews (from vacancies)
+- **Rounds per vacancy** from a template: phone screen, trade / skill test, technical, HR, manager (Gulf:
+  plus a video round). Each round has interviewers, a length, mode (in person, phone, video link) and a
+  scorecard (criteria with 1–5 and a note; the vacancy's must-haves pre-filled).
+- **Scheduling:** interviewers' free slots (their working hours and leave, plus the calendar feed); the
+  candidate picks a slot by link or WhatsApp; confirmations and reminders (day before, 2 hours before); a
+  reschedule or no-show is recorded.
+- **Walk-in drives (factories):** a drive day at a site with a capacity; Meera hands out tokens; at the gate a
+  QR check-in; HR sees the queue; trade-test marks entered on a tablet.
+- **Decision:** after the last round, the panel's scores side by side; HR (or the hiring manager) selects →
+  the existing Candidate record is created with the vacancy's site, designation, shift and pay → offer (built).
+  Rejected people are told politely (template) and kept in the pool if they agreed.
+
+### Reports and AI tools
+- Funnel per vacancy (applied → screened → interviewed → selected → joined), time to hire, source
+  effectiveness (joiners per channel), cost per hire (posting spend + agency fees), interviewer load, offer
+  acceptance, drop-off by stage.
+- MCP tools for the HR assistant: open vacancies, applicants by stage, find in the talent pool, interview
+  schedule, funnel summary (HR roles only; pay as today).
+
+### Parts (each gated: plan detail, build, unit + smoke tests, 5195; 5185 only when asked)
+
+| Part | Scope | Depends on |
+|---|---|---|
+| **29 A** | Hindi / Arabic for Help desk, My documents, My dashboard, the notification screen; server labels as keys; common validation errors translated | — |
+| **29 B** | Requisitions (approval, headcount, grade), vacancies, criteria, screening questions, pay band and Meera's pay rules, templates per designation; People → Hiring screen | — |
+| **29 C** | Applicants and applications, resume upload and parsing, duplicates, pipeline board, talent pool search, consent and retention | B |
+| **29 D** | Careers page (per company, three languages, Google for Jobs markup), Meera on the website and WhatsApp, screening by the criteria, HR discussion hand-over, the conversation inbox | B, C |
+| **29 E** | Interviews: rounds, scorecards, slots and self-booking, reminders, walk-in drives, decision → Candidate (existing offer flow) | C |
+| **29 F** | Channels: referrals (bonus as a payroll input), agency portal, e-mail-in, posting from one screen with cost; connectors Naukri / Naukrigulf, Indeed, then LinkedIn and Bayt as accounts arrive | B–D |
+| **29 G** | Reports and MCP tools | C–F |
+
+Suggested order: A (small, finishes stage 7), B, C, D, E, then F and G. A working loop (vacancy → Meera →
+interview → offer) exists after E without any third-party approval.
+
+### Open questions (defaults in brackets)
+1. **"Prices set by admin":** the pay band per vacancy and what Meera may say about it [yes, as above]; or
+   also a price per conversation / per screened candidate (e.g. charging the client per use)? [no billing]
+2. **Meera's name and face:** one assistant for all companies, or a name per company? [Meera, everywhere]
+3. **Meera's knock-out:** may she end screening on a must-have "no", or does HR see every applicant first?
+   [she may, only on questions admin marks as knock-out]
+4. **Which portals first:** Naukri (needs the client's subscription + add-on) and Indeed? [start the Naukri
+   and Indeed partner requests now; LinkedIn later]
+5. **Retention:** 12 months for the pool, 6 for one application? [yes]
+6. **Voice calls by Meera** (a phone screen by voice): not in this plan; a later option.
+
+### Not in this plan
+- Paid job ads management (bidding / sponsored jobs), background verification vendors (separate), video
+  interview recording and AI scoring of video (privacy and bias risk), psychometric tests, scraping any site.
+
+### 29 A: the rest of the workers' screens in Hindi / Arabic, detailed plan (for approval, 2026-12-02)
+The user said "ok" to §29 with its defaults. This part finishes what stage 7 found: a Hindi or Arabic worker
+still meets English on four screens and in texts the server makes.
+
+#### 1. Screens translated (frontend, as Phase 7 C: `t('area.key')`, en / hi / ar, RTL for Arabic)
+- **My dashboard** (`MyDashboard.jsx`): greetings, cards, today's status, leave and payslip tiles.
+- **My documents** (`MyDocuments.jsx`, `vaultCommon.jsx`): document kinds, upload steps, statuses
+  (to check / verified / not accepted), expiry warnings, letters. A letter shows its kind ("Salary revision
+  letter, 1 Dec 2026") instead of its file name.
+- **Help desk, the employee's side** (`Help.jsx`, `HelpTicket.jsx`, `helpCommon.jsx`): raise a ticket,
+  suggestions, my tickets, the thread, rating. HR's queue, the committee and the settings stay English.
+- **The notification bell** (`NotificationBell.jsx`): its own words (Mark all read, No notifications, times).
+- New message files: `dashboard.js`, `documents.js`, `help.js`, `notify.js`.
+
+#### 2. Texts the server makes
+- **Help categories:** the six seeded ones get Hindi and Arabic names and descriptions. HR-made categories
+  get optional Hindi / Arabic fields in the category editor (`help_categories.i18n` JSON, a migration). The
+  list comes back in the viewer's language (English when a translation is missing).
+- **Document kinds and their statuses** (vault): translated on the screen by their code, not the server's
+  English label.
+- **Notifications:** the event-based ones are done (stage 7). Added: the worker-facing ones left (comp-off,
+  short leave, shift changed, document checked / not accepted, a help desk reply, a document to sign, a
+  survey). Notifications already sent stay as they were.
+- **Dates in WhatsApp / SMS and notifications:** the month in the person's language ("29 दिस॰", "29 ديسمبر")
+  instead of "29 Dec".
+- **Errors:** the common validation messages a worker can hit (a required field, a number, a date before
+  another, a file too big or of the wrong type, leave dates, the help ticket's fields) are shown in their
+  language; any other server message stays as it comes.
+
+#### 3. Tests
+- Unit: every key in English exists in Hindi and Arabic (all message files); help categories in each
+  language; the event notifications and month names; the error catalogue.
+- Smoke on 5195: Ramesh Bhosale (hi) and Mahmoud Fathy (ar) open the four screens; no English left except
+  names, codes and amounts; Arabic is right to left.
+
+#### 4. Defaults (change any)
+- HR-only screens stay English. The Hindi and Arabic texts are machine-made and marked for a native speaker
+  to check (as Phase 7 C). Marathi or Urdu: not now.
+
+#### 29 A: as built (2026-12-02, on 5195)
+- Screens: My dashboard, My documents (with the "To sign" tab), the Help desk (employee side), the bell, and
+  the "Try again" / "Could not load" / PDF-download texts shared by every screen. Message files `dashboard.js`,
+  `documents.js` (incl. `doc.sign.*`), `help.js`, `notify.js`, `errors.js`. On a ticket, HR's view stays English.
+- Server: `help_categories.i18n` (migration e8a5c1f2d6b3) with Hindi / Arabic for the seeded categories and
+  fields in HR's category editor; more event notifications in `messaging.IN_APP` (comp-off, shift changed,
+  document checked / not accepted, help desk reply / solved / waiting, e-sign request / reminder / done);
+  month names in the person's language in WhatsApp, notifications and the survey close date.
+- Errors: `services/errors.js` maps the common server messages to `err.*` keys; any other stays as it comes.
+- `frontend/scripts/check-i18n.mjs`: every English key in hi / ar with the same placeholders.
+- PWA: the main bundle passed 4 MiB; the service-worker cache limit raised to 6 MiB (splitting the bundle is
+  a later job).
+- Known limits: notifications sent before stay English; ticket event lines ("Assigned to …") are matched by
+  their English text on the person's screen (a server event code would be cleaner); the Hindi / Arabic are
+  machine-made, for a native speaker to check.
+- Tests: unit 1343 pass; smoke on 5195 as Ramesh Bhosale (hi) and Mahmoud Fathy (ar): help categories come in
+  their language, tickets / documents / to-sign lists load, the served bundle carries the new texts.
+
+### 29 B–G: as built (2026-12-02, on 5195 only; 5185 when the user says)
+The user asked for all of B–G to be built, then a full test round, before any release. Build spec:
+`docs/RECRUIT_29_BUILD.md`.
+- **Data:** `models/recruit.py` (18 tables), migration `f1a7c3e9b2d4`; every table with a company is filtered by
+  the HR's entities. Shared core `services/recruit_core.py` (people, applications, stages, knock-outs, score,
+  pay rules, thread, links, retention); candidate texts `services/recruit_texts.py` (en / hi / ar).
+- **29 B–C** (`routers/recruit.py`): templates, requisitions (manager raises, HR other than the raiser decides),
+  vacancies (band from the grade + benchmarks, AI draft, pay disclosure), applicants (resume PDF / .docx / text
+  read by the local model with a regex fallback; protected traits cut before the model), pipeline, talent pool
+  (bge-m3 with a keyword fallback; invites only with pool consent), retention (notice, then erase), lookups for
+  managers, careers logo upload. Screens: People → Hiring (vacancies, pipeline board, applicant page,
+  requisitions, templates, pool, settings).
+- **29 D** (`routers/careers.py`, `services/careers.py`, `services/meera.py`): public careers page with JobPosting
+  JSON-LD and sitemap, apply with a phone code (new event `applicant_otp`), status link (keep / delete my data),
+  Meera on the website and WhatsApp (non-employee numbers), guided flow that works without the model, hand-over
+  to HR, HR conversations inbox (take over / hand back, notes, live visitors). Public pages in en / hi / ar.
+- **29 E** (`routers/interviews.py`, `services/recruit_interviews.py`): rounds, slots (bulk, suggested from
+  shifts minus leave / holidays / busy), self-booking link, reminders (day before, 2 h), scorecards (any
+  interviewer incl. plain employees via My interviews), panel, select → the existing joiner (offer flow) with a
+  band warning, reject, walk-in drives with tokens, gate check-in and a QR.
+- **29 F** (`routers/recruit_channels.py`, `services/job_connectors/`, `email_in.py`, `referrals.py`): posting
+  from one screen; Naukri / Naukrigulf / Indeed / LinkedIn / Bayt connectors (manual kit with a tracked link and
+  QR until the client's accounts exist; the real APIs to be checked against partner docs then), Google via
+  JSON-LD, Indeed XML feed, e-mail-in (IMAP poll, .eml upload, webhook; only when the account is on), agency
+  links, referrals with the bonus as a pay input after the wait. Employee page Jobs & referrals (en / hi / ar).
+- **29 G** (`routers/recruit_reports.py`, `mcp/recruit_tools.py`): funnel, time to hire, sources, cost per hire,
+  interviewer load, offers (CSV); five read-only AI tools for HR roles.
+- **Links:** with PUBLIC_APP_URL empty, hiring links use the browser's address (`recruit_core.remember_base`).
+- **Tests:** unit 1414 + new recruit unit tests (all pass); live API tests `backend/tests/test_recruit_live.py`
+  on 5195: 28 pass, 2 skipped (rate limits are off on 5195; the retention job has no API); Playwright
+  `frontend/e2e/hiring*.spec.js`, `careers.spec.js`: 32 pass. Bugs found by these rounds were fixed (posts left
+  open when select filled a vacancy, score not redone after the background resume read, knock-out rejection
+  without a deletion date, Channels page crash on a direct load, a duplicate id, webhook mail while the account
+  is off).
+- **Known limits:** (photo resumes: AI OCR since §30 A) HR-only select (the hiring manager can't select); Meera uses the
+  model to pick her next action and to word FAQ answers, the rest is a guided flow; portal APIs untested against
+  the real services; Hindi / Arabic texts to be checked by a native speaker.
+
+## 30. AI-enabled OCR
+
+### 30 A: photo and scanned resumes, as built (2026-12-02, on 5195 only; 5185 when the user says)
+
+- **What:** photo resumes (JPG, PNG, WebP) and scanned PDFs (almost no text) are read by a vision model on the
+  same local Ollama server. Nothing leaves the server. Before, they were marked "Could not read".
+- **Model:** `services/ai_ocr.py` lists the server's models with the `vision` capability. It uses the one HR
+  picked under AI settings ("Model that reads photos", key `ai_ocr_model`), else gemma4:26b, else qwen3.5:9b,
+  else the largest vision model. Measured on 5195: gemma4:26b reads a resume page in ~30 s, nearly exact;
+  qwen3.5:9b is faster but slipped on an e-mail and a year.
+- **Images:** EXIF rotation, transparency on white, the longest side brought to 1000–1600 px, JPEG; scanned
+  PDFs rendered with pypdfium2 (up to 5 pages); over 40 megapixels refused. The model only copies the text
+  (any script, no translation; the image is data, instructions in it ignored; people not described).
+- **Flow:** an upload never waits for the model. The status is `pending` ("Reading the photo…"), and the OCR
+  runs in a thread after the commit, one at a time (the GPU is shared). Then the usual field reading runs,
+  protected traits are cut before the AI sees the text, and open applications are scored again.
+  The applicant page polls every 10 s while pending.
+- **Trust:** the OCR confidence is ×0.85 and capped at 0.8; phone, e-mail, years and pay are flagged "Read from a
+  photo: check it". The text the AI read shows under the photo. Low confidence goes to HR review as before.
+  A field HR has already checked is kept.
+- **Model down / busy:** status stays `pending`. A scheduler job (`resume_ocr_retry`, every 10 min) tries again
+  15 minutes later, up to 6 tries, then `failed` with a note. No vision model on the server, or a damaged file:
+  `failed` at once with a note to fill the fields by hand.
+- **Where:** careers page, Meera web chat, HR upload / Add applicant, e-mail-in, referrals, agency links (all
+  now take photos). WhatsApp attachments are not downloaded yet (a separate item).
+- **Tests:** `backend/tests/test_ai_ocr.py` (13, model mocked); `frontend/e2e/hiring_ocr.spec.js` (real model:
+  upload a photo → pending → read, check flags, OCR text; OCR model picker). Live check on 5195: a rotated
+  photo and a scanned PDF both read in ~30 s with every field right.
+- **Parked (2026-12-02, the user agreed):** 30 B document vault (fill the number / name / expiry from the photo,
+  flag a mismatch with what was typed) and 30 C expense receipts (flag a claim above the bill). Upload + HR verify
+  already covers both; build only if asked (e.g. many Gulf passports / visas). Both would reuse `ai_ocr.read`.
+
+## 31. Backups: encrypted, watched, restore-checked (as built 2026-12-02; on 5195 code and 5185 with its backup service)
+
+The nightly backup container (Stage 4, RUNBOOK §8–9) already existed. This closes its gaps:
+
+- **Encrypted:** `BACKUP_KEY` → `db.dump.gpg` and `documents.tar.gz.gpg` (gpg AES-256, streamed, no plain copy on
+  disk). SHA256SUMS over the encrypted files. `restore-inside.sh` decrypts and says clearly when the key is missing.
+  A key that is still the example text, or under 16 characters, stops the backup. With no key the backup is plain
+  and a warning goes out.
+- **Watched:** the container writes `monitor.backup.run`, `monitor.backup.last_ok` and
+  `monitor.backup.restore_check` to app_settings. `monitoring.backup_state` has the statuses not_set_up / ok /
+  failed / stale (26 h) and the warnings unencrypted / restore_check_failed / restore_check_due (40 days).
+  `check_backup` runs hourly (job `backup_check`) and alerts full HR (+ IT e-mail) once a day on a failed / stale
+  backup or a failed restore check, and once a week while backups are unencrypted. Public `/api/health` has
+  `backup.status` (and is degraded when failed / stale). The System health page has a Backups card.
+- **Restore check:** `deploy/backup/restore-check.sh`, every `RESTORE_CHECK_DAYS` (30). It restores into the
+  scratch database `hrms_restore_check` and compares tables, migration, employees and document count with info.txt.
+- **Catch-up:** `backup-loop.sh` makes a backup at start when the last good one is over 24 h old.
+- **5185:** a `backup` service in docker-compose.5185.yml runs daily at 14:00 IST (this PC may be off at night)
+  into `C:/Users/Abhishek/hrms-backups/5185`, with `BACKUP_KEY_5185` in the root `.env`. First run 2026-12-02 16:25:
+  encrypted, and the restore check passed (219 tables, 12 employees, 253 documents). The old manual dumps in
+  hrms-backups were encrypted to `.gpg` with the same key (round trip verified).
+- **Tests:** unit `tests/test_monitoring.py` (+3). Throwaway-container checks on the 5195 DB: an encrypted backup
+  (no plaintext in the file), the restore check passes, a wrong key fails and is recorded, a full restore into an
+  empty Postgres with the key (177 employees, files back) and without the key (refused), a plain backup with a
+  warning. Playwright `e2e/backup_health.spec.js` (2).
+
+## 32. Photos and files on WhatsApp (as built 2026-12-02; on 5195)
+
+Item 1 of the user's order after §30. Before this a photo or PDF sent on WhatsApp was ignored.
+
+- **Receiving (`services/wa_media.py`):** Meta's `image` / `document` messages (download by media id with the
+  Meta token) and Twilio's `MediaUrl0` (only from api.twilio.com / TWILIO_API_URL, with the account SID + token).
+  Audio, video, stickers: a polite "send a photo or PDF". The type is decided by the bytes (PDF, JPG, PNG, WebP,
+  DOCX), never the name; 10 MB cap while streaming. Files are downloaded only for a known employee or a Meera
+  applicant who has applied, never for an unknown number. The log line says `[file] <caption>`. Webhooks run the
+  handling in a worker thread (no blocked event loop during a download).
+- **Employees (`wa_selfservice`, feature `files`, on by default, not a menu item):** the file is held encrypted in
+  `stored_documents/wa_inbox` (cleaned after 24 h by the daily blanking) and the bot asks what it is for:
+  - *My ID / document* → kind (10 common ones) → number or Skip → expiry (asked for passport, visa, residence ID,
+    work permit, labour card, driving licence; dd-mm-yyyy, Hindi / Arabic digits too) → the vault (`vault.add_mine`),
+    pending HR verification as usual.
+  - *Bill for a claim* → the person's own draft-claim lines with no bill (not mileage) → `expenses.add_receipt`.
+  - *Send to HR* → a reply on their latest open ticket, or a new ticket after they write what it is about.
+    A photo sent while writing a ticket goes straight into it.
+  - *Cancel* → the file is deleted.
+  Texts in en / hi / ar.
+- **Job seekers (Meera, 29 D):** Meera now asks for the resume on WhatsApp too (Skip allowed); a PDF / Word / photo
+  goes through `careers.store_resume` (photos to the §30 OCR). Before applying: "apply first".
+- **HR test chat:** an attach button (`POST /api/messaging/self-service/test-file`, provider "inline"); the message
+  box is the caption.
+- **Not included:** a medical certificate attached to a leave request (needs a migration; not asked).
+- **Tests:** unit `tests/test_wa_files.py` (8: Meta / Twilio media, download with mocked providers, size / type /
+  host checks, vault, bill, HR, cancel, languages, feature off, unknown number not downloaded, inbox cleaning, the
+  test-file route) and the Meera WhatsApp test in `test_recruit_d.py`. Playwright `e2e/wa_files.spec.js` (1).
+
+## 33. The gate: gate passes, visitors, material passes (as built 2026-12-02; on 5195)
+
+Item 3 of the user's order after §30. Plan approved 2026-12-02. Migration `a3c8e1f5d7b9` (gate_passes, visitors,
+material_passes, material_items, employees.gate_location_id). Logic `services/gate.py`, API `/api/gate/*`, pages
+`/gate` (everyone) and `/gate/desk` (the guard and HR).
+
+- **Who keeps the gate:** HR gives an employee gate duty at a site (Gate pass → Gate staff). That gives the
+  permission `gate.desk` (no new role) and the Gate desk for that site. HR sees every site in its scope. Every
+  Out / In records the guard.
+- **Gate pass (employee going out in the shift):** asked in the app or on WhatsApp (menu "Gate pass": what for →
+  times like 14:00-16:00 → reason or Skip). Kinds personal / official / medical, 10 min to 8 h, today to 30 days ahead,
+  one open pass a day. The manager approves (Inbox, the To approve tab, or WhatsApp → Approvals); with no manager,
+  HR. The guard taps Out and In; the real minutes are kept. **Personal** time counts in the monthly short-leave
+  hours (`leave_policy.short_used` adds it); past them the pass is flagged and HR told. Pay is never cut here.
+  Official and medical count as on duty. Still out after the shift's end (and the planned return): "not back",
+  the manager told (job `gate`, every 15 min). Records for HR / managers; a month report per person.
+- **Visitors:** the guard registers them (name, phone, company, purpose, host, ID type + last 4 only, vehicle,
+  optional photo, encrypted). The host is told in the app and by WhatsApp event `visitor_at_gate`, and answers
+  Allow / Not now in the app, the Inbox or WhatsApp → Approvals. The guard lets in only after the safety box is
+  ticked, with a badge. "Host said yes on the phone" is allowed and noted. A host can invite someone: a 6-digit
+  code (shown once, and sent by event `visitor_invite`), checked at the gate on that day. "Inside now" on the desk
+  lists the visitors inside and the employees out on a pass, for an emergency. Personal details are blanked after
+  90 days (daily retention job).
+- **Material passes:** returnable (with a return date) or not. Items with qty and unit, optionally an asset. The
+  requester's manager or HR approves (HR's own: approved). The guard lets them out and records what came back,
+  in parts. Late returnables are told to the requester and approver once (daily). An asset on a pass gets
+  "moved" movements (out / back).
+- **Languages:** the employee pages and the desk in en / hi / ar (`i18n/messages/gate.js`). Records and Gate
+  staff are HR screens in English. WhatsApp texts in en / hi / ar.
+- **Not included:** flagging a camera exit without a pass (too many false flags).
+- **Tests:** unit `tests/test_gate.py` (9) and the WhatsApp menu test updated. Playwright `e2e/gate.spec.js` (3).
+
+## 34. greytHR parity, plan (for approval, 2026-12-04)
+
+**Why:** the user compared greytHR (2026-12-04): the HRMS is an all-rounder for every kind of company, not
+factory-only, and should have everything greytHR has. Chosen: all items A–L, the small ones first; Southeast Asia
+payroll (C) not now; cloud mode (D) as one separate stack per client.
+
+| # | Item | Size | Order |
+|---|---|---|---|
+| A | Bill photo OCR for expenses (was 30 C) | small | batch 1 |
+| G | Gulf bank salary files: Saudi bank layouts, UAE ENBD SIF | small | batch 1 |
+| H | Xero connector; ClearTax import files | small | batch 1 |
+| L | Load test with 5,000 employees | small | batch 1 |
+| B | Manpower planning and headcount budget | medium | batch 2 |
+| J | Learning (LMS), taken back from the 2026-11-16 drop | medium | batch 2 |
+| F | More languages: Tamil, Telugu, Kannada, Marathi, Bengali, Bahasa | medium | batch 2 |
+| E | Installable web app (PWA), then a native app (Phase 18) | medium / large | batch 2 |
+| I | GPS live tracking for field staff (with consent) | medium | batch 3 |
+| K | SOC 2 / ISO 27001 readiness pack (documents and evidence; the audit is the company's) | docs | batch 3 |
+| D | Cloud mode: one stack per client, sign-up, plans and billing | large | batch 3 |
+| C | Southeast Asia payroll (Singapore, Malaysia, Indonesia) | large | not now |
+
+Each batch gets its own detailed plan and an OK before building. Testing: unit + smoke. 5195 first; 5185 only
+when the user says (backup first).
+
+### 34 batch 1, detailed plan
+
+**A. Bill photo OCR (expenses)**
+- **Scan a bill:** on My claims, a "Scan a bill" button takes a photo or PDF. A new draft line is made at once
+  with the receipt attached and the status "Reading the bill…". The OCR runs after the commit, one at a time,
+  reusing `ai_ocr.read` (same local vision model; nothing leaves the server).
+- **What is read:** total amount, currency, bill date, merchant, tax number (GSTIN / VAT TRN) and tax amount.
+  The text model turns the OCR text into these fields; a plain rule finds the total if the model gives none.
+  The category is guessed from the merchant (fuel, food, hotel, travel…); the employee can change it.
+- **Trust:** the line is filled only where it is still empty; fields read from a photo are flagged "Read from a
+  photo: check it" until the employee saves the line. The OCR text shows under the receipt.
+- **Checks for HR (also for receipts added the old way):** "Claimed more than the bill" when the claimed amount is
+  above the bill's total; "Bill date outside the claim's days"; "Possible duplicate" for the same file
+  (sha256, already stored) or the same merchant + date + amount on another claim. Shown as badges to the
+  approver; nothing is blocked.
+- **WhatsApp:** after "Bill", a new first choice "New bill: read it for me" makes the line the same way and replies
+  with what was read ("₹1,240 · Shell · 3 Dec: added to your draft claim"). Attaching to an existing line stays.
+- **Model down / busy:** the line stays "Reading…"; a job retries every 10 min, up to 6 tries, then "Could not
+  read: fill it by hand". No vision model: the line is made empty at once with that note.
+- **Data:** new columns on `expense_lines`: `ocr_status`, `ocr_fields` (JSON), `ocr_text`, `ocr_tries`,
+  `ocr_at`. One migration. Hindi / Arabic texts for the new screen and WhatsApp words.
+
+**G. Gulf bank salary files**
+- Today: the UAE SIF, Saudi Mudad, Qatar and Oman SIF, and a generic bank list. Added as ready-made layouts in the
+  existing bank-file layout builder (HR can copy and change any of them):
+  Saudi Al Rajhi, SNB (AlAhli), SAB (SABB), Riyad Bank payroll files; UAE Emirates NBD SIF variant.
+- Gulf columns the builder lacks: IBAN, Iqama / national ID, basic, housing, other allowances, deductions, bank
+  code (SWIFT / routing), the employer's MOL / establishment ID. Checks: a Saudi IBAN is SA + 22, a UAE IBAN AE + 21,
+  with the IBAN check digits.
+- The layouts follow what each bank publishes; banks change them, so each says "check with your bank before the
+  first run" (as the SIF and Mudad files do today).
+
+**H. Integrations**
+- **Xero:** a fourth accounting app beside Zoho Books, QuickBooks and Tally, through Xero's OAuth 2. The same
+  pushes as the others: the payroll journal per month and approved expense claims as bills. Account mapping
+  screen reused.
+- **ClearTax:** its API needs a partner agreement, so the HRMS gives files in ClearTax's import templates:
+  24Q salary TDS (deductee rows and challans per quarter) and the Form 16 Part B data. A direct API later if
+  the client gets ClearTax partner access.
+
+**L. Load test (5,000 employees)**
+- A throwaway stack on its own port (5175, project `hrms-load`, its own database), never 5195 or 5185.
+- Seed: 5,000 employees in 3 entities (India + UAE + KSA), 40 departments, a month of camera / phone punches,
+  leaves, claims, a payroll run.
+- Measure (p50 / p95, 20 users at once): sign-in, dashboard, today's attendance, monthly attendance report,
+  employee list and search, payroll run for 5,000, payslip PDFs in bulk, bank file, camera events per second.
+- Targets: pages under 1 s at p95; a payroll run for 5,000 under 5 min; 50 camera events a second without a
+  backlog. Slow spots found are fixed (indexes, queries) in this batch; the results go in
+  `docs/LOAD_TEST_2026-12.md`. The stack is removed afterwards.
+
+### 34 batch 1: as built (2026-12-04, on 5195; 5185 when the user says)
+
+- **A bill OCR:** `services/bill_ocr.py`; `POST /api/expenses/scan-bill`; job `bill_ocr_retry`; migration
+  `b4d2e6f8a1c3` (expense_lines.ocr_*). "Scan a bill" on Expenses and on a claim; badges computed, nothing
+  blocked; a line with amount 0 can't be submitted. WhatsApp "New bill: read it for me" (en / hi / ar). Old-way
+  receipts are read too. A foreign-currency bill leaves the amount empty with a note. The expenses screens stay
+  English (they had no i18n). Live on 5195: a fuel bill photo read right (merchant, total, date, GSTIN, category).
+- **G Gulf bank files:** Saudi Al Rajhi / SNB / SAB / Riyad Bank (MoL/SAMA WPS wages file spec, tab-separated)
+  and Emirates NBD SIF, as layouts in the bank-file builder (`codes.region = "gulf"`); IBAN length + mod-97;
+  per-company settings (AppSetting `gulf_bank_files`); `GET /gulf/bank-file`, panel on Compliance. Check with the
+  bank before the first run; the IBAN → SARIE code list is to be confirmed.
+- **H:** Xero (granular scopes, ManualJournals, claims as ACCPAY bills, organisation picker), HTTP mocked in
+  tests, not tried on a real Xero yet. ClearTax: `GET /compliance/cleartax-24q.xlsx`, `GET /tax/cleartax-form16.xlsx`
+  (official form fields; ClearTax's own templates are not public).
+- **L load test:** `docs/LOAD_TEST_2026-12.md`, scripts in `scripts/loadtest/`. Payroll for 5,004 in 235 s, camera
+  link 50/s without backlog, org analytics 56 s → 0.8 s. Still over 1 s: whole-company lists (daily punches,
+  employee list, today, timesheets month view); next fix is paging / a site filter and 2+ workers.
+  Migration `d9b3f5a7c1e4` (payroll_records year/month index).
+- **Tests:** unit (new: test_bill_ocr 10, test_gulf_bank_files 10, test_xero_cleartax 7); Playwright smoke on 5195
+  33/33 (expenses, integrations, compliance, gulf, gulf_four, payouts, tax, wa_files, wa_selfservice, live_punches).
+
+### 34 batch 2, detailed plan (for approval, 2026-12-04)
+
+Order: **S → B → J → F → E1**. Each part: unit + smoke tests, then 5195; 5185 only when the user says.
+
+**S. Slow lists (from the 34 L load test)**
+- **Employee list:** `GET /api/employees?page&size&q&department_id&location_id&status` returns `{items, total}` when
+  `page` is given (50 a page); without `page` it answers as today, so nothing else breaks. The Employees page
+  pages and searches on the server.
+- **Pickers:** a light `GET /api/employees/pick?q=` (id, name, code, department; 20 matches) for the ~15 screens
+  whose dropdowns load the whole list today; they search as you type.
+- **Attendance today and daily punches:** open on HR's own site (the last choice is remembered), 100 rows a page,
+  with the counts (present / late / absent / out) worked out in SQL at the top. "All sites" stays possible, paged.
+- **Timesheets month view:** set-based rewrites of `timeguard.find_exceptions` and
+  `attendance_status.statuses_for_range_many` (one query each instead of one per person), 50 people a page.
+- **Workers:** the 5195 / 5185 stacks run 2 API workers like production (`WEB_CONCURRENCY`), and the DB pool is
+  sized to match (pool 10 + overflow 20).
+- **Check:** `scripts/loadtest/` again with 5,000 people: every page p95 under 1 s on 2 workers; the result is
+  added to `docs/LOAD_TEST_2026-12.md`.
+
+**B. Manpower planning and headcount budget**
+- **Plan:** per financial year and legal entity; lines per department × site × designation with the planned
+  headcount per month (or quarter) and the budgeted monthly cost (CTC) per head. Excel import / export.
+- **Approval:** draft → submitted → approved through the existing workflow engine (levels set by the company, e.g.
+  department head → Finance → Group HR), then locked. A change makes a new version; the old one is kept.
+- **Plan vs actual:** active headcount, open requisitions, accepted offers and joiners against the plan, and the
+  payroll cost against the budget; by entity, department and site, with the variance and "budget used %".
+- **Requisitions (§29):** a new-position requisition inside the plan follows its normal approval. One beyond the
+  plan is flagged "Over plan by N" and needs one extra level (Finance / Group HR). A replacement does not use
+  the plan.
+- Scoped HR per entity; HR screens in English; an MCP tool for the AI (`get_headcount_plan`). One migration.
+
+**J. Learning (LMS)**
+- The design in §14 "15 A. Learning: detailed plan" (2026-11-16, dropped then, wanted now), with its defaults:
+  - courses: PDF / images / video (upload 25 MB or a link) / text
+  - quizzes: 70 % pass mark, 3 attempts
+  - rules that assign by entity / site / department / designation / worker type, new joiners or everyone, with
+    due dates and repeats on expiry
+  - classroom sessions marked by the trainer (counts as passed)
+  - PDF certificates with a QR check, and a pass updates the skills matrix
+  - the safety induction before the first shift: the punch is recorded and flagged, not blocked
+  - reminders (3 days before, on the day, weekly while overdue; 30 days before expiry)
+  - the AI drafts quiz questions from a pasted policy
+- **Now for every kind of company:** categories also cover POSH, code of conduct, data privacy, product and sales
+  training, and onboarding for office staff; the induction-before-work rule is per company (off by default).
+- **WhatsApp:** "My training" in the self-service menu (due courses with links; reminders).
+- **Screens:** `/learning` (mine + team), the course player, `/learning/admin`. Learner screens in en / hi / ar
+  (and the F languages once added). One migration.
+
+**F. More languages**
+- **Wave 1 (proposed):** Marathi, Tamil, Telugu, Kannada, Bengali, Malayalam, Urdu (right to left). Bahasa
+  waits for Southeast Asia (C).
+- **Scope:** the same screens that have Hindi / Arabic today (~1,260 keys), the WhatsApp self-service texts,
+  in-app notifications, payslip and letter PDFs (Noto fonts per script, added to the backend image).
+- **How:** an AI translation per language, checked by `check-i18n` (every key, placeholders kept, no English left)
+  and WhatsApp's length limits; the picker marks them "(beta)" until a native speaker has reviewed them.
+  A review sheet per language like `docs/I18N_REVIEW_2026-12-02.csv`.
+
+**E1. App: notifications and install (the native app is E2, later)**
+- Today the web app is already installable (manifest, service worker, offline banner, offline punch).
+- **Added:** web push notifications. These are VAPID keys, a `push_subscriptions` table and a switch per person.
+  They work on Android Chrome and on iPhone (iOS 16.4+) once the app is added to the home screen. Events sent:
+  - leave decided
+  - payslip ready
+  - a visitor at the gate
+  - an approval waiting
+  - a training due
+- **Also:** an "Install the app" page with steps per phone, and the last payslip and leave balance kept for offline
+  viewing. One migration.
+- **E2 (later):** the same app wrapped with Capacitor for the Play Store / App Store. It needs the company's own
+  developer accounts.
+
+### 34 batch 2: as built (2026-12-04, on 5195; 5185 when the user says)
+
+- **S slow lists:** paged `/api/employees`, `/api/attendance/today`, `/api/attendance/daily-punches`, `/api/timesheets`
+  (old answers kept without `page`); `GET /api/employees/pick` (nothing typed: up to 200 by name); set-based
+  statuses / TimeGuard; 2 API workers, pool 10 + 20; scheduler on one worker (advisory lock). Load test with 5,000
+  people: every screen call p95 < 1 s (`docs/LOAD_TEST_2026-12.md`, section 34 S). No migration.
+- **B manpower:** `/manpower`, migration `e1c4a7d9f2b6`; plans per FY and entity, 1–5 approval levels set by the
+  company, versions, Excel, plan vs actual; requisitions over plan need an extra level. MCP `get_headcount_plan`.
+- **J learning:** `/learning`, `/learning/admin`, `/certificate/:number`, migration `f3a8c2e6b1d9`; courses, quiz,
+  rules, sessions, QR certificates, skills, induction flag (per company, off by default), WhatsApp "My training",
+  journey step `assign_course`.
+- **E1 push:** migration `a7d1f4b8c3e2` (`push_subscriptions`, `employees.push_enabled`); VAPID keys sealed in
+  app_settings; `push-sw.js` imported into the generated worker; `/install-app`; saved copy of the last payslip and
+  leave balance (localStorage, cleared at sign-out). Needs a real phone check.
+- **F languages:** mr, ta, te, kn, bn, ml, ur (beta) beside en / hi / ar; `backend/app/core/langs.py` and
+  `frontend/src/i18n/langs.js` hold the lists; sources in `docs/i18n_src/`, merge `backend/scripts/i18n_merge.py`;
+  review sheets `docs/I18N_REVIEW_<code>.csv`. Noto fonts in `backend/app/fonts`. A PDF bug (fpdf2 fallback
+  font garbling the next cell, seen on the Arabic payslip) fixed with `ShapedPDF`. HR-written content
+  (privacy notice, surveys, help categories, courses, vacancies) stays en / hi / ar. The client's WhatsApp / SMS
+  templates per language are on their side.
+
+### 34 batch 3, detailed plan (for approval, 2026-12-04)
+
+Order: **I → K → D**. Each part: unit + smoke tests, then 5195; 5185 only when the user says.
+
+**I. Field staff: visits and GPS tracking (with consent)**
+- **Limit to know:** a web app (PWA) can read the location only while it is open on the screen. Browsers stop it
+  in the background. True all-day background tracking needs the native app (E2, Capacitor background location).
+  So I is built in two steps.
+- **I1 now (web app):**
+  - Turned on per person by HR ("field staff"). The person agrees once (DPDP consent text, en / hi / ar + the
+    7 languages), and can see what is collected. Tracking only between their punch-in and punch-out; never off duty.
+  - **Visits:** "Start visit" / "End visit" at a customer or site, with the location, an optional photo and a note;
+    customer places saved by HR (name, address, radius) or added on the spot.
+  - **Trail while the app is open:** a point every 2–5 minutes (and on every visit), with accuracy; points with poor
+    accuracy or impossible speed are dropped.
+  - **Manager / HR:** a day map per person (route, visits, distance), a live "last seen" list of the team, a visits
+    report (Excel), and kilometres feeding the mileage claim in Expenses (prefilled, the person confirms).
+  - **Privacy:** trail points kept 90 days by default (company setting), then deleted by the daily retention job;
+    each view of a person's trail is audit-logged.
+  - Map: OpenStreetMap tiles (Leaflet), no Google key needed; the company can switch to its own tile server.
+- **I2 later (with E2):** background tracking in the native app, using the same APIs.
+- One migration (field_places, field_visits, location_points, field settings).
+
+**K. SOC 2 / ISO 27001 readiness pack**
+- **Documents** (in `docs/compliance/`, editable by the company):
+  - the ISMS scope and the information-security policy
+  - access control, password and 2-step, encryption and keys, backup and restore, change management, secure
+    development, incident response, business continuity, vendor management, data retention and deletion
+    (DPDP / GDPR), acceptable use
+  - a risk register, an asset inventory and the Statement of Applicability for ISO 27001:2022 (all 93 Annex A
+    controls: applies or not, and how)
+  - a SOC 2 control matrix (Security + Availability + Confidentiality criteria) mapped to the same controls
+- **Evidence from the HRMS itself**, as one "Evidence pack" download for HR / the auditor (Group HR only):
+  - users and roles, who has 2-step, admin accounts, last sign-in
+  - a quarterly **access review**: managers / HR confirm or remove each person's access; the result is signed and kept
+    (new, small)
+  - audit-log export for a period, security events, backup and restore-check history (§31), encryption status,
+    password / session policy, retention runs
+- **Gap list:** what the product covers, and what the company must do itself (HR training records, background
+  checks, physical security, vendor contracts, the auditor). The certificate itself comes from an audit firm.
+- One small migration for the access reviews.
+
+**D. Cloud mode: one separate stack per client**
+- **Control plane** (a separate small service, not inside the HRMS):
+  - sign-up page: company name, country, admin email + phone (verified), plan, a trial (14 days)
+  - provisioning: a new compose project per client from one template (its own database, files volume, keys,
+    backup service), a sub-domain `<client>.<your domain>`, HTTPS
+  - the system root (§20) of the new stack creates the client's first admin and sends the "set your password" link
+  - updates: a new version goes to a pilot client first, then all; a backup before each update; roll back on failure
+  - health and disk watch per client; a status page
+  - plans and limits (employees, modules such as payroll / hiring / learning, AI on or off)
+  - billing: monthly or yearly subscriptions, invoices with GST (India) / VAT (Gulf), reminders, a grace period,
+    then read-only, then suspended; data export on cancel and deletion after 30 days (with a confirmation)
+- **Inside the HRMS:** a "plan" setting the control plane sets (limits and modules shown / hidden), and a
+  "Billing" page for the client's admin (plan, invoices, upgrade).
+- **Sizing:** about 0.6–1 GB RAM per small client stack (API + worker + DB), so one 32 GB server holds roughly
+  20–30 small clients; bigger clients get their own server.
+- No change to the client-server (standalone) mode: the same images.
+- **Decisions (2026-12-04):** I1 now (visits + trail while open), background tracking later with E2; cloud clients
+  on the company's own server (datavivservers); billing through Razorpay subscriptions (Gulf: invoice + bank
+  transfer first); addresses `<client>.instavivai.com` (Cloudflare wildcard). D is built and tested locally first;
+  going to the server needs the user's access and OK; Razorpay in test mode until the user adds live keys.
+- **Change (2026-12-04, the user):** no domain part in D: no `<client>.instavivai.com`, no wildcard DNS, no automatic
+  HTTPS. Each client stack gets its own port on the server (like 5185 / 5195 today); the address / domain is set by
+  hand outside the HRMS when needed.
+
+### 34 batch 3: as built (2026-12-04, on 5195 and 5185)
+
+- **I1 field staff:** `/field` (10 languages), `/field/team`; migration `c8e2f6a4b1d3`; consent v1, points only while on
+  duty (a break counts, the user's choice 2026-12-04), accuracy / speed filters, visits with photos (encrypted),
+  day map (Leaflet + OpenStreetMap), last seen, visits Excel, km → mileage line (the person confirms), trail views
+  audit-logged, points deleted after 90 days (visits kept). Needs a real phone check.
+- **K compliance:** `docs/compliance/` (12 policies, risk register, asset inventory, ISO 27001:2022 SoA 92 / 93 apply,
+  SOC 2 matrix, gap list); `/access-review` (quarterly, signed result, Excel / PDF); `GET /api/evidence-pack`
+  (Group HR, ZIP of 17 files, no secrets). Migration `d4f8b2c6e9a1`.
+- **D cloud mode:** `controlplane/` (FastAPI, port 7100; sign-up + OTP, trial, per-client compose `hrms-c-<slug>` on
+  ports 5301–5399, keys sealed with CP_MASTER_KEY, updates with backup + automatic rollback, plans / limits pushed
+  with HMAC, Razorpay subscriptions + Gulf invoices, dunning to read-only / suspended, export, typed delete).
+  In the HRMS: `PlanGateMiddleware`, AppSetting `cloud.plan`, `/billing`; standalone (no plan) unchanged. Tested
+  end to end locally on port 5301 and removed. Not deployed: needs server access, Razorpay live keys, seller
+  details, prices, SMTP / MSG91 keys from the user.
+
+### 34: test round and 5185 (2026-12-04)
+
+- Every new screen walked in Chrome on 5195; 10 new Playwright specs (bill_ocr, gulf_bank_files, integrations_xero,
+  manpower, learning, field, access_review, push_install, langs_beta, slow_lists): 26 pass, 1 skip (no
+  PUBLIC_APP_URL on 5195 for the Xero sign-in link). 9 UI bugs fixed (access review refresh, certificate check on
+  Enter, /field title, new menu items and "Install app" in 10 languages, RTL name, phone layouts, manpower refresh).
+- Batches 1–3 on 5185 at 21:35 (backup `hrms-backups/5185/hrms-20261204-213408`; migrations up to `d4f8b2c6e9a1`
+  ran as hrms_app). Still to check: a real phone (push, GPS, camera, offline), native review of the 7 languages,
+  real Xero / ClearTax / bank / Razorpay.
+
+### 34 E2 + I2: the native app and background GPS, detailed plan (for approval, 2026-12-04)
+
+**Why:** a web app stops reading the location when it is closed, and web push does not work inside a native app.
+Field staff need all-day tracking while on duty, and workers want a store app with fingerprint sign-in.
+
+**Shape:** one Capacitor shell (Android first, iPhone after) around the same React app.
+- **The screens come from the company's own server.** Each client runs its own stack and version (standalone), so a
+  UI bundled in the store app would not match older or newer servers. The shell only adds the native parts.
+  It opens only the chosen company address; any other link opens in the phone's browser.
+- **First launch:** "Your company's address" (typed, or scanned from a QR code on HR's `/install-app` page).
+  The app checks `GET /api/public/app-info` (company name, logo, the oldest app version it accepts) and keeps it.
+  Settings → "Change company" (one company at a time).
+- **Offline:** a small screen built into the shell when the server can't be reached: punch with photo, kept and sent
+  later (the same queue rules as the web app's offline punch), and the last payslip / leave balance copy.
+
+**E2a. Android app (shell)**
+- Sign-in as today; the session is kept in the phone's secure store (Android Keystore / iOS Keychain), not in
+  web storage. Optional fingerprint / face unlock to open the app (the phone's own, nothing stored by us).
+- Camera: the native camera for bill scans, visit photos and documents; the live face punch stays as it is.
+- Files: downloads (payslips, letters, Excel; about 40 places use a browser download today) are saved and opened
+  with the phone's share / open sheet through one helper.
+- Notification taps and `hrms://` links open the right screen. Back button, pull to refresh, status bar.
+- Builds: Android in Docker on this PC (no Android Studio), a signed APK for testing on your phone (no Play Store
+  needed for testing), then an AAB for the Play Store.
+
+**E2b. App notifications (FCM; APNs through FCM for iPhone)**
+- `push_subscriptions` gets device tokens beside the web ones; the same events as E1 (leave decided, payslip, gate
+  visitor, approval waiting, training due), the same per-person switch.
+- **Who sends:** a store app has one Firebase project, so client servers can't each hold its key. A small
+  **push relay** on our own server (part of `controlplane/`) holds the key; each client server gets its own relay
+  key (HMAC-signed calls, the same as the control plane). The message carries only a short title and the screen to
+  open: no salary figures or personal data.
+
+**E2c (= I2). Background GPS for field staff**
+- Starts at punch-in, stops at punch-out, on consent withdrawal or when HR turns it off; never off duty (the server
+  already drops off-duty points). Breaks count, as for I1.
+- Android shows a fixed notification "Location on while you are on duty" (Android requires it). iPhone asks for
+  "Always" location with our purpose text.
+- A point every 2–5 min (company setting) or after 100 m of movement, whichever comes first. Points are kept on
+  the phone when offline and sent in batches (`POST /api/field/points`, which already takes batches with times).
+- **Fake GPS:** Android's mock-location flag is sent with each point; such points are flagged to the manager, not
+  dropped.
+- **Consent v2:** the text adds "also when the app is closed, while you are on duty"; people agree again before
+  background tracking starts (10 languages). The Play Store's background-location form and in-app disclosure
+  are prepared.
+
+**E2d. iPhone**
+- The same shell. It needs a Mac to build, so a cloud Mac build service and an Apple developer account
+  (USD 99 a year). Done after Android works.
+
+**Backend changes:** `GET /api/public/app-info`, device tokens on `push_subscriptions`, the relay sender, point
+fields `source` (web / app) and `mock`, consent v2, a QR code on `/install-app`. One migration.
+**Tests:** unit tests for the backend parts; the web parts in Chrome with the native layer faked; the APK on a real
+Android phone by the user (I can't run a phone emulator here reliably).
+**From the user:** a Firebase project (free) for push; a Google Play Console account (USD 25, once) only when
+publishing; later the Apple account. Testing the APK needs none of these, except push.
+- **Decisions (2026-12-04):** one common "HR Manager" app under our own store accounts (each client types or scans its
+  address); Android first, iPhone after Android works; app notifications through our own push relay.
+
+**E2a as built (2026-12-05, on 5195 only):**
+- `mobile/`: Capacitor 8 project, app id `com.dataviv.hrmanager` (fixed for ever once on the Play Store), name
+  "HR Manager", Android 8+ (minSdk 26, the code scanner needs it). Built with the local SDK + Gradle (not Docker).
+- Start screen (`mobile/www`, 10 languages): company address typed or scanned → checks
+  `GET /api/public/app/info` (name, logo, oldest app version) → warns on plain http → Open. Offline screen:
+  Try again / Change company.
+- `MainActivity`: the chosen address becomes Capacitor's `server.url`, so the company's own pages get the plugins;
+  `window.HRShell` (version, company, change company, retry). Change company wipes web storage, cookies, cache and
+  the kept sessions. No Android backup of app data.
+- Web app (`frontend/src/native`, `NativeApp.jsx`): downloads (all blob links and `window.open(blob)`) are saved
+  and opened with the share sheet; back button (closes the app on a first screen); `hrms://open/<path>` links; the
+  refresh key in the Android Keystore per company address; optional fingerprint / face lock after 5 minutes away
+  (Install app page → This app). The Install app page shows the QR code for the app (`GET /api/public/app/qr.png`).
+- Tested on an Android 15 emulator against 5195 (`http://10.0.2.2:5195`): start screen, company check, http
+  warning, sign-in, the session key in the Keystore (refresh after a stale token works), a company page can't
+  change the company, download → share sheet, back button (back, then close on Home), reopen keeps company and
+  session, lock on (PIN) → lock screen → unlock, Change company wipes everything, offline screen → Try again,
+  `hrms://open/leaves` (and `hrms://open//other.site` ignored). Fixed while testing: minSdk 26, the dark status
+  bar strip, the offline screen's own files, the old page now stopped after a company change.
+- Debug APK: `mobile/dist/hr-manager-1.0.0-debug.apk`. "Scan the code" was not tried (no camera on the emulator).
+- Not in E2a: pull to refresh; the offline punch inside the shell's own offline screen (once the company's site
+  has loaded, the web app's offline punch queue works as before); the native camera for scans (the web picker is
+  used; it opens the phone camera).
+
+## 35. greytHR gaps: reports, security certification, GPS (plan for approval, 2026-12-05)
+
+**Why:** greytHR's site checked in Chrome (2026-12-05; pricing lists 29 feature groups): 23 full here, 3 half
+(reports depth, certification, GPS when the app is closed), 2 missing (Unite marketplace, Payroll Pro). The user:
+pause the mobile app work (store, iPhone, push), and complete reports, security certification and GPS.
+**Decisions (2026-12-05):** GPS = both (web improvements + only background GPS in the existing Android app);
+certificate in Dataviv's name (product + cloud hosting), like greytHR.
+
+**A. Reports, analytics, QueryBuilder** (greytHR: 100+ MIS reports, payroll statement builder, QueryBuilder,
+reconciliation reports, dashboards)
+- **Report library:** 100+ ready reports by area (people, attendance, leave, payroll, statutory, expenses,
+  assets, hiring, exit, performance, learning, helpdesk, field, gate), with search and favourites. Each is a report
+  builder template (follows HR scope and field masking; can be copied, changed, shared, scheduled); the existing
+  statutory files (ECR, ESI, PT, 24Q / Form 138, registers) are listed in the same library.
+- **More datasets** (8 today → about 20): shifts and overtime, timesheets, field visits and km, hiring pipeline,
+  exits and F&F, learning, assets, gate, loans and advances, salary components per month, statutory per person
+  per month (PF / ESI / PT / LWF / TDS), expense lines, onboarding tasks, document expiry.
+- **QueryBuilder:** join datasets on the person (e.g. attendance days + paid days), calculated columns (safe
+  formulas: + − × ÷, round, if, days between), pivot (rows × columns) with totals. Still compiled safely, no SQL
+  typed by users.
+- **Payroll statement builder:** people × chosen components × months, totals, Excel.
+- **Reconciliation:** month-on-month salary change with the reason, attendance vs paid days, bank file vs net pay,
+  PF / ESI wages vs gross, headcount vs payslips, pending F&F.
+- **Dashboards:** a chart (bar / line / pie / number) on any saved report; pin to the HR or manager dashboard.
+- **Delivery:** the existing e-mail schedule, plus the file on WhatsApp; Excel / CSV / PDF. 10 languages.
+
+**B. Security certification (Dataviv: ISO 27001 + SOC 2 Type 2)**
+- **Controls dashboard** (`/compliance`, Group HR / security owner): about 30 live checks, green / red with the
+  evidence: 2-step on every admin, access review this quarter, backups and the restore check, dormant admin
+  accounts, leavers' access off within a day, policy sign-off %, training %, open incidents, vendor reviews due,
+  HTTPS on, unsafe settings off.
+- **Daily evidence record:** a snapshot of the checks every day, hash-chained (tamper evident), kept 13 months:
+  the record a SOC 2 Type 2 observation period needs.
+- **Policy sign-off:** people with HRMS access e-sign the policies, again each year.
+- **Security awareness course** in Learning (10 languages) with completion records.
+- **Registers in the app:** vendors (DPA, risk, review date), risks, incidents (exists), corrective actions,
+  internal audit and management review records.
+- **Product security scans:** dependency audit (pip-audit, npm audit), code scan (bandit), image scan (Trivy),
+  secret scan (gitleaks), SBOM, and an OWASP ZAP baseline scan of 5195; findings fixed. Each tool is a download:
+  asked first.
+- **`docs/compliance/DATAVIV_CERTIFICATION_PLAN.md`:** scope (product development + cloud hosting), the steps,
+  who audits (an accredited ISO certification body; a CPA firm for SOC 2), timeline (ISO 3–6 months; SOC 2 Type 1,
+  then Type 2 after a 3–12 month window), cost ranges to confirm with firms, and what Dataviv itself must do.
+
+**C. GPS live tracking**
+- **Web:** team live map (everyone on duty on one map, refresh 30 s, colour by last seen); alerts: arrived / left a
+  customer place, out of the allowed area on duty, no location for N minutes on duty (GPS off / no signal), stopped
+  for long; route replay with a time slider; keep the screen awake while tracking (Wake Lock); km per day report.
+- **Android (only background GPS = E2c):** a foreground service with the "Location on while you are on duty"
+  notice, only between punch-in and punch-out; a point every 2–5 min or 100 m; kept offline and sent in batches;
+  the mock-location flag; consent v2 in 10 languages. No store, no iPhone, no push (paused).
+- One migration (alerts, point source / mock, consent v2).
+
+**Order:** A → C → B (B's scans and the 13-month record start early). Unit + smoke tests; 5195 only; 5185 when
+the user says.
+
+### 35 A: reports, analytics and QueryBuilder, as built (2026-12-05, on 5195; 5185 when the user says)
+
+**QueryBuilder engine** (`services/report_engine.py`): this runs after the SQL, and the server checks every part on save and on run. A definition can now have:
+- `calc`: formula columns, up to 10. The formula is parsed safely; nothing reaches SQL.
+- `combine`: a second dataset joined on the groups. The join can keep all rows of the first part, only matches, or both. The second dataset's columns are named `r__<key>`.
+- `pivot`: one group's values become columns, with row totals.
+- `totals`: a totals row. Formulas are worked out again on it.
+- `chart`: bar, line, pie or one number.
+
+PDF export is added next to Excel and CSV, and works for schedules too. Masking applies to formula results as well.
+
+**Datasets:** there were 8, now there are 28 (`services/report_datasets.py`). The new ones:
+- overtime, timesheet sign-off, attendance corrections
+- field visits
+- hiring, candidates, requisitions
+- exits with F&F, learning
+- gate, visitors, material passes
+- loans, salary advances
+- salary lines (every payslip line, JSON lines expanded), statutory (PF/ESI/PT/LWF/TDS, UAN/IP/PAN masked)
+- onboarding tasks, the documents vault, shifts
+- people dates (birthdays, anniversaries)
+
+**Library:** 215 entries (`services/report_library.py`, `report_home.py`).
+- 7 old templates and 177 new ready-made definitions in 17 categories.
+- 31 links to existing report pages (ECR, ESIC, Form 16, registers, WPS and others).
+- 7 built-in pay checks (`services/report_reconcile.py`):
+  - salary change from last month, with the reason for each change
+  - attendance against paid days (the same rules as payroll)
+  - bank payments against net pay
+  - PF/ESI wages check
+  - headcount against payslips
+  - F&F pending
+  - payroll statement: people × pay lines (structure lines too) × up to 12 months, as columns or one row per month, with totals
+- Search, category chips and per-person favourites.
+
+**Dashboard pins:** up to 8 saved reports on HR's and managers' dashboards. Each one runs as the viewer and shows its chart or first rows.
+
+**Schedules:** a schedule can also tell people in the app and by push. It runs as each person, so they get only their own rows and masking. Those people must be ones the report is shared with. They download the file from the notification link.
+
+**Database:** migration `e7a3c9d1f5b2` adds `report_favourites`, `report_pins` and `saved_reports.recipient_ids`.
+
+**API:**
+- `GET /report-builder/library`
+- `POST`/`DELETE /report-builder/favourites/{key}`
+- `POST`/`DELETE /report-builder/reports/{id}/pin`
+- `GET /report-builder/pins`
+- `/report-builder/builtin/{key}/preview | run | components`
+
+**Screens:**
+- The report builder home is now the library.
+- The editor has three new steps: 6 formulas, 7 a second dataset (with its own filters), 8 layout and chart. It also has a PDF button and a pin button.
+- New page `/report-builder/check/:key` for the pay checks.
+- "My pinned reports" on the HR and manager dashboards.
+- Charts use the validated categorical colour order.
+- The report screens are English, like the other HR screens.
+
+**Tests:**
+- Unit: report_engine 22, report_reconcile 9, report_home 4, report_datasets 50, report_builder 35.
+- On 5195 Postgres, every library definition and every pay check ran: 185, none failed. Attendance-vs-paid and PF/ESI found 0 false differences on the test company.
+- Playwright: report_library_35a (2) and report_builder (3) pass.
+
+**Not possible from the data:**
+- Project/task timesheets: there is no time-entry model.
+- Km per day: it is worked out from the GPS trail and not stored. It comes with 35 C.
+- An early-leavers report: there is no such field.
+
+### 35 C: GPS live tracking, detailed plan (for approval, 2026-12-05)
+
+**What exists (34 I1):**
+- Field staff are turned on by HR, and each person gives consent (v1).
+- The trail is recorded only while the web app is open and the person is on duty (punch-in to punch-out). Points with bad accuracy or an impossible speed are dropped.
+- Visits at places, each with a photo.
+- Screens: a day map per person, a "last seen" list, and a visits report.
+- Mileage is offered in Expenses.
+- Points are purged after 90 days.
+
+**What is missing:**
+- Tracking when the app is closed.
+- A live map.
+- Alerts.
+- Route replay.
+- Keeping the screen awake.
+- Stored km per day.
+
+**C1. Live map (web, `/field/team?tab=live`)**
+- Everyone on duty on one map, refreshed every 30 s.
+- Each person's marker shows their initials and a label:
+  - "now" (≤ 10 min)
+  - "10–30 min ago"
+  - "no location > 30 min"
+  - "off duty"
+
+  Colour is never the only signal.
+- A side list with search, the open visit, km today and the latest alert. Clicking a person opens their route.
+- One batched query for the whole team. Today's "last seen" makes about 4 queries per person.
+
+**C2. Alerts** (new table `field_alerts`, kept with the points' retention)
+
+| Alert | When |
+|---|---|
+| Arrived at a place | The trail enters a saved place's radius, with 2 points inside. Not raised if a visit was started there. |
+| Left a place | The trail leaves the radius, or the visit ends. |
+| Out of the work area | On duty and outside the person's work area. HR draws a circle per person or per team. Empty means no check. |
+| No location | On duty and no point for N minutes (default 20). Causes: GPS off, no signal, or the phone off. |
+| Stopped long | Within 150 m for over N minutes (default 45), and not at a saved place. |
+| Fake location | The Android app reports a mock-location point. The point is kept and flagged. |
+| Tracking stopped | The person pressed Stop on the phone notice while on duty. |
+
+- The thresholds are in Field settings.
+- The same alert is raised once per stretch, not every point.
+- Each alert goes to the person's manager / field lead in the app, plus push if they turned it on (34 E1).
+- An "Alerts" tab lists the alerts with an "OK, seen" button.
+- A job every 5 min checks "no location". The other alerts are raised when points arrive.
+
+**C3. Route replay** (the Day tab)
+- A time slider and a play button (1×, 10×, 60×) that move a marker along the day's route.
+- Stops (≥ 10 min) and visits are marked on the route.
+- The km run to the slider's time is shown.
+
+**C4. Screen awake (web)**
+- On `/field`, while on duty, a "Keep the screen on" switch that uses the browser's Wake Lock.
+- It switches back on when the page is shown again.
+- A browser without Wake Lock says so.
+
+**C5. Km per day** (new table `field_days`)
+- One row per person per day: km, points, first and last point, minutes with no location, visits, alerts.
+- Written at punch-out and by a nightly job.
+- Uses for this row:
+  - a "Field days" dataset in the report builder (35 A), with library entries "Km per day" and "No-location time"
+  - the Excel export
+  - the mileage claim
+
+**C6. Android: background GPS only (E2c)**
+- **A native foreground service written in Java in our own code.** It uses Android's built-in LocationManager: no new library, no Google Play services, nothing downloaded beyond the existing SDK.
+- **When it runs:**
+  - Only for field staff with consent v2, between punch-in and punch-out.
+  - The web app inside the shell starts it through the `HRShell` bridge when the person is on duty.
+  - It stops at punch-out, when consent is withdrawn, on sign-out or change of company, or after 16 h.
+  - The server's answer to each batch also says when duty has ended.
+- **What the person sees:** a notice that can't be dismissed: "Location on while you are on duty", with a Stop button.
+- **Permissions:**
+  - "While using the app" location, `FOREGROUND_SERVICE_LOCATION` and notifications.
+  - **Not "Allow all the time"**: the service starts while the app is open and keeps running when it is closed.
+- **How points are taken and sent:**
+  - A point every 3 min (2–5 from settings) or every 100 m.
+  - Points are kept on the phone when offline (up to 48 h, the server's rule) and sent in batches every 5 min.
+  - Each point carries its mock-location flag.
+- **Sign-in key:** a narrow tracking key, not the sign-in token.
+  - `POST /field/tracking/start` issues it.
+  - It is valid only for sending that person's points, until punch-out or 16 h.
+  - The server stores only its hash. It is revoked on stop, withdraw or sign-out.
+- **Consent v2** text in 10 languages, mentioning that tracking continues while the app is closed during duty. Everyone agrees again.
+- **Battery:** a note with a link to battery settings, because some phones (Xiaomi, Oppo, Vivo) stop background apps.
+- **Not included:** restart after a reboot (the person opens the app again), store, iPhone, new push work.
+
+**Migration (one):**
+- `location_points.mock`, `location_points.provider` (gps / network / web)
+- `field_zones` (the work-area circles) and `field_staff.zone_id`
+- `field_alerts`
+- `field_days`
+- `field_staff.track_key_hash` and `track_key_until`
+
+**Tests:**
+- Unit: alert rules (enter/leave/stop/out of area/no location/mock, one per stretch), tracking key scope and expiry, field_days km, consent v2.
+- Playwright smoke: live map, alerts tab, replay slider, the wake-lock switch.
+- Emulator (hrms35): punch in, close the app, feed a route with `adb emu geo fix`, see the points and alerts on the live map; punch out and the service stops; a mock location raises the alert.
+- 5195 only. 5185 when the user says.
+
+### 35 C: GPS live tracking, as built (2026-12-05, on 5195; 5185 when the user says)
+
+**Backend** (migration `f3b9d5a7c1e4`):
+- `services/field_live.py`:
+  - alerts (arrived, left, out of area, no location, long stop, fake location, stopped), one per stretch
+  - the tracking key (hash only, 16 h, points only)
+  - the live map
+  - work areas
+  - replay stops
+  - `field_days`
+- Managers are notified only for the exceptions. Arrived and left are listed on the Alerts tab, not notified.
+- A job every 5 min checks "no location" (from the last point or the punch-in) and refreshes today's km. The nightly job settles the last 2 days.
+- `/field/live` is audit-logged when it is opened. The page's own 30 s refresh (`refresh=1`) is not logged again.
+- Report builder: the "Field days (km)" and "Field alerts" datasets.
+- Library entries:
+  - Km per day
+  - Km by person this month
+  - No-location time on duty
+  - Field alerts by kind
+  - Live map link
+
+**Web:**
+- `/field/team` tabs:
+  - **Live** (the default): coloured markers, also labelled with the state, a count per state, search and the side list.
+  - **Alerts**: filters and "OK, seen".
+  - **Last seen.**
+  - **Day map** with replay:
+    - a time slider
+    - 1× / 10× / 60× (minutes of the day per second)
+    - km so far
+    - stops of 10 min or more
+    - the day's alerts
+  - **Visits.**
+  - **Places.**
+  - **Work areas** (HR): circles from 100 m to 200 km, given per person on the Field staff tab.
+  - **Field staff.**
+  - **Settings:** no-location minutes and long-stop minutes.
+- `/field`:
+  - consent v2 in 10 languages (everyone agrees again)
+  - a "Keep the screen on" switch (Wake Lock); a browser without it says so
+  - in the Android app: the background status, the denied message and the battery-settings link
+
+**Android** (`TrackingService`, `TrackStore`, `HRShell` bridge):
+- A foreground location service with LocationManager. No new library.
+- The key is kept with Android Keystore AES-GCM. Points are queued offline.
+- **Sending:**
+  - The first point of a run is sent at once.
+  - After that, a batch goes every 5 min or every 20 points.
+  - Points are taken every 3 min or after a 100 m move, with fixes at most every 30 s.
+- **Stopping:**
+  - It stops when the server says the person is off duty.
+  - Stop on the notice raises "Tracking stopped".
+  - Change of company also stops it.
+
+**Tests (2026-12-05):**
+- **Unit:** 1719 passed; the field and report tests 80 passed.
+- **i18n check:** complete.
+- **Playwright on 5195:**
+  - `field_live_35c.spec.js` (new): the live map, alerts with "OK, seen", replay, work areas, settings, the background key, and the wake-lock switch.
+  - `field.spec.js`, `report_builder.spec.js` and `report_library_35a.spec.js` also pass: 12 passed.
+- **Emulator hrms35:**
+  - After punch-in, the app was closed (Home, then removed from recents). The route was fed with `adb emu geo fix`. The points arrived with source=background and raised "Out of the work area".
+  - A test-provider fix came in with mock=true and raised "Fake location".
+  - After punch-out, the next batch got "off duty", and the service stopped and cleared its key.
+- **Found and fixed during the emulator check:**
+  - Android was asked for fixes only every 3 min, so the 100 m rule never fired. Fixes now come at most every 30 s.
+  - The first point waited for the 5-minute batch. It is now sent at once.
+
+### 35 B: security certification (Dataviv: ISO 27001 + SOC 2 Type 2), detailed plan (for approval, 2026-12-05)
+
+**Honest frame:**
+- The software cannot give a certificate.
+  - ISO 27001 comes from an accredited certification body.
+  - The SOC 2 Type 2 report comes from a licensed CPA firm, after an observation period of 3–12 months.
+- B gives Dataviv four things:
+  - (1) the controls running in the product, with evidence every day
+  - (2) registers for the ISMS records
+  - (3) product security scans, with the findings fixed
+  - (4) the document set and a step-by-step plan for Dataviv as the organisation being audited
+- Scope of the certificate: HRMS product development, release and Dataviv-run cloud hosting.
+
+**Already there (reuse, don't rebuild):**
+- The 12 policies, the SoA (93 controls), the SOC 2 matrix (38 criteria), the risk register and the asset inventory in `docs/compliance/`. These were written for the customer company.
+- The access review (quarterly, signed).
+- The evidence pack ZIP with its SHA-256 manifest.
+- The auditor HR role (read only).
+- Two-step sign-in, sessions and sign-in history.
+- Watched backups with the restore check.
+- File and column encryption.
+- The breach log, retention and legal holds.
+- HR Policies with "I accept" (`policy_acks`), Learning (courses, quiz, rules, completions) and e-sign (28 R).
+
+**B1. Security controls dashboard** (`/security/controls`)
+- Who sees it:
+  - Group HR and the system root
+  - the auditor role, read only
+- About 30 live checks. Each one shows:
+  - the result (pass / fail / warn / "confirm by hand")
+  - the evidence
+  - an owner
+  - how to fix it
+  - its ISO 27001 Annex A and SOC 2 IDs
+- **Access:**
+  - Two-step on every HR / admin / system-root account.
+  - No dormant admin: no sign-in in 90 days.
+  - Leavers' access off within 1 day of the exit date.
+  - An access review signed this quarter.
+  - The number of system-root accounts.
+  - API keys younger than a year.
+  - SSO requires MFA (confirmed by hand).
+- **Sign-in:**
+  - The password policy is at least the minimum.
+  - Lockout is on.
+  - Sessions last 30 min or less.
+  - The production grace period is over.
+- **Logging:**
+  - The audit-log chain is intact (B2).
+  - The scheduler heartbeat.
+  - Alerts are on.
+  - The error rate in the last 24 h.
+- **Data:**
+  - The encryption key is set and files are encrypted.
+  - The last good backup is under 26 h old.
+  - A restore check ran in the last 35 days.
+  - An off-site copy exists (confirmed by hand).
+  - Retention runs are on time.
+- **Configuration:**
+  - HTTPS / TLS mode.
+  - No unsafe settings (debug, wildcard CORS, default secrets).
+  - `ICLOCK_ALLOW` and `SYSTEM_ALLOW_IPS` are set.
+  - CSP is enforced (B7).
+- **People:**
+  - Policy sign-off of the current versions is at least 95%.
+  - Security training is done within 12 months.
+  - An NDA is signed and a background check is recorded for people with HR/IT access.
+- **Registers:**
+  - Incidents past their deadline.
+  - Vendors past their review date.
+  - High risks not treated.
+  - Corrective actions overdue.
+  - An internal audit and a management review in the last 12 months.
+- **Product:**
+  - The age of the last scan, and its open high findings (B6).
+
+**B2. Daily evidence record** (tamper evident)
+- **Snapshots:**
+  - A nightly snapshot of every check goes into `control_snapshots`: the date, the results, `prev_hash` and `hash` (SHA-256 chain).
+  - Snapshots are kept 13 months. When the oldest ones are deleted, the chain anchor is kept.
+- **Audit-log digest:**
+  - Each day, a hash is made over that day's `audit_logs` rows together with the previous day's digest (`audit_digests`).
+  - A changed or deleted old row then breaks the chain.
+  - This closes the known limit "the audit log is not tamper evident" with no change to the hot write path.
+- **Checking the chain:**
+  - A "Verify" button.
+  - The chains are also verified every night: a break raises an alert and turns the check red.
+- **Evidence pack:** the snapshots, the digests and the verify result are added to the pack. This is the record a SOC 2 Type 2 observation period needs.
+
+**B3. Policy sign-off, every year**
+- HR Policies gain:
+  - a category "Information security"
+  - who must sign: everyone, or people with HR/admin access
+  - "sign again every 12 months"
+- The 12 policy documents are loaded as policies (English; the person signs the English text).
+- Reminders through the inbox, and the sign-off % per policy.
+- NDA / confidentiality goes through the existing e-sign, with a template.
+
+**B4. Security awareness course**
+- Seeded in Learning, in 10 languages:
+  - six short parts: passwords and 2-step, phishing, handling personal data, reporting an incident, clean desk / devices, using AI tools safely
+  - a 10-question quiz, pass at 80%
+- A yearly assignment rule for everyone with HR/admin access (all staff if HR chooses).
+- Completion records feed B1. The translations are to be checked by native speakers.
+
+**B5. Registers** (`/security/registers`, Group HR + system root; auditor read only)
+- **Vendors:**
+  - the service and the data shared
+  - the DPA, as a date and a file
+  - the vendor's own certificate and its expiry
+  - risk and owner
+  - review due, with a reminder
+- **Risks:**
+  - imported from `RISK_REGISTER.csv`
+  - likelihood × impact
+  - the treatment and the owner
+  - residual risk accepted by whom and when
+  - the review date
+- **Corrective actions:**
+  - the source: audit, incident, review or scan
+  - owner, due date, status and closing evidence
+- **Internal audits and management reviews:** the date, scope, who, findings (which become actions) and the file.
+- **Incidents:** the existing breach log gains a kind (security / privacy / both), so it is one list.
+
+**B6. Product security scans** (each tool is a download: it needs the user's OK first)
+- The tools:
+
+  | Tool | What it checks |
+  |---|---|
+  | `pip-audit` | Python dependencies |
+  | `npm audit` | Front-end dependencies (no download, but it sends the dependency list to the npm registry) |
+  | `bandit` | Python code |
+  | Trivy | Images |
+  | gitleaks | Secrets |
+  | syft | SBOM |
+  | OWASP ZAP baseline | A passive scan of 5195 only |
+
+- Findings are fixed, or written down with a reason.
+- Reports go in `docs/compliance/scans/<date>/`.
+- `scripts/security_scan.sh` repeats the run for each release.
+- B1 shows the last scan date and the open highs.
+
+**B7. Hardening** (from GAP_LIST's known limits)
+- CSP moves from report-only to enforced, after the reports on 5195 are checked.
+- Every export by full HR is written to the audit log.
+- Optional: ClamAV scanning of uploads. This is a download, so it needs an OK.
+
+**B8. Documents for Dataviv as the organisation**
+- **`docs/compliance/dataviv/`:**
+  - the scope statement, the 12 policies, the SoA, the risk register and the SOC 2 matrix
+  - all rewritten for Dataviv: development, release, hosting
+- **`docs/compliance/DATAVIV_CERTIFICATION_PLAN.md`:**
+  - the steps, and who does each one
+  - the timeline: ISO 3–6 months, with Stage 1 and Stage 2. SOC 2: Type 1, then Type 2 after a 3–12 month window.
+  - rough cost ranges, to confirm with 2–3 quotes
+  - how to choose the certification body and the CPA firm
+- **What Dataviv must do itself:**
+  - management sign-off and a named security owner
+  - background checks and NDAs
+  - staff laptop management (MDM)
+  - a hosting provider that is certified itself
+  - a yearly external penetration test
+  - an independent internal audit
+  - choosing and paying the auditors
+- **Gap found:**
+  - The code is not in version control (`git`).
+  - SOC 2 change management needs every change tracked and reviewed before release.
+  - Recommendation: a local `git init` with a simple review rule. A remote only with the user's OK.
+
+**Migration (one):**
+- `control_snapshots`
+- `audit_digests`
+- `sec_vendors`, `sec_risks`, `sec_actions`, `sec_reviews`
+- `hr_policies`: category, audience, `resign_months`
+- `data_breaches.kind`
+
+**Tests:**
+- Unit:
+  - each check (pass / fail)
+  - the snapshot and digest chain: a tampered row is detected
+  - the registers' rules
+  - signing policies again yearly
+  - the course rule
+- Playwright smoke: the dashboard, the registers, the policy sign-off, the course.
+- 5195 only. 5185 when the user says.
+
+**Order:** B2 first (the 13-month record should start early), then B1, B5, B3, B4, B7, B8. B6 runs when the tools are allowed.
+
+### 35 B: security certification, as built (2026-12-05, on 5195; 5185 when the user says)
+
+**What was built.**
+
+- **B2: the tamper-evident record.**
+  - Every night (00:20 UTC, job `security_controls`), `services/controls.py` does three things:
+    - It seals each finished day of the audit log as one SHA-256 hash. The hash covers that day's rows in id order and is chained to the day before (`audit_digests`).
+    - It records a snapshot of every check (`control_snapshots`). Snapshots are chained, kept for 400 days, and keep their anchor after the trim.
+    - It verifies both chains.
+  - A broken chain sends the monitoring alert "Security record changed".
+  - Days that retention has already trimmed are skipped when verifying.
+  - The audit write path is unchanged.
+- **B1: `/security/controls`.**
+  - About 40 live checks, grouped by area: access, sign-in, logging, data, configuration, people, registers and product. Each is mapped to ISO 27001 Annex A and SOC 2 criteria.
+  - The page shows counts, the state of both chains, the checks with their links, 90 days of history (stacked bars) and a daily record CSV. "Record now" makes a snapshot on demand.
+  - Five checks are confirmed by hand ("attest" with a note): off-site backup, SSO MFA, HTTPS/firewall, people checks and server patching. Each confirmation is valid for 92 or 366 days.
+- **B5: `/security/registers`.**
+  - Four registers:
+    - **Vendors:** DPA, certificates, review due and an encrypted file.
+    - **Risks:** before and after scores, accepted by whom and when, and a CSV import in the RISK_REGISTER layout.
+    - **Actions:** closing one needs evidence.
+    - **Audits and reviews:** internal audit, management review, pen test, scan and exercise, with a file.
+  - Group HR edits; the auditor HR role reads; every change is audit-logged.
+- **B3: policy sign-off.**
+  - Policies get the category "Information security", an "accept again every N months" setting (`resign_months`) and the audience "Only people with HR access" (`access_only`).
+  - An expired acceptance asks again and sends a daily notice. Staff don't see HR-only policies in the list.
+- **B4: the course.** A starter pack, added with one button, contains:
+  - The 12 policies as drafts. Edit their `<placeholders>` before publishing.
+  - The "Information security awareness" course: 6 parts and 10 questions in 10 languages, pass mark 80%, valid for 12 months, with a yearly rule for "People with HR access", a new Learning rule.
+  - The starter risk register.
+- **Incidents** now have a kind: personal data breach, security incident, or both.
+- **The evidence pack** now adds `controls_daily.csv`, `audit_digests.csv`, `controls_now.json` and `register_*.csv`.
+- **B7:**
+  - The full CSP is enforced; `CSP_MODE=report` switches back to report-only. It now allows YouTube-nocookie frames and the face stream on `ws(s)://$http_host`.
+  - COOP and CORP are set to `same-origin`.
+  - Every file HR downloads is logged as `hr_export`; an auditor's download is still logged as `auditor_export`.
+  - ClamAV was **not** added (not approved).
+- **B6: scans.**
+  - `scripts/security_scan.sh` runs pip-audit, bandit, npm audit, Trivy, gitleaks, syft and the ZAP baseline. ZAP runs against 5195 only.
+  - The results are in `docs/compliance/scans/2026-12-05/` (SUMMARY.md).
+  - Fixed the same day:
+    - The nginx base is now on Alpine 3.24 with `apk upgrade`, and the build stage uses node 22.
+    - The backend is rebuilt with `--pull`, and setuptools is removed.
+    - xhtml2pdf is 0.2.29.
+    - Word resumes are parsed with defusedxml, with a size cap.
+    - `npm audit fix` was applied.
+    - `reports/` is kept out of the image.
+    - pytest moved to the controlplane dev requirements.
+  - Still open (recorded as actions on 5195): the SECRET_KEY written in `docker-compose.5185.yml`, Capacitor 8.6.3, PyJWT, non-root containers, react-router 7, vite 6, and the 5185 port bindings.
+- **B8: Dataviv's own kit.**
+  - It is in `docs/compliance/dataviv/`: scope with a shared-responsibility table, 11 policies, the SoA of 93 controls, 23 risks and the SOC 2 matrix.
+  - The plan is in `docs/compliance/DATAVIV_CERTIFICATION_PLAN.md`: steps, timeline, rough costs (get quotes), and what Dataviv must do itself.
+  - The certificate comes only from an accredited body, and the SOC 2 report only from a CPA firm.
+- **Git:** initialised with a full `.gitignore`. Nothing has been committed.
+
+**Migration:** `a6c2e8f4b1d3`, which adds 7 tables, `hr_policies.resign_months` and `data_breaches.kind`.
+
+**Tests.**
+
+- **Unit tests:**
+  - `test_security_controls.py` has 13 tests: checks, digest tamper (changed and deleted rows), the snapshot chain (counts too), the nightly alert, attest, risk fail and accept, registers, CSV import, policy re-sign, the starter pack and the evidence pack.
+  - `test_field_security.py` adds `hr_export`.
+  - Full unit suite: 1732 passed.
+- **Playwright smoke** `security_controls_35b.spec.js`: 3 tests, with a CSP-violation watch on 9 pages.
+- **Regression under the enforced CSP:** field, field_live_35c, kiosk, learning, live_punches, punch, privacy, report_builder and vault all pass.

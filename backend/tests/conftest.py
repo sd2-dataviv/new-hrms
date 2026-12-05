@@ -1,0 +1,176 @@
+"""Shared fixtures for the RBAC test suite.
+
+These are integration tests: they run against a live instance (the docker
+stack by default) rather than an in-process app, because the guarantees being
+protected are end-to-end ones — middleware, dependencies, DB filters and all.
+
+    pytest backend/tests -v
+    HR_API_URL=http://localhost:8020 pytest backend/tests -v
+
+IMPORTANT: token fixtures are session-scoped on purpose. /api/auth/login is
+rate limited to 10/min per IP, so a function-scoped login fixture would trip
+the limiter partway through the run and produce a wall of spurious 429
+failures. Logging in once per role per session keeps the suite well inside it.
+"""
+
+import os
+import time
+import uuid
+from datetime import date, timedelta
+
+import httpx
+import pytest
+
+from app.models.attendance import is_weekend_day
+# --api-report=FILE.html: a Playwright-style HTML report of the tests and their HTTP calls (tests/api_report.py)
+from api_report import *  # noqa: E402,F401,F403  (its pytest hooks)
+
+BASE_URL = os.environ.get("HR_API_URL", "http://localhost:8020")
+
+ADMIN = ("admin@company.com", "admin123")
+ALICE = ("alice@company.com", "employee123")   # employee, id 2
+BOB = ("bob@company.com", "employee123")       # employee, id 3
+
+
+def _portal_mode() -> str:
+    try:
+        return httpx.get(f"{BASE_URL}/api/auth/portal-config", timeout=10).json().get("portal_mode", "all_roles")
+    except Exception:
+        return "all_roles"
+
+
+def pytest_collection_modifyitems(config, items):
+    """Run each test against the portal mode it was written for.
+
+    PORTAL_MODE=hr_only (the default) refuses sign-in to employees and
+    managers, which most of this suite exercises; those tests need a backend
+    in PORTAL_MODE=all_roles (see README: `docker-compose.test.yml`).
+    Tests marked `hr_only` need the reverse. The mismatch is reported as a
+    skip with the reason, never as a silent pass.
+    """
+    if all(i.get_closest_marker("unit") is not None for i in items):
+        return
+    mode = _portal_mode()
+    for item in items:
+        if item.get_closest_marker("unit") is not None:
+            continue   # in-process: no live backend, so portal mode is irrelevant
+        wants_hr_only = item.get_closest_marker("hr_only") is not None
+        if mode == "hr_only" and not wants_hr_only:
+            item.add_marker(pytest.mark.skip(
+                reason=f"{BASE_URL} is PORTAL_MODE=hr_only; run the full suite against an "
+                       "all_roles backend: HR_API_URL=http://localhost:8021 (docker-compose.test.yml)"))
+        elif mode != "hr_only" and wants_hr_only:
+            item.add_marker(pytest.mark.skip(reason=f"{BASE_URL} is not PORTAL_MODE=hr_only"))
+
+
+@pytest.fixture(scope="session")
+def client():
+    with httpx.Client(base_url=BASE_URL, timeout=30.0) as c:
+        yield c
+
+
+def do_login(client, creds) -> dict:
+    """Log in, surviving the login rate limiter.
+
+    The suite legitimately logs in more often than a human would, so a fast
+    re-run can trip the 10/min limit and produce a wall of spurious failures.
+    Rather than weaken the limiter in the deployed app — it is a real control —
+    the suite waits out one window and retries.
+
+    Set RATE_LIMIT_ENABLED=false in a CI environment to skip this entirely.
+    """
+    for attempt in range(2):
+        r = client.post("/api/auth/login", json={"email": creds[0], "password": creds[1]})
+        if r.status_code == 200:
+            return r.json()
+        if r.status_code != 429:
+            pytest.fail(f"login failed for {creds[0]}: {r.status_code} {r.text[:200]}")
+        if attempt == 0:
+            time.sleep(61)   # one limiter window
+    pytest.fail(
+        f"login for {creds[0]} still rate limited after waiting. "
+        "Set RATE_LIMIT_ENABLED=false for test runs."
+    )
+
+
+def _token(client, creds) -> str:
+    return do_login(client, creds)["access_token"]
+
+
+@pytest.fixture(scope="session")
+def admin_token(client):
+    return _token(client, ADMIN)
+
+
+@pytest.fixture(scope="session")
+def alice_token(client):
+    return _token(client, ALICE)
+
+
+@pytest.fixture(scope="session")
+def bob_token(client):
+    return _token(client, BOB)
+
+
+@pytest.fixture(scope="session")
+def admin_id(client, admin_token):
+    return client.get("/api/auth/me", headers=auth(admin_token)).json()["id"]
+
+
+@pytest.fixture(scope="session")
+def outsider_id(admin_id):
+    """A real employee who does NOT report to Carol (the seeded manager).
+    Tests used to pass the non-existent id 5 here, which answered 404 before
+    any team-scope check ran — so the boundary was never actually tested."""
+    return admin_id
+
+
+@pytest.fixture(scope="session")
+def alice_id(client, alice_token):
+    return client.get("/api/auth/me", headers=auth(alice_token)).json()["id"]
+
+
+@pytest.fixture(scope="session")
+def bob_id(client, bob_token):
+    return client.get("/api/auth/me", headers=auth(bob_token)).json()["id"]
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ── Helpers for tests that create data ───────────────────────────────────────
+# The suite runs against a persistent database, so anything it creates must be
+# unique per run (or cleaned up) — otherwise the second run fails on leftovers
+# from the first ("name already exists", "overlaps an existing leave").
+
+def unique_name(prefix: str) -> str:
+    """`prefix` plus a short random suffix, e.g. "QA 3f9c2a"."""
+    return f"{prefix} {uuid.uuid4().hex[:6]}"
+
+
+def free_weekday(client, token: str, employee_id: int, start: date | None = None) -> date:
+    """First weekday on/after `start` not covered by the employee's pending or
+    approved leave — the backend rejects overlapping requests. Defaults to
+    about a year out, well clear of real leave."""
+    taken = [
+        (date.fromisoformat(r["start_date"]), date.fromisoformat(r["end_date"]))
+        for r in client.get(f"/api/leaves/history/{employee_id}", headers=auth(token)).json()
+        if r["status"] in ("pending", "pending_hr", "approved")
+    ]
+    day = start or date.today() + timedelta(days=365)
+    while is_weekend_day(day) or any(s <= day <= e for s, e in taken):
+        day += timedelta(days=1)
+    return day
+
+
+def reject_if_pending(client, admin_token: str, leave: dict) -> None:
+    """Clean up a leave a test created: rejecting frees its dates for reuse.
+    (An approved leave cannot be undone; free_weekday steps around those.)"""
+    if not leave:
+        return
+    # Re-read: the test may have approved or rejected it since it was created.
+    history = client.get(f"/api/leaves/history/{leave['employee_id']}", headers=auth(admin_token)).json()
+    current = next((r for r in history if r["id"] == leave["id"]), None)
+    if current and current["status"] in ("pending", "pending_hr"):
+        client.put(f"/api/leaves/{leave['id']}/reject", headers=auth(admin_token))

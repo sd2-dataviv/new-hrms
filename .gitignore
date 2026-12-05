@@ -1,0 +1,63 @@
+# Project files
+feedback
+test_1
+
+# Backend
+backend/venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/*.pyc
+backend/*.db
+backend/*.sqlite3
+backend/.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/*.local
+
+# build artefact, not source
+hr_upload_sso.zip
+
+
+# Root .env: the SMTP App password for the 5185 copy
+/.env
+
+# 35 B: git for change tracking. Secrets, data, builds and caches stay out.
+.env
+.env.*
+!.env.example
+!**/.env.example
+!**/.env.*.example
+.claude/settings.local.json
+*.log
+.mypy_cache/
+.pytest_cache/
+**/__pycache__/
+backend/.venv/
+backend/stored_documents/
+backend/employee_documents/
+backend/reports/
+demo_uploads/
+mobile/node_modules/
+mobile/dist/
+mobile/www/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/android/capacitor-cordova-android-plugins/build/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.dump
+*.sql.gz
+*.gpg
+*.zip
+# a stray Windows reserved name
+**/nul.css

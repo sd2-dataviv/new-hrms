@@ -1,0 +1,82 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}LETTER OF APPOINTMENT{% endblock %}
+
+{% block content %}
+  <div class="recipient">
+    <b>{{ employee.name }}</b><br>
+    {% if employee.phone %}{{ employee.phone }}<br>{% endif %}
+    {{ employee.email }}
+  </div>
+
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>Further to your acceptance of our offer, we are pleased to confirm your appointment with
+     {{ company.name }} as <b>{{ position or employee.designation }}</b>{% if employee.department %} in the
+     <b>{{ employee.department }}</b> department{% endif %}. This letter sets out the terms of your
+     appointment.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    {% if employee.id %}<tr><td class="k">Employee ID</td><td>{{ employee.code or ('EMP%04d' % employee.id) }}</td></tr>{% endif %}
+    <tr><td class="k">Designation</td><td>{{ position or employee.designation }}</td></tr>
+    {% if employee.department %}<tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>{% endif %}
+    <tr><td class="k">Employment Type</td><td>{{ employee.employment_type }}</td></tr>
+    {% if start_date %}<tr><td class="k">Date of Joining</td><td>{{ start_date }}</td></tr>
+    {% elif employee.join_date %}<tr><td class="k">Date of Joining</td><td>{{ employee.join_date }}</td></tr>{% endif %}
+    {% if has_manager is not defined or has_manager %}<tr><td class="k">Reporting Manager</td><td>{{ manager_name }}</td></tr>{% endif %}
+    <tr><td class="k">Place of Work</td><td>{{ site_name or company.address }}</td></tr>
+    {% if shift_text %}<tr><td class="k">Shift</td><td>{{ shift_text }}</td></tr>{% endif %}
+    {% if pay_basis and pay_basis != 'monthly' %}
+    <tr><td class="k">Pay</td><td>{{ pay_text }}</td></tr>
+    {% elif salary_table %}
+    <tr><td class="k">Gross Monthly Salary</td><td>{{ currency_label or 'INR' }} {{ salary_table.gross | inr }}</td></tr>
+    <tr><td class="k">Cost to Company (CTC)</td><td>{{ currency_label or 'INR' }} {{ salary_table.ctc_annual | inr }} a year ({{ salary_table.structure }})</td></tr>
+    {% elif employee.monthly_salary %}
+    <tr><td class="k">Gross Monthly Salary</td><td>{{ currency_label or 'INR' }} {{ (today_rule.gross if today_rule is defined and today_rule else employee.monthly_salary * 1.40) | inr }} (Basic {{ employee.monthly_salary | inr }} + HRA 40%)</td></tr>
+    {% endif %}
+  </table>
+
+  <p><b>Terms of Appointment</b></p>
+  <ol class="terms">
+    <li>You will report to {% if has_manager is not defined or has_manager %}<b>{{ manager_name }}</b>, {{ manager_designation }},{% else %}the manager HR assigns on your first day{% endif %} and will perform the
+        duties reasonably assigned to you commensurate with your position.</li>
+    <li>Your appointment is subject to satisfactory verification of the documents, references and
+        credentials submitted by you. Any misrepresentation may result in withdrawal of this
+        appointment.</li>
+    <li>Your remuneration is confidential and shall not be disclosed to any other employee or to
+        any third party except as required by law.</li>
+    <li>You shall not, during your employment or thereafter, disclose any confidential information,
+        trade secrets or proprietary data belonging to the Company or its clients.</li>
+    <li>All work product created by you in the course of your employment shall remain the exclusive
+        intellectual property of the Company.</li>
+    <li>You will be governed by the Company's policies as amended from time to time, including those
+        relating to attendance, leave, conduct and information security.</li>
+    <li>Either party may terminate this appointment by serving written notice as prescribed in the
+        Company's prevailing notice-period policy.</li>
+  </ol>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>We welcome you to {{ company.name }} and look forward to a long and rewarding association.
+     {% if accept_by %}Please sign this letter online, using the link we sent to your phone.{% else %}Please sign and return the duplicate copy of this letter in token of your acceptance.{% endif %}</p>
+{% endblock %}
+
+{% block signature %}
+  <table class="sign-table">
+    <tr>
+      <td>
+        For {{ company.name }}<br>
+        <div class="sign-line">&nbsp;</div>
+        <b>{{ manager_name }}</b><br>
+        {{ manager_designation }}
+      </td>
+      <td>
+        Accepted by<br>
+        <div class="sign-line">&nbsp;</div>
+        <b>{{ employee.name }}</b><br>
+        Date: ______________
+      </td>
+    </tr>
+  </table>
+{% endblock %}

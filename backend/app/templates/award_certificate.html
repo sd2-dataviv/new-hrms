@@ -1,0 +1,23 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}CERTIFICATE OF APPRECIATION{% endblock %}
+{% block subtitle %}<div class="subtitle">{{ subject|upper }}</div>{% endblock %}
+
+{% block content %}
+  <p style="text-align:center; font-size:11pt; margin-top:14pt;">This certificate is presented to</p>
+  <p style="text-align:center; font-size:20pt; font-weight:bold; color:#4f46e5; margin:6pt 0 10pt 0;">{{ employee.name }}</p>
+  <p style="text-align:center;">as <b>{{ subject }}</b>{% if effective_date %} for <b>{{ effective_date }}</b>{% endif %}{% if position %}
+     at <b>{{ position }}</b>{% endif %}, in recognition of outstanding work at <b>{{ company.name }}</b>{{ '' if company.name.endswith('.') else '.' }}</p>
+
+  <table class="info">
+    <tr><td class="k">Name</td><td>{{ employee.name }}</td></tr>
+    {% if employee.designation %}<tr><td class="k">Role</td><td>{{ employee.designation }}</td></tr>{% endif %}
+    {% if employee.department %}<tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>{% endif %}
+    {% if position %}<tr><td class="k">Site</td><td>{{ position }}</td></tr>{% endif %}
+    {% if effective_date %}<tr><td class="k">Period</td><td>{{ effective_date }}</td></tr>{% endif %}
+  </table>
+
+  {% if message %}<div class="note"><b>Why:</b> {{ message }}</div>{% endif %}
+
+  <p>Congratulations, and thank you.</p>
+{% endblock %}

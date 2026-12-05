@@ -1,0 +1,37 @@
+# AI HR Management System — Backend (FastAPI)
+FROM python:3.11-slim
+
+# PIP_DEFAULT_TIMEOUT / PIP_RETRIES: survive a slow or flaky link to PyPI
+# instead of failing (or hanging) on the first dropped connection.
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=100 \
+    PIP_RETRIES=10
+
+WORKDIR /app
+
+# No apt-get step. Every pinned dependency (bcrypt, cryptography, psycopg2-binary,
+# reportlab, Pillow, lxml, ...) ships a prebuilt manylinux wheel for Python 3.11,
+# so no compiler is needed. The old `apt-get install build-essential ...` pulled
+# ~84 MB (57 packages) from deb.debian.org on every uncached build, and on a slow
+# link apt stalled in a "Tried to start delayed item" loop that never finished.
+#
+# --only-binary=:all: keeps it that way: if a future dependency has no wheel the
+# build fails immediately with a clear pip error, rather than needing compilers.
+COPY requirements.txt .
+RUN pip install --only-binary=:all: -r requirements.txt && pip uninstall -y setuptools
+
+# App source.
+COPY . .
+
+EXPOSE 8020
+
+# Run migrations, seed (idempotent — skips if already seeded), then serve.
+# WEB_CONCURRENCY = uvicorn worker processes (default 1; production sets 2+ with
+# RUN_SCHEDULER=false and a separate scheduler container: docker-compose.prod.yml).
+# exec: uvicorn gets docker's stop signal directly and shuts down cleanly.
+# The production `scheduler` container runs the same image with
+#   python -m app.scheduler_main
+CMD ["sh", "-c", "alembic upgrade head && python seed.py && exec uvicorn app.main:app --host 0.0.0.0 --port 8020 --workers ${WEB_CONCURRENCY:-1}"]

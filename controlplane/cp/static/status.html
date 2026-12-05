@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRMS cloud status</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; }
+  main { max-width: 520px; margin: 60px auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; text-align: center; }
+  .big { font-size: 22px; font-weight: 700; } .ok { color: #047857; } .degraded { color: #b45309; } .down { color: #b91c1c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>HRMS cloud status</h1>
+  <p class="big" id="state" role="status" aria-live="polite">Checking…</p>
+  <p id="detail"></p>
+</main>
+<script>
+const words = { ok: 'All systems working', degraded: 'Some accounts have a problem', down: 'Service problem' }
+async function load() {
+  try {
+    const d = await (await fetch('/api/status')).json()
+    document.getElementById('state').textContent = words[d.status] || d.status
+    document.getElementById('state').className = 'big ' + d.status
+    document.getElementById('detail').textContent = `${d.healthy} of ${d.stacks} accounts healthy · checked ${new Date(d.time).toLocaleString()}`
+  } catch { document.getElementById('state').textContent = 'The status page can’t reach the service'; document.getElementById('state').className = 'big down' }
+}
+load(); setInterval(load, 60000)
+</script>
+</body>
+</html>

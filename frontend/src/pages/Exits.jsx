@@ -1,0 +1,1227 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  DoorOpen, Plus, Settings2, Search, Loader2, ArrowLeft, Check, X, AlertTriangle, CalendarDays, ClipboardList, HardHat,
+  Wallet, FileText, Power, Undo2, ExternalLink, MessageSquare, Pencil, UserMinus, CheckCircle2, Package,
+} from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../services/api'
+import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
+import { useAuth } from '../context/AuthContext'
+import { errorText, fieldErrors } from '../services/errors'
+import { money } from '../services/money'
+import {
+  FieldError, errProps, usePeople, personText, fmtDay, fmtWhen, todayIso, daysBetween, ProgressBar,
+} from '../components/journeyCommon'
+import {
+  useExitMeta, ExitStatusBadge, ExitKindBadge, lastDayText, shortfallText, ExitTimeline, NOTICE_COUNTRIES, RATING_KEYS,
+} from '../components/exitCommon'
+import { AssetStatusBadge, assetMoney } from '../components/assetCommon'
+import RehireForm from '../components/RehireForm'      // roadmap 21
+
+/* Phase 13: exits, for HR and managers.
+ *   /exits       the open exits (filters: status, kind, search); HR also: people on notice without an exit,
+ *                "Start an exit", Exit settings (notice days per country, alumni days), the exit interview totals
+ *   /exits/:id   one exit: dates and notice, the manager's acknowledgement, HR's approval (last day + shortfall),
+ *                withdraw, clearance (the exit journey), PPE to collect, F&F, letters, end access, the interview
+ * The server checks every rule again; these screens help people get it right first time. */
+
+const STATUS_FILTERS = [
+  ['open', 'Open (not finished)'], ['requested', 'Waiting for the manager'], ['acknowledged', 'Waiting for HR'],
+  ['approved', 'Approved: on notice'], ['completed', 'Left'], ['withdrawn', 'Withdrawn'], ['cancelled', 'Cancelled: stayed'], ['all', 'All'],
+]
+const REFRESH_KEYS = [['exits'], ['exit-suggestions'], ['exit-interview-summary'], ['inbox'], ['inbox-count'], ['my-exit'],
+  ['journeys'], ['journey']]
+
+function useWide(query = '(min-width: 768px)') {
+  const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : true)
+  const [wide, setWide] = useState(get)
+  useEffect(() => {
+    if (!window.matchMedia) return undefined
+    const m = window.matchMedia(query)
+    const on = () => setWide(m.matches)
+    m.addEventListener?.('change', on)
+    return () => m.removeEventListener?.('change', on)
+  }, [query])
+  return wide
+}
+
+function useDebounced(value, ms = 300) {
+  const [v, setV] = useState(value)
+  useEffect(() => { const h = setTimeout(() => setV(value), ms); return () => clearTimeout(h) }, [value, ms])
+  return v
+}
+
+// After an exit changed: the new view in the cache, everything that shows it refreshed
+function useApply(id) {
+  const qc = useQueryClient()
+  return (data) => {
+    if (data?.id) qc.setQueryData(['exit', String(id)], data)
+    qc.invalidateQueries({ queryKey: ['exit', String(id)] })
+    for (const key of REFRESH_KEYS) qc.invalidateQueries({ queryKey: key })
+  }
+}
+
+// Field errors the form shows next to its inputs; the rest as one line (and a toast)
+function splitErrors(e, shown, fallback) {
+  const fe = fieldErrors(e)
+  const text = errorText(e, fallback)
+  const hidden = Object.keys(fe).filter((k) => !shown.includes(k))
+  return { fields: fe, text: Object.keys(fe).length && !hidden.length ? '' : text, toast: text }
+}
+
+function FormError({ text, testid }) {
+  if (!text) return null
+  return (
+    <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid={testid}>
+      <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 break-words">{text}</span>
+    </p>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── HR: start an exit */
+
+function StartExit({ prefill, labels, kinds, onCancel }) {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const people = usePeople(true)
+  const [f, setF] = useState({ employee_id: '', kind: '', last_day: '', reason: '', note: '' })
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const firstRef = useRef(null)
+  useEffect(() => {
+    if (prefill) setF((o) => ({ ...o, employee_id: String(prefill.employee_id || ''), kind: prefill.kind || o.kind, reason: prefill.reason || o.reason }))
+    setErrors({})
+    setError('')
+    firstRef.current?.focus()
+  }, [prefill])
+  const set = (k) => (e) => { setF((o) => ({ ...o, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined, employee_id: k === 'employee_id' ? undefined : er.employee_id })) }
+  const start = useMutation({
+    mutationFn: (body) => api.post('/api/exits', body).then((r) => r.data),
+    onSuccess: (data) => {
+      toast.success(`Exit started for ${data?.employee?.name || 'them'}: ${lastDayText(data).toLowerCase()}`)
+      for (const key of REFRESH_KEYS) qc.invalidateQueries({ queryKey: key })
+      if (data?.id) navigate(`/exits/${data.id}`)
+    },
+    onError: (e) => {
+      const r = splitErrors(e, ['employee_id', 'kind', 'last_day', 'reason', 'note'], 'Could not start the exit')
+      setErrors(r.fields)
+      setError(r.text)
+      toast.error(r.toast)
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = {}
+    if (!f.employee_id) errs.employee_id = 'Choose the person.'
+    if (!f.kind) errs.kind = 'Choose why they are leaving.'
+    if (!f.last_day) errs.last_day = 'Pick their last working day.'
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) {
+      document.getElementById(errs.employee_id ? 'ex-employee' : errs.kind ? 'ex-kind' : 'ex-last-day')?.focus()
+      return
+    }
+    start.mutate({
+      employee_id: Number(f.employee_id), kind: f.kind, last_day: f.last_day,
+      reason: f.reason.trim() || null, note: f.note.trim() || null,
+    })
+  }
+  const choices = kinds.filter((k) => k !== 'resignation')
+  return (
+    <form className="card p-4 space-y-4" onSubmit={submit} noValidate data-testid="ex-start-form" aria-labelledby="ex-start-title">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 id="ex-start-title" className="section-title mb-0">Start an exit</h2>
+          <p className="text-xs text-slate-500 mt-0.5">For a termination, end of contract, absconding, retirement, death or not confirmed. It is approved straight away and the clearance checklist starts. Resignations come from the employee.</p>
+        </div>
+        <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
+          aria-label="Close the start form" onClick={onCancel}><X size={16} /></button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="sm:col-span-2">
+          <label htmlFor="ex-employee" className="label">Who is leaving</label>
+          <select id="ex-employee" ref={firstRef} className="input min-h-11 sm:min-h-0" value={f.employee_id} onChange={set('employee_id')}
+            disabled={people.isLoading || start.isPending} {...errProps('ex-employee', errors.employee_id)}>
+            <option value="">{people.isLoading ? 'Loading people…' : 'Choose a person'}</option>
+            {(people.data || []).map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}{p.designation ? ` · ${p.designation}` : ''}</option>)}
+          </select>
+          <FieldError id="ex-employee-error" text={errors.employee_id} />
+          {people.isError && <LoadError compact error={people.error} onRetry={people.refetch} retrying={people.isFetching} fallback="Could not load the list of people" testId="ex-employee-load-error" />}
+        </div>
+        <div>
+          <label htmlFor="ex-kind" className="label">Kind of exit</label>
+          <select id="ex-kind" className="input min-h-11 sm:min-h-0" value={f.kind} onChange={set('kind')} disabled={start.isPending} {...errProps('ex-kind', errors.kind)}>
+            <option value="">Choose…</option>
+            {choices.map((k) => <option key={k} value={k}>{labels.kinds[k] || k}</option>)}
+          </select>
+          <FieldError id="ex-kind-error" text={errors.kind} />
+        </div>
+        <div>
+          <label htmlFor="ex-last-day" className="label">Last working day</label>
+          <input id="ex-last-day" type="date" className="input min-h-11 sm:min-h-0" value={f.last_day} onChange={set('last_day')} disabled={start.isPending}
+            {...errProps('ex-last-day', errors.last_day)} />
+          <FieldError id="ex-last-day-error" text={errors.last_day} />
+          {f.last_day && f.last_day < todayIso() && !errors.last_day && <p className="text-xs text-amber-700 mt-1">That day is in the past: access ends straight after approval.</p>}
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="ex-reason" className="label">Reason <span className="font-normal text-slate-400">(optional; HR only)</span></label>
+          <textarea id="ex-reason" rows={2} className="input" maxLength={2000} value={f.reason} onChange={set('reason')} disabled={start.isPending}
+            placeholder="e.g. Contract ended on 30 Nov" {...errProps('ex-reason', errors.reason)} />
+          <FieldError id="ex-reason-error" text={errors.reason} />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="ex-note" className="label">Note to them <span className="font-normal text-slate-400">(optional)</span></label>
+          <input id="ex-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={f.note} onChange={set('note')} disabled={start.isPending}
+            {...errProps('ex-note', errors.note)} />
+          <FieldError id="ex-note-error" text={errors.note} />
+        </div>
+      </div>
+      <FormError text={error} testid="ex-start-error" />
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={start.isPending} data-testid="ex-start-submit">
+          {start.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserMinus size={15} aria-hidden="true" />} Start exit
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── HR: exit settings */
+
+function ExitSettings({ onClose }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['exit-settings'], queryFn: () => api.get('/api/exits/settings').then((r) => r.data) })
+  const [notice, setNotice] = useState(null)
+  const [alumni, setAlumni] = useState('')
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!q.data) return
+    setNotice(Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [cc, String(q.data.notice_days?.[cc] ?? '')])))
+    setAlumni(String(q.data.alumni_days ?? ''))
+  }, [q.data])
+  const save = useMutation({
+    mutationFn: (body) => api.put('/api/exits/settings', body).then((r) => r.data),
+    onSuccess: (data) => { qc.setQueryData(['exit-settings'], data); setErrors({}); setError(''); toast.success('Exit settings saved') },
+    onError: (e) => {
+      const r = splitErrors(e, [...NOTICE_COUNTRIES.map(([cc]) => `notice_days.${cc}`), 'alumni_days'], 'Could not save the exit settings')
+      setErrors(r.fields)
+      setError(r.text)
+      toast.error(r.toast)
+    },
+  })
+  const whole = (v, max) => /^\d+$/.test(String(v).trim()) && Number(v) <= max
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = {}
+    for (const [cc] of NOTICE_COUNTRIES) if (!whole(notice[cc], 180)) errs[`notice_days.${cc}`] = '0 to 180 days'
+    if (!whole(alumni, 1095)) errs.alumni_days = '0 to 1095 days (3 years)'
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) return
+    save.mutate({ notice_days: Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [cc, Number(notice[cc])])), alumni_days: Number(alumni) })
+  }
+  return (
+    <section className="card p-4 space-y-4" data-testid="ex-settings" aria-labelledby="ex-settings-title">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 id="ex-settings-title" className="section-title mb-0">Exit settings</h2>
+          <p className="text-xs text-slate-500 mt-0.5">The notice period after confirmation, by country (during probation the probation policy's notice applies). Alumni: how long a former employee can still sign in to download payslips and letters.</p>
+        </div>
+        <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
+          aria-label="Close the exit settings" onClick={onClose}><X size={16} /></button>
+      </div>
+      {q.isLoading || (!notice && !q.isError) ? <LoadingSpinner /> : q.isError ? (
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the exit settings" testId="ex-settings-load-error" />
+      ) : (
+        <form className="space-y-4" onSubmit={submit} noValidate>
+          <fieldset>
+            <legend className="text-xs font-medium text-slate-600 mb-2">Notice period (days)</legend>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              {NOTICE_COUNTRIES.map(([cc, name]) => {
+                const k = `notice_days.${cc}`
+                return (
+                  <div key={cc}>
+                    <label htmlFor={`ex-notice-${cc}`} className="label">{name}</label>
+                    <input id={`ex-notice-${cc}`} type="number" inputMode="numeric" min={0} max={180} className="input min-h-11 sm:min-h-0" dir="ltr"
+                      value={notice[cc]} disabled={save.isPending}
+                      onChange={(e) => { const v = e.target.value; setNotice((n) => ({ ...n, [cc]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }}
+                      {...errProps(`ex-notice-${cc}`, errors[k])} />
+                    <FieldError id={`ex-notice-${cc}-error`} text={errors[k]} />
+                  </div>
+                )
+              })}
+            </div>
+          </fieldset>
+          <div className="max-w-xs">
+            <label htmlFor="ex-alumni-days" className="label">Alumni access (days after the last day)</label>
+            <input id="ex-alumni-days" type="number" inputMode="numeric" min={0} max={1095} className="input min-h-11 sm:min-h-0" dir="ltr"
+              value={alumni} disabled={save.isPending} onChange={(e) => { setAlumni(e.target.value); setErrors((er) => ({ ...er, alumni_days: undefined })) }}
+              {...errProps('ex-alumni-days', errors.alumni_days)} />
+            <FieldError id="ex-alumni-days-error" text={errors.alumni_days} />
+            <p className="text-xs text-slate-400 mt-1">365 = a year. 0 = no sign-in after the last day.</p>
+          </div>
+          <FormError text={error} testid="ex-settings-error" />
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose}>Close</button>
+            <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="ex-settings-save">
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Save settings
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── HR: on notice, no exit yet */
+
+function Suggestions({ onStart, labels }) {
+  const q = useQuery({ queryKey: ['exit-suggestions'], queryFn: () => api.get('/api/exits/suggestions').then((r) => r.data) })
+  if (q.isLoading) return null
+  if (q.isError) return <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the people on notice" testId="ex-suggestions-load-error" />
+  const rows = q.data || []
+  if (!rows.length) return null
+  return (
+    <section className="card p-4 border-amber-200 bg-amber-50/40" data-testid="ex-suggestions" aria-labelledby="ex-sugg-title">
+      <h2 id="ex-sugg-title" className="section-title mb-1">On notice, no exit yet</h2>
+      <p className="text-xs text-slate-600 mb-3">They are marked "on notice" (for example not confirmed after probation) but nobody has started their exit. Start it to agree the last day and run the clearance.</p>
+      <ul className="divide-y divide-amber-100">
+        {rows.map((s) => (
+          <li key={s.employee_id} className="py-2 flex flex-col sm:flex-row sm:items-center gap-2" data-testid={`ex-suggestion-${s.employee_id}`}>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-slate-900 break-words">{s.name}{s.employee_code && <span className="ms-1.5 font-mono text-xs text-slate-400" dir="ltr">#{s.employee_code}</span>}</p>
+              <p className="text-xs text-slate-500">{s.reason || labels.kinds[s.kind] || s.kind}</p>
+            </div>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => onStart(s)}
+              data-testid={`ex-suggestion-start-${s.employee_id}`} aria-label={`Start exit for ${s.name}`}>
+              <UserMinus size={15} aria-hidden="true" /> Start exit
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── HR: exit interview totals */
+
+function Bar({ value, max, label, tone = 'bg-brand-500' }) {
+  const pct = max ? Math.max(0, Math.min(100, (Number(value) / max) * 100)) : 0
+  return (
+    <div className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden" role="img" aria-label={label}>
+      <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+function InterviewSummary({ labels }) {
+  const q = useQuery({ queryKey: ['exit-interview-summary'], queryFn: () => api.get('/api/exits/interviews/summary').then((r) => r.data) })
+  const s = q.data
+  const reasons = Object.entries(s?.reasons || {}).slice(0, 5)
+  const top = reasons.length ? Math.max(...reasons.map(([, n]) => n)) : 0
+  const back = s?.would_return || { yes: 0, no: 0 }
+  return (
+    <section className="card p-4 space-y-4" data-testid="ex-interview-summary" aria-labelledby="ex-ivs-title">
+      <div>
+        <h2 id="ex-ivs-title" className="section-title mb-0 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Exit interviews</h2>
+        <p className="text-xs text-slate-500 mt-0.5">Totals of every answer, anonymous ones included. Managers never see these.</p>
+      </div>
+      {q.isLoading ? <LoadingSpinner /> : q.isError ? (
+        <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the exit interview totals" testId="ex-ivs-load-error" />
+      ) : !s?.responses ? (
+        <p className="text-sm text-slate-500" data-testid="ex-ivs-empty">No exit interviews yet. People leaving fill one in on their exit page (it is optional).</p>
+      ) : (
+        <>
+          <p className="text-sm text-slate-700"><span className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid="ex-ivs-responses">{s.responses}</span> {s.responses === 1 ? 'answer' : 'answers'}</p>
+          {reasons.length > 0 && (
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Top reasons</h3>
+              <ul className="space-y-1.5" data-testid="ex-ivs-reasons">
+                {reasons.map(([k, n]) => (
+                  <li key={k} className="text-sm">
+                    <div className="flex justify-between gap-2"><span className="text-slate-700 min-w-0 break-words">{labels.reasons[k] || k}</span><span className="tabular-nums text-slate-500">{n}</span></div>
+                    <Bar value={n} max={top} label={`${labels.reasons[k] || k}: ${n}`} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Average rating (1 to 5)</h3>
+            <ul className="space-y-1.5" data-testid="ex-ivs-ratings">
+              {RATING_KEYS.map((k) => {
+                const v = s.average?.[k]
+                const tone = v == null ? 'bg-slate-200' : v < 2.5 ? 'bg-red-500' : v < 3.5 ? 'bg-amber-500' : 'bg-emerald-500'
+                return (
+                  <li key={k} className="flex items-center gap-2 text-sm" data-testid={`ex-ivs-rating-${k}`}>
+                    <span className="w-24 shrink-0 text-slate-700">{labels.ratings[k] || k}</span>
+                    <Bar value={v || 0} max={5} tone={tone} label={`${labels.ratings[k] || k}: ${v == null ? 'no answers' : `${v} of 5`}`} />
+                    <span className="w-9 text-end tabular-nums text-slate-600">{v == null ? '—' : Number(v).toFixed(1)}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Would come back</h3>
+            <p className="text-sm text-slate-700" data-testid="ex-ivs-return">
+              <span className="font-semibold text-emerald-700">{back.yes} yes</span> · <span className="font-semibold text-red-700">{back.no} no</span>
+            </p>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── the list */
+
+function ClearanceText({ c, testid }) {
+  if (!c) return null
+  if (!c.journey_id) return <span className="text-xs text-slate-400" data-testid={testid}>No clearance yet</span>
+  if (c.done) return <span className="text-xs font-medium text-emerald-700" data-testid={testid}>Clearance done</span>
+  return <span className="text-xs text-slate-600" data-testid={testid}>Clearance: <b className="font-semibold text-amber-800">{c.open} open</b> of {c.total}</span>
+}
+
+function ExitCard({ x, labels }) {
+  return (
+    <li data-testid={`exit-${x.id}`}>
+      <Link to={`/exits/${x.id}`} className="card block p-3 hover:border-brand-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 min-h-11">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="font-medium text-slate-900 me-auto min-w-0 break-words">{x.employee?.name}</p>
+          <ExitStatusBadge status={x.status} testid={`exit-status-${x.id}`} />
+        </div>
+        <p className="text-xs text-slate-500 mt-0.5 break-words">
+          {[x.employee?.designation, x.employee?.department].filter(Boolean).join(' · ')}
+          {x.employee?.employee_code && <span className="ms-1.5 font-mono text-slate-400" dir="ltr">#{x.employee.employee_code}</span>}
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ExitKindBadge kind={x.kind} labels={labels} />
+          <span className="text-xs text-slate-700 inline-flex items-center gap-1" data-testid={`exit-day-${x.id}`}><CalendarDays size={12} aria-hidden="true" /> {lastDayText(x)}</span>
+          <ClearanceText c={x.clearance} testid={`exit-clearance-${x.id}`} />
+        </div>
+      </Link>
+    </li>
+  )
+}
+
+function ExitTable({ rows, labels, showClearance }) {
+  return (
+    <div className="card overflow-x-auto" data-testid="exits-table">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+          <tr>
+            <th scope="col" className="px-4 py-2 text-start font-semibold">Person</th>
+            <th scope="col" className="px-4 py-2 text-start font-semibold">Kind</th>
+            <th scope="col" className="px-4 py-2 text-start font-semibold">Status</th>
+            <th scope="col" className="px-4 py-2 text-start font-semibold">Last day</th>
+            {showClearance && <th scope="col" className="px-4 py-2 text-start font-semibold">Clearance</th>}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.map((x) => (
+            <tr key={x.id} data-testid={`exit-${x.id}`} className="hover:bg-slate-50/60">
+              <td className="px-4 py-2.5">
+                <Link to={`/exits/${x.id}`} className="font-medium text-slate-900 hover:underline">{x.employee?.name}</Link>
+                <p className="text-xs text-slate-500">
+                  {[x.employee?.designation, x.employee?.department].filter(Boolean).join(' · ')}
+                  {x.employee?.employee_code && <span className="ms-1.5 font-mono text-slate-400" dir="ltr">#{x.employee.employee_code}</span>}
+                </p>
+              </td>
+              <td className="px-4 py-2.5"><ExitKindBadge kind={x.kind} labels={labels} /></td>
+              <td className="px-4 py-2.5"><ExitStatusBadge status={x.status} testid={`exit-status-${x.id}`} /></td>
+              <td className="px-4 py-2.5 text-slate-700 whitespace-nowrap" data-testid={`exit-day-${x.id}`}>{lastDayText(x)}</td>
+              {showClearance && <td className="px-4 py-2.5"><ClearanceText c={x.clearance} testid={`exit-clearance-${x.id}`} /></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export default function Exits() {
+  const { user } = useAuth()
+  const isHR = user?.role === 'admin'
+  const wide = useWide()
+  const lgUp = useWide('(min-width: 1024px)')        // the HR side column (suggestions, interview totals)
+  const meta = useExitMeta()
+  const { labels } = meta
+  const [status, setStatus] = useState('open')
+  const [kind, setKind] = useState('')
+  const [q, setQ] = useState('')
+  const term = useDebounced(q.trim())
+  const [panel, setPanel] = useState(null)          // 'start' | 'settings'
+  const [prefill, setPrefill] = useState(null)
+  const list = useQuery({
+    queryKey: ['exits', { status, kind, q: term }],
+    queryFn: () => api.get('/api/exits', { params: { status, kind: kind || undefined, q: term || undefined } }).then((r) => r.data),
+    placeholderData: (prev) => prev,
+  })
+  const rows = list.data || []
+  const filtered = !!(term || kind || status !== 'open')
+  const showClearance = rows.some((x) => x.clearance)
+  const kindFilterId = isHR && panel === 'start' ? 'ex-kind-filter' : 'ex-kind'
+  const startFor = (s) => { setPrefill({ ...s }); setPanel('start'); window.scrollTo?.({ top: 0, behavior: 'smooth' }) }
+
+  return (
+    <div className="space-y-4" data-testid="exits-page">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="page-title flex items-center gap-2"><DoorOpen size={22} className="text-brand-600" aria-hidden="true" /> Exits</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            {isHR ? 'Resignations and other exits: the last day, clearance, full & final, letters and the end of access.'
+              : 'Resignations from your team: acknowledge them and see the clearance. HR approves the last day.'}
+          </p>
+        </div>
+        {isHR && (
+          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" aria-expanded={panel === 'settings'}
+              onClick={() => setPanel((p) => (p === 'settings' ? null : 'settings'))} data-testid="ex-settings-open">
+              <Settings2 size={15} aria-hidden="true" /> Exit settings
+            </button>
+            <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" aria-expanded={panel === 'start'}
+              onClick={() => { setPrefill(null); setPanel((p) => (p === 'start' ? null : 'start')) }} data-testid="ex-start-open">
+              <Plus size={15} aria-hidden="true" /> Start an exit
+            </button>
+          </div>
+        )}
+      </div>
+
+      {isHR && panel === 'start' && <StartExit prefill={prefill} labels={labels} kinds={meta.kinds} onCancel={() => { setPanel(null); setPrefill(null) }} />}
+      {isHR && panel === 'settings' && <ExitSettings onClose={() => setPanel(null)} />}
+
+      <div className={isHR ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-4 items-start' : 'space-y-4'}>
+        <div className="space-y-3 min-w-0">
+          {isHR && !lgUp && <Suggestions onStart={startFor} labels={labels} />}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto] gap-2" role="search">
+            <div className="relative sm:col-span-2 lg:col-span-1">
+              <label htmlFor="ex-search" className="sr-only">Search by name or employee code</label>
+              <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
+              <input id="ex-search" type="search" className="input ps-9 min-h-11 sm:min-h-0" placeholder="Search by name or code" maxLength={60}
+                value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="ex-status" className="sr-only">Status</label>
+              <select id="ex-status" className="input min-h-11 sm:min-h-0" value={status} onChange={(e) => setStatus(e.target.value)}>
+                {STATUS_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </div>
+            <div>
+              {/* #ex-kind is the filter; while the start form (which has its own #ex-kind) is open, this one steps aside */}
+              <label htmlFor={kindFilterId} className="sr-only">Kind of exit</label>
+              <select id={kindFilterId} className="input min-h-11 sm:min-h-0" value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="">Every kind</option>
+                {meta.kinds.map((k) => <option key={k} value={k}>{labels.kinds[k] || k}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {list.isLoading ? <LoadingSpinner /> : list.isError ? (
+            <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the exits" testId="exits-load-error" />
+          ) : rows.length === 0 ? (
+            <div className="card p-8 text-center" data-testid="exits-empty">
+              <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
+              <p className="mt-2 font-medium text-slate-900">{filtered ? 'No exits match' : 'No one is leaving right now'}</p>
+              <p className="text-sm text-slate-500">
+                {filtered ? 'Try another search, status or kind.' : isHR ? 'Resignations show up here as people send them. For anything else, start an exit.'
+                  : 'When someone in your team resigns, it shows up here and in your Inbox.'}
+              </p>
+            </div>
+          ) : wide ? (
+            <div className={list.isFetching ? 'opacity-70' : ''}><ExitTable rows={rows} labels={labels} showClearance={showClearance} /></div>
+          ) : (
+            <ul className={`space-y-2 ${list.isFetching ? 'opacity-70' : ''}`} data-testid="exits-cards">
+              {rows.map((x) => <ExitCard key={x.id} x={x} labels={labels} />)}
+            </ul>
+          )}
+          {rows.length >= 300 && <p className="text-xs text-slate-500">Showing the latest 300. Narrow the search to see the rest.</p>}
+        </div>
+        {isHR && (
+          <aside className="space-y-4 min-w-0">
+            {lgUp && <Suggestions onStart={startFor} labels={labels} />}
+            <InterviewSummary labels={labels} />
+          </aside>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── /exits/:id: actions */
+
+function AckForm({ x }) {
+  const apply = useApply(x.id)
+  const [note, setNote] = useState('')
+  const [day, setDay] = useState('')
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const ack = useMutation({
+    mutationFn: (body) => api.post(`/api/exits/${x.id}/acknowledge`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); toast.success('Acknowledged. HR approves the last day next.') },
+    onError: (e) => { const r = splitErrors(e, ['note', 'proposed_last_day'], 'Could not acknowledge it'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    if (day && day < todayIso()) { setErrors({ proposed_last_day: "The last day can't be in the past." }); return }
+    setErrors({})
+    setError('')
+    ack.mutate({ note: note.trim() || null, proposed_last_day: day || null })
+  }
+  return (
+    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-ack-form" aria-labelledby="ex-ack-title">
+      <div>
+        <h3 id="ex-ack-title" className="text-sm font-semibold text-slate-900">Acknowledge the resignation</h3>
+        <p className="text-xs text-slate-500">{x.employee?.name} asked for {fmtDay(x.requested_last_day)} as the last day. You can propose another day; HR decides.</p>
+      </div>
+      <div>
+        <label htmlFor="ex-ack-note" className="label">Note for HR <span className="font-normal text-slate-400">(optional)</span></label>
+        <input id="ex-ack-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={note} disabled={ack.isPending}
+          placeholder="e.g. Tried to retain; handover to Ravi" onChange={(e) => setNote(e.target.value)} {...errProps('ex-ack-note', errors.note)} />
+        <FieldError id="ex-ack-note-error" text={errors.note} />
+      </div>
+      <div className="max-w-xs">
+        <label htmlFor="ex-ack-day" className="label">Propose another last day <span className="font-normal text-slate-400">(optional)</span></label>
+        <input id="ex-ack-day" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} value={day} disabled={ack.isPending}
+          onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, proposed_last_day: undefined })) }} {...errProps('ex-ack-day', errors.proposed_last_day)} />
+        <FieldError id="ex-ack-day-error" text={errors.proposed_last_day} />
+      </div>
+      <FormError text={error} testid="ex-ack-error" />
+      <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={ack.isPending} data-testid="ex-ack-submit">
+        {ack.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Acknowledge
+      </button>
+    </form>
+  )
+}
+
+// "N days short of the notice": waive them or recover them in F&F (only resignations have an earliest day)
+function shortBy(x, day) {
+  if (x.kind !== 'resignation' || !x.earliest_last_day || !day) return 0
+  return Math.max(0, daysBetween(day, x.earliest_last_day))
+}
+
+function ShortfallChoice({ n, value, onChange, error, prefix, disabled }) {
+  if (!n) return null
+  return (
+    <fieldset className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2" {...(error ? { 'aria-describedby': `${prefix}-error` } : {})}>
+      <legend className="sr-only">What happens to the shortfall</legend>
+      <p className="text-sm font-medium text-amber-900 flex items-start gap-1.5" data-testid={`${prefix}-hint`}>
+        <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> {n} day{n === 1 ? '' : 's'} short of the notice
+      </p>
+      <div className="flex flex-col sm:flex-row gap-2">
+        {[['waived', 'Waive them'], ['recovered', 'Recover them in F&F (a buyout)']].map(([v, l]) => (
+          <label key={v} htmlFor={`${prefix}-${v}`} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer min-h-11 sm:min-h-0 ${value === v ? 'border-brand-500 bg-white' : 'border-slate-200 bg-white/70'}`}>
+            <input type="radio" id={`${prefix}-${v}`} name={prefix} value={v} checked={value === v} disabled={disabled}
+              onChange={() => onChange(v)} className="text-brand-600" />
+            {l}
+          </label>
+        ))}
+      </div>
+      <FieldError id={`${prefix}-error`} text={error} />
+    </fieldset>
+  )
+}
+
+function ApproveForm({ x }) {
+  const apply = useApply(x.id)
+  const [day, setDay] = useState(x.manager_last_day || x.requested_last_day || x.earliest_last_day || '')
+  const [shortfall, setShortfall] = useState('')
+  const [note, setNote] = useState('')
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const n = shortBy(x, day)
+  const approve = useMutation({
+    mutationFn: (body) => api.post(`/api/exits/${x.id}/approve`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); toast.success(`Approved: last day ${fmtDay(data?.last_day || day)}`) },
+    onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall', 'note'], 'Could not approve it'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = {}
+    if (!day) errs.last_day = 'Pick the last working day.'
+    if (n && !shortfall) errs.shortfall = 'Choose: waive them, or recover them in F&F.'
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) return
+    approve.mutate({ last_day: day, shortfall: n ? shortfall : 'none', note: note.trim() || null })
+  }
+  return (
+    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-approve-form" aria-labelledby="ex-approve-title">
+      <div>
+        <h3 id="ex-approve-title" className="text-sm font-semibold text-slate-900">Approve and set the last day</h3>
+        <p className="text-xs text-slate-500">
+          {x.manager_last_day ? `The manager proposes ${fmtDay(x.manager_last_day)}. ` : x.status === 'requested' ? 'The manager has not acknowledged it yet; you can approve it anyway. ' : ''}
+          They become "on notice" and the clearance checklist starts.
+        </p>
+      </div>
+      <div className="max-w-xs">
+        <label htmlFor="ex-approve-day" className="label">Last working day</label>
+        <input id="ex-approve-day" type="date" className="input min-h-11 sm:min-h-0" value={day} disabled={approve.isPending}
+          onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, last_day: undefined, shortfall: undefined })) }} {...errProps('ex-approve-day', errors.last_day)} />
+        <FieldError id="ex-approve-day-error" text={errors.last_day} />
+        {day && day < todayIso() && !errors.last_day && <p className="text-xs text-amber-700 mt-1" data-testid="ex-approve-past">That day is in the past: access ends straight after approval.</p>}
+        {x.earliest_last_day && x.kind === 'resignation' && <p className="text-xs text-slate-400 mt-1">Earliest by the notice: {fmtDay(x.earliest_last_day)}</p>}
+      </div>
+      <ShortfallChoice n={n} value={shortfall} onChange={(v) => { setShortfall(v); setErrors((er) => ({ ...er, shortfall: undefined })) }}
+        error={errors.shortfall} prefix="ex-shortfall" disabled={approve.isPending} />
+      <div>
+        <label htmlFor="ex-approve-note" className="label">Note to them <span className="font-normal text-slate-400">(optional)</span></label>
+        <input id="ex-approve-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={note} disabled={approve.isPending}
+          onChange={(e) => setNote(e.target.value)} {...errProps('ex-approve-note', errors.note)} />
+        <FieldError id="ex-approve-note-error" text={errors.note} />
+      </div>
+      <FormError text={error} testid="ex-approve-error" />
+      <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={approve.isPending} data-testid="ex-approve-submit">
+        {approve.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Approve
+      </button>
+    </form>
+  )
+}
+
+function WithdrawForm({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const withdraw = useMutation({
+    mutationFn: (body) => api.post(`/api/exits/${x.id}/withdraw`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success('Withdrawn: they stay on') },
+    onError: (e) => { const text = errorText(e, 'Could not withdraw it'); setError(fieldErrors(e).note || text); toast.error(text) },
+  })
+  if (!open) {
+    return (
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-withdraw-open" onClick={() => { setError(''); setOpen(true) }}>
+        <Undo2 size={15} aria-hidden="true" /> Withdraw…
+      </button>
+    )
+  }
+  return (
+    <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-2" data-testid="ex-withdraw-form" noValidate
+      onSubmit={(e) => { e.preventDefault(); setError(''); withdraw.mutate({ note: note.trim() || null }) }}>
+      <p className="text-sm text-slate-800">Withdraw {x.kind === 'resignation' ? 'the resignation' : 'this exit'}? {x.employee?.name} stays on as before; their manager and HR are told.</p>
+      <label htmlFor="ex-withdraw-note" className="label">Why <span className="font-normal text-slate-400">(optional)</span></label>
+      <input id="ex-withdraw-note" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={note} disabled={withdraw.isPending}
+        placeholder="e.g. Agreed to stay after a talk" onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}
+        {...errProps('ex-withdraw-note', error)} />
+      <FieldError id="ex-withdraw-note-error" text={error} />
+      <div className="flex flex-col-reverse sm:flex-row gap-2">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep it</button>
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={withdraw.isPending} data-testid="ex-withdraw-confirm">
+          {withdraw.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Withdraw it
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/* Roadmap 21: an approved exit called off (a counter-offer accepted), before the access ends */
+function CancelExitForm({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const cancel = useMutation({
+    mutationFn: (body) => api.post(`/api/exits/${x.id}/cancel`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success('Exit cancelled: they stay') },
+    onError: (e) => { const text = errorText(e, 'Could not cancel it'); setError(fieldErrors(e).reason || text); toast.error(text) },
+  })
+  if (!open) {
+    return (
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-cancel-open" onClick={() => { setError(''); setOpen(true) }}>
+        <Undo2 size={15} aria-hidden="true" /> Cancel exit…
+      </button>
+    )
+  }
+  return (
+    <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-2" data-testid="ex-cancel-form" noValidate
+      onSubmit={(e) => { e.preventDefault(); setError(''); cancel.mutate({ reason: reason.trim() }) }}>
+      <p className="text-sm text-slate-700">They stay: the last working day is removed and the clearance tasks are closed.</p>
+      <label htmlFor="ex-cancel-reason" className="label">Why *</label>
+      <input id="ex-cancel-reason" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={reason} disabled={cancel.isPending}
+        onChange={(e) => setReason(e.target.value)} placeholder="e.g. Accepted the counter-offer" {...errProps('ex-cancel-reason', error)} />
+      <FieldError id="ex-cancel-reason-error" text={error} />
+      <div className="flex flex-col sm:flex-row gap-2 sm:justify-end">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} disabled={cancel.isPending}>Keep the exit</button>
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={cancel.isPending || reason.trim().length < 3} data-testid="ex-cancel-confirm">
+          {cancel.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Cancel the exit
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function LastDayForm({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [day, setDay] = useState(x.last_day || '')
+  const [shortfall, setShortfall] = useState(x.shortfall === 'waived' || x.shortfall === 'recovered' ? x.shortfall : '')
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  useEffect(() => { if (!open) { setDay(x.last_day || ''); setErrors({}); setError('') } }, [open, x.last_day])
+  const n = shortBy(x, day)
+  const save = useMutation({
+    mutationFn: (body) => api.put(`/api/exits/${x.id}/last-day`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success(`Last day moved to ${fmtDay(data?.last_day || day)}; the clearance moved with it`) },
+    onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall'], 'Could not change the last day'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+  })
+  if (!open) {
+    return (
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-lastday-open" onClick={() => setOpen(true)}>
+        <Pencil size={15} aria-hidden="true" /> Change the last day
+      </button>
+    )
+  }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = {}
+    if (!day) errs.last_day = 'Pick the last working day.'
+    if (n && !shortfall) errs.shortfall = 'Choose: waive them, or recover them in F&F.'
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) return
+    save.mutate({ last_day: day, shortfall: n ? shortfall : null })
+  }
+  return (
+    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-lastday-form">
+      <div className="max-w-xs">
+        <label htmlFor="ex-new-day" className="label">New last working day</label>
+        <input id="ex-new-day" type="date" className="input min-h-11 sm:min-h-0" value={day} autoFocus disabled={save.isPending}
+          onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, last_day: undefined, shortfall: undefined })) }} {...errProps('ex-new-day', errors.last_day)} />
+        <FieldError id="ex-new-day-error" text={errors.last_day} />
+        <p className="text-xs text-slate-400 mt-1">Open clearance tasks move with it.</p>
+      </div>
+      <ShortfallChoice n={n} value={shortfall} onChange={(v) => { setShortfall(v); setErrors((er) => ({ ...er, shortfall: undefined })) }}
+        error={errors.shortfall} prefix="ex-new-shortfall" disabled={save.isPending} />
+      <FormError text={error} testid="ex-lastday-error" />
+      <div className="flex flex-col-reverse sm:flex-row gap-2">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Cancel</button>
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending || day === x.last_day} data-testid="ex-lastday-submit">
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarDays size={15} aria-hidden="true" />} Save last day
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function EndAccess({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  const end = useMutation({
+    mutationFn: () => api.post(`/api/exits/${x.id}/end-access`).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success(`${x.employee?.name || 'Their'} access ended`) },
+    onError: (e) => { const text = errorText(e, 'Could not end their access'); setError(text); toast.error(text) },
+  })
+  if (!open) {
+    return (
+      <div className="space-y-1">
+        <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" data-testid="ex-end-access" onClick={() => { setError(''); setOpen(true) }}>
+          <Power size={15} aria-hidden="true" /> End access now…
+        </button>
+        <p className="text-xs text-slate-400">Otherwise it ends by itself at the end of the last day{x.last_day ? ` (${fmtDay(x.last_day)})` : ''}.</p>
+      </div>
+    )
+  }
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" role="alertdialog" aria-labelledby="ex-end-title" aria-describedby="ex-end-text" data-testid="ex-end-access-confirm">
+      <p id="ex-end-title" className="text-sm font-semibold text-red-800">End {x.employee?.name}'s access now?</p>
+      <p id="ex-end-text" className="text-sm text-slate-700">Login off, face recognition off, punches refused; they keep read-only alumni access to payslips and letters for 12 months.</p>
+      <FormError text={error} testid="ex-end-access-error" />
+      <div className="flex flex-col-reverse sm:flex-row gap-2">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} autoFocus>Cancel</button>
+        <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={end.isPending}
+          onClick={() => end.mutate()} data-testid="ex-end-access-yes">
+          {end.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Power size={15} aria-hidden="true" />} End access now
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── /exits/:id: cards */
+
+function Clearance({ x, isHR }) {
+  const c = x.clearance
+  if (!c) return null
+  const doneCount = c.total - c.open
+  return (
+    <section className="card p-4 space-y-3" data-testid="ex-clearance" aria-labelledby="ex-clr-title">
+      <h2 id="ex-clr-title" className="section-title mb-0 flex items-center gap-2"><ClipboardList size={16} className="text-brand-600" aria-hidden="true" /> Clearance</h2>
+      {!c.journey_id ? (
+        <p className="text-sm text-slate-500" data-testid="ex-clearance-none">
+          {['requested', 'acknowledged'].includes(x.status) ? 'The clearance checklist starts when HR approves the exit.'
+            : isHR ? <>No clearance checklist: no exit template fits this person. Add one under <Link to="/journeys?tab=templates" className="text-brand-700 underline">Journeys → Templates</Link>.</>
+              : 'No clearance checklist for this exit.'}
+        </p>
+      ) : (
+        <>
+          <ProgressBar value={c.total ? (doneCount / c.total) * 100 : 100} label="Clearance done" testid="ex-clearance-progress" />
+          <p className="text-sm text-slate-700" data-testid="ex-clearance-open">
+            {c.done ? <span className="font-medium text-emerald-700">All done</span> : <><b className="font-semibold text-amber-800">{c.open} open</b> of {c.total}</>}
+          </p>
+          {c.open_titles?.length > 0 && (
+            <ul className="list-disc ps-5 text-sm text-slate-700 space-y-0.5" data-testid="ex-clearance-titles">
+              {c.open_titles.map((t, i) => <li key={`${t}-${i}`} className="break-words">{t}</li>)}
+            </ul>
+          )}
+          <Link to={`/journeys/${c.journey_id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-clearance-link">
+            <ExternalLink size={14} aria-hidden="true" /> Open the clearance checklist
+          </Link>
+        </>
+      )}
+      {c.charges?.length > 0 && (
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Charges (recovered in the F&F)</h3>
+          <ul className="divide-y divide-slate-100 text-sm" data-testid="ex-charges">
+            {c.charges.map((ch) => (
+              <li key={ch.task_id} className="flex justify-between gap-3 py-1.5" data-testid={`ex-charge-${ch.task_id}`}>
+                <span className="text-slate-700 min-w-0 break-words">{ch.label}</span>
+                <span className="font-medium text-red-600 tabular-nums shrink-0" dir="ltr">{c.currency ? `${c.currency} ` : ''}{Number(ch.amount).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function PPE({ x }) {
+  if (!x.ppe) return null
+  return (
+    <section className="card p-4 space-y-2" data-testid="ex-ppe" aria-labelledby="ex-ppe-title">
+      <h2 id="ex-ppe-title" className="section-title mb-0 flex items-center gap-2"><HardHat size={16} className="text-brand-600" aria-hidden="true" /> PPE issued</h2>
+      <p className="text-xs text-slate-500">For Stores: what to collect back (or charge for on the clearance step).</p>
+      {x.ppe.length === 0 ? <p className="text-sm text-slate-500" data-testid="ex-ppe-empty">Nothing on the PPE register.</p> : (
+        <ul className="divide-y divide-slate-100 text-sm">
+          {x.ppe.map((p) => (
+            <li key={p.id} className="py-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5" data-testid={`ex-ppe-${p.id}`}>
+              <span className="font-medium text-slate-900 me-auto min-w-0 break-words">{p.item}{Number(p.quantity) > 1 ? ` × ${p.quantity}` : ''}</span>
+              {p.size && <span className="text-xs text-slate-500">Size {p.size}</span>}
+              {p.issued_on && <span className="text-xs text-slate-500">Issued {fmtDay(p.issued_on)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/* Phase 14 C: what they still hold from the assets register (HR). Not returned: the exit charge
+ * (the book value unless HR changes it) goes into the F&F. */
+function ExitAssets({ x }) {
+  if (!x.assets) return null
+  return (
+    <section className="card p-4 space-y-2" data-testid="ex-assets" aria-labelledby="ex-assets-title">
+      <h2 id="ex-assets-title" className="section-title mb-0 flex items-center gap-2"><Package size={16} className="text-brand-600" aria-hidden="true" /> Assets to return</h2>
+      {x.assets.length === 0 ? <p className="text-sm text-slate-500" data-testid="ex-assets-empty">Holds nothing from the assets register.</p> : (
+        <>
+          <p className="text-xs text-slate-500">Not returned by the last day: the exit charge goes into the full & final.</p>
+          <ul className="divide-y divide-slate-100 text-sm">
+            {x.assets.map((a) => (
+              <li key={a.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid={`ex-asset-${a.id}`}>
+                <span className="font-mono font-semibold text-slate-900" dir="ltr">{a.tag}</span>
+                <span className="text-slate-800 me-auto min-w-0 break-words">{a.name}</span>
+                <AssetStatusBadge status={a.status} label={a.status_label} />
+                <span className="text-xs text-slate-600 w-full sm:w-auto">
+                  Book value <b className="tabular-nums" dir="ltr">{assetMoney(a.book_value, a.currency)}</b>
+                  {a.exit_charge != null && <> · charge <b className="tabular-nums" dir="ltr">{Number(a.exit_charge) === 0 ? 'waived' : assetMoney(a.exit_charge, a.currency)}</b></>}
+                </span>
+                <Link to={`/asset-register/${a.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0"
+                  data-testid={`ex-asset-take-${a.id}`}><Undo2 size={13} aria-hidden="true" /> Take back</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
+const FNF_LINK = '/compliance?tab=fnf'
+
+function Settlement({ x }) {
+  const apply = useApply(x.id)
+  const [result, setResult] = useState(null)
+  const [blocked, setBlocked] = useState('')
+  const [override, setOverride] = useState('')
+  const [error, setError] = useState('')
+  const [overrideErr, setOverrideErr] = useState('')
+  const make = useMutation({
+    mutationFn: (body) => api.post(`/api/exits/${x.id}/settlement`, body).then((r) => r.data),
+    onSuccess: (data) => { setResult(data); setBlocked(''); setError(''); apply(null); toast.success('F&F made as a draft') },
+    onError: (e) => {
+      const text = errorText(e, 'Could not make the F&F')
+      if (e?.response?.status === 409 && /clearance is not finished/i.test(text)) { setBlocked(text); setError('') }
+      else { setError(fieldErrors(e).override || text); if (/already made/i.test(text)) apply(null) }
+      toast.error(text)
+    },
+  })
+  const ready = ['approved', 'completed'].includes(x.status)
+  const made = result || x.settlement_id
+  // just made (with its warnings), or after a reload: the saved summary from the server
+  const shown = result || (x.settlement_summary ? { total: x.settlement_summary.total, currency: x.settlement_summary.currency } : null)
+  return (
+    <section className="card p-4 space-y-3" data-testid="ex-settlement" aria-labelledby="ex-fnf-title">
+      <h2 id="ex-fnf-title" className="section-title mb-0 flex items-center gap-2"><Wallet size={16} className="text-brand-600" aria-hidden="true" /> Full & final</h2>
+      {!ready ? <p className="text-sm text-slate-500">After HR approves the exit and its last day.</p> : made ? (
+        <div className="space-y-2" data-testid="ex-settlement-made">
+          <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5"><CheckCircle2 size={15} aria-hidden="true" /> F&F made{
+            result ? ' (a draft to approve)' : x.settlement_summary ? ` (${x.settlement_summary.status === 'approved' ? 'approved' : 'a draft to approve'})` : ''}</p>
+          {shown && (
+            <p className="text-sm text-slate-700">{Number(shown.total) < 0 ? 'They owe the company: ' : 'Total payable: '}<b className={`text-lg tabular-nums ${Number(shown.total) < 0 ? 'text-red-700' : 'text-brand-700'}`} dir="ltr" data-testid="ex-settlement-total">{money(Math.abs(Number(shown.total) || 0), shown.currency)}</b> <span className="text-xs text-slate-500">{shown.currency}</span></p>
+          )}
+          {(result?.warnings || []).map((w) => <p key={w} className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="shrink-0 mt-0.5" aria-hidden="true" /> {w}</p>)}
+          {x.settlement_override && <p className="text-xs text-slate-500">Made while the clearance was open: “{x.settlement_override}”</p>}
+          <Link to={FNF_LINK} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-settlement-link">
+            <ExternalLink size={14} aria-hidden="true" /> Open it under Compliance → Full & final
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-500">Prefilled from the last day: salary, leave encashment, gratuity / end-of-service, loans, the notice shortfall (if recovered) and the clearance charges. Saved as a draft for you to check and approve.</p>
+          {!blocked && (
+            <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={make.isPending}
+              onClick={() => { setError(''); make.mutate({}) }} data-testid="ex-settlement-make">
+              {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Wallet size={15} aria-hidden="true" />} Make the F&F
+            </button>
+          )}
+          {blocked && (
+            <form className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2" noValidate data-testid="ex-settlement-blocked"
+              onSubmit={(e) => { e.preventDefault(); if (!override.trim()) { setOverrideErr('Say why it goes ahead before the clearance is finished.'); return } setOverrideErr(''); make.mutate({ override: override.trim() }) }}>
+              <p className="text-sm text-amber-900 flex items-start gap-1.5" role="alert"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 break-words">{blocked}</span></p>
+              <label htmlFor="ex-override" className="label">Reason to go ahead</label>
+              <input id="ex-override" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={override} disabled={make.isPending}
+                placeholder="e.g. Laptop to be returned by courier; charge added" onChange={(e) => { setOverride(e.target.value); setOverrideErr('') }}
+                {...errProps('ex-override', overrideErr)} />
+              <FieldError id="ex-override-error" text={overrideErr} />
+              <div className="flex flex-col-reverse sm:flex-row gap-2">
+                <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setBlocked(''); setOverride('') }}>Wait for the clearance</button>
+                <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={make.isPending} data-testid="ex-settlement-override">
+                  {make.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Make it anyway
+                </button>
+              </div>
+            </form>
+          )}
+          <FormError text={error} testid="ex-settlement-error" />
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Letters({ x }) {
+  const apply = useApply(x.id)
+  const [error, setError] = useState('')
+  const make = useMutation({
+    mutationFn: () => api.post(`/api/exits/${x.id}/letters`).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setError(''); toast.success('Relieving and experience letters made and published') },
+    onError: (e) => { const text = errorText(e, 'Could not make the letters'); setError(text); toast.error(text) },
+  })
+  const ready = ['approved', 'completed'].includes(x.status)
+  const l = x.letters || {}
+  const made = !!(l.relieving || l.experience)
+  return (
+    <section className="card p-4 space-y-3" data-testid="ex-letters" aria-labelledby="ex-letters-title">
+      <h2 id="ex-letters-title" className="section-title mb-0 flex items-center gap-2"><FileText size={16} className="text-brand-600" aria-hidden="true" /> Letters</h2>
+      {x.kind === 'death' ? <p className="text-sm text-slate-500">No relieving or experience letter for this kind of exit.</p>
+        : !ready ? <p className="text-sm text-slate-500">After HR approves the exit and its last day.</p> : (
+          <>
+            {made && (
+              <ul className="space-y-1 text-sm">
+                {[['relieving', 'Relieving letter'], ['experience', 'Experience letter']].map(([k, label]) => (
+                  <li key={k} className="flex items-center gap-1.5" data-testid={`ex-letter-${k}`}>
+                    {l[k] ? <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" /> : <X size={15} className="text-slate-400" aria-hidden="true" />}
+                    <span className="text-slate-800">{label}</span>
+                    <span className="text-xs text-slate-500">{l[k] ? `made (#${l[k]}), published` : 'not made'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!made && <p className="text-xs text-slate-500">Made from their templates with the last day, and published to their documents (they can download them as alumni too).</p>}
+            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+              <button type="button" className={`${made ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} disabled={make.isPending}
+                onClick={() => make.mutate()} data-testid="ex-letters-make">
+                {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
+                {made ? 'Make them again' : 'Make relieving and experience letters'}
+              </button>
+              {made && (
+                <Link to={`/documents?employee=${x.employee?.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-letters-docs">
+                  <ExternalLink size={14} aria-hidden="true" /> Open their documents
+                </Link>
+              )}
+            </div>
+            {made && <p className="text-xs text-slate-400">Making them again archives the old ones.</p>}
+          </>
+        )}
+      <FormError text={error} testid="ex-letters-error" />
+    </section>
+  )
+}
+
+function Interview({ x, isHR, labels }) {
+  const iv = x.interview
+  return (
+    <section className="card p-4 space-y-2" data-testid="ex-interview" aria-labelledby="ex-iv-title">
+      <h2 id="ex-iv-title" className="section-title mb-0 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Exit interview</h2>
+      {!iv ? (
+        <p className="text-sm text-slate-500" data-testid="ex-interview-none">Not filled in yet. {isHR ? 'They can fill it in on their exit page (optional).' : ''}</p>
+      ) : !isHR ? (
+        <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5" data-testid="ex-interview-done"><CheckCircle2 size={15} aria-hidden="true" /> Done. The answers are for HR only.</p>
+      ) : iv.anonymous ? (
+        <p className="text-sm text-slate-700" data-testid="ex-interview-anonymous">Anonymous: shown only in the totals{iv.at ? ` (sent ${fmtWhen(iv.at)})` : ''}.</p>
+      ) : (
+        <dl className="space-y-1.5 text-sm" data-testid="ex-interview-answers">
+          <div><dt className="text-xs text-slate-500">Main reason</dt><dd className="text-slate-900">{iv.main_reason ? labels.reasons[iv.main_reason] || iv.main_reason : '—'}</dd></div>
+          <div>
+            <dt className="text-xs text-slate-500">Ratings (1 to 5)</dt>
+            <dd className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+              {RATING_KEYS.map((k) => (
+                <span key={k} className="flex justify-between gap-2"><span className="text-slate-600">{labels.ratings[k] || k}</span><b className="tabular-nums">{iv.ratings?.[k] ?? '—'}</b></span>
+              ))}
+            </dd>
+          </div>
+          <div><dt className="text-xs text-slate-500">Would come back</dt><dd className="text-slate-900">{iv.would_return === true ? 'Yes' : iv.would_return === false ? 'No' : '—'}</dd></div>
+          {iv.comments && <div><dt className="text-xs text-slate-500">Comments</dt><dd className="text-slate-900 whitespace-pre-line break-words">{iv.comments}</dd></div>}
+          {iv.at && <p className="text-xs text-slate-400">Sent {fmtWhen(iv.at)}</p>}
+        </dl>
+      )}
+    </section>
+  )
+}
+
+function Dates({ x }) {
+  const resign = x.kind === 'resignation'
+  const rows = [
+    ['Asked for', resign && x.requested_last_day ? fmtDay(x.requested_last_day) : null, 'ex-date-requested'],
+    ['Earliest by the notice', resign && x.earliest_last_day ? `${fmtDay(x.earliest_last_day)} (${x.notice_days} days' notice)` : null, 'ex-date-earliest'],
+    ['Notice period', !resign ? `${x.notice_days} days` : null, 'ex-date-notice'],
+    ['Manager proposes', x.manager_last_day ? fmtDay(x.manager_last_day) : null, 'ex-date-manager'],
+    ['Agreed last day', x.last_day ? fmtDay(x.last_day) : 'Not agreed yet', 'ex-date-last'],
+    ['Notice shortfall', resign && x.last_day ? shortfallText(x) : null, 'ex-date-shortfall'],
+    ['Access ended', x.access_off_at ? fmtWhen(x.access_off_at) : null, 'ex-date-access'],
+    ['Alumni sign-in until', x.alumni_until ? fmtDay(x.alumni_until) : null, 'ex-date-alumni'],
+  ].filter(([, v]) => v)
+  return (
+    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm" data-testid="ex-dates">
+      {rows.map(([k, v, tid]) => (
+        <div key={k} className="min-w-0">
+          <dt className="text-xs text-slate-500">{k}</dt>
+          <dd className="text-slate-900 break-words" data-testid={tid}>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function ExitDetail() {
+  const { id } = useParams()
+  const { user } = useAuth()
+  const isHR = user?.role === 'admin'
+  const { labels } = useExitMeta()
+  const q = useQuery({ queryKey: ['exit', String(id)], queryFn: () => api.get(`/api/exits/${id}`).then((r) => r.data) })
+  const x = q.data
+  const back = (isHR || user?.role === 'manager') ? (
+    <Link to="/exits" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11">
+      <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" /> Exits
+    </Link>
+  ) : null
+  if (q.isLoading) return <LoadingSpinner />
+  if (q.isError || !x) {
+    return <div className="space-y-4">{back}<LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load this exit" testId="exit-load-error" /></div>
+  }
+  if (x.employee?.id === user?.id) return <Navigate to="/my-exit" replace />     // their own: the self-service page
+
+  const s = x.status
+  const before = s === 'requested' || s === 'acknowledged'
+  const canAck = !isHR && s === 'requested' && x.kind === 'resignation'
+  const reason = x.reason_code || x.reason
+  const actions = canAck || (isHR && (before || s === 'approved'))
+
+  return (
+    <div className="space-y-4" data-testid="exit-detail">
+      {back}
+      <div className="card p-4 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="page-title break-words min-w-0" data-testid="ex-name">{x.employee?.name}</h1>
+          <ExitKindBadge kind={x.kind} labels={labels} testid="ex-kind-badge" />
+          <ExitStatusBadge status={s} testid="ex-status" />
+        </div>
+        <p className="text-sm text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>{[x.employee?.designation, x.employee?.department].filter(Boolean).join(' · ')}</span>
+          {x.employee?.employee_code && <span className="font-mono text-slate-400" dir="ltr">#{x.employee.employee_code}</span>}
+          <span className="inline-flex items-center gap-1" data-testid="ex-lastday-text"><CalendarDays size={13} aria-hidden="true" /> {lastDayText(x)}</span>
+          {x.manager?.name && <span>Manager: {x.manager.name}</span>}
+        </p>
+        {isHR && x.employee?.id && <p className="text-sm"><Link to={`/employees/${x.employee.id}`} className="font-medium text-brand-700 underline">Open their employee record</Link></p>}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <div className="lg:col-span-2 space-y-4 min-w-0">
+          <section className="card p-4 space-y-3" aria-labelledby="ex-dates-title">
+            <h2 id="ex-dates-title" className="section-title mb-0">Dates and notice</h2>
+            <Dates x={x} />
+            {reason && (
+              <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="ex-reason">
+                <p className="text-xs text-slate-500">Reason</p>
+                {x.reason_code && <p className="font-medium text-slate-900">{labels.reasons[x.reason_code] || x.reason_code}</p>}
+                {x.reason && <p className="text-slate-800 whitespace-pre-line break-words">{x.reason}</p>}
+              </div>
+            )}
+            {(x.manager_note || x.manager_last_day) && (
+              <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="ex-manager-note">
+                <p className="text-xs text-slate-500">{x.manager?.name || 'The manager'}</p>
+                {x.manager_note && <p className="text-slate-800 whitespace-pre-line break-words">“{x.manager_note}”</p>}
+                {x.manager_last_day && <p className="text-slate-700">Proposes {fmtDay(x.manager_last_day)} as the last day</p>}
+              </div>
+            )}
+            {x.hr_note && <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="ex-hr-note"><p className="text-xs text-slate-500">HR's note</p><p className="text-slate-800 break-words">{x.hr_note}</p></div>}
+            {x.closed_note && <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="ex-closed-note"><p className="text-xs text-slate-500">Note</p><p className="text-slate-800 break-words">{x.closed_note}</p></div>}
+          </section>
+
+          {actions && (
+            <section className="card p-4 space-y-3" data-testid="ex-actions" aria-label="What to do next">
+              <h2 className="section-title mb-0">What to do next</h2>
+              {canAck && <AckForm x={x} />}
+              {isHR && before && <ApproveForm key={`${x.id}-${x.manager_last_day}-${x.requested_last_day}`} x={x} />}
+              {isHR && s === 'approved' && <LastDayForm x={x} />}
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                {isHR && before && <WithdrawForm x={x} />}
+                {isHR && s === 'approved' && <CancelExitForm x={x} />}
+              </div>
+              {isHR && s === 'approved' && <EndAccess x={x} />}
+            </section>
+          )}
+          {isHR && s === 'completed' && x.employee && (
+            <section className="card p-4 space-y-2" data-testid="ex-rehire" aria-label="Rehire">
+              <h2 className="section-title mb-0">Bring them back</h2>
+              <RehireForm employee={x.employee} />
+            </section>
+          )}
+          {!isHR && !canAck && before && (
+            <p className="text-sm text-slate-600 rounded-lg bg-slate-50 px-3 py-2" data-testid="ex-waiting-hr">HR approves the last day next; you get a notification.</p>
+          )}
+
+          <Clearance x={x} isHR={isHR} />
+          {isHR && <PPE x={x} />}
+          {isHR && <ExitAssets x={x} />}
+        </div>
+
+        <div className="space-y-4 min-w-0">
+          {isHR && <Settlement x={x} />}
+          {isHR && <Letters x={x} />}
+          <Interview x={x} isHR={isHR} labels={labels} />
+          <section className="card p-4" aria-labelledby="ex-tl-title">
+            <h2 id="ex-tl-title" className="section-title">What happened</h2>
+            <ExitTimeline x={x} fmtWhen={fmtWhen} />
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}

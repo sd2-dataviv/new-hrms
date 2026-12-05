@@ -1,0 +1,197 @@
+import { useQuery } from '@tanstack/react-query'
+import {
+  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive,
+} from 'lucide-react'
+import api from '../services/api'
+import LoadingSpinner from './LoadingSpinner'
+import LoadError from './LoadError'
+
+/* Go-live Stage 4: System health for HR (GET /api/health/details): the scheduled jobs' last runs,
+ * server errors, the disk, the database version, the face model and the backups. Phone-first: cards, not a wide table. */
+
+const when = (s) => {
+  if (!s) return '—'
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`)
+  return Number.isNaN(d.getTime()) ? s : d.toLocaleString()
+}
+
+const mb = (n) => (n == null ? '—' : n > 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(0.1, n / 1024 ** 2).toFixed(1)} MB`)
+
+const BACKUP = {
+  ok: ['ok', 'Nightly backup OK'], failed: ['down', 'Last backup failed'], stale: ['degraded', 'No recent backup'],
+  not_set_up: ['unknown', 'Not set up'],
+}
+const BACKUP_WARN = {
+  unencrypted: 'Not encrypted: set BACKUP_KEY in the server .env and keep a copy in the password safe.',
+  restore_check_failed: 'The last test restore failed.',
+  restore_check_due: 'No test restore in the last 40 days.',
+}
+
+/* Roadmap 31: the backup container's last run, last good backup and monthly test restore. */
+function BackupCard({ b }) {
+  const [status, label] = BACKUP[b?.status] || BACKUP.not_set_up
+  const ok = b?.last_success || {}
+  const run = b?.last_run || {}
+  const rc = b?.restore_check
+  return (
+    <div className="card p-4 space-y-2" data-testid="health-backup">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-1.5 flex-1"><Archive size={15} aria-hidden="true" /> Backups</h3>
+        <Chip status={status} label={label} />
+      </div>
+      {b?.status === 'not_set_up' ? (
+        <p className="text-sm text-slate-500">No backup has reported here yet. On the server the backup container writes one every night (RUNBOOK §8).</p>
+      ) : (
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 text-sm">
+          <div>
+            <p className="text-xs text-slate-500">Last good backup</p>
+            <p className="text-slate-900">{when(ok.at)}</p>
+            <p className="text-xs text-slate-500">{ok.set ? `${ok.set} · database ${mb(ok.db_bytes)} · ${ok.documents ?? 0} files (${mb(ok.docs_bytes)})` : '—'}</p>
+            <p className="text-xs mt-0.5">{ok.encrypted ? <span className="text-green-700">Encrypted</span> : <span className="text-red-700">Not encrypted</span>}{ok.copied ? ' · copied off the server' : ''}</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Last run</p>
+            <p className="text-slate-900">{when(run.at)}</p>
+            <p className={`text-xs ${run.ok === false ? 'text-red-700' : 'text-slate-500'}`}>{run.ok === false ? `Failed at: ${run.step}` : run.seconds != null ? `Took ${run.seconds} s` : ''}</p>
+          </div>
+          <div data-testid="health-restore-check">
+            <p className="text-xs text-slate-500">Test restore (monthly)</p>
+            {rc ? (
+              <>
+                <p className="text-slate-900">{when(rc.at)}</p>
+                <p className={`text-xs ${rc.ok ? 'text-green-700' : 'text-red-700'}`}>{rc.ok ? `Passed: ${rc.tables} tables, ${rc.rows} rows, ${rc.documents} files` : `Failed: ${rc.error}`}</p>
+              </>
+            ) : <p className="text-slate-500">Not run yet</p>}
+          </div>
+        </div>
+      )}
+      {(b?.warnings || []).map((w) => (
+        <p key={w} className="text-xs text-amber-800 bg-amber-50 rounded-md px-2 py-1 flex items-start gap-1.5" data-testid={`health-backup-${w}`}>
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> {BACKUP_WARN[w] || w}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+const STATUS = {
+  ok: ['OK', 'bg-green-100 text-green-700', CheckCircle2],
+  degraded: ['Needs attention', 'bg-amber-100 text-amber-800', AlertTriangle],
+  down: ['Down', 'bg-red-100 text-red-700', XCircle],
+  unknown: ['Not known yet', 'bg-slate-100 text-slate-600', Clock],
+}
+
+function Chip({ status, label }) {
+  const [word, tone, Icon] = STATUS[status] || STATUS.unknown
+  return (
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${tone}`}>
+      <Icon size={13} aria-hidden="true" /> {label || word}
+    </span>
+  )
+}
+
+function Fact({ icon: Icon, label, children }) {
+  return (
+    <div className="flex items-start gap-2 min-w-0">
+      <Icon size={16} className="text-slate-400 mt-0.5 shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-xs text-slate-500">{label}</p>
+        <div className="text-sm text-slate-900 break-words">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+export default function SystemHealth() {
+  const q = useQuery({
+    queryKey: ['health-details'],
+    queryFn: () => api.get('/api/health/details').then((r) => r.data),
+    refetchInterval: 60_000,
+  })
+  if (q.isLoading) return <LoadingSpinner />
+  if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the system health" testId="health-load-error" />
+  const h = q.data
+  const disk = h.disk || {}
+  const face = h.face_model || {}
+  const errs = h.server_errors || { recent: [] }
+  return (
+    <div className="space-y-4" data-testid="system-health">
+      <div className="card p-4 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-semibold text-slate-900 flex items-center gap-1.5 flex-1"><Activity size={18} className="text-brand-600" aria-hidden="true" /> System health</h2>
+          <Chip status={h.status} />
+          <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => q.refetch()} disabled={q.isFetching}>
+            {q.isFetching ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />} Refresh
+          </button>
+        </div>
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+          <Fact icon={Database} label="Database">
+            <Chip status={h.db === 'ok' ? 'ok' : 'down'} label={h.db === 'ok' ? 'Connected' : 'Not reachable'} />
+            <p className="text-xs text-slate-500 mt-1">Version {h.version || '—'}</p>
+          </Fact>
+          <Fact icon={Clock} label="Scheduled jobs">
+            <Chip status={h.scheduler?.status} label={h.scheduler?.status === 'degraded' ? 'Stopped running' : undefined} />
+            <p className="text-xs text-slate-500 mt-1">Last finished {when(h.scheduler?.last_heartbeat)}</p>
+          </Fact>
+          <Fact icon={HardDrive} label="Disk (documents)">
+            <Chip status={disk.status === 'low' ? 'degraded' : disk.status === 'ok' ? 'ok' : 'unknown'}
+              label={disk.free_pct != null ? `${disk.free_pct}% free` : undefined} />
+            {(disk.volumes || []).map((v) => (
+              <p key={v.label} className="text-xs text-slate-500 mt-1">{v.label}: {v.free_gb} GB free of {v.total_gb} GB</p>
+            ))}
+          </Fact>
+          <Fact icon={ScanFace} label="Face model">
+            {face.configured
+              ? <Chip status={face.reachable ? 'ok' : 'degraded'} label={face.reachable ? 'Reachable' : 'Not answering'} />
+              : <span className="text-sm text-slate-500">Not set up</span>}
+          </Fact>
+          <Fact icon={Mail} label="E-mail alerts to IT">
+            {h.alerts?.email ? <Chip status="ok" label="On" /> : <span className="text-sm text-slate-500">Off: in-app only (set IT_ALERT_EMAIL)</span>}
+          </Fact>
+          <Fact icon={Bug} label="Server errors, last 24 h">
+            <Chip status={h.counts?.server_errors_24h ? 'degraded' : 'ok'} label={String(h.counts?.server_errors_24h ?? 0)} />
+          </Fact>
+        </div>
+      </div>
+
+      <BackupCard b={h.backup} />
+
+      <div className="card p-4">
+        <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><Clock size={15} aria-hidden="true" /> Jobs</h3>
+        {(h.jobs || []).length === 0 ? (
+          <p className="text-sm text-slate-500">No scheduled job has reported yet.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100" data-testid="health-jobs">
+            {h.jobs.map((j) => (
+              <li key={j.name} className="py-2 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3" data-testid={`health-job-${j.name}`}>
+                <span className="font-medium text-slate-900 sm:w-48 break-words">{j.name}</span>
+                <span>{j.running ? <Chip status="unknown" label="Running" /> : j.last_ok === false ? <Chip status="down" label="Failed" /> : j.last_ok ? <Chip status="ok" /> : <Chip status="unknown" />}</span>
+                <span className="text-xs text-slate-500 sm:flex-1">
+                  Last run {when(j.last_finish || j.last_start)}{j.duration_s != null ? ` · ${j.duration_s} s` : ''} · {j.runs} run(s), {j.failures} failed
+                  {j.last_error && <span className="block text-red-600 break-words">Error ({when(j.last_error_at)}): {j.last_error}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="card p-4">
+        <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><Bug size={15} aria-hidden="true" /> Recent server errors</h3>
+        {errs.recent.length === 0 ? (
+          <p className="text-sm text-slate-500">None recorded.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 text-sm" data-testid="health-errors">
+            {errs.recent.map((e) => (
+              <li key={`${e.request_id}-${e.at}`} className="py-2 flex flex-col sm:flex-row sm:gap-3">
+                <span className="text-xs text-slate-500 sm:w-44">{when(e.at)}</span>
+                <span className="font-mono text-xs break-all sm:flex-1">{e.path}</span>
+                <span className="text-xs text-slate-600">{e.error} · reference {e.request_id}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}

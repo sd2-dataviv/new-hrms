@@ -1,0 +1,36 @@
+# Virtual envs — never copy into the image
+venv/
+.venv/
+
+# Python caches
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Secrets: docker-compose.yml passes .env in at runtime via env_file,
+# so it must not be baked into the image (it holds GROQ_API_KEY).
+.env
+.env.local
+
+# The desktop attendance agent lives here but runs on employees' PCs, not in this image.
+desktop_agent/
+
+# Local DB & generated artifacts are provided via volumes at runtime
+# (kept out of the build context so the image stays clean/reproducible)
+*.log
+
+# Git / editor
+.git/
+.gitignore
+.idea/
+.vscode/
+
+# Stage 3 security: generated letters and uploaded employee files (personal data) on this
+# machine must not be baked into the image; production gets them from the volumes.
+stored_documents/
+employee_documents/
+.pytest_cache/
+# 35 B6: test reports stay out of the image (tests/ stays: the e2e face stub runs from it)
+reports/
+mcp_try.py

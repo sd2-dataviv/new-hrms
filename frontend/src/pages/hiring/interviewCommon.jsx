@@ -1,0 +1,460 @@
+/* Roadmap 29 E: shared bits of interviews (badges, rounds, slot picker) and the HR dialogs. */
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Loader2, MapPin, Phone, Video, CalendarPlus, UserCheck, ExternalLink } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../../services/api'
+import { Modal } from '../../components/salaryCommon'
+import { splitErrors, FormError } from '../../components/expenseCommon'
+import { errProps, usePeople, todayIso } from '../../components/journeyCommon'
+import { Badge, Field, PeoplePicker, MODES, EMPLOYMENT, PER, money, useSites, useShifts, useLookups, numOrNull, idOrNull, cap } from '../../components/hiringCommon'
+
+export const IV_STATUS = { scheduled: ['Scheduled', 'blue'], done: ['Done', 'green'], no_show: ['No-show', 'amber'], cancelled: ['Cancelled', 'slate'] }
+export const RESULTS = { pass: ['Pass', 'green'], fail: ['Fail', 'red'], hold: ['Hold', 'amber'] }
+export const RECS = { strong_yes: ['Strong yes', 'green'], yes: ['Yes', 'green'], no: ['No', 'red'], strong_no: ['Strong no', 'red'] }
+export const CLOSED_STAGES = ['selected', 'rejected', 'withdrawn']
+const SELECT_PAY = { monthly: 'Monthly salary', daily: 'Daily rate', hourly: 'Hourly rate', piece: 'Piece rate', stipend: 'Stipend (interns)', unpaid: 'Unpaid (interns)' }
+
+export function IvStatusBadge({ status, result, testid }) {
+  const [l, t] = IV_STATUS[status] || [cap(status), 'slate']
+  return (
+    <span className="inline-flex gap-1" data-testid={testid}>
+      <Badge tone={t}>{l}</Badge>
+      {status === 'done' && result && <Badge tone={RESULTS[result]?.[1]}>{RESULTS[result]?.[0] || result}</Badge>}
+    </span>
+  )
+}
+export function RecBadge({ value }) {
+  if (!value) return <span className="text-xs text-slate-400">—</span>
+  const [l, t] = RECS[value] || [cap(value), 'slate']
+  return <Badge tone={t}>{l}</Badge>
+}
+export function ModeText({ mode, place }) {
+  const Icon = mode === 'phone' ? Phone : mode === 'video' ? Video : MapPin
+  return (
+    <span className="inline-flex items-center gap-1 text-slate-600 min-w-0">
+      <Icon size={13} className="shrink-0" aria-hidden="true" />
+      <span className="truncate">{MODES[mode] || mode}{place ? ` · ${place}` : ''}</span>
+    </span>
+  )
+}
+
+// The vacancy's rounds as the server reads them (recruit_interviews.rounds_of)
+export function roundsOf(v) {
+  const raw = (v?.rounds || []).length ? v.rounds : [{ name: 'Interview', kind: 'hr', minutes: 30, mode: 'in_person' }]
+  return raw.map((r, i) => {
+    const x = typeof r === 'string' ? { name: r } : r || {}
+    return { no: i + 1, name: x.name || 'Interview', kind: x.kind || 'hr', minutes: Number(x.minutes) || 30,
+      mode: MODES[x.mode] ? x.mode : 'in_person', interviewer_ids: (x.interviewer_ids || []).map(Number), scorecard: x.scorecard || [] }
+  })
+}
+export function useVacancy(vid) {
+  return useQuery({
+    queryKey: ['hiring', 'vacancy', Number(vid)],
+    queryFn: () => api.get(`/api/recruit/vacancies/${vid}`).then((r) => r.data),
+    enabled: !!vid,
+  })
+}
+// HR: everyone; a manager: their team (lookups)
+export function useStaff(hr) {
+  const all = usePeople(hr)
+  const look = useLookups(!hr)
+  return hr ? (all.data || []) : (look.data?.people || [])
+}
+export function useAppInterviews(appId) {
+  return useQuery({
+    queryKey: ['hiring', 'interviews', { application_id: appId }],
+    queryFn: () => api.get('/api/recruit/interviews', { params: { application_id: appId } }).then((r) => r.data),
+    enabled: !!appId,
+  })
+}
+export const nameList = (people) => (people || []).map((p) => p.name || `#${p.id}`).join(', ')
+export const dayOf = (label) => String(label || '').split(',')[0]
+
+/* Open times of a round, as a select; shows the site's timezone */
+export function SlotPick({ id, vacancyId, roundNo, value, onChange, exclude, error }) {
+  const q = useQuery({
+    queryKey: ['hiring', 'slots', { vacancy_id: vacancyId, round_no: roundNo, open_only: true }],
+    queryFn: () => api.get('/api/recruit/interviews/slots', { params: { vacancy_id: vacancyId, round_no: roundNo, open_only: true } }).then((r) => r.data),
+    enabled: !!vacancyId && !!roundNo,
+  })
+  const rows = (q.data || []).filter((s) => s.id !== exclude)
+  const tz = rows[0]?.timezone
+  return (
+    <Field id={id} label="Open time" hint={tz ? `site time, ${tz}` : 'site time'} error={error}>
+      {q.isLoading ? <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p> : (
+        <select id={id} className="input" value={value || ''} onChange={(e) => onChange(idOrNull(e.target.value))} data-testid="slot-pick" {...errProps(id, error)}>
+          <option value="">{rows.length ? 'Choose…' : 'No open times for this round'}</option>
+          {rows.map((s) => (
+            <option key={s.id} value={s.id}>{s.label} · {s.minutes} min · {s.left} of {s.capacity} left{s.interviewers?.length ? ` · ${nameList(s.interviewers)}` : ''}</option>
+          ))}
+        </select>
+      )}
+      {q.isError && <p className="text-xs text-red-700 mt-1">Could not load the open times.</p>}
+    </Field>
+  )
+}
+
+function WaySwitch({ name, value, onChange }) {
+  return (
+    <fieldset>
+      <legend className="label">When</legend>
+      <div className="flex flex-wrap gap-2">
+        {[['slot', 'An open time'], ['time', 'A time I type']].map(([k, l]) => (
+          <label key={k} className={`flex items-center gap-2 rounded-md border px-3 min-h-10 text-sm cursor-pointer ${value === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
+            <input type="radio" name={name} value={k} checked={value === k} onChange={() => onChange(k)} data-testid={`${name}-${k}`} /> {l}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function DetailFields({ idp, v, set, errs, people }) {
+  return (
+    <>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field id={`${idp}-minutes`} label="Minutes" error={errs.minutes}>
+          <input id={`${idp}-minutes`} type="number" min="5" max="480" className="input" value={v.minutes} onChange={(e) => set({ minutes: e.target.value })} {...errProps(`${idp}-minutes`, errs.minutes)} />
+        </Field>
+        <Field id={`${idp}-mode`} label="Mode" error={errs.mode}>
+          <select id={`${idp}-mode`} className="input" value={v.mode} onChange={(e) => set({ mode: e.target.value })}>
+            {Object.entries(MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </Field>
+        <Field id={`${idp}-place`} label={v.mode === 'video' ? 'Video link' : 'Place'} hint="optional" error={errs.place}>
+          <input id={`${idp}-place`} className="input" maxLength={300} value={v.place} onChange={(e) => set({ place: e.target.value })} disabled={v.mode === 'phone'} />
+        </Field>
+      </div>
+      <PeoplePicker id={`${idp}-people`} label="Interviewers" value={v.interviewer_ids} people={people} onChange={(ids) => set({ interviewer_ids: ids })} />
+      {errs.interviewer_ids && <p className="text-xs text-red-700" role="alert">{errs.interviewer_ids}</p>}
+    </>
+  )
+}
+
+const FIELDS = ['round_no', 'slot_id', 'starts_at', 'minutes', 'mode', 'place', 'interviewer_ids']
+
+/* Schedule a round for an application (HR): an open slot or a typed time */
+export function ScheduleDialog({ app, onClose }) {
+  const qc = useQueryClient()
+  const vac = useVacancy(app.vacancy_id)
+  const ivs = useAppInterviews(app.id)
+  const people = useStaff(true)
+  const rounds = roundsOf(vac.data)
+  const taken = new Set((ivs.data || []).filter((i) => i.status === 'scheduled' || (i.status === 'done' && i.result !== 'fail')).map((i) => i.round_no))
+  const firstFree = rounds.find((r) => !taken.has(r.no))?.no || 1
+  const [v, setV] = useState(null)
+  const [errs, setErrs] = useState({})
+  const [err, setErr] = useState('')
+  const ready = vac.data && ivs.data
+  const cur = v || (ready ? (() => { const r = rounds[firstFree - 1]; return { round_no: firstFree, way: 'slot', slot_id: null, starts_at: '', minutes: r.minutes, mode: r.mode, place: '', interviewer_ids: r.interviewer_ids, notify: true } })() : null)
+  const set = (patch) => { setV({ ...cur, ...patch }); setErrs({}); setErr('') }
+  const pickRound = (n) => { const r = rounds[n - 1]; set({ round_no: n, slot_id: null, minutes: r.minutes, mode: r.mode, interviewer_ids: r.interviewer_ids }) }
+  const save = useMutation({
+    mutationFn: () => api.post('/api/recruit/interviews', cur.way === 'slot'
+      ? { application_id: app.id, slot_id: cur.slot_id, notify: cur.notify }
+      : { application_id: app.id, round_no: cur.round_no, starts_at: cur.starts_at, minutes: numOrNull(cur.minutes), mode: cur.mode,
+          place: cur.mode === 'phone' ? null : cur.place.trim() || null, interviewer_ids: cur.interviewer_ids, notify: cur.notify }).then((r) => r.data),
+    onSuccess: (iv) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: ${iv.round_name} on ${iv.label}`); onClose() },
+    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not schedule'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+  })
+  const ok = cur && (cur.way === 'slot' ? !!cur.slot_id : !!cur.starts_at)
+  return (
+    <Modal title={`Schedule an interview: ${app.name}`} titleId="schedule-title" onClose={onClose} testid="schedule-dialog">
+      {!cur ? <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p> : (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok) save.mutate() }}>
+          <Field id="sch-round" label="Round" error={errs.round_no}>
+            <select id="sch-round" className="input" value={cur.round_no} onChange={(e) => pickRound(Number(e.target.value))} data-testid="schedule-round">
+              {rounds.map((r) => <option key={r.no} value={r.no}>{r.no}. {r.name}{taken.has(r.no) ? ' (scheduled or passed)' : ''}</option>)}
+            </select>
+          </Field>
+          <WaySwitch name="schedule-way" value={cur.way} onChange={(w) => set({ way: w })} />
+          {cur.way === 'slot' ? (
+            <SlotPick id="sch-slot" vacancyId={app.vacancy_id} roundNo={cur.round_no} value={cur.slot_id} onChange={(id) => set({ slot_id: id })} error={errs.slot_id} />
+          ) : (
+            <>
+              <Field id="sch-at" label="Starts" hint={vac.data?.timezone ? `site time, ${vac.data.timezone}` : "the site's local time"} error={errs.starts_at}>
+                <input id="sch-at" type="datetime-local" className="input" min={`${todayIso()}T00:00`} value={cur.starts_at} onChange={(e) => set({ starts_at: e.target.value })}
+                  data-testid="schedule-at" {...errProps('sch-at', errs.starts_at)} />
+              </Field>
+              <DetailFields idp="sch" v={cur} set={set} errs={errs} people={people} />
+            </>
+          )}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cur.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate (WhatsApp / SMS in their language)</label>
+          <FormError text={err} />
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={!ok || save.isPending} data-testid="schedule-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Schedule</button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+/* A new time (or other details) for a scheduled interview */
+export function RescheduleDialog({ iv, onClose }) {
+  const qc = useQueryClient()
+  const people = useStaff(true)
+  const [v, setV] = useState({ way: 'slot', slot_id: null, starts_at: iv.local, minutes: iv.minutes, mode: iv.mode, place: iv.place || '', interviewer_ids: iv.interviewer_ids || [], notify: true })
+  const [errs, setErrs] = useState({})
+  const [err, setErr] = useState('')
+  const set = (patch) => { setV((x) => ({ ...x, ...patch })); setErrs({}); setErr('') }
+  const save = useMutation({
+    mutationFn: () => api.put(`/api/recruit/interviews/${iv.id}`, v.way === 'slot' ? { slot_id: v.slot_id, notify: v.notify }
+      : { starts_at: v.starts_at, minutes: numOrNull(v.minutes), mode: v.mode, place: v.mode === 'phone' ? '' : v.place.trim(), interviewer_ids: v.interviewer_ids, notify: v.notify }).then((r) => r.data),
+    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`Now ${x.label}`); onClose() },
+    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not change it'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+  })
+  const ok = v.way === 'slot' ? !!v.slot_id : !!v.starts_at
+  return (
+    <Modal title={`Reschedule: ${iv.applicant?.name}`} titleId="resched-title" onClose={onClose} testid="reschedule-dialog">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok) save.mutate() }}>
+        <p className="text-sm text-slate-600">{iv.round_name}, now <b>{iv.label}</b> <span className="text-slate-400">({iv.timezone})</span>{iv.reschedules ? ` · moved ${iv.reschedules} time(s)` : ''}</p>
+        <WaySwitch name="resched-way" value={v.way} onChange={(w) => set({ way: w })} />
+        {v.way === 'slot' ? (
+          <SlotPick id="rs-slot" vacancyId={iv.vacancy?.id} roundNo={iv.round_no} value={v.slot_id} exclude={iv.slot_id} onChange={(id) => set({ slot_id: id })} error={errs.slot_id} />
+        ) : (
+          <>
+            <Field id="rs-at" label="Starts" hint={`site time, ${iv.timezone}`} error={errs.starts_at}>
+              <input id="rs-at" type="datetime-local" className="input" value={v.starts_at} onChange={(e) => set({ starts_at: e.target.value })} data-testid="reschedule-at" {...errProps('rs-at', errs.starts_at)} />
+            </Field>
+            <DetailFields idp="rs" v={v} set={set} errs={errs} people={people} />
+          </>
+        )}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate the new time</label>
+        <FormError text={err} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={!ok || save.isPending} data-testid="reschedule-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+const STATUS_TITLE = { done: 'Mark done', no_show: 'Mark as no-show', cancelled: 'Cancel the interview' }
+
+/* done (with a result) / no-show / cancel */
+export function StatusDialog({ iv, status, onClose }) {
+  const qc = useQueryClient()
+  const [result, setResult] = useState(iv.result || '')
+  const [reason, setReason] = useState('')
+  const [notify, setNotify] = useState(true)
+  const [err, setErr] = useState('')
+  const save = useMutation({
+    mutationFn: () => api.post(`/api/recruit/interviews/${iv.id}/status`, { status, result: status === 'done' ? result || null : null, reason: reason.trim() || null, notify }).then((r) => r.data),
+    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${iv.applicant?.name}: ${IV_STATUS[x.status]?.[0] || x.status}`); onClose() },
+    onError: (e) => { const x = splitErrors(e, [], 'Could not save'); setErr(x.text); toast.error(x.toast) },
+  })
+  return (
+    <Modal title={`${STATUS_TITLE[status]}: ${iv.applicant?.name}`} titleId="ivstatus-title" onClose={onClose} testid="iv-status-dialog">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <p className="text-sm text-slate-600">{iv.round_name} · {iv.label} <span className="text-slate-400">({iv.timezone})</span></p>
+        {status === 'done' && (
+          <fieldset>
+            <legend className="label">Result</legend>
+            <div className="flex flex-wrap gap-2">
+              {[['pass', 'Pass'], ['fail', 'Fail'], ['hold', 'Hold'], ['', 'Not decided']].map(([k, l]) => (
+                <label key={k || 'none'} className={`flex items-center gap-2 rounded-md border px-3 min-h-10 text-sm cursor-pointer ${result === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
+                  <input type="radio" name="iv-result" value={k} checked={result === k} onChange={() => setResult(k)} data-testid={`iv-result-${k || 'none'}`} /> {l}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {status === 'no_show' && <p className="text-sm text-slate-700">They did not come. The application stays open: you can schedule the round again.</p>}
+        {status === 'cancelled' && (
+          <>
+            <Field id="ivs-reason" label="Reason" hint="kept in the record">
+              <input id="ivs-reason" className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="iv-cancel-reason" />
+            </Field>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Tell the candidate</label>
+          </>
+        )}
+        <FormError text={err} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose}>Back</button>
+          <button type="submit" className={status === 'cancelled' ? 'btn bg-red-600 text-white hover:bg-red-700' : 'btn-primary'} disabled={save.isPending} data-testid="iv-status-save">
+            {save.isPending && <Loader2 size={15} className="animate-spin" />} {STATUS_TITLE[status]}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+const SELECT_FIELDS = ['location_id', 'joining_date', 'pay_basis', 'monthly_salary', 'pay_rate', 'ctc_annual', 'shift_id', 'reporting_manager_id',
+  'designation', 'employment_type', 'internship_end', 'internship_track', 'notes', 'phone']
+
+/* The decision: makes the joiner (Candidate) for the offer flow */
+export function SelectDialog({ app, onClose }) {
+  const qc = useQueryClient()
+  const vac = useVacancy(app.vacancy_id)
+  const sites = useSites()
+  const shifts = useShifts()
+  const people = useStaff(true)
+  const [v, setV] = useState(null)
+  const [errs, setErrs] = useState({})
+  const [err, setErr] = useState('')
+  const [done, setDone] = useState(null)
+  const d = vac.data
+  const cur = v || (d ? {
+    location_id: d.location_id || '', joining_date: '', employment_type: EMPLOYMENT[d.employment_type] && d.employment_type !== 'seasonal' ? d.employment_type : 'full_time',
+    pay_basis: d.pay_basis === 'daily' ? 'daily' : 'monthly', monthly_salary: d.pay_basis === 'monthly' ? (d.pay_target ?? '') : '', pay_rate: d.pay_basis === 'daily' ? (d.pay_target ?? '') : '',
+    ctc_annual: '', shift_id: d.shift_id || '', reporting_manager_id: d.hiring_manager_id || '', designation: d.designation || '', internship_end: '', internship_track: 'intern', notes: '', tell: false,
+  } : null)
+  const set = (k) => (e) => { const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setV({ ...cur, [k]: val }); setErrs((x) => ({ ...x, [k]: '' })); setErr('') }
+  const save = useMutation({
+    mutationFn: () => {
+      const rate = ['daily', 'hourly', 'piece'].includes(cur.pay_basis)
+      return api.post(`/api/recruit/interviews/applications/${app.id}/select`, {
+        location_id: idOrNull(cur.location_id), joining_date: cur.joining_date, pay_basis: cur.pay_basis,
+        monthly_salary: rate ? null : numOrNull(cur.monthly_salary), pay_rate: rate ? numOrNull(cur.pay_rate) : null, ctc_annual: numOrNull(cur.ctc_annual),
+        shift_id: idOrNull(cur.shift_id), reporting_manager_id: idOrNull(cur.reporting_manager_id), designation: cur.designation.trim() || null,
+        employment_type: cur.employment_type, notes: cur.notes.trim() || null, tell: cur.tell,
+        ...(cur.employment_type === 'intern' ? { internship_end: cur.internship_end || null, internship_track: cur.internship_track } : {}),
+      }).then((r) => r.data)
+    },
+    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name} selected`); setDone(x) },
+    onError: (e) => { const x = splitErrors(e, SELECT_FIELDS, 'Could not select'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+  })
+  const rate = cur && ['daily', 'hourly', 'piece'].includes(cur.pay_basis)
+  const amount = cur ? numOrNull(rate ? cur.pay_rate : cur.monthly_salary) : null
+  const bandSame = d && ((d.pay_basis === 'monthly' && cur?.pay_basis === 'monthly') || (d.pay_basis === 'daily' && cur?.pay_basis === 'daily'))
+  const outOfBand = bandSame && amount !== null && ((d.pay_min && amount < d.pay_min) || (d.pay_max && amount > d.pay_max))
+  const field = (k, label, input, hint) => <Field id={`sel-${k}`} label={label} hint={hint} error={errs[k]}>{input}</Field>
+  const ep = (k) => errProps(`sel-${k}`, errs[k])
+  return (
+    <Modal title={`Select ${app.name}`} titleId="select-title" onClose={onClose} testid="select-dialog" wide>
+      {done ? (
+        <div className="space-y-3" data-testid="select-done">
+          <p className="text-sm text-slate-700 flex items-center gap-2"><UserCheck size={16} className="text-emerald-600" aria-hidden="true" /> {app.name} is selected. Their joiner record is ready for the offer.</p>
+          {done.band_warning && <p className="text-sm text-amber-800 bg-amber-50 rounded-md p-2" role="status" data-testid="select-band-warning">{done.band_warning}</p>}
+          {done.vacancy_filled && <p className="text-sm text-slate-600">Every opening of this vacancy is now filled; it is marked filled.</p>}
+          {(done.possible_rejoin || []).length > 0 && (
+            <p className="text-sm text-amber-800 bg-amber-50 rounded-md p-2">Possibly worked here before: {done.possible_rejoin.map((p) => `${p.name}${p.employee_code ? ` (#${p.employee_code})` : ''}`).join(', ')}. Link the old record on the joiner page if it is the same person.</p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+            <Link to={`/joiners/${done.candidate.id}`} className="btn-primary" data-testid="select-open-joiner"><ExternalLink size={15} /> Open the joiner</Link>
+          </div>
+        </div>
+      ) : !cur ? (vac.isError ? <FormError text="Could not load the vacancy." /> : <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p>) : (
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+          <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700 space-y-0.5" data-testid="select-band">
+            <p><b>{d.title}</b> <span className="font-mono text-xs text-slate-500" dir="ltr">{d.code}</span>{d.location ? ` · ${d.location}` : ''}</p>
+            <p>Pay band: {d.pay_min || d.pay_max || d.pay_target
+              ? `${money(d.pay_min, d.currency) || '—'} to ${money(d.pay_max, d.currency) || '—'}${d.pay_target ? `, target ${money(d.pay_target, d.currency)}` : ''} ${PER[d.pay_basis] || ''}`
+              : 'not set'}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {field('location_id', 'Site', (
+              <select id="sel-location_id" className="input" value={cur.location_id} onChange={set('location_id')} {...ep('location_id')}>
+                <option value="">The vacancy's site</option>
+                {(sites.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            ))}
+            {field('joining_date', 'Joining date', <input id="sel-joining_date" type="date" className="input" required value={cur.joining_date} onChange={set('joining_date')} data-testid="select-joining" {...ep('joining_date')} />)}
+            {field('designation', 'Designation', <input id="sel-designation" className="input" maxLength={100} value={cur.designation} onChange={set('designation')} {...ep('designation')} />)}
+            {field('employment_type', 'Employment', (
+              <select id="sel-employment_type" className="input" value={cur.employment_type} onChange={set('employment_type')}>
+                {['full_time', 'part_time', 'contract', 'intern'].map((k) => <option key={k} value={k}>{EMPLOYMENT[k]}</option>)}
+              </select>
+            ))}
+            {field('shift_id', 'Shift', (
+              <select id="sel-shift_id" className="input" value={cur.shift_id} onChange={set('shift_id')} {...ep('shift_id')}>
+                <option value="">None</option>
+                {(shifts.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            ))}
+            {field('reporting_manager_id', 'Reporting manager', (
+              <select id="sel-reporting_manager_id" className="input" value={cur.reporting_manager_id} onChange={set('reporting_manager_id')} {...ep('reporting_manager_id')}>
+                <option value="">None</option>
+                {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.designation ? ` · ${p.designation}` : ''}</option>)}
+              </select>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {field('pay_basis', 'Pay basis', (
+              <select id="sel-pay_basis" className="input" value={cur.pay_basis} onChange={set('pay_basis')} data-testid="select-pay-basis" {...ep('pay_basis')}>
+                {Object.entries(SELECT_PAY).filter(([k]) => cur.employment_type === 'intern' || !['stipend', 'unpaid'].includes(k)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            ))}
+            {cur.pay_basis !== 'unpaid' && (rate
+              ? field('pay_rate', `Rate (${d.currency || ''})`, <input id="sel-pay_rate" type="number" min="0" step="any" className="input" value={cur.pay_rate} onChange={set('pay_rate')} data-testid="select-pay" {...ep('pay_rate')} />, cur.pay_basis === 'daily' ? 'a day' : cur.pay_basis === 'hourly' ? 'an hour' : 'a piece')
+              : field('monthly_salary', `Monthly (${d.currency || ''})`, <input id="sel-monthly_salary" type="number" min="0" step="any" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />))}
+            {field('ctc_annual', 'CTC a year', <input id="sel-ctc_annual" type="number" min="0" step="any" className="input" value={cur.ctc_annual} onChange={set('ctc_annual')} {...ep('ctc_annual')} />, 'optional')}
+          </div>
+          {outOfBand && <p className="text-sm text-amber-800 bg-amber-50 rounded-md p-2" role="status" data-testid="select-out-of-band">This pay is outside the vacancy's band.</p>}
+          {cur.employment_type === 'intern' && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              {field('internship_track', 'Track', (
+                <select id="sel-internship_track" className="input" value={cur.internship_track} onChange={set('internship_track')}>
+                  <option value="intern">Intern</option><option value="apprentice">Apprentice</option>
+                </select>
+              ))}
+              {field('internship_end', 'Last day', <input id="sel-internship_end" type="date" className="input" value={cur.internship_end} onChange={set('internship_end')} {...ep('internship_end')} />)}
+            </div>
+          )}
+          {field('notes', 'Notes', <textarea id="sel-notes" className="input" rows={2} maxLength={2000} value={cur.notes} onChange={set('notes')} />, 'for the joiner record')}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cur.tell} onChange={set('tell')} data-testid="select-tell" /> Tell the candidate they are selected (the offer letter follows)</label>
+          {errs.phone && <FormError text={errs.phone} />}
+          <FormError text={err} />
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={!cur.joining_date || save.isPending} data-testid="select-save">{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <UserCheck size={15} />} Select</button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+export function RejectDialog({ app, onClose }) {
+  const qc = useQueryClient()
+  const [reason, setReason] = useState('')
+  const [tell, setTell] = useState(true)
+  const [err, setErr] = useState('')
+  const save = useMutation({
+    mutationFn: () => api.post(`/api/recruit/interviews/applications/${app.id}/reject`, { reason: reason.trim(), tell }).then((r) => r.data),
+    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: rejected${x.told ? ', and told' : ''}`); onClose() },
+    onError: (e) => { const x = splitErrors(e, [], 'Could not reject'); setErr(x.text); toast.error(x.toast) },
+  })
+  return (
+    <Modal title={`Reject ${app.name}?`} titleId="reject-title" onClose={onClose} testid="reject-dialog">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <p className="text-sm text-slate-600">Interviews still scheduled are cancelled.</p>
+        <Field id="rej-reason" label="Reason" hint="kept in the record; not sent">
+          <textarea id="rej-reason" className="input" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="reject-reason" />
+        </Field>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} data-testid="reject-tell" /> Tell the candidate politely (WhatsApp / SMS in their language)</label>
+        <FormError text={err} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn bg-red-600 text-white hover:bg-red-700" disabled={save.isPending} data-testid="reject-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Reject</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/* The pipeline card's extra actions: schedule here, select on the applicant page */
+export function BoardInterviewActions({ c, vacancyId }) {
+  const [scheduling, setScheduling] = useState(false)
+  if (CLOSED_STAGES.includes(c.stage)) return null
+  return (
+    <>
+      <button type="button" className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 min-h-8 px-2"
+        onClick={() => setScheduling(true)} aria-label={`Schedule an interview for ${c.name}`} data-testid="app-card-schedule">
+        <CalendarPlus size={12} aria-hidden="true" /> Schedule…
+      </button>
+      <Link to={`/hiring/applicants/${c.applicant_id}?application=${c.id}&act=select`} className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 text-xs text-slate-600 hover:bg-slate-50 min-h-8 px-2"
+        aria-label={`Select ${c.name}`} data-testid="app-card-select">
+        <UserCheck size={12} aria-hidden="true" /> Select…
+      </Link>
+      {scheduling && <ScheduleDialog app={{ id: c.id, name: c.name, vacancy_id: vacancyId }} onClose={() => setScheduling(false)} />}
+    </>
+  )
+}

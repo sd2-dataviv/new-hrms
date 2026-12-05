@@ -1,0 +1,29 @@
+fastapi==0.138.0
+uvicorn[standard]==0.49.0
+sqlalchemy==2.0.35
+alembic==1.13.3
+pydantic[email]==2.11.10
+pydantic-settings==2.5.2
+python-jose[cryptography]==3.5.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+python-dotenv==1.2.2
+jinja2==3.1.6
+fpdf2==2.8.8
+segno==1.6.1               # Phase 14 C: QR codes on asset labels (pure Python)
+uharfbuzz==0.57.0   # Phase 9: HarfBuzz text shaping for Hindi / Arabic PDF payslips (services/payslip_pdf.py)
+xhtml2pdf==0.2.29
+pypdfium2==4.30.0
+openai==3.49.0   # the AI: an Ollama server's OpenAI-compatible API (services/ai_model.py)
+httpx==0.28.1
+python-multipart==0.0.32
+apscheduler==3.10.4
+psycopg2-binary==2.9.9
+slowapi==0.1.9
+redis==5.2.1                 # roadmap 22: rate limits shared by all workers (RATE_LIMIT_STORAGE_URI)
+fastmcp==3.4.10
+openpyxl==3.1.5
+pywebpush==2.5.0             # roadmap 34 E1: web push notifications (VAPID)
+# its http-ece has no wheel (pure Python): built from source, no compiler needed
+--no-binary http-ece
+defusedxml==0.7.1

@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "مختصر",
+"be:services/wa_selfservice:T:try_again": "براہ کرم دوبارہ کوشش کریں",
+"be:services/wa_selfservice:T:advance": "ایڈوانس",
+"be:services/wa_selfservice:T:month:1": "جنوری",
+"be:services/wa_selfservice:T:month:2": "فروری",
+"be:services/wa_selfservice:T:month:3": "مارچ",
+"be:services/wa_selfservice:T:month:4": "اپریل",
+"be:services/wa_selfservice:T:month:5": "مئی",
+"be:services/wa_selfservice:T:month:6": "جون",
+"be:services/wa_selfservice:T:month:7": "جولائی",
+"be:services/wa_selfservice:T:month:8": "اگست",
+"be:services/wa_selfservice:T:month:9": "ستمبر",
+"be:services/wa_selfservice:T:month:10": "اکتوبر",
+"be:services/wa_selfservice:T:month:11": "نومبر",
+"be:services/wa_selfservice:T:month:12": "دسمبر"
+}

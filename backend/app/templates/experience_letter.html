@@ -1,0 +1,29 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}EXPERIENCE CERTIFICATE{% endblock %}
+{% block subtitle %}TO WHOMSOEVER IT MAY CONCERN{% endblock %}
+
+{% block content %}
+  <p>This is to certify that <b>{{ employee.name }}</b> was employed with {{ company.name }} in the capacity of
+     <b>{{ employee.designation }}</b> in the <b>{{ employee.department }}</b> department
+     {% if employee.join_date %}from <b>{{ employee.join_date }}</b> to <b>{{ today }}</b>{% endif %}.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    {% if employee.join_date %}<tr><td class="k">Date of Joining</td><td>{{ employee.join_date }}</td></tr>{% endif %}
+    <tr><td class="k">Date of Relieving</td><td>{{ today }}</td></tr>
+  </table>
+
+  <p>During the tenure of employment, {{ employee.name.split(' ')[0] }} demonstrated professionalism, dedication,
+     and a strong commitment to assigned responsibilities, and proved to be a valuable member of the team.</p>
+
+  <p>We confirm that all dues have been settled and no obligations remain outstanding on either side. We wish
+     {{ employee.name.split(' ')[0] }} continued success and are pleased to recommend them for future roles
+     commensurate with their skills and experience.</p>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>This certificate is issued upon request for whatever purpose it may serve.</p>
+{% endblock %}

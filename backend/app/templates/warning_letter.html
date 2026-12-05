@@ -1,0 +1,58 @@
+{% extends "_base_letter.html" %}
+
+{% block extra_css %}
+  .company-name, .title { color: #dc2626; }
+  .rule { border-bottom-color: #dc2626; }
+  table.data th { background: #dc2626; }
+  .note { border-left-color: #dc2626; background: #fef2f2; }
+{% endblock %}
+
+{% block title %}WARNING LETTER{% endblock %}
+{% block subtitle %}STRICTLY CONFIDENTIAL{% endblock %}
+
+{% block content %}
+  {% if subject %}<p><b>Subject:</b> {{ subject }}</p>{% endif %}
+
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Reporting Manager</td><td>{{ manager_name }}</td></tr>
+  </table>
+
+  <p>This letter serves as a formal written warning regarding your conduct and/or performance in the
+     <b>{{ employee.department }}</b> department, as detailed below:</p>
+
+  <div class="note">{{ message }}</div>
+
+  <p>You are hereby advised to treat this matter with the utmost seriousness and to demonstrate an immediate and
+     sustained improvement. Please be aware that any recurrence, or a failure to meet the expected standards, may
+     result in further disciplinary action, up to and including termination of employment.</p>
+
+  <p>You are requested to acknowledge receipt of this letter by signing in the space provided below. Your
+     signature confirms only that you have received and read this letter, and does not necessarily indicate
+     agreement with its contents.</p>
+
+  {% if note %}<p>{{ note }}</p>{% endif %}
+{% endblock %}
+
+{% block signature %}
+  <table class="sign-table">
+    <tr>
+      <td>
+        For {{ company.name }},
+        <div class="sign-line">&nbsp;</div>
+        <b>{{ manager_name }}</b><br>
+        {{ manager_designation }}
+      </td>
+      <td>
+        Received &amp; Acknowledged,
+        <div class="sign-line">&nbsp;</div>
+        <b>{{ employee.name }}</b><br>
+        Date: _______________
+      </td>
+    </tr>
+  </table>
+{% endblock %}

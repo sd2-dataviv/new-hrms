@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "ಶಾರ್ಟ್ ಲೀವ್",
+"be:services/wa_selfservice:T:try_again": "ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
+"be:services/wa_selfservice:T:advance": "ಮುಂಗಡ",
+"be:services/wa_selfservice:T:month:1": "ಜನವರಿ",
+"be:services/wa_selfservice:T:month:2": "ಫೆಬ್ರವರಿ",
+"be:services/wa_selfservice:T:month:3": "ಮಾರ್ಚ್",
+"be:services/wa_selfservice:T:month:4": "ಏಪ್ರಿಲ್",
+"be:services/wa_selfservice:T:month:5": "ಮೇ",
+"be:services/wa_selfservice:T:month:6": "ಜೂನ್",
+"be:services/wa_selfservice:T:month:7": "ಜುಲೈ",
+"be:services/wa_selfservice:T:month:8": "ಆಗಸ್ಟ್",
+"be:services/wa_selfservice:T:month:9": "ಸೆಪ್ಟೆಂಬರ್",
+"be:services/wa_selfservice:T:month:10": "ಅಕ್ಟೋಬರ್",
+"be:services/wa_selfservice:T:month:11": "ನವೆಂಬರ್",
+"be:services/wa_selfservice:T:month:12": "ಡಿಸೆಂಬರ್"
+}

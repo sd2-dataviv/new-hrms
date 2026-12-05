@@ -1,0 +1,378 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import PayrollRun from '../components/PayrollRun'
+import MyPayslips from '../components/MyPayslips'
+import MonthlyInputs, { signed } from '../components/MonthlyInputs'
+import PersonInputs from '../components/PersonInputs'
+import SalaryHolds from '../components/SalaryHolds'
+import OffCycle from '../components/OffCycle'
+import Payouts from '../components/Payouts'
+import Payees from '../components/Payees'
+import SalaryAdvances from '../components/SalaryAdvances'
+import Benefits from '../components/Benefits'
+import MySalaryAdvance from '../components/MySalaryAdvance'
+import { LanguagePicker, useI18n } from '../i18n'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { IndianRupee, Wallet, Calculator, Loader2, Info, AlertTriangle } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../services/api'
+import LoadingSpinner from '../components/LoadingSpinner'
+import { useAuth } from '../context/AuthContext'
+
+import { money } from '../services/money'
+import { hijri, useHijri } from '../services/hijri'
+import EmployeePick from '../components/EmployeePick'
+
+export default function Payroll() {
+  const { user, can } = useAuth()
+  const canCompute = can('payroll.compute')
+  const now = new Date()
+  const [form, setForm] = useState({
+    employee_id: user?.role === 'admin' ? '' : String(user?.id),
+    month: String(now.getMonth() + 1),
+    year: String(now.getFullYear()),
+    bonus: '0',
+    deductions: '0',
+  })
+  const [result, setResult] = useState(null)
+  const [params, setParams] = useSearchParams()
+  const tab = canCompute && ['run', 'inputs', 'holds', 'advances', 'benefits', 'offcycle', 'payouts', 'payees'].includes(params.get('tab')) ? params.get('tab') : 'one'
+  const qc = useQueryClient()
+  const { t } = useI18n()
+  const fmt = (n) => money(n, result?.currency)          // the employee's entity's currency
+  const showHijri = useHijri()
+  const gulf = !!result && (result.allowances_total != null || result.social_employee != null)
+
+
+  const mutation = useMutation({
+    mutationFn: ({ employee_id, month, year, ...body }) =>
+      api.post(`/api/payroll/compute/${employee_id}/${month}/${year}`, body).then((r) => r.data),
+    onSuccess: (data) => {
+      setResult(data)
+      for (const k of [['pay-inputs-person'], ['pay-inputs'], ['deductions']]) qc.invalidateQueries({ queryKey: k })
+      toast.success('Payroll computed!')
+    },
+    onError: (e) => toast.error(e.response?.data?.detail || 'Error computing payroll'),
+  })
+
+  const handleCompute = (e) => {
+    e.preventDefault()
+    if (!form.employee_id) { toast.error('Select an employee'); return }
+    mutation.mutate({
+      employee_id: form.employee_id,
+      month: form.month,
+      year: form.year,
+      bonus: parseFloat(form.bonus) || 0,
+      deductions: parseFloat(form.deductions) || 0,
+    })
+  }
+
+  // From the Monthly inputs table: that person and month on the One employee tab
+  const openPerson = (id, year, month) => {
+    setForm((f) => ({ ...f, employee_id: String(id), year: String(year), month: String(month) }))
+    setResult(null)
+    setParams({})
+  }
+
+
+  return (
+    <div className={`space-y-6 ${tab === 'one' ? 'max-w-3xl' : 'max-w-6xl'}`}>
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="page-title">
+            {canCompute ? 'Payroll' : t('payslip.title')}
+          </h1>
+          {!canCompute && <LanguagePicker compact />}
+        </div>
+        {!canCompute && (
+          <p className="text-sm text-slate-500 mt-0.5">
+            {t('payslip.intro')}
+          </p>
+        )}
+      </div>
+      {/* Phase 7 C: an employee's own finalised payslips, in their language */}
+      {!canCompute && <MyPayslips />}
+      {!canCompute && <MySalaryAdvance />}
+      {canCompute && (
+        <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
+          {[['one', 'One employee'], ['run', 'Run payroll'], ['inputs', 'Monthly inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']].map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'one' ? {} : { tab: k })}
+              className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>{l}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'run' && <PayrollRun />}
+      {tab === 'inputs' && <MonthlyInputs onOpenPerson={openPerson} />}
+      {tab === 'holds' && <SalaryHolds />}
+      {tab === 'advances' && <SalaryAdvances />}
+      {tab === 'benefits' && <Benefits />}
+      {tab === 'offcycle' && <OffCycle />}
+      {tab === 'payouts' && <Payouts />}
+      {tab === 'payees' && <Payees />}
+
+      {/* Same fix as Documents: the whole Compute panel is gated, not just the
+          employee picker. An employee could previously fill in the form and
+          press Compute Payroll, only to be refused by the server. */}
+      {canCompute && tab === 'one' && (
+      <div className="card p-6">
+        <h2 className="text-base font-semibold text-slate-800 mb-5">Compute Salary</h2>
+        <form onSubmit={handleCompute} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {(
+              <div className="sm:col-span-3">
+                <label className="label" htmlFor="pay-employee">Employee</label>
+                <EmployeePick
+                  id="pay-employee"
+                  value={form.employee_id}
+                  onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+                  required
+                  placeholder="Select employee..."
+                  optionLabel={(e) => `${e.name} — ${e.department}`}
+                />
+              </div>
+            )}
+            <div>
+              <label className="label" htmlFor="pay-month">Month</label>
+              <select
+                id="pay-month"
+                value={form.month}
+                onChange={(e) => setForm({ ...form, month: e.target.value })}
+                className="input"
+              >
+                {Array.from({ length: 12 }, (_, i) => (
+                  <option key={i + 1} value={i + 1}>
+                    {new Date(0, i).toLocaleString('default', { month: 'long' })}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="pay-year">Year</label>
+              <input
+                id="pay-year"
+                type="number"
+                value={form.year}
+                onChange={(e) => setForm({ ...form, year: e.target.value })}
+                className="input"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[['bonus', 'Bonus'], ['deductions', 'Other Deductions']].map(([key, label]) => (
+              <div key={key}>
+                <label className="label" htmlFor={`pay-${key}`}>{label}</label>
+                <input
+                  id={`pay-${key}`}
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={form[key]}
+                  onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                  className="input"
+                  aria-describedby="pay-inputs-help"
+                />
+              </div>
+            ))}
+            <p id="pay-inputs-help" className="sm:col-span-2 -mt-2 text-xs text-slate-500">Saved as this month's inputs (kept for Run payroll)</p>
+          </div>
+
+          <p className="flex items-center gap-1.5 text-xs text-slate-400">
+            <Info size={12} />
+            HRA (40% of basic), overtime (the shift's rate; 2× in a factory), PF, ESI, TDS, Professional Tax and LWF are worked out automatically. Fines, canteen, uniform and loan instalments come from Compliance → Loans &amp; deductions. Gulf staff (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain): allowances, the country's overtime and social insurance instead, no income tax.
+          </p>
+
+          <button
+            type="submit"
+            disabled={mutation.isPending}
+            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-medium px-6 py-2.5 rounded-lg text-sm"
+          >
+            {mutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />}
+            {mutation.isPending ? 'Computing...' : 'Compute Payroll'}
+          </button>
+        </form>
+      </div>
+      )}
+
+      {canCompute && tab === 'one' && form.employee_id && (
+        <PersonInputs key={`${form.employee_id}-${form.year}-${form.month}`} employeeId={form.employee_id} year={form.year} month={form.month}
+          currency={result && String(result.employee_id) === String(form.employee_id) ? result.currency || 'INR' : null} />
+      )}
+
+      {result && tab === 'one' && (
+        <div className="card p-6">
+          <h2 className="text-base font-semibold text-slate-800 mb-1 flex items-center gap-2">
+            {(result.currency || 'INR') === 'INR' ? <IndianRupee size={18} className="text-brand-600" /> : <Wallet size={18} className="text-brand-600" />}
+            Salary Breakdown — {new Date(result.year, result.month - 1).toLocaleString('default', { month: 'long' })} {result.year}
+            {(showHijri || result.hijri) && <span className="text-xs font-normal text-slate-500" data-testid="payroll-hijri">({hijri(`${result.year}-${String(result.month).padStart(2, '0')}-01`)} – {hijri(`${result.year}-${String(result.month).padStart(2, '0')}-${String(result.days_in_month || 28).padStart(2, '0')}`)})</span>}
+          </h2>
+          {result.employee_name && (
+            <p className="text-sm text-slate-500 mb-5 ml-7">
+              {result.employee_name}
+              {result.employee_email && <span className="text-slate-400"> · {result.employee_email}</span>}
+              {result.status && <span data-testid="payroll-status" className={`ml-2 px-2 py-0.5 rounded-full text-xs font-medium ${result.status === 'final' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>{result.status === 'final' ? 'Final' : 'Draft: finalise it on Run payroll'}</span>}
+            </p>
+          )}
+          {(result.is_contractor || (result.pay_basis && result.pay_basis !== 'monthly')) && (
+            <div data-testid="payroll-contract" className="mb-4 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800">
+              {result.is_contractor ? 'Contractor statement: no PF, ESI or TDS (the agency handles those). ' : ''}
+              {result.pay_basis === 'daily' && `Paid by the day: ${fmt(result.pay_rate)} × ${result.paid_days} day(s) worked.`}
+              {result.pay_basis === 'hourly' && `Paid by the hour: ${fmt(result.pay_rate)} × ${result.active_hours} h worked.`}
+              {result.pay_basis === 'piece' && `Paid by the piece: ${(result.production_items || []).map((i) => `${i.good} × ${i.name}`).join(', ') || 'no production recorded'}.`}
+            </div>
+          )}
+          {result.payment_status === 'held' && (
+            <div data-testid="payroll-held" className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" /> Payment on hold: left out of the bank file until released (Holds tab)
+            </div>
+          )}
+          {result.payment_status === 'released' && (
+            <p data-testid="payroll-released" className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              Paid by the released salaries file{result.released_at ? ` (released ${new Date(result.released_at).toLocaleDateString()})` : ''}
+            </p>
+          )}
+          {result.paid_at && (
+            <p data-testid="payroll-paid" className="mb-4 text-sm font-medium text-green-700">
+              {t('payslip.paid_on', { date: new Date(result.paid_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+                ref: result.payment_ref && result.payment_ref !== 'outside' ? ` · UTR ${result.payment_ref}` : '' })}
+            </p>
+          )}
+          {result.warnings?.map((w) => (
+            <div key={w} data-testid="payroll-warning"
+              className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" /> {w}
+            </div>
+          ))}
+
+          {/* Attendance stats */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6" data-testid="payroll-days">
+            {(result.paid_days != null ? [
+              ['Paid days', `${+result.paid_days.toFixed(2)} / ${result.days_in_month}`],
+              ['Unpaid days (LOP)', `${+(result.lop_days || 0).toFixed(2)}`],
+              ['Late days', `${result.late_days || 0}${result.late_allowed != null ? ` (${result.late_allowed} allowed)` : ''}${result.late_deduction ? ` −${fmt(result.late_deduction)}` : ''}`],
+              ['Hours worked', `${result.active_hours}h`],
+            ] : [
+              ['Hours worked', `${result.active_hours}h`],
+              ['Expected Hours', `${result.expected_hours}h`],
+            ]).map(([label, val]) => (
+              <div key={label} className="bg-slate-50 rounded-lg p-4 text-center">
+                <p className="text-xs text-slate-500">{label}</p>
+                <p className="text-lg font-bold text-slate-900 mt-1">{val}</p>
+              </div>
+            ))}
+          </div>
+          {(result.paid_days_note || result.paid_days_adjustment) && (
+            <p className="-mt-4 mb-6 text-xs text-slate-500" data-testid="payroll-days-note">
+              Paid days corrected{result.paid_days_adjustment ? ` ${signed(result.paid_days_adjustment)}` : ''}{result.paid_days_note ? `: ${result.paid_days_note}` : ''}
+            </p>
+          )}
+
+          {/* Earnings */}
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Earnings</p>
+            <div className="space-y-2 text-sm">
+              {[
+                [result.paid_days != null ? `Basic Salary (${+result.paid_days.toFixed(2)} of ${result.days_in_month} days)` : 'Basic Salary (attendance-prorated)', result.basic_salary],
+                ...(gulf ? (result.allowance_items || []).map((a) => [a.label, a.amount]) : [[result.structure_id ? 'HRA' : 'HRA (40% of Basic)', result.hra]]),
+                ...(!gulf ? (result.earning_items || []).map((i) => [i.label, i.amount]) : []),
+                ...(result.overtime_pay > 0 ? [[`Overtime Pay${result.overtime_hours ? ` (${result.overtime_hours} h)` : ''}`, result.overtime_pay]] : []),
+                ...(result.production_pay > 0 ? [[result.pay_basis === 'piece' ? 'Piece-rate pay' : 'Production incentive', result.production_pay]] : []),
+                ['Bonus', result.bonus],
+                ...(result.arrears > 0 ? [['Salary arrears', result.arrears]] : []),
+                ...(result.input_items || []).map((i) => [i.label, i.amount]),
+              ].map(([label, val], idx) => (
+                <div key={`${label}-${idx}`} className="flex justify-between border-b border-slate-50 pb-2" data-testid="payroll-earning">
+                  <span className="text-slate-600">{label}</span>
+                  <span className="font-medium text-green-600">{fmt(val)}</span>
+                </div>
+              ))}
+              <div className="flex justify-between pb-2">
+                <span className="font-semibold text-slate-700">Gross Salary</span>
+                <span className="font-semibold text-slate-900">{fmt(result.gross_salary)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Deductions */}
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Deductions</p>
+            <div className="space-y-2 text-sm">
+              {[
+                ...(gulf ? (result.social_items || []).filter((i) => i.employee > 0).map((i) => [`${i.label} (employee)`, i.employee]) : [
+                  ['Employee PF (12% of basic)', result.employee_pf],
+                  ['ESI (0.75% — applicable ≤ ₹21,000 gross)', result.esi],
+                  ['TDS / Income Tax (New Regime 2024-25)', result.tds],
+                ]),
+                ...(result.professional_tax > 0 ? [['Professional Tax (state)', result.professional_tax]] : []),
+                ...(result.lwf_employee > 0 ? [['Labour Welfare Fund', result.lwf_employee]] : []),
+                ...(result.leave_deduction > 0 ? [[`LOP Deduction (${result.lop_days} day(s))`, result.leave_deduction]] : []),
+                ...(result.deduction_items?.length
+                  ? result.deduction_items.map((i) => [i.label, i.amount])
+                  : [['Other Deductions', result.deductions]]),
+                ...(result.loan_recovery > 0 ? [['Loan / advance instalment', result.loan_recovery]] : []),
+              ].map(([label, val], idx) => (
+                <div key={`${label}-${idx}`} className="flex justify-between border-b border-slate-50 pb-2" data-testid="payroll-deduction">
+                  <span className="text-slate-600">{label}</span>
+                  <span className={`font-medium ${val > 0 ? 'text-red-500' : 'text-slate-400'}`}>
+                    {val > 0 ? `- ${fmt(val)}` : fmt(0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Phase 14 A: approved expense claims paid back with the salary: not taxed, outside gross, in the net */}
+          {result.reimbursement > 0 && (
+            <div className="mb-4" data-testid="payroll-reimbursement">
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Expense claims paid back</p>
+              <div className="space-y-2 text-sm">
+                {(result.reimbursement_items?.length ? result.reimbursement_items : [{ label: 'Expense claims', amount: result.reimbursement }]).map((i, idx) => (
+                  <div key={`${i.claim_id || i.label}-${idx}`} className="flex justify-between gap-3 border-b border-slate-50 pb-2">
+                    <span className="text-slate-600 min-w-0 break-words">{i.label}</span>
+                    <span className="font-medium text-green-600 shrink-0">+ {fmt(i.amount)}</span>
+                  </div>
+                ))}
+                <p className="text-xs text-slate-500">Not taxed and not part of the gross; already included in the Net Take-Home below.</p>
+              </div>
+            </div>
+          )}
+
+          {/* Employer cost info */}
+          {!gulf && result.employer_items?.length > 0 ? (
+            <div className="mb-5 text-sm bg-blue-50 rounded-lg px-4 py-3 space-y-1.5" data-testid="payroll-employer">
+              <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Paid by the company (not deducted)</p>
+              {result.employer_items.map((i, idx) => (
+                <div key={`${i.code || i.label}-${idx}`} className="flex justify-between gap-3">
+                  <span className="text-slate-600 min-w-0 break-words">{i.label}</span>
+                  <span className="font-medium text-blue-700 shrink-0">{fmt(i.amount)}</span>
+                </div>
+              ))}
+              <div className="flex justify-between gap-3 border-t border-blue-100 pt-1.5" data-testid="payroll-ctc-month">
+                <span className="font-semibold text-slate-700">CTC this month</span>
+                <span className="font-semibold text-slate-900 shrink-0">{fmt((Number(result.gross_salary) || 0) + result.employer_items.reduce((s, i) => s + (Number(i.amount) || 0), 0))}</span>
+              </div>
+              {result.min_wage != null && (
+                <p className="text-xs text-slate-500">State minimum wage: <strong className={result.below_min_wage ? 'text-red-600' : 'text-blue-600'}>{fmt(result.min_wage)}</strong>{result.below_min_wage ? ' (paid below it)' : ''}</p>
+              )}
+            </div>
+          ) : (
+          <div className="mb-5 text-xs text-slate-400 bg-blue-50 rounded-lg px-4 py-3 flex items-start gap-2">
+            <Info size={13} className="mt-0.5 text-blue-400 shrink-0" />
+            <span>{gulf ? <>No income tax. Employer social insurance: <strong className="text-blue-600">{fmt(result.social_employer || 0)}</strong>{result.air_ticket_accrual ? <> · Air ticket accrued this month: <strong className="text-blue-600">{fmt(result.air_ticket_accrual)}</strong></> : null}</>
+              : <>Employer PF contribution: <strong className="text-blue-600">{fmt(result.employer_pf)}</strong> (12% of basic — paid by company, not deducted from salary)</>}
+              {!gulf && result.employer_esi > 0 && <> · Employer ESI: <strong className="text-blue-600">{fmt(result.employer_esi)}</strong></>}
+              {result.lwf_employer > 0 && <> · Employer LWF: <strong className="text-blue-600">{fmt(result.lwf_employer)}</strong></>}
+              {result.min_wage != null && <> · State minimum wage: <strong className={result.below_min_wage ? 'text-red-600' : 'text-blue-600'}>{fmt(result.min_wage)}</strong>{result.below_min_wage ? ' (paid below it)' : ''}</>}</span>
+          </div>
+          )}
+
+          {/* Net */}
+          <div className="flex justify-between items-center pt-3 border-t border-slate-200">
+            <span className="font-semibold text-slate-900 text-base">Net Take-Home</span>
+            <span className="text-2xl font-bold text-brand-600">{fmt(result.net_salary)}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

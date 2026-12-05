@@ -1,0 +1,28 @@
+id,asset,type,location,owner,classification,personal_data,backed_up
+A01,"Employee master data (names, contacts, roles, managers)",Information,HRMS database,Group HR,Confidential,Y,Y
+A02,"Pay data (salaries, payslips, payroll runs, bank files)",Information,HRMS database and files,Payroll officer,Confidential,Y,Y
+A03,"Bank details, PAN / Aadhaar / Iqama / Emirates ID numbers",Information,HRMS database (sealed columns),Group HR,Confidential,Y,Y
+A04,"Attendance and punches (camera, biometric, phone, kiosk)",Information,HRMS database,Group HR,Confidential,Y,Y
+A05,Face photos and face aliases (biometric),Information,HRMS files; face model,Group HR,Confidential,Y,Y
+A06,"Documents, letters, signed agreements, ID scans",Information,HRMS files (encrypted),Group HR,Confidential,Y,Y
+A07,"Candidates and applicants (resumes, interviews)",Information,HRMS database and files,Hiring lead,Confidential,Y,Y
+A08,Audit log and sign-in history,Information,HRMS database,Security owner,Confidential,Y,Y
+A09,"Backups (database dump, documents)",Information,BACKUP_DIR / off-site,IT,Confidential (encrypted),Y,—
+A10,"Keys and secrets (.env: SECRET_KEY, FILES_KEY, BACKUP_KEY, DB password)",Information,Server .env; password safe,IT,Secret,N,Password safe
+A11,"HRMS application (web app, API, scheduler, version tag)",Software,Server (Docker images),IT,Internal,N,Rebuildable from the release
+A12,PostgreSQL 16 database,Software,Server (Docker volume),IT,Confidential,Y,Y
+A13,"nginx (HTTPS, security headers)",Software,Server,IT,Internal,N,Config in release
+A14,Backup container and scripts,Software,Server,IT,Internal,N,Config in release
+A15,HRMS server `<host name>`,Hardware,`<server room / provider>`,IT,Confidential,Y,—
+A16,Backup disk / NAS `<name>`,Hardware,`<location>`,IT,Confidential,Y,—
+A17,IP cameras and face model,Hardware / service,Factory sites,IT,Confidential,Y,N
+A18,Biometric machines (ADMS),Hardware,Factory sites,IT,Confidential,Y,N
+A19,Kiosks and HR laptops / phones,Hardware,Sites; HR team,IT,Confidential,Y,N
+A20,E-mail (SMTP) service,Service,`<provider>`,IT,Internal,Y,N
+A21,WhatsApp / SMS providers,Service,`<Meta / Twilio / DLT provider>`,IT,Confidential,Y,N
+A22,"Identity provider (SSO / SCIM), if used",Service,`<Entra / Okta / Google>`,IT,Internal,Y,N
+A23,"AI server (Ollama), if used",Service,`<host>`,IT,Confidential,Y,N
+A24,"Accounting and payout connectors, if used",Service,`<Zoho / QuickBooks / Tally / Xero / RazorpayX>`,Finance,Confidential,Y,N
+A25,Desktop attendance agent,Software,Employees' PCs,IT,Internal,Y,N
+A26,"Runbook, policies, this pack",Information,docs/,Security owner,Internal,N,Y (with the release)
+A27,HR team and IT administrator,People,—,Top management,—,—,Two named people per key role

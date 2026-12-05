@@ -1,0 +1,439 @@
+[
+ {
+  "q": "aaj kaun late aaya?",
+  "role": "admin",
+  "expect": [
+   "get_daily_punches",
+   "get_today_attendance"
+  ]
+ },
+ {
+  "q": "Who is present today?",
+  "role": "admin",
+  "expect": [
+   "get_today_attendance",
+   "get_daily_punches"
+  ]
+ },
+ {
+  "q": "आज कौन देर से आया?",
+  "role": "admin",
+  "expect": [
+   "get_daily_punches",
+   "get_today_attendance"
+  ]
+ },
+ {
+  "q": "Sahil aaj camera par kitni baar dikha?",
+  "role": "admin",
+  "expect": [
+   "get_camera_log"
+  ]
+ },
+ {
+  "q": "which camera saw Ansh this morning",
+  "role": "admin",
+  "expect": [
+   "get_camera_log"
+  ]
+ },
+ {
+  "q": "abhi pichhle ek ghante mein kaun gaya?",
+  "role": "admin",
+  "expect": [
+   "get_recent_punches"
+  ]
+ },
+ {
+  "q": "kaun sa camera offline hai?",
+  "role": "admin",
+  "expect": [
+   "list_cameras_status"
+  ]
+ },
+ {
+  "q": "is the face model connected?",
+  "role": "admin",
+  "expect": [
+   "get_model_link_status"
+  ]
+ },
+ {
+  "q": "Ansh ki shift kya hai?",
+  "role": "admin",
+  "expect": [
+   "get_employee_shift",
+   "get_shift_roster"
+  ]
+ },
+ {
+  "q": "show this week's roster",
+  "role": "admin",
+  "expect": [
+   "get_shift_roster"
+  ]
+ },
+ {
+  "q": "Sahil ko kal se night shift par daal do",
+  "role": "admin",
+  "expect": [
+   "assign_shift"
+  ]
+ },
+ {
+  "q": "kaun kaun si shifts hain humare paas?",
+  "role": "admin",
+  "expect": [
+   "list_shifts"
+  ]
+ },
+ {
+  "q": "kiski attendance correction pending hai?",
+  "role": "admin",
+  "expect": [
+   "list_corrections"
+  ]
+ },
+ {
+  "q": "approve correction number 12",
+  "role": "admin",
+  "expect": [
+   "approve_correction"
+  ]
+ },
+ {
+  "q": "is mahine ki timesheet sign off hui ya nahi?",
+  "role": "admin",
+  "expect": [
+   "get_timesheet_status"
+  ]
+ },
+ {
+  "q": "suspicious punches this week",
+  "role": "admin",
+  "expect": [
+   "get_timeguard_exceptions"
+  ]
+ },
+ {
+  "q": "kaun geofence ke bahar se punch kar raha tha?",
+  "role": "admin",
+  "expect": [
+   "get_timeguard_exceptions"
+  ]
+ },
+ {
+  "q": "pending leave requests dikhao",
+  "role": "admin",
+  "expect": [
+   "get_pending_leaves",
+   "get_team_pending_leaves"
+  ]
+ },
+ {
+  "q": "Sahil ki leave approve karo",
+  "role": "admin",
+  "expect": [
+   "approve_leave"
+  ]
+ },
+ {
+  "q": "Ansh ka leave balance kitna hai?",
+  "role": "admin",
+  "expect": [
+   "get_leave_balance"
+  ]
+ },
+ {
+  "q": "is mahine ki payroll calculate karo",
+  "role": "admin",
+  "expect": [
+   "compute_payroll"
+  ]
+ },
+ {
+  "q": "what was Sahil paid last month?",
+  "role": "admin",
+  "expect": [
+   "get_payroll_record",
+   "get_payroll_history"
+  ]
+ },
+ {
+  "q": "naya employee banao Ravi Kumar, ravi@dataviv.in",
+  "role": "admin",
+  "expect": [
+   "create_employee"
+  ]
+ },
+ {
+  "q": "Ravi ka department Sales kar do",
+  "role": "admin",
+  "expect": [
+   "update_employee"
+  ]
+ },
+ {
+  "q": "Ansh ka email kya hai?",
+  "role": "admin",
+  "expect": [
+   "get_employee",
+   "list_employees"
+  ]
+ },
+ {
+  "q": "kitne log kaam karte hain company mein?",
+  "role": "admin",
+  "expect": [
+   "list_employees",
+   "get_org_headcount"
+  ]
+ },
+ {
+  "q": "Sahil ka experience letter banao",
+  "role": "admin",
+  "expect": [
+   "generate_document"
+  ]
+ },
+ {
+  "q": "notice period kitna hai?",
+  "role": "admin",
+  "expect": [
+   "search_hr_policies"
+  ]
+ },
+ {
+  "q": "who is at risk of leaving?",
+  "role": "admin",
+  "expect": [
+   "get_attrition_report"
+  ]
+ },
+ {
+  "q": "meri attendance is hafte ki",
+  "role": "employee",
+  "expect": [
+   "get_my_attendance",
+   "get_attendance_summary"
+  ]
+ },
+ {
+  "q": "meri kitni chhutti bachi hai?",
+  "role": "employee",
+  "expect": [
+   "get_leave_balance",
+   "get_my_leave"
+  ]
+ },
+ {
+  "q": "mujhe parso chhutti chahiye",
+  "role": "employee",
+  "expect": [
+   "request_leave"
+  ]
+ },
+ {
+  "q": "kal maine punch out karna bhool gaya, theek karo",
+  "role": "employee",
+  "expect": [
+   "request_correction"
+  ]
+ },
+ {
+  "q": "meri correction ka kya hua?",
+  "role": "employee",
+  "expect": [
+   "list_corrections"
+  ]
+ },
+ {
+  "q": "meri shift kab shuru hoti hai?",
+  "role": "employee",
+  "expect": [
+   "get_employee_shift"
+  ]
+ },
+ {
+  "q": "work from home policy kya hai?",
+  "role": "employee",
+  "expect": [
+   "search_hr_policies"
+  ]
+ },
+ {
+  "q": "meri team mein aaj kaun absent hai?",
+  "role": "manager",
+  "expect": [
+   "get_team_attendance"
+  ]
+ },
+ {
+  "q": "team ki pending leaves",
+  "role": "manager",
+  "expect": [
+   "get_team_pending_leaves",
+   "get_pending_leaves"
+  ]
+ },
+ {
+  "q": "approve Sahil's correction request",
+  "role": "manager",
+  "expect": [
+   "approve_correction"
+  ]
+ },
+ {
+  "q": "meri team ke attendance exceptions",
+  "role": "manager",
+  "expect": [
+   "get_timeguard_exceptions"
+  ]
+ },
+ {
+  "q": "meri salary advance ka status kya hai?",
+  "role": "employee",
+  "expect": [
+   "get_my_advances"
+  ]
+ },
+ {
+  "q": "I need an advance of 5000 from my salary",
+  "role": "employee",
+  "expect": [
+   "request_salary_advance",
+   "get_my_advances"
+  ]
+ },
+ {
+  "q": "PF challan kab due hai?",
+  "role": "admin",
+  "expect": [
+   "get_dues_due_soon",
+   "list_statutory_dues"
+  ]
+ },
+ {
+  "q": "which statutory dues are overdue this month",
+  "role": "admin",
+  "expect": [
+   "list_statutory_dues",
+   "get_dues_due_soon"
+  ]
+ },
+ {
+  "q": "mera TDS kitna kat raha hai?",
+  "role": "employee",
+  "expect": [
+   "get_my_tax"
+  ]
+ },
+ {
+  "q": "When will I get my Form 16?",
+  "role": "employee",
+  "expect": [
+   "list_my_tax_certificates",
+   "get_my_tax"
+  ]
+ },
+ {
+  "q": "what is my CTC breakup and take home",
+  "role": "employee",
+  "expect": [
+   "get_my_salary_structure"
+  ]
+ },
+ {
+  "q": "are we paying welders below the market?",
+  "role": "admin",
+  "expect": [
+   "get_role_benchmarks"
+  ]
+ },
+ {
+  "q": "gender pay gap by site",
+  "role": "admin",
+  "expect": [
+   "get_pay_equity"
+  ]
+ },
+ {
+  "q": "kitne expense claims pending hain?",
+  "role": "admin",
+  "expect": [
+   "list_expense_claims"
+  ]
+ },
+ {
+  "q": "HR ko complaint raise karni hai",
+  "role": "employee",
+  "expect": [
+   "create_help_ticket",
+   "list_help_tickets"
+  ]
+ },
+ {
+  "q": "which salary payouts failed?",
+  "role": "admin",
+  "expect": [
+   "list_payout_batches",
+   "get_payout_batch"
+  ]
+ },
+ {
+  "q": "whose salary is on hold this month",
+  "role": "admin",
+  "expect": [
+   "list_salary_holds"
+  ]
+ },
+ {
+  "q": "who resigned and when is their last day",
+  "role": "admin",
+  "expect": [
+   "list_exits"
+  ]
+ },
+ {
+  "q": "mera insurance kitne ka hai?",
+  "role": "employee",
+  "expect": [
+   "get_my_benefits"
+  ]
+ },
+ {
+  "q": "Ravi ko last promotion kab mila?",
+  "role": "admin",
+  "expect": [
+   "get_job_change_history"
+  ]
+ },
+ {
+  "q": "kis kis ne NDA sign nahi kiya abhi tak?",
+  "role": "admin",
+  "expect": [
+   "list_sign_requests"
+  ]
+ },
+ {
+  "q": "Has the vendor signed the service agreement?",
+  "role": "admin",
+  "expect": [
+   "list_sign_requests"
+  ]
+ },
+ {
+  "q": "mujhe kaunsa document sign karna hai?",
+  "role": "employee",
+  "expect": [
+   "list_my_documents_to_sign"
+  ]
+ },
+ {
+  "q": "remind everyone who hasn't signed SR-0004",
+  "role": "admin",
+  "expect": [
+   "send_sign_reminder"
+  ]
+ }
+]

@@ -1,0 +1,39 @@
+criterion,category,criterion_summary,how_it_is_met,owner,evidence,iso_27001_soa_ids
+CC1.1,Security,Commitment to integrity and ethical values,"Code of conduct, acceptable use accepted by every user",Company,12_ACCEPTABLE_USE.md; HR Policies acceptance report,A.5.4 A.5.10 A.6.2
+CC1.2,Security,Board independence and oversight of internal control,Management review of the ISMS at least yearly; minutes,Company,management review minutes,A.5.1 A.5.35
+CC1.3,Security,"Structures, reporting lines, authorities and responsibilities",Roles in the policy; HRMS roles and HR sub-roles mirror them,Shared,02_INFORMATION_SECURITY_POLICY.md; evidence pack: people_and_roles.csv,A.5.2 A.5.3
+CC1.4,Security,"Attract, develop and retain competent people","Screening, role training; HRMS Learning assigns and tracks courses",Shared,HRMS Learning report; screening records,A.6.1 A.6.3
+CC1.5,Security,Hold people accountable for internal control,Disciplinary process; audit log ties every action to a person,Shared,evidence pack: audit_log.csv,A.6.4 A.8.15
+CC2.1,Security,"Relevant, quality information to support internal control","Audit log, sign-ins, monitoring and backup status from the HRMS",HRMS,"evidence pack: audit_log.csv, sign_ins.csv, backups.json",A.8.15 A.8.16
+CC2.2,Security,Internal communication of objectives and responsibilities,Policies published in HR Policies (read and accepted); alerts to HR / IT,Shared,HR Policies acceptance report,A.5.1 A.6.3
+CC2.3,Security,Communication with external parties,Privacy notice to employees; breach notices; supplier contracts,Shared,Privacy (HR) notices; evidence pack: incidents.csv,A.5.5 A.5.34
+CC3.1,Security,Objectives specified clearly enough to assess risks,Security objectives in the policy,Company,02_INFORMATION_SECURITY_POLICY.md section 2,A.5.1
+CC3.2,Security,Risks identified and analysed,Risk register reviewed yearly and after changes,Company,RISK_REGISTER.csv,A.5.7 A.5.9
+CC3.3,Security,Potential for fraud considered,"Payroll fraud risks (ghost workers, bank detail changes, own approvals) in the register; HRMS: HR's own requests decided by another HR person, bank changes approved, pay fields masked",Shared,RISK_REGISTER.csv R07 R08,A.5.3 A.8.3
+CC3.4,Security,Changes that could affect internal control assessed,Change management; new suppliers and sites assessed,Company,06_CHANGE_MANAGEMENT.md,A.5.8 A.8.32
+CC4.1,Security,Ongoing and separate evaluations,Quarterly evidence-pack checks; internal audit; pen test,Shared,evidence packs; internal audit report,A.5.35 A.5.36
+CC4.2,Security,Deficiencies evaluated and communicated,Findings tracked to closure; reported to management,Company,findings log; management review,A.5.35
+CC5.1,Security,Control activities that reduce risks,Controls chosen in the SoA from the risk register,Company,STATEMENT_OF_APPLICABILITY.csv,A.5.1
+CC5.2,Security,General controls over technology,"Access, encryption, backups, change management, monitoring in the HRMS and on the server",Shared,03-07 documents,A.8.9 A.8.24 A.8.32
+CC5.3,Security,Controls deployed through policies and procedures,Policies 02-12; RUNBOOK,Company,docs/compliance; docs/RUNBOOK.md,A.5.1 A.5.37
+CC6.1,Security,Logical access security over protected information,"Permissions on every request, entity scope, field masking, encryption at rest, only nginx published",HRMS,"evidence pack: people_and_roles.csv, encryption.json",A.5.15 A.8.3 A.8.5 A.8.24
+CC6.2,Security,Users registered and authorised before access; removed when no longer needed,Accounts created by HR / SCIM; set-password links; exit deactivates; quarterly access review removes,HRMS,"evidence pack: access_reviews.csv, audit_log.csv",A.5.16 A.5.18 A.6.5
+CC6.3,Security,"Access based on roles, least privilege and segregation of duties","Roles, HR sub-roles, entity scope; HR access only by full Group HR; access review",HRMS,"evidence pack: people_and_roles.csv, admin_accounts.csv, access_reviews.csv",A.5.3 A.5.18 A.8.2
+CC6.4,Security,Physical access restricted,Server room and HR office controls,Company,site security records,A.7.1 A.7.2 A.7.4
+CC6.5,Security,Data unreadable before assets are disposed of,Wipe / destroy disks; files and backups are encrypted,Shared,disposal records; evidence pack: encryption.json,A.7.14 A.8.10
+CC6.6,Security,Protection against threats from outside the system boundary,"TLS + HSTS, rate limits, lockout, two-step, ICLOCK_ALLOW, SYSTEM_ALLOW_IPS, firewall",Shared,evidence pack: password_session_policy.json; firewall rules,A.8.5 A.8.20 A.8.21
+CC6.7,Security,Transmission and removal of information restricted and protected,HTTPS; signed webhooks; exports need HR permissions and are logged for auditors; encrypted backups,Shared,"evidence pack: audit_log.csv, backups.json",A.5.14 A.8.12
+CC6.8,Security,Unauthorised or malicious software prevented or detected,Upload type / size checks in the HRMS; antivirus / EDR on server and PCs (company),Shared,endpoint protection report,A.8.7 A.8.19
+CC7.1,Security,Configuration and vulnerability detection,Production refuses unsafe settings; dependency checks; OS patching; pen test,Shared,patch records; pen test report,A.8.8 A.8.9
+CC7.2,Security,Monitoring for anomalies,"Alerts: lockouts, unusual sign-ins, job failures, 500s, disk, backups; /api/health",HRMS,"evidence pack: security_events.csv, sign_ins.csv",A.8.15 A.8.16
+CC7.3,Security,Security events evaluated to decide if they are incidents,Triage within 4 hours per the incident plan,Company,incident log,A.5.25
+CC7.4,Security,Incidents responded to,Incident plan; HRMS containment tools; breach log,Shared,08_INCIDENT_RESPONSE.md; evidence pack: incidents.csv,A.5.24 A.5.26 A.5.28
+CC7.5,Security,Recovery from incidents,"Restore from backup, rotate keys, lessons learned",Shared,incident records; restore test log,A.5.27 A.5.29
+CC8.1,Security,"Changes authorised, tested, approved and implemented",Change management; versioned releases; backup before update; rollback; app settings audit-logged,Shared,change log; evidence pack: audit_log.csv,A.8.25 A.8.29 A.8.32
+CC9.1,Security,Risks from business disruption mitigated,Business continuity plan; backups; restore tests,Shared,09_BUSINESS_CONTINUITY.md,A.5.29 A.5.30
+CC9.2,Security,Vendor and business partner risks managed,"Supplier register, contracts / DPAs, yearly review",Company,10_VENDOR_MANAGEMENT.md,A.5.19 A.5.20 A.5.22
+A1.1,Availability,Capacity managed to meet demand,"Sizing guidance, load test with 5,000 employees, disk alert",Shared,docs/LOAD_TEST_2026-12.md; System health,A.8.6
+A1.2,Availability,"Environmental protections, backups and recovery infrastructure","Nightly encrypted, watched backups; off-site copy; UPS; container restarts; scheduler standby",Shared,evidence pack: backups.json,A.7.5 A.7.11 A.8.13 A.8.14
+A1.3,Availability,Recovery plan tested,Monthly automatic restore check (HRMS); quarterly full restore test (company),Shared,evidence pack: backups.json; restore test log,A.5.30 A.8.13
+C1.1,Confidentiality,Confidential information identified and protected,Classification in the asset inventory; field masking; encryption of files and sensitive columns,Shared,ASSET_INVENTORY.csv; evidence pack: encryption.json,A.5.12 A.8.11 A.8.24
+C1.2,Confidentiality,Confidential information disposed of,"Retention job (anonymise / delete, audit-logged with counts); backup expiry 30 days; media wiping",Shared,"evidence pack: retention.json, retention_runs.csv",A.8.10 A.7.14

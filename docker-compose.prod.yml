@@ -1,0 +1,206 @@
+# HRMS production stack (Stage 4) for the client's own server. See docs/RUNBOOK.md.
+#
+# One settings file, backend/.env (copy backend/.env.production.example), feeds both
+# this file's ${...} values and the app. Always run compose through the wrapper, which
+# passes that file and the project name:
+#
+#   ./deploy/hrms.sh up -d --build        # = docker compose --env-file backend/.env -p hrms-prod -f docker-compose.prod.yml ...
+#   ./deploy/hrms.sh ps | logs -f backend | exec backup /opt/hrms-backup/backup.sh
+#
+# Services and ports:
+#   frontend   nginx: the ONLY published service (HTTP_PORT 80, HTTPS_PORT 443). Serves the app
+#              and forwards /api, /mcp and /iclock to the backend. TLS_MODE=files|proxy (runbook).
+#   backend    the API, WEB_CONCURRENCY uvicorn workers, RUN_SCHEDULER=false. Not published.
+#              Runs `alembic upgrade head` and seed.py (does nothing on a seeded database) at start.
+#   scheduler  the background jobs, alone (python -m app.scheduler_main). Not published.
+#   db         PostgreSQL 16. Not published.
+#   backup     nightly pg_dump + documents into BACKUP_DIR (deploy/backup/backup.sh). Not published.
+#   restore    a tool, never started by `up` (profile "tools"); deploy/backup/restore.sh runs it.
+name: hrms-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: ${HRMS_BACKEND_IMAGE:-hrms-backend}:${HRMS_VERSION:-latest}
+  env_file:
+    - ${HRMS_ENV_FILE:-backend/.env}
+  volumes:
+    - stored_documents:/app/stored_documents
+    - employee_documents:/app/employee_documents
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: hr_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/.env (letters and digits, 24+)}
+      POSTGRES_DB: hr_manager
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 256m                       # parallel queries on big reports need more than Docker's 64 MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hr_user -d hr_manager"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  # Roadmap 22: the rate limits' shared count (every worker sees the same numbers). Nothing else is
+  # kept here; if it stops, each worker counts on its own until it is back.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+
+  backend:
+    <<: *backend
+    environment:
+      # Built from POSTGRES_PASSWORD so the two never disagree. Set DATABASE_URL in backend/.env
+      # only for a database outside this stack.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://hr_user:${POSTGRES_PASSWORD}@db:5432/hr_manager}
+      RUN_SCHEDULER: "false"
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      RATE_LIMIT_STORAGE_URI: ${RATE_LIMIT_STORAGE_URI:-redis://redis:6379/0}
+    healthcheck:
+      # /api/health (Stage 4 monitoring); until a version has it, the public portal-config answer.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import sys, urllib.request, urllib.error
+          for path in ("/api/health", "/api/auth/portal-config"):
+              try:
+                  urllib.request.urlopen("http://127.0.0.1:8020" + path, timeout=8)
+                  sys.exit(0)
+              except urllib.error.HTTPError as e:
+                  if e.code != 404:
+                      sys.exit(1)
+              except Exception:
+                  sys.exit(1)
+          sys.exit(1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s                 # migrations on a large database take a while
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  scheduler:
+    <<: *backend
+    command: ["python", "-m", "app.scheduler_main"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://hr_user:${POSTGRES_PASSWORD}@db:5432/hr_manager}
+      RUN_SCHEDULER: "true"
+    healthcheck:
+      # app/scheduler_main.py touches this file every 30 s while the scheduler runs
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/hrms-scheduler.alive') > 120)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 10m               # let a running job (e.g. the payroll auto-run) finish
+    depends_on:
+      backend:
+        condition: service_healthy       # the backend has run the migrations
+        restart: true
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ""                 # same origin: nginx forwards /api
+    image: ${HRMS_FRONTEND_IMAGE:-hrms-frontend}:${HRMS_VERSION:-latest}
+    environment:
+      BACKEND_URL: http://backend:8020
+      TLS_MODE: ${TLS_MODE:-files}
+      SERVER_NAME: ${SERVER_NAME:-_}
+      ICLOCK_ALLOW: ${ICLOCK_ALLOW:-all}
+      REAL_IP_FROM: ${REAL_IP_FROM:-}
+      HSTS_MAX_AGE: ${HSTS_MAX_AGE:-31536000}
+      FRAME_ANCESTORS: ${FRAME_ANCESTORS:-'self'}
+      PUBLIC_HTTPS_PORT: ${HTTPS_PORT:-443}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      # TLS_MODE=files: the certificate (full chain) and its private key, as files on the host
+      # (e.g. /etc/letsencrypt/live/<domain>/fullchain.pem and privkey.pem). Unset (proxy mode):
+      # an empty file; TLS_MODE=files then refuses to start and says which setting is missing.
+      - ${TLS_CERT_PATH:-/dev/null}:/etc/nginx/certs/tls.crt:ro
+      - ${TLS_KEY_PATH:-/dev/null}:/etc/nginx/certs/tls.key:ro
+    depends_on:
+      backend:
+        condition: service_started
+        restart: true                    # a new backend container: nginx reconnects to it
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    image: postgres:16
+    entrypoint: ["bash", "/opt/hrms-backup/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: hr_user
+      PGDATABASE: hr_manager
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_TIME: ${BACKUP_TIME:-01:30}          # every night at this time (TZ below)
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}       # optional: copy each new backup off the server
+      BACKUP_KEY: ${BACKUP_KEY:-}                 # encrypts each backup (empty: plain, with a warning)
+      RESTORE_CHECK_DAYS: ${RESTORE_CHECK_DAYS:-30}   # a test restore into a scratch database
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - ./deploy/backup:/opt/hrms-backup:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - stored_documents:/data/stored_documents:ro
+      - employee_documents:/data/employee_documents:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  restore:
+    image: postgres:16
+    profiles: ["tools"]
+    entrypoint: ["bash", "/opt/hrms-backup/restore-inside.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: hr_user
+      PGDATABASE: hr_manager
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEY: ${BACKUP_KEY:-}
+    volumes:
+      - ./deploy/backup:/opt/hrms-backup:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - stored_documents:/data/stored_documents
+      - employee_documents:/data/employee_documents
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  stored_documents:
+  employee_documents:

@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "শর্ট",
+"be:services/wa_selfservice:T:try_again": "আবার চেষ্টা করুন",
+"be:services/wa_selfservice:T:advance": "অ্যাডভান্স",
+"be:services/wa_selfservice:T:month:1": "জানুয়ারি",
+"be:services/wa_selfservice:T:month:2": "ফেব্রুয়ারি",
+"be:services/wa_selfservice:T:month:3": "মার্চ",
+"be:services/wa_selfservice:T:month:4": "এপ্রিল",
+"be:services/wa_selfservice:T:month:5": "মে",
+"be:services/wa_selfservice:T:month:6": "জুন",
+"be:services/wa_selfservice:T:month:7": "জুলাই",
+"be:services/wa_selfservice:T:month:8": "আগস্ট",
+"be:services/wa_selfservice:T:month:9": "সেপ্টেম্বর",
+"be:services/wa_selfservice:T:month:10": "অক্টোবর",
+"be:services/wa_selfservice:T:month:11": "নভেম্বর",
+"be:services/wa_selfservice:T:month:12": "ডিসেম্বর"
+}

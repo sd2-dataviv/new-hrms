@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import { LocateFixed, Pentagon, Trash2, Loader2 } from 'lucide-react'
+import { fmtDistance } from '../services/geo'
+
+const INDIA = [20.59, 78.96]
+const MODES = [
+  ['off', 'Off: record GPS only'],
+  ['lenient', 'Lenient: allow, but flag outside punches'],
+  ['strict', 'Strict: refuse punches from outside'],
+]
+const APPLIES = [['both', 'Punch in and out'], ['in', 'Punch in only'], ['out', 'Punch out only']]
+
+const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v))
+const round7 = (v) => Math.round(v * 1e7) / 1e7
+
+/* Where a location's punches must come from: click the map (or type the
+ * coordinates, or use your own position) for the centre, set the radius, or
+ * draw the site's outline point by point. OpenStreetMap tiles. */
+export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
+  const [f, setF] = useState(() => ({
+    latitude: location.latitude ?? '',
+    longitude: location.longitude ?? '',
+    radius_m: location.radius_m ?? 200,
+    polygon: location.polygon || [],
+    geofence_mode: location.geofence_mode || 'off',
+    geofence_applies_to: location.geofence_applies_to || 'both',
+  }))
+  const [drawing, setDrawing] = useState(false)
+  const [locating, setLocating] = useState(false)
+  const mapEl = useRef(null)
+  const map = useRef(null)
+  const layers = useRef(null)
+  const state = useRef({ f, drawing })
+  state.current = { f, drawing }
+
+  // Create the map once.
+  useEffect(() => {
+    const lat = num(f.latitude)
+    const lng = num(f.longitude)
+    const m = L.map(mapEl.current, { zoomControl: true, attributionControl: true })
+      .setView(lat != null && lng != null ? [lat, lng] : INDIA, lat != null ? 16 : 4)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(m)
+    layers.current = L.layerGroup().addTo(m)
+    m.on('click', (e) => {
+      const p = [round7(e.latlng.lat), round7(e.latlng.lng)]
+      if (state.current.drawing) {
+        setF((x) => ({ ...x, polygon: [...x.polygon, p] }))
+      } else {
+        setF((x) => ({ ...x, latitude: p[0], longitude: p[1] }))
+      }
+    })
+    map.current = m
+    // The modal finishes its layout after the first paint.
+    const t = setTimeout(() => m.invalidateSize(), 50)
+    return () => { clearTimeout(t); m.remove() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Redraw the fence whenever it changes.
+  useEffect(() => {
+    const g = layers.current
+    if (!g) return
+    g.clearLayers()
+    const lat = num(f.latitude)
+    const lng = num(f.longitude)
+    const area = f.polygon.length >= 3
+    const colour = f.geofence_mode === 'strict' ? '#dc2626' : f.geofence_mode === 'lenient' ? '#d97706' : '#2557e0'
+    if (f.polygon.length) {
+      const shape = area ? L.polygon(f.polygon, { color: colour, weight: 2, fillOpacity: 0.15 })
+        : L.polyline(f.polygon, { color: colour, weight: 2, dashArray: '4 4' })
+      shape.addTo(g)
+      f.polygon.forEach((p) => L.circleMarker(p, { radius: 4, color: colour, fillOpacity: 1 }).addTo(g))
+    }
+    if (lat != null && lng != null) {
+      if (!area) L.circle([lat, lng], { radius: num(f.radius_m) || 0, color: colour, weight: 2, fillOpacity: 0.12 }).addTo(g)
+      const centre = L.marker([lat, lng], {
+        draggable: true,
+        icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
+          html: `<div style="width:18px;height:18px;border-radius:9999px;background:${colour};border:3px solid white;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>` }),
+        title: 'Site centre (drag to move)',
+      }).addTo(g)
+      centre.on('dragend', (e) => {
+        const p = e.target.getLatLng()
+        setF((x) => ({ ...x, latitude: round7(p.lat), longitude: round7(p.lng) }))
+      })
+    }
+  }, [f])
+
+  const recentre = (lat, lng) => map.current?.setView([lat, lng], Math.max(map.current.getZoom(), 16))
+
+  const useMyLocation = () => {
+    if (!navigator.geolocation) return
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLocating(false)
+        const lat = round7(p.coords.latitude)
+        const lng = round7(p.coords.longitude)
+        setF((x) => ({ ...x, latitude: lat, longitude: lng }))
+        recentre(lat, lng)
+      },
+      () => setLocating(false),
+      { enableHighAccuracy: true, timeout: 15_000 },
+    )
+  }
+
+  const save = () => {
+    let { latitude, longitude } = f
+    const polygon = f.polygon.length >= 3 ? f.polygon : []
+    // An outline without a centre: its average point is the centre.
+    if ((latitude === '' || longitude === '') && polygon.length) {
+      latitude = round7(polygon.reduce((s, p) => s + p[0], 0) / polygon.length)
+      longitude = round7(polygon.reduce((s, p) => s + p[1], 0) / polygon.length)
+    }
+    onSave({
+      latitude: num(latitude), longitude: num(longitude), radius_m: num(f.radius_m) ?? 200,
+      polygon, geofence_mode: f.geofence_mode, geofence_applies_to: f.geofence_applies_to,
+    })
+  }
+
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const area = f.polygon.length >= 3
+
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-4" data-testid="geofence-editor">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-800">Geofence: {location.name}</h3>
+        <p className="text-xs text-slate-500">
+          {drawing ? 'Click the map to add corners of the site area.' : 'Click the map (or drag the dot) to set the site centre.'}
+        </p>
+      </div>
+      <div ref={mapEl} className="h-64 w-full rounded-lg bg-slate-100 z-0" data-testid="geofence-map" />
+
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={useMyLocation} className="btn-secondary text-xs">
+          {locating ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />} Use my location
+        </button>
+        <button type="button" onClick={() => setDrawing((d) => !d)}
+          className={`btn-secondary text-xs ${drawing ? 'ring-2 ring-brand-500' : ''}`} aria-pressed={drawing}>
+          <Pentagon size={14} /> {drawing ? 'Done drawing' : 'Draw site area'}
+        </button>
+        {f.polygon.length > 0 && (
+          <button type="button" onClick={() => setF((x) => ({ ...x, polygon: [] }))} className="btn-secondary text-xs">
+            <Trash2 size={14} /> Clear area ({f.polygon.length} points)
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+        <div>
+          <label className="label" htmlFor="gf-lat">Latitude</label>
+          <input id="gf-lat" type="number" step="any" min={-90} max={90} value={f.latitude} onChange={set('latitude')}
+            onBlur={() => num(f.latitude) != null && num(f.longitude) != null && recentre(num(f.latitude), num(f.longitude))}
+            className="input" placeholder="17.4474" />
+        </div>
+        <div>
+          <label className="label" htmlFor="gf-lng">Longitude</label>
+          <input id="gf-lng" type="number" step="any" min={-180} max={180} value={f.longitude} onChange={set('longitude')}
+            onBlur={() => num(f.latitude) != null && num(f.longitude) != null && recentre(num(f.latitude), num(f.longitude))}
+            className="input" placeholder="78.3762" />
+        </div>
+        <div>
+          <label className="label" htmlFor="gf-radius">Radius (m){area && ' (area used)'}</label>
+          <input id="gf-radius" type="number" min={20} max={50000} value={f.radius_m} onChange={set('radius_m')}
+            className="input" disabled={area} />
+        </div>
+        <div className="col-span-2 sm:col-span-2">
+          <label className="label" htmlFor="gf-mode">Enforcement</label>
+          <select id="gf-mode" value={f.geofence_mode} onChange={set('geofence_mode')} className="input">
+            {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="gf-applies">Checked on</label>
+          <select id="gf-applies" value={f.geofence_applies_to} onChange={set('geofence_applies_to')} className="input">
+            {APPLIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">
+        {area ? `Punches must be inside the drawn area (${f.polygon.length} corners).`
+          : `Punches must be within ${fmtDistance(num(f.radius_m) || 0)} of the centre.`}{' '}
+        A phone location less precise than ±150 m counts as no location. Breaks are never checked.
+      </p>
+
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="btn-secondary">Cancel</button>
+        <button type="button" onClick={save} disabled={saving} className="btn-primary">
+          {saving && <Loader2 size={15} className="animate-spin" />} Save geofence
+        </button>
+      </div>
+    </div>
+  )
+}

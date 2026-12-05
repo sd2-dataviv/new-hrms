@@ -1,0 +1,354 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Building2, Download, ExternalLink, Loader2, Megaphone, Pencil, QrCode, RefreshCw, Send, XCircle, AlertTriangle } from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../../services/api'
+import { errorText } from '../../services/errors'
+import LoadingSpinner from '../../components/LoadingSpinner'
+import LoadError from '../../components/LoadError'
+import { Modal } from '../../components/salaryCommon'
+import { FormError, splitErrors } from '../../components/expenseCommon'
+import { FieldError, errProps, fmtDay } from '../../components/journeyCommon'
+import { Badge, CHANNELS, ConfirmDialog, cap, money, numOrNull } from '../../components/hiringCommon'
+import { CopyButton, LinkBox, POST_STATUS } from './channelsCommon'
+import { ALL_LANGS, dirOf } from '../../i18n/langs'
+
+/* Roadmap 29 F: where a vacancy is posted (portals, Google, manual channels, agency links), on the vacancy page.
+ *   GET /api/recruit/channels/vacancies/{id}/posts   POST .../post {channels}   PUT /posts/{id}   POST /posts/{id}/close
+ *   GET /posts/{id}/kit   POST /posts/{id}/fetch   POST /vacancies/{id}/agency-link {agency_id, fee} */
+
+const BASE = '/api/recruit/channels'
+const LANG_NAME = Object.fromEntries(ALL_LANGS.map((l) => [l.code, l.english]))
+const PORTALS = ['naukri', 'naukrigulf', 'indeed', 'linkedin', 'bayt']
+const NOTE = {
+  google: 'Google for Jobs reads the careers page: live while the vacancy is public and open.',
+  whatsapp: 'A message with a tracked link for WhatsApp groups.', qr: 'A poster QR for the gate or notice board.',
+}
+
+function PostStatus({ status }) {
+  const [label, tone] = POST_STATUS[status] || [cap(status), 'slate']
+  return <Badge tone={tone}>{label}</Badge>
+}
+
+/* ─────────────────────────────────────────────── the kit for manual channels */
+
+export function KitDialog({ kit, onClose }) {
+  return (
+    <Modal title={`Post by hand: ${CHANNELS[kit.channel] || cap(kit.channel)}`} titleId="kit-title" onClose={onClose} wide testid="kit-dialog">
+      <div className="space-y-4 text-sm">
+        <div>
+          <p className="label">Tracked apply link (applicants from it count for {CHANNELS[kit.channel] || kit.channel})</p>
+          <LinkBox url={kit.link} label="Tracked apply link" testid="kit-link" />
+        </div>
+        <div className="grid gap-4 md:grid-cols-[1fr_auto]">
+          <ul className="space-y-3 min-w-0">
+            {kit.texts.map((x) => {
+              const full = `${x.title}\n\n${x.description ? `${x.description}\n\n` : ''}${x.share}`
+              return (
+                <li key={x.lang} className="rounded-lg border border-slate-200 p-3 space-y-2" lang={x.lang} data-testid={`kit-text-${x.lang}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-medium text-slate-900 flex-1 min-w-0">{LANG_NAME[x.lang] || x.lang}</p>
+                    <CopyButton text={x.share} label="Copy short message" />
+                    <CopyButton text={full} label="Copy full text" />
+                  </div>
+                  <div dir={dirOf(x.lang)} className="space-y-1">
+                    <p className="font-medium break-words">{x.title}</p>
+                    {x.description && <p className="whitespace-pre-wrap break-words text-slate-700 max-h-40 overflow-y-auto">{x.description}</p>}
+                    <p className="text-slate-600 break-words bg-slate-50 rounded p-2">{x.share}</p>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {kit.qr_png && (
+            <figure className="flex flex-col items-center gap-2">
+              <img src={`data:image/png;base64,${kit.qr_png}`} alt={`QR code for ${kit.link}`} className="w-44 h-44 border border-slate-200 rounded" data-testid="kit-qr" />
+              <a className="btn-secondary text-xs" href={`data:image/png;base64,${kit.qr_png}`} download={`${kit.code}-${kit.channel}-qr.png`}><Download size={14} /> Download QR</a>
+              <figcaption className="text-xs text-slate-500 text-center max-w-[11rem]">For posters and notice boards</figcaption>
+            </figure>
+          )}
+        </div>
+        <p className="text-xs text-slate-500">After posting, put the post's address and what it cost on the post (Edit), so reports show the cost per hire.</p>
+      </div>
+    </Modal>
+  )
+}
+
+/* ─────────────────────────────────────────────── post on channels */
+
+function PostDialog({ vacancyId, info, onClose, onKit }) {
+  const qc = useQueryClient()
+  const have = new Set((info.posts || []).filter((p) => ['live', 'manual'].includes(p.status)).map((p) => p.channel))
+  const [picked, setPicked] = useState([])
+  const [result, setResult] = useState(null)
+  const [err, setErr] = useState({ fields: {}, text: '' })
+  const post = useMutation({
+    mutationFn: () => api.post(`${BASE}/vacancies/${vacancyId}/post`, { channels: picked }).then((r) => r.data),
+    onSuccess: (r) => { setResult(r.posts); qc.invalidateQueries({ queryKey: ['hiring', 'posts', vacancyId] }) },
+    onError: (e) => setErr(splitErrors(e, ['channels'], 'Could not post')),
+  })
+  const toggle = (c) => setPicked(picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c])
+  return (
+    <Modal title="Post this vacancy" titleId="post-title" onClose={onClose} testid="post-dialog">
+      {result ? (
+        <div className="space-y-3">
+          <ul className="space-y-2">
+            {result.map((p) => (
+              <li key={p.channel} className="rounded-lg border border-slate-200 p-2.5 text-sm space-y-1" data-testid="post-result">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium flex-1">{CHANNELS[p.channel] || cap(p.channel)}</span>
+                  <PostStatus status={p.status} />
+                  {p.kit && <button type="button" className="btn-secondary text-xs" onClick={() => onKit(p.kit)} data-testid="post-result-kit"><QrCode size={14} /> Kit</button>}
+                </div>
+                {(p.message || p.error) && <p className={`text-xs ${p.error ? 'text-red-700' : 'text-slate-500'}`}>{p.error || p.message}</p>}
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
+        </div>
+      ) : (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!picked.length) { setErr({ fields: { channels: 'Tick at least one channel' }, text: '' }); return } post.mutate() }}>
+          <fieldset className="space-y-1.5" {...errProps('post-channels', err.fields.channels)}>
+            <legend className="text-sm text-slate-600 mb-1">Where to post it</legend>
+            {(info.channels || []).map((c) => {
+              const portal = PORTALS.includes(c)
+              const connected = (info.connected || []).includes(c)
+              return (
+                <label key={c} className="flex items-start gap-2 text-sm rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5" checked={picked.includes(c)} onChange={() => toggle(c)} data-testid={`post-channel-${c}`} />
+                  <span className="flex-1 min-w-0">
+                    <span className="font-medium">{CHANNELS[c] || cap(c)}</span>
+                    {have.has(c) && <span className="text-xs text-emerald-700"> · posted</span>}
+                    <span className="block text-xs text-slate-500">{portal ? (connected ? 'Connected: posted through their API' : 'No account: you get a kit to post by hand') : NOTE[c] || 'You get a kit to post by hand'}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </fieldset>
+          <FieldError id="post-channels-error" text={err.fields.channels} />
+          <FormError text={err.text} />
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={post.isPending} data-testid="post-submit">
+              {post.isPending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Post
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+/* ─────────────────────────────────────────────── edit a post (address, cost, status) */
+
+function EditPost({ post, onClose }) {
+  const qc = useQueryClient()
+  const [f, setF] = useState({ status: post.status, url: post.url || '', cost: post.cost ?? '', currency: post.currency || '', external_id: post.external_id || '' })
+  const [err, setErr] = useState({ fields: {}, text: '' })
+  const save = useMutation({
+    mutationFn: () => api.put(`${BASE}/posts/${post.id}`, { status: f.status, url: f.url.trim(), cost: numOrNull(f.cost) ?? 0, currency: f.currency.trim() || null, external_id: f.external_id.trim() }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring', 'posts', post.vacancy_id] }); toast.success('Post saved'); onClose() },
+    onError: (e) => setErr(splitErrors(e, ['status', 'url', 'cost', 'currency', 'external_id'], 'Could not save')),
+  })
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  return (
+    <Modal title={`${CHANNELS[post.channel] || cap(post.channel)} post`} titleId="post-edit-title" onClose={onClose} testid="post-edit-dialog">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <div>
+          <label className="label" htmlFor="pe-status">Status</label>
+          <select id="pe-status" className="input" value={f.status} onChange={set('status')} {...errProps('pe-status', err.fields.status)}>
+            {Object.entries(POST_STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <FieldError id="pe-status-error" text={err.fields.status} />
+        </div>
+        <div>
+          <label className="label" htmlFor="pe-url">Post address <span className="font-normal text-slate-400">(https://…)</span></label>
+          <input id="pe-url" className="input" dir="ltr" value={f.url} onChange={set('url')} {...errProps('pe-url', err.fields.url)} />
+          <FieldError id="pe-url-error" text={err.fields.url} />
+        </div>
+        <div className="grid gap-3 grid-cols-[1fr_6rem]">
+          <div>
+            <label className="label" htmlFor="pe-cost">What it cost</label>
+            <input id="pe-cost" type="number" min="0" step="any" className="input" value={f.cost} onChange={set('cost')} {...errProps('pe-cost', err.fields.cost)} data-testid="post-cost" />
+            <FieldError id="pe-cost-error" text={err.fields.cost} />
+          </div>
+          <div>
+            <label className="label" htmlFor="pe-cur">Currency</label>
+            <input id="pe-cur" className="input uppercase" maxLength={3} value={f.currency} onChange={set('currency')} {...errProps('pe-cur', err.fields.currency)} />
+          </div>
+        </div>
+        <div>
+          <label className="label" htmlFor="pe-ext">The portal's id for it <span className="font-normal text-slate-400">(optional)</span></label>
+          <input id="pe-ext" className="input" dir="ltr" value={f.external_id} onChange={set('external_id')} {...errProps('pe-ext', err.fields.external_id)} />
+          <FieldError id="pe-ext-error" text={err.fields.external_id} />
+        </div>
+        <FormError text={err.text} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="post-edit-save">{save.isPending && <Loader2 size={16} className="animate-spin" />} Save</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/* ─────────────────────────────────────────────── agency link */
+
+function AgencyLinkDialog({ vacancyId, onClose }) {
+  const qc = useQueryClient()
+  const agencies = useQuery({ queryKey: ['agencies'], queryFn: () => api.get('/api/agencies').then((r) => r.data), staleTime: 60_000 })
+  const [agency, setAgency] = useState('')
+  const [fee, setFee] = useState('')
+  const [made, setMade] = useState(null)
+  const [err, setErr] = useState({ fields: {}, text: '' })
+  const go = useMutation({
+    mutationFn: () => api.post(`${BASE}/vacancies/${vacancyId}/agency-link`, { agency_id: Number(agency), fee: numOrNull(fee) }).then((r) => r.data),
+    onSuccess: (r) => { setMade(r); qc.invalidateQueries({ queryKey: ['hiring', 'posts', vacancyId] }) },
+    onError: (e) => setErr(splitErrors(e, ['agency_id', 'fee'], 'Could not make the link')),
+  })
+  const active = (agencies.data || []).filter((a) => a.is_active)
+  return (
+    <Modal title="A link for an agency" titleId="agency-link-title" onClose={onClose} testid="agency-link-dialog">
+      {made ? (
+        <div className="space-y-3 text-sm">
+          <p>Send this link to the agency. They see the vacancy, submit candidates and follow only their own submissions.</p>
+          <LinkBox url={made.url} label="Agency link" testid="agency-link-url" />
+          <p className="text-xs text-amber-800">Copy it now: it is shown only this once. A new link for the same agency stops the old one.</p>
+          <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
+        </div>
+      ) : agencies.isLoading ? <LoadingSpinner /> : agencies.isError ? <LoadError error={agencies.error} onRetry={agencies.refetch} compact /> : (
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!agency) { setErr({ fields: { agency_id: 'Choose an agency' }, text: '' }); return } go.mutate() }}>
+          {active.length === 0 && <p className="text-sm text-slate-500">No active agencies. Add one under Workforce → Agencies.</p>}
+          <div>
+            <label className="label" htmlFor="al-agency">Agency</label>
+            <select id="al-agency" className="input" value={agency} onChange={(e) => setAgency(e.target.value)} {...errProps('al-agency', err.fields.agency_id)} data-testid="agency-link-agency">
+              <option value="">Choose…</option>
+              {active.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+            <FieldError id="al-agency-error" text={err.fields.agency_id} />
+          </div>
+          <div>
+            <label className="label" htmlFor="al-fee">Fee per hire <span className="font-normal text-slate-400">(optional, for cost per hire)</span></label>
+            <input id="al-fee" type="number" min="0" step="any" className="input" value={fee} onChange={(e) => setFee(e.target.value)} {...errProps('al-fee', err.fields.fee)} />
+            <FieldError id="al-fee-error" text={err.fields.fee} />
+          </div>
+          <FormError text={err.text} />
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={go.isPending || !active.length} data-testid="agency-link-make">{go.isPending && <Loader2 size={16} className="animate-spin" />} Make the link</button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
+/* ─────────────────────────────────────────────── the section */
+
+export default function VacancyPosts({ vacancy }) {
+  const qc = useQueryClient()
+  const id = vacancy.id
+  const [posting, setPosting] = useState(false)
+  const [kit, setKit] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [closing, setClosing] = useState(null)
+  const [agencyOpen, setAgencyOpen] = useState(false)
+  const q = useQuery({ queryKey: ['hiring', 'posts', id], queryFn: () => api.get(`${BASE}/vacancies/${id}/posts`).then((r) => r.data) })
+  const done = () => qc.invalidateQueries({ queryKey: ['hiring', 'posts', id] })
+  const close = useMutation({
+    mutationFn: (p) => api.post(`${BASE}/posts/${p.id}/close`, {}).then((r) => r.data),
+    onSuccess: (p) => { done(); setClosing(null); toast[p.error ? 'error' : 'success'](p.error ? `Closed here; the portal said: ${p.error}` : 'Post closed') },
+    onError: (e) => { setClosing(null); toast.error(errorText(e, 'Could not close the post')) },
+  })
+  const openKit = useMutation({
+    mutationFn: (p) => api.get(`${BASE}/posts/${p.id}/kit`).then((r) => r.data),
+    onSuccess: setKit,
+    onError: (e) => toast.error(errorText(e, 'Could not load the kit')),
+  })
+  const fetchApps = useMutation({
+    mutationFn: (p) => api.post(`${BASE}/posts/${p.id}/fetch`, {}).then((r) => r.data),
+    onSuccess: (r) => {
+      done(); qc.invalidateQueries({ queryKey: ['hiring', 'pipeline', id] })
+      if (r.status === 'ok') toast.success(`${r.seen} on the portal; ${r.made} new application${r.made === 1 ? '' : 's'}`)
+      else toast.error(r.message || 'The portal gave nothing')
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not fetch applicants')),
+  })
+  const open = vacancy.status === 'open'
+  const posts = q.data?.posts || []
+  return (
+    <section className="card p-4 space-y-3" aria-labelledby="posts-title" data-testid="vacancy-posts">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id="posts-title" className="font-semibold text-slate-900 flex items-center gap-2 flex-1 min-w-0"><Megaphone size={16} className="text-brand-600" aria-hidden="true" /> Where it is posted</h3>
+        <button type="button" className="btn-secondary text-sm" onClick={() => setAgencyOpen(true)} data-testid="agency-link-open"><Building2 size={15} /> Agency link</button>
+        <button type="button" className="btn-primary text-sm" onClick={() => setPosting(true)} disabled={!open || !q.data} data-testid="vacancy-post"
+          title={open ? undefined : 'Open the vacancy first'}><Send size={15} /> Post</button>
+      </div>
+      {!open && <p className="text-xs text-slate-500">Only an open vacancy can be posted. Pausing or closing it closes its posts.</p>}
+      {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} compact /> : posts.length === 0 ? (
+        <p className="text-sm text-slate-500" data-testid="posts-empty">Not posted anywhere yet. The careers page shows it while it is open and public.</p>
+      ) : (
+        <div className="overflow-x-auto -mx-4">
+          <table className="w-full text-sm min-w-[760px]">
+            <thead className="table-head"><tr>
+              {['Channel', 'Status', 'Applicants', 'Post', 'Cost', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-2 text-start font-medium">{h}</th>)}
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {posts.map((p) => {
+                const portal = PORTALS.includes(p.channel)
+                const links = p.channel === 'agency' ? (p.meta?.links || []) : []
+                return (
+                  <tr key={p.id} data-testid="post-row" data-channel={p.channel} className="align-top">
+                    <td className="px-4 py-2">
+                      <span className="font-medium">{CHANNELS[p.channel] || cap(p.channel)}</span>
+                      {p.posted_at && <span className="block text-xs text-slate-500">since {fmtDay(p.posted_at)}</span>}
+                      {p.external_id && <span className="block text-xs text-slate-500 font-mono" dir="ltr">id {p.external_id}</span>}
+                      {links.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
+                          {links.map((l, i) => (
+                            <li key={i} className={l.revoked ? 'line-through text-slate-400' : ''}>{l.agency}{l.fee ? ` · fee ${money(l.fee, p.currency || vacancy.currency)}` : ''}{l.revoked ? ' (replaced)' : ''}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                    <td className="px-4 py-2"><PostStatus status={p.status} />{p.error && <p className="text-xs text-red-700 mt-1 flex items-start gap-1 max-w-xs"><AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> {p.error}</p>}</td>
+                    <td className="px-4 py-2 tabular-nums">{p.applicants ?? 0}</td>
+                    <td className="px-4 py-2">{p.url ? <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline inline-flex items-center gap-1">Open <ExternalLink size={12} aria-hidden="true" /></a> : <span className="text-slate-400">—</span>}</td>
+                    <td className="px-4 py-2 tabular-nums" data-testid="post-cost-cell">{p.cost ? money(p.cost, p.currency || vacancy.currency) : '—'}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {p.channel !== 'agency' && p.channel !== 'google' && (portal ? p.status !== 'live' : true) && p.status !== 'closed' && (
+                          <button type="button" className="btn-secondary text-xs" onClick={() => openKit.mutate(p)} disabled={openKit.isPending} data-testid="post-kit"><QrCode size={14} /> Kit</button>
+                        )}
+                        {portal && p.status === 'live' && p.connected && (
+                          <button type="button" className="btn-secondary text-xs" onClick={() => fetchApps.mutate(p)} disabled={fetchApps.isPending} data-testid="post-fetch">
+                            {fetchApps.isPending && fetchApps.variables?.id === p.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Fetch applicants
+                          </button>
+                        )}
+                        <button type="button" className="btn-secondary text-xs" onClick={() => setEditing(p)} data-testid="post-edit"><Pencil size={14} /> Edit</button>
+                        {p.status !== 'closed' && <button type="button" className="btn-secondary text-xs" onClick={() => setClosing(p)} data-testid="post-close"><XCircle size={14} /> Close</button>}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {posting && q.data && <PostDialog vacancyId={id} info={q.data} onClose={() => setPosting(false)} onKit={setKit} />}
+      {kit && <KitDialog kit={kit} onClose={() => setKit(null)} />}
+      {editing && <EditPost post={editing} onClose={() => setEditing(null)} />}
+      {agencyOpen && <AgencyLinkDialog vacancyId={id} onClose={() => setAgencyOpen(false)} />}
+      {closing && (
+        <ConfirmDialog title={`Close the ${CHANNELS[closing.channel] || closing.channel} post?`} confirmLabel="Close it" danger busy={close.isPending}
+          onConfirm={() => close.mutate(closing)} onClose={() => setClosing(null)} testid="post-close-confirm">
+          <p>{PORTALS.includes(closing.channel) && closing.status === 'live' && closing.connected
+            ? 'It is taken down on the portal through its API.'
+            : closing.channel === 'agency' ? 'Agency links for this vacancy stop taking submissions.' : 'It is marked closed here; take it down on the channel by hand if you posted it there.'}</p>
+        </ConfirmDialog>
+      )}
+      {openKit.isPending && <span className="sr-only" role="status">Loading the kit</span>}
+    </section>
+  )
+}

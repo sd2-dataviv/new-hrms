@@ -1,0 +1,97 @@
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user, require_admin
+from app.models.employee import Employee
+from app.models.hr_policy import HRPolicy
+from app.schemas.hr_policy import HRPolicyCreate, HRPolicyResponse, HRPolicyUpdate
+
+router = APIRouter(prefix="/hr-policies", tags=["HR Policies"])
+
+
+# ── List (everyone can read active policies) ──────────────────────────────────
+
+@router.get("", response_model=List[HRPolicyResponse])
+def list_policies(
+    category: Optional[str] = Query(None),
+    search:   Optional[str] = Query(None),
+    active_only: bool       = Query(True),
+    db: Session             = Depends(get_db),
+    current_user: Employee  = Depends(get_current_user),
+):
+    q = db.query(HRPolicy)
+    if active_only:
+        q = q.filter(HRPolicy.is_active == True)
+    if category:
+        q = q.filter(HRPolicy.category == category)
+    if search:
+        like = f"%{search}%"
+        q = q.filter(
+            or_(HRPolicy.policy_name.ilike(like), HRPolicy.description.ilike(like))
+        )
+    rows = q.order_by(HRPolicy.category, HRPolicy.policy_name).all()
+    if current_user.role != "admin":
+        rows = [p for p in rows if not (p.audience or {}).get("access_only")]   # 35 B: HR access only
+    return rows
+
+
+# ── Create (admin only) ───────────────────────────────────────────────────────
+
+@router.post("", response_model=HRPolicyResponse, status_code=201)
+def create_policy(
+    payload: HRPolicyCreate,
+    db: Session            = Depends(get_db),
+    current_user: Employee = Depends(require_admin),
+):
+    existing = db.query(HRPolicy).filter(
+        HRPolicy.policy_name == payload.policy_name
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Policy with this name already exists")
+
+    policy = HRPolicy(**payload.model_dump())
+    db.add(policy)
+    db.commit()
+    db.refresh(policy)
+    return policy
+
+
+# ── Update (admin only) ───────────────────────────────────────────────────────
+
+@router.put("/{policy_id}", response_model=HRPolicyResponse)
+def update_policy(
+    policy_id: int,
+    payload: HRPolicyUpdate,
+    db: Session            = Depends(get_db),
+    current_user: Employee = Depends(require_admin),
+):
+    policy = db.query(HRPolicy).filter(HRPolicy.id == policy_id).first()
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(policy, field, value)
+
+    db.commit()
+    db.refresh(policy)
+    return policy
+
+
+# ── Delete (admin only) ───────────────────────────────────────────────────────
+
+@router.delete("/{policy_id}", status_code=204)
+def delete_policy(
+    policy_id: int,
+    db: Session            = Depends(get_db),
+    current_user: Employee = Depends(require_admin),
+):
+    policy = db.query(HRPolicy).filter(HRPolicy.id == policy_id).first()
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+
+    db.delete(policy)
+    db.commit()

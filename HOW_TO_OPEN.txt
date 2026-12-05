@@ -1,0 +1,72 @@
+1) Open Docker Desktop and wait until it shows "Engine running".
+
+2) Open a terminal (PowerShell) and go to the HRMS folder:
+
+   cd C:\Users\Abhishek\Downloads\HRMS
+
+3) Start the app (ALWAYS with both files, or sign-in and 2-step will break):
+
+   docker compose -p hrms-e2e -f docker-compose.e2e.yml -f docker-compose.5185.yml up -d --no-build
+
+4) System console (root / super user):
+
+   http://localhost:5185/system/login
+   Email    : adataviv@gmail.com
+   Password : the one you set from the "set your password" link
+   2-step   : 6-digit code. 5185 has no email, so read it from the backend log:
+
+   docker logs hrms-e2e-backend-1 2>&1 | Select-String "sign-in code"
+
+   The root creates Companies, Factories and their Admins. Each Admin gets a
+   "set your password" link (on 5185: shown on screen to copy, as there is no email).
+
+5) HR / employee sign-in (after an Admin has set a password):
+
+   http://localhost:5185
+   2-step   : 6-digit code sent to your email, WhatsApp and SMS (any one works)
+
+---------------------------------------------
+TO USE EMAIL / SMS / WHATSAPP CODES INSTEAD OF THE AUTHENTICATOR APP (one time):
+
+   a) Sign in, then open "Sign-in security" in the menu.
+   b) Verify your email and your phone (a code is sent to each).
+   c) Click "Use codes by email and phone".
+   d) Under the default way, choose "Code by email and phone".
+   e) Optional: "Remove the authenticator app" (asks for your password).
+
+   On 5185 the codes are not really sent:
+   - Email needs a mail server (SMTP), which 5185 does not have.
+   - SMS / WhatsApp codes show on the Messaging page, in the log (test mode).
+   Real delivery needs your Twilio or Meta WhatsApp keys and SMTP settings.
+
+---------------------------------------------
+EMAIL (SMTP) WITH GMAIL, so codes and "set your password" links reach the inbox (one time):
+
+   a) Turn on 2-Step Verification for the Gmail account that will SEND the emails:
+      https://myaccount.google.com/security
+   b) Make an App password: https://myaccount.google.com/apppasswords
+      Name it "HRMS 5185", click Create, and copy the 16 letters.
+   c) Open C:\Users\Abhishek\Downloads\HRMS\.env and fill in:
+        SMTP_USER_5185=the Gmail address
+        SMTP_PASSWORD_5185=the 16 letters, without spaces
+      Save the file.
+   d) Run step 3 again. Emails start working right away.
+   To turn email off again, empty those two lines and run step 3.
+   A company address on Zoho Mail (like @dataviv.in): set SMTP_HOST_5185=smtp.zoho.com
+   in .env and use the Zoho password (or a Zoho app-specific password if 2FA is on).
+
+---------------------------------------------
+TO STOP (your data is kept):
+
+   docker compose -p hrms-e2e -f docker-compose.e2e.yml -f docker-compose.5185.yml stop
+
+TO CHECK IF IT IS RUNNING:
+
+   docker compose -p hrms-e2e ps
+
+---------------------------------------------
+NOTES:
+- Never run "down -v". It deletes all data.
+- 5195 is only for automated testing. Use 5185 for your work.
+- If the page does not open, wait 1-2 minutes and refresh.
+- If you cannot sign in, run step 3 again.

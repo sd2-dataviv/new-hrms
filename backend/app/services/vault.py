@@ -1,0 +1,465 @@
+"""
+Phase 14 D: the document vault and policy acknowledgements.
+
+Documents (the existing employee_id_documents, extended):
+  add_mine(...)            the person adds a document with a photo or PDF: pending until HR checks it; one of the
+                           same kind (and number) is replaced (kept as history, `superseded`)
+  attach / verify / reject HR
+  can_see(...)             the person; HR; a manager only for a document HR shared with them
+  run_daily(...)           expiry reminders 60 and 30 days before and on the day, to the person and HR, each once
+
+Policies (the existing hr_policies, extended):
+  publish(...)             version + 1 (people in the audience must acknowledge again if require_ack)
+  pending_for(user)        published, require_ack, for them, not acknowledged at this version
+  acknowledge(...)         "I have read and accept this policy" (time, IP, device)
+  status(...) / remind(...)
+"""
+from __future__ import annotations
+
+import os
+import secrets
+from datetime import date, datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.employee import Employee
+from app.models.hr_policy import HRPolicy, PolicyAck
+from app.models.org import (ID_DOCUMENT_CATEGORY, ID_DOCUMENT_KINDS, ID_DOCUMENT_LABELS, WORK_AUTH_KINDS,
+                            EmployeeIdDocument)
+
+FILES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "stored_documents", "vault")
+MAX_FILE = 8 * 1024 * 1024
+TYPES = {"application/pdf": (b"%PDF",), "image/jpeg": (b"\xff\xd8",), "image/png": (b"\x89PNG",), "image/webp": (b"RIFF",)}
+REMIND_AT = (60, 30, 0)          # days before the expiry
+CATEGORY_LABELS = {"id": "Identity", "permit": "Visa and work permit", "licence": "Licences", "certificate": "Certificates",
+                   "medical": "Medical", "other": "Other"}
+
+
+def _err(field: str, msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", field], "msg": msg, "type": "value_error"}])
+
+
+def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None, event: str | None = None,
+          params: dict | None = None) -> None:
+    from app.services.notification_service import notify
+    for pid in {i for i in ids if i}:
+        notify(db, pid, title=title, message=message, category="approval", link=link, created_by=by, commit=False,
+               event=event, params=params)
+    db.commit()
+
+
+def _whatsapp(db: Session, emp: Employee, text: str) -> None:
+    try:
+        from app.services import messaging
+        messaging.notify_employee(db, emp, "hr_message", message=text)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _hr_ids(db: Session, not_id: int | None = None) -> list[int]:
+    return [h.id for h in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
+            if h.id != not_id]
+
+
+# ─────────────────────────────────────────────────────────────── files
+
+def _sniff(data: bytes) -> str | None:
+    for ctype, magics in TYPES.items():
+        if any(data.startswith(m) for m in magics):
+            return ctype
+    return None
+
+
+def store(prefix: str, filename: str, data: bytes, pdf_only: bool = False) -> dict:
+    if not data:
+        raise _err("file", "The file is empty")
+    if len(data) > MAX_FILE:
+        raise HTTPException(413, "The file is over 8 MB. Take the photo again, or send a smaller PDF.")
+    ctype = _sniff(data)
+    if ctype is None or (pdf_only and ctype != "application/pdf"):
+        raise HTTPException(415, "A PDF, please" if pdf_only else "A photo (JPG, PNG, WebP) or a PDF, please")
+    os.makedirs(FILES_DIR, exist_ok=True)
+    ext = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[ctype]
+    stored = f"{prefix}-{secrets.token_hex(8)}{ext}"
+    from app.services import filestore            # 28 O: encrypted at rest
+    filestore.write(os.path.join(FILES_DIR, stored), data)
+    return {"stored": stored, "name": (filename or stored)[:120], "type": ctype, "size": len(data)}
+
+
+def path(stored: str) -> str:
+    return os.path.join(FILES_DIR, os.path.basename(stored))
+
+
+# ─────────────────────────────────────────────────────────────── documents
+
+def can_see(user: Employee, d: EmployeeIdDocument) -> bool:
+    return (d.employee_id == user.id or user.role == "admin"
+            or user.id in [int(i) for i in (d.shared_with or [])])
+
+
+def _dates(issue, expiry) -> tuple[date | None, date | None]:
+    def p(v, f):
+        if v in (None, ""):
+            return None
+        if isinstance(v, date):
+            return v
+        try:
+            return date.fromisoformat(str(v)[:10])
+        except ValueError:
+            raise _err(f, "A date, YYYY-MM-DD") from None
+    i, e = p(issue, "issue_date"), p(expiry, "expiry_date")
+    if i and i > date.today():
+        raise _err("issue_date", "Not in the future")
+    if i and e and e < i:
+        raise _err("expiry_date", "The expiry is before the issue date")
+    return i, e
+
+
+def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes) -> EmployeeIdDocument:
+    kind = d.get("kind")
+    if kind not in ID_DOCUMENT_KINDS:
+        raise _err("kind", "Choose what document it is")
+    number = (str(d.get("number") or "").strip()[:60]) or None
+    country = (str(d.get("issuing_country") or "").strip().upper()[:2]) or None
+    if country and len(country) != 2:
+        raise _err("issuing_country", "A 2-letter country code, e.g. IN")
+    issue, expiry = _dates(d.get("issue_date"), d.get("expiry_date"))
+    if kind in WORK_AUTH_KINDS + ("passport", "driving_licence") and not expiry:
+        raise _err("expiry_date", f"A {ID_DOCUMENT_LABELS[kind].lower()} has an expiry date: enter it")
+    f = store(f"e{user.id}-{kind}", filename, data)
+    old = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == user.id, EmployeeIdDocument.kind == kind,
+                                               EmployeeIdDocument.superseded == False)  # noqa: E712
+           .all())
+    for o in old:                                    # the same kind (and number, when both have one): replaced
+        if not number or not o.number or o.number == number:
+            o.superseded = True
+    doc = EmployeeIdDocument(employee_id=user.id, kind=kind, number=number, issuing_country=country, issue_date=issue,
+                             expiry_date=expiry, notes=(str(d.get("notes") or "").strip()[:300]) or None,
+                             created_by=user.id, status="pending", source="employee", file_stored=f["stored"],
+                             file_name=f["name"], file_type=f["type"], file_size=f["size"])
+    db.add(doc)
+    db.commit()
+    _tell(db, _hr_ids(db, user.id), "Document to check", f"{user.name}: {ID_DOCUMENT_LABELS[kind]}"
+          + (f", expires {expiry:%d %b %Y}" if expiry else ""), "/documents/check", user.id)
+    return doc
+
+
+def attach(db: Session, user: Employee, doc: EmployeeIdDocument, filename: str, data: bytes) -> EmployeeIdDocument:
+    if user.role != "admin":
+        raise HTTPException(403, "HR adds files to staff documents")
+    f = store(f"e{doc.employee_id}-{doc.kind}", filename, data)
+    doc.file_stored, doc.file_name, doc.file_type, doc.file_size = f["stored"], f["name"], f["type"], f["size"]
+    db.commit()
+    return doc
+
+
+def verify(db: Session, user: Employee, doc: EmployeeIdDocument) -> EmployeeIdDocument:
+    if user.role != "admin":
+        raise HTTPException(403, "HR checks documents")
+    if user.id == doc.employee_id:
+        raise HTTPException(403, "Another HR person checks your own documents")
+    doc.status, doc.reject_reason, doc.verified_by, doc.verified_at = "verified", None, user.id, datetime.utcnow()
+    db.commit()
+    _tell(db, [doc.employee_id], "Document checked", f"{ID_DOCUMENT_LABELS[doc.kind]}: verified by HR.", "/my-documents", user.id,
+          event="doc_verified", params={"doc_kind": doc.kind})
+    return doc
+
+
+def reject(db: Session, user: Employee, doc: EmployeeIdDocument, reason: str | None) -> EmployeeIdDocument:
+    if user.role != "admin":
+        raise HTTPException(403, "HR checks documents")
+    if user.id == doc.employee_id:
+        raise HTTPException(403, "Another HR person checks your own documents")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise _err("reason", "Say what is wrong, so they can send a better one")
+    doc.status, doc.reject_reason, doc.verified_by, doc.verified_at = "rejected", reason[:300], user.id, datetime.utcnow()
+    db.commit()
+    label = ID_DOCUMENT_LABELS[doc.kind]
+    _tell(db, [doc.employee_id], "Document not accepted", f"{label}: {reason}", "/my-documents", user.id,
+          event="doc_rejected", params={"doc_kind": doc.kind, "note": reason})
+    _whatsapp(db, doc.employee if hasattr(doc, "employee") else db.get(Employee, doc.employee_id),
+              f"HR could not accept your {label.lower()}: {reason}. Please add it again in the app (My documents).")
+    return doc
+
+
+def share(db: Session, user: Employee, doc: EmployeeIdDocument, manager_ids: list[int]) -> EmployeeIdDocument:
+    if user.role != "admin":
+        raise HTTPException(403, "HR shares documents")
+    ok = []
+    for i in manager_ids or []:
+        e = db.get(Employee, int(i))
+        if e is None or not e.is_active or e.role not in ("manager", "admin"):
+            raise _err("manager_ids", f"Only managers can be given a document (#{i})")
+        ok.append(e.id)
+    doc.shared_with = sorted(set(ok)) or None
+    db.commit()
+    if ok:
+        owner = db.get(Employee, doc.employee_id)
+        _tell(db, ok, "Document shared with you", f"{owner.name if owner else ''}: {ID_DOCUMENT_LABELS[doc.kind]}",
+              "/my-documents?tab=shared", user.id)
+    return doc
+
+
+def doc_view(d: EmployeeIdDocument, user: Employee, today: date | None = None) -> dict:
+    today = today or date.today()
+    from app.services import field_security          # Phase 17 C: one rule for the document number
+    full = field_security.can_see(None, user, "id_number", d.employee_id)
+    num = d.number if full else (("•" * max(0, len(d.number) - 4) + d.number[-4:]) if d.number else None)
+    left = (d.expiry_date - today).days if d.expiry_date else None
+    owner = d.__dict__.get("_owner")
+    return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS.get(d.kind, d.kind),
+            "category": ID_DOCUMENT_CATEGORY.get(d.kind, "other"), "number": num, "issuing_country": d.issuing_country,
+            "issue_date": d.issue_date.isoformat() if d.issue_date else None,
+            "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None, "days_left": left,
+            "expiry_state": None if left is None else "expired" if left < 0 else "soon" if left <= 60 else "ok",
+            "status": d.status, "reject_reason": d.reject_reason, "source": d.source, "superseded": d.superseded,
+            "verified_at": d.verified_at.isoformat() + "Z" if d.verified_at else None,
+            "file": ({"name": d.file_name, "type": d.file_type, "size": d.file_size,
+                      "url": f"/api/vault/documents/{d.id}/file"} if d.file_stored else None),
+            "shared_with": d.shared_with or [] if user.role == "admin" else None,
+            "work_authorisation": d.kind in WORK_AUTH_KINDS, "notes": d.notes if full else None,
+            "created_at": d.created_at.isoformat() + "Z" if d.created_at else None,
+            **({"employee": owner} if owner else {})}
+
+
+def mine(db: Session, user: Employee) -> dict:
+    rows = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == user.id)
+            .order_by(EmployeeIdDocument.superseded, EmployeeIdDocument.expiry_date.is_(None),
+                      EmployeeIdDocument.expiry_date).all())
+    from app.models.document import Document
+    letters = (db.query(Document).filter(Document.employee_id == user.id, Document.status == "published")
+               .order_by(Document.published_at.desc()).limit(200).all())
+    pre = []
+    from app.models.candidate import Candidate
+    from app.models.preboarding import CandidateFile
+    for c in db.query(Candidate).filter(Candidate.employee_id == user.id):
+        for f in db.query(CandidateFile).filter(CandidateFile.candidate_id == c.id, CandidateFile.kind != "face"):
+            pre.append({"id": f.id, "kind": f.kind, "name": f.name, "type": f.content_type, "size": f.size,
+                        "url": f"/api/vault/preboarding/{f.id}"})
+    return {"documents": [doc_view(d, user) for d in rows if not d.superseded],
+            "history": [doc_view(d, user) for d in rows if d.superseded],
+            "letters": [{"id": x.id, "type": x.document_type, "name": x.filename,
+                         "published_at": x.published_at.isoformat() + "Z" if x.published_at else None,
+                         "url": f"/api/documents/download/{x.id}"} for x in letters],
+            "preboarding": pre}
+
+
+def queue(db: Session) -> list[EmployeeIdDocument]:
+    return (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.status == "pending",
+                                                EmployeeIdDocument.superseded == False)  # noqa: E712
+            .order_by(EmployeeIdDocument.created_at).limit(500).all())
+
+
+def run_daily(db: Session, today: date | None = None) -> dict:
+    """Expiry reminders: 60 and 30 days before and on the day, to the person and HR, each once."""
+    from app.models.workflow import ApprovalReminder
+    today = today or date.today()
+    done = {(r.item_id, r.level) for r in db.query(ApprovalReminder).filter(ApprovalReminder.kind == "doc_expiry")}
+    out = {"sent": 0}
+    rows = (db.query(EmployeeIdDocument, Employee).join(Employee, Employee.id == EmployeeIdDocument.employee_id)
+            .execution_options(skip_scope=True)
+            .filter(Employee.is_active == True, EmployeeIdDocument.superseded == False,  # noqa: E712
+                    EmployeeIdDocument.status != "rejected", EmployeeIdDocument.expiry_date.isnot(None),
+                    EmployeeIdDocument.expiry_date <= today + timedelta(days=max(REMIND_AT))).all())
+    hr = _hr_ids(db)
+    for d, e in rows:
+        left = (d.expiry_date - today).days
+        due = [lvl for lvl in REMIND_AT if left <= lvl and (d.id, lvl) not in done]
+        if not due:
+            continue
+        lvl = min(due)                                 # only the nearest one (no burst of three for an old one)
+        label = ID_DOCUMENT_LABELS.get(d.kind, d.kind)
+        when = "today" if left == 0 else f"on {d.expiry_date:%d %b %Y}" if left > 0 else f"on {d.expiry_date:%d %b %Y} (expired)"
+        _tell(db, [e.id], f"Your {label.lower()} expires {('today' if left == 0 else 'soon') if left >= 0 else 'has expired'}",
+              f"{label} expires {when}. Renew it and add the new one in My documents.", "/my-documents")
+        _tell(db, [i for i in hr if i != e.id], f"{e.name}: {label} expires {when}",
+              f"{e.name}{f' ({e.employee_code})' if e.employee_code else ''}: {label} expires {when}.", f"/employees/{e.id}")
+        _whatsapp(db, e, f"your {label.lower()} expires {when}. Please renew it and add the new one in the app.")
+        for x in [x for x in REMIND_AT if x >= lvl]:   # the earlier steps are covered by this one
+            if (d.id, x) not in done:
+                db.add(ApprovalReminder(kind="doc_expiry", item_id=d.id, level=x, sent_at=datetime.utcnow()))
+                done.add((d.id, x))
+        out["sent"] += 1
+    db.commit()
+    return out
+
+
+# ─────────────────────────────────────────────────────────────── policies
+
+def _audience_ok(db: Session, p: HRPolicy, e: Employee) -> bool:
+    a = p.audience or {}
+    # 35 B: a security policy for the people with HR access only
+    if a.get("access_only") and e.role != "admin":
+        return False
+    ents, locs, deps = a.get("entities") or [], a.get("locations") or [], a.get("departments") or []
+    if not (ents or locs or deps):
+        return True
+    if locs and e.location_id in locs:
+        return True
+    if deps and e.department_id in deps:
+        return True
+    if ents:
+        from app.services import org_scope
+        ent = org_scope.entity_of(db, e)
+        if ent is not None and ent.id in ents:
+            return True
+    return False
+
+
+def audience(db: Session, p: HRPolicy) -> list[Employee]:
+    return [e for e in db.query(Employee).filter(Employee.is_active == True) if _audience_ok(db, p, e)]  # noqa: E712
+
+
+def publish(db: Session, user: Employee, p: HRPolicy, require_ack: bool, aud: dict | None) -> HRPolicy:
+    if not p.is_active:
+        raise HTTPException(409, "Make the policy active before publishing it")
+    clean = {}
+    for k in ("entities", "locations", "departments"):
+        ids = [int(i) for i in ((aud or {}).get(k) or [])]
+        if ids:
+            clean[k] = sorted(set(ids))
+    if (aud or {}).get("access_only"):
+        clean["access_only"] = True
+    p.audience = clean or None
+    p.require_ack = bool(require_ack)
+    p.version = (p.version or 0) + 1
+    p.published_at, p.published_by = datetime.utcnow(), user.id
+    db.commit()
+    if p.require_ack:
+        people = [e.id for e in audience(db, p) if e.id != user.id]
+        _tell(db, people, "A policy to read", f"{p.policy_name} (version {p.version}): read it and tap \"I accept\".",
+              f"/policies/{p.id}", user.id)
+    return p
+
+
+def _resign_cut(p: HRPolicy) -> datetime | None:
+    # 35 B: an acceptance older than resign_months must be given again
+    return datetime.utcnow() - timedelta(days=round(30.44 * p.resign_months)) if p.resign_months else None
+
+
+def _fresh(p: HRPolicy, a: PolicyAck | None) -> bool:
+    cut = _resign_cut(p)
+    return a is not None and (cut is None or a.acknowledged_at >= cut)
+
+
+def acked(db: Session, p: HRPolicy, employee_id: int) -> PolicyAck | None:
+    a = db.query(PolicyAck).filter(PolicyAck.policy_id == p.id, PolicyAck.version == p.version,
+                                   PolicyAck.employee_id == employee_id).first()
+    return a if _fresh(p, a) else None
+
+
+def acknowledge(db: Session, user: Employee, p: HRPolicy, ip: str | None, device: str | None) -> PolicyAck:
+    if not p.published_at or not p.require_ack or not p.is_active:
+        raise HTTPException(409, "This policy doesn't need an acknowledgement")
+    if not _audience_ok(db, p, user):
+        raise HTTPException(404, "Policy not found")
+    a = acked(db, p, user.id)
+    if a:
+        return a
+    old = db.query(PolicyAck).filter(PolicyAck.policy_id == p.id, PolicyAck.version == p.version,
+                                     PolicyAck.employee_id == user.id).first()
+    if old is not None:
+        # signed again after resign_months (the audit log keeps the earlier one)
+        old.acknowledged_at, old.ip, old.device = datetime.utcnow(), (ip or "")[:64] or None, (device or "")[:200] or None
+        db.commit()
+        return old
+    a = PolicyAck(policy_id=p.id, version=p.version, employee_id=user.id, ip=(ip or "")[:64] or None,
+                  device=(device or "")[:200] or None)
+    db.add(a)
+    db.commit()
+    return a
+
+
+def pending_for(db: Session, user: Employee) -> list[HRPolicy]:
+    rows = db.query(HRPolicy).filter(HRPolicy.is_active == True, HRPolicy.require_ack == True,  # noqa: E712
+                                     HRPolicy.published_at.isnot(None)).all()
+    done = {(a.policy_id, a.version): a for a in db.query(PolicyAck).filter(PolicyAck.employee_id == user.id)}
+    return [p for p in rows if not _fresh(p, done.get((p.id, p.version))) and _audience_ok(db, p, user)]
+
+
+def status(db: Session, p: HRPolicy) -> dict:
+    people = audience(db, p)
+    ack = {a.employee_id: a for a in db.query(PolicyAck).filter(PolicyAck.policy_id == p.id, PolicyAck.version == p.version)
+           if _fresh(p, a)}
+    done = [e for e in people if e.id in ack]
+    left = [e for e in people if e.id not in ack]
+    return {"policy_id": p.id, "version": p.version, "audience": len(people), "acknowledged": len(done),
+            "percent": round(100 * len(done) / len(people)) if people else 0,
+            "pending": [{"id": e.id, "name": e.name, "employee_code": e.employee_code, "department": e.department}
+                        for e in sorted(left, key=lambda x: x.name)][:1000],
+            "done": [{"id": e.id, "name": e.name, "at": ack[e.id].acknowledged_at.isoformat() + "Z"}
+                     for e in sorted(done, key=lambda x: x.name)][:1000],
+            "last_reminded_at": p.last_reminded_at.isoformat() + "Z" if p.last_reminded_at else None}
+
+
+def remind(db: Session, user: Employee, p: HRPolicy) -> int:
+    if not p.published_at or not p.require_ack:
+        raise HTTPException(409, "This policy doesn't need an acknowledgement")
+    if p.last_reminded_at and p.last_reminded_at > datetime.utcnow() - timedelta(hours=24):
+        raise HTTPException(409, "A reminder went out in the last 24 hours: try again tomorrow")
+    left = [e for e in audience(db, p) if acked(db, p, e.id) is None and e.id != user.id]
+    _tell(db, [e.id for e in left], "Reminder: a policy to read", f"{p.policy_name}: please read it and tap \"I accept\".",
+          f"/policies/{p.id}", user.id)
+    for e in left:
+        _whatsapp(db, e, f"please read the company policy \"{p.policy_name}\" in the app and accept it.")
+    p.last_reminded_at = datetime.utcnow()
+    db.commit()
+    return len(left)
+
+
+def policy_view(db: Session, p: HRPolicy, user: Employee, full: bool = True) -> dict:
+    a = acked(db, p, user.id) if p.published_at else None
+    out = {"id": p.id, "policy_name": p.policy_name, "category": p.category, "version": p.version,
+           "require_ack": p.require_ack, "resign_months": p.resign_months, "published_at": p.published_at.isoformat() + "Z" if p.published_at else None,
+           "effective_date": p.effective_date.isoformat() if p.effective_date else None,
+           "acknowledged_at": a.acknowledged_at.isoformat() + "Z" if a else None,
+           "needs_ack": bool(p.require_ack and p.published_at and a is None and _audience_ok(db, p, user)),
+           "file": {"name": p.file_name, "url": f"/api/vault/policies/{p.id}/file"} if p.file_stored else None}
+    if full:
+        out["description"] = p.description
+        if user.role == "admin":
+            out["audience"] = p.audience or {}
+    return out
+
+
+# ─────────────────────────────────────────────────────────────── inbox
+
+def inbox_items(db: Session, user: Employee) -> list[dict]:
+    from app.services.inbox import _iso
+    out = [{"kind": "policy", "id": p.id, "title": f"Policy to read: {p.policy_name}", "subtitle": f"Version {p.version}",
+            "employee": None, "created_at": _iso(p.published_at), "overdue": False, "link": f"/policies/{p.id}",
+            "actions": []} for p in pending_for(db, user)]
+    if user.role == "admin":
+        for d in queue(db):
+            if d.employee_id == user.id:
+                continue
+            e = db.get(Employee, d.employee_id)
+            out.append({"kind": "document", "id": d.id, "title": f"Document to check: {e.name if e else ''}",
+                        "subtitle": ID_DOCUMENT_LABELS.get(d.kind, d.kind)
+                                    + (f" · expires {d.expiry_date:%d %b %Y}" if d.expiry_date else ""),
+                        "employee": {"id": e.id, "name": e.name, "employee_code": e.employee_code} if e else None,
+                        "created_at": _iso(d.created_at), "overdue": False, "link": "/documents/check",
+                        "actions": [{"action": "approve", "method": "POST", "path": f"/api/vault/documents/{d.id}/verify",
+                                     "needs_note": False, "label": "Verify"},
+                                    {"action": "reject", "method": "POST", "path": f"/api/vault/documents/{d.id}/reject",
+                                     "needs_note": True, "note_required": True, "label": "Reject"}]})
+    return out
+
+
+def resign_due(db: Session) -> int:
+    """35 B, daily: tell people whose acceptance of a policy ran out in the last day (sign again every N months)."""
+    told = 0
+    for p in db.query(HRPolicy).filter(HRPolicy.is_active == True, HRPolicy.require_ack == True,  # noqa: E712
+                                       HRPolicy.published_at.isnot(None), HRPolicy.resign_months.isnot(None)):
+        cut = _resign_cut(p)
+        rows = db.query(PolicyAck).filter(PolicyAck.policy_id == p.id, PolicyAck.version == p.version,
+                                          PolicyAck.acknowledged_at < cut,
+                                          PolicyAck.acknowledged_at >= cut - timedelta(days=1)).all()
+        ids = [a.employee_id for a in rows]
+        if ids:
+            _tell(db, ids, "Sign a policy again", f"{p.policy_name}: it is signed again every {p.resign_months} "
+                  "months. Please read it and tap \"I accept\".", f"/policies/{p.id}", None)
+            told += len(ids)
+    return told

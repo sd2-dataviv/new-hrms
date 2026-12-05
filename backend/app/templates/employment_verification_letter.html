@@ -1,0 +1,39 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}EMPLOYMENT VERIFICATION LETTER{% endblock %}
+{% block subtitle %}TO WHOMSOEVER IT MAY CONCERN{% endblock %}
+
+{% block content %}
+  <p>This letter is to confirm that <b>{{ employee.name }}</b> is currently employed with
+     {{ company.name }} as <b>{{ employee.designation }}</b> in the
+     <b>{{ employee.department }}</b> department.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Employee ID</td><td>{{ employee.code or ('EMP%04d' % employee.id) }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Employment Type</td><td>{{ employee.employment_type }}</td></tr>
+    {% if employee.join_date %}<tr><td class="k">Date of Joining</td><td>{{ employee.join_date }}</td></tr>{% endif %}
+    <tr><td class="k">Employment Status</td><td>Active</td></tr>
+    {% if revised_salary and subject == 'include_salary' %}
+    {# Compensation is disclosed only when the request explicitly asks for it —
+       verification letters routinely go to landlords and third parties who have
+       no business seeing salary. #}
+    <tr><td class="k">Gross Monthly Salary</td><td>INR {{ revised_salary | inr }}</td></tr>
+    {% endif %}
+  </table>
+
+  <p>{{ employee.name.split(' ')[0] }} has been a member of our organisation and remains in good
+     standing as of the date of this letter.</p>
+
+  {% if message %}<p>{{ message }}</p>{% endif %}
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>This letter has been issued at the request of the employee for verification purposes and does
+     not constitute a contract of employment or a guarantee of continued employment. It should not
+     be relied upon for any purpose other than confirmation of the facts stated above.</p>
+
+  <p>Should you require any further information, please contact us at {{ company.email }} or
+     {{ company.phone }}.</p>
+{% endblock %}

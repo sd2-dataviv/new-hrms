@@ -1,0 +1,28 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}RELIEVING LETTER{% endblock %}
+{% block subtitle %}TO WHOMSOEVER IT MAY CONCERN{% endblock %}
+
+{% block content %}
+  <p>This is to confirm that <b>{{ employee.name }}</b>, who was employed with {{ company.name }} as
+     <b>{{ employee.designation }}</b> in the <b>{{ employee.department }}</b> department, has been relieved
+     from the services of the Company with effect from the close of business on
+     <b>{{ last_working_day or today }}</b>.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    {% if employee.join_date %}<tr><td class="k">Date of Joining</td><td>{{ employee.join_date }}</td></tr>{% endif %}
+    <tr><td class="k">Last Working Day</td><td>{{ last_working_day or today }}</td></tr>
+    <tr><td class="k">Reporting Manager</td><td>{{ manager_name }}</td></tr>
+  </table>
+
+  <p>{{ employee.name.split(' ')[0] }} has completed all exit formalities, returned all Company assets in
+     satisfactory condition, and has no dues outstanding with the organisation as on the last working day.</p>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>We thank {{ employee.name.split(' ')[0] }} for their contributions during the tenure of employment and wish
+     them the very best in their future endeavours.</p>
+{% endblock %}

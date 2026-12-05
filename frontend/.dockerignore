@@ -1,0 +1,25 @@
+# Dependencies are installed inside the image via `npm ci` — never copy the
+# host's node_modules (wrong platform binaries, and ~100MB of build context).
+node_modules/
+
+# Build output — regenerated in the builder stage
+dist/
+
+# Local env: VITE_API_URL is passed as a build ARG in docker-compose.yml, so
+# baking the host's .env into the image would silently override it.
+.env
+.env.local
+
+# Git / editor / logs
+.git/
+.gitignore
+.idea/
+.vscode/
+*.log
+Dockerfile
+.dockerignore
+
+# End-to-end tests (not part of the app bundle)
+e2e/
+playwright-report/
+test-results/

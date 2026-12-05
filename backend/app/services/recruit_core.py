@@ -1,0 +1,470 @@
+"""
+Roadmap 29: what every hiring part shares (vacancies, applicants, Meera, interviews, channels).
+
+  settings_of(db)           the company-wide hiring settings (retention, Meera's name, referral wait …)
+  next_number(...)          RQ-0001 / V-0001
+  find_applicant(...)       the same person in this company (phone last 10 digits, or e-mail)
+  upsert_applicant(...)     find or make an applicant; consent and retention are set here
+  apply(...)                an application for a vacancy (one per person and vacancy)
+  move(...)                 change an application's stage (a system line in the thread, audit)
+  evaluate(...)             knock-out answers, the match score and the pay decision
+  pay_decision / pay_text   the vacancy's band vs the expected pay; what Meera may say about pay
+  add_message / tell        the conversation thread; a message to the candidate (WhatsApp / SMS)
+  new_link / open_link      a link the candidate opens without a login
+  set_retention / erase     when an applicant's data is deleted, and deleting it
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import secrets
+from datetime import date, datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.core.langs import LANGS
+from app.models.app_setting import AppSetting
+from app.models.employee import Employee
+from app.models.recruit import (OPEN_STAGES, STAGES, Applicant, ApplicantFile, Application, RecruitLink,
+                                RecruitMessage, Vacancy)
+
+log = logging.getLogger(__name__)
+
+FILES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "stored_documents", "applicants")
+
+KEY = "recruit"
+DEFAULTS = {
+    "pool_months": 12,            # talent pool kept after the last activity
+    "application_months": 6,      # a one-off application (no pool consent)
+    "deletion_notice_hours": 48,
+    "assistant_name": "Meera",
+    "meera_knockout": True,       # Meera may end screening on a knock-out question
+    "consent_version": "2026-12",
+    "referral_wait_days": 90,     # the referral bonus is due this long after joining
+    "low_confidence": 0.5,        # a resume read below this goes to HR
+    "chat_per_hour": 60,          # messages per web chat / phone an hour
+}
+
+
+def settings_of(db: Session) -> dict:
+    row = db.get(AppSetting, KEY)
+    try:
+        saved = json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        saved = {}
+    return {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+
+
+def save_settings(db: Session, values: dict) -> dict:
+    cur = settings_of(db)
+    cur.update({k: v for k, v in values.items() if k in DEFAULTS})
+    row = db.get(AppSetting, KEY)
+    if row is None:
+        db.add(AppSetting(key=KEY, value=json.dumps(cur)))
+    else:
+        row.value = json.dumps(cur)
+    db.flush()
+    return cur
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def next_number(db: Session, model, prefix: str, column: str = "number") -> str:
+    col = getattr(model, column)
+    last = db.query(col).filter(col.like(f"{prefix}-%")).execution_options(skip_scope=True).order_by(
+        func.length(col).desc(), col.desc()).first()
+    n = int(last[0].split("-")[-1]) + 1 if last and last[0].split("-")[-1].isdigit() else 1
+    return f"{prefix}-{n:04d}"
+
+
+# ─────────────────────────────────────────────── people
+
+def digits(s: str | None) -> str:
+    return "".join(ch for ch in (s or "") if ch.isdigit())
+
+
+def find_applicant(db: Session, entity_id: int, phone: str | None, email: str | None) -> Applicant | None:
+    tail = digits(phone)[-10:]
+    mail = (email or "").strip().lower()
+    conds = []
+    if len(tail) >= 7:
+        conds.append(Applicant.phone.like(f"%{tail[-7:]}"))
+    if mail:
+        conds.append(func.lower(Applicant.email) == mail)
+    if not conds:
+        return None
+    for a in (db.query(Applicant).filter(Applicant.entity_id == entity_id, Applicant.erased_at.is_(None), or_(*conds))
+              .order_by(Applicant.id).limit(20)):
+        if (len(tail) >= 7 and digits(a.phone)[-10:] == tail) or (mail and (a.email or "").lower() == mail):
+            return a
+    return None
+
+
+def former_employee(db: Session, phone: str | None, email: str | None) -> Employee | None:
+    from app.services.candidates import duplicates
+    d = duplicates(db, phone, email)
+    return db.get(Employee, d["former"][0]["id"]) if d["former"] else None
+
+
+def current_employee(db: Session, phone: str | None, email: str | None) -> Employee | None:
+    from app.services.candidates import duplicates
+    d = duplicates(db, phone, email)
+    return db.get(Employee, d["employees"][0]["id"]) if d["employees"] else None
+
+
+PROFILE_FIELDS = ("city", "experience_years", "current_employer", "current_pay", "expected_pay", "notice_days",
+                  "skills", "education", "employers", "certifications", "languages")
+
+
+def upsert_applicant(db: Session, entity_id: int, *, name: str, phone: str | None = None, email: str | None = None,
+                     language: str = "en", source: str = "careers", source_detail: str | None = None,
+                     consent: bool = False, pool_consent: bool | None = None, agency_id: int | None = None,
+                     referrer_id: int | None = None, by: int | None = None, **profile) -> tuple[Applicant, bool]:
+    """The same person (phone / e-mail) is reused; new facts fill blanks, never overwrite what HR checked."""
+    if not phone and not email:
+        raise HTTPException(422, [{"loc": ["body", "phone"], "msg": "A phone number or an e-mail, please",
+                                   "type": "value_error"}])
+    a = find_applicant(db, entity_id, phone, email)
+    made = a is None
+    now = datetime.utcnow()
+    if made:
+        a = Applicant(entity_id=entity_id, name=(name or "").strip()[:120] or "Unknown", phone=phone,
+                      email=(email or "").strip().lower() or None, language=language if language in LANGS
+                      else "en", source=source, source_detail=source_detail, agency_id=agency_id,
+                      referrer_id=referrer_id, created_by=by)
+        fe = former_employee(db, phone, email)
+        a.former_employee_id = fe.id if fe else None
+        db.add(a)
+    else:
+        a.phone = a.phone or phone
+        a.email = a.email or ((email or "").strip().lower() or None)
+    for k, v in profile.items():
+        if k in PROFILE_FIELDS and v not in (None, "", []) and (made or a.parse_status != "checked" or
+                                                                getattr(a, k) in (None, "", [])):
+            setattr(a, k, v)
+    if consent:
+        a.consent_at = now
+        a.consent_version = settings_of(db)["consent_version"]
+    if pool_consent is not None:
+        a.pool_consent = bool(pool_consent)
+        a.pool_consent_at = now
+    a.last_activity_at = now
+    db.flush()
+    set_retention(db, a)
+    return a, made
+
+
+def apply(db: Session, a: Applicant, v: Vacancy, *, source: str | None = None, answers: dict | None = None,
+          channel_post_id: int | None = None, expected_pay: float | None = None,
+          by: int | None = None) -> tuple[Application, bool]:
+    if v.entity_id != a.entity_id:
+        raise HTTPException(422, "This job belongs to another company")
+    app = db.query(Application).filter(Application.applicant_id == a.id, Application.vacancy_id == v.id).first()
+    if app is not None:
+        if answers:
+            app.answers = {**(app.answers or {}), **answers}
+        if expected_pay:
+            app.expected_pay = expected_pay
+        return app, False
+    app = Application(applicant_id=a.id, vacancy_id=v.id, entity_id=v.entity_id, source=source or a.source,
+                      answers=answers or {}, channel_post_id=channel_post_id,
+                      expected_pay=expected_pay or a.expected_pay, owner_id=v.recruiter_id)
+    db.add(app)
+    db.flush()
+    add_message(db, a, f"Applied for {v.title} ({v.code})", "system", application=app)
+    from app.services.audit_service import log_action
+    log_action(db, "application_made", performed_by=by, resource_type="application", resource_id=app.id,
+               details={"vacancy": v.code, "source": app.source})
+    a.last_activity_at = datetime.utcnow()
+    set_retention(db, a)
+    return app, True
+
+
+def move(db: Session, app: Application, stage: str, *, by: int | None = None, reason: str | None = None) -> Application:
+    if stage not in STAGES:
+        raise HTTPException(422, f"Unknown stage: {stage}")
+    if app.stage == stage:
+        return app
+    if app.stage in ("selected", "rejected", "withdrawn") and by is None:
+        return app                                      # a closed application is reopened only by a person
+    old, app.stage, app.stage_at = app.stage, stage, datetime.utcnow()
+    if stage in ("rejected", "withdrawn") and reason:
+        app.outcome_reason = reason[:300]
+    line = f"Stage: {old} → {stage}" + (f" ({reason})" if reason else "")
+    add_message(db, app.applicant, line, "system", application=app, hr_id=by)
+    from app.services.audit_service import log_action
+    log_action(db, "application_stage", performed_by=by, resource_type="application", resource_id=app.id,
+               details={"from": old, "to": stage, "reason": reason})
+    try:
+        from app.services import webhooks
+        if "application.stage" in getattr(webhooks, "EVENTS", ()):
+            webhooks.emit(db, "application.stage", {"id": app.id, "from": old, "to": stage})
+    except Exception:  # noqa: BLE001
+        log.warning("recruit: webhook failed", exc_info=True)
+    return app
+
+
+# ─────────────────────────────────────────────── screening
+
+def _answer_ok(rule: dict, answer) -> bool:
+    op, want = rule.get("op", "eq"), rule.get("value")
+    if answer is None or answer == "":
+        return False
+    try:
+        if op == "eq":
+            return str(answer).strip().lower() == str(want).strip().lower()
+        if op == "gte":
+            return float(answer) >= float(want)
+        if op == "lte":
+            return float(answer) <= float(want)
+        if op == "in":
+            return str(answer).strip().lower() in [str(x).strip().lower() for x in (want or [])]
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def pay_decision(v: Vacancy, expected: float | None) -> str | None:
+    """ok (≤ target), discuss (target < pay ≤ max), above (> max); None: unknown pay or no band."""
+    if not expected or not (v.pay_target or v.pay_max):
+        return None
+    target = v.pay_target or v.pay_max
+    if expected <= target:
+        return "ok"
+    if v.pay_max and expected <= v.pay_max:
+        return "discuss"
+    return "above"
+
+
+def money(n: float | None, currency: str) -> str:
+    if n is None:
+        return ""
+    sym = {"INR": "₹", "AED": "AED ", "SAR": "SAR ", "USD": "$"}.get(currency, currency + " ")
+    return f"{sym}{n:,.0f}"
+
+
+def pay_text(v: Vacancy, lang: str = "en") -> str | None:
+    """What the careers page and Meera may say about pay (admin's choice), or None."""
+    from app.services.recruit_texts import t
+    per = t(lang, f"per_{v.pay_basis}") if v.pay_basis in ("monthly", "daily", "ctc_year") else ""
+    if v.pay_disclosure == "up_to" and (v.pay_max or v.pay_target):
+        return t(lang, "pay_up_to", amount=money(v.pay_max or v.pay_target, v.currency), per=per)
+    if v.pay_disclosure == "range" and v.pay_min and (v.pay_max or v.pay_target):
+        return t(lang, "pay_range", low=money(v.pay_min, v.currency), high=money(v.pay_max or v.pay_target, v.currency),
+                 per=per)
+    return None
+
+
+def _skill_hits(a: Applicant, skill: dict) -> bool:
+    words = [skill.get("name", "")] + list(skill.get("keywords") or [])
+    hay = " ".join([" ".join(map(str, a.skills or [])), " ".join(map(str, a.certifications or [])),
+                    a.resume_text or ""]).lower()
+    return any(w and w.strip().lower() in hay for w in words)
+
+
+def evaluate(db: Session, app: Application) -> dict:
+    """Knock-outs from the answers, a 0-100 match score, the pay decision; sets the application's fields."""
+    v, a = app.vacancy, app.applicant
+    answers = app.answers or {}
+    questions = v.questions or []
+    knock, missing = None, []
+    for q in questions:
+        qid = q.get("id")
+        if qid not in answers:
+            if q.get("required") or q.get("knockout"):
+                missing.append(qid)
+            continue
+        if q.get("knockout") and not _answer_ok(q["knockout"], answers[qid]):
+            knock = knock or qid
+    parts, total = [], 0.0
+    for s in v.skills or []:
+        w = float(s.get("weight") or 1)
+        hit = _skill_hits(a, s)
+        parts.append({"skill": s.get("name"), "weight": w, "hit": hit})
+        total += w
+    got = sum(p["weight"] for p in parts if p["hit"])
+    exp_ok = None
+    if v.experience_min:
+        exp_ok = (a.experience_years or 0) >= v.experience_min
+        total += 2
+        got += 2 if exp_ok else 0
+    score = round(100 * got / total) if total else None
+    pay = pay_decision(v, app.expected_pay or a.expected_pay)
+    notice = (v.notice_max_days is not None and a.notice_days is not None and a.notice_days > v.notice_max_days)
+    low = a.parse_status == "parsed" and (a.parse_confidence or 1) < settings_of(db)["low_confidence"]
+    hr = None
+    if pay == "discuss":
+        hr = "out_of_band"
+    elif pay == "above":
+        hr = "above_band"
+    elif notice:
+        hr = "notice"
+    elif low:
+        hr = "low_confidence"
+    app.score = score
+    app.score_detail = {"skills": parts, "experience_ok": exp_ok, "pay": pay, "notice_over": notice,
+                        "missing": missing}
+    if knock:
+        app.knockout_failed = knock
+        app.screening = "failed"
+    elif missing:
+        app.screening = "asking"
+    elif hr:
+        app.screening, app.hr_reason = "needs_hr", hr
+    else:
+        app.screening = "passed"
+    return {"knockout": knock, "missing": missing, "score": score, "pay": pay, "hr_reason": hr,
+            "screening": app.screening}
+
+
+# ─────────────────────────────────────────────── conversation
+
+def add_message(db: Session, a: Applicant | None, body: str, author: str, *, channel: str = "web",
+                application: Application | None = None, hr_id: int | None = None, meta: dict | None = None,
+                session=None, entity_id: int | None = None) -> RecruitMessage:
+    m = RecruitMessage(applicant_id=a.id if a else None, application_id=application.id if application else None,
+                       session_id=session.id if session else None,
+                       entity_id=entity_id or (a.entity_id if a else session.entity_id),
+                       channel="note" if author == "system" else channel, author=author, hr_id=hr_id,
+                       body=(body or "")[:8000], meta=meta)
+    db.add(m)
+    if application is not None and author in ("candidate", "meera", "hr"):
+        application.last_message_at = datetime.utcnow()
+    db.flush()
+    return m
+
+
+def country_of(db: Session, entity_id: int) -> str | None:
+    from app.models.org import LegalEntity
+    e = db.get(LegalEntity, entity_id)
+    return e.country if e else None
+
+
+def tell(db: Session, a: Applicant, text: str, *, application: Application | None = None, hr_id: int | None = None,
+         author: str = "hr", channel: str | None = None) -> RecruitMessage:
+    """A message to the candidate: WhatsApp / SMS (the HR message template), kept in the thread."""
+    if a.phone and channel != "web":
+        from app.services import messaging
+        messaging.notify_phone(db, a.phone, country_of(db, a.entity_id), "hr_message", lang=a.language,
+                               name=(a.name or "").split(" ")[0], message=text)
+    return add_message(db, a, text, author, channel=channel or ("whatsapp" if a.phone else "email"),
+                       application=application, hr_id=hr_id)
+
+
+# ─────────────────────────────────────────────── links
+
+def new_link(db: Session, a: Applicant, purpose: str, *, application: Application | None = None,
+             days: int = 14) -> str:
+    raw = secrets.token_urlsafe(24)
+    db.add(RecruitLink(applicant_id=a.id, application_id=application.id if application else None, purpose=purpose,
+                       token_sha256=sha(raw), expires_at=datetime.utcnow() + timedelta(days=days)))
+    db.flush()
+    return raw
+
+
+def open_link(db: Session, raw: str, purpose: str) -> RecruitLink:
+    if not raw or len(raw) > 100:
+        raise HTTPException(404, "This link is not valid. Check that you opened the whole link from the message.")
+    l = (db.query(RecruitLink).filter(RecruitLink.token_sha256 == sha(raw), RecruitLink.purpose == purpose)
+         .execution_options(skip_scope=True).first())
+    if l is None:
+        raise HTTPException(404, "This link is not valid. Check that you opened the whole link from the message.")
+    if l.expires_at < datetime.utcnow():
+        raise HTTPException(410, "This link has expired. Ask us for a new one on WhatsApp or on the careers page.")
+    return l
+
+
+LAST_BASE: dict = {"url": ""}
+
+
+def remember_base(origin: str | None) -> None:
+    """With no PUBLIC_APP_URL, links use the app address the browser last used (a checked origin)."""
+    from app.services.password_links import ORIGIN_RE
+    o = (origin or "").strip().rstrip("/")
+    if o and ORIGIN_RE.match(o):
+        LAST_BASE["url"] = o
+
+
+def public_url(path: str) -> str:
+    from app.core.config import settings
+    base = (getattr(settings, "PUBLIC_APP_URL", "") or "").rstrip("/") or LAST_BASE["url"]
+    return f"{base}{path}"
+
+
+class RememberBase:
+    """ASGI middleware: notes the browser's origin on hiring calls when PUBLIC_APP_URL is empty."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and str(scope.get("path", "")).startswith(("/api/recruit", "/api/public/careers",
+                                                                                  "/api/public/interview", "/api/public/hiring")):
+            from app.core.config import settings
+            if not (settings.PUBLIC_APP_URL or "").strip():
+                h = dict(scope.get("headers") or [])
+                origin = (h.get(b"origin") or b"").decode("latin-1")
+                if not origin:
+                    import re
+                    m = re.match(r"^(https?://[^/]+)", (h.get(b"referer") or b"").decode("latin-1"))
+                    origin = m.group(1) if m else ""
+                remember_base(origin)
+        await self.app(scope, receive, send)
+
+
+# ─────────────────────────────────────────────── retention (DPDP / PDPL)
+
+def set_retention(db: Session, a: Applicant) -> None:
+    s = settings_of(db)
+    months = s["pool_months"] if a.pool_consent else s["application_months"]
+    open_ = db.query(Application.id).filter(Application.applicant_id == a.id,
+                                            Application.stage.in_(OPEN_STAGES)).first() if a.id else None
+    if open_:
+        a.delete_after = None                           # kept while an application is open
+        return
+    base = (a.last_activity_at or datetime.utcnow()).date()
+    a.delete_after = base + timedelta(days=round(months * 30.4))
+    a.deletion_notice_at = None
+
+
+def erase(db: Session, a: Applicant, *, by: int | None = None, why: str = "retention") -> None:
+    """Delete the person's data; the row stays as an empty shell so reports still count it."""
+    for f in list(a.files):
+        try:
+            if f.path and os.path.exists(f.path):
+                os.remove(f.path)
+        except OSError:
+            log.warning("recruit: could not delete a file", exc_info=True)
+        db.delete(f)
+    for m in db.query(RecruitMessage).filter(RecruitMessage.applicant_id == a.id):
+        m.body, m.meta = "(deleted)", None
+    a.name, a.phone, a.email = "Deleted applicant", None, None
+    for k in ("city", "current_employer", "resume_text", "parsed", "embedding", "notes", "source_detail"):
+        setattr(a, k, None)
+    for k in ("skills", "education", "employers", "certifications", "languages", "tags"):
+        setattr(a, k, [])
+    a.current_pay = a.expected_pay = a.experience_years = a.notice_days = None
+    a.pool_consent, a.erased_at, a.delete_after = False, datetime.utcnow(), None
+    for app in a.applications:
+        app.answers, app.summary = {}, None
+        if app.stage in OPEN_STAGES:
+            app.stage, app.outcome_reason = "withdrawn", "data deleted"
+    from app.services.audit_service import log_action
+    log_action(db, "applicant_erased", performed_by=by, resource_type="applicant", resource_id=a.id,
+               details={"why": why})
+
+
+def due_for_deletion(db: Session, today: date | None = None) -> list[Applicant]:
+    today = today or date.today()
+    return (db.query(Applicant).filter(Applicant.erased_at.is_(None), Applicant.delete_after.isnot(None),
+                                       Applicant.delete_after <= today).all())
+
+
+def files_of(a: Applicant, kind: str = "resume") -> list[ApplicantFile]:
+    return sorted([f for f in a.files if f.kind == kind], key=lambda f: f.id, reverse=True)

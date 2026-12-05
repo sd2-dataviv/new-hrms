@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start your HRMS</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; }
+  main { max-width: 520px; margin: 40px auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } p.sub { color: #475569; margin: 0 0 20px; }
+  label { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 4px; }
+  input, select { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; }
+  button { margin-top: 20px; width: 100%; padding: 12px; border: 0; border-radius: 8px; background: #4f46e5; color: #fff; font-size: 16px; cursor: pointer; }
+  button:disabled { opacity: .6; } .err { color: #b91c1c; font-size: 14px; margin-top: 12px; } .ok { color: #047857; }
+  .row { display: flex; gap: 10px; } .row > div { flex: 1; } .hidden { display: none; } small { color: #64748b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Start your HRMS</h1>
+  <p class="sub" id="trial">A free trial, then the plan you choose. No card needed now.</p>
+
+  <form id="f1" novalidate>
+    <label for="company">Company name</label><input id="company" required maxlength="120" autocomplete="organization">
+    <div class="row">
+      <div><label for="country">Country</label><select id="country"></select></div>
+      <div id="regionBox"><label for="region">State (for GST)</label><input id="region" maxlength="40" placeholder="e.g. KA"></div>
+    </div>
+    <label for="tax_id">GSTIN / VAT number <small>(optional)</small></label><input id="tax_id" maxlength="40">
+    <label for="admin_name">Your name</label><input id="admin_name" required maxlength="120" autocomplete="name">
+    <label for="email">Work email</label><input id="email" type="email" required autocomplete="email">
+    <label for="phone">Mobile, with the country code</label><input id="phone" type="tel" required placeholder="+919876543210" autocomplete="tel">
+    <div class="row">
+      <div><label for="plan">Plan after the trial</label><select id="plan"></select></div>
+      <div><label for="period">Billed</label><select id="period"><option value="monthly">Monthly</option><option value="yearly">Yearly (2 months free)</option></select></div>
+    </div>
+    <button id="b1" type="submit">Send the codes</button>
+    <p class="err" id="e1" role="alert"></p>
+  </form>
+
+  <form id="f2" class="hidden" novalidate>
+    <p>We sent a code to <b id="toEmail"></b> and one by SMS to <b id="toPhone"></b>.</p>
+    <label for="ec">Code from the email</label><input id="ec" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+    <label for="pc">Code from the SMS</label><input id="pc" inputmode="numeric" maxlength="6">
+    <button id="b2" type="submit">Create my HRMS</button>
+    <p class="err" id="e2" role="alert"></p>
+    <p><a href="#" id="resend">Send new codes</a></p>
+  </form>
+
+  <div id="s3" class="hidden" role="status" aria-live="polite">
+    <p id="prog">Setting up your HRMS. This takes a few minutes…</p>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+let sid = null
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong')
+  return data
+}
+async function loadPlans() {
+  const d = await api('/api/plans?country=' + ($('country').value || 'IN'))
+  if (!$('country').options.length) {
+    for (const [code, name] of Object.entries(d.countries)) $('country').add(new Option(name, code))
+  }
+  $('trial').textContent = `A free ${d.trial_days}-day trial, then the plan you choose. No card needed now.`
+  $('plan').innerHTML = ''
+  for (const p of d.plans) $('plan').add(new Option(`${p.label}: up to ${p.max_employees} people, ${d.currency} ${p.monthly.toLocaleString()} / month + tax`, p.code))
+  $('regionBox').style.display = $('country').value === 'IN' ? '' : 'none'
+}
+$('country').addEventListener('change', loadPlans)
+$('f1').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('e1').textContent = ''; $('b1').disabled = true
+  try {
+    const d = await api('/api/signup/start', Object.fromEntries(['company', 'country', 'region', 'tax_id', 'admin_name', 'email', 'phone', 'plan', 'period'].map((k) => [k, $(k).value])))
+    sid = d.signup; $('toEmail').textContent = d.email; $('toPhone').textContent = d.phone
+    $('f1').classList.add('hidden'); $('f2').classList.remove('hidden'); $('ec').focus()
+  } catch (err) { $('e1').textContent = err.message } finally { $('b1').disabled = false }
+})
+$('resend').addEventListener('click', async (e) => {
+  e.preventDefault()
+  try { await api(`/api/signup/${sid}/resend`, {}); $('e2').textContent = 'New codes sent.' } catch (err) { $('e2').textContent = err.message }
+})
+$('f2').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('e2').textContent = ''; $('b2').disabled = true
+  try {
+    await api(`/api/signup/${sid}/verify`, { email_code: $('ec').value, phone_code: $('pc').value })
+    $('f2').classList.add('hidden'); $('s3').classList.remove('hidden'); poll()
+  } catch (err) { $('e2').textContent = err.message } finally { $('b2').disabled = false }
+})
+async function poll() {
+  try {
+    const d = await api(`/api/signup/${sid}/status`)
+    if (d.status === 'ready') {
+      $('prog').innerHTML = `Your HRMS is ready at <a href="${d.url}">${d.url}</a>. We emailed you a link to set your password.`
+      $('prog').className = 'ok'; return
+    }
+    if (d.status === 'failed') { $('prog').textContent = d.message; $('prog').className = 'err'; return }
+    $('prog').textContent = `Setting up your HRMS (${d.step || 'starting'})… This takes a few minutes.`
+  } catch (err) { /* try again */ }
+  setTimeout(poll, 5000)
+}
+loadPlans()
+</script>
+</body>
+</html>

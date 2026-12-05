@@ -1,0 +1,31 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}LETTER OF PROMOTION{% endblock %}
+{% block subtitle %}PRIVATE &amp; CONFIDENTIAL{% endblock %}
+
+{% block content %}
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>We are delighted to inform you that, in recognition of your outstanding performance, dedication, and valuable
+     contributions to the <b>{{ employee.department }}</b> department, you have been promoted to the position of
+     <b>{{ new_position }}</b>, effective <b>{{ effective_date or today }}</b>.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Current Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">New Designation</td><td><b>{{ new_position }}</b></td></tr>
+    <tr><td class="k">Effective Date</td><td>{{ effective_date or today }}</td></tr>
+    <tr><td class="k">Reporting Manager</td><td>{{ manager_name }} ({{ manager_designation }})</td></tr>
+  </table>
+
+  <p>With this new role come greater responsibilities, and we are confident that you will continue to demonstrate
+     the same level of excellence, initiative, and leadership.{% if not pay_stated %} Your revised compensation and
+     benefits, if any, will be communicated to you separately.{% endif %}</p>
+  {% if pay_stated and not note %}<p>Your revised pay from {{ effective_date or today }} is {{ currency_label }} {{ revised_salary | inr }}.</p>{% endif %}
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>Please accept our heartiest congratulations on this well-deserved achievement. We look forward to your
+     continued contributions to {{ company.name }}{{ '' if company.name.endswith('.') else '.' }}</p>
+{% endblock %}

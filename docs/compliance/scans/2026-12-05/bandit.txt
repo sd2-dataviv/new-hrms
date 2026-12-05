@@ -1,0 +1,70 @@
+Run started:2026-12-05 12:52:41.417864+00:00
+
+Test results:
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: backend/app\main.py:293:37
+292	    import uvicorn
+293	    uvicorn.run("app.main:app", host="0.0.0.0", port=8020, reload=True)
+
+--------------------------------------------------
+>> Issue: [B108:hardcoded_tmp_directory] Probable insecure usage of temp file/directory.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-377 (https://cwe.mitre.org/data/definitions/377.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b108_hardcoded_tmp_directory.html
+   Location: backend/app\scheduler_main.py:21:60
+20	
+21	HEARTBEAT_FILE = os.environ.get("SCHEDULER_HEARTBEAT_FILE", "/tmp/hrms-scheduler.alive")
+22	HEARTBEAT_SECONDS = 30
+
+--------------------------------------------------
+>> Issue: [B314:blacklist] Using xml.etree.ElementTree.fromstring to parse untrusted XML data is known to be vulnerable to XML attacks. Replace xml.etree.ElementTree.fromstring with its defusedxml equivalent function or make sure defusedxml.defuse_stdlib() is called
+   Severity: Medium   Confidence: High
+   CWE: CWE-20 (https://cwe.mitre.org/data/definitions/20.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_calls.html#b313-b320-xml-bad-elementtree
+   Location: backend/app\services\resume_parse.py:74:11
+73	        xml = z.read("word/document.xml")
+74	    root = ElementTree.fromstring(xml)
+75	    lines = []
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: controlplane/cp\config.py:36:62
+35	    port_to: int = field(default_factory=lambda: _int("CP_PORT_TO", 5399))
+36	    bind: str = field(default_factory=lambda: _env("CP_BIND", "0.0.0.0"))
+37	    backend_image: str = field(default_factory=lambda: _env("CP_BACKEND_IMAGE", "hr-backend"))
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: controlplane/cp\main.py:399:38
+398	        stacks.stop(s, c, docker)
+399	    stacks.event(s, c, "cancelled", f"export {out['export']}; delete from {c.deletion_due:%Y-%m-%d}")
+400	    return out
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 99103
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 142
+		Medium: 5
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 1
+		Medium: 107
+		High: 39
+Files skipped (0):

@@ -1,0 +1,101 @@
+from datetime import date, datetime, time
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.permissions import AUDIT_READ
+from app.core.dependencies import require_permission
+from app.models.audit_log import AuditLog
+from app.models.employee import Employee
+
+router = APIRouter(prefix="/audit", tags=["Audit"])
+
+
+@router.get("/logs")
+def get_audit_logs(
+    limit: int = Query(50, le=200),
+    offset: int = Query(0, ge=0),
+    action: str | None = Query(None, description="Exact action name, e.g. login_failed"),
+    status: str | None = Query(None, pattern="^(success|failure)$"),
+    employee_id: int | None = Query(None, description="Filter by the actor"),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    db: Session = Depends(get_db),
+    current_user: Employee = Depends(require_permission(AUDIT_READ)),
+):
+    q = db.query(AuditLog)
+
+    if action:
+        q = q.filter(AuditLog.action == action)
+    if status:
+        q = q.filter(AuditLog.status == status)
+    if employee_id is not None:
+        q = q.filter(AuditLog.performed_by == employee_id)
+    if date_from:
+        q = q.filter(AuditLog.timestamp >= datetime.combine(date_from, time.min))
+    if date_to:
+        # inclusive of the whole end day
+        q = q.filter(AuditLog.timestamp <= datetime.combine(date_to, time.max))
+
+    total = q.count()
+    logs = q.order_by(AuditLog.timestamp.desc()).offset(offset).limit(limit).all()
+
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "logs": [
+            {
+                "id":            log.id,
+                "action":        log.action,
+                "status":        log.status,
+                "performed_by":  log.actor.name if log.actor else "System",
+                "employee_id":   log.performed_by,
+                "resource_type": log.resource_type,
+                "resource_id":   log.resource_id,
+                "ip_address":    log.ip_address,
+                "user_agent":    log.user_agent,
+                "details":       log.details,
+                "timestamp":     log.timestamp.isoformat() if log.timestamp else None,
+            }
+            for log in logs
+        ],
+    }
+
+
+@router.get("/security-events")
+def security_events(
+    limit: int = Query(50, le=200),
+    db: Session = Depends(get_db),
+    current_user: Employee = Depends(require_permission(AUDIT_READ)),
+):
+    """Failed logins and denied authorization attempts, newest first.
+
+    Separated from the general log because this is the view you actually open
+    when something looks wrong — filtering a mixed feed by hand wastes time
+    during an incident.
+    """
+    rows = (
+        db.query(AuditLog)
+        .filter(AuditLog.status == "failure")
+        .order_by(AuditLog.timestamp.desc())
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "events": [
+            {
+                "id":           r.id,
+                "action":       r.action,
+                "performed_by": r.actor.name if r.actor else "Unknown",
+                "employee_id":  r.performed_by,
+                "ip_address":   r.ip_address,
+                "user_agent":   r.user_agent,
+                "details":      r.details,
+                "timestamp":    r.timestamp.isoformat() if r.timestamp else None,
+            }
+            for r in rows
+        ]
+    }

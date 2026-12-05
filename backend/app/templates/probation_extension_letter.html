@@ -1,0 +1,23 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}EXTENSION OF PROBATION{% endblock %}
+{% block subtitle %}PRIVATE &amp; CONFIDENTIAL{% endblock %}
+
+{% block content %}
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>This is to inform you that your probation with <b>{{ company.name }}</b> has been extended until
+     <b>{{ effective_date }}</b>. Your manager will review your progress with you again before that date.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    {% if employee.designation %}<tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>{% endif %}
+    {% if employee.join_date %}<tr><td class="k">Date of Joining</td><td>{{ employee.join_date }}</td></tr>{% endif %}
+    <tr><td class="k">Probation Now Ends</td><td><b>{{ effective_date }}</b></td></tr>
+  </table>
+
+  <p>All other terms of your appointment remain the same. Please speak to your manager or HR if you have any
+     questions.</p>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+{% endblock %}

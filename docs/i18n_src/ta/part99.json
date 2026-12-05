@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "குறுகிய",
+"be:services/wa_selfservice:T:try_again": "மீண்டும் முயலவும்",
+"be:services/wa_selfservice:T:advance": "முன்பணம்",
+"be:services/wa_selfservice:T:month:1": "ஜனவரி",
+"be:services/wa_selfservice:T:month:2": "பிப்ரவரி",
+"be:services/wa_selfservice:T:month:3": "மார்ச்",
+"be:services/wa_selfservice:T:month:4": "ஏப்ரல்",
+"be:services/wa_selfservice:T:month:5": "மே",
+"be:services/wa_selfservice:T:month:6": "ஜூன்",
+"be:services/wa_selfservice:T:month:7": "ஜூலை",
+"be:services/wa_selfservice:T:month:8": "ஆகஸ்ட்",
+"be:services/wa_selfservice:T:month:9": "செப்டம்பர்",
+"be:services/wa_selfservice:T:month:10": "அக்டோபர்",
+"be:services/wa_selfservice:T:month:11": "நவம்பர்",
+"be:services/wa_selfservice:T:month:12": "டிசம்பர்"
+}

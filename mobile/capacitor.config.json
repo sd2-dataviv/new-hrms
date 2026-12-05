@@ -1,0 +1,19 @@
+{
+  "appId": "com.dataviv.hrmanager",
+  "appName": "HR Manager",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true,
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "appendUserAgent": "HRManagerApp/1.0.0"
+  },
+  "plugins": {
+    "StatusBar": { "backgroundColor": "#0f172a", "style": "DARK", "overlaysWebView": false },
+    "SystemBars": { "style": "DARK" },
+    "CapacitorHttp": { "enabled": false }
+  }
+}

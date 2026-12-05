@@ -1,0 +1,24 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}LETTER OF CONFIRMATION{% endblock %}
+{% block subtitle %}PRIVATE &amp; CONFIDENTIAL{% endblock %}
+
+{% block content %}
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>We are pleased to inform you that you have completed your probation, and your employment with
+     <b>{{ company.name }}</b> is confirmed with effect from <b>{{ effective_date or today }}</b>.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    {% if employee.designation %}<tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>{% endif %}
+    {% if employee.department %}<tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>{% endif %}
+    {% if employee.join_date %}<tr><td class="k">Date of Joining</td><td>{{ employee.join_date }}</td></tr>{% endif %}
+    <tr><td class="k">Confirmed From</td><td><b>{{ effective_date or today }}</b></td></tr>
+  </table>
+
+  <p>All other terms of your appointment remain the same. We thank you for your work during the probation
+     and look forward to your continued contribution.</p>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+{% endblock %}

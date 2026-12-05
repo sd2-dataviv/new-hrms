@@ -1,0 +1,381 @@
+"""
+Attendance devices (Phase 7 A): CCTV cameras first, then biometric machines.
+
+  server_for_secret      which face-model server a detection came from (its own webhook secret)
+  camera_for             the HRMS camera behind the model's camera id
+  direction_of           a camera / machine's direction as a punch direction ("in" / "out" / None)
+  save_photo / photo     the face picture kept with a punch; purge_photos deletes old ones
+  check_health           every minute: each server's cameras (state, last frame), each machine's
+                         heartbeat; opens / closes outages and tells HR
+  outages_on             the outages of a day (Attendance banner, TimeGuard)
+  parse_attlog           ZKTeco / eSSL ADMS "ATTLOG" lines
+  parse_csv              a punch export (eTimeTrack / USB) with a user id and a time
+"""
+import base64
+import binascii
+import csv
+import io
+import os
+import secrets
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.device import BiometricDevice, Camera, DeviceOutage, FaceAlias, FaceServer
+from app.models.employee import Employee
+from app.services import location_service, secretbox
+
+MAX_PHOTO_BYTES = 300 * 1024
+
+
+def _utcnow() -> datetime:
+    return location_service.utc_now().astimezone(timezone.utc).replace(tzinfo=None)
+
+
+# ─────────────────────────────────────────────────────────────── servers and cameras
+
+def new_secret() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def server_for_secret(db: Session, secret: str | None, default_secret: str | None = None) -> tuple[bool, FaceServer | None]:
+    """(known, server): the default server (ATTENDANCE_WEBHOOK_SECRET) is (True, None)."""
+    if not secret:
+        return False, None
+    default_secret = settings.ATTENDANCE_WEBHOOK_SECRET if default_secret is None else default_secret
+    if default_secret and secrets.compare_digest(secret, default_secret):
+        return True, None
+    for srv in db.query(FaceServer).execution_options(skip_scope=True).filter(FaceServer.is_active == True):  # noqa: E712
+        value = secretbox.open_(srv.secret_enc)
+        if value and secrets.compare_digest(secret, value):
+            return True, srv
+    return False, None
+
+
+def camera_for(db: Session, server: FaceServer | None, model_camera_id: str | None,
+               also_default: bool = False) -> Camera | None:
+    """also_default: this server is the same model as the default one, so its cameras count too."""
+    if not model_camera_id:
+        return None
+    q = (db.query(Camera).execution_options(skip_scope=True)
+         .filter(Camera.model_camera_id == str(model_camera_id), Camera.is_active == True))  # noqa: E712
+    if server is None:
+        return q.filter(Camera.server_id.is_(None)).first()
+    return q.filter(Camera.server_id == server.id).first() or (
+        q.filter(Camera.server_id.is_(None)).first() if also_default else None)
+
+
+def direction_of(direction: str | None) -> str | None:
+    return {"entry": "in", "exit": "out"}.get(direction or "")
+
+
+def employee_for_email(db: Session, email: str) -> Employee | None:
+    e = db.query(Employee).execution_options(skip_scope=True).filter(Employee.email == email.lower()).first()
+    if e is None:
+        alias = db.query(FaceAlias).execution_options(skip_scope=True).filter(FaceAlias.email == email.lower()).first()
+        if alias is not None:
+            e = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == alias.employee_id).first()
+    return e
+
+
+# ─────────────────────────────────────────────────────────────── face pictures
+
+def photo_dir() -> str:
+    from app.routers.employees import EMPLOYEE_DOCS_DIR
+    d = os.path.join(EMPLOYEE_DOCS_DIR, "_punch_photos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def save_photo(b64: str | None, prefix: str) -> str | None:
+    """A base64 JPEG (the face at the punch) to disk; None if absent or not a usable JPEG."""
+    if not b64:
+        return None
+    try:
+        data = base64.b64decode(b64.split(",", 1)[-1], validate=False)
+    except (binascii.Error, ValueError):
+        return None
+    if not data.startswith(b"\xff\xd8") or len(data) > MAX_PHOTO_BYTES:
+        return None
+    now = _utcnow()
+    folder = os.path.join(photo_dir(), f"{now:%Y%m}")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{prefix}_{now:%d%H%M%S}_{secrets.token_hex(4)}.jpg")
+    from app.services import filestore            # 28 O: encrypted at rest
+    filestore.write(path, data)
+    return path
+
+
+def purge_photos(db: Session, today: date | None = None) -> int:
+    """Delete face pictures older than FACE_PHOTO_RETENTION_DAYS (punches and unmatched faces)."""
+    from app.models.attendance import AttendancePunch
+    from app.models.device import UnmatchedFace
+    days = settings.FACE_PHOTO_RETENTION_DAYS
+    if days <= 0:
+        return 0
+    cutoff = datetime.combine((today or date.today()) - timedelta(days=days), datetime.min.time())
+    n = 0
+    for p in (db.query(AttendancePunch).execution_options(skip_scope=True)
+              .filter(AttendancePunch.photo_path.isnot(None), AttendancePunch.created_at < cutoff)):
+        if p.photo_path and os.path.exists(p.photo_path):
+            os.remove(p.photo_path)
+        p.photo_path = None
+        n += 1
+    for u in (db.query(UnmatchedFace).execution_options(skip_scope=True)
+              .filter(UnmatchedFace.photo_path.isnot(None), UnmatchedFace.created_at < cutoff)):
+        if u.photo_path and os.path.exists(u.photo_path):
+            os.remove(u.photo_path)
+        u.photo_path = None
+        n += 1
+    db.commit()
+    return n
+
+
+# ─────────────────────────────────────────────────────────────── health and outages
+
+def _parse_time(v) -> datetime | None:
+    if not v:
+        return None
+    try:
+        t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.astimezone(timezone.utc).replace(tzinfo=None) if t.tzinfo else t
+
+
+def _hr_heads_for(db: Session, location_id: int | None) -> list[Employee]:
+    """Group HR, and HR Heads limited to the entity of this site."""
+    from app.models.location import Location
+    from app.models.org import HRScope
+    from app.services import org_scope
+    loc = db.query(Location).execution_options(skip_scope=True).filter(Location.id == location_id).first() \
+        if location_id else None
+    ent = org_scope.entity_of_location(db, loc)
+    scopes: dict[int, set] = {}
+    for r in db.query(HRScope).execution_options(skip_scope=True):
+        scopes.setdefault(r.employee_id, set()).add(r.entity_id)
+    out = []
+    for hr in (db.query(Employee).execution_options(skip_scope=True)
+               .filter(Employee.role == "admin", Employee.is_active == True)):  # noqa: E712
+        if hr.id not in scopes or (ent is not None and ent.id in scopes[hr.id]):
+            out.append(hr)
+    return out
+
+
+def _tell_hr(db: Session, location_id: int | None, title: str, message: str) -> None:
+    from app.services.notification_service import notify
+    for hr in _hr_heads_for(db, location_id):
+        notify(db, hr.id, title=title, message=message, category="attendance", link="/devices", commit=False)
+
+
+def _open_outage(db: Session, *, camera: Camera | None = None, machine: BiometricDevice | None = None,
+                 since: datetime, reason: str) -> None:
+    dev = camera or machine
+    dev.offline_since = since
+    db.add(DeviceOutage(camera_id=camera.id if camera else None, biometric_id=machine.id if machine else None,
+                        location_id=dev.location_id, started_at=since, reason=reason[:300]))
+    kind = "Camera" if camera else "Biometric machine"
+    name = dev.name or getattr(dev, "serial", "")
+    from app.services import webhooks          # Phase 8 D: sent once this commits
+    webhooks.queue(db, "device.offline", {"kind": "camera" if camera else "machine", "id": dev.id, "name": name,
+                                          "location_id": dev.location_id, "since": since.isoformat() + "Z",
+                                          "reason": reason})
+    _tell_hr(db, dev.location_id, f"{kind} offline: {name}",
+             f"No {'picture' if camera else 'heartbeat'} since {since:%H:%M} UTC ({reason}). "
+             "Attendance at its gate is not being recorded.")
+
+
+def _close_outage(db: Session, *, camera: Camera | None = None, machine: BiometricDevice | None = None,
+                  now: datetime) -> None:
+    dev = camera or machine
+    q = db.query(DeviceOutage).execution_options(skip_scope=True).filter(DeviceOutage.ended_at.is_(None))
+    q = q.filter(DeviceOutage.camera_id == camera.id) if camera else q.filter(DeviceOutage.biometric_id == machine.id)
+    for o in q:
+        o.ended_at = now
+    since = dev.offline_since
+    dev.offline_since = None
+    kind = "Camera" if camera else "Biometric machine"
+    name = dev.name or getattr(dev, "serial", "")
+    from app.services import webhooks          # Phase 8 D: sent once this commits
+    webhooks.queue(db, "device.online", {"kind": "camera" if camera else "machine", "id": dev.id, "name": name,
+                                         "location_id": dev.location_id,
+                                         "offline_since": since.isoformat() + "Z" if since else None,
+                                         "back_at": now.isoformat() + "Z"})
+    _tell_hr(db, dev.location_id, f"{kind} back online: {name}",
+             f"Offline from {since:%H:%M} to {now:%H:%M} UTC. Check the attendance of that time." if since else "")
+
+
+def _judge(db: Session, dev, last: datetime | None, now: datetime, reason: str, camera: bool) -> None:
+    limit = timedelta(minutes=settings.DEVICE_OFFLINE_MINUTES)
+    silent = last is None or now - last > limit
+    if silent and dev.offline_since is None:
+        _open_outage(db, camera=dev if camera else None, machine=None if camera else dev,
+                     since=last or now - limit, reason=reason)
+    elif not silent and dev.offline_since is not None:
+        _close_outage(db, camera=dev if camera else None, machine=None if camera else dev, now=now)
+
+
+def check_health(db: Session, now: datetime | None = None, fetch=None) -> dict:
+    """Every minute (scheduler). `fetch(server)` returns the server's /api/v1/cameras
+    answer (tests pass their own); default: face_model.cameras."""
+    from app.services import face_model
+    now = now or _utcnow()
+    fetch = fetch or (lambda srv: face_model.cameras(db, server=srv))
+    cams = db.query(Camera).execution_options(skip_scope=True).filter(Camera.is_active == True).all()  # noqa: E712
+    servers = {c.server_id for c in cams}
+    by_server: dict = {}
+    for sid in servers:
+        srv = db.get(FaceServer, sid) if sid else None
+        try:
+            body = fetch(srv)
+            by_server[sid] = {str(c.get("id")): c for c in (body.get("cameras") or [])}
+            if srv is not None:
+                srv.online, srv.last_error, srv.last_check_at = True, None, now
+        except Exception as err:          # noqa: BLE001 - a dead server makes its cameras offline
+            by_server[sid] = None
+            if srv is not None:
+                srv.online, srv.last_error, srv.last_check_at = False, str(getattr(err, "detail", err))[:300], now
+    for c in cams:
+        listed = by_server.get(c.server_id)
+        if listed is None:
+            c.state, c.last_error = "server_down", "The face-model server is not answering"
+            c.last_error_code, c.next_try_at = None, None
+            _judge(db, c, c.last_frame_at, now, "the face-model server is not answering", True)
+            continue
+        info = listed.get(str(c.model_camera_id)) if c.model_camera_id else None
+        if info is None:
+            c.state, c.last_error = "missing", "Not on its face-model server"
+            c.last_error_code, c.next_try_at = None, None
+            _judge(db, c, c.last_frame_at, now, "not on its face-model server", True)
+            continue
+        c.state, c.last_error = info.get("state"), (info.get("error") or None) and str(info.get("error"))[:300]
+        c.last_error_code = (info.get("error_code") or None) and str(info.get("error_code"))[:20]   # roadmap 25
+        c.next_try_at = _parse_time(info.get("next_try_at"))
+        c.people_now = info.get("people_now") or []
+        last = _parse_time(info.get("last_frame_at"))
+        if last:
+            c.last_frame_at = last
+        _judge(db, c, c.last_frame_at, now,
+               info.get("reason") or info.get("error") or f"camera {info.get('state') or 'silent'}", True)
+    for m in (db.query(BiometricDevice).execution_options(skip_scope=True)
+              .filter(BiometricDevice.is_active == True)):  # noqa: E712
+        _judge(db, m, m.last_seen_at, now, "no heartbeat from the machine", False)
+    db.commit()
+    return {"cameras": len(cams), "offline": sum(1 for c in cams if c.offline_since is not None)}
+
+
+def outages_on(db: Session, day: date, location_ids: list[int] | None = None) -> list[DeviceOutage]:
+    start = datetime.combine(day, datetime.min.time()) - timedelta(hours=14)     # timezones either way
+    end = datetime.combine(day, datetime.max.time()) + timedelta(hours=14)
+    q = db.query(DeviceOutage).filter(DeviceOutage.started_at <= end,
+                                      or_(DeviceOutage.ended_at.is_(None), DeviceOutage.ended_at >= start))
+    if location_ids is not None:
+        q = q.filter(DeviceOutage.location_id.in_(location_ids or [-1]))
+    return q.order_by(DeviceOutage.started_at).all()
+
+
+# ─────────────────────────────────────────────────────────────── biometric machines
+
+ZK_STATUS = {"0": "in", "1": "out", "2": None, "3": None, "4": "in", "5": "out"}   # check-in/out, break, OT in/out
+
+
+def parse_attlog(body: str) -> list[dict]:
+    """ADMS ATTLOG lines: PIN<TAB>YYYY-MM-DD HH:MM:SS<TAB>status<TAB>verify<TAB>workcode..."""
+    out = []
+    for line in (body or "").splitlines():
+        parts = [p.strip() for p in line.split("\t")]
+        if len(parts) < 2 or not parts[0]:
+            continue
+        try:
+            at = datetime.strptime(parts[1], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        status = parts[2] if len(parts) > 2 else ""
+        out.append({"pin": parts[0], "at": at, "status": status, "verify": parts[3] if len(parts) > 3 else ""})
+    return out
+
+
+# Header names as exports write them; compared lower-case with "_" read as a space
+CSV_USER = ("device user id", "user id", "userid", "pin", "employee code", "employeecode", "emp code", "empcode",
+            "employee id", "emp id", "enroll no", "enrollno", "enroll number", "ac-no.", "ac no", "id")
+CSV_TIME = ("datetime", "date time", "logdate", "log date", "punch time", "check time", "time", "timestamp")
+CSV_DIR = ("direction", "status", "in/out", "inout", "state")
+CSV_CODE = ("employee code", "employeecode", "emp code", "empcode")         # the HR employee code, not the machine's
+
+
+def parse_csv(text: str) -> tuple[list[dict], list[str]]:
+    """(rows, problems): a user id and a date-time per row, an optional direction (in / out / 0 / 1)."""
+    reader = csv.DictReader(io.StringIO(text))
+    heads = {" ".join(h.strip().lower().replace("_", " ").split()): h for h in (reader.fieldnames or [])}
+    user_h = next((heads[h] for h in CSV_USER if h in heads), None)
+    time_h = next((heads[h] for h in CSV_TIME if h in heads), None)
+    dir_h = next((heads[h] for h in CSV_DIR if h in heads), None)
+    by_code = any(heads.get(h) == user_h for h in CSV_CODE)
+    if not user_h or not time_h:
+        return [], ["The file needs a user id column (e.g. 'User ID' or 'Employee Code') and a time column "
+                    "(e.g. 'DateTime' or 'LogDate')."]
+    rows, problems = [], []
+    for n, r in enumerate(reader, 2):
+        pin, raw = (r.get(user_h) or "").strip(), (r.get(time_h) or "").strip()
+        at = None
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M", "%d/%m/%Y %H:%M:%S",
+                    "%d/%m/%Y %H:%M", "%Y/%m/%d %H:%M:%S"):
+            try:
+                at = datetime.strptime(raw, fmt)
+                break
+            except ValueError:
+                continue
+        if not pin or at is None:
+            problems.append(f"Row {n}: needs a user id and a time like 2026-11-12 09:05:00")
+            continue
+        d = (r.get(dir_h) or "").strip().lower() if dir_h else ""
+        rows.append({"pin": pin, "at": at, "by_code": by_code,
+                     "direction": "in" if d in ("in", "0", "check in", "checkin") else
+                                  "out" if d in ("out", "1", "check out", "checkout") else None})
+    return rows, problems
+
+
+def machine_punch(db: Session, machine: BiometricDevice | None, pin: str, at_local: datetime,
+                  status_dir: str | None, by_code: bool | None = None) -> dict:
+    """One punch from a machine (or an imported file): `at_local` is the machine's site time.
+    by_code: an imported file's id is an employee code (True) or a device user id (False): the other is tried next."""
+    from zoneinfo import ZoneInfo
+
+    from app.services.attendance_punch import PunchExtra, record_sighting
+    q = db.query(Employee).execution_options(skip_scope=True)
+    if by_code is None:                                      # a machine sends its own user ids
+        order = [Employee.device_user_id]
+    elif by_code:
+        order = [Employee.employee_code, Employee.device_user_id]
+    else:
+        order = [Employee.device_user_id, Employee.employee_code]
+    emp = next((e for e in (q.filter(col == pin).first() for col in order) if e is not None), None)
+    if emp is None:
+        return {"recorded": False, "reason": f"No employee has employee code or device user ID {pin}" if by_code
+                else f"No employee has device user ID {pin}"}
+    if not emp.is_active:                              # Phase 13: they have left (remove them from the machine)
+        return {"recorded": False, "reason": f"{emp.name} (user ID {pin}) has left: remove them from the machine"}
+    tz = (machine.location.timezone if machine is not None and machine.location is not None
+          else location_service.timezone_for(db, emp))
+    seen = at_local.replace(tzinfo=ZoneInfo(tz))
+    now = location_service.utc_now()
+    if seen > now + timedelta(minutes=5):
+        return {"recorded": False, "reason": "The time is in the future (check the machine's clock)"}
+    direction = direction_of(machine.direction) if machine is not None else None
+    if direction is None and (machine is None or machine.direction == "both"):
+        direction = status_dir
+    flags = []
+    if machine is not None and machine.location_id and emp.location_id and machine.location_id != emp.location_id \
+            and not emp.multi_site:
+        flags.append(("other_site", f"Punched on {machine.name or machine.serial}, another site's machine"))
+    try:
+        result = record_sighting(db, emp, seen, source="biometric", device_id=machine.serial if machine else "import",
+                                 direction=direction,
+                                 extra=PunchExtra(flags=flags, biometric_id=machine.id if machine else None,
+                                                  location_id=machine.location_id if machine else None))
+    except ValueError as err:
+        return {"recorded": False, "reason": str(err)}
+    return {"recorded": True, "employee_id": emp.id, "punch": result.get("punch"),
+            "already_recorded": result.get("already_recorded"), "duplicate": result.get("duplicate")}

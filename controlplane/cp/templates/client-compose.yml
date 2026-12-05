@@ -1,0 +1,122 @@
+# One cloud client's HRMS stack, made by the control plane from cp/templates/client-compose.yml (do not edit:
+# it is written again on every update). The keys are in .env next to this file (600, never printed).
+#   docker compose -p hrms-c-{{slug}} --env-file .env -f docker-compose.yml ps
+name: hrms-c-{{slug}}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: hr_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing}
+      POSTGRES_DB: hr_manager
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?missing}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # first start only: the app's own user hrms_app (owner, not a superuser)
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    shm_size: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hr_user -d hr_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+
+  backend:
+    image: {{backend_image}}:{{tag}}
+    environment:
+      DATABASE_URL: postgresql://hrms_app:${APP_DB_PASSWORD}@db:5432/hr_manager
+      SECRET_KEY: ${SECRET_KEY:?missing}
+      FILES_KEY: ${FILES_KEY:?missing}
+      APP_ENV: "{{app_env}}"
+      DEMO_MODE: "false"
+      ALLOW_SIGNUP: "false"
+      INITIAL_EMPLOYEES: ""
+      PORTAL_MODE: "{{portal_mode}}"
+      COMPANY_NAME: "{{company}}"
+      SYSTEM_ROOT_EMAIL: "{{operator_email}}"
+      SYSTEM_ROOT_NAME: "Cloud operator"
+      PUBLIC_APP_URL: "{{public_url}}"
+      MCP_PUBLIC_URL: "{{public_url}}"
+      # small client: one worker that also runs the background jobs
+      RUN_SCHEDULER: "true"
+      WEB_CONCURRENCY: "1"
+      DB_POOL_SIZE: "5"
+      DB_MAX_OVERFLOW: "10"
+      RATE_LIMIT_ENABLED: "true"
+      OLLAMA_URL: "{{ollama_url}}"
+      AIE_EMAIL: ""
+      SMTP_HOST: "{{smtp_host}}"
+      SMTP_PORT: "{{smtp_port}}"
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_NAME: "{{company}} HR"
+      CLOUD_CLIENT: "{{slug}}"
+      CLOUD_SECRET: ${CLOUD_SECRET:?missing}
+      CONTROL_PLANE_URL: "{{cp_internal_url}}"
+    volumes:
+      # no built-in employee list: the client's Admin adds their people
+      - ./empty_employees.json:/app/initial_employees.json:ro
+      - stored_documents:/app/stored_documents
+      - employee_documents:/app/employee_documents
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/api/health', timeout=8)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    image: {{frontend_image}}:{{tag}}
+    environment:
+      BACKEND_URL: http://backend:8020
+    ports:
+      - "{{bind}}:{{port}}:5175"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    image: postgres:16
+    entrypoint: ["bash", "/opt/hrms-backup/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: hr_user
+      PGDATABASE: hr_manager
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEY: ${BACKUP_KEY:?missing}
+      BACKUP_TIME: "{{backup_time}}"
+      BACKUP_KEEP_DAYS: "30"
+      RESTORE_CHECK_DAYS: "30"
+      TZ: "{{timezone}}"
+    volumes:
+      - ./backup-scripts:/opt/hrms-backup:ro
+      - "{{backup_dir}}:/backups"
+      - stored_documents:/data/stored_documents:ro
+      - employee_documents:/data/employee_documents:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  stored_documents:
+  employee_documents:

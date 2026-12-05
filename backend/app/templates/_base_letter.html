@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page {
+    size: a4 portrait;
+    margin: 2.2cm 2cm 2.8cm 2cm;
+    @frame footer_frame {
+      -pdf-frame-content: footer_content;
+      left: 2cm; right: 2cm; bottom: 1.1cm; height: 1.4cm;
+    }
+  }
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 10.5pt; color: #1f2937; line-height: 1.5; }
+  .company-name { font-size: 18pt; font-weight: bold; color: #4f46e5; }
+  .company-addr { font-size: 8.5pt; color: #6b7280; }
+  .company-contact { font-size: 8pt; color: #6b7280; }
+  .rule { border-bottom: 2pt solid #4f46e5; margin: 6pt 0 2pt 0; }
+  .refrow td { font-size: 9pt; color: #374151; padding-top: 10pt; }
+  .title { text-align: center; font-size: 13pt; font-weight: bold; margin: 16pt 0 2pt 0;
+           text-decoration: underline; color: #4f46e5; }
+  .subtitle { text-align: center; font-size: 8.5pt; color: #6b7280; margin-bottom: 12pt; }
+  p { margin: 0 0 8pt 0; text-align: justify; }
+  .recipient { margin: 4pt 0 12pt 0; font-size: 10pt; }
+  table.info { width: 100%; border-collapse: collapse; margin: 8pt 0 12pt 0; font-size: 9.5pt; }
+  table.info td { border: 0.5pt solid #d1d5db; padding: 5pt 8pt; }
+  table.info td.k { background: #f3f4f6; font-weight: bold; width: 34%; color: #374151; }
+  table.data { width: 100%; border-collapse: collapse; margin: 6pt 0 12pt 0; font-size: 9.5pt; }
+  table.data th { background: #4f46e5; color: #ffffff; text-align: left; padding: 6pt 8pt; font-size: 9pt; }
+  table.data th.num, table.data td.num { text-align: right; }
+  table.data td { border: 0.5pt solid #d1d5db; padding: 5pt 8pt; }
+  table.data tr.section td { background: #eef2ff; font-weight: bold; color: #4f46e5; }
+  table.data tr.total td { background: #f3f4f6; font-weight: bold; }
+  table.data tr.net td { background: #4f46e5; color: #ffffff; font-weight: bold; }
+  ol.terms { margin: 4pt 0 10pt 18pt; padding: 0; }
+  ol.terms li { margin-bottom: 5pt; text-align: justify; }
+  .note { background: #f9fafb; border-left: 3pt solid #9ca3af; padding: 6pt 10pt; margin: 8pt 0; font-size: 9.5pt; }
+  .sign-table { width: 100%; margin-top: 28pt; }
+  .sign-table td { width: 50%; vertical-align: top; font-size: 9.5pt; }
+  .sign-line { border-top: 0.5pt solid #374151; width: 72%; margin-top: 34pt; padding-top: 3pt; }
+  #footer_content { border-top: 0.5pt solid #d1d5db; padding-top: 4pt; font-size: 7.5pt;
+                    color: #9ca3af; text-align: center; }
+  {% block extra_css %}{% endblock %}
+</style>
+</head>
+<body>
+
+  <!-- Letterhead -->
+  <table style="width:100%;">
+    <tr>
+      <td style="vertical-align:top;">
+        <div class="company-name">{{ company.name }}</div>
+        <div class="company-addr">{{ company.address }}</div>
+      </td>
+      <td style="vertical-align:top; text-align:right;" class="company-contact">
+        {% if company.phone %}Tel: {{ company.phone }}<br>{% endif %}
+        {% if company.email %}{{ company.email }}<br>{% endif %}
+        {% if company.website %}{{ company.website }}{% endif %}
+      </td>
+    </tr>
+  </table>
+  <div class="rule"></div>
+
+  <table class="refrow" style="width:100%;">
+    <tr>
+      <td>Ref: <b>{{ ref_no }}</b></td>
+      <td style="text-align:right;">Date: <b>{{ today }}</b></td>
+    </tr>
+  </table>
+
+  <div class="title">{% block title %}DOCUMENT{% endblock %}</div>
+  {% block subtitle %}{% endblock %}
+
+  {% block content %}{% endblock %}
+
+  {% block signature %}
+  <p style="margin-top:24pt;">Yours sincerely,</p>
+  <div class="sign-line" style="width:60%;">&nbsp;</div>
+  <b>{{ signer_name or manager_name }}</b><br>
+  {{ signer_designation or manager_designation }}<br>
+  {{ company.name }}
+  {% endblock %}
+
+  <div id="footer_content">
+    {{ company.name }}{% if company.address %} &nbsp;|&nbsp; {{ company.address }}{% endif %}{% if company.cin %} &nbsp;|&nbsp; CIN: {{ company.cin }}{% endif %}<br>
+    This is a system-generated document. Page <pdf:pagenumber> of <pdf:pagecount>
+  </div>
+
+</body>
+</html>

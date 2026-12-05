@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "ഷോർട്ട് ലീവ്",
+"be:services/wa_selfservice:T:try_again": "ദയവായി വീണ്ടും ശ്രമിക്കൂ",
+"be:services/wa_selfservice:T:advance": "അഡ്വാൻസ്",
+"be:services/wa_selfservice:T:month:1": "ജനുവരി",
+"be:services/wa_selfservice:T:month:2": "ഫെബ്രുവരി",
+"be:services/wa_selfservice:T:month:3": "മാർച്ച്",
+"be:services/wa_selfservice:T:month:4": "ഏപ്രിൽ",
+"be:services/wa_selfservice:T:month:5": "മേയ്",
+"be:services/wa_selfservice:T:month:6": "ജൂൺ",
+"be:services/wa_selfservice:T:month:7": "ജൂലൈ",
+"be:services/wa_selfservice:T:month:8": "ഓഗസ്റ്റ്",
+"be:services/wa_selfservice:T:month:9": "സെപ്റ്റംബർ",
+"be:services/wa_selfservice:T:month:10": "ഒക്ടോബർ",
+"be:services/wa_selfservice:T:month:11": "നവംബർ",
+"be:services/wa_selfservice:T:month:12": "ഡിസംബർ"
+}

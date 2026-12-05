@@ -1,0 +1,31 @@
+# Test-only twin of hr-backend: same image and database, but PORTAL_MODE=
+# all_roles so the role-based test suite can sign in as employees and managers.
+# Kept out of docker-compose.yml so a deployment (e.g. WorkflowHub, which
+# starts every service it finds) never runs it - it would run the daily alert
+# job a second time against the same database.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d hr-backend-test
+#   HR_API_URL=http://localhost:8021 pytest backend/tests
+#   docker compose -f docker-compose.yml -f docker-compose.test.yml stop hr-backend-test
+services:
+  hr-backend-test:
+    image: hr-backend:latest
+    env_file:
+      - ./backend/.env
+    environment:
+      PORTAL_MODE: all_roles
+      RUN_SCHEDULER: "false"   # Stage 4: hr-backend runs the background jobs, never this twin
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8020"]
+    ports:
+      - "8021:8020"
+    volumes:
+      # Same files as hr-backend, so a document generated through either one
+      # is the same document on disk.
+      - hr_stored_documents:/app/stored_documents
+      - hr_employee_documents:/app/employee_documents
+    depends_on:
+      db:
+        condition: service_healthy
+      hr-backend:
+        condition: service_started   # it runs the migrations
+    restart: "no"

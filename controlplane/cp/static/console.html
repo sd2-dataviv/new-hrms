@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRMS cloud: operator console</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; font-size: 14px; }
+  header { background: #0f172a; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+  header b { font-size: 16px; } header span { color: #94a3b8; } header button { margin-left: auto; }
+  main { padding: 20px; max-width: 1300px; margin: 0 auto; }
+  section { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 6px 8px; border-top: 1px solid #f1f5f9; vertical-align: top; }
+  th { color: #64748b; font-weight: 600; border: 0; } tr.c { cursor: pointer; } tr.c:hover { background: #f8fafc; }
+  input, select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+  button { padding: 6px 10px; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }
+  button.danger { color: #b91c1c; border-color: #fecaca; } button.primary { background: #4f46e5; color: #fff; border: 0; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: #f1f5f9; }
+  .ok { background: #d1fae5; color: #065f46; } .bad { background: #fee2e2; color: #991b1b; } .warn { background: #fef3c7; color: #92400e; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; } .muted { color: #64748b; } .hidden { display: none; }
+  #msg { position: fixed; bottom: 16px; right: 16px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 8px; max-width: 480px; }
+  pre { white-space: pre-wrap; background: #f8fafc; padding: 8px; border-radius: 6px; max-height: 240px; overflow: auto; }
+</style>
+</head>
+<body>
+<header><b>HRMS cloud</b><span id="who"></span><button id="out" class="hidden">Sign out</button></header>
+<main>
+  <section id="login" class="hidden">
+    <h2>Operator sign-in</h2>
+    <form id="lf"><input id="le" type="email" placeholder="Email" autocomplete="username"> <input id="lp" type="password" placeholder="Password" autocomplete="current-password"> <button class="primary">Sign in</button></form>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <h2>Clients</h2>
+      <table><thead><tr><th>Client</th><th>Status</th><th>Health</th><th>Plan</th><th>Billing</th><th>Employees</th><th>Disk free</th><th>Version</th><th>Address</th></tr></thead><tbody id="rows"></tbody></table>
+      <div class="actions"><button id="refresh">Refresh</button><button id="watch">Check all now</button><button id="dunning">Run dunning</button></div>
+    </section>
+
+    <section id="detail" class="hidden"></section>
+
+    <section>
+      <h2>Update all clients</h2>
+      <p class="muted">The pilot client first (a backup, the new tag, a health check, the old tag again on failure); the others only when the pilot is healthy.</p>
+      <form id="rf" class="actions"><input id="rtag" placeholder="image tag" required> <select id="rpilot"></select> <button class="primary">Roll out</button></form>
+      <table><thead><tr><th>When</th><th>Client</th><th>From</th><th>To</th><th>Result</th><th>Backup</th><th>Detail</th></tr></thead><tbody id="ups"></tbody></table>
+    </section>
+  </div>
+</main>
+<div id="msg" class="hidden" role="status" aria-live="polite"></div>
+<script>
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const day = (s) => s ? new Date(s).toLocaleString() : ''
+let current = null
+function say(t) { $('msg').textContent = t; $('msg').classList.remove('hidden'); clearTimeout(say.t); say.t = setTimeout(() => $('msg').classList.add('hidden'), 6000) }
+async function api(path, body, method) {
+  const r = await fetch(path, { method: method || (body !== undefined ? 'POST' : 'GET'), credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-CP': '1' }, body: body !== undefined ? JSON.stringify(body) : undefined })
+  const d = await r.json().catch(() => ({}))
+  if (r.status === 401) { show(false); throw new Error('Sign in') }
+  if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail || d))
+  return d
+}
+async function job(id, what) {
+  say(`${what}: running…`)
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 3000))
+    const j = await api(`/api/op/jobs/${id}`)
+    if (j.status !== 'running') { say(`${what}: ${j.status}${j.error ? ': ' + j.error : ''}${j.result ? ': ' + JSON.stringify(j.result) : ''}`); load(); if (current) open(current); return j }
+  }
+}
+function show(signedIn) { $('login').classList.toggle('hidden', signedIn); $('app').classList.toggle('hidden', !signedIn); $('out').classList.toggle('hidden', !signedIn) }
+const tone = (v, good, bad) => good.includes(v) ? 'ok' : bad.includes(v) ? 'bad' : 'warn'
+async function load() {
+  const me = await api('/api/op/me'); show(true)
+  $('who').textContent = `${me.email} · Razorpay ${me.razorpay}${me.dev ? ' · dev' : ''} · ports ${me.ports}`
+  const rows = await api('/api/op/clients')
+  $('rows').innerHTML = rows.map((c) => `<tr class="c" data-slug="${esc(c.slug)}"><td><b>${esc(c.company)}</b><br><span class="muted">${esc(c.slug)} · ${esc(c.country)}${c.pilot ? ' · pilot' : ''}</span></td>
+    <td><span class="pill ${tone(c.status, ['ready'], ['failed'])}">${esc(c.status)}</span> ${esc(c.step || '')}</td>
+    <td><span class="pill ${c.healthy ? 'ok' : 'bad'}">${esc(c.health || '-')}</span></td><td>${esc(c.plan)} (${esc(c.period)})</td>
+    <td><span class="pill ${tone(c.billing_state, ['active', 'trial'], ['read_only', 'suspended', 'cancelled'])}">${esc(c.billing_state)}</span>${c.hold ? ' hold' : ''}</td>
+    <td>${esc(c.employees ?? '-')} / ${esc(c.max_employees)}</td><td>${c.disk_free_pct != null ? esc(c.disk_free_pct) + ' %' : '-'}</td>
+    <td>${esc(c.tag)}</td><td>${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url)}</a>` : ''}</td></tr>`).join('')
+  document.querySelectorAll('tr.c').forEach((tr) => tr.addEventListener('click', () => open(tr.dataset.slug)))
+  $('rpilot').innerHTML = rows.filter((c) => c.status === 'ready').map((c) => `<option ${c.pilot ? 'selected' : ''}>${esc(c.slug)}</option>`).join('')
+  const ups = await api('/api/op/updates')
+  $('ups').innerHTML = ups.map((u) => `<tr><td>${day(u.at)}</td><td>${esc(u.client)}</td><td>${esc(u.from)}</td><td>${esc(u.to)}</td>
+    <td><span class="pill ${tone(u.result, ['ok'], ['failed'])}">${esc(u.result)}</span></td><td>${esc(u.backup)}</td><td>${esc(u.detail)}</td></tr>`).join('')
+}
+async function open(slug) {
+  current = slug
+  const c = await api(`/api/op/clients/${slug}`)
+  const d = $('detail'); d.classList.remove('hidden')
+  d.innerHTML = `<h2>${esc(c.company)} <span class="muted">${esc(c.slug)}</span></h2>
+    <p>Admin: ${esc(c.admin.name)}, ${esc(c.admin.email)}, ${esc(c.admin.phone)} · created ${day(c.created_at)} · trial until ${day(c.trial_ends)} · paid until ${day(c.period_end) || '-'}
+    ${c.cancelled_at ? `<br><b>Cancelled ${day(c.cancelled_at)}; can be deleted from ${day(c.deletion_due)}</b>` : ''}</p>
+    ${c.error ? `<pre>${esc(c.error)}</pre>` : ''}
+    <div class="actions">
+      <button data-a="check">Check health</button><button data-a="backup">Backup now</button><button data-a="export">Export data</button>
+      <button data-a="invite">Resend invite</button><button data-a="pilot">${c.pilot ? 'Not pilot' : 'Make pilot'}</button>
+      <button data-a="suspend">Suspend</button><button data-a="resume">Resume</button>
+      ${['failed', 'pending'].includes(c.status) ? '<button data-a="provision">Provision again</button>' : ''}
+      <span><input id="utag" placeholder="tag" size="12"> <button data-a="update">Update</button></span>
+      <span><select id="pplan"><option>trial</option><option>starter</option><option>growth</option><option>enterprise</option></select> <button data-a="plan">Set plan</button> <button data-a="invoice">Issue invoice</button></span>
+      <button data-a="cancel" class="danger">Cancel account</button>
+      <span><input id="dconf" placeholder="delete ${esc(c.slug)}" size="18"> <button data-a="delete" class="danger">Delete</button></span>
+    </div>
+    <h3>Health</h3><pre>${esc(JSON.stringify(c.health_detail, null, 1))}</pre>
+    <h3>Invoices</h3><table><tr><th>No.</th><th>Issued</th><th>Due</th><th>Plan</th><th>Total</th><th>Tax</th><th>Status</th><th></th></tr>
+      ${c.invoices.map((i) => `<tr><td>${esc(i.number)}</td><td>${day(i.issued)}</td><td>${day(i.due)}</td><td>${esc(i.plan)} ${esc(i.period)}</td>
+        <td>${esc(i.currency)} ${esc(i.total)}</td><td>${esc(i.tax_lines.map((x) => `${x.name} ${x.rate}%: ${x.amount}`).join(', '))}</td>
+        <td><span class="pill ${i.status === 'paid' ? 'ok' : 'warn'}">${esc(i.status)}</span></td>
+        <td>${i.status === 'issued' ? `<button data-paid="${esc(i.number)}">Mark paid</button>` : ''}</td></tr>`).join('')}</table>
+    <h3>Exports</h3>${c.exports.map((f) => `<a href="/api/op/exports/${encodeURIComponent(f)}">${esc(f)}</a>`).join('<br>') || '<p class="muted">None</p>'}
+    <h3>Updates</h3>${c.updates.map((u) => `<div>${day(u.at)}: ${esc(u.from)} → ${esc(u.to)} <b>${esc(u.result)}</b> ${esc(u.detail)}</div>`).join('') || '<p class="muted">None</p>'}
+    <h3>Events</h3><pre>${esc(c.events.map((e) => `${e.at} ${e.kind} ${e.detail || ''}`).join('\n'))}</pre>`
+  d.querySelectorAll('button[data-a]').forEach((b) => b.addEventListener('click', () => act(slug, b.dataset.a)))
+  d.querySelectorAll('button[data-paid]').forEach((b) => b.addEventListener('click', async () => {
+    const ref = prompt('The bank transfer reference'); if (!ref) return
+    try { await api(`/api/op/invoices/${b.dataset.paid}/paid`, { ref }); say('Marked paid'); open(slug); load() } catch (err) { say(err.message) }
+  }))
+}
+async function act(slug, a) {
+  const body = {}
+  if (a === 'update') body.tag = $('utag').value
+  if (a === 'plan' || a === 'invoice') body.plan = $('pplan').value
+  if (a === 'delete') body.confirm = $('dconf').value
+  if (a === 'cancel' && !confirm('Cancel this account? Its data is exported and the stack stopped.')) return
+  try {
+    const d = await api(`/api/op/clients/${slug}/${a}`, body)
+    if (d.job) await job(d.job, a)
+    else if (d.invite) say(d.invite.url ? `Set-password link (send it to the Admin; works 2 days): ${d.invite.url}` : 'The link was emailed')
+    else { say(`${a}: done`); load(); open(slug) }
+  } catch (err) { say(err.message) }
+}
+$('lf').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  try { await api('/api/op/login', { email: $('le').value, password: $('lp').value }); $('lp').value = ''; load() } catch (err) { say(err.message) }
+})
+$('out').addEventListener('click', async () => { await api('/api/op/logout', {}); show(false) })
+$('refresh').addEventListener('click', load)
+$('watch').addEventListener('click', async () => { try { await api('/api/op/watch', {}); load() } catch (err) { say(err.message) } })
+$('dunning').addEventListener('click', async () => { try { say(JSON.stringify(await api('/api/op/dunning', {}))); load() } catch (err) { say(err.message) } })
+$('rf').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  try { const d = await api('/api/op/rollout', { tag: $('rtag').value, pilot: $('rpilot').value }); await job(d.job, 'rollout') } catch (err) { say(err.message) }
+})
+load().catch(() => show(false))
+</script>
+</body>
+</html>

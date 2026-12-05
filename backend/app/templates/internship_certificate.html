@@ -1,0 +1,22 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}CERTIFICATE OF COMPLETION{% endblock %}
+{% block subtitle %}{{ position|upper }}{% endblock %}
+
+{% block content %}
+  <p>This is to certify that <b>{{ employee.name }}</b> worked with <b>{{ company.name }}</b> as
+     <b>{{ position }}</b>{% if employee.department %} in the <b>{{ employee.department }}</b> department{% endif %}
+     from <b>{{ start_date }}</b> to <b>{{ last_working_day }}</b>.</p>
+
+  <table class="info">
+    <tr><td class="k">Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Role</td><td>{{ position }}</td></tr>
+    {% if employee.department %}<tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>{% endif %}
+    <tr><td class="k">Period</td><td>{{ start_date }} to {{ last_working_day }}</td></tr>
+  </table>
+
+  {% if note %}<p>{{ note }}</p>{% endif %}
+  {% if remarks %}<div class="note"><b>Mentor's remarks:</b> {{ remarks }}</div>{% endif %}
+
+  <p>We thank them for their work and wish them every success.</p>
+{% endblock %}

@@ -1,0 +1,659 @@
+"""
+The organisation (Phase 6 A): legal entities, divisions, who in HR sees what,
+and staff ID documents with their expiry.
+
+  GET  /org/countries                          the country packs (currency, timezone, weekend)
+  GET  /org/entities                           entities (an HR Head limited to some sees those)
+  POST /org/entities           Group HR        add one; it gets its own default shift (its weekend)
+  PUT  /org/entities/{id}      Group HR
+  POST /org/entities/{id}/divisions   Group HR add a division
+  PUT  /org/divisions/{id}     Group HR
+  GET  /org/hr-access          Group HR        every HR Head and what they see
+  PUT  /org/hr-access/{employee_id}  Group HR  set it: [] = Group HR (all), else entities / divisions
+  GET  /org/scope              any signed-in   what the caller sees (for the screens)
+
+  GET    /org/employees/{id}/documents         HR (in scope), or the employee themselves
+  POST   /org/employees/{id}/documents         HR
+  PUT    /org/documents/{doc_id}               HR
+  DELETE /org/documents/{doc_id}               HR
+  GET    /org/expiring?days=90                 HR: documents expiring (or expired) soon
+"""
+import re
+from datetime import date, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+from zoneinfo import available_timezones
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user, require_admin, require_hr_access_admin
+from app.models.employee import Employee
+from app.models.org import (
+    COUNTRIES,
+    ALL_RULE_DEFAULTS,
+    ENTITY_RULE_DEFAULTS,
+    ID_DOCUMENT_KINDS,
+    ID_DOCUMENT_LABELS,
+    WORK_AUTH_KINDS,
+    Division,
+    EmployeeIdDocument,
+    HRScope,
+    LegalEntity,
+)
+from app.models.shift import Shift
+from app.services import india_compliance, org_scope
+from app.services.audit_service import log_action
+from app.services.shift_service import default_shift
+
+router = APIRouter(prefix="/org", tags=["Organisation"])
+
+
+def require_group_hr(db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)) -> Employee:
+    if not org_scope.is_group_hr(db, current_user):
+        raise HTTPException(403, "Only Group HR (an HR Head not limited to some entities) can change this")
+    return current_user
+
+
+# ─────────────────────────────────────────────────────────────── entities
+
+class EntityFields(BaseModel):
+    legal_name: Optional[str] = Field(None, max_length=200)
+    currency: Optional[str] = Field(None, min_length=3, max_length=3)
+    timezone: Optional[str] = None
+    weekend_days: Optional[list[int]] = None
+    registration: Optional[dict[str, str]] = None
+    address: Optional[str] = Field(None, max_length=500)
+    # Phase 6 B: factory and statutory rules (see models/org.py ENTITY_RULE_DEFAULTS); only the keys sent change
+    rules: Optional[dict] = None
+
+    @field_validator("rules")
+    @classmethod
+    def valid_rules(cls, v):
+        if v is None:
+            return v
+        out = {}
+        for k, val in v.items():
+            if k not in ALL_RULE_DEFAULTS:
+                raise ValueError(f"Unknown rule {k}")
+            default = ALL_RULE_DEFAULTS[k]
+            if isinstance(default, bool):
+                if not isinstance(val, bool):
+                    raise ValueError(f"{k} must be true or false")
+            elif isinstance(default, (str, list, dict)):
+                val = _check_structured_rule(k, val)
+            else:
+                if isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0:
+                    raise ValueError(f"{k} must be a number, 0 or more")
+                if k == "ot_multiplier_min" and not 1 <= val <= 5:
+                    raise ValueError("ot_multiplier_min: 1 to 5")
+                if k == "bonus_percent" and not 8.33 <= val <= 20:
+                    raise ValueError("bonus_percent: 8.33 to 20 (Payment of Bonus Act)")
+                if k.endswith("_percent") and val > 100:
+                    raise ValueError(f"{k}: at most 100")
+                if k == "encashment_divisor" and not 1 <= val <= 31:
+                    raise ValueError("encashment_divisor: 1 to 31")
+            out[k] = val
+        return out
+
+    @field_validator("weekend_days")
+    @classmethod
+    def valid_days(cls, v):
+        if v is not None and (any(d not in range(7) for d in v) or len(set(v)) != len(v) or len(v) > 3):
+            raise ValueError("weekend_days: up to 3 different weekdays, 0 = Monday ... 6 = Sunday")
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def valid_tz(cls, v):
+        if v is not None and v not in available_timezones():
+            raise ValueError(f"Unknown timezone {v}")
+        return v
+
+    @field_validator("currency")
+    @classmethod
+    def upper(cls, v):
+        return v.upper() if v else v
+
+
+RULE_CHOICES = {"ot_formula": ("basic", "ksa"), "ramadan_mode": ("reduce", "daily_hours"),
+                "ramadan_applies": ("all", "marked"), "midday_ban_mode": ("refuse", "warn", "off"),
+                "social_insurance": ("gpssa", "gosi", "table", "none"), "eosb_formula": ("uae", "ksa", "tiers"),
+                "nationals_scope": ("all", "skilled")}
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_MMDD = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+
+
+def _check_structured_rule(k: str, val):
+    """Phase 6 C: the Gulf rules that are words, times, dates or lists."""
+    if k in RULE_CHOICES:
+        if val not in RULE_CHOICES[k]:
+            raise ValueError(f"{k}: one of {', '.join(RULE_CHOICES[k])}")
+        return val
+    if k in ("ot_night_start", "ot_night_end"):
+        if not isinstance(val, str) or not _HHMM.match(val):
+            raise ValueError(f"{k}: HH:MM, e.g. 22:00")
+        return val
+    if k in ("wps_employer_id", "wps_bank_routing_code"):
+        val = (val or "").strip()
+        n = 13 if k == "wps_employer_id" else 9
+        if val and not (val.isdigit() and len(val) == n):
+            raise ValueError(f"{k}: {n} digits")
+        return val
+    if k == "ramadan_periods":
+        if not isinstance(val, list):
+            raise ValueError("ramadan_periods: a list of {start, end} dates")
+        out = []
+        for p in val:
+            try:
+                s, e = date.fromisoformat(p["start"]), date.fromisoformat(p["end"])
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("ramadan_periods: each needs start and end as YYYY-MM-DD")
+            if e < s or (e - s).days > 31:
+                raise ValueError("ramadan_periods: the end is on or after the start, at most 31 days")
+            out.append({"start": s.isoformat(), "end": e.isoformat()})
+        return sorted(out, key=lambda p: p["start"])
+    if k == "midday_ban":
+        if not isinstance(val, dict):
+            raise ValueError("midday_ban: {from, to, start, end}")
+        if not all(isinstance(val.get(x), str) and _MMDD.match(val[x]) for x in ("from", "to")):
+            raise ValueError("midday_ban: from and to as MM-DD, e.g. 06-15")
+        if not all(isinstance(val.get(x), str) and _HHMM.match(val[x]) for x in ("start", "end")) \
+                or val["end"] <= val["start"]:
+            raise ValueError("midday_ban: start and end as HH:MM, end after start")
+        return {x: val[x] for x in ("from", "to", "start", "end")}
+    if k in ("wps_payer_id", "wps_payer_bank"):
+        val = (val or "").strip()
+        if len(val) > 30 or not re.fullmatch(r"[A-Za-z0-9 ./-]*", val):
+            raise ValueError(f"{k}: letters, digits, spaces, '.', '/' or '-', at most 30")
+        return val
+    if k == "wps_payer_iban":
+        val = (val or "").replace(" ", "").upper()
+        if val and not re.fullmatch(r"[A-Z0-9]{6,34}", val):
+            raise ValueError("wps_payer_iban: the IBAN or account number, 6 to 34 letters or digits")
+        return val
+    if k == "eosb_tiers":
+        if not isinstance(val, list) or not val:
+            raise ValueError("eosb_tiers: a list of {years, days}, the last with years null")
+        out, prev = [], 0.0
+        for i, t in enumerate(val):
+            y, d = (t or {}).get("years"), (t or {}).get("days")
+            last = i == len(val) - 1
+            if not isinstance(d, (int, float)) or isinstance(d, bool) or not 0 <= d <= 365:
+                raise ValueError("eosb_tiers: days 0-365 a year")
+            if last and y is not None:
+                raise ValueError("eosb_tiers: the last tier has no end (years null)")
+            if not last and (not isinstance(y, (int, float)) or isinstance(y, bool) or y <= prev or y > 60):
+                raise ValueError("eosb_tiers: each tier ends after the one before (years)")
+            out.append({"years": y, "days": d})
+            prev = y or prev
+        return out
+    if k == "eosb_resignation":
+        if not isinstance(val, list):
+            raise ValueError("eosb_resignation: a list of {under_years, share}")
+        out = []
+        for t in val:
+            y, s = (t or {}).get("under_years"), (t or {}).get("share")
+            if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (y, s)) \
+                    or not 0 < y <= 60 or not 0 <= s <= 1:
+                raise ValueError("eosb_resignation: under_years 0-60 and share 0-1")
+            out.append({"under_years": y, "share": s})
+        return sorted(out, key=lambda t: t["under_years"])
+    if k == "si_items":
+        if not isinstance(val, list):
+            raise ValueError("si_items: a list of social insurance lines")
+        out = []
+        for t in val:
+            if not isinstance(t, dict) or not str(t.get("label") or "").strip():
+                raise ValueError("si_items: each needs a label")
+            if t.get("applies") not in ("nationals", "others", "all"):
+                raise ValueError("si_items: applies is nationals, others or all")
+            if t.get("wage", "basic_housing") not in ("basic", "basic_housing"):
+                raise ValueError("si_items: wage is basic or basic_housing")
+            row = {"label": str(t["label"]).strip()[:60], "applies": t["applies"],
+                   "wage": t.get("wage", "basic_housing")}
+            for n in ("employee_percent", "employer_percent", "min", "cap", "from_years", "to_years"):
+                x = t.get(n)
+                if x is None and n in ("from_years", "to_years"):
+                    continue
+                x = 0.0 if x is None else x
+                if not isinstance(x, (int, float)) or isinstance(x, bool) or x < 0 \
+                        or (n.endswith("_percent") and x > 100):
+                    raise ValueError(f"si_items: {n} must be a number, 0 or more" + (" (at most 100)" if n.endswith("_percent") else ""))
+                row[n] = x
+            out.append(row)
+        return out
+    if k == "gosi_new_joiner_since":
+        try:
+            return date.fromisoformat(str(val)).isoformat()
+        except ValueError:
+            raise ValueError("gosi_new_joiner_since: a date, YYYY-MM-DD")
+    if k == "gosi_new_annuity_schedule":
+        if not isinstance(val, list):
+            raise ValueError("gosi_new_annuity_schedule: a list of {from, percent}")
+        out = []
+        for t in val:
+            try:
+                d = date.fromisoformat(str((t or {}).get("from")))
+            except ValueError:
+                raise ValueError("gosi_new_annuity_schedule: each from is a date, YYYY-MM-DD")
+            p = (t or {}).get("percent")
+            if not isinstance(p, (int, float)) or isinstance(p, bool) or not 0 <= p <= 30:
+                raise ValueError("gosi_new_annuity_schedule: percent 0-30")
+            out.append({"from": d.isoformat(), "percent": p})
+        return sorted(out, key=lambda t: t["from"])
+    if k == "nitaqat_bands":
+        if not isinstance(val, list):
+            raise ValueError("nitaqat_bands: a list of {band, min, ok}")
+        out = []
+        for b in val:
+            if not isinstance(b, dict) or not str(b.get("band") or "").strip() \
+                    or not isinstance(b.get("min"), (int, float)) or not 0 <= b["min"] <= 100:
+                raise ValueError("nitaqat_bands: each needs a band name and min (0-100 %)")
+            out.append({"band": str(b["band"]).strip()[:40], "min": b["min"], "ok": bool(b.get("ok"))})
+        return sorted(out, key=lambda b: b["min"])
+    raise ValueError(f"Unknown rule {k}")
+
+
+class EntityIn(EntityFields):
+    name: str = Field(..., min_length=2, max_length=120)
+    country: str = Field(..., min_length=2, max_length=2)
+
+    @field_validator("country")
+    @classmethod
+    def known_country(cls, v):
+        v = v.upper()
+        if v not in COUNTRIES:
+            raise ValueError(f"country must be one of {', '.join(COUNTRIES)}")
+        return v
+
+
+class EntityUpdate(EntityFields):
+    name: Optional[str] = Field(None, min_length=2, max_length=120)
+    is_active: Optional[bool] = None
+
+
+def _entity_view(e: LegalEntity) -> dict:
+    return {"id": e.id, "name": e.name, "legal_name": e.legal_name, "country": e.country,
+            "country_name": COUNTRIES.get(e.country, {}).get("name", e.country), "currency": e.currency,
+            "timezone": e.timezone, "weekend_days": e.weekend_days or [], "payroll_pack": e.payroll_pack,
+            "registration": e.registration or {}, "address": e.address, "is_default": e.is_default,
+            "rules": india_compliance.rules_of(e),
+            "factory": bool((e.rules or {}).get("factory")) and e.payroll_pack == "india",
+            "is_active": e.is_active,
+            "divisions": [{"id": d.id, "name": d.name, "code": d.code, "is_active": d.is_active}
+                          for d in e.divisions]}
+
+
+@router.get("/countries")
+def countries(_: Employee = Depends(get_current_user)):
+    from app.models.org import RULES_BY_PACK
+    # each country pack's default rules (Phase 6 B / C), for a new entity's form
+    return [{"code": k, **v, "rules": RULES_BY_PACK.get(v["pack"], {})} for k, v in COUNTRIES.items()]
+
+
+@router.get("/entities")
+def list_entities(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    return [_entity_view(e) for e in db.query(LegalEntity).order_by(LegalEntity.is_default.desc(), LegalEntity.name)]
+
+
+def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
+    """A new entity with its own default shift (HR's Organisation screen and the system root). Commits."""
+    pack = COUNTRIES[payload.country]
+    if db.query(LegalEntity).filter(LegalEntity.name.ilike(payload.name.strip())).first():
+        raise HTTPException(400, f"An entity called {payload.name} already exists")
+    e = LegalEntity(name=payload.name.strip(), legal_name=payload.legal_name, country=payload.country,
+                    currency=payload.currency or pack["currency"], timezone=payload.timezone or pack["timezone"],
+                    weekend_days=payload.weekend_days if payload.weekend_days is not None else pack["weekend"],
+                    payroll_pack=pack["pack"], registration=payload.registration or {}, address=payload.address,
+                    rules=payload.rules or {})
+    db.add(e)
+    db.flush()
+    # Its own default shift: the company default's hours, the entity's weekend
+    base = default_shift(db)
+    if base is not None:
+        db.add(Shift(name=f"{base.name} ({e.name})"[:100], start_time=base.start_time, end_time=base.end_time,
+                     grace_minutes=base.grace_minutes, lunch_start=base.lunch_start, lunch_end=base.lunch_end,
+                     checkout_from=base.checkout_from, half_day_minutes=base.half_day_minutes,
+                     overtime_after_minutes=base.overtime_after_minutes,
+                     overtime_multiplier=base.overtime_multiplier, holiday_ot_multiplier=base.holiday_ot_multiplier,
+                     auto_break_minutes=base.auto_break_minutes, ot_min_minutes=base.ot_min_minutes or 0,
+                     ot_round_minutes=base.ot_round_minutes or 0, weekly_offs=list(e.weekend_days),
+                     is_default=True, is_active=True, entity_id=e.id))
+    db.commit()
+    db.refresh(e)
+    return e
+
+
+@router.post("/entities", status_code=201)
+def add_entity(payload: EntityIn, request: Request, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_group_hr)):
+    e = make_entity(db, payload)
+    log_action(db, "entity_created", current_user.id, {"name": e.name, "country": e.country, "currency": e.currency},
+               request=request, resource_type="legal_entity", resource_id=e.id)
+    return _entity_view(e)
+
+
+def _entity_or_404(db: Session, entity_id: int) -> LegalEntity:
+    e = db.get(LegalEntity, entity_id)
+    if e is None:
+        raise HTTPException(404, "Entity not found")
+    return e
+
+
+@router.put("/entities/{entity_id}")
+def update_entity(entity_id: int, payload: EntityUpdate, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(require_group_hr)):
+    e = _entity_or_404(db, entity_id)
+    changes = change_entity(db, e, payload)
+    log_action(db, "entity_updated", current_user.id, {k: str(v) for k, v in changes.items()}, request=request,
+               resource_type="legal_entity", resource_id=e.id)
+    return _entity_view(e)
+
+
+def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
+    """Apply an entity's changes (HR and the system root). Commits; the changes made."""
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("is_active") is False and e.is_default:
+        raise HTTPException(400, "The default entity can't be deactivated")
+    if "rules" in changes:
+        changes["rules"] = {**(e.rules or {}), **(changes["rules"] or {})}
+        if changes["rules"].get("factory") and e.payroll_pack != "india":
+            raise HTTPException(400, "Factory rules (Factories Act) are for India entities")
+    for k, v in changes.items():
+        setattr(e, k, v.strip() if isinstance(v, str) and k == "name" else v)
+    db.commit()
+    db.refresh(e)
+    return changes
+
+
+class DivisionIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    code: Optional[str] = Field(None, max_length=20)
+
+
+class DivisionUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=100)
+    code: Optional[str] = Field(None, max_length=20)
+    is_active: Optional[bool] = None
+
+
+@router.post("/entities/{entity_id}/divisions", status_code=201)
+def add_division(entity_id: int, payload: DivisionIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_group_hr)):
+    e = _entity_or_404(db, entity_id)
+    if db.query(Division).filter(Division.entity_id == e.id, Division.name.ilike(payload.name.strip())).first():
+        raise HTTPException(400, f"{e.name} already has a division called {payload.name}")
+    d = Division(entity_id=e.id, name=payload.name.strip(), code=(payload.code or "").strip() or None)
+    db.add(d)
+    db.commit()
+    db.refresh(d)
+    log_action(db, "division_created", current_user.id, {"entity": e.name, "name": d.name}, request=request,
+               resource_type="division", resource_id=d.id)
+    return {"id": d.id, "entity_id": e.id, "name": d.name, "code": d.code, "is_active": d.is_active}
+
+
+@router.put("/divisions/{division_id}")
+def update_division(division_id: int, payload: DivisionUpdate, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_group_hr)):
+    d = db.get(Division, division_id)
+    if d is None:
+        raise HTTPException(404, "Division not found")
+    changes = payload.model_dump(exclude_unset=True)
+    for k, v in changes.items():
+        setattr(d, k, v)
+    db.commit()
+    log_action(db, "division_updated", current_user.id, changes, request=request, resource_type="division",
+               resource_id=d.id)
+    return {"id": d.id, "entity_id": d.entity_id, "name": d.name, "code": d.code, "is_active": d.is_active}
+
+
+# ─────────────────────────────────────────────────────────────── HR access
+
+class ScopeItem(BaseModel):
+    entity_id: int
+    division_id: Optional[int] = None
+
+
+class HRAccessIn(BaseModel):
+    scopes: list[ScopeItem]          # [] = Group HR: every entity
+
+
+def _access_view(db: Session, emp: Employee) -> dict:
+    rows = db.query(HRScope).filter(HRScope.employee_id == emp.id).all()
+    ents = {e.id: e.name for e in db.query(LegalEntity).all()}
+    divs = {d.id: d.name for d in db.query(Division).all()}
+    return {"employee_id": emp.id, "name": emp.name, "email": emp.email, "group_hr": not rows,
+            "scopes": [{"entity_id": r.entity_id, "entity": ents.get(r.entity_id), "division_id": r.division_id,
+                        "division": divs.get(r.division_id)} for r in rows]}
+
+
+@router.get("/hr-access")
+def hr_access(db: Session = Depends(get_db), _: Employee = Depends(require_group_hr)):
+    heads = db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
+    return [_access_view(db, e) for e in heads.order_by(Employee.name)]
+
+
+@router.put("/hr-access/{employee_id}")
+def set_hr_access(employee_id: int, payload: HRAccessIn, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(require_hr_access_admin)):   # Stage 3: full Group HR
+    emp = db.get(Employee, employee_id)
+    if emp is None or emp.role != "admin":
+        raise HTTPException(404, "Not an HR Head")
+    if emp.id == current_user.id and payload.scopes:
+        raise HTTPException(400, "You can't limit your own access (ask another Group HR)")
+    remaining_group = [e for e in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
+                       if e.id != emp.id and org_scope.is_group_hr(db, e)]
+    if payload.scopes and not remaining_group:
+        raise HTTPException(400, "At least one HR Head must stay Group HR")
+    for s in payload.scopes:
+        _entity_or_404(db, s.entity_id)
+        if s.division_id is not None:
+            d = db.get(Division, s.division_id)
+            if d is None or d.entity_id != s.entity_id:
+                raise HTTPException(400, "That division is not part of that entity")
+    db.query(HRScope).filter(HRScope.employee_id == emp.id).delete()
+    seen = set()
+    for s in payload.scopes:
+        if (s.entity_id, s.division_id) not in seen:
+            seen.add((s.entity_id, s.division_id))
+            db.add(HRScope(employee_id=emp.id, entity_id=s.entity_id, division_id=s.division_id,
+                           created_by=current_user.id))
+    db.commit()
+    view = _access_view(db, emp)
+    log_action(db, "hr_access_changed", current_user.id, {"employee": emp.email, "scopes": view["scopes"],
+                                                         "group_hr": view["group_hr"]},
+               request=request, resource_type="employee", resource_id=emp.id)
+    return view
+
+
+@router.get("/scope")
+def my_scope(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    s = org_scope.current(db)
+    ents = db.query(LegalEntity).filter(LegalEntity.is_active == True).order_by(LegalEntity.name).all()  # noqa: E712
+    mine = org_scope.entity_of(db, current_user)
+    return {"group_hr": current_user.role == "admin" and s is None, "label": s.label if s else "All entities",
+            "entities": [{"id": e.id, "name": e.name, "country": e.country, "currency": e.currency} for e in ents],
+            # Phase 6 C: show Hijri dates next to Gregorian ones (the signed-in person's entity)
+            "hijri": bool(mine is not None and india_compliance.rules_of(mine).get("hijri"))}
+
+
+@router.get("/nationals")
+def nationals(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    """Emiratisation / Saudization (Phase 6 C): per Gulf entity, the share of its
+    own nationals (of skilled staff, where the rule says so) against the target
+    (UAE) or the Nitaqat bands (Saudi Arabia)."""
+    from app.services import gulf_payroll
+    out = []
+    staff = db.query(Employee).filter(Employee.is_active == True).all()  # noqa: E712
+    by_ent: dict[int, list] = {}
+    for e in staff:
+        ent = org_scope.entity_of(db, e)
+        if gulf_payroll.is_gulf(ent):
+            by_ent.setdefault(ent.id, []).append(e)
+    for ent in db.query(LegalEntity).filter(LegalEntity.is_active == True,  # noqa: E712
+                                            LegalEntity.payroll_pack.in_(gulf_payroll.GULF_PACKS)):
+        rules = india_compliance.rules_of(ent)
+        people = by_ent.get(ent.id, [])
+        if rules.get("nationals_scope") == "skilled":
+            people = [p for p in people if p.skill_grade in ("skilled", "highly_skilled")]
+        nationals = [p for p in people if (p.nationality or "").upper() == ent.country]
+        pct = round(100 * len(nationals) / len(people), 1) if people else 0.0
+        row = {"entity_id": ent.id, "entity": ent.name, "country": ent.country, "scope": rules.get("nationals_scope"),
+               "staff": len(people), "nationals": len(nationals), "percent": pct,
+               "no_nationality": sum(1 for p in by_ent.get(ent.id, []) if not p.nationality)}
+        bands = rules.get("nitaqat_bands") or []
+        if bands:
+            band = None
+            for b in sorted(bands, key=lambda b: b["min"]):
+                if pct >= b["min"]:
+                    band = b
+            row.update(band=band["band"] if band else None, ok=bool(band and band.get("ok")),
+                       next=next(({"band": b["band"], "min": b["min"]} for b in sorted(bands, key=lambda b: b["min"])
+                                  if b["min"] > pct), None))
+        else:
+            target = float(rules.get("nationals_target_percent") or 0)
+            row.update(target=target, ok=pct >= target,
+                       needed=max(0, int(-(-(target * len(people) / 100) // 1)) - len(nationals)) if target else 0)
+        out.append(row)
+    return out
+
+
+# ─────────────────────────────────────────────────────────────── ID documents
+
+class DocIn(BaseModel):
+    kind: str
+    number: Optional[str] = Field(None, max_length=60)
+    issuing_country: Optional[str] = Field(None, min_length=2, max_length=2)
+    issue_date: Optional[date] = None
+    expiry_date: Optional[date] = None
+    notes: Optional[str] = Field(None, max_length=300)
+
+    @field_validator("kind")
+    @classmethod
+    def known_kind(cls, v):
+        if v not in ID_DOCUMENT_KINDS:
+            raise ValueError(f"kind must be one of {', '.join(ID_DOCUMENT_KINDS)}")
+        return v
+
+
+def _status(d: EmployeeIdDocument, today: date) -> str:
+    if d.expiry_date is None:
+        return "no_expiry"
+    left = (d.expiry_date - today).days
+    return "expired" if left < 0 else "30" if left <= 30 else "60" if left <= 60 else "90" if left <= 90 else "ok"
+
+
+def _mask(number: str | None) -> str | None:
+    if not number:
+        return None
+    return number if len(number) <= 4 else "•" * (len(number) - 4) + number[-4:]
+
+
+def _doc_view(d: EmployeeIdDocument, today: date, full: bool) -> dict:
+    return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS[d.kind],
+            "number": d.number if full else _mask(d.number), "issuing_country": d.issuing_country,
+            "issue_date": d.issue_date.isoformat() if d.issue_date else None,
+            "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None,
+            "days_left": (d.expiry_date - today).days if d.expiry_date else None,
+            "status": _status(d, today), "work_authorisation": d.kind in WORK_AUTH_KINDS, "notes": d.notes,
+            # Phase 14 D: HR's check and the file (the vault)
+            "check": getattr(d, "status", "verified"), "reject_reason": getattr(d, "reject_reason", None),
+            "source": getattr(d, "source", "hr"),
+            "file": ({"name": d.file_name, "url": f"/api/vault/documents/{d.id}/file"} if getattr(d, "file_stored", None)
+                     else None)}
+
+
+def _emp_or_404(db: Session, employee_id: int) -> Employee:
+    emp = db.get(Employee, employee_id)
+    if emp is None:
+        raise HTTPException(404, "Employee not found")
+    return emp
+
+
+@router.get("/employees/{employee_id}/documents")
+def list_documents(employee_id: int, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(get_current_user)):
+    if current_user.role != "admin" and current_user.id != employee_id:
+        raise HTTPException(403, "Access denied")
+    _emp_or_404(db, employee_id)
+    today = date.today()
+    rows = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == employee_id,
+                                                EmployeeIdDocument.superseded == False)  # noqa: E712  (Phase 14 D)
+            .order_by(EmployeeIdDocument.expiry_date.is_(None), EmployeeIdDocument.expiry_date).all())
+    return [_doc_view(d, today, full=current_user.role == "admin") for d in rows]
+
+
+@router.post("/employees/{employee_id}/documents", status_code=201)
+def add_document(employee_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    emp = _emp_or_404(db, employee_id)
+    if payload.issue_date and payload.expiry_date and payload.expiry_date < payload.issue_date:
+        raise HTTPException(400, "The expiry date is before the issue date")
+    d = EmployeeIdDocument(employee_id=emp.id, **payload.model_dump(), created_by=current_user.id)
+    db.add(d)
+    db.commit()
+    db.refresh(d)
+    log_action(db, "id_document_added", current_user.id, {"employee": emp.email, "kind": d.kind,
+                                                         "expiry": str(d.expiry_date)},
+               request=request, resource_type="employee", resource_id=emp.id)
+    return _doc_view(d, date.today(), full=True)
+
+
+def _doc_or_404(db: Session, doc_id: int) -> EmployeeIdDocument:
+    d = db.get(EmployeeIdDocument, doc_id)
+    if d is None:
+        raise HTTPException(404, "Document not found")
+    return d
+
+
+@router.put("/documents/{doc_id}")
+def update_document(doc_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
+    d = _doc_or_404(db, doc_id)
+    for k, v in payload.model_dump().items():
+        setattr(d, k, v)
+    db.commit()
+    db.refresh(d)
+    log_action(db, "id_document_updated", current_user.id, {"kind": d.kind, "expiry": str(d.expiry_date)},
+               request=request, resource_type="employee", resource_id=d.employee_id)
+    return _doc_view(d, date.today(), full=True)
+
+
+@router.delete("/documents/{doc_id}", status_code=204)
+def delete_document(doc_id: int, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
+    d = _doc_or_404(db, doc_id)
+    emp_id, kind = d.employee_id, d.kind
+    db.delete(d)
+    db.commit()
+    log_action(db, "id_document_deleted", current_user.id, {"kind": kind}, request=request,
+               resource_type="employee", resource_id=emp_id)
+    return Response(status_code=204)
+
+
+@router.get("/expiring")
+def expiring(days: int = Query(90, ge=1, le=365), db: Session = Depends(get_db),
+             _: Employee = Depends(require_admin)):
+    """Documents of active staff that expire within `days`, or have expired."""
+    today = date.today()
+    rows = (db.query(EmployeeIdDocument, Employee)
+            .join(Employee, Employee.id == EmployeeIdDocument.employee_id)
+            .filter(Employee.is_active == True, EmployeeIdDocument.expiry_date.isnot(None),  # noqa: E712
+                    EmployeeIdDocument.expiry_date <= today + timedelta(days=days))
+            .order_by(EmployeeIdDocument.expiry_date).all())
+    return [{**_doc_view(d, today, full=False), "employee_name": e.name, "employee_email": e.email}
+            for d, e in rows]
+
+
+def expired_work_permits(db: Session, employee_ids: list[int], on: date) -> dict[int, str]:
+    """{employee_id: "Work permit expired 01 Oct 2026"} for those not authorised to work on `on`."""
+    if not employee_ids:
+        return {}
+    out = {}
+    for d in (db.query(EmployeeIdDocument)
+              .filter(EmployeeIdDocument.employee_id.in_(employee_ids), EmployeeIdDocument.kind.in_(WORK_AUTH_KINDS),
+                      EmployeeIdDocument.expiry_date.isnot(None), EmployeeIdDocument.expiry_date < on)):
+        out.setdefault(d.employee_id, f"{ID_DOCUMENT_LABELS[d.kind]} expired {d.expiry_date:%d %b %Y}")
+    return out

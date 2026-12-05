@@ -1,0 +1,79 @@
+{% extends "_base_letter.html" %}
+
+{# Phase 11: the internship / apprenticeship letter (offer, and the appointment letter signed in
+   pre-boarding). No CTC table and no probation: dates, stipend or unpaid, mentor, college. #}
+{% block title %}{{ letter_title or ('LETTER OF APPRENTICESHIP' if track == 'apprentice' else 'LETTER OF INTERNSHIP') }}{% endblock %}
+
+{% block content %}
+  <div class="recipient">
+    <b>{{ employee.name }}</b><br>
+    {% if employee.email %}{{ employee.email }}<br>{% endif %}
+    {% if employee.phone %}{{ employee.phone }}{% endif %}
+  </div>
+
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>We are pleased to offer you {{ 'an apprenticeship' if track == 'apprentice' else 'an internship' }} as
+     <b>{{ position }}</b>{% if employee.department %} in the <b>{{ employee.department }}</b> department{% endif %} at
+     {{ company.name }}{% if site_name %}, {{ site_name }}{% endif %}, on the terms below.</p>
+
+  <table class="info">
+    <tr><td class="k">{{ 'Apprenticeship' if track == 'apprentice' else 'Internship' }}</td><td>{{ position }}</td></tr>
+    <tr><td class="k">From</td><td>{{ start_date }}</td></tr>
+    <tr><td class="k">To</td><td>{{ end_date }}{% if duration_text %} ({{ duration_text }}){% endif %}</td></tr>
+    {% if mentor_name %}<tr><td class="k">Mentor</td><td>{{ mentor_name }}</td></tr>{% endif %}
+    {% if college_name %}<tr><td class="k">College / institute</td><td>{{ college_name }}{% if college_course %}, {{ college_course }}{% endif %}</td></tr>{% endif %}
+    {% if shift_text %}<tr><td class="k">Hours</td><td>{{ shift_text }}</td></tr>{% endif %}
+    <tr><td class="k">{{ 'Stipend' if pay_basis == 'stipend' else 'Pay' }}</td><td>{{ pay_text }}</td></tr>
+  </table>
+
+  <p><b>Terms</b></p>
+  <ol class="terms">
+    {% if pay_basis == 'stipend' %}
+    <li>The stipend is paid monthly, in proportion to the days of the internship in that month and your attendance.
+        It is not a salary: there is no house rent allowance, overtime or bonus unless the Company says so in writing.</li>
+    {% else %}
+    <li>This {{ 'apprenticeship' if track == 'apprentice' else 'internship' }} is unpaid. Your attendance is still recorded,
+        for your certificate.</li>
+    {% endif %}
+    {% if track == 'apprentice' %}
+    <li>This apprenticeship is under the Apprentices Act, 1961. The contract of apprenticeship will be registered on the
+        government apprenticeship portal, and you will follow the training the Act and the portal set out.</li>
+    {% endif %}
+    <li>{% if mentor_name %}{{ mentor_name }} will be your mentor: they set your learning goals in your first week and
+        review your progress.{% else %}A mentor will be assigned on your first day: they set your learning goals and review your
+        progress.{% endif %}</li>
+    <li>This is a training position. It is not an offer of regular employment. If you do well, the Company may offer you
+        a job, separately and in writing.</li>
+    <li>You will follow the site's safety rules, the shift roster and the Company's policies, and keep the Company's
+        information confidential during and after the {{ 'apprenticeship' if track == 'apprentice' else 'internship' }}.</li>
+    <li>Either side may end it early with seven (7) days' written notice. At the end you receive a completion
+        certificate with your dates and what you achieved.</li>
+  </ol>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>{% if sign_online %}Please sign this letter online, using the link we sent to your phone.
+     {% elif accept_by %}To accept, please accept it online by <b>{{ accept_by }}</b>, using the link we sent to your phone.
+     {% else %}Please sign and return a copy of this letter to accept it.{% endif %}</p>
+{% endblock %}
+
+{% block signature %}
+  <table class="sign-table">
+    <tr>
+      <td>
+        Yours sincerely,
+        <div class="sign-line">&nbsp;</div>
+        <b>{{ manager_name }}</b><br>
+        {{ manager_designation }}<br>
+        {{ company.name }}
+      </td>
+      <td>
+        Accepted &amp; Agreed,
+        <div class="sign-line">&nbsp;</div>
+        <b>{{ employee.name }}</b><br>
+        Date: _______________
+      </td>
+    </tr>
+  </table>
+{% endblock %}

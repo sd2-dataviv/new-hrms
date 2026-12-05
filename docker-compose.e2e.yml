@@ -1,0 +1,133 @@
+# Disposable test stack: its own project, database volume and ports, so the
+# test suites (which write data) never touch the real hrms_* volumes.
+#
+#   docker compose -f docker-compose.e2e.yml up -d --build
+#   cd backend  && HR_API_URL=http://localhost:8031 pytest                 # all_roles
+#               && HR_API_URL=http://localhost:8032 pytest -m hr_only   # HR-only portal
+#   cd frontend && npm run e2e
+#   docker compose -f docker-compose.e2e.yml down -v      # throw the data away
+#
+# Web app: http://localhost:5185   API: http://localhost:8031 (all roles), :8032 (HR only)   Postgres: localhost:5460
+#
+# A second stack beside the first (e.g. one for manual testing, one for the suites):
+#   E2E_TAG=e2e2 E2E_DB_PORT=5470 E2E_FACE_PORT=9041 E2E_API_PORT=8041 E2E_HR_API_PORT=8042 E2E_WEB_PORT=5195 \
+#     docker compose -p hrms-e2e2 -f docker-compose.e2e.yml up -d --no-build
+#
+# No env_file on purpose: backend/.env holds the live deployment's secrets
+# (AI Ecosystem login for the face watchdog, SMTP, ...). Everything here is
+# explicit, so a test run can't restart the real face model or email anyone.
+name: hrms-e2e
+
+services:
+  db:
+    image: postgres:16
+    # 34 S: room for 2 API workers x (pool 10 + overflow 20) plus the HR-only API
+    command: ["postgres", "-c", "max_connections=200"]
+    environment:
+      POSTGRES_USER: hr_user
+      POSTGRES_PASSWORD: hr_password
+      POSTGRES_DB: hr_manager
+    ports:
+      # this computer only (DBeaver / pgAdmin, the tests); not the LAN
+      - "127.0.0.1:${E2E_DB_PORT:-5460}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hr_user -d hr_manager"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  face-stub:
+    image: hr-backend:${E2E_TAG:-e2e}            # has fastapi + uvicorn; the stub lives in tests/
+    command: ["uvicorn", "face_stub:app", "--app-dir", "/app/tests/face_stub", "--host", "0.0.0.0", "--port", "9000"]
+    ports:
+      - "${E2E_FACE_PORT:-9031}:9000"   # tests set the recognised identity via /stub/identity
+    depends_on:
+      - backend                      # backend builds the shared image
+
+  backend:
+    build:
+      context: ./backend
+    image: hr-backend:${E2E_TAG:-e2e}
+    environment:
+      DATABASE_URL: postgresql://hr_user:hr_password@db:5432/hr_manager
+      SECRET_KEY: e2e-only-secret-not-for-production
+      OLLAMA_URL: ${OLLAMA_URL:-https://ollama.datavivservers.in}   # the AI; model chosen at runtime
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}   # light and fast for tests; production: unset (Auto)
+      DEMO_MODE: "true"                          # admin / carol / alice / bob
+      # AI-3: the address outside AI apps use for /mcp and its OAuth (this stack's web port)
+      MCP_PUBLIC_URL: http://127.0.0.1:${E2E_WEB_PORT:-5185}
+      PORTAL_MODE: all_roles
+      RUN_SCHEDULER: "true"                      # Stage 4: the one process that runs the background jobs
+      # 34 S: 2 API workers as in production; the scheduler's advisory lock lets only one of them run the jobs
+      WEB_CONCURRENCY: ${E2E_WEB_CONCURRENCY:-2}
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"          # the integration suite runs > 30 min on shared session tokens (test stack only; the auth test allows <= 1 h)
+      ALLOW_SIGNUP: "true"                       # the signup tests exercise it; disposable data
+      RATE_LIMIT_ENABLED: "false"
+      FACE_MODEL_URL: http://face-stub:9000
+      FACE_MODEL_API_KEY: ""
+      ATTENDANCE_WEBHOOK_SECRET: e2e-webhook-secret
+      META_GRAPH_URL: http://face-stub:9000/mock/meta        # Phase 9: mock WhatsApp Cloud API
+      RAZORPAYX_API_URL: http://face-stub:9000/mock/razorpayx  # 26 A: fake RazorpayX (no real money)
+      TWILIO_API_URL: http://face-stub:9000/mock/twilio      # Phase 9: mock Twilio
+      MSG91_API_URL: http://face-stub:9000/mock/msg91        # roadmap 24: mock MSG91
+      AIE_EMAIL: ""                              # face watchdog off
+      SMTP_USER: ""                              # no emails
+      HR_ALERT_EMAIL: ""
+    ports:
+      - "${E2E_API_PORT:-8031}:8020"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The same API and database in PORTAL_MODE=hr_only (the production default):
+  # only HR signs in to the web portal. The `hr_only`-marked tests run against
+  # it (HR_API_URL=http://localhost:8032), so no test is skipped. It only
+  # serves: `backend` above runs the migrations and the seed.
+  backend-hr:
+    image: hr-backend:${E2E_TAG:-e2e}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8020"]
+    environment:
+      DATABASE_URL: postgresql://hr_user:hr_password@db:5432/hr_manager
+      SECRET_KEY: e2e-only-secret-not-for-production
+      OLLAMA_URL: ${OLLAMA_URL:-https://ollama.datavivservers.in}
+      # A light, fast model for testing (2 s warm vs 30-90 s for the largest); production leaves it unset (Auto)
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      DEMO_MODE: "true"
+      PORTAL_MODE: hr_only
+      RUN_SCHEDULER: "false"                     # Stage 4: only `backend` runs the background jobs
+      WEB_CONCURRENCY: "1"                       # uvicorn reads it; the HR-only portal stays light
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      ALLOW_SIGNUP: "true"
+      RATE_LIMIT_ENABLED: "false"
+      FACE_MODEL_URL: http://face-stub:9000
+      FACE_MODEL_API_KEY: ""
+      ATTENDANCE_WEBHOOK_SECRET: e2e-webhook-secret
+      META_GRAPH_URL: http://face-stub:9000/mock/meta        # Phase 9: mock WhatsApp Cloud API
+      RAZORPAYX_API_URL: http://face-stub:9000/mock/razorpayx  # 26 A: fake RazorpayX (no real money)
+      TWILIO_API_URL: http://face-stub:9000/mock/twilio      # Phase 9: mock Twilio
+      MSG91_API_URL: http://face-stub:9000/mock/msg91        # roadmap 24: mock MSG91
+      AIE_EMAIL: ""
+      SMTP_USER: ""
+      HR_ALERT_EMAIL: ""
+    ports:
+      - "${E2E_HR_API_PORT:-8032}:8020"
+    depends_on:
+      - backend
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ""
+    image: hr-frontend:${E2E_TAG:-e2e}
+    environment:
+      BACKEND_URL: http://backend:8020
+    ports:
+      - "${E2E_WEB_PORT:-5185}:5175"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

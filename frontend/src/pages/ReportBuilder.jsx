@@ -1,0 +1,273 @@
+import { useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  BarChart3, CalendarClock, ChevronRight, ClipboardCheck, Download, ExternalLink, FileSpreadsheet, LayoutTemplate, Loader2, Lock, Pin, Plus,
+  Search, Share2, Star, Users,
+} from 'lucide-react'
+import toast from 'react-hot-toast'
+import api from '../services/api'
+import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
+import {
+  FREQ_LABELS, RUN_FORMAT_LABELS, RunStatus, downloadRun, fmtWhenShort, useLibrary,
+} from '../components/reportBuilderCommon'
+
+/* Phase 17 D: the report builder's home (35 A: the library of ready-made reports, report pages and pay checks,
+ * with search, categories and favourites).
+ *   HR        ready-made templates, my reports, reports shared with me, the latest runs, "New report"
+ *   managers  the reports HR shared with them (their team's rows only)
+ * Every export and every opened saved report is logged (the runs list). */
+
+function ReportRow({ r, testid }) {
+  return (
+    <Link to={`/report-builder/${r.id}`} className="flex items-center gap-3 p-4 hover:bg-slate-50 min-w-0" data-testid={testid}>
+      <span className="shrink-0 rounded-lg bg-brand-50 text-brand-700 p-2"><FileSpreadsheet size={18} aria-hidden="true" /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block font-medium text-slate-900 truncate">{r.name}</span>
+        <span className="block text-xs text-slate-500 truncate">
+          {r.dataset_label}
+          {!r.mine && r.owner?.name ? ` · by ${r.owner.name}` : ''}
+          {r.last_run_at ? ` · last run ${fmtWhenShort(r.last_run_at)}` : ''}
+        </span>
+        <span className="mt-1 flex flex-wrap gap-1.5">
+          {r.pinned && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2 py-0.5 text-[11px] font-semibold">
+              <Pin size={11} aria-hidden="true" /> On my dashboard
+            </span>
+          )}
+          {(r.shared_with?.length > 0 || r.share_all_hr) && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 text-sky-800 px-2 py-0.5 text-[11px] font-semibold">
+              <Share2 size={11} aria-hidden="true" /> {r.share_all_hr ? 'All HR' : `Shared with ${r.shared_with.length}`}
+            </span>
+          )}
+          {r.schedule && r.schedule.frequency !== 'none' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 text-violet-800 px-2 py-0.5 text-[11px] font-semibold">
+              <CalendarClock size={11} aria-hidden="true" /> {FREQ_LABELS[r.schedule.frequency]} {r.schedule.time}
+            </span>
+          )}
+        </span>
+      </span>
+      <ChevronRight size={16} className="shrink-0 text-slate-400 rtl:rotate-180" aria-hidden="true" />
+    </Link>
+  )
+}
+
+const KIND_ICON = { template: LayoutTemplate, builtin: ClipboardCheck, link: ExternalLink }
+const KIND_WORD = { template: 'Edit and save', builtin: 'Pay check', link: 'Report page' }
+
+function entryLink(e) {
+  if (e.kind === 'builtin') return `/report-builder/check/${e.key.split(':')[1]}`
+  if (e.kind === 'link') return e.link
+  return `/report-builder/new?lib=${encodeURIComponent(e.key)}`
+}
+
+function Library() {
+  const qc = useQueryClient()
+  const { data, isLoading, error, refetch } = useLibrary()
+  const [q, setQ] = useState('')
+  const [catg, setCatg] = useState('')
+  const [favOnly, setFavOnly] = useState(false)
+  const fav = useMutation({
+    mutationFn: ({ key, on }) => (on ? api.post(`/api/report-builder/favourites/${encodeURIComponent(key)}`)
+      : api.delete(`/api/report-builder/favourites/${encodeURIComponent(key)}`)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['rb-library'] }),
+    onError: () => toast.error('Could not change the favourites'),
+  })
+  const list = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return (data?.entries || []).filter((e) => (!catg || e.category === catg) && (!favOnly || e.favourite)
+      && words.every((w) => `${e.name} ${e.description || ''} ${e.category}`.toLowerCase().includes(w)))
+  }, [data, q, catg, favOnly])
+  if (isLoading) return <LoadingSpinner />
+  if (error) return <LoadError error={error} onRetry={refetch} fallback="Could not load the reports library" compact />
+  const counts = {}
+  for (const e of data.entries) counts[e.category] = (counts[e.category] || 0) + 1
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="relative min-w-0 flex-1 max-w-md">
+          <label htmlFor="rb-lib-q" className="sr-only">Search the reports</label>
+          <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input id="rb-lib-q" className="input ps-9" placeholder={`Search ${data.entries.length} reports`} value={q} onChange={(e) => setQ(e.target.value)} data-testid="rb-lib-q" />
+        </div>
+        <button type="button" className={`btn-secondary text-sm ${favOnly ? '!bg-amber-50 !border-amber-300' : ''}`} aria-pressed={favOnly}
+          onClick={() => setFavOnly(!favOnly)} data-testid="rb-lib-fav-only">
+          <Star size={14} aria-hidden="true" className={favOnly ? 'fill-amber-400 text-amber-500' : ''} /> Favourites ({data.favourites.length})
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Category">
+        {['', ...data.categories].map((c) => (
+          <button key={c || 'all'} type="button" aria-pressed={catg === c} onClick={() => setCatg(c)}
+            className={`rounded-full px-3 py-1 text-xs font-medium border ${catg === c ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200 hover:border-brand-300'}`}>
+            {c || 'All'} <span className="opacity-70">{c ? counts[c] : data.entries.length}</span>
+          </button>
+        ))}
+      </div>
+      {list.length === 0 && <p className="text-sm text-slate-500" data-testid="rb-lib-empty">No report matches.</p>}
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="rb-library">
+        {list.map((e) => {
+          const Icon = e.allowed ? KIND_ICON[e.kind] || LayoutTemplate : Lock
+          const inner = (
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium text-slate-900">{e.name}</span>
+              <span className="block text-xs text-slate-500 mt-0.5">{e.allowed ? e.description : e.why}</span>
+              <span className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                {e.category} · {KIND_WORD[e.kind]}{e.dataset_label ? ` · ${e.dataset_label}` : ''}
+                {e.sensitive && <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2 py-0.5 font-semibold"><Lock size={11} aria-hidden="true" /> Pay: HR only</span>}
+              </span>
+            </span>
+          )
+          return (
+            <li key={e.key} className="card p-4 flex gap-3 h-full min-w-0 relative hover:border-brand-300" data-testid={`rb-lib-${e.key}`}>
+              <Icon size={18} className={`shrink-0 mt-0.5 ${e.allowed ? 'text-brand-600' : 'text-slate-400'}`} aria-hidden="true" />
+              {e.allowed ? <Link to={entryLink(e)} className="min-w-0 flex-1 after:absolute after:inset-0 after:content-['']">{inner}</Link> : <span className="min-w-0 flex-1 opacity-70">{inner}</span>}
+              <button type="button" className="relative z-10 shrink-0 self-start rounded-md p-1.5 hover:bg-slate-100" aria-pressed={!!e.favourite}
+                aria-label={`${e.favourite ? 'Remove from' : 'Add to'} favourites: ${e.name}`} onClick={() => fav.mutate({ key: e.key, on: !e.favourite })}
+                data-testid={`rb-fav-${e.key}`}>
+                <Star size={16} aria-hidden="true" className={e.favourite ? 'fill-amber-400 text-amber-500' : 'text-slate-400'} />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/* A scheduled report someone was told about (/report-builder?run=…): its file */
+function RunFromLink({ id }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="card p-4 flex flex-wrap items-center gap-3 border-brand-200 bg-brand-50/40" data-testid="rb-run-link">
+      <Download size={18} className="text-brand-600" aria-hidden="true" />
+      <p className="text-sm text-slate-800 flex-1 min-w-0">A scheduled report is ready for you, made with the rows you may see.</p>
+      <button type="button" className="btn-primary" disabled={busy}
+        onClick={async () => { setBusy(true); try { await downloadRun(id) } catch (e) { toast.error(e.message) } finally { setBusy(false) } }}>
+        {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download
+      </button>
+    </div>
+  )
+}
+
+function Runs() {
+  const [busy, setBusy] = useState(null)
+  const { data = [], isLoading, error, refetch } = useQuery({
+    queryKey: ['rb-runs', 'all'],
+    queryFn: () => api.get('/api/report-builder/runs', { params: { limit: 20 } }).then((r) => r.data),
+  })
+  const take = async (id) => {
+    setBusy(id)
+    try { await downloadRun(id) } catch (e) { toast.error(e.message) } finally { setBusy(null) }
+  }
+  if (isLoading) return <LoadingSpinner />
+  if (error) return <LoadError error={error} onRetry={refetch} fallback="Could not load the runs" compact />
+  if (!data.length) return <p className="text-sm text-slate-500">No runs yet. Each export, each opened report and each scheduled send is listed here.</p>
+  return (
+    <div className="card max-w-full overflow-x-auto scroll-thin" data-testid="rb-runs" tabIndex={0} role="region" aria-label="Latest runs">
+      <table className="w-full min-w-[40rem] text-sm">
+        <thead className="table-head">
+          <tr>
+            <th scope="col" className="px-3 py-2 text-start">When</th>
+            <th scope="col" className="px-3 py-2 text-start">Report</th>
+            <th scope="col" className="px-3 py-2 text-start">Who</th>
+            <th scope="col" className="px-3 py-2 text-start">How</th>
+            <th scope="col" className="px-3 py-2 text-end">Rows</th>
+            <th scope="col" className="px-3 py-2 text-start">Result</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {data.map((r) => (
+            <tr key={r.id} data-testid={`rb-run-${r.id}`}>
+              <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtWhenShort(r.created_at)}</td>
+              <td className="px-3 py-2">{r.report_id ? <Link className="text-brand-700 hover:underline" to={`/report-builder/${r.report_id}`}>{r.name}</Link> : r.name}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{r.scheduled ? 'Schedule' : r.run_by?.name || '–'}</td>
+              <td className="px-3 py-2 whitespace-nowrap">{RUN_FORMAT_LABELS[r.format] || r.format}</td>
+              <td className="px-3 py-2 text-end tabular-nums">{r.rows.toLocaleString()}{r.capped ? ' (capped)' : ''}</td>
+              <td className="px-3 py-2">
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <RunStatus status={r.status} />
+                  {r.downloadable && (
+                    <button type="button" className="btn-secondary text-xs px-2 py-1" onClick={() => take(r.id)} disabled={busy === r.id}
+                      aria-label={`Download ${r.name}`}>
+                      {busy === r.id ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />} File
+                    </button>
+                  )}
+                </span>
+                {r.error && <span className="block text-xs text-slate-500 mt-0.5">{r.error}</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export default function ReportBuilder() {
+  const [params] = useSearchParams()
+  const runId = Number(params.get('run')) || null
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
+    queryKey: ['rb-reports'],
+    queryFn: () => api.get('/api/report-builder/reports').then((r) => r.data),
+  })
+  if (isLoading) return <LoadingSpinner />
+  if (error) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the reports" />
+  const { mine = [], shared = [], can_run: canRun, can_build: canBuild } = data
+  return (
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="page-title flex items-center gap-2"><BarChart3 size={22} className="text-brand-600" aria-hidden="true" /> Report builder</h1>
+          <p className="page-subtitle">
+            {canRun
+              ? 'Pick a dataset, the fields, filters and totals; see the first rows as you go; save, share, schedule or export.'
+              : 'Reports HR has shared with you. They show your team only.'}
+          </p>
+        </div>
+        {canRun && (
+          <Link to="/report-builder/new" className="btn-primary shrink-0" data-testid="rb-new"><Plus size={16} aria-hidden="true" /> New report</Link>
+        )}
+      </div>
+      {canRun && !canBuild && (
+        <p className="card p-3 text-sm text-slate-600 flex items-start gap-2"><Lock size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          Your HR access is read only: you can run and export reports (each export is logged), not save them.</p>
+      )}
+
+      {runId && <RunFromLink id={runId} />}
+      {canRun && (
+        <section aria-labelledby="rb-templates-h" className="space-y-3">
+          <h2 id="rb-templates-h" className="section-title !mb-0 flex items-center gap-2"><LayoutTemplate size={16} aria-hidden="true" /> Reports library</h2>
+          <Library />
+        </section>
+      )}
+
+      {canRun && (
+        <section aria-labelledby="rb-mine-h" className="space-y-3">
+          <h2 id="rb-mine-h" className="section-title !mb-0 flex items-center gap-2"><FileSpreadsheet size={16} aria-hidden="true" /> My reports</h2>
+          {mine.length === 0 ? <p className="text-sm text-slate-500" data-testid="rb-mine-empty">No saved reports yet. Start from a template or make a new one.</p> : (
+            <div className="card divide-y divide-slate-100" data-testid="rb-mine">
+              {mine.map((r) => <ReportRow key={r.id} r={r} testid={`rb-report-${r.id}`} />)}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="rb-shared-h" className="space-y-3">
+        <h2 id="rb-shared-h" className="section-title !mb-0 flex items-center gap-2"><Users size={16} aria-hidden="true" /> Shared with me</h2>
+        {shared.length === 0 ? <p className="text-sm text-slate-500" data-testid="rb-shared-empty">Nothing shared with you yet.</p> : (
+          <div className="card divide-y divide-slate-100" data-testid="rb-shared">
+            {shared.map((r) => <ReportRow key={r.id} r={r} testid={`rb-report-${r.id}`} />)}
+          </div>
+        )}
+      </section>
+
+      {canRun && (
+        <section aria-labelledby="rb-runs-h" className="space-y-3">
+          <h2 id="rb-runs-h" className="section-title !mb-0 flex items-center gap-2"><Download size={16} aria-hidden="true" /> Latest runs</h2>
+          <Runs />
+        </section>
+      )}
+    </div>
+  )
+}

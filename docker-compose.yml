@@ -1,0 +1,84 @@
+
+name: hr-backend
+
+services:
+  db:
+    image: postgres:16
+    container_name: hr-postgres
+    environment:
+      POSTGRES_USER: hr_user
+      POSTGRES_PASSWORD: hr_password
+      POSTGRES_DB: hr_manager
+    ports:
+      # host 5450 -> container 5432, on this machine only (127.0.0.1): psql / migrations from the
+      # host still work, the LAN can't reach the database (Stage 3/4). Production
+      # (docker-compose.prod.yml) publishes no database port at all.
+      - "127.0.0.1:5450:5432"
+    volumes:
+      - hr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hr_user -d hr_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  hr-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: hr-backend:latest
+    container_name: hr-backend
+    env_file:
+      - ./backend/.env
+    ports:
+      # The API on this machine only (127.0.0.1): /docs and scripts on the host. Browsers and the
+      # desktop agent use the web app's address + /api (port 5175 here, nginx), not 8020.
+      - "127.0.0.1:8020:8020"
+    volumes:
+      # Generated PDFs and uploaded employee files (fixed-name volumes, see below).
+      - hr_stored_documents:/app/stored_documents
+      - hr_employee_documents:/app/employee_documents
+    depends_on:
+      db:
+        condition: service_healthy   # wait until Postgres accepts connections
+    restart: unless-stopped
+
+  hr-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Left empty on purpose: the bundle then calls port 8020 on the same
+        # host the page was loaded from, so it works via localhost, the LAN IP
+        # or a hostname alike. A hard-coded IP here previously sent every API
+        # call to a different machine (192.168.0.84) running older code.
+        VITE_API_URL: ""
+    image: hr-frontend:latest
+    container_name: hr-frontend
+    ports:
+      - "5175:5175"          # the only port users need: /api is proxied to hr-backend
+    environment:
+      # Where nginx forwards /api and /mcp. The compose service name by default;
+      # change it if the backend runs under another name or host.
+      BACKEND_URL: http://hr-backend:8020
+    depends_on:
+      - hr-backend
+    restart: unless-stopped
+
+# Fixed names, so the data outlives the deployment. WorkflowHub runs every
+# upload as a new app; with project-scoped names each upload got a new, empty
+# database and documents folder, and seed.py filled it with the demo company
+# again. With these names every upload reuses the same data.
+# Stop the running version before starting a new upload: two Postgres
+# servers must never run on the same data volume at once.
+volumes:
+  hr_pgdata:
+    name: hrms_pgdata
+  hr_stored_documents:
+    name: hrms_stored_documents
+  hr_employee_documents:
+    name: hrms_employee_documents
+
+# The face-recognition attendance service is a separate project (../Attendence),
+# deployed as a custom model on the AI Ecosystem; this file doesn't include it.

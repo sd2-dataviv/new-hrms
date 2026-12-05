@@ -1,0 +1,47 @@
+{
+  "Overview": {
+    "title": "Face Attendance API",
+    "description": "Recognises employees in photos or a live camera stream and marks their check-in / lunch / check-out in the HRMS. Base URL: the address the AI Ecosystem runs this model on (http://<model-host>:<port>). Every /api/v1 route except /api/v1/health needs the header X-API-Key: <API_KEY>, where API_KEY is set in the model's face/.env. Interactive documentation with a Try-it-out button: <base URL>/docs (click Authorize and paste the key).",
+    "choices": ["Base URL: http://<model-host>:<port>", "Header: X-API-Key: <API_KEY>", "Swagger UI: /docs", "OpenAPI: /openapi.json"]
+  },
+  "Health": {
+    "title": "GET /api/v1/health",
+    "description": "Service status, no key needed. Example: curl http://<model-host>:<port>/api/v1/health  Response: {\"status\": \"ok\", \"detector\": \"insightface\", \"device\": \"cuda\", \"enrolled_people\": 17, \"linked_employees\": 1, \"attendance_enabled\": true, \"api_enabled\": true}",
+    "choices": ["GET", "no key"]
+  },
+  "Recognise a photo": {
+    "title": "POST /api/v1/recognize",
+    "description": "Finds every face in one JPEG/PNG photo and says who it is. Send multipart form data with either 'image' (the file) or 'image_base64' (base64 or a data: URL). Example: curl -X POST http://<model-host>:<port>/api/v1/recognize -H \"X-API-Key: <API_KEY>\" -F image=@photo.jpg  Response: {\"count\": 1, \"faces\": [{\"label\": \"Abhishek\", \"recognised\": true, \"score\": 0.87, \"box\": [x1, y1, x2, y2], \"employee\": {\"email\": \"sd1@dataviv.in\", \"name\": \"Abhishek Raut\"}}]}. Faces that match nobody come back as label \"Unknown\". score is the similarity (0 to 1).",
+    "choices": ["POST", "multipart/form-data", "image or image_base64"]
+  },
+  "Mark attendance from a photo": {
+    "title": "POST /api/v1/recognize with mark_attendance=true",
+    "description": "Same as above, and every recognised employee with score >= 0.45 is posted to the HRMS: first sighting of the day = check-in, 12:00-15:00 = lunch, from 17:00 = check-out (IST). The same person is posted at most once every 5 minutes; other calls report status \"skipped\". Example: curl -X POST http://<model-host>:<port>/api/v1/recognize -H \"X-API-Key: <API_KEY>\" -F image=@photo.jpg -F mark_attendance=true  Each face then has \"attendance\": {\"status\": \"marked\", \"note\": \"check-in marked 09:12\", \"hrms\": {...}} or {\"status\": \"skipped\", \"reason\": \"...\"}.",
+    "choices": ["POST", "mark_attendance=true", "5-minute cooldown per person"]
+  },
+  "List people": {
+    "title": "GET /api/v1/people",
+    "description": "Everyone enrolled, with the number of face samples and the HR employee each is linked to. Only linked people get attendance. Example: curl http://<model-host>:<port>/api/v1/people -H \"X-API-Key: <API_KEY>\"",
+    "choices": ["GET"]
+  },
+  "Register a person": {
+    "title": "POST /api/v1/people",
+    "description": "Enrols a face from 3 or more photos of the same person and links it to the employee's HRMS email. Fields: email, name, replace (true to replace existing samples), images (repeat for each photo). Photos without a clear single face are skipped; a face already registered to someone else is refused (409). Example: curl -X POST http://<model-host>:<port>/api/v1/people -H \"X-API-Key: <API_KEY>\" -F email=sd1@dataviv.in -F \"name=Abhishek Raut\" -F images=@1.jpg -F images=@2.jpg -F images=@3.jpg",
+    "choices": ["POST", "multipart/form-data", "3+ photos"]
+  },
+  "Remove a person": {
+    "title": "DELETE /api/v1/people/{label}",
+    "description": "Deletes a person's face samples and their HR link (e.g. when an employee leaves). label is the name shown by GET /api/v1/people. Example: curl -X DELETE \"http://<model-host>:<port>/api/v1/people/Abhishek\" -H \"X-API-Key: <API_KEY>\"",
+    "choices": ["DELETE"]
+  },
+  "Attendance events": {
+    "title": "GET /api/v1/attendance/events?after_id=0",
+    "description": "The recent attendance posts made by this model (camera stream and API), oldest first, each with an id. Poll with after_id set to the last id you saw to get only new ones. Example: curl \"http://<model-host>:<port>/api/v1/attendance/events?after_id=0\" -H \"X-API-Key: <API_KEY>\"",
+    "choices": ["GET", "poll with after_id"]
+  },
+  "Live camera stream": {
+    "title": "WebSocket /ws/cv/{client_id}/camera/stream?camera_id=<rtsp url>",
+    "description": "For a live IP camera: connect a WebSocket with any number as client_id and the camera's RTSP address (URL-encoded) as camera_id; the model reads the camera itself. It sends JSON messages {\"output_frame\": <base64 JPEG with boxes and names>, \"faces\": [...], \"events\": [...]} and marks attendance automatically. If the camera cannot be opened it sends {\"error\": \"...\"} instead. For frames from a browser webcam use /ws/cv/{client_id}/webcam/stream and send each JPEG as a binary message; each is answered with the annotated JPEG and a JSON message with faces and events.",
+    "choices": ["WebSocket", "camera/stream", "webcam/stream"]
+  }
+}

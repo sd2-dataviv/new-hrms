@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "अल्प",
+"be:services/wa_selfservice:T:try_again": "कृपया पुन्हा प्रयत्न करा",
+"be:services/wa_selfservice:T:advance": "ॲडव्हान्स",
+"be:services/wa_selfservice:T:month:1": "जानेवारी",
+"be:services/wa_selfservice:T:month:2": "फेब्रुवारी",
+"be:services/wa_selfservice:T:month:3": "मार्च",
+"be:services/wa_selfservice:T:month:4": "एप्रिल",
+"be:services/wa_selfservice:T:month:5": "मे",
+"be:services/wa_selfservice:T:month:6": "जून",
+"be:services/wa_selfservice:T:month:7": "जुलै",
+"be:services/wa_selfservice:T:month:8": "ऑगस्ट",
+"be:services/wa_selfservice:T:month:9": "सप्टेंबर",
+"be:services/wa_selfservice:T:month:10": "ऑक्टोबर",
+"be:services/wa_selfservice:T:month:11": "नोव्हेंबर",
+"be:services/wa_selfservice:T:month:12": "डिसेंबर"
+}

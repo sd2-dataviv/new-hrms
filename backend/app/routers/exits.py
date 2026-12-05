@@ -1,0 +1,320 @@
+"""
+Phase 13: exits.
+
+  GET  /exits                         HR: all; a manager: their team's; an employee: their own
+  GET  /exits/me                      my exit (if any) and my notice: days, the earliest last day
+  POST /exits/resign                  {reason_code, reason, requested_last_day}
+  POST /exits                         HR starts one: {employee_id, kind, reason, last_day, note}
+  GET  /exits/suggestions             HR: on notice (not confirmed) without an exit yet
+  GET/PUT /exits/settings             HR: notice days per country, alumni days
+  GET  /exits/interviews/summary      HR: exit interview totals (anonymous answers only here)
+  GET  /exits/{id}
+  POST /exits/{id}/acknowledge        the manager: {note, proposed_last_day}
+  POST /exits/{id}/approve            HR: {last_day, shortfall: waived|recovered, note}
+  POST /exits/{id}/withdraw           the employee (or HR) before approval: {note}
+  PUT  /exits/{id}/last-day           HR: {last_day, shortfall}
+  POST /exits/{id}/interview          the employee: {main_reason, ratings{...}, would_return, comments, anonymous}
+  POST /exits/{id}/settlement         HR: F&F prefilled as a draft ({override} if clearance is open)
+  POST /exits/{id}/letters            HR: relieving + experience letters, published
+  POST /exits/{id}/end-access         HR: access off now (otherwise at the end of the last day)
+"""
+from datetime import date, timedelta
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user, is_manager_of, require_admin, require_pay_hr
+from app.models.employee import Employee
+from app.models.exit import KINDS, OPEN, REASONS, ExitCase
+from app.services import exits as svc
+from app.services.audit_service import log_action
+
+router = APIRouter(prefix="/exits", tags=["Exits"])
+LABELS = {
+    "kinds": {"resignation": "Resignation", "termination": "Termination", "end_of_contract": "End of contract",
+              "absconding": "Absconding", "retirement": "Retirement", "death": "Death",
+              "not_confirmed": "Not confirmed after probation", "other": "Other"},
+    "reasons": {"better_pay": "Better pay elsewhere", "career_growth": "Career growth", "relocation": "Moving city",
+                "family": "Family reasons", "health": "Health", "studies": "Studies", "manager": "My manager",
+                "workload": "Workload / hours", "culture": "Work culture", "retirement": "Retirement", "other": "Other"},
+    "ratings": {"manager": "My manager", "pay": "Pay", "growth": "Growth", "workload": "Workload", "culture": "Culture"},
+}
+
+
+class ResignIn(BaseModel):
+    reason_code: Optional[Literal[REASONS]] = None
+    reason: Optional[str] = Field(None, max_length=2000)
+    requested_last_day: Optional[date] = None
+
+
+class StartIn(BaseModel):
+    employee_id: int
+    kind: Literal[KINDS]
+    reason: Optional[str] = Field(None, max_length=2000)
+    last_day: date
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class AckIn(BaseModel):
+    note: Optional[str] = Field(None, max_length=500)
+    proposed_last_day: Optional[date] = None
+
+
+class ApproveIn(BaseModel):
+    last_day: date
+    shortfall: Literal["none", "waived", "recovered"] = "none"
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class LastDayIn(BaseModel):
+    last_day: date
+    shortfall: Optional[Literal["none", "waived", "recovered"]] = None
+
+
+class NoteIn(BaseModel):
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class InterviewIn(BaseModel):
+    main_reason: Optional[Literal[REASONS]] = None
+    ratings: dict = {}
+    would_return: Optional[bool] = None
+    comments: Optional[str] = Field(None, max_length=2000)
+    anonymous: bool = False
+
+
+class SettlementIn(BaseModel):
+    override: Optional[str] = Field(None, max_length=300)
+
+
+class SettingsIn(BaseModel):
+    notice_days: Optional[dict[str, int]] = None
+    alumni_days: Optional[int] = Field(None, ge=0, le=3 * 365)
+
+
+def _case(db: Session, cid: int, user: Employee) -> ExitCase:
+    c = db.get(ExitCase, cid)
+    if c is None or not _may_see(db, user, c):
+        raise HTTPException(404, "Exit not found")
+    return c
+
+
+def _may_see(db: Session, user: Employee, c: ExitCase) -> bool:
+    return user.role == "admin" or c.employee_id == user.id or c.manager_id == user.id \
+        or is_manager_of(user, c.employee_id, db)
+
+
+# ─────────────────────────────────────────────────────────────── lists, me, settings
+
+@router.get("/meta")
+def meta(_: Employee = Depends(get_current_user)):
+    return {"kinds": list(KINDS), "reasons": list(REASONS), "ratings": list(svc.INTERVIEW_RATINGS), "labels": LABELS}
+
+
+@router.get("")
+def list_exits(status: str = "open", kind: Optional[str] = None, q: Optional[str] = Query(None, max_length=60),
+               db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    query = db.query(ExitCase).join(Employee, ExitCase.employee_id == Employee.id)
+    if current_user.role != "admin":
+        from app.core.dependencies import team_member_ids
+        query = query.filter(or_(ExitCase.employee_id == current_user.id, ExitCase.manager_id == current_user.id,
+                                 ExitCase.employee_id.in_(team_member_ids(current_user, db))))
+    if status == "open":
+        query = query.filter(ExitCase.status.in_(OPEN))
+    elif status != "all":
+        query = query.filter(ExitCase.status == status)
+    if kind:
+        query = query.filter(ExitCase.kind == kind)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        query = query.filter(or_(Employee.name.ilike(like), Employee.employee_code.ilike(like)))
+    return [svc.view(db, c, current_user) for c in query.order_by(ExitCase.created_at.desc()).limit(300)]
+
+
+@router.get("/me")
+def my_exit(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    days = svc.notice_for(db, current_user)
+    today = svc.today_for(db, current_user)
+    c = (db.query(ExitCase).filter(ExitCase.employee_id == current_user.id)
+         .order_by(ExitCase.id.desc()).first())
+    return {"notice_days": days, "earliest_last_day": (today + timedelta(days=days)).isoformat(), "today": today.isoformat(),
+            "exit": svc.view(db, c, current_user) if c else None}
+
+
+@router.post("/resign", status_code=201)
+def resign(payload: ResignIn, request: Request, db: Session = Depends(get_db),
+           current_user: Employee = Depends(get_current_user)):
+    c = svc.resign(db, current_user, payload.reason_code, payload.reason, payload.requested_last_day)
+    log_action(db, "resignation_submitted", current_user.id, {"exit_id": c.id}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.post("", status_code=201)
+def start(payload: StartIn, request: Request, db: Session = Depends(get_db),
+          current_user: Employee = Depends(require_admin)):
+    emp = db.get(Employee, payload.employee_id)
+    if emp is None:
+        raise HTTPException(404, "Employee not found")
+    c = svc.start_by_hr(db, current_user, emp, payload.kind, payload.reason, payload.last_day, payload.note)
+    log_action(db, "exit_started", current_user.id, {"employee": emp.name, "kind": c.kind,
+                                                     "last_day": c.last_day.isoformat()}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.get("/suggestions")
+def suggestions(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    return svc.suggestions(db)
+
+
+@router.get("/settings")
+def get_settings(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    return svc.settings_of(db)
+
+
+@router.put("/settings")
+def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    out = svc.save_settings(db, payload.model_dump(exclude_none=True))
+    log_action(db, "exit_settings_changed", current_user.id, out, request=request, resource_type="settings")
+    return out
+
+
+@router.get("/interviews/summary")
+def interview_summary(start: Optional[date] = None, end: Optional[date] = None, db: Session = Depends(get_db),
+                      _: Employee = Depends(require_admin)):
+    return svc.interview_summary(db, start, end)
+
+
+# ─────────────────────────────────────────────────────────────── one exit
+
+@router.get("/{cid}")
+def get_exit(cid: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    return svc.view(db, _case(db, cid, current_user), current_user)
+
+
+@router.post("/{cid}/acknowledge")
+def acknowledge(cid: int, payload: AckIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(get_current_user)):
+    c = svc.acknowledge(db, _case(db, cid, current_user), current_user, payload.note, payload.proposed_last_day)
+    log_action(db, "resignation_acknowledged", current_user.id, {"exit_id": c.id}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/approve")
+def approve(cid: int, payload: ApproveIn, request: Request, db: Session = Depends(get_db),
+            current_user: Employee = Depends(require_admin)):
+    c = svc.approve(db, _case(db, cid, current_user), current_user, payload.last_day, payload.shortfall, payload.note)
+    log_action(db, "exit_approved", current_user.id, {"exit_id": c.id, "last_day": c.last_day.isoformat(),
+                                                      "shortfall": c.shortfall}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/withdraw")
+def withdraw(cid: int, payload: NoteIn, request: Request, db: Session = Depends(get_db),
+             current_user: Employee = Depends(get_current_user)):
+    c = svc.withdraw(db, _case(db, cid, current_user), current_user, payload.note)
+    log_action(db, "resignation_withdrawn", current_user.id, {"exit_id": c.id}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+class CancelIn(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+@router.post("/{cid}/cancel")
+def cancel(cid: int, payload: CancelIn, request: Request, db: Session = Depends(get_db),
+           current_user: Employee = Depends(require_admin)):
+    """Roadmap 21: an approved exit called off (they stay), before their access ends."""
+    c = svc.cancel(db, _case(db, cid, current_user), current_user, payload.reason)
+    log_action(db, "exit_cancelled", current_user.id, {"exit_id": c.id, "reason": c.closed_note}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+class RehireIn(BaseModel):
+    join_date: Optional[date] = None             # default: today (their site's)
+    location_id: Optional[int] = None            # default: the site they had
+    designation: Optional[str] = Field(None, max_length=100)
+    monthly_salary: Optional[float] = Field(None, ge=0)
+    probation: bool = True
+    employee_code: Optional[str] = Field(None, max_length=30)
+    confirm: bool = False                        # after absconding / termination
+
+
+@router.post("/rehire/{employee_id}")
+def rehire(employee_id: int, payload: RehireIn, request: Request, db: Session = Depends(get_db),
+           current_user: Employee = Depends(require_admin)):
+    """Roadmap 21: bring back someone who left (the same record, a new joining day)."""
+    from app.core.dependencies import ensure_hr_area, hr_may
+    emp = db.query(Employee).filter(Employee.id == employee_id).first()          # HR scope applies
+    if emp is None:
+        raise HTTPException(404, "Employee not found")
+    if payload.monthly_salary is not None and not hr_may(current_user, "pay"):
+        ensure_hr_area(current_user, "pay", db, request)
+    out = svc.rehire(db, emp, current_user, join_date=payload.join_date, location_id=payload.location_id,
+                     designation=payload.designation, monthly_salary=payload.monthly_salary,
+                     probation=payload.probation, employee_code=payload.employee_code, confirm=payload.confirm,
+                     request=request)
+    log_action(db, "employee_rehired", current_user.id,
+               {"employee": emp.email, "join_date": out["join_date"], "warning": out["warning"]},
+               request=request, resource_type="employee", resource_id=emp.id)
+    return out
+
+
+@router.put("/{cid}/last-day")
+def last_day(cid: int, payload: LastDayIn, request: Request, db: Session = Depends(get_db),
+             current_user: Employee = Depends(require_admin)):
+    c = svc.change_last_day(db, _case(db, cid, current_user), current_user, payload.last_day, payload.shortfall)
+    log_action(db, "exit_last_day_changed", current_user.id, {"exit_id": c.id, "last_day": c.last_day.isoformat()},
+               request=request, resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/interview")
+def interview(cid: int, payload: InterviewIn, db: Session = Depends(get_db),
+              current_user: Employee = Depends(get_current_user)):
+    c = svc.save_interview(db, _case(db, cid, current_user), current_user, payload.model_dump())
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/settlement", status_code=201)
+def settlement(cid: int, payload: SettlementIn, request: Request, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_pay_hr)):   # Stage 3: pay
+    c = _case(db, cid, current_user)
+    out = svc.make_settlement(db, c, current_user, payload.override)
+    log_action(db, "exit_settlement_made", current_user.id, {"exit_id": c.id, "settlement_id": out["settlement_id"],
+                                                             "override": payload.override}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return out
+
+
+@router.post("/{cid}/letters")
+def letters(cid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    c = _case(db, cid, current_user)
+    out = svc.make_letters(db, c, current_user)
+    log_action(db, "exit_letters_made", current_user.id, {"exit_id": c.id, **out}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/end-access")
+def end_access(cid: int, request: Request, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_admin)):
+    c = _case(db, cid, current_user)
+    if c.status != "approved":
+        raise HTTPException(409, "Only an approved exit can end access")
+    if c.employee_id == current_user.id:
+        raise HTTPException(403, "Another HR person ends your own access")
+    svc.end_access(db, c, current_user)
+    log_action(db, "exit_access_ended", current_user.id, {"exit_id": c.id}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)

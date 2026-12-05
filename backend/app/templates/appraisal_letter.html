@@ -1,0 +1,34 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}SALARY REVISION LETTER{% endblock %}
+{% block subtitle %}PRIVATE &amp; CONFIDENTIAL{% endblock %}
+
+{% block content %}
+  <p>Dear {{ employee.name.split(' ')[0] }},</p>
+
+  <p>We are pleased to inform you that, following your annual performance review and in recognition of your
+     valuable contributions to the <b>{{ employee.department }}</b> department, your compensation has been revised
+     with effect from <b>{{ effective_date or today }}</b>.</p>
+
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td></tr>
+    <tr><td class="k">Department</td><td>{{ employee.department }}</td></tr>
+    <tr><td class="k">Revised Monthly Salary</td><td><b>{{ currency_label }} {{ revised_salary | inr }}</b></td></tr>
+    <tr><td class="k">Revised Annual CTC</td><td>{{ currency_label }} {{ (revised_salary | float * 12) | inr }}</td></tr>
+    <tr><td class="k">Effective Date</td><td>{{ effective_date or today }}</td></tr>
+  </table>
+
+  <p><b>Leave Balance Summary — {{ today[-4:] }}</b></p>
+  <table class="data">
+    <tr><th>Leave Type</th><th class="num">Entitled</th><th class="num">Used</th><th class="num">Remaining</th></tr>
+    <tr><td>Earned Leave</td><td class="num">{{ leave_balance.earned.total }}</td><td class="num">{{ leave_balance.earned.used }}</td><td class="num">{{ leave_balance.earned.remaining }}</td></tr>
+    <tr><td>Casual Leave</td><td class="num">{{ leave_balance.casual.total }}</td><td class="num">{{ leave_balance.casual.used }}</td><td class="num">{{ leave_balance.casual.remaining }}</td></tr>
+    <tr><td>Sick Leave</td><td class="num">{{ leave_balance.sick.total }}</td><td class="num">{{ leave_balance.sick.used }}</td><td class="num">{{ leave_balance.sick.remaining }}</td></tr>
+  </table>
+
+  {% if note %}<div class="note">{{ note }}</div>{% endif %}
+
+  <p>All other terms and conditions of your employment remain unchanged. We appreciate your hard work and look
+     forward to your continued growth with {{ company.name }}{{ '' if company.name.endswith('.') else '.' }}</p>
+{% endblock %}

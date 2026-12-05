@@ -1,0 +1,754 @@
+"""
+Phase 13: exits.
+
+  notice_for(db, emp)                  the notice period: probation policy's, else the country's
+  resign(db, emp, ...)                 the employee's resignation (earliest last day shown first)
+  acknowledge / approve / withdraw     manager, then HR (who fixes the last day and the shortfall)
+  start_by_hr(db, hr, emp, ...)        termination, end of contract, absconding, retirement, death, not confirmed
+  clearance(db, case)                  the exit journey's tasks, and the charges they recorded
+  interview / interview_summary        the exit interview (anonymous: only in totals)
+  make_settlement(db, case, hr)        F&F prefilled (the existing settlement), a draft for HR
+  make_letters(db, case, hr)           relieving + experience letters, published to their documents
+  end_access(db, case, by)             end of the last day: login off, tokens revoked, face removed,
+                                       punches refused, alumni access for 12 months
+  run_due(db)                          the scheduler: access off for exits whose last day has passed
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.app_setting import AppSetting
+from app.models.employee import Employee
+from app.models.exit import KINDS, OPEN, REASONS, SETTLEMENT_REASON, ExitCase
+from app.services import org_scope
+
+log = logging.getLogger(__name__)
+SETTINGS_KEY = "exit"
+NOTICE_DEFAULTS = {"IN": 30, "AE": 30, "SA": 60, "QA": 30, "KW": 90, "OM": 30, "BH": 30}
+ALUMNI_DAYS = 365
+INTERVIEW_RATINGS = ("manager", "pay", "growth", "workload", "culture")
+EXIT_TEMPLATE_FLAG = "journey_exit_template_seeded"
+
+
+def _err(field: str, msg: str):
+    return HTTPException(422, [{"loc": ["body", field], "msg": msg, "type": "value_error"}])
+
+
+# ─────────────────────────────────────────────────────────────── settings and dates
+
+def settings_of(db: Session) -> dict:
+    row = db.get(AppSetting, SETTINGS_KEY)
+    try:
+        saved = json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        saved = {}
+    return {"notice_days": {**NOTICE_DEFAULTS, **(saved.get("notice_days") or {})},
+            "alumni_days": int(saved.get("alumni_days") or ALUMNI_DAYS)}
+
+
+def save_settings(db: Session, changes: dict) -> dict:
+    cur = settings_of(db)
+    for k, v in (changes.get("notice_days") or {}).items():
+        if k in NOTICE_DEFAULTS:
+            cur["notice_days"][k] = max(0, min(int(v), 180))
+    if changes.get("alumni_days") is not None:
+        cur["alumni_days"] = max(0, min(int(changes["alumni_days"]), 3 * 365))
+    row = db.get(AppSetting, SETTINGS_KEY)
+    if row is None:
+        db.add(AppSetting(key=SETTINGS_KEY, value=json.dumps(cur)))
+    else:
+        row.value = json.dumps(cur)
+    db.commit()
+    return cur
+
+
+def today_for(db: Session, emp: Employee) -> date:
+    from app.services import location_service
+    loc = location_service.location_for(db, emp)
+    return location_service.now_in(loc.timezone if loc else location_service.FALLBACK_TIMEZONE).date()
+
+
+def notice_for(db: Session, emp: Employee) -> int:
+    """During probation: the probation policy's notice; otherwise the country's (Exit settings)."""
+    if (emp.employment_status or "") == "probation":
+        try:
+            from app.services import probation
+            return int(probation.policy_for(db, emp).notice_days or 0)
+        except Exception:  # noqa: BLE001
+            pass
+    from app.services import org_scope
+    ent = org_scope.entity_of(db, emp)
+    return int(settings_of(db)["notice_days"].get(ent.country if ent else "IN", 30))
+
+
+def open_case(db: Session, emp_id: int) -> ExitCase | None:
+    return (db.query(ExitCase).filter(ExitCase.employee_id == emp_id, ExitCase.status.in_(OPEN))
+            .order_by(ExitCase.id.desc()).first())
+
+
+def _hr(db: Session) -> list[Employee]:
+    return db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True).all()  # noqa: E712
+
+
+def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None) -> None:
+    from app.services.notification_service import notify
+    for pid in {i for i in ids if i}:
+        notify(db, pid, title=title, message=message, category="approval", link=link, created_by=by, commit=False)
+    db.commit()
+
+
+def _emit(db: Session, event: str, case: ExitCase, **extra) -> None:
+    from app.services import webhooks
+    e = case.employee
+    webhooks.emit(db, event, {"exit_id": case.id, "employee_id": e.id, "employee_code": e.employee_code, "name": e.name,
+                              "department": e.department, "kind": case.kind,
+                              "last_day": case.last_day.isoformat() if case.last_day else None, **extra})
+
+
+# ─────────────────────────────────────────────────────────────── the request
+
+def resign(db: Session, emp: Employee, reason_code: str | None, reason: str | None, requested_last_day: date | None) -> ExitCase:
+    if open_case(db, emp.id):
+        raise HTTPException(409, "You already have a resignation in progress")
+    if reason_code and reason_code not in REASONS:
+        raise _err("reason_code", "Choose a reason")
+    today = today_for(db, emp)
+    if requested_last_day is not None and requested_last_day < today:
+        raise _err("requested_last_day", "The last day can't be in the past")
+    days = notice_for(db, emp)
+    earliest = today + timedelta(days=days)
+    case = ExitCase(employee_id=emp.id, kind="resignation", started_by="employee", reason_code=reason_code,
+                    reason=(reason or "").strip()[:2000] or None, status="requested", notice_days=days,
+                    requested_last_day=requested_last_day or earliest, earliest_last_day=earliest,
+                    manager_id=emp.reporting_manager_id, created_by=emp.id)
+    db.add(case)
+    db.commit()
+    db.refresh(case)
+    _emit(db, "resignation.submitted", case)
+    who = [emp.reporting_manager_id] if emp.reporting_manager_id else []
+    _tell(db, who + [h.id for h in _hr(db)], "Resignation", f"{emp.name} resigned; wants {case.requested_last_day:%d %b %Y} "
+          f"as the last day (notice: {days} days, earliest {earliest:%d %b %Y}).", f"/exits/{case.id}", emp.id)
+    return case
+
+
+def withdraw(db: Session, case: ExitCase, user: Employee, note: str | None) -> ExitCase:
+    if case.status not in ("requested", "acknowledged"):
+        raise HTTPException(409, "It can be withdrawn only before HR approves it" if case.status == "approved"
+                            else f"This exit is {case.status}")
+    if user.id != case.employee_id and user.role != "admin":
+        raise HTTPException(403, "Only the employee (or HR) can withdraw it")
+    case.status, case.closed_note = "withdrawn", (note or "").strip()[:300] or None
+    db.commit()
+    _tell(db, [case.manager_id] + [h.id for h in _hr(db)], "Resignation withdrawn",
+          f"{case.employee.name} withdrew their resignation.", f"/exits/{case.id}", user.id)
+    return case
+
+
+def acknowledge(db: Session, case: ExitCase, user: Employee, note: str | None, proposed_last_day: date | None) -> ExitCase:
+    from app.core.dependencies import is_manager_of
+    if case.status != "requested":
+        raise HTTPException(409, f"This exit is {case.status}")
+    if user.role != "admin" and not is_manager_of(user, case.employee_id, db):
+        raise HTTPException(403, "Only their manager (or HR) can acknowledge it")
+    if user.id == case.employee_id:
+        raise HTTPException(403, "You can't acknowledge your own resignation")
+    if proposed_last_day is not None and proposed_last_day < today_for(db, case.employee):
+        raise _err("proposed_last_day", "The last day can't be in the past")
+    case.status, case.manager_note, case.manager_last_day, case.manager_at = \
+        "acknowledged", (note or "").strip()[:500] or None, proposed_last_day, datetime.utcnow()
+    case.manager_id = user.id if user.role != "admin" else case.manager_id
+    db.commit()
+    _tell(db, [h.id for h in _hr(db)], "Resignation acknowledged",
+          f"{case.employee.name}'s manager acknowledged it" + (f" and proposes {proposed_last_day:%d %b %Y}" if proposed_last_day else "")
+          + ". HR approves the last day.", f"/exits/{case.id}", user.id)
+    return case
+
+
+def _shortfall(case: ExitCase, last_day: date) -> int:
+    if case.kind != "resignation" or not case.earliest_last_day:
+        return 0
+    return max(0, (case.earliest_last_day - last_day).days)
+
+
+def _for_them(items: list | None) -> list:
+    """F&F lines as the person sees them: without the hints meant for HR ("... (Employees page)")."""
+    import re
+    return [{**i, "detail": re.sub(r"\s*\([^()]*\bpage\)\s*$", "", i["detail"])} if isinstance(i, dict) and i.get("detail") else i
+            for i in (items or [])]
+
+
+def resigned_on(db: Session, case: ExitCase) -> date | None:
+    """The day (site time) the person sent their resignation."""
+    if case.kind != "resignation" or not case.created_at:
+        return None
+    from app.services import location_service
+    at = case.created_at if case.created_at.tzinfo else case.created_at.replace(tzinfo=timezone.utc)  # stored as UTC
+    return location_service.local_time(at, location_service.timezone_for(db, case.employee)).date()
+
+
+def _check_last_day(db: Session, case: ExitCase, last_day: date) -> None:
+    """HR may set a past last day (someone stopped coming), but not one before they resigned:
+    payroll stops at the last day, so days they worked would go unpaid."""
+    if last_day < today_for(db, case.employee) - timedelta(days=60):
+        raise _err("last_day", "More than 60 days in the past: check the date")
+    sent = resigned_on(db, case)
+    if sent and last_day < sent:
+        raise _err("last_day", f"The last day can't be before they resigned ({sent:%d %b %Y})")
+
+
+def approve(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall: str, note: str | None) -> ExitCase:
+    if case.status not in ("requested", "acknowledged"):
+        raise HTTPException(409, f"This exit is {case.status}")
+    if case.employee_id == hr.id:
+        raise HTTPException(403, "Another HR person approves your own exit")
+    _check_last_day(db, case, last_day)
+    days = _shortfall(case, last_day)
+    if days and shortfall not in ("waived", "recovered"):
+        raise _err("shortfall", f"{days} day(s) short of the notice: waive them, or recover them in F&F")
+    case.last_day, case.shortfall_days = last_day, days
+    case.shortfall = shortfall if days else "none"
+    case.status, case.hr_by, case.hr_at, case.hr_note = "approved", hr.id, datetime.utcnow(), (note or "").strip()[:500] or None
+    _set_leaving(db, case, hr)
+    db.commit()
+    _emit(db, "resignation.approved" if case.kind == "resignation" else "exit.started", case)
+    _tell(db, [case.employee_id, case.manager_id], "Exit approved",
+          f"Last working day: {last_day:%d %b %Y}." + (f" Notice short by {days} day(s): {case.shortfall}." if days else ""),
+          f"/exits/{case.id}", hr.id)
+    from app.services import messaging
+    messaging.notify_employee(db, case.employee, "hr_message",
+                              message=f"your last working day is {last_day:%d %b %Y}. HR will share the next steps.")
+    return case
+
+
+def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
+    """The person is on notice; the exit journey (clearance) runs to the last day."""
+    emp = case.employee
+    emp.employment_status = "notice"
+    emp.last_working_day = case.last_day
+    from app.models.journey import Journey
+    from app.services import journeys
+    seed_exit_template(db)
+    j = case.journey
+    if j is not None and j.status == "active":
+        journeys.reschedule(db, j, case.last_day)
+        return
+    if db.query(Journey.id).filter(Journey.employee_id == emp.id, Journey.kind == "exit", Journey.status == "active").first():
+        return
+    try:
+        j = journeys.start(db, "exit", emp, case.last_day, created_by=by.id if by else None, commit=False)
+        db.flush()
+        case.journey_id = j.id
+    except HTTPException as e:                                 # no exit template fits: HR adds one
+        log.warning("exit %s: no journey: %s", case.id, e.detail)
+
+
+def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str | None, last_day: date,
+                note: str | None = None) -> ExitCase:
+    if kind not in KINDS or kind == "resignation":
+        raise _err("kind", "Termination, end of contract, absconding, retirement, death, not confirmed or other")
+    if emp.id == hr.id:
+        raise HTTPException(403, "Another HR person starts your own exit")
+    if not emp.is_active:
+        raise HTTPException(409, f"{emp.name} has already left")
+    if open_case(db, emp.id):
+        raise HTTPException(409, f"{emp.name} already has an exit in progress")
+    case = ExitCase(employee_id=emp.id, kind=kind, started_by="hr", reason=(reason or "").strip()[:2000] or None,
+                    status="requested", notice_days=notice_for(db, emp), manager_id=emp.reporting_manager_id,
+                    created_by=hr.id)
+    db.add(case)
+    db.flush()
+    return approve(db, case, hr, last_day, "none", note)
+
+
+def change_last_day(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall: str | None) -> ExitCase:
+    if case.status != "approved":
+        raise HTTPException(409, f"This exit is {case.status}")
+    _check_last_day(db, case, last_day)
+    days = _shortfall(case, last_day)
+    if days and (shortfall or case.shortfall) not in ("waived", "recovered"):
+        raise _err("shortfall", f"{days} day(s) short of the notice: waive them, or recover them in F&F")
+    case.last_day, case.shortfall_days = last_day, days
+    case.shortfall = (shortfall or case.shortfall) if days else "none"
+    _set_leaving(db, case, hr)
+    db.commit()
+    return case
+
+
+def suggestions(db: Session) -> list[dict]:
+    """On notice (e.g. not confirmed in probation) but no exit yet: one click to start it."""
+    rows = db.query(Employee).filter(Employee.is_active == True, Employee.employment_status == "notice").all()  # noqa: E712
+    out = []
+    for e in rows:
+        if open_case(db, e.id) is None:
+            out.append({"employee_id": e.id, "name": e.name, "employee_code": e.employee_code,
+                        "kind": "not_confirmed", "reason": "Not confirmed after probation"})
+    return out
+
+
+# ─────────────────────────────────────────────────────────────── clearance and charges
+
+EXIT_STEPS = [
+    {"title": "Close system accounts, collect laptop / assets", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "Record a charge if something is not returned.", "config": {}},
+    {"title": "Remove from the punch machine and the face cameras", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "Face recognition is switched off automatically at the end of the last day.", "config": {}},
+    {"title": "Collect ID card and locker key", "owner": "admin", "offset_days": 0, "type": "checklist", "required": True,
+     "help": None, "config": {}},
+    {"title": "Collect the PPE issued (see the list)", "owner": "stores", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "The PPE register for this person is on the exit page. Charge for anything not returned.",
+     "config": {}},
+    {"title": "Loans and advances checked", "owner": "finance", "offset_days": -2, "type": "checklist", "required": True,
+     "help": "Open loan balances are recovered in F&F automatically.", "config": {}},
+    {"title": "Handover done", "owner": "manager", "offset_days": -1, "type": "checklist", "required": True,
+     "help": None, "config": {}},
+    {"title": "Exit interview offered", "owner": "hr", "offset_days": -3, "type": "checklist", "required": False,
+     "help": "The employee fills it in on their exit page (optional; may be anonymous).", "config": {}},
+]
+
+
+def seed_exit_template(db: Session) -> None:
+    """The starter exit (clearance) template, once."""
+    if db.get(AppSetting, EXIT_TEMPLATE_FLAG) is not None:
+        return
+    from app.models.journey import JourneyStep, JourneyTemplate
+    if not db.query(JourneyTemplate.id).filter(JourneyTemplate.kind == "exit").first():
+        t = JourneyTemplate(kind="exit", name="Exit clearance", conditions={},
+                            description="Clearance before the last day: IT, Admin, Stores, Finance, the manager.")
+        t.steps = [JourneyStep(sort=(i + 1) * 10, **s) for i, s in enumerate(EXIT_STEPS)]
+        db.add(t)
+    db.add(AppSetting(key=EXIT_TEMPLATE_FLAG, value="true"))
+    db.flush()
+
+
+def clearance(db: Session, case: ExitCase) -> dict:
+    j = case.journey
+    tasks = list(j.tasks) if j else []
+    charges = []
+    for t in tasks:
+        ch = (t.evidence or {}).get("charge")
+        if ch and t.status == "done":
+            charges.append({"task_id": t.id, "label": ch.get("label") or t.title, "amount": float(ch.get("amount") or 0)})
+    open_ = [t for t in tasks if t.status in ("open", "blocked")]
+    return {"journey_id": j.id if j else None, "total": len(tasks), "open": len(open_),
+            "open_titles": [t.title for t in open_][:10], "charges": charges,
+            "done": bool(tasks) and not open_}
+
+
+def ppe_register(db: Session, emp: Employee) -> list[dict]:
+    from app.models.shopfloor import PPEIssue
+    return [{"id": p.id, "item": p.item, "size": p.size, "quantity": p.quantity,
+             "issued_on": p.issued_on.isoformat() if p.issued_on else None}
+            for p in db.query(PPEIssue).filter(PPEIssue.employee_id == emp.id).order_by(PPEIssue.issued_on.desc()).limit(50)]
+
+
+# ─────────────────────────────────────────────────────────────── the exit interview
+
+def save_interview(db: Session, case: ExitCase, user: Employee, data: dict) -> ExitCase:
+    if user.id != case.employee_id:
+        raise HTTPException(403, "Only the person leaving fills in their exit interview")
+    if case.status not in ("requested", "acknowledged", "approved"):
+        raise HTTPException(409, f"This exit is {case.status}")
+    ratings = {}
+    errors = []
+    for k in INTERVIEW_RATINGS:
+        v = (data.get("ratings") or {}).get(k)
+        if v in (None, ""):
+            continue
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            n = 0
+        if not 1 <= n <= 5:
+            errors.append({"loc": ["body", "ratings", k], "msg": "1 to 5", "type": "value_error"})
+        ratings[k] = n
+    main = data.get("main_reason")
+    if main and main not in REASONS:
+        errors.append({"loc": ["body", "main_reason"], "msg": "Choose a reason", "type": "value_error"})
+    if errors:
+        raise HTTPException(422, errors)
+    case.interview = {"main_reason": main, "ratings": ratings, "would_return": data.get("would_return"),
+                      "comments": (data.get("comments") or "").strip()[:2000] or None,
+                      "anonymous": bool(data.get("anonymous")), "at": datetime.utcnow().isoformat(timespec="seconds")}
+    db.commit()
+    return case
+
+
+def interview_view(case: ExitCase, viewer: Employee) -> dict | None:
+    """The person sees theirs; HR sees it unless anonymous; managers never."""
+    iv = case.interview
+    if not iv:
+        return None
+    if viewer.id == case.employee_id:
+        return iv
+    if viewer.role == "admin":
+        return {"anonymous": True, "at": iv.get("at")} if iv.get("anonymous") else iv
+    return {"done": True}
+
+
+def interview_summary(db: Session, start: date | None, end: date | None) -> dict:
+    q = db.query(ExitCase).filter(ExitCase.interview.isnot(None))
+    rows = [c for c in q if (not start or c.created_at.date() >= start) and (not end or c.created_at.date() <= end)]
+    reasons, sums, counts, back = {}, {k: 0 for k in INTERVIEW_RATINGS}, {k: 0 for k in INTERVIEW_RATINGS}, [0, 0]
+    for c in rows:
+        iv = c.interview or {}
+        if iv.get("main_reason"):
+            reasons[iv["main_reason"]] = reasons.get(iv["main_reason"], 0) + 1
+        for k, v in (iv.get("ratings") or {}).items():
+            if k in sums:
+                sums[k] += v
+                counts[k] += 1
+        if iv.get("would_return") is True:
+            back[0] += 1
+        elif iv.get("would_return") is False:
+            back[1] += 1
+    return {"responses": len(rows), "reasons": dict(sorted(reasons.items(), key=lambda x: -x[1])),
+            "average": {k: round(sums[k] / counts[k], 2) if counts[k] else None for k in INTERVIEW_RATINGS},
+            "would_return": {"yes": back[0], "no": back[1]}}
+
+
+# ─────────────────────────────────────────────────────────────── F&F and letters
+
+def make_settlement(db: Session, case: ExitCase, hr: Employee, override: str | None) -> dict:
+    from app.models.compliance import FinalSettlement
+    from app.routers.compliance import ExtraItem, SettlementIn, _settlement
+    if case.status not in ("approved", "completed"):
+        raise HTTPException(409, "HR approves the exit (and its last day) first")
+    if case.settlement_id:
+        s = db.get(FinalSettlement, case.settlement_id)
+        if s is not None:
+            raise HTTPException(409, f"The F&F is already made ({s.status}); open it under Compliance → F&F")
+    c = clearance(db, case)
+    if c["open"] and not (override or "").strip():
+        raise HTTPException(409, f"Clearance is not finished ({c['open']} open: {', '.join(c['open_titles'][:3])}). "
+                                 "Finish it, or give a reason to go ahead.")
+    emp = case.employee
+    payload = SettlementIn(employee_id=emp.id, last_working_day=case.last_day,
+                           reason=SETTLEMENT_REASON.get(case.kind, "other"),
+                           notice_shortfall_days=case.shortfall_days if case.shortfall == "recovered" else 0,
+                           extra_items=[ExtraItem(label=f"Clearance: {x['label']}"[:120], amount=-abs(x["amount"]))
+                                        for x in c["charges"] if x["amount"]],
+                           notes=f"From exit #{case.id}" + (f" (clearance open: {override.strip()[:200]})" if c["open"] else ""))
+    items, warnings, currency = _settlement(db, emp, payload)
+    s = FinalSettlement(employee_id=emp.id, last_working_day=case.last_day, reason=payload.reason, items=items,
+                        total=round(sum(float(i["amount"]) for i in items), 2), currency=currency, status="draft",
+                        notes=payload.notes, created_by=hr.id)
+    db.add(s)
+    db.flush()
+    case.settlement_id = s.id
+    case.settlement_override = (override or "").strip()[:300] or None if c["open"] else None
+    db.commit()
+    return {"settlement_id": s.id, "total": s.total, "currency": currency, "items": items, "warnings": warnings}
+
+
+def make_letters(db: Session, case: ExitCase, hr: Employee) -> dict:
+    """Relieving + experience letters, published to the person's documents."""
+    from app.core.config import settings
+    from app.models.document import Document
+    from app.routers.documents import DOCS_DIR
+    from app.services import document_service, org_scope, signature_service
+    if case.status not in ("approved", "completed") or not case.last_day:
+        raise HTTPException(409, "HR approves the exit (and its last day) first")
+    if case.kind in ("death",):
+        raise HTTPException(409, "No relieving or experience letter for this kind of exit")
+    emp = case.employee
+    ent = org_scope.entity_of(db, emp)
+    m = db.get(Employee, emp.reporting_manager_id) if emp.reporting_manager_id else None
+    ctx = {"company": org_scope.letterhead(ent),
+           "employee": {"id": emp.id, "name": emp.name, "department": emp.department, "designation": emp.designation,
+                        "join_date": emp.join_date.strftime("%d %B %Y") if emp.join_date else "", "email": emp.email,
+                        "phone": emp.phone or "", "employment_type": (emp.employment_type or "").replace("_", " ").title(),
+                        "monthly_salary": emp.monthly_salary or 0, "code": emp.employee_code},
+           "manager_name": m.name if m else "HR Manager", "manager_designation": m.designation if m else "HR Department",
+           "today": datetime.utcnow().strftime("%d %B %Y"), "last_working_day": case.last_day.strftime("%d %B %Y"),
+           "note": "", "ref_no": f"EXT/{datetime.utcnow():%Y}/{emp.id:05d}", "currency": ent.currency if ent else "INR",
+           "currency_label": "Rs." if not ent or ent.currency == "INR" else ent.currency, "leave_balance": {},
+           "message": "", "subject": "", "remarks": "", "position": emp.designation, "start_date": "",
+           "new_position": "", "effective_date": "", "revised_salary": ""}
+    out = dict(case.letters or {})
+    for kind in ("relieving_letter", "experience_letter"):
+        html = document_service.render_html(kind, ctx)
+        pdf = document_service.html_to_pdf(html)
+        version = 1 + max([d.version for d in db.query(Document).filter(Document.employee_id == emp.id,
+                                                                         Document.document_type == kind)] or [0])
+        for old in db.query(Document).filter(Document.employee_id == emp.id, Document.document_type == kind,
+                                             Document.status.in_(("draft", "published"))):
+            old.status = "archived"
+        name = f"{kind}_{emp.id}_v{version}_{datetime.utcnow():%Y%m%d_%H%M%S}.pdf"
+        path = os.path.join(DOCS_DIR, name)
+        from app.services import filestore            # 28 O: encrypted at rest
+        filestore.write(path, pdf)
+        doc = Document(employee_id=emp.id, document_type=kind, filename=name, file_path=path, created_by=hr.id,
+                       html_content=html, status="published", published_at=datetime.utcnow(), published_by=hr.id,
+                       version=version, content_hash=signature_service.content_hash(pdf))
+        db.add(doc)
+        db.flush()
+        out[kind.replace("_letter", "")] = doc.id
+    case.letters = out
+    db.commit()
+    return out
+
+
+# ─────────────────────────────────────────────────────────────── access off, alumni
+
+def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
+    from app.models.refresh_token import RefreshToken
+    from app.services import face_model
+    emp = case.employee
+    if case.access_off_at:
+        return case
+    emp.is_active = False
+    emp.employment_status = "exited"
+    emp.last_working_day = case.last_day or emp.last_working_day
+    db.query(RefreshToken).filter(RefreshToken.employee_id == emp.id).delete()
+    case.access_off_at = datetime.utcnow()
+    case.alumni_until = (case.last_day or date.today()) + timedelta(days=settings_of(db)["alumni_days"])
+    case.status = "completed"
+    if case.journey is not None and case.journey.status == "active":
+        open_titles = [t.title for t in case.journey.tasks if t.status in ("open", "blocked")]
+        if open_titles:
+            case.closed_note = f"Clearance still open at the end: {', '.join(open_titles)[:280]}"
+    db.commit()
+    try:                                                        # face recognition stops knowing them
+        face_model.delete(db, emp.email)
+    except Exception as e:  # noqa: BLE001  (the model may be down; HR sees the note)
+        log.warning("exit %s: face not removed: %s", case.id, e)
+    _emit(db, "employee.exited", case)
+    from app.services import webhooks
+    webhooks.emit(db, "employee.deactivated", webhooks.employee_data(emp))
+    _tell(db, [h.id for h in _hr(db)], "Access ended", f"{emp.name}'s login and access ended (last day "
+          f"{case.last_day:%d %b %Y}).", f"/exits/{case.id}", by.id if by else None)
+    return case
+
+
+def run_due(db: Session) -> int:
+    """Exits whose last day has ended (site time): access off."""
+    n = 0
+    for case in db.query(ExitCase).filter(ExitCase.status == "approved", ExitCase.access_off_at.is_(None)).all():
+        try:
+            if case.last_day and case.last_day < today_for(db, case.employee):
+                end_access(db, case, None)
+                n += 1
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("exit %s: end access", case.id)
+    return n
+
+
+def is_alumni(db: Session, emp: Employee) -> bool:
+    if emp.is_active:
+        return False
+    case = (db.query(ExitCase).filter(ExitCase.employee_id == emp.id, ExitCase.status == "completed")
+            .order_by(ExitCase.id.desc()).first())
+    return bool(case and case.alumni_until and case.alumni_until >= date.today()
+                and case.kind not in ("absconding", "death"))
+
+
+# ─────────────────────────────────────────────────────────────── views
+
+def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
+    e = case.employee
+    hr = viewer.role == "admin"
+    out = {"id": case.id, "kind": case.kind, "started_by": case.started_by, "status": case.status,
+           "employee": {"id": e.id, "name": e.name, "employee_code": e.employee_code, "designation": e.designation,
+                        "department": e.department},
+           "reason_code": case.reason_code, "reason": case.reason if (hr or viewer.id == e.id) else None,
+           "notice_days": case.notice_days,
+           "requested_last_day": case.requested_last_day.isoformat() if case.requested_last_day else None,
+           "earliest_last_day": case.earliest_last_day.isoformat() if case.earliest_last_day else None,
+           "last_day": case.last_day.isoformat() if case.last_day else None,
+           "shortfall_days": case.shortfall_days, "shortfall": case.shortfall,
+           "manager": {"id": case.manager_id, "name": case.manager.name if case.manager else None},
+           "manager_note": case.manager_note,
+           "manager_at": case.manager_at.isoformat() if case.manager_at else None,
+           "hr_at": case.hr_at.isoformat() if case.hr_at else None,
+           "manager_last_day": case.manager_last_day.isoformat() if case.manager_last_day else None,
+           "hr_note": case.hr_note if hr else None, "closed_note": case.closed_note,
+           "journey_id": case.journey_id, "settlement_id": case.settlement_id if (hr or viewer.id == e.id) else None,
+           "letters": case.letters or {}, "access_off_at": case.access_off_at.isoformat() if case.access_off_at else None,
+           "alumni_until": case.alumni_until.isoformat() if case.alumni_until else None,
+           "interview": interview_view(case, viewer),
+           "created_at": case.created_at.isoformat() if case.created_at else None}
+    if viewer.id == e.id and case.settlement_id:              # their F&F statement, once approved
+        from app.models.compliance import FinalSettlement
+        s = db.get(FinalSettlement, case.settlement_id)
+        out["settlement"] = ({"status": s.status, "total": s.total, "currency": s.currency, "items": _for_them(s.items),
+                              "last_working_day": s.last_working_day.isoformat()}
+                             if s is not None and s.status == "approved" else None)
+    from app.services import org_scope
+    ent = org_scope.entity_of(db, e)
+    if hr or viewer.id == case.manager_id:
+        out["clearance"] = {**clearance(db, case), "currency": ent.currency if ent else "INR"}
+    elif viewer.id == e.id:                                    # the person leaving: how far clearance is
+        c = clearance(db, case)
+        out["clearance"] = {"open": c["open"], "total": c["total"], "done": c["done"]}
+    if hr or viewer.id in (e.id, case.manager_id):             # Phase 14 C: what they hold, to return
+        from app.services import assets
+        out["assets"] = [assets.view(db, a) for a in assets.held_by(db, e.id)]
+    if hr:
+        out["ppe"] = ppe_register(db, e)
+        out["settlement_override"] = case.settlement_override
+        if case.settlement_id:
+            from app.models.compliance import FinalSettlement
+            s = db.get(FinalSettlement, case.settlement_id)
+            out["settlement_summary"] = ({"id": s.id, "status": s.status, "total": s.total, "currency": s.currency}
+                                         if s is not None else None)
+    return out
+
+
+# ─────────────────────────────────────────────────────────────── roadmap 21: cancel, rehire
+
+REHIRE_WARN_KINDS = ("absconding", "termination")
+
+
+def _status_back(emp: Employee, today: date) -> str:
+    """After a cancelled exit: still on probation if it hasn't ended (and they weren't confirmed)."""
+    if emp.probation_end and emp.probation_end >= today and not emp.confirmed_on:
+        return "probation"
+    return "confirmed"
+
+
+def cancel(db: Session, case: ExitCase, hr: Employee, reason: str | None) -> ExitCase:
+    """An approved exit called off (they stay, e.g. a counter-offer), while the access is still on."""
+    if case.employee_id == hr.id:
+        raise HTTPException(403, "Another HR person cancels your own exit")
+    if case.status in ("requested", "acknowledged"):
+        raise HTTPException(409, "It isn't approved yet: withdraw it instead")
+    if case.status == "completed" or case.access_off_at:
+        raise HTTPException(409, "Their access has already ended: use Rehire to bring them back")
+    if case.status != "approved":
+        raise HTTPException(409, f"This exit is {case.status}")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise _err("reason", "Write why the exit is cancelled")
+    emp = case.employee
+    case.status, case.closed_note = "cancelled", reason[:300]
+    emp.last_working_day = None
+    emp.employment_status = _status_back(emp, today_for(db, emp))
+    j = case.journey
+    if j is not None and j.status == "active":
+        now = datetime.utcnow()
+        for t in j.tasks:
+            if t.status in ("open", "blocked"):
+                t.status, t.done_at, t.done_by, t.note = "skipped", now, hr.id, "The exit was cancelled"
+        j.status = "cancelled"
+    db.commit()
+    _tell(db, [emp.id, case.manager_id] + [h.id for h in _hr(db) if h.id != hr.id], "Exit cancelled",
+          f"{emp.name}'s exit was cancelled: they stay. {reason[:200]}", f"/exits/{case.id}", hr.id)
+    from app.services import webhooks
+    webhooks.emit(db, "employee.updated", {**webhooks.employee_data(emp),
+                                           "fields": ["last_working_day", "employment_status"]})
+    return case
+
+
+def last_exit(db: Session, emp: Employee) -> ExitCase | None:
+    return (db.query(ExitCase).filter(ExitCase.employee_id == emp.id, ExitCase.status == "completed")
+            .order_by(ExitCase.id.desc()).first())
+
+
+def needs_rehire(emp: Employee) -> bool:
+    """Someone who left through an exit (a last working day, or exited): only Rehire brings them back."""
+    return not emp.is_active and (emp.last_working_day is not None or emp.employment_status == "exited")
+
+
+def rehire(db: Session, emp: Employee, hr: Employee, *, join_date: date | None = None,
+           location_id: int | None = None, designation: str | None = None, monthly_salary: float | None = None,
+           probation: bool = True, employee_code: str | None = None, confirm: bool = False,
+           request=None) -> dict:
+    """Bring back someone who left: the same record, a new joining day (payroll, attendance and leave
+    start from it), the old last working day cleared, a "rehire" entry in the job history, fresh leave
+    for this year, a set-password link (or a temporary password without an email), a face task for HR.
+    {employee_id, join_date, employment_status, invite | temp_password, warning}."""
+    import secrets as _secrets
+
+    from app.core.security import hash_password
+    from app.models.job import JobChange
+    from app.models.leave import LeaveBalance
+    from app.models.location import Location
+    from app.services import job_changes, notification_service, password_links, webhooks
+    from app.services import probation as probation_svc
+    if emp.is_active:
+        raise HTTPException(409, f"{emp.name} is already active")
+    if emp.id == hr.id:
+        raise HTTPException(403, "Another HR person rehires you")
+    case = last_exit(db, emp)
+    if case is not None and case.kind in REHIRE_WARN_KINDS and not confirm:
+        from app.core.errors import AppError
+        why = f" ({case.reason[:120]})" if case.reason else ""
+        raise AppError(409, f"{emp.name} left by {case.kind.replace('_', ' ')}{why}. Confirm to rehire anyway.",
+                       code="rehire_confirm")
+    today = today_for(db, emp)
+    joined = join_date or today
+    if location_id is not None:
+        loc = db.query(Location).filter(Location.id == location_id).first()
+        if loc is None or not loc.is_active:
+            raise _err("location_id", "Choose an active site")
+        emp.location_id = loc.id
+    code = (employee_code or "").strip()
+    if code and code != emp.employee_code:
+        taken = (db.query(Employee.id).execution_options(skip_scope=True)
+                 .filter(Employee.employee_code == code, Employee.id != emp.id).first())
+        if taken:
+            raise _err("employee_code", f"Employee code {code} is already taken")
+        emp.employee_code = code
+    before = job_changes.snapshot(emp)
+    old = {"join_date": emp.join_date.date().isoformat() if emp.join_date else None,
+           "last_working_day": emp.last_working_day.isoformat() if emp.last_working_day else None,
+           "exit_id": case.id if case else None, "exit_kind": case.kind if case else None}
+    if designation and designation.strip():
+        emp.designation = designation.strip()[:100]
+    if monthly_salary is not None:
+        emp.monthly_salary = float(monthly_salary)
+    emp.is_active = True
+    emp.last_working_day = None
+    emp.join_date = datetime.combine(joined, datetime.min.time())
+    emp.must_change_password = False
+    # the old stint's open probation reviews end; a new probation from the new joining day
+    for r in probation_svc._open(db, emp):
+        r.status = "cancelled"
+    emp.employment_status = "confirmed"
+    if probation:
+        probation_svc.start(db, emp, start_day=joined, commit=False)
+    else:
+        emp.confirmed_on, emp.probation_end = joined, None
+    # fresh leave from the new joining day: this year's (and later) balances are made again
+    db.query(LeaveBalance).filter(LeaveBalance.employee_id == emp.id, LeaveBalance.year >= joined.year).delete()
+    after = job_changes.snapshot(emp)
+    changed = {k: after[k] for k in after if before.get(k) != after.get(k)}
+    ts = datetime.utcnow()
+    db.add(JobChange(employee_id=emp.id, kind="rehire", effective_date=joined,
+                     before={**old, **{k: before.get(k) for k in changed}},
+                     after={"join_date": joined.isoformat(), **changed}, status="applied",
+                     proposed_by=hr.id, decided_by=hr.id, decided_at=ts, applied_at=ts, source="manual",
+                     reason="Rehired"))
+    temp = None
+    emp.hashed_password = hash_password(_secrets.token_urlsafe(32))      # the old password is not reused
+    if emp.has_email:
+        emp.password_pending_at = ts
+    else:
+        from app.services.bulk_import import temp_password
+        temp = temp_password()
+        emp.hashed_password, emp.must_change_password = hash_password(temp), True
+    db.commit()
+    db.refresh(emp)
+    invite = None
+    if emp.has_email:
+        out = password_links.issue(db, emp, "invite", request=request, by_employee=hr.id)
+        invite = {"emailed": out["emailed"], "url": None if out["emailed"] else out["url"],
+                  "expires_at": out["expires_at"]}
+    for h in _hr(db):
+        notification_service.notify(db, h.id, "Enrol a face again",
+                                    f"{emp.name} was rehired. Their face was removed when they left: enrol it "
+                                    "again so the cameras know them.", category="attendance",
+                                    link="/face-attendance", created_by=hr.id, commit=False)
+    db.commit()
+    webhooks.emit(db, "employee.rehired", {**webhooks.employee_data(emp), "previous": old})
+    warning = (f"Rehired after {case.kind.replace('_', ' ')}."
+               if case is not None and case.kind in REHIRE_WARN_KINDS else None)
+    return {"employee_id": emp.id, "join_date": joined.isoformat(), "employment_status": emp.employment_status,
+            "invite": invite, "temp_password": temp, "warning": warning}

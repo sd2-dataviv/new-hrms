@@ -1,0 +1,77 @@
+{% extends "_base_letter.html" %}
+{% set months = ['', 'January','February','March','April','May','June','July','August','September','October','November','December'] %}
+
+{% block title %}{% if payroll.is_contractor %}CONTRACTOR STATEMENT{% else %}SALARY SLIP{% endif %}{% endblock %}
+{% block subtitle %}Pay Period: {{ months[payroll.month] }} {{ payroll.year }}{% endblock %}
+
+{% block content %}
+  <table class="info">
+    <tr><td class="k">Employee Name</td><td>{{ employee.name }}</td>
+        <td class="k">Employee ID</td><td>{{ employee.code or employee.id }}</td></tr>
+    <tr><td class="k">Designation</td><td>{{ employee.designation }}</td>
+        <td class="k">{% if payroll.agency %}Agency{% else %}Department{% endif %}</td><td>{{ payroll.agency or employee.department }}</td></tr>
+    {% if payroll.pay_basis and payroll.pay_basis != 'monthly' %}
+    <tr><td class="k">Pay basis</td><td>{{ payroll.pay_basis | capitalize }}</td>
+        <td class="k">Rate</td><td>{{ currency_label }} {{ payroll.pay_rate | inr }} / {{ 'day' if payroll.pay_basis == 'daily' else 'hour' }}</td></tr>
+    {% endif %}
+    <tr><td class="k">Pay Period</td><td>{{ months[payroll.month] }} {{ payroll.year }}</td>
+        {% if payroll.paid_days is not none %}
+        <td class="k">Paid days</td><td>{{ payroll.paid_days | round(2) }} / {{ payroll.days_in_month }}</td></tr>
+    <tr><td class="k">Loss of pay (unpaid days)</td><td>{{ payroll.lop_days | round(2) }}</td>
+        <td class="k">Late days</td><td>{{ payroll.late_days or 0 }} ({{ payroll.late_allowed }} allowed{% if payroll.late_deduction %}; {{ currency_label }} {{ payroll.late_deduction | inr }} less{% endif %})</td></tr>
+        {% else %}
+        <td class="k">Worked (hrs)</td><td>{{ payroll.active_hours }} / {{ payroll.expected_hours }}</td></tr>
+        {% endif %}
+  </table>
+
+  <table class="data">
+    <tr>
+      <th>Earnings</th><th class="num">Amount ({{ currency_label }})</th>
+    </tr>
+    <tr><td>Basic Salary ({% if payroll.paid_days is not none %}{{ payroll.paid_days | round(2) }} of {{ payroll.days_in_month }} days{% else %}attendance-prorated{% endif %})</td><td class="num">{{ payroll.basic_salary | inr }}</td></tr>
+    {% if payroll.hra %}<tr><td>House Rent Allowance (HRA)</td><td class="num">{{ payroll.hra | inr }}</td></tr>{% endif %}
+    <tr><td>Bonus / Performance Pay</td><td class="num">{{ payroll.bonus | inr }}</td></tr>
+    {% if payroll.overtime_pay and payroll.overtime_pay > 0 %}
+    <tr><td>Overtime Pay (the shift's overtime rate)</td><td class="num">{{ payroll.overtime_pay | inr }}</td></tr>
+    {% endif %}
+    <tr class="total"><td>Gross Earnings (A)</td><td class="num">{{ payroll.gross_salary | inr }}</td></tr>
+  </table>
+
+  <table class="data">
+    <tr>
+      <th>Deductions</th><th class="num">Amount ({{ currency_label }})</th>
+    </tr>
+    {% if payroll.is_contractor %}
+    <tr><td>PF, ESI and TDS: handled by the agency</td><td class="num">-</td></tr>
+    {% else %}
+    <tr><td>Employee Provident Fund (12% of Basic)</td><td class="num">{{ payroll.employee_pf | inr }}</td></tr>
+    <tr><td>ESI (0.75%, if gross &#8804; {{ currency_label }} 21,000)</td><td class="num">{{ payroll.esi | inr }}</td></tr>
+    <tr><td>TDS / Income Tax</td><td class="num">{{ payroll.tds | inr }}</td></tr>
+    {% endif %}
+    {% if payroll.leave_deduction and payroll.leave_deduction > 0 %}
+    <tr><td>Loss of Pay ({{ payroll.lop_days }} day(s))</td><td class="num">{{ payroll.leave_deduction | inr }}</td></tr>
+    {% endif %}
+    {% if payroll.deductions and payroll.deductions > 0 %}
+    <tr><td>Other Deductions</td><td class="num">{{ payroll.deductions | inr }}</td></tr>
+    {% endif %}
+    <tr class="total"><td>Total Deductions (B)</td>
+        <td class="num">{{ (payroll.gross_salary - payroll.net_salary) | inr }}</td></tr>
+  </table>
+
+  <table class="data">
+    <tr class="net"><td>NET TAKE-HOME SALARY (A &minus; B)</td>
+        <td class="num">{{ currency_label }} {{ payroll.net_salary | inr }}</td></tr>
+  </table>
+
+  <div class="note">
+    Employer PF contribution of {{ currency_label }} {{ payroll.employer_pf | inr }} is paid by the Company over and above the
+    CTC and is not deducted from your salary.
+    {% if remarks %}<br>Remarks: {{ remarks }}{% endif %}
+  </div>
+{% endblock %}
+
+{% block signature %}
+  <p style="margin-top:18pt; font-size:9pt; color:#6b7280; text-align:center;">
+    This is a computer-generated salary slip and does not require a signature.
+  </p>
+{% endblock %}

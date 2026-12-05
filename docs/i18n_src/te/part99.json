@@ -1,0 +1,17 @@
+{
+"be:services/wa_selfservice:T:lt:short": "షార్ట్ లీవ్",
+"be:services/wa_selfservice:T:try_again": "దయచేసి మళ్లీ ప్రయత్నించండి",
+"be:services/wa_selfservice:T:advance": "అడ్వాన్స్",
+"be:services/wa_selfservice:T:month:1": "జనవరి",
+"be:services/wa_selfservice:T:month:2": "ఫిబ్రవరి",
+"be:services/wa_selfservice:T:month:3": "మార్చి",
+"be:services/wa_selfservice:T:month:4": "ఏప్రిల్",
+"be:services/wa_selfservice:T:month:5": "మే",
+"be:services/wa_selfservice:T:month:6": "జూన్",
+"be:services/wa_selfservice:T:month:7": "జులై",
+"be:services/wa_selfservice:T:month:8": "ఆగస్టు",
+"be:services/wa_selfservice:T:month:9": "సెప్టెంబర్",
+"be:services/wa_selfservice:T:month:10": "అక్టోబర్",
+"be:services/wa_selfservice:T:month:11": "నవంబర్",
+"be:services/wa_selfservice:T:month:12": "డిసెంబర్"
+}
