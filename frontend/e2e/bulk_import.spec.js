@@ -65,6 +65,7 @@ test('HR checks a file, imports the good rows and takes the login sheet once', a
 
   // The list shows the code and never the internal id
   await page.goto('/employees')
+  await page.getByPlaceholder('Search by name, email, code or department...').fill(CODE1)
   const all = await (await admin.get('/api/employees')).json()
   const ramesh = all.find((e) => e.employee_code === CODE1)
   await expect(page.getByTestId(`emp-code-${ramesh.id}`)).toContainText(CODE1)

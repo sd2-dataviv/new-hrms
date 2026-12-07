@@ -25,7 +25,13 @@ const saveDeviceToken = (loginId, token) => {
 }
 const uiLang = () => { try { return localStorage.getItem('lang') || 'en' } catch { return 'en' } }
 
-const AuthContext = createContext(null)
+// Where sign-in returns to: a same-site ?next= path (the AI app consent page), else the dashboard
+export function afterSignIn(search = window.location.search) {
+  const next = new URLSearchParams(search).get('next') || ''
+  return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') ? next : '/dashboard'
+}
+
+export const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
@@ -37,6 +43,7 @@ export function AuthProvider({ children }) {
     }
   })
   const [permissions, setPermissions] = useState([])
+  const [customAs, setCustomAs] = useState(null)       // 28 K: "employee" / "manager" outside a custom role's areas
   // Phase 13: /me answered (or failed) for this session. Until then a fresh sign-in does not
   // know whether it is a former employee's (alumni) read-only one; Layout waits for it.
   const [meChecked, setMeChecked] = useState(false)
@@ -55,6 +62,7 @@ export function AuthProvider({ children }) {
       .then(({ data }) => {
         if (cancelled) return
         setPermissions(data.permissions || [])
+        setCustomAs(data.custom_as || null)
         // Phase 8 A: a temporary password (bulk import) must be changed first; the
         // employee code is the other way to sign in.
         const mustChange = !!data.must_change_password
@@ -132,8 +140,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem('user', JSON.stringify(userData))
     setUser(userData)
     // AI-3: back to where sign-in was asked for (the AI app consent page), same-site paths only
-    const next = new URLSearchParams(window.location.search).get('next') || ''
-    navigate(next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') ? next : '/dashboard')
+    navigate(afterSignIn())
   }
 
   // Phase 17 A: a sign-in that needs a second step answers { mfa_required, mfa_token,
@@ -196,7 +203,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, permissions, can, login, finishLogin, startSession, register, logout, passwordChanged, meChecked,
+    <AuthContext.Provider value={{ user, permissions, can, customAs, login, finishLogin, startSession, register, logout, passwordChanged, meChecked,
       clearVerifyEmail }}>
       {children}
     </AuthContext.Provider>

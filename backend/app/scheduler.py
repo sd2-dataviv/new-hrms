@@ -236,6 +236,19 @@ def _controls_job():
         db.close()
 
 
+def _controls_catch_up_job():
+    """Once after start: the nightly run, if the machine was off at 00:20 UTC (missed days stay missing)."""
+    from app.core.database import SessionLocal
+    from app.services import controls
+
+    db = SessionLocal()
+    try:
+        if not controls.done_today(db):
+            controls.nightly(db)
+    finally:
+        db.close()
+
+
 def _helpdesk_job():
     """Every 15 minutes: helpdesk reminders, escalations, and closing solved tickets. Phase 14 B."""
     from app.core.database import SessionLocal
@@ -715,7 +728,9 @@ def _add_jobs() -> None:
     _add(_gate_job, "gate", trigger="interval", minutes=15, max_instances=1, coalesce=True)            # 33
     _add(_field_job, "field_live", trigger="interval", minutes=5, max_instances=1, coalesce=True)     # 35 C
     _add(_controls_job, "security_controls", trigger=CronTrigger(hour=0, minute=20, timezone="UTC"),
-         max_instances=1, coalesce=True)                                                                # 35 B
+         max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)                                   # 35 B
+    _add(_controls_catch_up_job, "security_controls_catch_up", trigger="date",
+         run_date=datetime.now(timezone.utc) + timedelta(minutes=2))
     _add(_assets_job, "asset_alerts", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # Phase 14 C
     _add(_recruit_retention_job, "recruit_retention",
          trigger=CronTrigger(hour=3, minute=45, timezone="Asia/Kolkata"))                              # 29 C

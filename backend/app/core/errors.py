@@ -125,6 +125,29 @@ def _field_errors(exc) -> list[dict]:
     return out
 
 
+_DB_REFUSED = {   # pgcode / SQLite text -> status, code, words
+    "23503": (422, "bad_reference", "Something this refers to does not exist. Check the ids sent."),
+    "23505": (409, "already_exists", "This already exists."),
+    "23502": (422, "missing_value", "A required value is missing."),
+    "23514": (422, "value_not_allowed", "A value is not allowed."),
+}
+_SQLITE = {"FOREIGN KEY": "23503", "UNIQUE": "23505", "NOT NULL": "23502", "CHECK": "23514"}
+
+
+def known_db_error(exc: Exception) -> tuple[int, str, str] | None:
+    """Input the database refused (a 4xx), or a full connection pool (503); None for a real fault."""
+    from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeout
+    text = f"{exc} {getattr(exc, 'orig', '') or ''}"
+    if "cannot contain NUL" in text:
+        return 400, "bad_characters", "The request has a character that is not allowed (NUL)."
+    if isinstance(exc, IntegrityError):
+        pg = getattr(exc.orig, "pgcode", None) or next((c for k, c in _SQLITE.items() if f"{k} constraint" in text), None)
+        return _DB_REFUSED.get(pg)
+    if isinstance(exc, PoolTimeout):
+        return 503, "busy", "The server is busy right now. Please try again in a moment."
+    return None
+
+
 def install(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
@@ -142,12 +165,19 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception):
         rid = _rid(request)
+        known = known_db_error(exc)
+        if known and known[0] < 500:
+            log.warning("%s on %s %s [request %s]: %s", known[1], request.method, request.url.path, rid,
+                        type(exc).__name__)
+            return problem(request, known[0], known[2], known[1])
         log.exception("Unhandled error on %s %s [request %s]", request.method, request.url.path, rid)
         try:        # Go-live Stage 4: recorded and alerted (throttled); only the path, the reference, the error type
             from app.services import monitoring
             monitoring.server_error(request.url.path, rid, exc)
         except Exception:  # noqa: BLE001
             pass
+        if known:
+            return problem(request, known[0], known[2], known[1], headers={"Retry-After": "5"})
         return problem(request, 500, "Something went wrong on our side. Please try again; if it keeps happening, "
                                      f"tell HR support the reference {rid}.", "internal_error")
 

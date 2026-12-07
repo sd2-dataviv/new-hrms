@@ -23,6 +23,7 @@ import { LanguagePicker, useI18n } from '../i18n'
 import { syncPush } from '../services/push'   // 34 E1
 import { FieldTracker } from './fieldCommon'  // 34 I1: location while on duty, app open, agreed
 import { isNative } from '../native'   // 34 E2
+import RoleForPage from './RoleForPage'   // 28 K
 
 const titleFor = (pathname) => {
   if (pathname === '/employees/import') return 'Bulk import'
@@ -166,7 +167,7 @@ export default function Layout() {
             <MfaSetupBanner />
             <PlanBanner />
             <VerifyEmailBanner />
-            <ErrorBoundary key={pathname}><ConsentGate><Outlet /></ConsentGate></ErrorBoundary>
+            <ErrorBoundary key={pathname}><ConsentGate><RoleForPage><Outlet /></RoleForPage></ConsentGate></ErrorBoundary>
           </div>
         </main>
       </div>

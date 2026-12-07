@@ -167,7 +167,7 @@ def test_recovery_codes_are_single_use(db):  # noqa: F811
 def test_mfa_token_is_not_an_access_token(db):  # noqa: F811
     emp = person(db, "Token")
     tok = mfa.mfa_token(emp, setup=False)
-    assert "sub" not in mfa.jwt.get_unverified_claims(tok)
+    assert "sub" not in mfa.jwt.decode(tok, options={"verify_signature": False})
     assert mfa.read_mfa_token(db, tok) == (emp, False)
     with pytest.raises(Exception):
         mfa.read_mfa_token(db, "nonsense")

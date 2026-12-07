@@ -732,6 +732,16 @@ def signup_config(db: Session = Depends(get_db)):
     return portal_config(db)
 
 
+def _custom_as(db: Session, user: Employee) -> str | None:
+    """28 K: how a custom-role HR person sees pages outside their areas: as a manager (people report to them)
+    or an employee. None for everyone else."""
+    if user.role != "admin" or not user.hr_access_role_id:
+        return None
+    team = db.query(Employee.id).execution_options(skip_scope=True).filter(
+        Employee.reporting_manager_id == user.id, Employee.is_active == True).first()  # noqa: E712
+    return "manager" if team else "employee"
+
+
 @router.get("/me")
 def me(
     current_user: Employee = Depends(get_current_user),
@@ -758,6 +768,7 @@ def me(
         "has_email": current_user.has_email,
         "must_change_password": bool(current_user.must_change_password),
         "permissions": [] if not current_user.is_active else permissions,
+        "custom_as": _custom_as(db, current_user),                 # 28 K: a page outside the role's areas
         "alumni": not current_user.is_active,                     # Phase 13: a former employee's read-only login
         "employment_status": current_user.employment_status,
         "last_working_day": current_user.last_working_day.isoformat() if current_user.last_working_day else None,

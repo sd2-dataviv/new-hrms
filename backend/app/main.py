@@ -174,6 +174,8 @@ app.include_router(access_reviews_router.router, prefix="/api")
 app.include_router(access_reviews_router.evidence, prefix="/api")
 from app.routers import security_controls as security_controls_router  # noqa: E402  35 B
 app.include_router(security_controls_router.router, prefix="/api")
+from app.routers import hr_access_roles as hr_access_roles_router  # noqa: E402  28 K
+app.include_router(hr_access_roles_router.router, prefix="/api")
 app.include_router(payroll.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")

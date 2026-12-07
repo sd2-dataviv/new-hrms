@@ -21,7 +21,7 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.permissions import HR_ROLE_LABELS, hr_role_of
+from app.services.hr_access_roles import label_of as _hr_access_label   # 28 K: a custom role's name
 from app.models.audit_log import AuditLog
 from app.models.employee import Employee
 from app.services import access_review as ar
@@ -104,7 +104,7 @@ def people_and_roles(db: Session) -> bytes:
     ways = ar.two_step_map(db)
     scopes = ar.hr_scope_labels(db)
     names = {e.id: e.name for e in people}
-    rows = [[e.id, e.employee_code or "", e.name, e.email, e.role, HR_ROLE_LABELS.get(hr_role_of(e), "") if
+    rows = [[e.id, e.employee_code or "", e.name, e.email, e.role, (_hr_access_label(e) or "") if
              e.role == "admin" else "", (scopes.get(e.id, "Group HR") if e.role == "admin" else ""),
              "yes" if e.is_active else "no", e.department or "", names.get(e.reporting_manager_id, ""),
              "/".join(ways.get(e.id, [])) or "off", _iso(signed.get(e.id)),
@@ -135,7 +135,7 @@ def admin_accounts(db: Session) -> bytes:
     rows = []
     for e in _q(db, Employee).filter(Employee.role == "admin").order_by(Employee.name):
         s = sec.get(e.id)
-        rows.append(["HR", e.id, e.name, e.email, HR_ROLE_LABELS.get(hr_role_of(e), ""), scopes.get(e.id, "Group HR"),
+        rows.append(["HR", e.id, e.name, e.email, _hr_access_label(e) or "", scopes.get(e.id, "Group HR"),
                      "yes" if e.is_active else "no", "/".join(ways.get(e.id, [])) or "off", _iso(signed.get(e.id)),
                      _iso(s.locked_until) if s else "", _iso(s.password_changed_at) if s else ""])
     for u in _q(db, SystemUser).order_by(SystemUser.name):

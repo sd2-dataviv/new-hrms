@@ -23,9 +23,14 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --only-binary=:all: -r requirements.txt && pip uninstall -y setuptools
 
+# 35 B6: a non-root user; it owns only the folders the app writes to (the file volumes mount there)
+RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
+
 # App source.
 COPY . .
+RUN mkdir -p stored_documents employee_documents && chown -R app:app stored_documents employee_documents
 
+USER 10001
 EXPOSE 8020
 
 # Run migrations, seed (idempotent — skips if already seeded), then serve.

@@ -44,4 +44,8 @@ RUN chmod +x /docker-entrypoint.d/05-hrms-mode.sh && mkdir -p /etc/nginx/hrms /e
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
+# 35 B6: nginx runs as the nginx user (Docker lets it bind 80 / 443); it writes only its config, cache and pid
+RUN sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf  && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/hrms /var/cache/nginx
+USER nginx
+
 EXPOSE 5175 80 443

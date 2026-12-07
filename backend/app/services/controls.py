@@ -657,6 +657,10 @@ def trim(db: Session, today: date | None = None) -> int:
     return n
 
 
+def done_today(db: Session) -> bool:
+    return _q(db, ControlSnapshot).filter(ControlSnapshot.day == _now().date()).first() is not None
+
+
 def nightly(db: Session) -> dict:
     sealed = digest_days(db)
     snap = snapshot(db)

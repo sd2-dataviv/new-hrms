@@ -22,7 +22,7 @@ from typing import List, Optional
 import websockets
 import websockets.exceptions
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, WebSocket
-from jose import JWTError
+from jwt import PyJWTError as JWTError
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 

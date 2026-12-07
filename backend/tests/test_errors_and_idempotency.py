@@ -153,3 +153,63 @@ def test_the_same_request_at_the_same_moment(client, monkeypatch):
     t.join(5)
     assert second.status_code == 409 and second.json()["code"] == "idempotency_in_progress"
     assert out["first"].status_code == 200 and count["n"] == 1
+
+
+def test_input_the_database_refuses_is_a_4xx_not_a_500():
+    """35 B6 API scan: NUL bytes, unknown ids and duplicates were 500s."""
+    from sqlalchemy import Column, ForeignKey, Integer, String, event
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from sqlalchemy.orm import declarative_base
+    Base = declarative_base()
+
+    class Parent(Base):
+        __tablename__ = "parent"
+        id = Column(Integer, primary_key=True)
+        name = Column(String, unique=True)
+
+    class Child(Base):
+        __tablename__ = "child"
+        id = Column(Integer, primary_key=True)
+        parent_id = Column(Integer, ForeignKey("parent.id"), nullable=False)
+
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    event.listen(eng, "connect", lambda c, _r: c.execute("PRAGMA foreign_keys=ON"))
+    Base.metadata.create_all(eng)
+    S = sessionmaker(bind=eng)
+    with S() as db:
+        db.add(Parent(id=1, name="a"))
+        db.commit()
+    app = FastAPI()
+    errors.install(app)
+
+    def write(obj):
+        with S() as db:
+            db.add(obj)
+            db.commit()
+
+    @app.post("/child")
+    def child():
+        write(Child(parent_id=999))
+
+    @app.post("/dup")
+    def dup():
+        write(Parent(name="a"))
+
+    @app.get("/nul")
+    def nul():
+        raise ValueError("A string literal cannot contain NUL (0x00) characters.")
+
+    @app.get("/pool")
+    def pool():
+        raise PoolTimeout("QueuePool limit of size 10 overflow 20 reached")
+
+    c = TestClient(app, raise_server_exceptions=False)
+    r = c.post("/child")
+    assert r.status_code == 422 and r.json()["code"] == "bad_reference"
+    r = c.post("/dup")
+    assert r.status_code == 409 and r.json()["code"] == "already_exists"
+    r = c.get("/nul")
+    assert r.status_code == 400 and r.json()["code"] == "bad_characters"
+    r = c.get("/pool")
+    assert r.status_code == 503 and r.headers["retry-after"] == "5"
+    assert "QueuePool" not in r.text

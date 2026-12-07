@@ -35,6 +35,7 @@ test('HR approves a new app and allows it; the app gets a code; it shows under C
   await allow.click()
   await expect.poll(() => back).toContain('code=')
   expect(new URL(back).searchParams.get('state')).toBe('e2e')
+  await page.waitForURL(/localhost:3333/)
 
   await page.goto('/integrations?tab=ai-apps')
   const row = page.getByTestId(`aiapp-${app.cid}`)

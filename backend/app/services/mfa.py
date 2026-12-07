@@ -25,7 +25,8 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from fastapi import HTTPException
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings

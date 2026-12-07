@@ -20,7 +20,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -403,7 +404,7 @@ def verify(db: Session, token: str) -> dict | None:
             p = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], audience=INTERNAL_AUD)
         except JWTError:
             return None
-        if p.get("aud") != INTERNAL_AUD or not p.get("sub"):      # jose lets a token without aud through
+        if p.get("aud") != INTERNAL_AUD or not p.get("sub"):      # belt and braces: the audience is checked above too
             return None
         return {"client_id": INTERNAL_CLIENT, "employee_id": int(p["sub"]), "scopes": list(SCOPES),
                 "expires_at": int(p["exp"]), "resource": resource_url(), "sid": p.get("sid")}

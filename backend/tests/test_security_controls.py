@@ -180,3 +180,12 @@ def test_evidence_pack_has_the_controls_record(db, hr):
     assert "security_controls_error.txt" not in parts
     z = zipfile.ZipFile(f)
     assert b"AWS" in z.read("evidence/register_vendors.csv")
+
+
+def test_catch_up_runs_once_a_day(db, hr, monkeypatch):
+    from app.services import vault as v
+    calls = []
+    monkeypatch.setattr(v, "resign_due", lambda db: calls.append(1) or 0)
+    assert not controls.done_today(db)
+    controls.nightly(db)
+    assert controls.done_today(db) and calls == [1]

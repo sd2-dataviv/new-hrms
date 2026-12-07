@@ -155,26 +155,92 @@ _SUBROLE_MINUS: Final[dict[str, frozenset[str]]] = {
 
 
 def hr_role_of(user) -> str | None:
-    """None for a non-HR user; else "full" / "assistant" / "payroll" / "auditor".
+    """None for a non-HR user; else "full" / "assistant" / "payroll" / "auditor" / "custom" (28 K).
     An unknown value is read as "auditor" (reads only): a typo must not widen access."""
     if getattr(user, "role", None) != "admin":
         return None
+    if getattr(user, "hr_access_role_id", None):
+        return "custom"
     r = (getattr(user, "hr_role", None) or "full").strip().lower()
     return r if r in HR_ROLES else "auditor"
 
 
+# ── Roadmap 28 K: custom HR roles ───────────────────────────────────────────
+def custom_role_of(user):
+    """The custom HR role (HRAccessRole) of an HR user, else None."""
+    if hr_role_of(user) != "custom":
+        return None
+    return getattr(user, "hr_access_role", None)
+
+
+def area_level(user, area: str) -> str:
+    """none / view / change of a custom-role user in an area (28 K)."""
+    r = custom_role_of(user)
+    return ((r.areas or {}).get(area) or "none") if r is not None else "none"
+
+
+def has_switch(user, switch: str) -> bool:
+    r = custom_role_of(user)
+    return bool(r is not None and (r.switches or {}).get(switch))
+
+
+# the 17 C areas, for a custom role: which 28 K area opens each
+_LEGACY_AREA = {"pay": "payroll", "performance": "performance", "helpdesk": "helpdesk", "privacy": "privacy"}
+
+
 def hr_area_allowed(user, area: str) -> bool:
-    """May this HR user work in this area (pay, performance, helpdesk, privacy, hr_roles)? False for non-HR."""
+    """May this HR user work in this area (pay, performance, helpdesk, privacy, hr_roles)? False for non-HR.
+    A custom role (28 K) never gives HR access (hr_roles); the others follow its areas."""
     r = hr_role_of(user)
+    if r == "custom":
+        return area in _LEGACY_AREA and area_level(user, _LEGACY_AREA[area]) != "none"
     return r is not None and area not in HR_ROLE_DENIED_AREAS.get(r, frozenset())
 
 
+# 28 K: which area and level each HR permission needs in a custom role (unlisted ones: team / self, kept)
+PERMISSION_AREA: Final[dict[str, tuple[str, str]]] = {
+    ANALYTICS_ORG_READ: ("reports", "view"), AI_QUERY: ("reports", "view"), ALERT_RUN: ("reports", "change"),
+    EMPLOYEE_READ_ALL: ("employees", "view"), EMPLOYEE_WRITE: ("employees", "change"),
+    EMPLOYEE_DELETE: ("employees", "change"),
+    DOCUMENT_GENERATE: ("documents", "change"), DOCUMENT_MANAGE: ("documents", "change"),
+    LEAVE_READ_ALL: ("leave", "view"), LEAVE_APPROVE: ("leave", "change"),
+    PAYROLL_READ_ALL: ("payroll", "view"), PAYROLL_COMPUTE: ("payroll", "change"),
+    TASK_READ_ALL: ("performance", "view"), TASK_ASSIGN: ("performance", "change"),
+    REVIEW_GENERATE: ("performance", "change"),
+    NOTIFICATION_SEND: ("organisation", "change"), DEPARTMENT_MANAGE: ("organisation", "change"),
+    AUDIT_READ: ("security", "view"),
+    POLICY_WRITE: ("attendance", "change"), SHIFT_MANAGE: ("attendance", "change"),
+    TIMESHEET_REOPEN: ("attendance", "change"),
+    GATE_DESK: ("gate_assets", "view"),
+}
+
+
+def _custom_permissions(user, base: frozenset[str]) -> frozenset[str]:
+    from app.core.access_areas import AREAS, level_ok
+    role = custom_role_of(user)
+    areas = (role.areas or {}) if role is not None else {}
+    keep = {p for p in base if p not in PERMISSION_AREA or level_ok(areas.get(PERMISSION_AREA[p][0]),
+                                                                      PERMISSION_AREA[p][1])}
+    marks = {"hr.custom"}
+    for k in AREAS:
+        lv = areas.get(k)
+        if lv in ("view", "change"):
+            marks.add(f"area.{k}.view")
+        if lv == "change":
+            marks.add(f"area.{k}.change")
+    marks |= {f"switch.{k}" for k, v in ((role.switches or {}) if role is not None else {}).items() if v}
+    return frozenset(keep | marks)
+
+
 def permissions_for_user(user) -> frozenset[str]:
-    """The role's permissions, narrowed by the HR sub-role, plus a marker "hr.<sub-role>" for HR users."""
+    """The role's permissions, narrowed by the HR sub-role, plus a marker "hr.<sub-role>" for HR users.
+    28 K: a custom role keeps what its areas allow, with markers "area.<key>.view|change" and "switch.<key>"."""
     base = permissions_for(getattr(user, "role", ""))
     if getattr(user, "gate_location_id", None) or getattr(user, "role", None) == "admin":
         base = base | {GATE_DESK}                        # roadmap 33: keeps the gate
     r = hr_role_of(user)
     if r is None:
         return base
+    if r == "custom":
+        return _custom_permissions(user, base)
     return (base - _SUBROLE_MINUS.get(r, frozenset())) | {f"hr.{r}"}

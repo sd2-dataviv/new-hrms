@@ -17,6 +17,7 @@
 #   PUBLIC_HTTPS_PORT  files mode: the HTTPS port users reach, if not 443 (for the redirect)
 #   HSTS_MAX_AGE    files / proxy mode, seconds (default 31536000 = 1 year; 0 = no HSTS header)
 #   HSTS_INCLUDE_SUBDOMAINS  true to add includeSubDomains (default false)
+#   CLOUDFLARE_ANALYTICS  on to allow Cloudflare's Web Analytics beacon in the CSP (default off)
 #   ICLOCK_ALLOW    who may push biometric punches to /iclock and /api/iclock: "all"
 #                   (default) or IPs / CIDRs separated by commas or spaces, e.g.
 #                   "10.20.0.0/16, 192.168.1.50". Everyone else gets 403.
@@ -107,7 +108,12 @@ esac
   echo 'add_header Cross-Origin-Resource-Policy "same-origin" always;'
   echo 'add_header Permissions-Policy "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()" always;'
   # 35 B7: the full policy is enforced; CSP_MODE=report only reports it (a quick way back)
-  FULL="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self' wss://\$http_host ws://\$http_host; media-src 'self' blob:; worker-src 'self'; frame-src 'self' blob: https://www.youtube-nocookie.com; form-action 'self'; frame-ancestors $FRAME_ANCESTORS; object-src 'none'; base-uri 'self'"
+  # CLOUDFLARE_ANALYTICS=on: allow the Web Analytics beacon Cloudflare adds to pages it serves
+  CF_SCRIPT=""; CF_CONNECT=""
+  case "$(printf '%s' "${CLOUDFLARE_ANALYTICS:-off}" | tr 'A-Z' 'a-z')" in
+    on|true|1|yes) CF_SCRIPT=" https://static.cloudflareinsights.com"; CF_CONNECT=" https://cloudflareinsights.com" ;;
+  esac
+  FULL="default-src 'self'; script-src 'self'$CF_SCRIPT; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self' wss://\$http_host ws://\$http_host$CF_CONNECT; media-src 'self' blob:; worker-src 'self'; frame-src 'self' blob: https://www.youtube-nocookie.com; form-action 'self'; frame-ancestors $FRAME_ANCESTORS; object-src 'none'; base-uri 'self'"
   case "$(printf '%s' "${CSP_MODE:-enforce}" | tr 'A-Z' 'a-z')" in
     report) echo "add_header Content-Security-Policy \"frame-ancestors $FRAME_ANCESTORS; object-src 'none'; base-uri 'self'\" always;"
             echo "add_header Content-Security-Policy-Report-Only \"$FULL\" always;" ;;

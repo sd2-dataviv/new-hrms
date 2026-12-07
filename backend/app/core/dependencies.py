@@ -2,17 +2,21 @@ import re
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError
-from sqlalchemy.orm import Session
+from jwt import PyJWTError as JWTError
+from sqlalchemy import event
+from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.core.permissions import has_permission, hr_area_allowed, hr_role_of, permissions_for_user
+from app.core.permissions import (MANAGER_PERMISSIONS, has_permission, hr_area_allowed, hr_role_of,
+                                  permissions_for_user)
 from app.models.employee import Employee
 from app.services.audit_service import AUTHZ_DENIED, log_action, log_failure
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+_TEAM_OR_SELF = MANAGER_PERMISSIONS                    # 28 K: a manager's and everyone's own permissions
 
 # In HR-only mode a non-HR token may reach these paths and nothing else: the
 # desktop attendance agent signs in as the employee and uploads their hours.
@@ -109,6 +113,7 @@ def get_current_user(
     employee = db.query(Employee).filter(Employee.id == int(employee_id)).first()
     if employee is None:
         raise credentials_exception
+    _unnarrow(db, employee)
     # Phase 17 A: a signed-out session (not one rotated by a refresh) ends at once, not at the token's expiry.
     # Tokens without a session id (older tokens, tests) carry on.
     sid = payload.get("sid")
@@ -147,11 +152,65 @@ def get_current_user(
         # 35 B7: every file HR takes away is logged, whatever the page
         log_action(db, "hr_export", employee.id, {"path": request.url.path, "query": str(request.query_params)[:300]},
                    request=request, resource_type="export")
+    # 28 K: a custom HR role without this area acts as an employee (or manager) here: only their own data
+    if employee.role == "admin" and employee.hr_access_role_id:
+        narrow_for_role(request, employee, db)
     # Phase 6 A: an HR Head limited to some entities sees only their people,
     # on every query of this request (services/org_scope.py).
     from app.services import org_scope
     org_scope.apply(db, employee)
     return employee
+
+
+# ─────────────────────────────────────────────────────────────── 28 K: custom HR roles on shared routes
+_NARROWED = "custom_role_narrowed"          # db.info: {employee id: the role used in this request}
+
+
+def narrow_for_role(request: Request, user: Employee, db: Session) -> None:
+    """A route of an area the person's custom role doesn't reach (at the level the method needs, or without
+    the switch) runs for them as for an employee, or a manager if people report to them: their own data,
+    their team's. The role is set for this request only (never written); HR-only routes then refuse with the
+    role's reason (require_admin / require_permission)."""
+    from app.core import access_areas as aa
+    from app.core.permissions import area_level, custom_role_of, has_switch
+    role = custom_role_of(user)
+    if role is None:
+        return
+    area, level, switch = aa.need(request.method, request.url.path)
+    if area is None or (aa.level_ok(area_level(user, area), level) and (switch is None or has_switch(user, switch))):
+        return
+    try:
+        custom_role_guard(request, user, db, log=False)
+    except HTTPException as e:
+        request.state.custom_role_detail = e.detail
+    has_team = db.query(Employee.id).execution_options(skip_scope=True).filter(
+        Employee.reporting_manager_id == user.id, Employee.is_active == True).first() is not None  # noqa: E712
+    as_role = "manager" if has_team else "employee"
+    db.info.setdefault(_NARROWED, {})[user.id] = as_role
+    set_committed_value(user, "role", as_role)
+
+
+def _unnarrow(db: Session, employee: Employee) -> None:
+    """A session used again (tests): the person's real role back before this request's own check."""
+    if db.info.get(_NARROWED, {}).pop(employee.id, None) is not None:
+        db.expire(employee, ["role"])
+
+
+@event.listens_for(Employee, "refresh")
+def _keep_narrowed(target, context, attrs):
+    """After a commit reloads the person, the narrowed role stays for the rest of the request."""
+    sess = object_session(target)
+    as_role = sess.info.get(_NARROWED, {}).get(target.id) if sess is not None else None
+    if as_role is not None and (attrs is None or "role" in attrs):
+        set_committed_value(target, "role", as_role)
+
+
+def _refuse_narrowed(request: Request, user: Employee, db: Session) -> None:
+    detail = getattr(request.state, "custom_role_detail", None)
+    if detail and db.info.get(_NARROWED, {}).get(user.id):
+        log_failure(db, AUTHZ_DENIED, user.id, request=request,
+                    details={"reason": "custom_role", "path": request.url.path, "method": request.method})
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
 
 def auditor_guard(request: Request, user: Employee, db: Session) -> None:
@@ -218,6 +277,7 @@ def require_admin(
     db: Session = Depends(get_db),
 ) -> Employee:
     if current_user.role != "admin":
+        _refuse_narrowed(request, current_user, db)          # 28 K: the custom role's reason
         # Record the attempt before refusing — a non-admin reaching for an admin
         # route is exactly the signal a security review wants to see.
         log_failure(
@@ -236,7 +296,41 @@ def require_admin(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required",
         )
+    if current_user.hr_access_role_id:
+        custom_role_guard(request, current_user, db)
     return current_user
+
+
+_LEVEL_WORD = {"view": "see", "change": "change"}
+
+
+def custom_role_guard(request: Request, user: Employee, db: Session, log: bool = True) -> None:
+    """Roadmap 28 K: an HR route for a custom-role user needs its area at View (reads) or Change (changes),
+    and the approve / download switch where money leaves or a file is taken away. No area: refused."""
+    from app.core import access_areas as aa
+    from app.core.permissions import area_level, custom_role_of, has_switch
+    role = custom_role_of(user)
+    if role is None:
+        return
+    path = request.url.path
+    area, level, switch = aa.need(request.method, path)
+    ok = area is not None and aa.level_ok(area_level(user, area), level) and (switch is None or has_switch(user, switch))
+    if ok:
+        return
+    if log:
+        log_failure(db, AUTHZ_DENIED, user.id, request=request,
+                    details={"reason": "custom_role", "role": role.name, "area": area, "level": level,
+                             "switch": switch, "path": path, "method": request.method})
+    if area is None:
+        what = "this page"
+    elif switch == "approve":
+        what = "approving and paying out"
+    elif switch == "download" and aa.level_ok(area_level(user, area), level):
+        what = "downloading files"
+    else:
+        what = f"{_LEVEL_WORD[level]} {aa.AREAS[area][0]}"
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Your HR role ({role.name}) does not let you {what}")
 
 
 def require_permission(permission: str):
@@ -255,6 +349,7 @@ def require_permission(permission: str):
         db: Session = Depends(get_db),
     ) -> Employee:
         if not has_permission(current_user.role, permission):
+            _refuse_narrowed(request, current_user, db)
             log_failure(
                 db,
                 AUTHZ_DENIED,
@@ -272,6 +367,8 @@ def require_permission(permission: str):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Requires permission: {permission}",
             )
+        if current_user.hr_access_role_id and permission not in _TEAM_OR_SELF:
+            custom_role_guard(request, current_user, db)
         return current_user
 
     return _check

@@ -75,7 +75,7 @@ test('policies offer the security category; learning offers the HR-access rule',
   const bad = cspWatch(page)
   await loginAs('admin')
   await page.goto('/hr-policies')
-  await expect(page.getByRole('button', { name: 'Information security' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Information security' }).first()).toBeVisible()
   await page.goto('/learning/admin')
   await expect(page.getByRole('heading').first()).toBeVisible()
   for (const path of ['/dashboard', '/employees', '/payroll', '/field/team', '/report-builder', '/privacy/admin']) {

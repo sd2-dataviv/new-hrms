@@ -42,7 +42,7 @@ services:
     image: hr-backend:${E2E_TAG:-e2e}            # has fastapi + uvicorn; the stub lives in tests/
     command: ["uvicorn", "face_stub:app", "--app-dir", "/app/tests/face_stub", "--host", "0.0.0.0", "--port", "9000"]
     ports:
-      - "${E2E_FACE_PORT:-9031}:9000"   # tests set the recognised identity via /stub/identity
+      - "127.0.0.1:${E2E_FACE_PORT:-9031}:9000"   # this computer only (35 B6); tests set the identity via /stub/identity
     depends_on:
       - backend                      # backend builds the shared image
 
@@ -76,7 +76,7 @@ services:
       SMTP_USER: ""                              # no emails
       HR_ALERT_EMAIL: ""
     ports:
-      - "${E2E_API_PORT:-8031}:8020"
+      - "127.0.0.1:${E2E_API_PORT:-8031}:8020"     # this computer only (35 B6): users go through the web port
     depends_on:
       db:
         condition: service_healthy
@@ -112,7 +112,7 @@ services:
       SMTP_USER: ""
       HR_ALERT_EMAIL: ""
     ports:
-      - "${E2E_HR_API_PORT:-8032}:8020"
+      - "127.0.0.1:${E2E_HR_API_PORT:-8032}:8020"  # this computer only (35 B6)
     depends_on:
       - backend
 

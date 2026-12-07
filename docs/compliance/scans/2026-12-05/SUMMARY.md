@@ -27,7 +27,7 @@ No secret values appear in this folder:
 | 11, 13 | cross-spawn, nanoid, source-map-js (frontend build tools) | `npm audit fix`; nothing CRITICAL is left |
 | 20 | ZAP 90004 | `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin` added; COEP is accepted as not set (it would break the OSM tiles) |
 
-**Still open.** These are listed as actions in the HRMS (/security/registers → Actions, source "scan"):
+**Still open** (2026-12-07: all done or ready, see `../2026-12-07/SUMMARY.md`). These are listed as actions in the HRMS (/security/registers → Actions, source "scan"):
 - #3: the 5185 SECRET_KEY is written in `docker-compose.5185.yml`. It must move to the git-ignored `.env` before any commit or push.
 - #1: Capacitor 8.6.3 plus a tar override, then rebuild the APK when mobile work resumes.
 - #4: replace python-jose with PyJWT.

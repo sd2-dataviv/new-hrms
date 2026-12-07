@@ -43,6 +43,7 @@ class AccessReviewItem(Base):
     email         = Column(String(100), nullable=True)
     role          = Column(String(20), nullable=False)
     hr_role       = Column(String(12), nullable=True)
+    hr_role_name  = Column(String(80), nullable=True)          # 28 K: a custom role's name then
     scope         = Column(String(200), nullable=True)
     two_step      = Column(Boolean, nullable=False, default=False)
     last_sign_in  = Column(DateTime, nullable=True)

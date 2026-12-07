@@ -116,6 +116,8 @@ class Settings(BaseSettings):
     AI_MAX_TOOL_CALLS: int = 6         # per question
     AI_TOOL_TIMEOUT_SECONDS: int = 30
     AI_TURN_TIMEOUT_SECONDS: int = 120
+    AI_MAX_RUNS: int = 8               # assistant runs at once per API worker (each holds a DB connection)
+    AI_MAX_RUNS_PER_PERSON: int = 2
     AI_RESULT_MAX_CHARS: int = 4000    # of one tool's answer, given to the model
     AI_APPROVAL_MINUTES: int = 10      # an Approve card lasts this long
     # AI-2: tools chosen by meaning (embeddings on the Ollama server); "" = by words only

@@ -1,7 +1,7 @@
 """
 Phase 17 B: OpenID Connect single sign-on (authorization code flow + PKCE).
 
-Microsoft Entra ID, Google Workspace, Okta or any OIDC provider. httpx + python-jose, nothing new.
+Microsoft Entra ID, Google Workspace, Okta or any OIDC provider. httpx + PyJWT, nothing new.
 
   start(db, provider, redirect_uri, next)   the provider's authorize URL; state, nonce and the PKCE
                                             verifier are kept server-side (SsoLoginState, 10 min, once)
@@ -33,8 +33,13 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx
-from jose import jwk, jwt
-from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
+import jwt
+from jwt import PyJWTError as JWTError
+from jwt.exceptions import (ExpiredSignatureError, ImmatureSignatureError, InvalidAudienceError,
+                            InvalidIssuedAtError, InvalidIssuerError, MissingRequiredClaimError)
+
+JWTClaimsError = (InvalidAudienceError, InvalidIssuerError, ImmatureSignatureError, InvalidIssuedAtError,
+                  MissingRequiredClaimError)
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -237,6 +242,16 @@ def _exchange(provider: SsoProvider, doc: dict, code: str, st: SsoLoginState) ->
     return body
 
 
+def _check_at_hash(claims: dict, access_token: str | None, alg: str) -> None:
+    """OIDC at_hash: the left half of the access token's hash (the alg's SHA size), base64url, when both are there."""
+    if "at_hash" not in claims or not access_token:
+        return
+    digest = hashlib.new("sha" + alg[2:], access_token.encode("ascii")).digest()
+    want = base64.urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=").decode()
+    if not hmac.compare_digest(want, str(claims["at_hash"])):
+        raise InvalidAudienceError("at_hash does not match the access token")
+
+
 def verify_id_token(provider: SsoProvider, doc: dict, id_token: str, nonce: str, access_token: str | None = None) -> dict:
     try:
         header = jwt.get_unverified_header(id_token)
@@ -247,13 +262,13 @@ def verify_id_token(provider: SsoProvider, doc: dict, id_token: str, nonce: str,
         raise SsoError("bad_token", f"The sign-in token uses an algorithm that is not allowed ({alg})")
     key = _key_for(doc, header.get("kid"), alg)
     try:
-        jwk.construct(key, alg)
+        signing_key = jwt.PyJWK(key, algorithm=alg).key
     except Exception:
         raise SsoError("bad_token", "The identity provider's signing key is not usable")
-    options = {"leeway": LEEWAY, "verify_at_hash": bool(access_token)}
     try:
-        claims = jwt.decode(id_token, key, algorithms=[alg], audience=provider.client_id,
-                            issuer=doc.get("issuer"), options=options, access_token=access_token)
+        claims = jwt.decode(id_token, signing_key, algorithms=[alg], audience=provider.client_id,
+                            issuer=doc.get("issuer"), leeway=LEEWAY)
+        _check_at_hash(claims, access_token, alg)
     except ExpiredSignatureError:
         raise SsoError("token_expired", "The sign-in took too long. Please try again.")
     except JWTClaimsError as exc:

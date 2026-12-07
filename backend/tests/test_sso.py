@@ -17,7 +17,8 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from jose import jwk, jwt
+import jwt
+from jwt.algorithms import ECAlgorithm, RSAAlgorithm
 
 import app.models.sso  # noqa: F401  (the tables, before the db fixture's create_all)
 from app.core.rate_limit import limiter
@@ -50,9 +51,8 @@ class FakeIdP:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048) if alg == "RS256" \
             else ec.generate_private_key(ec.SECP256R1())
         self.kid = "key-1"
-        pub = self.key.public_key().public_bytes(serialization.Encoding.PEM,
-                                                 serialization.PublicFormat.SubjectPublicKeyInfo)
-        self.jwk = {**jwk.construct(pub, alg).to_dict(), "kid": self.kid, "use": "sig"}
+        algo = RSAAlgorithm if alg.startswith("RS") else ECAlgorithm
+        self.jwk = {**algo.to_jwk(self.key.public_key(), as_dict=True), "alg": alg, "kid": self.kid, "use": "sig"}
         self.hits = {"discovery": 0, "jwks": 0, "token": 0}
         self.id_token = None
         self.token_requests = []
@@ -416,3 +416,14 @@ def test_callback_from_another_browser_is_refused(db, idp, client):
     state, nonce, _q = begin(client, p)
     idp.id_token = idp.mint(nonce)
     assert client.post("/api/sso/callback", json={"code": "good-code", "state": state}).status_code == 200
+
+
+def test_at_hash_is_checked_when_present():
+    import base64
+    import hashlib
+    from app.services.sso import JWTClaimsError, _check_at_hash
+    good = base64.urlsafe_b64encode(hashlib.sha256(b"tok").digest()[:16]).rstrip(b"=").decode()
+    _check_at_hash({"at_hash": good}, "tok", "RS256")
+    _check_at_hash({}, "tok", "RS256")                          # no claim: nothing to check
+    with pytest.raises(JWTClaimsError):
+        _check_at_hash({"at_hash": good}, "other", "RS256")

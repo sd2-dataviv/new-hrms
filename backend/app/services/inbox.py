@@ -134,8 +134,26 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(access_review.inbox_items(db, user))
     out.extend(_probation_items(db, user, hr, mine, team))              # Phase 12
     out.extend(_internship_items(db, user, hr))                         # internships (§11)
+    out = _for_custom_role(db, user, out)
     out.sort(key=lambda i: (not i["overdue"], i["created_at"] or ""))
     return out
+
+
+# 28 K: the area of each HR item; a custom role sees only its areas' items (and its own team's)
+_KIND_AREA = {"leave": "leave", "overtime": "attendance", "correction": "attendance", "access_request": "employees",
+              "probation_review": "joining", "probation_decision": "joining", "internship_review": "joining",
+              "exit": "joining", "unmatched_faces": "attendance", "payroll_draft": "payroll",
+              "login_sheet": "employees", "incident": "attendance", "webhook_failing": "organisation"}
+
+
+def _for_custom_role(db: Session, user: Employee, items: list[dict]) -> list[dict]:
+    from app.core.permissions import area_level, custom_role_of
+    if custom_role_of(user) is None:
+        return items
+    team = {i for (i,) in db.query(Employee.id).execution_options(skip_scope=True)
+            .filter(Employee.reporting_manager_id == user.id)}
+    return [i for i in items if i["kind"] not in _KIND_AREA or area_level(user, _KIND_AREA[i["kind"]]) != "none"
+            or (i.get("employee") or {}).get("id") in team]
 
 
 def _probation_items(db: Session, user: Employee, hr: bool, mine, team: set | None = None) -> list[dict]:

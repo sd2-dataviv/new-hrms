@@ -49,7 +49,8 @@ import threading
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, Request
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 

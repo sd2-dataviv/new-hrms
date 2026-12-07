@@ -137,7 +137,7 @@ class EmployeeUpdate(BaseModel):
     date_of_birth: Optional[date] = None                       # Phase 16 B (HR); null clears it
     gender: Optional[Literal["female", "male", "other"]] = None   # 28 J (HR): used only for PT
     # Phase 17 C: the HR sub-role of an HR user (full HR only; nobody changes their own); null = full HR
-    hr_role: Optional[Literal["full", "assistant", "payroll", "auditor"]] = None
+    hr_role: Optional[str] = Field(None, pattern=r"^(full|assistant|payroll|auditor|custom:\d{1,9})$")  # 28 K
 
     @field_validator("date_of_birth")
     @classmethod
@@ -213,7 +213,8 @@ class EmployeeResponse(BaseModel):
     gender: Optional[str] = None                      # 28 J
     show_birthday: bool = True
     show_work_anniversary: bool = True
-    hr_role: Optional[str] = None             # Phase 17 C: HR users: full / assistant / payroll / auditor
+    hr_role: Optional[str] = None             # Phase 17 C: HR users: full / assistant / payroll / auditor / custom:<id>
+    hr_role_label: Optional[str] = None       # 28 K: the built-in label or the custom role's name
     masked_fields: Optional[list[str]] = None  # Phase 17 C: the fields shown masked ("••••") to this viewer
     email_verified_at: Optional[datetime] = None   # roadmap 18 D: a right code proved the email / phone
     password_pending_at: Optional[datetime] = None  # roadmap 20: invited, the password not set yet

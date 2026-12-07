@@ -362,3 +362,31 @@ def test_an_empty_answer_is_asked_once_more(db, hr):  # noqa: F811
     evs = events(agent.stream("aaj kaun aaya?", db, hr, [], "tok", toolbox=FakeBox(), llm=model))
     assert "".join(e.get("text", "") for e in evs) == "Aaj sab aaye." and len(model.seen) == 2
     assert model.seen[1]["messages"][-1]["role"] == "user"
+
+
+def test_assistant_runs_at_once_are_capped(monkeypatch):
+    """35 B6 API scan: many open AI streams used up the DB pool; now 2 per person, AI_MAX_RUNS in all."""
+    import gc
+    from app.core.config import settings
+    from app.core.errors import AppError
+    from app.routers import llm
+    monkeypatch.setattr(settings, "AI_MAX_RUNS", 3)
+    monkeypatch.setattr(settings, "AI_MAX_RUNS_PER_PERSON", 2)
+    llm._RUNS.clear()
+    a = llm._guarded(iter(["x"]), 1); llm._start_run(1)
+    llm._start_run(1)
+    with pytest.raises(AppError) as e:
+        llm._start_run(1)
+    assert e.value.status_code == 429 and e.value.code == "ai_busy"
+    llm._start_run(2)
+    with pytest.raises(AppError):
+        llm._start_run(3)                      # the whole server is at the cap
+    assert list(a) == ["x"]                    # read to the end: released once
+    a.release()
+    assert llm._RUNS == {1: 1, 2: 1}
+    b = llm._guarded(iter(["y"]), 1)           # never read (the caller went away): released when dropped
+    del b
+    gc.collect()
+    assert llm._RUNS == {2: 1}
+    llm._end_run(2)
+    assert llm._RUNS == {}

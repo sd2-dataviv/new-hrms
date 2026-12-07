@@ -329,7 +329,8 @@ def _admin_view(db: Session, emp: Employee) -> dict:
             .order_by(LoginEvent.at.desc()).first())
     from app.services import mfa
     return {"id": emp.id, "name": emp.name, "email": emp.email, "hr_role": emp.hr_role or "full",
-            "hr_role_label": HR_ROLE_LABELS.get(emp.hr_role or "full", "Full HR"),
+            "hr_role_label": (emp.hr_access_role.name if emp.hr_access_role_id and emp.hr_access_role
+                              else HR_ROLE_LABELS.get(emp.hr_role or "full", "Full HR")),
             "group": not rows, "company_ids": ids, "companies": [names[i] for i in ids if i in names],
             "is_active": emp.is_active, "two_step": mfa.is_enabled(db, emp),
             "last_login_at": _iso(last[0]) if last else None, **password_links.status_of(db, emp)}
@@ -409,7 +410,7 @@ def root_change_admin(admin_id: int, payload: AdminUpdate, request: Request, db:
     if "name" in data:
         emp.name = data["name"].strip()
     if "hr_role" in data:
-        emp.hr_role = data["hr_role"]
+        emp.hr_role, emp.hr_access_role_id = data["hr_role"], None     # 28 K: a built-in access replaces a custom role
     if "company_ids" in data or "group" in data:
         current = [r.entity_id for r in db.query(HRScope).filter(HRScope.employee_id == emp.id)]
         group = data.get("group", not current)

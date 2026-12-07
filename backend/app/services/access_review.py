@@ -178,7 +178,8 @@ def start(db: Session, hr: Employee, name: str | None = None, due_on: date | Non
         kind, rid = _reviewer(e, by_id)
         scope = (scopes.get(e.id, "Group HR") if e.role == "admin" else e.department) or None
         db.add(AccessReviewItem(review_id=r.id, employee_id=e.id, name=e.name, email=e.email, role=e.role,
-                                hr_role=hr_role_of(e), scope=(scope or "")[:200] or None, two_step=e.id in ways,
+                                hr_role=hr_role_of(e), hr_role_name=_custom_name(e), scope=(scope or "")[:200] or None,
+                                two_step=e.id in ways,
                                 last_sign_in=signed_in.get(e.id), reviewer_kind=kind, reviewer_id=rid))
     db.commit()
     db.refresh(r)
@@ -187,6 +188,19 @@ def start(db: Session, hr: Employee, name: str | None = None, due_on: date | Non
                                                      "due_on": due.isoformat(), "reviewers_told": sent},
                request=request, resource_type="access_review", resource_id=r.id)
     return r
+
+
+def _custom_name(e: Employee) -> str | None:
+    """28 K: the name of a custom HR role, kept with the review item."""
+    from app.core.permissions import custom_role_of
+    r = custom_role_of(e)
+    return r.name[:80] if r is not None else None
+
+
+def _hr_label(hr_role: str | None, name: str | None) -> str:
+    if not hr_role:
+        return ""
+    return (name or "Custom role") if hr_role == "custom" else HR_ROLE_LABELS.get(hr_role, "")
 
 
 def _apply(db: Session, authority: Employee, emp: Employee, change: str) -> None:
@@ -351,7 +365,8 @@ def item_view(i: AccessReviewItem, names: dict[int, Employee], emp: Employee | N
               for_hr: bool = False) -> dict:
     return {"id": i.id, "review_id": i.review_id, "employee_id": i.employee_id, "name": i.name, "email": i.email,
             "role": i.role, "role_label": ROLE_LABELS.get(i.role, i.role), "hr_role": i.hr_role,
-            "hr_role_label": HR_ROLE_LABELS.get(i.hr_role) if i.hr_role else None, "scope": i.scope,
+            "hr_role_label": _hr_label(i.hr_role, i.hr_role_name) or None, "scope": i.scope,
+            "hr_role_name": i.hr_role_name,
             "two_step": bool(i.two_step), "last_sign_in": _iso(i.last_sign_in), "reviewer_kind": i.reviewer_kind,
             "reviewer": names[i.reviewer_id].name if i.reviewer_id in names else None,
             "decision": i.decision, "change": i.change, "change_label": CHANGE_LABELS.get(i.change),
@@ -474,7 +489,7 @@ HEADERS = ["Name", "Email", "Role", "HR access", "Scope / department", "Two-step
 
 def _row(x: dict) -> list:
     return [x["name"], x["email"] or "", ROLE_LABELS.get(x["role"], x["role"]),
-            HR_ROLE_LABELS.get(x["hr_role"], "") if x["hr_role"] else "", x["scope"] or "",
+            _hr_label(x["hr_role"], x.get("hr_role_name")), x["scope"] or "",
             "yes" if x["two_step"] else "no", (x["last_sign_in"] or "")[:16].replace("T", " "), x["reviewer"] or "",
             {"keep": "Keep", "remove": "Removed", "not_decided": "Not decided"}.get(x["decision"], x["decision"]),
             CHANGE_LABELS.get(x["change"], "") if x["change"] else "", x["note"] or "",

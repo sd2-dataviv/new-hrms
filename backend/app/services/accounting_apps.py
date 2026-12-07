@@ -145,7 +145,7 @@ def redirect_uri() -> str:
 
 
 def _state(c: Connector) -> str:
-    from jose import jwt
+    import jwt
     return jwt.encode({"p": "app-connect", "c": c.id, "exp": datetime.now(timezone.utc) + timedelta(minutes=15)},
                       settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
@@ -207,7 +207,8 @@ def _token_call(c: Connector, form: dict, accounts: str | None = None) -> dict:
 
 
 def finish(db: Session, state: str, code: str, realm_id: str | None = None, accounts_server: str | None = None) -> Connector:
-    from jose import JWTError, jwt
+    import jwt
+    from jwt import PyJWTError as JWTError
     try:
         data = jwt.decode(state, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError:

@@ -26,6 +26,7 @@ R="$(winpath "$ROOT")"
 O="$(winpath "$OUT")"
 # Native Windows tools (pip-audit.exe, bandit.exe) need C:/ paths too.
 ROOT="$R"; OUT="$O"; LOG="$OUT/run.log"
+mkdir -p "$SECSCAN_VENV" && SECSCAN_VENV="$(winpath "$SECSCAN_VENV")"
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 skip() { case " $SKIP " in *" $1 "*) log "skip $1"; return 0;; esac; return 1; }
 SOCK=(-v /var/run/docker.sock:/var/run/docker.sock)
@@ -47,6 +48,7 @@ case " $SKIP " in *" pip "*" bandit "*|*" bandit "*" pip "*) ;; *)
     # Scanner venv kept outside the repo, never backend/.venv.
     (py -3.12 -m venv "$SECSCAN_VENV" 2>/dev/null || python3 -m venv "$SECSCAN_VENV")
   fi
+  [ -x "$SECSCAN_VENV/Scripts/python.exe" ] || [ -x "$SECSCAN_VENV/bin/python" ] || { log "no scanner venv at $SECSCAN_VENV"; exit 1; }
   VB="$SECSCAN_VENV/Scripts"; [ -d "$VB" ] || VB="$SECSCAN_VENV/bin"
   "$VB/python" -m pip install -q --disable-pip-version-check -U pip-audit bandit >>"$LOG" 2>&1;;
 esac

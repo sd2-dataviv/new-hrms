@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { Loader2, Eye, EyeOff, HelpCircle, FlaskConical, Info, CheckCircle2, ShieldAlert, X, ArrowLeft, RotateCw } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
+import { useAuth, afterSignIn } from '../context/AuthContext'
 import { BrandMark } from '../components/Sidebar'
 import { AccessGuideCompact, AccessGuideDialog } from '../components/AccessGuide'
 import toast from 'react-hot-toast'
@@ -437,13 +437,14 @@ export default function Login() {
     email_domains: emailDomains } = usePortalConfig()
 
   const { user } = useAuth()
+  const { search } = useLocation()
 
   const signingUp = mode === 'signup' && signupAllowed
   const signupLabel = hrOnly ? t('login.requestAccess') : t('login.createAccount')
 
   // Already signed in (typically just now, by WorkflowHub SSO after a dropped
   // session sent the browser here): go straight to the app, not the form.
-  if (user && localStorage.getItem('token')) return <Navigate to="/dashboard" replace />
+  if (user && localStorage.getItem('token')) return <Navigate to={afterSignIn(search)} replace />
 
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-white">

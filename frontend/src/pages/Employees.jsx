@@ -118,6 +118,15 @@ function EmployeeFormFields({ form, setForm, managerExclude, departments = [], i
     enabled: user?.role === 'admin',
   })
   const divisions = entities.flatMap((e) => e.divisions.filter((d) => d.is_active).map((d) => ({ ...d, entity: e.name })))
+  // 28 K: the custom HR roles, for full HR's HR access select
+  const { data: roleOptions = [] } = useQuery({
+    queryKey: ['hr-role-options'],
+    queryFn: () => api.get('/api/hr-access-roles/options').then((r) => r.data),
+    enabled: isEdit && fullHr && form.role === 'admin',
+  })
+  const customRoles = roleOptions.filter((o) => o.custom)
+  const isCustom = (form.hr_role || '').startsWith('custom:')
+  const customLabel = isCustom ? (customRoles.find((o) => o.value === form.hr_role)?.label || form.hr_role_label) : null
   // Phase 7 D: production lines (Shop floor)
   const { data: lines = [] } = useQuery({ queryKey: ['production-lines'], enabled: user?.role === 'admin',
     queryFn: () => api.get('/api/shopfloor/lines').then((r) => r.data).catch(() => []) })
@@ -227,12 +236,17 @@ function EmployeeFormFields({ form, setForm, managerExclude, departments = [], i
               <select id="emp-hr-role" value={form.hr_role || 'full'} onChange={set('hr_role')} className="input"
                 aria-describedby="emp-hr-role-hint" data-testid="emp-hr-role">
                 {HR_ACCESS_ORDER.map((k) => <option key={k} value={k}>{HR_ACCESS[k].label}</option>)}
+                {customRoles.length > 0 && (
+                  <optgroup label="Custom roles">
+                    {customRoles.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </optgroup>
+                )}
               </select>
             ) : (
-              <p id="emp-hr-role" className="text-sm text-slate-700" data-testid="emp-hr-role-text">{hrAccessLabel(form.hr_role)}</p>
+              <p id="emp-hr-role" className="text-sm text-slate-700" data-testid="emp-hr-role-text">{customLabel || hrAccessLabel(form.hr_role)}</p>
             )}
             <p id="emp-hr-role-hint" className="text-xs text-slate-500 mt-1">
-              {HR_ACCESS[form.hr_role || 'full']?.summary}
+              {isCustom ? 'A custom HR role: its areas are set under Roles and access.' : HR_ACCESS[form.hr_role || 'full']?.summary}
               {isSelf ? ' You cannot change your own HR access.' : !fullHr ? ' Only full HR can change it.' : ''}
             </p>
           </div>
@@ -813,6 +827,7 @@ function EditEmployeeModal({ employee, onClose, departments = [], isSelf = false
     is_active:            employee.is_active ?? true,
     custom:               { ...(employee.custom || {}) },
     hr_role:              employee.hr_role || 'full',            // Phase 17 C
+    hr_role_label:        employee.hr_role_label,               // 28 K: a custom role's name
   })
   const [errors, setErrors] = useState({})
   const { data: customFields = [] } = useCustomFields()

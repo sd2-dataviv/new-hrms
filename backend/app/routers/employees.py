@@ -18,11 +18,13 @@ from app.core.dependencies import (ensure_hr_area, ensure_may_manage_hr_access, 
 from app.core.security import hash_password
 from app.models.agency import Agency
 from app.models.employee import Employee
+from app.models.hr_access_role import HRAccessRole
 from app.models.location import Location
 from app.routers.auth import revoke_all_sessions
 from app.schemas.auth import PasswordResetRequest
 from app.schemas.employee import EmployeeCreate, EmployeeResponse, EmployeeUpdate, RoleEnum
 from app.services import audit_service, department_service, field_security, org_scope
+from app.services import hr_access_roles as hr_roles_svc   # 28 K
 from app.services.audit_service import log_action
 from app.services import filestore                    # 28 O: files decrypted when sent
 
@@ -126,6 +128,9 @@ def with_entity(db: Session, employees, viewer: Employee | None = None):
         view = EmployeeResponse.model_validate(e).model_dump()
         view.update(entity_id=ent.id if ent else None, currency=ent.currency if ent else "INR")
         view["hr_role"] = hr_role(e)                 # Phase 17 C: null for non-HR
+        if view["hr_role"] == "custom":              # 28 K
+            view["hr_role"] = f"custom:{e.hr_access_role_id}"
+        view["hr_role_label"] = hr_roles_svc.label_of(e)
         view["version"] = record_version(view)       # Phase 10 A: sent back as If-Match on an edit
         if open_all:
             view["masked_fields"] = []
@@ -140,6 +145,20 @@ def with_entity(db: Session, employees, viewer: Employee | None = None):
 def _norm_hr_role(v) -> str | None:
     v = getattr(v, "value", v)
     return None if v in (None, "", "full") else v
+
+
+def _current_hr_role(e: Employee) -> str | None:
+    """The stored HR access as an hr_role value (28 K: "custom:<id>")."""
+    if e.hr_access_role_id:
+        return f"custom:{e.hr_access_role_id}"
+    return _norm_hr_role(e.hr_role)
+
+
+def _access_label(db: Session, v: str | None) -> str:
+    if v and v.startswith("custom:"):
+        r = db.get(HRAccessRole, int(v.split(":", 1)[1]))
+        return f"custom:{r.name if r else v}"
+    return v or "full"
 
 
 def _hr_access_rules(db: Session, user: Employee, employee: Employee, update_data: dict) -> tuple | None:
@@ -160,7 +179,7 @@ def _hr_access_rules(db: Session, user: Employee, employee: Employee, update_dat
         raise HTTPException(422, [{"loc": ["body", "reporting_manager_id"], "type": "value_error",
                                    "msg": "Someone can't be their own reporting manager"}])
     if "hr_role" in update_data:
-        new, old = _norm_hr_role(update_data["hr_role"]), _norm_hr_role(employee.hr_role)
+        new, old = _norm_hr_role(update_data["hr_role"]), _current_hr_role(employee)
         if new == old:
             update_data.pop("hr_role")
         else:
@@ -171,8 +190,15 @@ def _hr_access_rules(db: Session, user: Employee, employee: Employee, update_dat
             if new is not None and role_after != "admin":
                 raise HTTPException(422, [{"loc": ["body", "hr_role"], "type": "value_error",
                                            "msg": "HR access is only for HR users (role HR Head)"}])
-            update_data["hr_role"] = new
-            change = (old or "full", new or "full")
+            if new is not None and new.startswith("custom:"):      # 28 K: a custom role
+                rid = int(new.split(":", 1)[1])
+                if db.get(HRAccessRole, rid) is None:
+                    raise HTTPException(422, [{"loc": ["body", "hr_role"], "type": "value_error",
+                                               "msg": "That HR role no longer exists"}])
+                update_data["hr_role"], update_data["hr_access_role_id"] = "custom", rid
+            else:
+                update_data["hr_role"], update_data["hr_access_role_id"] = new, None
+            change = (_access_label(db, old), _access_label(db, new))
     # Stage 3: how someone is paid (basis, agency) is pay too, like the salary and the rate
     for k in ("pay_basis", "agency_id"):
         if k in update_data and update_data[k] != getattr(employee, k) and not hr_may(user, "pay"):
@@ -576,8 +602,8 @@ def update_employee(
         employee.profile_complete = True
     if job_before is not None:
         job_changes.record_edit(db, employee, job_before, current_user.id)
-    if employee.role != "admin" and employee.hr_role:      # Phase 17 C: an HR sub-role only for HR users
-        employee.hr_role = None
+    if employee.role != "admin" and (employee.hr_role or employee.hr_access_role_id):   # 17 C / 28 K: HR users only
+        employee.hr_role, employee.hr_access_role_id = None, None
 
     db.commit()
     db.refresh(employee)

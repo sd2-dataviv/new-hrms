@@ -149,6 +149,7 @@ const AccessReview = lazy(() => import('./pages/AccessReview'))   // 34 K
 const Field = lazy(() => import('./pages/Field'))                // 34 I1
 const FieldTeam = lazy(() => import('./pages/FieldTeam'))
 const SecurityControls = lazy(() => import('./pages/SecurityControls'))   // 35 B
+const HRAccessRoles = lazy(() => import('./pages/HRAccessRoles'))   // 28 K
 const SecurityRegisters = lazy(() => import('./pages/SecurityRegisters'))
 const CertificateCheck = lazy(() => import('./pages/CertificateCheck'))
 const AgencyLink = lazy(() => import('./pages/AgencyLink'))
@@ -246,6 +247,7 @@ export default function App() {
           <Route path="security"          element={<Security />} />
           <Route path="security/controls" element={<ProtectedRoute adminOnly>{later(<SecurityControls />)}</ProtectedRoute>} />{/* 35 B */}
           <Route path="security/registers" element={<ProtectedRoute adminOnly>{later(<SecurityRegisters />)}</ProtectedRoute>} />
+          <Route path="settings/roles" element={<ProtectedRoute adminOnly>{later(<HRAccessRoles />)}</ProtectedRoute>} />{/* 28 K */}
           <Route path="privacy/admin"     element={<ProtectedRoute adminOnly><PrivacyAdmin /></ProtectedRoute>} />
           <Route path="privacy"           element={<Privacy />} />
           <Route path="sso-settings"  element={<ProtectedRoute adminOnly><SsoSettings /></ProtectedRoute>} />

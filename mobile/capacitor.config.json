@@ -4,7 +4,7 @@
   "webDir": "www",
   "server": {
     "androidScheme": "https",
-    "cleartext": true,
+    "cleartext": false,
     "errorPath": "offline.html"
   },
   "android": {
@@ -12,8 +12,16 @@
     "appendUserAgent": "HRManagerApp/1.0.0"
   },
   "plugins": {
-    "StatusBar": { "backgroundColor": "#0f172a", "style": "DARK", "overlaysWebView": false },
-    "SystemBars": { "style": "DARK" },
-    "CapacitorHttp": { "enabled": false }
+    "StatusBar": {
+      "backgroundColor": "#0f172a",
+      "style": "DARK",
+      "overlaysWebView": false
+    },
+    "SystemBars": {
+      "style": "DARK"
+    },
+    "CapacitorHttp": {
+      "enabled": false
+    }
   }
 }

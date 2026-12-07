@@ -100,7 +100,7 @@ function Library() {
         {['', ...data.categories].map((c) => (
           <button key={c || 'all'} type="button" aria-pressed={catg === c} onClick={() => setCatg(c)}
             className={`rounded-full px-3 py-1 text-xs font-medium border ${catg === c ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200 hover:border-brand-300'}`}>
-            {c || 'All'} <span className="opacity-70">{c ? counts[c] : data.entries.length}</span>
+            {c || 'All'} <span className="opacity-90">{c ? counts[c] : data.entries.length}</span>
           </button>
         ))}
       </div>

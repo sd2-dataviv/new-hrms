@@ -109,6 +109,8 @@ class Employee(Base):
     # Phase 17 C: the kind of HR access of an HR user (role "admin"): null / "full" = full HR,
     # "assistant" (no pay, bank, tax), "payroll" (no reviews, helpdesk), "auditor" (reads only)
     hr_role                 = Column(String(12), nullable=True)
+    # Roadmap 28 K: the custom HR role (hr_role "custom"); null = the built-in hr_role
+    hr_access_role_id       = Column(Integer, ForeignKey("hr_access_roles.id", ondelete="RESTRICT"), nullable=True)
     # Roadmap 18 D: when the person proved they receive mail / messages there (a right one-time code).
     # Cleared whenever the address or number changes (the listener below), whoever changes it.
     email_verified_at       = Column(DateTime, nullable=True)
@@ -127,6 +129,7 @@ class Employee(Base):
     leave_requests  = relationship("LeaveRequest", foreign_keys="LeaveRequest.employee_id", back_populates="employee")
     leave_balances  = relationship("LeaveBalance", back_populates="employee")
     reporting_manager = relationship("Employee", remote_side="Employee.id", foreign_keys=[reporting_manager_id])
+    hr_access_role  = relationship("HRAccessRole", foreign_keys=[hr_access_role_id])
     department_ref = relationship("Department", foreign_keys=[department_id])
     team           = relationship("Team", foreign_keys=[team_id])
     location       = relationship("Location", foreign_keys=[location_id])

@@ -188,3 +188,4 @@ from app.models.field        import FieldPlace, FieldStaff, FieldVisit, Location
 from app.models.access_review import AccessReview, AccessReviewItem             # roadmap 34 K
 from app.models.security_controls import (AuditDigest, ControlAttestation, ControlSnapshot,  # roadmap 35 B
                                         SecAction, SecReview, SecRisk, SecVendor)
+from app.models.hr_access_role import HRAccessRole                         # roadmap 28 K

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.core.permissions import hr_role_of
+from app.core.permissions import has_switch, hr_role_of
 
 PAY_FIELDS = frozenset({"monthly_salary", "pay_rate"})
 BANK_FIELDS = frozenset({"bank_account", "iban", "bank_ifsc"})
@@ -35,6 +35,8 @@ TAX_ID_FIELDS = frozenset({"pan", "uan", "esic_ip", "pf_number"})
 PERSONAL_FIELDS = frozenset({"date_of_birth", "gender", "address", "emergency_contact", "phone", "phone_personal",
                              "id_number", "aadhaar", "wps_person_id"})
 SENSITIVE = PAY_FIELDS | BANK_FIELDS | TAX_ID_FIELDS | PERSONAL_FIELDS
+_SWITCH_OF = {**{f: "sens_pay" for f in PAY_FIELDS}, **{f: "sens_bank" for f in BANK_FIELDS},
+              **{f: "sens_tax" for f in TAX_ID_FIELDS}, **{f: "sens_personal" for f in PERSONAL_FIELDS}}
 
 DOTS = "••••"
 _KEEP_LAST4 = BANK_FIELDS | TAX_ID_FIELDS | frozenset({"id_number", "aadhaar", "wps_person_id", "phone",
@@ -62,6 +64,8 @@ def can_see(db: Session | None, viewer, field: str, subject_id: int | None = Non
         return True
     if r == "assistant":
         return field in PERSONAL_FIELDS
+    if r == "custom":                                  # 28 K: the role's sensitive-field switches
+        return has_switch(viewer, _SWITCH_OF[field])
     # managers and everyone else: nothing sensitive of anyone else (as today: managers never see pay);
     # a phone the person chose to show in the directory stays visible
     if field in ("phone", "phone_personal"):
@@ -70,8 +74,13 @@ def can_see(db: Session | None, viewer, field: str, subject_id: int | None = Non
 
 
 def sees_all(viewer) -> bool:
-    """The viewer sees every sensitive field of everyone (full HR, auditor, payroll): nothing to mask."""
-    return viewer is not None and hr_role_of(viewer) in ("full", "auditor", "payroll")
+    """The viewer sees every sensitive field of everyone (full HR, auditor, payroll, a custom role with all
+    four switches): nothing to mask."""
+    if viewer is None:
+        return False
+    r = hr_role_of(viewer)
+    return r in ("full", "auditor", "payroll") or (
+        r == "custom" and all(has_switch(viewer, k) for k in ("sens_pay", "sens_bank", "sens_tax", "sens_personal")))
 
 
 def mask(field: str, value) -> str | None:

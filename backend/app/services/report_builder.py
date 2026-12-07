@@ -821,12 +821,21 @@ def can_open(user, report: SavedReport) -> bool:
     return bool(report.share_all_hr and user.role == "admin")
 
 
+# 28 K: the area a custom HR role needs for each dataset
+_ROLE_AREA = {"employees": "employees", "attendance": "attendance", "leave": "leave", "payroll": "payroll",
+              "expenses": "expenses", "assets": "gate_assets", "reviews": "performance", "helpdesk": "helpdesk"}
+
+
 def dataset_allowed(user, ds: Dataset, team: bool) -> str | None:
     """Why this viewer can't use the dataset, or None."""
     if team and ds.hr_only:
         return f"The {ds.label} dataset is for HR only."
     if not team and not _area_allowed(user, ds.area):
         return f"Your HR access doesn't include {ds.label.lower()}."
+    if not team and hr_role_of(user) == "custom":
+        from app.core.permissions import area_level
+        if area_level(user, _ROLE_AREA.get(ds.key, "")) == "none":
+            return f"Your HR role doesn't include {ds.label.lower()}."
     return None
 
 

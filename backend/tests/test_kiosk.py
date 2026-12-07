@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException, UploadFile
-from jose import jwt
+import jwt
 
 from app.core.config import settings
 from app.core.dependencies import get_current_user

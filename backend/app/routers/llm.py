@@ -1,3 +1,4 @@
+import threading
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -5,7 +6,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.errors import AppError
 from app.core.dependencies import get_current_user
 from app.models.employee import Employee
 from app.ai import agent
@@ -13,6 +16,51 @@ from app.ai import agent
 router = APIRouter(prefix="/llm", tags=["LLM"])
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"}
+
+
+_RUNS: dict[int, int] = {}
+_RUNS_LOCK = threading.Lock()
+
+
+def _start_run(emp_id: int) -> None:
+    """A cap on assistant runs at once (each holds a DB connection while the model thinks)."""
+    with _RUNS_LOCK:
+        if _RUNS.get(emp_id, 0) >= settings.AI_MAX_RUNS_PER_PERSON or sum(_RUNS.values()) >= settings.AI_MAX_RUNS:
+            raise AppError(429, "The assistant is busy right now. Please wait a moment and try again.",
+                           code="ai_busy", headers={"Retry-After": "10"})
+        _RUNS[emp_id] = _RUNS.get(emp_id, 0) + 1
+
+
+def _end_run(emp_id: int) -> None:
+    with _RUNS_LOCK:
+        n = _RUNS.get(emp_id, 0) - 1
+        if n > 0:
+            _RUNS[emp_id] = n
+        else:
+            _RUNS.pop(emp_id, None)
+
+
+class _guarded:
+    """The events, releasing the run once: at the end, on close, or if never read."""
+
+    def __init__(self, events, emp_id: int):
+        self._events, self._emp, self._done = events, emp_id, False
+
+    def __iter__(self):
+        try:
+            yield from self._events
+        finally:
+            self.release()
+
+    def release(self) -> None:
+        with _RUNS_LOCK:
+            if self._done:
+                return
+            self._done = True
+        _end_run(self._emp)
+
+    def __del__(self):
+        self.release()
 
 
 def _token(request: Request) -> str:
@@ -41,7 +89,11 @@ def llm_query(
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
     history = [{"role": m.role, "content": m.content} for m in payload.history]
-    out = agent.answer(payload.question, db, current_user, history, _token(request))
+    _start_run(current_user.id)
+    try:
+        out = agent.answer(payload.question, db, current_user, history, _token(request))
+    finally:
+        _end_run(current_user.id)
     return {"question": payload.question, **out}
 
 
@@ -56,7 +108,8 @@ def llm_query_stream(
         raise HTTPException(status_code=400, detail="Question cannot be empty")
 
     history = [{"role": m.role, "content": m.content} for m in payload.history]
-    events = agent.stream(payload.question, db, current_user, history, _token(request))
+    _start_run(current_user.id)
+    events = _guarded(agent.stream(payload.question, db, current_user, history, _token(request)), current_user.id)
     return StreamingResponse(events, media_type="text/event-stream", headers=SSE_HEADERS)
 
 
@@ -67,8 +120,9 @@ def decide_action(action_id: str, decision: str, request: Request, db: Session =
     once, within AI_APPROVAL_MINUTES; then the assistant goes on (streamed, like /query/stream)."""
     if decision not in ("approve", "decline"):
         raise HTTPException(status_code=404, detail="Unknown decision")
-    return StreamingResponse(agent.resume(action_id, decision == "approve", db, current_user, _token(request)),
-                             media_type="text/event-stream", headers=SSE_HEADERS)
+    _start_run(current_user.id)
+    events = _guarded(agent.resume(action_id, decision == "approve", db, current_user, _token(request)), current_user.id)
+    return StreamingResponse(events, media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 class FeedbackBody(BaseModel):

@@ -6085,6 +6085,149 @@ chalne chahiye; nahi hai to fix karo, banao."
   - No token in the logs.
 
 
+### 28 K: custom user roles, detailed plan (for approval, 2026-12-07)
+
+**Today.** An HR person has role "admin" plus a fixed sub-role (`employees.hr_role`): full, assistant,
+payroll or auditor (17 C). The sub-roles cut a few areas (pay, performance, helpdesk, privacy, giving HR
+access). Which entities they see comes from HR scope (6 A). HR cannot make a role of their own.
+
+**What K adds.** Full Group HR builds HR roles from a list of areas, or copies one, and gives them to
+people. The four built-in sub-roles stay as they are and show as locked templates to copy.
+
+**1. The role.** A new table `hr_access_roles`: name, description, the areas and levels, the switches
+below, created by / changed by, active. The person keeps role "admin"; a new `employees.hr_access_role_id`
+points to the custom role (null = the built-in `hr_role` as today).
+
+**2. Areas and levels.** Each area is None, View or Change:
+
+| Area | Covers |
+|---|---|
+| Employees | profiles, directory admin, profile changes, custom fields, imports |
+| Joining and leaving | joiners, probation, job changes, exits, internships, manpower plan |
+| Attendance | attendance, punches, corrections, shifts, roster, timesheets, overtime, TimeGuard, devices, kiosks, face, field/GPS |
+| Leave and holidays | leave approvals and balances, holidays, leave policy |
+| Payroll | payroll runs, salary, structures, grades, revisions, holds, inputs, off-cycle, advances, tax, benchmarks |
+| Expenses | claims and reimbursements |
+| Compliance | statutory files, dues and challans, PT/LWF, minimum wages, Gulf WPS |
+| Benefits | plans, enrolment |
+| Documents | letters, vault, e-sign, agreements, payees |
+| Hiring | jobs, candidates, interviews, offers, channels, agencies |
+| Performance | cycles, reviews, goals, OKRs admin, awards, AI review write-up |
+| Learning and surveys | courses, rules, surveys admin, HR policies |
+| Helpdesk | tickets of others, set-up |
+| Gate and assets | gate desk, visitors, material passes, assets |
+| Reports and AI | dashboards, analytics, report builder, scheduled reports, AI assistant |
+| Organisation | entities, sites, departments, workflows, integrations, notifications, alerts |
+| Privacy | consent, retention, legal holds, breaches |
+| Security and audit | audit log, security controls and registers, access reviews, evidence pack |
+
+**Switches** (each needs Change on its area):
+- **Approve and pay**: finalise payroll, bank files, payouts, instant reimbursements. Lets you split maker and checker.
+- **Download files**: exports and downloads. Without it the person sees screens but takes nothing away.
+- **Sensitive fields**: pay, bank, tax ids, personal. Each on or off. Uses the 17 C field rule.
+
+"Giving HR access" is never in a custom role: only full Group HR does that, as today.
+
+**3. Entities.** The role says *what* someone may do. *Which entities* stays on the person (HR scope, 6 A).
+One "Payroll checker" role then serves India and UAE, each person limited to their own entity.
+
+**4. How it is enforced (on the server, not only hidden in the screen).**
+- One map gives every API route an area. A unit test walks all routes: an HR route with no area fails the
+  test. For a custom role an unmapped HR route is refused (fail closed).
+- A central check after sign-in: on an HR-only route a GET needs View, a change needs Change, approve and
+  pay routes need that switch. Refusals go to the audit log like today.
+- Screens that serve both "my own" and "everyone" (leave, attendance, documents, ...): with None on that
+  area the person gets the employee view, only their own data. The inline admin checks in these routers
+  (about 90, in about 40 routers) go through one helper.
+- The permission list sent to the browser comes from the role, so the menu and buttons follow by
+  themselves.
+- The AI assistant and MCP tools, the report builder sources and scheduled reports follow the same areas.
+
+**5. Safety.**
+- Only full Group HR creates, edits or gives roles. Nobody changes their own.
+- A role in use cannot be deleted. Editing shows "affects N people".
+- Every create, edit and assignment is logged with before and after.
+- Access review (34 K) and security controls (35 B) show the custom role names.
+- A session picks up a changed role on its next request, without signing in again.
+
+**6. Screens.**
+- Settings → "Roles and access": list; New / Copy; the matrix (areas × None/View/Change, the switches);
+  the people who have it; "Preview the menu" for the role.
+- The employee form's HR access select lists the custom roles too.
+
+**7. Not in K** (later if wanted): extra grants per person on top of a role; custom roles for managers and
+employees (their team and self rules stay as they are).
+
+**8. Tests** (unit + smoke): the route map covers every route; a "None everywhere" role is refused on every
+HR route; View cannot change; switches; field masking; no self-escalation; built-in sub-roles unchanged;
+Playwright smoke of the roles page and of a view-only person.
+
+**Decisions (defaults in bold):**
+1. The 18 areas above: **as listed**.
+2. Mixed screens with None: **own data only, like an employee**.
+3. Approve and pay as a separate switch: **yes**.
+4. Who manages roles: **full Group HR only**.
+5. Managers' and employees' roles: **not in K**.
+
+**Size.** Large: the central check and the ~90 inline checks are most of the work. Built in two steps on 5195:
+K1 the role, matrix, central check, menu, fields and audit; K2 the mixed screens, the AI tools and reports.
+5185 only after both pass and you say so.
+
+### 28 K1: as built (2026-12-07; approved with the defaults)
+
+- **Data:** `hr_access_roles` (name, description, areas, switches, who and when), `employees.hr_access_role_id`
+  (hr_role "custom"), `access_review_items.hr_role_name`. Migration b8d4f0a2c6e1 (after a6c2e8f4b1d3).
+- **Areas:** `core/access_areas.py`: the 18 areas with their API prefixes (longest prefix wins), the switches,
+  the approve routes (payroll finalise, off-cycle finalise and bank file, payout approve / send code, hold
+  release, pay-now, advance approve, the bank files), the read-only POSTs (report preview / run, AI questions,
+  pool search, offer check, settlement preview), the four built-in sub-roles as templates.
+- **Check:** `custom_role_guard` in `require_admin` (so also every HR area and HR-access dependency) and in
+  `require_permission` for HR permissions. GET needs View, a change needs Change, an approve route the approve
+  switch, a file GET the download switch. No area: refused. Refusals logged (`authorization_denied`,
+  reason `custom_role`). The role is read on every request, so a change applies at once.
+- **17 C hooks:** `hr_role_of` gives "custom"; `hr_area_allowed` follows the areas (pay = Payroll), never
+  "hr_roles"; `permissions_for_user` keeps the permissions the areas allow and adds `hr.custom`,
+  `area.<key>.view|change`, `switch.<key>`; field security follows the four sensitive switches.
+- **Giving a role:** the employee edit takes `hr_role: "custom:<id>"` (full Group HR only, never their own);
+  a built-in access or leaving HR clears it; logged with the role's name. Access review, the evidence pack
+  and the system console show the role's name.
+- **API:** `/api/hr-access-roles` (catalogue, options, list, one with its people; create / edit / delete
+  for full Group HR; delete refused while someone has it).
+- **Screens:** Roles and access (`/settings/roles`): list, New, Copy from a built-in or a role, the area
+  matrix, switches, menu preview, people. The employee form's HR access lists the custom roles. Menu items
+  carry their area, so a custom role sees only its HR pages.
+- **Tests:** `tests/test_hr_access_roles.py` (20): every HR route has an area (761 routes), every approve rule
+  hits a real route, a one-area role is refused on every other HR route, view / change / approve / download,
+  fields, permissions, no escalation, built-ins unchanged, role management. Playwright `e2e/hr_roles_28k.spec.js`.
+- **Left for K2:** routes that serve both "my own" and "everyone" (about 470 signed-in routes with inline
+  admin checks, e.g. the employee edit, leave, attendance) still treat a custom-role person as HR; the AI
+  assistant tools and report builder sources. Not for 5185 until K2.
+
+### 28 K2: as built (2026-12-07)
+
+- **Shared routes** (the same URL serves "my own" to everyone and "everyone" to HR): in `get_current_user`,
+  a custom-role person on a route of an area their role doesn't reach (at the level the method needs, or
+  without the switch) is, for that request only, an employee, or a manager when people report to them
+  (`narrow_for_role`). The role is set with `set_committed_value` (never written); a listener keeps it after
+  a commit reloads the person. The inline admin checks, `ensure_self_or_admin`, field masking and org scope
+  then give only their own (or their team's) data, with no change to the ~470 routes. HR-only routes refuse
+  with the role's reason. Unmapped routes (sign-in, inbox, push, directory, org chart, plan) are unchanged;
+  `/api/team`, `/api/search` → Employees, `/api/factory` → Attendance.
+- **AI assistant / MCP:** its tools call the HR API as the person, so the same checks apply.
+- **Report builder:** each dataset needs its area (employees, attendance, leave, payroll, expenses,
+  assets → Gate and assets, reviews → Performance, helpdesk); an export (run) needs the download switch.
+- **Inbox:** HR items only for the role's areas (and the person's own team).
+- **Screens:** `/api/auth/me` gives `custom_as`; `RoleForPage` (around every page) shows a page outside the
+  role's areas as for an employee or manager, so no HR buttons that the server would refuse.
+- **Tests:** 29 in `test_hr_access_roles.py` (own data only without the area, HR with it, the role's reason,
+  `/me` keeps HR, the narrowed role survives a commit and is never written, a manager stays a manager,
+  datasets, export switch, inbox); 1763 unit pass; Playwright `hr_roles_28k` (3) plus privacy,
+  security controls, inbox, kiosk, learning, leave extras, live punches, payroll run, punch, report builder,
+  vault (46) pass on 5195.
+
+
+---
+
 ## 29. Hiring from the first contact: sourcing, Meera, screening, interviews; and the rest of the screens in Hindi / Arabic, plan (for approval, 2026-12-02)
 
 The user (2026-12-02): "make a plan", plus HR and candidate sourcing, job posts across existing platforms,
@@ -7382,3 +7525,38 @@ PDF export is added next to Excel and CSV, and works for schedules too. Masking 
   - Full unit suite: 1732 passed.
 - **Playwright smoke** `security_controls_35b.spec.js`: 3 tests, with a CSP-violation watch on 9 pages.
 - **Regression under the enforced CSP:** field, field_live_35c, kiosk, learning, live_punches, punch, privacy, report_builder and vault all pass.
+
+**Follow-up (2026-12-07).** If the machine is off at 00:20 UTC, APScheduler drops that run. Fixed:
+
+- The nightly job now has a 6-hour grace window.
+- A catch-up runs once, 2 minutes after start, if today's snapshot is missing.
+- Audit digests backfill the missed days. A missed day snapshot stays missing, so the history stays honest.
+
+On 5195. On 5185 when the user says.
+
+**Scan actions closed (2026-12-07; the user: "Security scan mein mile kaam ko pura karo and Cloudflare ka bhi fix karo").**
+Details: `docs/compliance/scans/2026-12-07/SUMMARY.md`.
+
+- **Done:**
+  - PyJWT in place of python-jose.
+  - Non-root containers: backend uid 10001, frontend as nginx.
+  - react-router-dom 7 and vite 6.
+  - Capacitor 8.6.3 with the tar override.
+  - Release APKs without cleartext.
+  - 5185 SECRET_KEY read from `.env` as `SECRET_KEY_5185`.
+  - 5185 API and face ports on 127.0.0.1.
+- **Cloudflare:** a `CLOUDFLARE_ANALYTICS` switch in the frontend CSP lets the Cloudflare beacon run. It is on in
+  `docker-compose.5185.yml` and off by default.
+- **First authenticated ZAP API scan** (`scripts/api_scan.sh`, 5195 only). Fixed from it:
+  - Input the database refuses is now a 4xx, not a 500 (NUL, unknown reference, duplicate).
+  - A full DB pool returns 503.
+  - Assistant runs are capped: 2 per person and `AI_MAX_RUNS` (8) per worker. Too many open AI streams used to
+    exhaust the DB pool.
+- **Found while testing:**
+  - pyHanko was missing from the images, so PDF seals and seal checks failed. It had come with the older
+    xhtml2pdf. It is now pinned. This also affects 5185.
+  - The react-router 7 sign-in `?next=` redirect is fixed.
+  - The report builder badge contrast is fixed.
+- **Where it is:** on 5195 and 5185 (2026-12-07 16:20, the user: "5185 update karo"; backup
+  `hrms-20261207-161915`; file volumes chowned to 10001; migration head `b8d4f0a2c6e1`, so 28 K is on 5185 too).
+- **Tests:** unit 1766 passed; the full Playwright suite on the new images (4 failures, all fixed); 26 smoke after the scan.
