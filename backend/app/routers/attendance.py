@@ -77,11 +77,68 @@ def _self_reported(db: Session, emp: Employee, payload: AttendanceLogCreate) -> 
     return AttendanceLogCreate(**data)
 
 
+def _bad(msg: str, field: str = "date"):
+    return HTTPException(422, [{"loc": ["body", field], "type": "value_error", "msg": msg}])
+
+
+def _hr_logged(db: Session, payload: AttendanceLogCreate, existing: AttendanceLog | None) -> None:
+    """37 A2: HR's typed day follows the day editor's rules (one day, in order, not ahead, in employment)."""
+    emp = db.get(Employee, payload.employee_id)
+    if emp is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    day = payload.date
+    now = location_service.now_in(location_service.timezone_for(db, emp)).replace(tzinfo=None)
+    if day > now.date():
+        raise _bad("The date is in the future")
+    join = emp.join_date.date() if isinstance(emp.join_date, datetime) else emp.join_date
+    if join and day < join:
+        raise _bad(f"{emp.name} joined on {join}: no attendance before that")
+    if emp.last_working_day and day > emp.last_working_day:
+        raise _bad(f"{emp.name}'s last working day was {emp.last_working_day}")
+    times = {}
+    for key in ("login_time", "lunch_time", "logout_time"):
+        t = getattr(payload, key) or (getattr(existing, key) if existing is not None else None)
+        if t is not None:
+            t = t.replace(tzinfo=None) if t.tzinfo else t
+            if t.date() not in (day, day + timedelta(days=1)) or (key == "login_time" and t.date() != day):
+                raise _bad("Times must be on that day (a night shift may end the next morning)", key)
+            if t > now + SELF_FUTURE_LEEWAY:
+                raise _bad(f"{key.replace('_', ' ')} is in the future", key)
+        times[key] = t
+    login, lunch, logout = times["login_time"], times["lunch_time"], times["logout_time"]
+    if login and logout:
+        if logout <= login:
+            raise _bad("Check-out must be after check-in", "logout_time")
+        if logout - login > timedelta(hours=24):
+            raise _bad("A day can't be longer than 24 hours", "logout_time")
+    if lunch and ((login and lunch <= login) or (logout and lunch >= logout)):
+        raise _bad("Lunch must be between check-in and check-out", "lunch_time")
+    span = int((logout - login).total_seconds() // 60) if login and logout else 1440
+    if (payload.active_minutes or 0) + (payload.idle_minutes or 0) > span:
+        raise _bad(f"Active and idle minutes add up to more than the day ({span} min)", "active_minutes")
+    from app.models.leave import LeaveRequest
+    leave = (db.query(LeaveRequest)
+             .filter(LeaveRequest.employee_id == emp.id, LeaveRequest.status == "approved",
+                     LeaveRequest.leave_type.notin_(("wfh", "short")), LeaveRequest.half_day.is_(None),
+                     LeaveRequest.start_date <= day, LeaveRequest.end_date >= day).first())
+    if leave is not None and (payload.login_time or payload.logout_time):
+        raise HTTPException(409, f"{emp.name} is on approved {leave.leave_type} leave that day: "
+                                 "cancel the leave first")
+    changes = existing is not None and any(
+        getattr(payload, k) is not None and getattr(existing, k) is not None
+        and getattr(payload, k).replace(tzinfo=None) != getattr(existing, k)
+        for k in ("login_time", "lunch_time", "logout_time"))
+    if changes and not payload.replace:                   # adding a missing time is fine; changing one asks
+        from app.core.errors import AppError
+        raise AppError(409, f"{emp.name} already has times on {day}. Replace them?", code="day_has_times")
+
+
 @router.post("/log", response_model=AttendanceLogResponse)
 def log_attendance(
     payload: AttendanceLogCreate,
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
+    request: Request = None,
 ):
     if current_user.role != "admin" and current_user.id != payload.employee_id:
         raise HTTPException(status_code=403, detail="Access denied")
@@ -99,6 +156,12 @@ def log_attendance(
         )
         .first()
     )
+    before = None
+    if current_user.role == "admin":
+        _hr_logged(db, payload, existing)
+        before = ({k: str(getattr(existing, k)) if getattr(existing, k) is not None else None
+                   for k in ("login_time", "lunch_time", "logout_time", "active_minutes", "idle_minutes")}
+                  if existing else None)
 
     if existing:
         existing.login_time       = payload.login_time or existing.login_time
@@ -122,6 +185,8 @@ def log_attendance(
         existing.is_weekend       = is_weekend
         db.commit()
         db.refresh(existing)
+        if current_user.role == "admin":
+            _audit_log_day(db, request, current_user, existing, before)
         return existing
 
     is_late, is_half_day, overtime_minutes, is_weekend = attendance_flags(
@@ -146,9 +211,17 @@ def log_attendance(
     db.add(log)
     db.commit()
     db.refresh(log)
+    if current_user.role == "admin":
+        _audit_log_day(db, request, current_user, log, None)
     return log
 
 
+def _audit_log_day(db: Session, request: Request, user: Employee, log: AttendanceLog, before: dict | None) -> None:
+    after = {k: str(getattr(log, k)) if getattr(log, k) is not None else None
+             for k in ("login_time", "lunch_time", "logout_time", "active_minutes", "idle_minutes")}
+    log_action(db, "attendance_logged", user.id,
+               {"employee_id": log.employee_id, "date": str(log.date), "before": before, "after": after},
+               request=request, resource_type="attendance_log", resource_id=log.id)
 
 
 @router.get("/live")

@@ -10,6 +10,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, ProgressBar, fmtDay } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
+import { checkField } from '../services/validate'
 import {
   LevelBadge, ConfidenceBadge, ObjectiveStatus, ObjectiveCard, CONFIDENCE, CONFIDENCE_ORDER, LEVELS, alignOptions,
   useRefresh, focusFirst, fmtNum,
@@ -61,14 +63,14 @@ function CheckinForm({ o, onSaved }) {
   }
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4" data-testid="okr-checkin-form">
-      <h2 className="font-semibold text-slate-900 flex items-center gap-2"><CheckCircle2 size={17} className="text-brand-600" aria-hidden="true" /> Weekly check-in</h2>
+      <h2 className="font-semibold text-slate-900 flex items-center gap-2"><CheckCircle2 size={17} className="text-brand-600" aria-hidden="true" /> Weekly Check-in</h2>
       {live.length > 0 && (
         <div className="space-y-3">
           {live.map((k) => (
             <div key={k.id}>
               <label htmlFor={idOf(`kr-${k.id}`)} className="label break-words" dir="auto">{k.title}</label>
               <div className="flex items-center gap-2">
-                <input id={idOf(`kr-${k.id}`)} className="input min-h-11 w-32" inputMode="decimal" dir="ltr" value={values[k.id] ?? ''}
+                <input id={idOf(`kr-${k.id}`)} className="input min-h-11 w-32" type="number" min={0} step="any" inputMode="decimal" dir="ltr" value={values[k.id] ?? ''}
                   onChange={(e) => { setValues((v) => ({ ...v, [k.id]: e.target.value })); setErrors((x) => ({ ...x, [`kr-${k.id}`]: undefined })) }}
                   data-testid={`ci-kr-${k.id}`} {...errProps(idOf(`kr-${k.id}`), errors[`kr-${k.id}`])} />
                 <span className="text-sm text-slate-600">of {fmtNum(k.target_value)} {k.unit || ''}</span>
@@ -106,7 +108,7 @@ function CheckinForm({ o, onSaved }) {
       <FormError text={formErr} testid="ci-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid="ci-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Check in
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Check In'}
         </button>
       </div>
     </form>
@@ -134,7 +136,8 @@ function KrForm({ o, kr, onDone }) {
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
-    if (f.title.trim().length < 3) errs.title = 'What will you measure?'
+    const t = checkField(f.title, { required: true, min: 3, max: 200, requiredText: 'What will you measure?' })
+    if (t) errs.title = t
     if (!(Number(f.target_value) > 0)) errs.target_value = 'A number above 0'
     if (!(Number(f.weight) > 0 && Number(f.weight) <= 10)) errs.weight = 'More than 0, up to 10'
     if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, ['title', 'target_value', 'weight'], idOf); return }
@@ -144,7 +147,7 @@ function KrForm({ o, kr, onDone }) {
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-brand-200 bg-brand-50/30 p-3 space-y-2" data-testid={`${base}-form`}>
       <div>
-        <label htmlFor={idOf('title')} className="text-xs text-slate-600">Key result</label>
+        <label htmlFor={idOf('title')} className="text-xs text-slate-600 label-req">Key result</label>
         <input id={idOf('title')} className="input min-h-11" value={f.title} maxLength={200} dir="auto" autoFocus
           onChange={(e) => set('title', e.target.value)} data-testid={`${base}-title`} {...errProps(idOf('title'), errors.title)} />
         <FieldError id={`${idOf('title')}-error`} text={errors.title} />
@@ -154,6 +157,7 @@ function KrForm({ o, kr, onDone }) {
           <div key={k}>
             <label htmlFor={idOf(k)} className="text-xs text-slate-600">{label}</label>
             <input id={idOf(k)} className="input min-h-11" value={f[k]} inputMode={mode} dir={mode ? 'ltr' : undefined} maxLength={k === 'unit' ? 30 : 12}
+              {...(mode ? { type: 'number', min: 0, max: k === 'weight' ? 10 : undefined, step: 'any' } : {})}
               onChange={(e) => set(k, e.target.value)} data-testid={`${base}-${k}`} {...errProps(idOf(k), errors[k])} />
             <FieldError id={`${idOf(k)}-error`} text={errors[k]} />
           </div>
@@ -165,11 +169,12 @@ function KrForm({ o, kr, onDone }) {
           <FieldError id={`${idOf('due_date')}-error`} text={errors.due_date} />
         </div>
       </div>
+      {kr && <p className="text-xs text-slate-500">Progress changes only through the weekly check-in.</p>}
       <FormError text={errors._form} />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone} disabled={save.isPending}>Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid={`${base}-save`}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -235,13 +240,14 @@ function EditObjective({ o, onDone }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    if (f.title.trim().length < 3) { setErrors({ title: 'At least 3 letters' }); focusFirst({ title: 1 }, ['title'], idOf); return }
+    const t = checkField(f.title, { required: true, min: 3, max: 200, requiredText: 'At least 3 letters' })
+    if (t) { setErrors({ title: t }); focusFirst({ title: 1 }, ['title'], idOf); return }
     save.mutate({ title: f.title.trim(), description: f.description.trim() || null, parent_id: f.parent_id ? Number(f.parent_id) : null })
   }
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-3" data-testid="okr-edit-form">
       <div>
-        <label htmlFor={idOf('title')} className="label">Objective</label>
+        <label htmlFor={idOf('title')} className="label label-req">Objective</label>
         <input id={idOf('title')} className="input min-h-11" value={f.title} maxLength={200} dir="auto" autoFocus
           onChange={(e) => { setF((x) => ({ ...x, title: e.target.value })); setErrors({}) }} {...errProps(idOf('title'), errors.title)} />
         <FieldError id={`${idOf('title')}-error`} text={errors.title} />
@@ -269,7 +275,7 @@ function EditObjective({ o, onDone }) {
           <X size={15} aria-hidden="true" /> Back
         </button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="okr-edit-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -332,11 +338,11 @@ export default function OkrDetail() {
           <ProgressBar value={o.progress} label="Progress" testid="okr-progress" />
           <div className="flex flex-wrap gap-2">
             <Link to={`/feedback?tab=requests&objective=${o.id}`} className="btn-secondary min-h-11 sm:min-h-0" data-testid="okr-ask-feedback">
-              <MessageSquare size={14} aria-hidden="true" /> Ask for feedback
+              <MessageSquare size={14} aria-hidden="true" /> Ask for Feedback
             </Link>
             {o.can_edit && o.status === 'draft' && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setStatus.mutate('active')} disabled={setStatus.isPending} data-testid="okr-publish">
-                <CheckCircle2 size={14} aria-hidden="true" /> Make it active
+                <CheckCircle2 size={14} aria-hidden="true" /> Make It Active
               </button>
             )}
             {o.can_edit && o.status === 'active' && (
@@ -361,8 +367,8 @@ export default function OkrDetail() {
       )}
 
       <section className="card p-4" aria-labelledby="okr-krs-h">
-        <div className="flex items-center gap-2">
-          <h2 id="okr-krs-h" className="font-semibold text-slate-900 me-auto">Key results</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="okr-krs-h" className="font-semibold text-slate-900 me-auto">Key Results</h2>
           {o.can_edit && o.status !== 'closed' && !addingKr && (
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setAddingKr(true)} data-testid="okr-add-kr">
               <Plus size={14} aria-hidden="true" /> Add
@@ -372,7 +378,7 @@ export default function OkrDetail() {
         {addingKr && <div className="mt-3"><KrForm o={o} onDone={() => setAddingKr(false)} /></div>}
         {o.key_results.length ? (
           <ul className="divide-y divide-slate-100" data-testid="okr-krs">{o.key_results.map((k) => <KrRow key={k.id} o={o} k={k} />)}</ul>
-        ) : <p className="text-sm text-slate-500 mt-2">No key results yet. Add 2 to 4 numbers that show it is done.</p>}
+        ) : !addingKr && <EmptyState compact icon={Target} title="No Key Results Yet" text="Add 2 to 4 numbers that show it is done." />}
       </section>
 
       {canCheckIn && <CheckinForm key={`${o.id}-${o.checkins.length}`} o={o} />}
@@ -398,12 +404,12 @@ export default function OkrDetail() {
               </li>
             ))}
           </ol>
-        ) : <p className="text-sm text-slate-500 mt-2">No check-ins yet.{canCheckIn ? ' Check in once a week.' : ''}</p>}
+        ) : <EmptyState compact icon={History} title="No Check-ins Yet" text={canCheckIn ? 'Check in once a week.' : 'Check-ins show here.'} />}
       </section>
 
       {o.children.length > 0 && (
         <section aria-labelledby="okr-kids-h" className="space-y-2">
-          <h2 id="okr-kids-h" className="font-semibold text-slate-900">Aligned to this ({o.children.length})</h2>
+          <h2 id="okr-kids-h" className="font-semibold text-slate-900">Aligned to This ({o.children.length})</h2>
           <ul className="space-y-3" data-testid="okr-children">{o.children.map((c) => <ObjectiveCard key={c.id} o={c} />)}</ul>
         </section>
       )}

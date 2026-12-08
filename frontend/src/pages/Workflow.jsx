@@ -12,6 +12,8 @@ import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
 import { timeAgo } from './Inbox'
+import { confirmDiscard, focusFirstError } from '../services/validate'
+import EmptyState from '../components/EmptyState'
 
 /* Phase 10 C: Workflow.
  *   Stand-in            a manager (or HR for them) names who approves for the team while away
@@ -21,7 +23,7 @@ import { timeAgo } from './Inbox'
 
 function FieldError({ id, text }) {
   if (!text) return null
-  return <p id={id} className="text-xs text-red-600 mt-1">{text}</p>
+  return <p id={id} className="field-error" role="alert">{text}</p>
 }
 
 const errProps = (id, text) => (text ? { 'aria-invalid': true, 'aria-describedby': `${id}-error` } : {})
@@ -92,10 +94,11 @@ function StandInForm({ user, isHR }) {
       const text = errorText(e, 'Could not set the stand-in')
       setFormError(['delegate_id', 'delegator_id', 'start_date', 'end_date', 'note'].some((k) => fe[k]) ? '' : text)
       toast.error(text)
+      focusFirstError()
     },
   })
 
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: '' })) }
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
@@ -108,7 +111,7 @@ function StandInForm({ user, isHR }) {
     if (form.delegator_id && form.delegator_id === form.delegate_id) errs.delegate_id = 'Choose someone other than the manager who is away.'
     setErrors(errs)
     setFormError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     const body = { delegate_id: Number(form.delegate_id), start_date: form.start_date, end_date: form.end_date, note: form.note.trim() || null }
     if (isHR && form.delegator_id) body.delegator_id = Number(form.delegator_id)
     add.mutate(body)
@@ -117,7 +120,7 @@ function StandInForm({ user, isHR }) {
 
   return (
     <form onSubmit={submit} className="card p-4 space-y-3" data-testid="delegation-form" noValidate>
-      <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><UserCheck size={16} className="text-brand-600" /> Set a stand-in</p>
+      <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><UserCheck size={16} className="text-brand-600" /> Set a Stand-in</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {isHR && (
           <div className="sm:col-span-2">
@@ -131,7 +134,7 @@ function StandInForm({ user, isHR }) {
           </div>
         )}
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="dl-delegate">Who approves instead</label>
+          <label className="label label-req" htmlFor="dl-delegate">Who approves instead</label>
           <select id="dl-delegate" className="input" value={form.delegate_id} onChange={set('delegate_id')} disabled={approvers.isLoading}
             {...errProps('dl-delegate', errors.delegate_id)}>
             <option value="">{approvers.isLoading ? 'Loading people…' : 'Choose a manager or HR'}</option>
@@ -142,13 +145,13 @@ function StandInForm({ user, isHR }) {
           <FieldError id="dl-delegate-error" text={errors.delegate_id} />
         </div>
         <div>
-          <label className="label" htmlFor="dl-start">From</label>
+          <label className="label label-req" htmlFor="dl-start">From</label>
           <input id="dl-start" type="date" className="input" value={form.start_date} min={today} onChange={set('start_date')}
             {...errProps('dl-start', errors.start_date)} />
           <FieldError id="dl-start-error" text={errors.start_date} />
         </div>
         <div>
-          <label className="label" htmlFor="dl-end">To <span className="font-normal text-slate-400">(last day, included)</span></label>
+          <label className="label label-req" htmlFor="dl-end">To <span className="font-normal text-slate-400">(last day, included)</span></label>
           <input id="dl-end" type="date" className="input" value={form.end_date} min={form.start_date || today} onChange={set('end_date')}
             {...errProps('dl-end', errors.end_date)} />
           <FieldError id="dl-end-error" text={errors.end_date} />
@@ -168,7 +171,7 @@ function StandInForm({ user, isHR }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-500">{days > 0 ? `${days} day${days === 1 ? '' : 's'}` : ''}</p>
         <button type="submit" className="btn-primary" disabled={add.isPending}>
-          {add.isPending ? <Loader2 size={15} className="animate-spin" /> : <UserCheck size={15} />} Set stand-in
+          {add.isPending ? <Loader2 size={15} className="animate-spin" /> : <UserCheck size={15} />} {add.isPending ? 'Saving…' : 'Set Stand-in'}
         </button>
       </div>
     </form>
@@ -195,14 +198,13 @@ function StandIn({ user, isHR }) {
       <p className="text-sm text-slate-500">While you are away, someone else approves for your team. Leave, overtime and correction requests from your team show in their Inbox for those days.</p>
       <StandInForm user={user} isHR={isHR} />
       <div className="space-y-2">
-        <h2 className="text-sm font-semibold text-slate-900">{isHR ? 'All stand-ins' : 'Your stand-ins'}</h2>
+        <h2 className="text-sm font-semibold text-slate-900">{isHR ? 'All Stand-ins' : 'Your Stand-ins'}</h2>
         {list.isLoading ? <LoadingSpinner /> : list.isError ? (
           <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the stand-ins" testId="delegations-load-error" />
         ) : rows.length === 0 ? (
-          <div className="card p-8 text-center" data-testid="delegations-empty">
-            <CalendarRange size={26} className="mx-auto text-slate-300" />
-            <p className="mt-2 font-medium text-slate-900">No stand-ins yet</p>
-            <p className="text-sm text-slate-500">Going on leave? Set one above so your team's requests don't wait.</p>
+          <div className="card">
+            <EmptyState icon={CalendarRange} testid="delegations-empty" title="No Stand-ins Yet"
+              text="Going on leave? Set one above so your team's requests don't wait." />
           </div>
         ) : (
           <ul className="card divide-y divide-slate-100" data-testid="delegations">
@@ -217,13 +219,13 @@ function StandIn({ user, isHR }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${tone}`} data-testid={`delegation-status-${d.id}`}>{label}</span>
-                      <p className="text-sm text-slate-900">
+                      <p className="text-sm text-slate-900 min-w-0 [overflow-wrap:anywhere]">
                         <span className="font-medium">{who(d.delegate)}</span>
                         {d.delegate?.id === user?.id ? ' stand in for ' : ' stands in for '}
                         <span className="font-medium">{d.delegator?.id === user?.id ? 'you' : d.delegator?.name || 'someone'}</span>
                       </p>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">
                       {fmtDay(d.start_date)} – {fmtDay(d.end_date)}
                       {d.note && <> · <span className="italic">{d.note}</span></>}
                     </p>
@@ -231,7 +233,7 @@ function StandIn({ user, isHR }) {
                   {mayEnd && (
                     <button type="button" className="btn-secondary px-3 py-1.5 text-xs self-start sm:self-auto" disabled={ending}
                       aria-label={`End stand-in ${delegateName}`} onClick={() => end.mutate(d)}>
-                      {ending ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} {d.status === 'upcoming' ? 'Cancel' : 'End now'}
+                      {ending ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} {d.status === 'upcoming' ? 'Cancel' : 'End Now'}
                     </button>
                   )}
                 </li>
@@ -295,7 +297,10 @@ function SlaForm({ initial }) {
     onError: (e) => toast.error(errorText(e, 'Could not send the reminders')),
   })
 
-  const setCell = (kind, key, value) => setForm((f) => ({ ...f, [kind]: { ...f[kind], [key]: value } }))
+  const setCell = (kind, key, value) => {
+    setForm((f) => ({ ...f, [kind]: { ...f[kind], [key]: value } }))
+    setErrors((x) => (x[kind] ? { ...x, [kind]: { ...x[kind], [key]: '', row: '' } } : x))
+  }
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
@@ -309,14 +314,14 @@ function SlaForm({ initial }) {
     }
     setErrors(errs)
     setFormError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate(Object.fromEntries(KINDS.map(([k]) => [k, { remind_hours: Number(form[k].remind), escalate_hours: Number(form[k].escalate) }])))
   }
 
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="sla-form" noValidate>
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[560px]">
+        <table className="w-full min-w-full sm:min-w-[560px] text-sm">
           <thead className="table-head">
             <tr>
               <th className="px-4 py-3 text-start font-medium">Request</th>
@@ -363,13 +368,13 @@ function SlaForm({ initial }) {
       )}
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="btn-primary" disabled={save.isPending}>
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} Save
+          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
         {dirty && !save.isPending && <span className="text-xs text-amber-700">Unsaved changes</span>}
         <div className="ms-auto flex flex-wrap items-center gap-3">
           {lastRun && <span className="text-sm text-slate-600" data-testid="sla-run-result" role="status">{lastRun}</span>}
           <button type="button" className="btn-secondary" disabled={run.isPending} onClick={() => run.mutate()}>
-            {run.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run now
+            {run.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run Now
           </button>
         </div>
       </div>
@@ -383,7 +388,7 @@ function Reminders() {
     <div className="space-y-4">
       <p className="text-sm text-slate-500">
         When a request waits too long, the approver gets a reminder. If it still waits, the approver's own manager and HR are told.
-        Each request gets each message once. This is checked automatically every 30 minutes; <span className="font-medium">Run now</span> checks straight away.
+        Each request gets each message once. This is checked automatically every 30 minutes; <span className="font-medium">Run Now</span> checks straight away.
       </p>
       {sla.isLoading ? <LoadingSpinner /> : sla.isError ? (
         <LoadError error={sla.error} onRetry={sla.refetch} retrying={sla.isFetching} fallback="Could not load the reminder times" testId="sla-load-error" />
@@ -522,6 +527,8 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
   const [form, setForm] = useState(initial)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const lastText = useRef({ i: 0, key: 'title' })
   const ref = useRef(null)
   useEffect(() => { ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); document.getElementById('au-name')?.focus({ preventScroll: true }) }, [])
@@ -544,6 +551,7 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
       const hidden = Object.keys(fe).filter((k) => !SHOWN.test(k))
       setFormError(Object.keys(fe).length && !hidden.length ? '' : hidden.length ? hidden.map((k) => `${fieldLabel(k)}: ${fe[k]}`).join('; ') : text)
       toast.error(text)
+      focusFirstError()
     },
   })
 
@@ -578,7 +586,7 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
     const errs = validateRule(form, isNew)
     setErrors(errs)
     setFormError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     const body = toBody(form)
     if (isNew) body.event = form.event
     save.mutate(body)
@@ -587,23 +595,23 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
   return (
     <form ref={ref} onSubmit={submit} className="card p-4 space-y-5 scroll-mt-4" data-testid="automation-form" noValidate>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <Zap size={16} className="text-brand-600" /> {isNew ? 'New automation' : `Edit ${initial.name}`}
+        <p className="text-sm font-semibold text-slate-900 flex items-center gap-2 min-w-0 [overflow-wrap:anywhere]">
+          <Zap size={16} className="text-brand-600 shrink-0" /> {isNew ? 'New Automation' : `Edit ${initial.name}`}
         </p>
-        <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-slate-400 hover:text-slate-600"><X size={18} /></button>
+        <button type="button" onClick={close} aria-label="Close" className="p-1 text-slate-400 hover:text-slate-600"><X size={18} /></button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="label" htmlFor="au-name">Name</label>
+          <label className="label label-req" htmlFor="au-name">Name</label>
           <input id="au-name" className="input" maxLength={120} placeholder="e.g. Long leave: tell HR"
-            value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} {...errProps('au-name', errors.name)} />
+            value={form.name} onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors((x) => ({ ...x, name: undefined })) }} {...errProps('au-name', errors.name)} />
           <FieldError id="au-name-error" text={errors.name} />
         </div>
         <div>
-          <label className="label" htmlFor="au-event">When this happens</label>
+          <label className={`label ${isNew ? 'label-req' : ''}`} htmlFor="au-event">When this happens</label>
           <select id="au-event" className="input" value={form.event} disabled={!isNew}
-            onChange={(e) => setForm({ ...form, event: e.target.value })} {...errProps('au-event', errors.event)}>
+            onChange={(e) => { setForm({ ...form, event: e.target.value }); setErrors((x) => ({ ...x, event: undefined })) }} {...errProps('au-event', errors.event)}>
             <option value="">Choose an event</option>
             {events.map((x) => <option key={x.event} value={x.event}>{x.label}</option>)}
           </select>
@@ -638,7 +646,7 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
                   )}
                   {asText && fields.length > 0 && (
                     <button type="button" className="text-xs text-brand-700 hover:underline mt-1" onClick={() => setCond(i, { custom: false, field: '' })}>
-                      Choose from the list
+                      Choose from the List
                     </button>
                   )}
                   <FieldError id={`au-cond-field-${i}-error`} text={fErr} />
@@ -669,7 +677,7 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
         })}
         <button type="button" className="btn-secondary px-3 py-1.5 text-xs" disabled={form.conditions.length >= 10}
           onClick={() => setForm((f) => ({ ...f, conditions: [...f.conditions, blankCond()] }))}>
-          <Plus size={14} /> Add condition
+          <Plus size={14} /> Add Condition
         </button>
         {errors.conditions && <p className="text-xs text-red-600">{errors.conditions}</p>}
       </fieldset>
@@ -722,7 +730,7 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
                 </button>
               </div>
               <div>
-                <label className="label" htmlFor={`au-act-title-${i}`}>Title</label>
+                <label className="label label-req" htmlFor={`au-act-title-${i}`}>Title</label>
                 <input id={`au-act-title-${i}`} className="input" maxLength={200}
                   placeholder={a.type === 'task' ? 'e.g. Issue ID card to {name}' : 'e.g. Long leave asked: {days} days'}
                   value={a.title} onFocus={remember(i, 'title')} onChange={(e) => setAction(i, { title: e.target.value })}
@@ -767,7 +775,7 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
         })}
         <button type="button" className="btn-secondary px-3 py-1.5 text-xs" disabled={form.actions.length >= 10}
           onClick={() => setForm((f) => ({ ...f, actions: [...f.actions, blankAction()] }))}>
-          <Plus size={14} /> Add action
+          <Plus size={14} /> Add Action
         </button>
         {errors.actions && <p className="text-xs text-red-600">{errors.actions}</p>}
       </fieldset>
@@ -785,9 +793,9 @@ function Builder({ mode, ruleId, initial, events, onClose }) {
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
         <button type="submit" className="btn-primary" disabled={save.isPending}>
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} Save automation
+          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save Automation'}
         </button>
       </div>
     </form>
@@ -811,7 +819,7 @@ function Runs({ rule }) {
           {runs.data.slice(0, 10).map((x) => (
             <li key={x.id} className="flex flex-wrap items-center gap-2 text-xs" data-testid={`automation-run-${x.id}`}>
               <span className={`px-1.5 py-0.5 rounded-full font-medium ${x.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{x.ok ? 'OK' : 'Failed'}</span>
-              <span className="text-slate-700">{x.detail || '—'}</span>
+              <span className="text-slate-700 min-w-0 [overflow-wrap:anywhere]">{x.detail || '—'}</span>
               <span className="text-slate-400">{timeAgo(x.created_at)}</span>
             </li>
           ))}
@@ -845,7 +853,7 @@ function RuleRow({ rule, events, onEdit, onDeleted }) {
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-medium text-slate-900">{rule.name}</p>
+            <p className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{rule.name}</p>
             {!rule.is_active && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">Off</span>}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">{label}</p>
@@ -907,9 +915,9 @@ function Automations() {
 
       <div className="card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Sparkles size={16} className="text-brand-600" /> Start from a template</p>
+          <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Sparkles size={16} className="text-brand-600" /> Start from a Template</p>
           <button type="button" className="btn-primary" data-testid="au-new" disabled={events.isLoading} onClick={() => open('new', blankRule())}>
-            <Plus size={15} /> New automation
+            <Plus size={15} /> New Automation
           </button>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -932,10 +940,9 @@ function Automations() {
       {rules.isLoading ? <LoadingSpinner /> : rules.isError ? (
         <LoadError error={rules.error} onRetry={rules.refetch} retrying={rules.isFetching} fallback="Could not load the automations" testId="automations-load-error" />
       ) : list.length === 0 ? (
-        <div className="card p-8 text-center" data-testid="automations-empty">
-          <Zap size={26} className="mx-auto text-slate-300" />
-          <p className="mt-2 font-medium text-slate-900">No automations yet</p>
-          <p className="text-sm text-slate-500">Pick a template above, or make your own with New automation.</p>
+        <div className="card">
+          <EmptyState icon={Zap} testid="automations-empty" title="No Automations Yet"
+            text="Pick a template above, or make your own with New Automation." />
         </div>
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="automations">
@@ -957,7 +964,7 @@ export default function Workflow() {
   const isHR = user?.role === 'admin'
   const [params, setParams] = useSearchParams()
   const tabs = [['stand-in', 'Stand-in', UserCheck],
-    ...(isHR ? [['reminders', 'Approval reminders', BellRing], ['automations', 'Automations', Zap]] : [])]
+    ...(isHR ? [['reminders', 'Approval Reminders', BellRing], ['automations', 'Automations', Zap]] : [])]
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : 'stand-in'
   const setTab = (key) => setParams({ tab: key })
@@ -969,7 +976,7 @@ export default function Workflow() {
           {isHR ? 'Stand-ins, reminders for requests that wait too long, and automatic follow-ups.' : 'Choose who approves for your team while you are away.'}
         </p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist">
         {tabs.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`workflow-tab-${key}`} onClick={() => setTab(key)}
             className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>

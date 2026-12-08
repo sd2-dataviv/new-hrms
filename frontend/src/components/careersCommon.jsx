@@ -140,7 +140,7 @@ export function JobFacts({ job, className = '' }) {
   const type = job.employment_type ? t(`careers.type_${job.employment_type}`) : ''
   return (
     <ul className={`flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600 ${className}`}>
-      {job.location?.name && <li className="inline-flex items-center gap-1"><MapPin size={15} aria-hidden="true" /><span dir="auto">{job.location.name}{job.location.state ? `, ${job.location.state}` : ''}</span></li>}
+      {job.location?.name && <li className="inline-flex items-center gap-1 max-w-full"><MapPin size={15} className="shrink-0" aria-hidden="true" /><span dir="auto" className="min-w-0 break-words">{job.location.name}{job.location.state ? `, ${job.location.state}` : ''}</span></li>}
       {(job.shift || type) && (
         <li className="inline-flex items-center gap-1"><Clock size={15} aria-hidden="true" />
           <span dir="auto">{[type.startsWith('careers.') ? job.employment_type : type, job.shift && t('careers.shift', { shift: job.shift })].filter(Boolean).join(' · ')}</span>

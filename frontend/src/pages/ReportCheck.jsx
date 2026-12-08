@@ -10,6 +10,7 @@ import LoadError from '../components/LoadError'
 import { FieldError } from '../components/journeyCommon'
 import { BackLink } from '../components/performanceCommon'
 import { ResultTable, exportBuiltin, useLibrary } from '../components/reportBuilderCommon'
+import { checkField, focusFirstError, invalidProps } from '../services/validate'
 
 /* Roadmap 35 A: one ready-made pay check (/report-builder/check/:key): salary change, attendance against paid
  * days, bank against net, PF / ESI wages, headcount against payslips, F&F pending, the payroll statement.
@@ -28,6 +29,25 @@ function initial(params) {
   return out
 }
 
+// Same checks as the server (services/report_reconcile.py): a number, and From..To of 1 to 12 months
+function checkParams(params, v) {
+  const out = {}
+  for (const p of params) {
+    if (p.type === 'number') {
+      const m = checkField(v[p.key], { number: true })
+      if (m) out[`params.${p.key}`] = m
+    }
+  }
+  if (v.from && v.to) {
+    const [fy, fm] = v.from.split('-').map(Number)
+    const [ty, tm] = v.to.split('-').map(Number)
+    const n = (ty - fy) * 12 + (tm - fm) + 1
+    if (n < 1) out['params.to'] = 'The last month is before the first.'
+    else if (n > 12) out['params.to'] = 'At most 12 months in one statement.'
+  }
+  return out
+}
+
 function Components({ value, onChange, from, to, err }) {
   const q = useQuery({
     queryKey: ['rb-components', from, to],
@@ -40,7 +60,7 @@ function Components({ value, onChange, from, to, err }) {
   return (
     <fieldset className="min-w-0 sm:col-span-2" data-testid="rc-components">
       <legend className="label">Pay lines <span className="font-normal text-slate-400">(up to 12)</span></legend>
-      <div className="max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-3 gap-x-3">
+      <div className="max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-3">
         {q.data.map((c) => (
           <label key={c.key} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
             <input type="checkbox" className="h-4 w-4 shrink-0" checked={chosen.has(c.key)} disabled={!chosen.has(c.key) && chosen.size >= 12}
@@ -61,6 +81,7 @@ export default function ReportCheck() {
   const [values, setValues] = useState(null)
   const [ran, setRan] = useState(null)
   const [exporting, setExporting] = useState(null)
+  const [local, setLocal] = useState({})
   useEffect(() => { if (entry && !values) { const v = initial(entry.params); setValues(v); setRan(v) } }, [entry, values])
   const preview = useQuery({
     queryKey: ['rb-builtin', key, JSON.stringify(ran)],
@@ -69,12 +90,20 @@ export default function ReportCheck() {
     retry: false,
     refetchOnWindowFocus: false,
   })
-  const fe = useMemo(() => (preview.error ? fieldErrors(preview.error) : {}), [preview.error])
+  const serverFe = useMemo(() => (preview.error ? fieldErrors(preview.error) : {}), [preview.error])
+  const fe = Object.keys(local).length ? local : serverFe
   if (lib.isLoading || (entry && !values)) return <LoadingSpinner />
   if (lib.error) return <LoadError error={lib.error} onRetry={lib.refetch} fallback="Could not load the report" />
   if (!entry) return <LoadError error={{ response: { status: 404, data: { detail: 'No such report.' } } }} />
-  const set = (k, v) => setValues((x) => ({ ...x, [k]: v }))
+  const set = (k, v) => { setValues((x) => ({ ...x, [k]: v })); setLocal({}) }
+  const valid = () => {
+    const errs = checkParams(entry.params, values)
+    setLocal(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return false }
+    return true
+  }
   const doExport = async (format) => {
+    if (!valid()) return
     setExporting(format)
     try {
       const r = await exportBuiltin(key, values, format)
@@ -91,7 +120,7 @@ export default function ReportCheck() {
       </div>
       {!entry.allowed ? <p className="card p-3 text-sm text-slate-600 flex items-start gap-2"><Lock size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> {entry.why}</p> : (
         <>
-          <form className="card p-4 space-y-3 min-w-0" onSubmit={(e) => { e.preventDefault(); setRan({ ...values }) }} data-testid="rc-form">
+          <form className="card p-4 space-y-3 min-w-0" noValidate onSubmit={(e) => { e.preventDefault(); if (valid()) setRan({ ...values }) }} data-testid="rc-form">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {entry.params.map((p) => {
                 const id = `rc-${p.key}`
@@ -110,12 +139,12 @@ export default function ReportCheck() {
                   <div key={p.key} className="min-w-0">
                     <label className="label" htmlFor={id}>{p.label}</label>
                     {p.type === 'choice' ? (
-                      <select id={id} className="input" value={values[p.key] || ''} onChange={(ev) => set(p.key, ev.target.value)}>
+                      <select id={id} className="input" value={values[p.key] || ''} onChange={(ev) => set(p.key, ev.target.value)} {...invalidProps(id, e)}>
                         {p.options.map((o) => <option key={o} value={o}>{o === 'wide' ? 'Months across' : o === 'long' ? 'A row per month' : o}</option>)}
                       </select>
                     ) : (
                       <input id={id} className="input" type={p.type === 'month' ? 'month' : 'number'} inputMode={p.type === 'number' ? 'decimal' : undefined}
-                        value={values[p.key] ?? ''} onChange={(ev) => set(p.key, p.type === 'number' ? ev.target.value : ev.target.value)} />
+                        step={p.type === 'number' ? 'any' : undefined} value={values[p.key] ?? ''} onChange={(ev) => set(p.key, ev.target.value)} {...invalidProps(id, e)} />
                     )}
                     <FieldError id={`${id}-error`} text={e} />
                   </div>

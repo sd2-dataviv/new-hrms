@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps, fmtDay, todayIso, usePeople, personText } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
@@ -33,11 +34,7 @@ function useDebounced(value, ms = 300) {
 
 function Empty({ text, sub, testid, icon: Icon = CheckCircle2 }) {
   return (
-    <div className="card p-8 text-center" data-testid={testid}>
-      <Icon size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-      <p className="mt-2 font-medium text-slate-900">{text}</p>
-      {sub && <p className="text-sm text-slate-500">{sub}</p>}
-    </div>
+    <div className="card"><EmptyState icon={Icon} title={text} text={sub} testid={testid} /></div>
   )
 }
 
@@ -100,6 +97,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
     else if (f.purchase_date && f.purchase_date > todayIso()) errs.purchase_date = 'Not in the future'
     const cost = f.cost.trim() === '' ? null : Number(f.cost.replace(/,/g, ''))
     if (cost !== null && (!Number.isFinite(cost) || cost < 0)) errs.cost = 'An amount, e.g. 72000 (or leave it empty)'
+    else if (cost !== null && cost > 100_000_000) errs.cost = '0 to 10 crore'
     if (f.warranty_end && !DAY.test(f.warranty_end)) errs.warranty_end = 'Pick a date'
     if (f.amc_end && !DAY.test(f.amc_end)) errs.amc_end = 'Pick a date'
     setErrors(errs)
@@ -117,7 +115,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
   const busy = save.isPending
   const input = (k, label, props = {}, hint = null) => (
     <div className={props.wide ? 'sm:col-span-2' : ''}>
-      <label htmlFor={fieldId[k]} className="label">{label}</label>
+      <label htmlFor={fieldId[k]} className={props.req ? 'label label-req' : 'label'}>{label}</label>
       <input id={fieldId[k]} className="input min-h-11 sm:min-h-0" value={f[k]} onChange={set(k)} disabled={busy}
         data-testid={fieldId[k]} {...props.input} {...errProps(fieldId[k], errors[k])} />
       <FieldError id={`${fieldId[k]}-error`} text={errors[k]} />
@@ -128,8 +126,8 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="asset-form" aria-labelledby="af-title">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 id="af-title" className="section-title mb-0">{editing ? `Edit ${asset.tag}` : 'Add an asset'}</h2>
+        <div className="min-w-0">
+          <h2 id="af-title" className="section-title mb-0 [overflow-wrap:anywhere]">{editing ? `Edit ${asset.tag}` : 'Add an Asset'}</h2>
           <p className="text-xs text-slate-500 mt-0.5">{editing ? 'Change the details. Hand-overs and returns are separate buttons.' : 'It goes into stock. Hand it over from its page.'}</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
@@ -137,7 +135,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="af-category" className="label">Kind of asset</label>
+          <label htmlFor="af-category" className="label label-req">Kind of asset</label>
           <select id="af-category" ref={firstRef} className="input min-h-11 sm:min-h-0" value={f.category_id} onChange={set('category_id')} disabled={busy}
             data-testid="af-category" {...errProps('af-category', errors.category_id)}>
             <option value="">Choose…</option>
@@ -146,7 +144,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
           <FieldError id="af-category-error" text={errors.category_id} />
         </div>
         {input('tag', <>Tag {opt}</>, { input: { maxLength: 30, dir: 'ltr', placeholder: cat ? `Empty: the next ${cat.prefix}- number` : 'Empty: the next number' } })}
-        {input('name', 'Model or description', { input: { maxLength: 120, placeholder: 'e.g. Dell Latitude 5440' } })}
+        {input('name', 'Model or description', { req: true, input: { maxLength: 120, placeholder: 'e.g. Dell Latitude 5440' } })}
         {input('serial', <>Serial number {opt}</>, { input: { maxLength: 80, dir: 'ltr' } })}
         {(sites.data || []).length > 0 && (
           <div>
@@ -169,7 +167,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
           <FieldError id="af-condition-error" text={errors.condition} />
         </div>
         {input('purchase_date', <>Bought on {opt}</>, { input: { type: 'date', max: todayIso() } })}
-        {input('cost', <>Cost {opt}</>, { input: { type: 'number', inputMode: 'decimal', min: 0, step: 'any', dir: 'ltr' } },
+        {input('cost', <>Cost {opt}</>, { input: { type: 'number', inputMode: 'decimal', min: 0, max: 100000000, step: 'any', dir: 'ltr' } },
           cat && <p className="text-xs text-slate-400 mt-1">{Number(cat.life_years) > 0 ? `Book value falls to 0 over ${cat.life_years} years.` : 'No book value for this kind.'}</p>)}
         {input('supplier', <>Supplier {opt}</>, { input: { maxLength: 120 } })}
         {input('invoice_no', <>Invoice number {opt}</>, { input: { maxLength: 60, dir: 'ltr' } })}
@@ -186,7 +184,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="af-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {editing ? 'Save' : 'Add to the register'}
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : editing ? 'Save' : 'Add to the Register'}
         </button>
       </div>
     </form>
@@ -332,7 +330,7 @@ function Register({ meta, isHR, adding, setAdding }) {
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the register" testId="as-load-error" />
       ) : !rows.length ? (
-        <Empty icon={Package} text={filtered ? 'No assets match' : 'The register is empty'}
+        <Empty icon={Package} text={filtered ? 'No Assets Match' : 'The Register Is Empty'}
           sub={filtered ? 'Try other filters.' : 'Add the first asset, or import a list from Excel.'} testid="as-empty" />
       ) : (
         <>
@@ -347,7 +345,7 @@ function Register({ meta, isHR, adding, setAdding }) {
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" disabled={!chosen.length || printing}
               onClick={print} data-testid="as-print">
               {printing ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Printer size={15} aria-hidden="true" />}
-              {' '}Print labels{chosen.length ? ` (${chosen.length})` : ''}
+              {' '}Print Labels{chosen.length ? ` (${chosen.length})` : ''}
             </button>
           </div>
           <ul className={`card divide-y divide-slate-100 ${list.isFetching ? 'opacity-70' : ''}`} data-testid="as-list">
@@ -363,10 +361,10 @@ function Register({ meta, isHR, adding, setAdding }) {
 /* ─────────────────────────────────────────────────────────────── alerts */
 
 const ALERTS = [
-  ['warranty', 'Warranty ends within 30 days', ShieldAlert, (a) => `Warranty ends ${fmtDay(a.warranty_end)}`],
-  ['amc', 'AMC ends within 30 days', Wrench, (a) => `AMC ends ${fmtDay(a.amc_end)}`],
-  ['leavers', 'Held by people who have left', UserX, () => 'Take it back or set the exit charge'],
-  ['unacknowledged', 'Not confirmed by the person (over 2 days)', Clock, (a) => (a.assigned_at ? `Handed over ${fmtDay(a.assigned_at)}` : '')],
+  ['warranty', 'Warranty Ends Within 30 Days', ShieldAlert, (a) => `Warranty ends ${fmtDay(a.warranty_end)}`],
+  ['amc', 'AMC Ends Within 30 Days', Wrench, (a) => `AMC ends ${fmtDay(a.amc_end)}`],
+  ['leavers', 'Held by People Who Have Left', UserX, () => 'Take it back or set the exit charge'],
+  ['unacknowledged', 'Not Confirmed by the Person (Over 2 Days)', Clock, (a) => (a.assigned_at ? `Handed over ${fmtDay(a.assigned_at)}` : '')],
 ]
 
 function Alerts({ meta, isHR }) {
@@ -375,7 +373,7 @@ function Alerts({ meta, isHR }) {
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the alerts" testId="as-alerts-error" />
   const d = q.data || {}
   const total = ALERTS.reduce((n, [k]) => n + (d[k] || []).length, 0)
-  if (!total) return <Empty text="Nothing needs attention" sub="Warranty and AMC endings, leavers' assets and unconfirmed hand-overs show up here." testid="as-alerts-empty" />
+  if (!total) return <Empty text="Nothing Needs Attention" sub="Warranty and AMC endings, leavers' assets and unconfirmed hand-overs show up here." testid="as-alerts-empty" />
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start" data-testid="as-alerts">
       {ALERTS.map(([k, title, Icon, sub]) => {
@@ -407,7 +405,7 @@ function Reports({ meta, isHR }) {
   const d = q.data || {}
   const cats = d.categories || []
   const holders = d.holders || []
-  if (!d.total) return <Empty icon={BarChart3} text="No assets yet" sub="The report fills in as you add assets." testid="as-report-empty" />
+  if (!d.total) return <Empty icon={BarChart3} text="No Assets Yet" sub="The report fills in as you add assets." testid="as-report-empty" />
   const th = 'px-3 py-2 text-start font-medium whitespace-nowrap'
   const td = 'px-3 py-2 text-end tabular-nums'
   return (
@@ -417,9 +415,9 @@ function Reports({ meta, isHR }) {
         <div className="card p-3"><p className="text-xs text-slate-500">Book value (in use)</p><p className="text-2xl font-semibold text-slate-900 tabular-nums break-all" dir="ltr" data-testid="as-report-value">{assetMoney(d.book_value, d.currency)}</p></div>
       </div>
       <section className="space-y-2" aria-labelledby="as-rep-cat">
-        <h2 id="as-rep-cat" className="section-title mb-0">By kind</h2>
+        <h2 id="as-rep-cat" className="section-title mb-0">By Kind</h2>
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm" data-testid="as-report-categories">
+          <table className="w-full min-w-full text-sm" data-testid="as-report-categories">
             <thead className="bg-slate-50 text-xs text-slate-500">
               <tr>
                 <th className={th}>Kind</th><th className={`${th} text-end`}>Total</th>
@@ -443,7 +441,7 @@ function Reports({ meta, isHR }) {
         <p className="text-xs text-slate-500">Cost and book value count the assets still in use (not retired or lost).</p>
       </section>
       <section className="space-y-2" aria-labelledby="as-rep-holders">
-        <h2 id="as-rep-holders" className="section-title mb-0">Who holds the most</h2>
+        <h2 id="as-rep-holders" className="section-title mb-0">Who Holds the Most</h2>
         {!holders.length ? <p className="text-sm text-slate-500 card p-3">Nothing is handed over yet.</p> : (
           <ul className="card divide-y divide-slate-100" data-testid="as-report-holders">
             {holders.slice(0, 50).map((h) => (
@@ -452,7 +450,7 @@ function Reports({ meta, isHR }) {
                 <span className="text-slate-700">{h.count} item{h.count === 1 ? '' : 's'}</span>
                 <span className="text-slate-700">Book value <b className="tabular-nums" dir="ltr">{assetMoney(h.book_value, d.currency)}</b></span>
                 {h.person?.id && isHR && (
-                  <Link to={`/employees/${h.person.id}`} className="text-brand-700 hover:underline min-h-11 sm:min-h-0 inline-flex items-center">See their assets</Link>
+                  <Link to={`/employees/${h.person.id}`} className="text-brand-700 hover:underline min-h-11 sm:min-h-0 inline-flex items-center">See Their Assets</Link>
                 )}
               </li>
             ))}
@@ -516,8 +514,8 @@ function CategoryForm({ cat, people, onClose }) {
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="asc-form" aria-labelledby="acf-title">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 id="acf-title" className="section-title mb-0">{cat ? `Edit ${cat.name}` : 'Add a category'}</h2>
+        <div className="min-w-0">
+          <h2 id="acf-title" className="section-title mb-0 [overflow-wrap:anywhere]">{cat ? `Edit ${cat.name}` : 'Add a Category'}</h2>
           <p className="text-xs text-slate-500 mt-0.5">Owners (e.g. IT for laptops, Admin for cards) manage these assets. HR always can.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
@@ -525,20 +523,20 @@ function CategoryForm({ cat, people, onClose }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label htmlFor="acf-name" className="label">Name</label>
+          <label htmlFor="acf-name" className="label label-req">Name</label>
           <input id="acf-name" ref={firstRef} className="input min-h-11 sm:min-h-0" maxLength={60} value={f.name} onChange={set('name')} disabled={busy}
             {...errProps('acf-name', errors.name)} />
           <FieldError id="acf-name-error" text={errors.name} />
         </div>
         <div>
-          <label htmlFor="acf-prefix" className="label">Tag prefix</label>
+          <label htmlFor="acf-prefix" className="label label-req">Tag prefix</label>
           <input id="acf-prefix" className="input min-h-11 sm:min-h-0 uppercase" maxLength={8} dir="ltr" value={f.prefix} onChange={set('prefix')} disabled={busy}
             placeholder="e.g. LAP" {...errProps('acf-prefix', errors.prefix)} />
           <FieldError id="acf-prefix-error" text={errors.prefix} />
           {!errors.prefix && <p className="text-xs text-slate-400 mt-1">Tags become {(f.prefix.trim() || 'LAP').toUpperCase()}-0001, -0002, …</p>}
         </div>
         <div>
-          <label htmlFor="acf-life" className="label">Life in years</label>
+          <label htmlFor="acf-life" className="label label-req">Life in years</label>
           <input id="acf-life" type="number" inputMode="decimal" min={0} max={50} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={f.life_years}
             onChange={set('life_years')} disabled={busy} {...errProps('acf-life', errors.life_years)} />
           <FieldError id="acf-life-error" text={errors.life_years} />
@@ -584,7 +582,7 @@ function CategoryForm({ cat, people, onClose }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="acf-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -603,11 +601,11 @@ function Categories({ meta }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 max-w-2xl">The kinds of asset, their tag prefix, how many years they last (for the book value), and who manages them.</p>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={() => open(null)} data-testid="asc-new">
-          <Plus size={15} aria-hidden="true" /> Add a category
+          <Plus size={15} aria-hidden="true" /> Add a Category
         </button>
       </div>
       {editor && <CategoryForm key={`${editor.cat?.id || 'new'}-${editor.seq}`} cat={editor.cat} people={people} onClose={() => setEditor(null)} />}
-      {meta.query.isLoading ? <LoadingSpinner /> : (
+      {meta.query.isLoading ? <LoadingSpinner /> : !rows.length ? <Empty icon={Tags} text="No Categories Yet" sub="Add the kinds of asset you keep, e.g. Laptop or Phone." /> : (
         <ul className="card divide-y divide-slate-100" data-testid="asc-list">
           {rows.map((c) => (
             <li key={c.id} className="p-3 flex flex-col sm:flex-row sm:items-start gap-2" data-testid={`asc-${c.id}`}>
@@ -656,9 +654,9 @@ export default function Assets() {
     return (
       <div className="card p-8 text-center max-w-lg mx-auto" data-testid="assets-denied">
         <Boxes size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-        <p className="mt-2 font-medium text-slate-900">Only for the people who manage assets</p>
+        <p className="mt-2 font-medium text-slate-900">Only for the People Who Manage Assets</p>
         <p className="text-sm text-slate-500">HR, IT or Admin keep the register. To see what you hold, open My assets.</p>
-        <Link to="/my-assets" className="btn-primary min-h-11 sm:min-h-0 justify-center mt-3"><Package size={15} aria-hidden="true" /> My assets</Link>
+        <Link to="/my-assets" className="btn-primary min-h-11 sm:min-h-0 justify-center mt-3"><Package size={15} aria-hidden="true" /> My Assets</Link>
       </div>
     )
   }
@@ -676,18 +674,18 @@ export default function Assets() {
               <FileSpreadsheet size={15} aria-hidden="true" /> Import from Excel
             </Link>
           )}
-          <Link to="/my-assets" className="btn-secondary min-h-11 sm:min-h-0 justify-center"><Package size={15} aria-hidden="true" /> My assets</Link>
+          <Link to="/my-assets" className="btn-secondary min-h-11 sm:min-h-0 justify-center"><Package size={15} aria-hidden="true" /> My Assets</Link>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" aria-expanded={adding}
             onClick={() => { setAdding((v) => !v); if (tab !== 'register') setTab('register') }} data-testid="as-add">
-            <Plus size={15} aria-hidden="true" /> Add asset
+            <Plus size={15} aria-hidden="true" /> Add Asset
           </button>
         </div>
       </div>
 
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Assets">
+      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Assets">
         {tabs.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`as-tab-${key}`} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
+            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap shrink-0 ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
             <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
           </button>
         ))}

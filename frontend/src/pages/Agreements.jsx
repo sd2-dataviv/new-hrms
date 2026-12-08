@@ -7,6 +7,8 @@ import api from '../services/api'
 import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard, focusFirstError } from '../services/validate'
 import { FieldError, errProps, fmtDay, personText, usePeople } from '../components/journeyCommon'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { Modal } from '../components/salaryCommon'
@@ -50,10 +52,10 @@ function Requests({ params, setParam, onSendMany }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="/agreements/new" className="btn-primary min-h-11 sm:min-h-0" data-testid="ag-new"><Plus size={15} aria-hidden="true" /> New request</Link>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onSendMany} data-testid="ag-send-many"><Users size={15} aria-hidden="true" /> Send to many</button>
+        <Link to="/agreements/new" className="btn-primary min-h-11 sm:min-h-0" data-testid="ag-new"><Plus size={15} aria-hidden="true" /> New Request</Link>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onSendMany} data-testid="ag-send-many"><Users size={15} aria-hidden="true" /> Send to Many</button>
       </div>
-      <div className="flex gap-1 overflow-x-auto -mx-1 px-1" role="group" aria-label="Status">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="group" aria-label="Status">
         {CHIPS.map(([k, label]) => (
           <button key={k || 'all'} type="button" aria-pressed={status === k} onClick={() => setParam('status', k)} data-testid={`ag-chip-${k || 'all'}`}
             className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1 text-sm ${status === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
@@ -88,10 +90,10 @@ function Requests({ params, setParam, onSendMany }) {
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the requests" testId="ag-list-error" />
       ) : !items.length ? (
-        <div className="card p-8 text-center" data-testid="ag-empty">
-          <FileSignature size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No requests here</p>
-          <p className="text-sm text-slate-500">Send an NDA, a contract or a service agreement to sign, from a template or a PDF.</p>
+        <div className="card">
+          <EmptyState icon={FileSignature} testid="ag-empty" title={status || kind || q || batch ? 'No Requests Match' : 'No Requests Yet'}
+            text="Send an NDA, a contract or a service agreement to sign, from a template or a PDF."
+            action={<Link to="/agreements/new" className="btn-primary min-h-11 sm:min-h-0"><Plus size={15} aria-hidden="true" /> New Request</Link>} />
         </div>
       ) : (
         <div className="card overflow-x-auto">
@@ -145,26 +147,28 @@ function TemplateForm({ t, meta, onClose }) {
       return (t ? api.put(`/api/agreements/templates/${t.id}`, body) : api.post('/api/agreements/templates', body)).then((r) => r.data)
     },
     onSuccess: (d) => { toast.success(`${d.name} saved (version ${d.version})`); qc.invalidateQueries({ queryKey: ['agreement-templates'] }); onClose() },
-    onError: (e) => { const x = splitErrors(e, ['name', 'kind', 'html'], 'Could not save the template'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, ['name', 'kind', 'html'], 'Could not save the template'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
     const local = {}
     if (f.name.trim().length < 2) local.name = 'Give the template a name'
     if (!f.html.trim()) local.html = 'The text of the document'
-    if (Object.keys(local).length) { setErrs(local); document.getElementById(local.name ? 'tp-name' : 'tp-html')?.focus(); return }
+    if (Object.keys(local).length) { setErrs(local); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
+  const dirty = f.name !== (t?.name || '') || f.html !== (t?.html || '') || f.kind !== (t?.kind || 'nda')
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   return (
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate aria-labelledby="tp-title" data-testid="tp-form">
       <div className="flex items-start justify-between gap-2">
-        <h2 id="tp-title" className="section-title mb-0">{t ? `Edit ${t.name}` : 'New template'}</h2>
-        <button type="button" onClick={onClose} aria-label="Close the form" className="p-2 -me-2 -mt-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center"><X size={18} /></button>
+        <h2 id="tp-title" className="section-title mb-0">{t ? `Edit ${t.name}` : 'New Template'}</h2>
+        <button type="button" onClick={close} aria-label="Close the form" className="p-2 -me-2 -mt-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center"><X size={18} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="tp-name">Name</label>
+          <label className="label label-req" htmlFor="tp-name">Name</label>
           <input id="tp-name" className="input min-h-11 sm:min-h-0" maxLength={150} value={f.name} onChange={set('name')} disabled={busy} {...errProps('tp-name', errs.name)} data-testid="tp-name" />
           <FieldError id="tp-name-error" text={errs.name} />
         </div>
@@ -185,12 +189,12 @@ function TemplateForm({ t, meta, onClose }) {
         </div>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={!starter || load.isPending || busy} onClick={() => load.mutate(starter)} data-testid="tp-load-starter"
           aria-describedby="tp-starter-hint">
-          {load.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Use its text
+          {load.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Use Its Text
         </button>
         <p id="tp-starter-hint" className="text-xs text-slate-500 basis-full">Replaces the text below. Starter templates are a starting point: have your lawyer review them.</p>
       </div>
       <div>
-        <label className="label" htmlFor="tp-html">Text (HTML)</label>
+        <label className="label label-req" htmlFor="tp-html">Text (HTML)</label>
         <textarea id="tp-html" rows={14} className="input font-mono text-xs" dir="ltr" maxLength={200000} value={f.html} onChange={set('html')} disabled={busy}
           aria-describedby={`tp-html-hint${errs.html ? ' tp-html-error' : ''}`} aria-invalid={errs.html ? true : undefined} data-testid="tp-html" />
         <p id="tp-html-hint" className="text-xs text-slate-500 mt-1">Fields as <code dir="ltr">{'{{field}}'}</code> (e.g. <code dir="ltr">{'{{name}}'}</code>, <code dir="ltr">{'{{fee}}'}</code>); where signer 1, 2 … signs as <code dir="ltr">{'{{signature:1}}'}</code>. No scripts.</p>
@@ -217,10 +221,10 @@ function TemplateForm({ t, meta, onClose }) {
         </label>
       )}
       <FormError text={formErr} testid="tp-error" />
-      <div className="flex justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose} disabled={busy}>Cancel</button>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="tp-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -235,12 +239,12 @@ function Templates() {
     <div className="space-y-4">
       <LegalNotes notes={meta.legal_notes} />
       {editing ? <TemplateForm key={editing.id || 'new'} t={editing.id ? editing : null} meta={meta} onClose={() => setEditing(null)} /> : (
-        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing({})} data-testid="tp-new"><Plus size={15} aria-hidden="true" /> New template</button>
+        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing({})} data-testid="tp-new"><Plus size={15} aria-hidden="true" /> New Template</button>
       )}
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the templates" testId="tp-list-error" />
       ) : !list.data.length ? (
-        <p className="text-sm text-slate-500" data-testid="tp-empty">No templates yet. Make one from a starter (NDA, contract, service agreement …) or write your own.</p>
+        <div className="card"><EmptyState compact icon={FileSignature} testid="tp-empty" title="No Templates Yet" text="Make one from a starter (NDA, contract, service agreement …) or write your own." /></div>
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="tp-list">
           {list.data.map((t) => (
@@ -301,7 +305,10 @@ function SendMany({ onClose }) {
       company_signer_id: company ? Number(company) : null, expires_in_days: Number(days) || 14, message: message.trim() || null,
     }).then((r) => r.data),
     onSuccess: (d) => { setResult(d); if (d.sent) toast.success(`${d.sent} sent`) },
-    onError: (e) => setErrs({ form: errorText(e, 'Could not send') }),
+    onError: (e) => {
+      const x = splitErrors(e, [], 'Could not send')
+      setErrs({ form: x.text })
+    },
   })
   const submit = (e) => {
     e.preventDefault()
@@ -315,36 +322,38 @@ function SendMany({ onClose }) {
     if (spots.includes(2) && !company) x.company = 'The document has a signature spot for signer 2 (the company): choose who signs for it'
     if (!(Number(days) >= 1 && Number(days) <= 90)) x.days = '1 to 90 days'
     setErrs(x)
-    if (Object.keys(x).length) return
+    if (Object.keys(x).length) { focusFirstError(); return }
     send.mutate()
   }
   const busy = send.isPending
   const sel = 'input min-h-11 sm:min-h-0'
+  const dirty = !!(src || title.trim() || chosen.length || department || site || company || message.trim() || days !== '14' || Object.values(fields).some((v) => String(v).trim()))
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   if (result) {
     return (
-      <Modal title="Sent to many" titleId="sm-title" onClose={onClose} testid="ag-many">
+      <Modal title="Sent to Many" titleId="sm-title" onClose={onClose} testid="ag-many">
         <div className="space-y-3" role="status" data-testid="sm-result">
           <p className="text-sm"><b data-testid="sm-sent">{result.sent}</b> {result.sent === 1 ? 'request was' : 'requests were'} sent, each person their own.</p>
           {result.failed?.length > 0 && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="sm-failed">
-              <p className="font-medium">Not sent ({result.failed.length})</p>
-              <ul className="list-disc ps-5 text-xs">{result.failed.map((f) => <li key={`${f.employee_id}-${f.name}`}>{f.name}: {f.error}</li>)}</ul>
+              <p className="font-medium">Not Sent ({result.failed.length})</p>
+              <ul className="list-disc ps-5 text-xs [overflow-wrap:anywhere]">{result.failed.map((f) => <li key={`${f.employee_id}-${f.name}`}>{f.name}: {f.error}</li>)}</ul>
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Link to={`/agreements?batch=${encodeURIComponent(result.batch)}`} className="btn-primary min-h-11 sm:min-h-0" onClick={onClose} data-testid="sm-open-batch">Show these requests</Link>
+            <Link to={`/agreements?batch=${encodeURIComponent(result.batch)}`} className="btn-primary min-h-11 sm:min-h-0" onClick={onClose} data-testid="sm-open-batch">Show These Requests</Link>
           </div>
         </div>
       </Modal>
     )
   }
   return (
-    <Modal title="Send to many" titleId="sm-title" onClose={onClose} wide testid="ag-many">
+    <Modal title="Send to Many" titleId="sm-title" onClose={close} wide testid="ag-many">
       <form className="space-y-4" onSubmit={submit} noValidate>
         <p className="text-sm text-slate-600">One template to many employees: each gets their own request with their own name and details filled in.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="label" htmlFor="sm-src">Document</label>
+            <label className="label label-req" htmlFor="sm-src">Document</label>
             <select id="sm-src" className={sel} value={src} onChange={(e) => { setSrc(e.target.value); setFields({}); setErrs({}) }} disabled={busy} {...errProps('sm-src', errs.src)} data-testid="sm-src">
               <option value="">Choose…</option>
               {(templates.data || []).length > 0 && <optgroup label="Saved templates">{templates.data.map((t) => <option key={t.id} value={`t:${t.id}`}>{t.name}</option>)}</optgroup>}
@@ -358,7 +367,7 @@ function SendMany({ onClose }) {
           </div>
           {typed.map((k) => (
             <div key={k}>
-              <label className="label" htmlFor={`sm-f-${k}`}>{fieldLabel(meta, k)}</label>
+              <label className="label label-req" htmlFor={`sm-f-${k}`}>{fieldLabel(meta, k)}</label>
               <input id={`sm-f-${k}`} className={sel} maxLength={2000} value={fields[k] || ''} onChange={(e) => setFields((x) => ({ ...x, [k]: e.target.value }))} disabled={busy}
                 {...errProps(`sm-f-${k}`, errs[`f_${k}`])} data-testid={`sm-f-${k}`} />
               <FieldError id={`sm-f-${k}-error`} text={errs[`f_${k}`]} />
@@ -420,8 +429,8 @@ function SendMany({ onClose }) {
             <FieldError id="sm-company-error" text={errs.company} />
           </div>
           <div>
-            <label className="label" htmlFor="sm-days">Days to sign</label>
-            <input id="sm-days" type="number" min={1} max={90} dir="ltr" className={sel} value={days} onChange={(e) => setDays(e.target.value)} disabled={busy} {...errProps('sm-days', errs.days)} />
+            <label className="label label-req" htmlFor="sm-days">Days to sign</label>
+            <input id="sm-days" type="number" min={1} max={90} step={1} inputMode="numeric" dir="ltr" className={sel} value={days} onChange={(e) => setDays(e.target.value)} disabled={busy} {...errProps('sm-days', errs.days)} />
             <FieldError id="sm-days-error" text={errs.days} />
           </div>
           <div className="sm:col-span-3">
@@ -431,7 +440,7 @@ function SendMany({ onClose }) {
         </div>
         <FormError text={errs.form} testid="sm-error" />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="sm-send">
             {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {busy ? 'Sending…' : 'Send'}
           </button>
@@ -459,7 +468,7 @@ export default function Agreements() {
         <h1 className="page-title flex items-center gap-2"><FileSignature size={20} className="text-brand-600" aria-hidden="true" /> Agreements</h1>
         <p className="text-sm text-slate-600">Get any document signed electronically: an NDA, a contract, a service agreement. Employees sign in the app; anyone else by a link and a code.</p>
       </div>
-      <div className="flex gap-1" role="tablist" aria-label="Agreements">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap" role="tablist" aria-label="Agreements">
         {TABS.map(([k, label]) => (
           <button key={k} id={`ag-tab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls={`ag-panel-${k}`} tabIndex={tab === k ? 0 : -1}
             className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}

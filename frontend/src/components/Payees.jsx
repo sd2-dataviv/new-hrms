@@ -10,6 +10,8 @@ import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
 import { FieldError, errProps } from './journeyCommon'
 import { FormError, splitErrors } from './expenseCommon'
+import EmptyState from './EmptyState'
+import { checkForm, checkField, focusFirstError, confirmDiscard } from '../services/validate'
 import { dateText, downloadFile, taxYearText } from './taxCommon'
 import { AgreementsFor } from './esignCommon'   // 28 R
 import { useAuth } from '../context/AuthContext'
@@ -58,10 +60,10 @@ function Chip({ map, k, testid }) {
   return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${tone}`} data-testid={testid}>{label}</span>
 }
 
-function TextField({ id, label, value, onChange, error, disabled, optional, wide, ...rest }) {
+function TextField({ id, label, value, onChange, error, disabled, optional, wide, req, ...rest }) {
   return (
     <div className={wide ? 'sm:col-span-2' : undefined}>
-      <label className="label" htmlFor={id}>{label}{optional && <span className="font-normal text-slate-400"> (optional)</span>}</label>
+      <label className={`label${req ? ' label-req' : ''}`} htmlFor={id}>{label}{optional && <span className="font-normal text-slate-400"> (optional)</span>}</label>
       <input id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} {...errProps(id, error)} {...rest} />
       <FieldError id={`${id}-error`} text={error} />
     </div>
@@ -81,7 +83,14 @@ const usePayees = (active = '') => useQuery({
 })
 const refreshAll = (qc) => { for (const k of [['payees'], ['payee-bills'], ['payee-ledger']]) qc.invalidateQueries({ queryKey: k }) }
 
-const VIEWS = [['bills', 'Bills'], ['payees', 'Payees'], ['ledger', 'Ledger'], ['rates', 'TDS rates'], ['certs', 'Certificates']]
+const VIEWS = [['bills', 'Bills'], ['payees', 'Payees'], ['ledger', 'Ledger'], ['rates', 'TDS Rates'], ['certs', 'Certificates']]
+// "More than 0" / "0 or more" as the server's _money
+const moneyProblem = (v, allowZero) => {
+  if (v === '' || v == null) return ''
+  const n = Number(v)
+  if (!Number.isFinite(n)) return 'An amount'
+  return n < 0 || (n === 0 && !allowZero) || n > 1_000_000_000 ? (allowZero ? '0 or more' : 'An amount more than 0') : ''
+}
 
 export default function Payees() {
   const [params, setParams] = useSearchParams()
@@ -90,7 +99,7 @@ export default function Payees() {
   const go = (k) => setParams(k === 'bills' ? { tab: 'payees' } : { tab: 'payees', view: k })
   return (
     <div className="space-y-5" data-testid="payees">
-      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Contractors and freelancers">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap pb-1" role="tablist" aria-label="Contractors and freelancers">
         {VIEWS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k)} data-testid={`payees-view-${k}`}
             className={`px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
@@ -129,11 +138,11 @@ function Bills({ onPay }) {
         <div className="text-end">
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={onPay} data-testid="payee-pay" aria-describedby="payee-pay-hint">
-              <Wallet size={15} aria-hidden="true" /> Pay approved bills
+              <Wallet size={15} aria-hidden="true" /> Pay Approved Bills
             </button>
             {!editing && (
               <button type="button" className="btn-primary" onClick={() => setEditing({})} data-testid="payee-bill-new">
-                <Plus size={15} aria-hidden="true" /> New bill
+                <Plus size={15} aria-hidden="true" /> New Bill
               </button>
             )}
           </div>
@@ -150,9 +159,9 @@ function Bills({ onPay }) {
         {list.isLoading ? <LoadingSpinner /> : list.isError ? (
           <div className="p-4"><LoadError compact error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the bills" /></div>
         ) : !list.data?.length ? (
-          <p className="p-4 text-sm text-slate-400" data-testid="payee-bills-empty">No bills{status ? ' with this status' : ''} yet.</p>
+          <EmptyState icon={FileText} testid="payee-bills-empty" title="No Bills Yet" text={`No bills${status ? ' with this status' : ''} yet. Enter a contractor's or freelancer's bill with New Bill.`} />
         ) : (
-          <table className="w-full text-sm min-w-[1080px]" data-testid="payee-bills">
+          <table className="w-full min-w-full text-sm sm:min-w-[1080px]" data-testid="payee-bills">
             <thead className="table-head"><tr>
               {['Date', 'Payee', 'Number'].map((h) => <th key={h} className={th}>{h}</th>)}
               {['Amount', 'GST', 'TDS', 'Net'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
@@ -195,7 +204,7 @@ function BillRow({ b, payee, onEdit }) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!BILL_TYPES.test(file.name || '') || file.size > MAX_BILL) { toast.error('A PDF, PNG or JPG of at most 10 MB'); return }
+    if (!BILL_TYPES.test(file.name || '') || file.size > MAX_BILL) { toast.error('A PDF, PNG or JPG of at most 10 MB'); return }   // the server's limit
     upload.mutate(file)
   }
   const open = async () => {
@@ -213,7 +222,7 @@ function BillRow({ b, payee, onEdit }) {
       <tr data-testid={`payee-bill-${b.id}`}>
         <td className={`${td} whitespace-nowrap`}>{dateText(b.bill_date)}</td>
         <td className={td}>
-          <span className="font-medium text-slate-900">{b.payee}</span>
+          <span className="font-medium text-slate-900 [overflow-wrap:anywhere]">{b.payee}</span>
           {payee?.kind === 'agency' && <span className="ms-1 text-[11px] font-semibold rounded-full bg-violet-50 text-violet-700 px-1.5 py-0.5">Agency</span>}
           <span className="block text-xs text-slate-500">{CATEGORY[b.category] || b.category}{b.pan ? <> · <span className="font-mono" dir="ltr">{b.pan}</span></> : ' · no PAN'}</span>
         </td>
@@ -250,7 +259,7 @@ function BillRow({ b, payee, onEdit }) {
             <>
               <input ref={fileRef} type="file" className="hidden" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" onChange={pickFile} tabIndex={-1} aria-hidden="true" />
               <button type="button" className="btn-secondary text-xs me-1" disabled={busy} onClick={() => fileRef.current?.click()} aria-label={`Attach a file to bill ${b.number}`}>
-                {upload.isPending ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} {b.has_file ? 'Replace file' : 'Attach file'}</button>
+                {upload.isPending ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} {b.has_file ? 'Replace File' : 'Attach File'}</button>
             </>
           )}
           {live && !cancelling && (
@@ -279,16 +288,16 @@ function BillRow({ b, payee, onEdit }) {
       {cancelling && live && (
         <tr>
           <td colSpan={9} className="px-3 pb-3">
-            <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" aria-label={`Cancel bill ${b.number}`}
+            <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" aria-label={`Cancel bill ${b.number}`} noValidate
               onSubmit={(e) => { e.preventDefault(); setCancelError(''); cancel.mutate() }}>
               <label className="label" htmlFor={`pb-reason-${b.id}`}>Why cancel bill {b.number}? <span className="font-normal text-slate-400">(kept in the log)</span></label>
               <input id={`pb-reason-${b.id}`} className="input" maxLength={300} value={reason} disabled={cancel.isPending}
                 onChange={(e) => { setReason(e.target.value); setCancelError('') }} />
               <FormError text={cancelError} testid={`payee-bill-cancel-error-${b.id}`} />
-              <div className="flex gap-2 justify-end">
-                <button type="button" className="btn-secondary text-xs" onClick={() => setCancelling(false)} disabled={cancel.isPending}>Keep it</button>
+              <div className="flex flex-wrap gap-2 justify-end">
+                <button type="button" className="btn-secondary text-xs" onClick={() => setCancelling(false)} disabled={cancel.isPending}>Keep It</button>
                 <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 text-xs" disabled={cancel.isPending} data-testid={`payee-bill-cancel-yes-${b.id}`}>
-                  {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <Ban size={13} />} Yes, cancel the bill</button>
+                  {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <Ban size={13} />} Yes, Cancel the Bill</button>
               </div>
             </form>
           </td>
@@ -302,7 +311,7 @@ const BILL_FIELDS = ['payee_id', 'number', 'bill_date', 'category', 'amount', 'g
 
 function BillForm({ bill, payees, onClose }) {
   const qc = useQueryClient()
-  const [f, setF] = useState(() => (bill ? {
+  const [start] = useState(() => (bill ? {
     payee_id: String(bill.payee_id), number: bill.number || '', bill_date: bill.bill_date || todayIso(), category: bill.category || '',
     amount: String(bill.amount ?? ''), gst: String(bill.gst ?? ''), byHand: !!bill.override_reason,
     tds_override: bill.override_reason ? String(bill.tds ?? '') : '', override_reason: bill.override_reason || '',
@@ -312,6 +321,8 @@ function BillForm({ bill, payees, onClose }) {
     payee_id: '', number: '', bill_date: todayIso(), category: '', amount: '', gst: '', byHand: false,
     tds_override: '', override_reason: '', department: '', note: '', check_month: '',
   }))
+  const [f, setF] = useState(start)
+  const dirty = JSON.stringify(f) !== JSON.stringify(start)
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const choices = payees.filter((p) => p.is_active || String(p.id) === f.payee_id)
@@ -343,16 +354,20 @@ function BillForm({ bill, payees, onClose }) {
       toast.success(`${bill ? 'Saved' : 'Entered'} bill ${b.number}: TDS ${inr(b.tds)}, net ${inr(b.net)}`)
       onClose()
     },
-    onError: (e) => setErrs(splitErrors(e, BILL_FIELDS, 'Could not save the bill')),
+    onError: (e) => { setErrs(splitErrors(e, BILL_FIELDS, 'Could not save the bill')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (f.byHand && f.override_reason.trim().length < 5) {
-      setErrs({ fields: { override_reason: 'Why the TDS differs (at least 5 characters)' }, text: '' })
-      document.getElementById('pb-override_reason')?.focus()
-      return
-    }
-    setErrs({ fields: {}, text: '' })
+    // The server's checks (payee_tds.save_bill)
+    const fields = checkForm({ ...f, category: cat }, {
+      payee_id: { required: true, requiredText: 'The payee' }, number: { required: true, requiredText: 'The bill / invoice number', max: 40 },
+      bill_date: { required: true, requiredText: "The bill's date", notFuture: true }, category: { required: true, requiredText: 'Contract work, professional or technical fees' },
+      amount: { required: true, requiredText: 'An amount more than 0' }, department: { max: 100 }, note: { max: 300 },
+    })
+    for (const [k, zero] of [['amount', false], ['gst', true], ...(f.byHand ? [['tds_override', true]] : [])]) if (!fields[k] && moneyProblem(f[k], zero)) fields[k] = moneyProblem(f[k], zero)
+    if (f.byHand && f.override_reason.trim().length < 5) fields.override_reason = 'Why the TDS differs (at least 5 characters)'
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
     const body = {
       payee_id: f.payee_id ? Number(f.payee_id) : null, number: f.number.trim() || null, bill_date: f.bill_date || null,
       category: cat || null, amount: f.amount === '' ? null : Number(f.amount), gst: f.gst === '' ? 0 : Number(f.gst),
@@ -367,30 +382,30 @@ function BillForm({ bill, payees, onClose }) {
   return (
     <form className="card p-5 space-y-4" onSubmit={submit} noValidate data-testid="payee-bill-form" aria-label={bill ? `Edit bill ${bill.number}` : 'New bill'}>
       <div>
-        <h3 className="font-semibold text-slate-900">{bill ? `Edit bill ${bill.number}` : 'New bill'}</h3>
+        <h3 className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{bill ? `Edit Bill ${bill.number}` : 'New Bill'}</h3>
         <p className="text-xs text-slate-500">A contractor's or freelancer's bill. TDS is worked out on the amount before GST; another pay HR person approves it.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="pb-payee_id">Payee</label>
+          <label className="label label-req" htmlFor="pb-payee_id">Payee</label>
           <select id="pb-payee_id" className="input" value={f.payee_id} onChange={(e) => pickPayee(e.target.value)} disabled={busy} {...errProps('pb-payee_id', fe.payee_id)}>
             <option value="">{choices.length ? 'Pick a payee…' : 'No payees yet: add one on the Payees tab'}</option>
             {choices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.pan ? ` (${x.pan})` : ' (no PAN)'}{x.kind === 'agency' ? ' · agency' : ''}</option>)}
           </select>
           <FieldError id="pb-payee_id-error" text={fe.payee_id} />
         </div>
-        <TextField id="pb-number" label="Bill / invoice number" value={f.number} onChange={(v) => set('number', v)} error={fe.number} disabled={busy} maxLength={40} />
-        <TextField id="pb-bill_date" label="Bill date" type="date" max={todayIso()} value={f.bill_date} onChange={(v) => set('bill_date', v)} error={fe.bill_date} disabled={busy} />
+        <TextField id="pb-number" req label="Bill / invoice number" value={f.number} onChange={(v) => set('number', v)} error={fe.number} disabled={busy} maxLength={40} />
+        <TextField id="pb-bill_date" req label="Bill date" type="date" max={todayIso()} value={f.bill_date} onChange={(v) => set('bill_date', v)} error={fe.bill_date} disabled={busy} />
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="pb-category">What it is for</label>
+          <label className="label label-req" htmlFor="pb-category">What it is for</label>
           <select id="pb-category" className="input" value={cat} onChange={(e) => set('category', e.target.value)} disabled={busy} {...errProps('pb-category', fe.category)}>
             {!cat && <option value="">Pick…</option>}
             {CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <FieldError id="pb-category-error" text={fe.category} />
         </div>
-        <TextField id="pb-amount" label="Amount before GST (₹)" type="number" min="0" step="0.01" value={f.amount} onChange={(v) => set('amount', v)} error={fe.amount} disabled={busy} />
-        <TextField id="pb-gst" label="GST (₹)" type="number" min="0" step="0.01" value={f.gst} onChange={(v) => set('gst', v)} error={fe.gst} disabled={busy} optional />
+        <TextField id="pb-amount" req label="Amount before GST (₹)" type="number" inputMode="decimal" min="0.01" max="1000000000" step="0.01" value={f.amount} onChange={(v) => set('amount', v)} error={fe.amount} disabled={busy} />
+        <TextField id="pb-gst" label="GST (₹)" type="number" inputMode="decimal" min="0" max="1000000000" step="0.01" value={f.gst} onChange={(v) => set('gst', v)} error={fe.gst} disabled={busy} optional />
       </div>
 
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1 text-sm" aria-live="polite" data-testid="payee-tds-preview">
@@ -410,8 +425,8 @@ function BillForm({ bill, payees, onClose }) {
       </label>
       {f.byHand && (
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
-          <TextField id="pb-tds_override" label="TDS (₹)" type="number" min="0" step="0.01" value={f.tds_override} onChange={(v) => set('tds_override', v)} error={fe.tds_override} disabled={busy} />
-          <TextField id="pb-override_reason" label="Why it differs (kept in the log)" value={f.override_reason} onChange={(v) => set('override_reason', v)} error={fe.override_reason} disabled={busy} maxLength={300} />
+          <TextField id="pb-tds_override" label="TDS (₹)" type="number" inputMode="decimal" min="0" step="0.01" value={f.tds_override} onChange={(v) => set('tds_override', v)} error={fe.tds_override} disabled={busy} />
+          <TextField id="pb-override_reason" req label="Why it differs (kept in the log)" value={f.override_reason} onChange={(v) => set('override_reason', v)} error={fe.override_reason} disabled={busy} maxLength={300} />
         </div>
       )}
       {showCheck && (
@@ -425,10 +440,10 @@ function BillForm({ bill, payees, onClose }) {
         <TextField id="pb-note" label="Note" value={f.note} onChange={(v) => set('note', v)} error={fe.note} disabled={busy} maxLength={300} optional />
       </div>
       <FormError text={errs.text} testid="payee-bill-form-error" />
-      <div className="flex justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary" onClick={() => { if (confirmDiscard(dirty)) onClose() }} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid="payee-bill-save">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} {bill ? 'Save bill' : 'Save as draft'}
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : bill ? 'Save Bill' : 'Save as Draft'}
         </button>
       </div>
     </form>
@@ -457,7 +472,7 @@ function PayeeList() {
         <FromAgency />
         {!editing && (
           <button type="button" className="btn-primary" onClick={() => setEditing({})} data-testid="payee-new">
-            <Plus size={15} aria-hidden="true" /> New freelancer
+            <Plus size={15} aria-hidden="true" /> New Freelancer
           </button>
         )}
       </div>
@@ -467,9 +482,9 @@ function PayeeList() {
         {list.isLoading ? <LoadingSpinner /> : list.isError ? (
           <div className="p-4"><LoadError compact error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the payees" /></div>
         ) : !list.data?.length ? (
-          <p className="p-4 text-sm text-slate-400" data-testid="payee-empty">No payees here yet.</p>
+          <EmptyState icon={Building2} testid="payee-empty" title="No Payees Yet" text="No payees here yet. Add a freelancer, or a contractor agency with Add from an Agency." />
         ) : (
-          <table className="w-full text-sm min-w-[980px]" data-testid="payee-table">
+          <table className="w-full min-w-full text-sm sm:min-w-[980px]" data-testid="payee-table">
             <thead className="table-head"><tr>
               {['Payee', 'PAN', 'Type', 'Category', 'Contact', 'Bank', 'Certificates'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={th}><span className="sr-only">Actions</span></th>
@@ -486,7 +501,7 @@ function PayeeList() {
                     <td className={`${td} font-mono text-xs`} dir="ltr">{p.pan || <span className="font-sans text-amber-700">None</span>}</td>
                     <td className={td}>{PAYEE_TYPE[p.payee_type] || p.payee_type}</td>
                     <td className={`${td} text-xs`}>{CATEGORY[p.category] || p.category}</td>
-                    <td className={`${td} text-xs text-slate-600 break-words`}>{[p.email, p.phone].filter(Boolean).join(' · ') || '—'}{p.gstin && <span className="block font-mono" dir="ltr">GSTIN {p.gstin}</span>}</td>
+                    <td className={`${td} text-xs text-slate-600 max-w-[14rem] [overflow-wrap:anywhere]`}>{[p.email, p.phone].filter(Boolean).join(' · ') || '—'}{p.gstin && <span className="block font-mono" dir="ltr">GSTIN {p.gstin}</span>}</td>
                     <td className={`${td} text-xs`}>{p.bank_account ? <><span className="font-mono" dir="ltr">{p.bank_account}</span><span className="block font-mono text-slate-500" dir="ltr">{p.bank_ifsc}</span></> : <span className="text-amber-700">Not set</span>}</td>
                     <td className={td}>
                       {(p.certificates || []).filter((c) => c.current).map((c) => <span key={c.id} className="block text-xs"><span className="font-mono" dir="ltr">{c.number}</span> · {pct(c.rate)}</span>)}
@@ -533,7 +548,7 @@ function FromAgency() {
     onError: (e) => setError(errorText(e, 'Could not add the agency')),
   })
   if (!open) {
-    return <button type="button" className="btn-secondary" onClick={() => { setError(''); setOpen(true) }} data-testid="payee-from-agency"><Building2 size={15} aria-hidden="true" /> Add from an agency</button>
+    return <button type="button" className="btn-secondary" onClick={() => { setError(''); setOpen(true) }} data-testid="payee-from-agency"><Building2 size={15} aria-hidden="true" /> Add from an Agency</button>
   }
   const list = (agencies.data || []).filter((a) => a.is_active !== false)
   return (
@@ -564,12 +579,14 @@ function PayeeForm({ payee, onClose }) {
   const qc = useQueryClient()
   const { data: entities = [] } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
   const companies = entities.filter((x) => x.is_active && (x.payroll_pack || 'india') === 'india')
-  const [f, setF] = useState(() => ({
+  const [start] = useState(() => ({
     name: payee?.name || '', pan: payee?.pan || '', payee_type: payee?.payee_type || '', category: payee?.category || 'contractor',
     email: payee?.email || '', phone: payee?.phone || '', gstin: payee?.gstin || '', bank_name: payee?.bank_name || '',
     bank_account: '', bank_ifsc: payee?.bank_ifsc || '', entity_id: payee?.entity_id ? String(payee.entity_id) : '',
     is_active: payee ? !!payee.is_active : true, notes: payee?.notes || '',
   }))
+  const [f, setF] = useState(start)
+  const dirty = JSON.stringify(f) !== JSON.stringify(start)
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const save = useMutation({
@@ -585,19 +602,34 @@ function PayeeForm({ payee, onClose }) {
       return (payee ? api.put(`/api/payees/${payee.id}`, body) : api.post('/api/payees', body)).then((r) => r.data)
     },
     onSuccess: (p) => { refreshAll(qc); toast.success(`${p.name} saved`); onClose() },
-    onError: (e) => setErrs(splitErrors(e, PAYEE_FIELDS, 'Could not save the payee')),
+    onError: (e) => { setErrs(splitErrors(e, PAYEE_FIELDS, 'Could not save the payee')); focusFirstError() },
   })
+  // The server's checks (payee_tds.save_payee), on the values as it cleans them
+  const submit = (e) => {
+    e.preventDefault()
+    const fields = checkForm(f, { name: { required: true, requiredText: "The payee's name (as on their PAN)", min: 2, max: 120 },
+      email: { max: 120 }, phone: { max: 30 }, bank_name: { max: 100 }, notes: { max: 300 } })
+    const pan = f.pan.replace(/\s/g, '')
+    if (pan && checkField(pan, { pattern: 'pan' })) fields.pan = 'A PAN such as ABCPS1234K (or blank: TDS is then 20 %)'
+    if (f.gstin.trim() && checkField(f.gstin.trim(), { pattern: 'gstin' })) fields.gstin = 'GSTIN must be 15 characters, e.g. 27AAPFU0939F1ZV'
+    const acct = f.bank_account.replace(/\s/g, '')
+    if (acct && !/^[A-Za-z0-9]{5,35}$/.test(acct)) fields.bank_account = '5 to 35 letters or digits'
+    if (f.bank_ifsc.trim() && checkField(f.bank_ifsc.trim(), { pattern: 'ifsc' })) fields.bank_ifsc = 'An IFSC such as HDFC0001234'
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const fe = errs.fields
   const busy = save.isPending
   return (
     <form className="card p-5 space-y-4" noValidate data-testid="payee-form" aria-label={payee ? `Edit ${payee.name}` : 'New freelancer'}
-      onSubmit={(e) => { e.preventDefault(); setErrs({ fields: {}, text: '' }); save.mutate() }}>
+      onSubmit={submit}>
       <div>
-        <h3 className="font-semibold text-slate-900">{payee ? `Edit ${payee.name}` : 'New freelancer'}</h3>
+        <h3 className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{payee ? `Edit ${payee.name}` : 'New Freelancer'}</h3>
         <p className="text-xs text-slate-500">Name as on the PAN. Without a PAN, TDS is 20 %.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <TextField id="pp-name" label="Name" value={f.name} onChange={(v) => set('name', v)} error={fe.name} disabled={busy} maxLength={120} />
+        <TextField id="pp-name" req label="Name" value={f.name} onChange={(v) => set('name', v)} error={fe.name} disabled={busy} maxLength={120} />
         <TextField id="pp-pan" label="PAN" value={f.pan} onChange={(v) => set('pan', v.toUpperCase())} error={fe.pan} disabled={busy} maxLength={12}
           placeholder="ABCPS1234K" className="input font-mono" autoComplete="off" optional />
         <div>
@@ -615,9 +647,9 @@ function PayeeForm({ payee, onClose }) {
           </select>
           <FieldError id="pp-category-error" text={fe.category} />
         </div>
-        <TextField id="pp-email" label="Email" type="email" value={f.email} onChange={(v) => set('email', v)} error={fe.email} disabled={busy} maxLength={120} optional />
-        <TextField id="pp-phone" label="Phone" value={f.phone} onChange={(v) => set('phone', v)} error={fe.phone} disabled={busy} maxLength={30} optional />
-        <TextField id="pp-gstin" label="GSTIN" value={f.gstin} onChange={(v) => set('gstin', v)} error={fe.gstin} disabled={busy} maxLength={15} optional />
+        <TextField id="pp-email" label="Email" type="email" inputMode="email" value={f.email} onChange={(v) => set('email', v)} error={fe.email} disabled={busy} maxLength={120} optional />
+        <TextField id="pp-phone" label="Phone" type="tel" inputMode="tel" value={f.phone} onChange={(v) => set('phone', v)} error={fe.phone} disabled={busy} maxLength={30} optional />
+        <TextField id="pp-gstin" label="GSTIN" value={f.gstin} onChange={(v) => set('gstin', v.toUpperCase())} className="input font-mono" placeholder="27AAPFU0939F1ZV" error={fe.gstin} disabled={busy} maxLength={15} optional />
         <TextField id="pp-bank_name" label="Bank name" value={f.bank_name} onChange={(v) => set('bank_name', v)} error={fe.bank_name} disabled={busy} maxLength={100} optional />
         <TextField id="pp-bank_account" label="Bank account number" value={f.bank_account} onChange={(v) => set('bank_account', v)} error={fe.bank_account} disabled={busy}
           maxLength={40} autoComplete="off" placeholder={payee?.bank_account ? `${payee.bank_account} — leave blank to keep` : ''} optional />
@@ -640,10 +672,10 @@ function PayeeForm({ payee, onClose }) {
         </label>
       )}
       <FormError text={errs.text} testid="payee-form-error" />
-      <div className="flex justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary" onClick={() => { if (confirmDiscard(dirty)) onClose() }} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid="payee-save">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -662,8 +694,20 @@ function CertificatesOf({ payee }) {
       valid_from: f.valid_from || null, valid_to: f.valid_to || null,
     }).then((r) => r.data),
     onSuccess: () => { refreshAll(qc); setF({ number: '', rate: '', limit: '', valid_from: '', valid_to: '' }); toast.success('Certificate added') },
-    onError: (e) => setErrs(splitErrors(e, ['number', 'rate', 'limit', 'valid_from', 'valid_to'], 'Could not add the certificate')),
+    onError: (e) => { setErrs(splitErrors(e, ['number', 'rate', 'limit', 'valid_from', 'valid_to'], 'Could not add the certificate')); focusFirstError() },
   })
+  // The server's checks (payee_tds.add_certificate)
+  const submit = (e) => {
+    e.preventDefault()
+    const fields = checkForm(f, { number: { required: true, requiredText: "The certificate's 10 or 15 character number" },
+      rate: { required: true, label: 'The rate', minNum: 0, maxNum: 30 }, limit: { required: true, label: 'The amount it covers' },
+      valid_from: { required: true, label: 'Valid from' }, valid_to: { required: true, label: 'Valid to', minDate: f.valid_from || undefined, minDateText: 'On or after the start' } })
+    if (!fields.number && !/^([A-Z0-9]{10}|[A-Z0-9]{15})$/.test(f.number.trim().toUpperCase())) fields.number = "The certificate's 10 or 15 character number"
+    if (!fields.limit && !(Number(f.limit) > 0)) fields.limit = 'An amount over 0'
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
+    add.mutate()
+  }
   const remove = useMutation({
     mutationFn: (cid) => api.delete(`/api/payees/certificates/${cid}`).then((r) => r.data),
     onSuccess: () => { setAsking(null); refreshAll(qc); toast.success('Certificate removed') },
@@ -675,8 +719,8 @@ function CertificatesOf({ payee }) {
   const id = (k) => `pc-${payee.id}-${k}`
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" data-testid={`payee-certs-${payee.id}`}>
-      <p className="text-sm font-medium text-slate-800">Lower-deduction certificate (section 395): {payee.name}</p>
-      {certs.length === 0 ? <p className="text-xs text-slate-500">None yet.</p> : (
+      <p className="text-sm font-medium text-slate-800 [overflow-wrap:anywhere]">Lower-deduction Certificate (Section 395): {payee.name}</p>
+      {certs.length === 0 ? <p className="text-xs text-slate-500">None yet: add one below.</p> : (
         <ul className="space-y-1">
           {certs.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -698,18 +742,18 @@ function CertificatesOf({ payee }) {
           ))}
         </ul>
       )}
-      <form className="space-y-2" noValidate aria-label="Add a certificate" onSubmit={(e) => { e.preventDefault(); setErrs({ fields: {}, text: '' }); add.mutate() }}>
+      <form className="space-y-2" noValidate aria-label="Add a certificate" onSubmit={submit}>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <TextField id={id('number')} label="Certificate number" value={f.number} onChange={(v) => set('number', v.toUpperCase())} error={fe.number} disabled={busy}
+          <TextField id={id('number')} req label="Certificate number" value={f.number} onChange={(v) => set('number', v.toUpperCase())} error={fe.number} disabled={busy}
             maxLength={15} className="input font-mono" placeholder="10 or 15 characters" />
-          <TextField id={id('rate')} label="Rate (%)" type="number" min="0" step="0.01" value={f.rate} onChange={(v) => set('rate', v)} error={fe.rate} disabled={busy} />
-          <TextField id={id('limit')} label="Up to amount (₹)" type="number" min="0" step="1" value={f.limit} onChange={(v) => set('limit', v)} error={fe.limit} disabled={busy} />
-          <TextField id={id('valid_from')} label="Valid from" type="date" value={f.valid_from} onChange={(v) => set('valid_from', v)} error={fe.valid_from} disabled={busy} />
-          <TextField id={id('valid_to')} label="Valid to" type="date" min={f.valid_from || undefined} value={f.valid_to} onChange={(v) => set('valid_to', v)} error={fe.valid_to} disabled={busy} />
+          <TextField id={id('rate')} req label="Rate (%)" type="number" inputMode="decimal" min="0" max="30" step="0.01" value={f.rate} onChange={(v) => set('rate', v)} error={fe.rate} disabled={busy} />
+          <TextField id={id('limit')} req label="Up to amount (₹)" type="number" inputMode="decimal" min="1" step="1" value={f.limit} onChange={(v) => set('limit', v)} error={fe.limit} disabled={busy} />
+          <TextField id={id('valid_from')} req label="Valid from" type="date" value={f.valid_from} onChange={(v) => set('valid_from', v)} error={fe.valid_from} disabled={busy} />
+          <TextField id={id('valid_to')} req label="Valid to" type="date" min={f.valid_from || undefined} value={f.valid_to} onChange={(v) => set('valid_to', v)} error={fe.valid_to} disabled={busy} />
         </div>
         <FormError text={errs.text} />
         <button type="submit" className="btn-secondary text-sm" disabled={busy}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} aria-hidden="true" />} Add certificate
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} aria-hidden="true" />} {busy ? 'Saving…' : 'Add Certificate'}
         </button>
       </form>
     </div>
@@ -745,8 +789,8 @@ function Ledger() {
       <div className="card overflow-x-auto">
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <div className="p-4"><LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the ledger" /></div>
-        ) : !rows.length ? <p className="p-4 text-sm text-slate-400">No bills in {taxYearText(year)}.</p> : (
-          <table className="w-full text-sm min-w-[760px]" data-testid="payee-ledger-table">
+        ) : !rows.length ? <EmptyState icon={FileText} compact title="No Bills This Year" text={`No bills in ${taxYearText(year)}.`} /> : (
+          <table className="w-full min-w-full text-sm sm:min-w-[760px]" data-testid="payee-ledger-table">
             <thead className="table-head"><tr>
               {['Payee', 'PAN'].map((h) => <th key={h} className={th}>{h}</th>)}
               {['Bills', 'Amount', 'GST', 'TDS', 'Paid'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
@@ -754,7 +798,7 @@ function Ledger() {
             <tbody className="divide-y divide-slate-100">
               {rows.map((r) => (
                 <tr key={r.payee_id}>
-                  <td className={`${td} font-medium text-slate-900`}>{r.payee}</td>
+                  <td className={`${td} font-medium text-slate-900 max-w-[16rem] truncate`} title={r.payee}>{r.payee}</td>
                   <td className={`${td} font-mono text-xs`} dir="ltr">{r.pan || '—'}</td>
                   <td className={num}>{r.bills}</td>
                   <td className={num}>{inr(r.amount)}</td>
@@ -794,7 +838,7 @@ function Rates() {
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <div className="p-4"><LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the rates" /></div>
         ) : (
-          <table className="w-full text-sm min-w-[1080px]" data-testid="payee-rates-table">
+          <table className="w-full min-w-full text-sm sm:min-w-[1080px]" data-testid="payee-rates-table">
             <thead className="table-head"><tr>
               {['Category', 'Payee type', 'Section code', 'Rate (%)', 'One bill over (₹)', 'Year over (₹)', 'No PAN (%)', 'Note', ''].map((h, i) => <th key={i} className={th}>{h}</th>)}
             </tr></thead>
@@ -820,15 +864,22 @@ function RateRow({ r, year }) {
     mutationFn: () => api.put(`/api/payees/tds-rates/${r.id}`, Object.fromEntries(RATE_FIELDS.filter((k) => f[k] !== (r[k] == null ? '' : String(r[k])))
       .map((k) => [k, k === 'note' ? f[k].trim() || null : f[k] === '' ? null : Number(f[k])]))).then((x) => x.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['payee-rates', year] }); toast.success(`Saved: ${CATEGORY[r.category] || r.category}`) },
-    onError: (e) => setErrs(splitErrors(e, RATE_FIELDS, 'Could not save the rate')),
+    onError: (e) => { setErrs(splitErrors(e, RATE_FIELDS, 'Could not save the rate')); focusFirstError() },
   })
+  const RULES = { rate: { minNum: 0, maxNum: 50 }, single_limit: { minNum: 0 }, yearly_limit: { minNum: 0 }, no_pan_rate: { minNum: 0, maxNum: 50 }, note: { max: 200 } }
+  const submit = () => {
+    const fields = checkForm(f, RULES)
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const id = (k) => `rate-${r.id}-${k}`
   const cell = (k, label, extra = {}) => (
     <td className={td}>
       <input id={id(k)} className={`input py-1.5 text-sm ${extra.w || 'w-24'}`} value={f[k]} onChange={(e) => set(k, e.target.value)} disabled={save.isPending}
         aria-label={`${label}: ${CATEGORY[r.category] || r.category}, ${PAYEE_TYPE[r.payee_type] || r.payee_type}`}
-        {...(k === 'note' ? { maxLength: 200 } : { type: 'number', min: 0, step: k.endsWith('rate') ? '0.01' : '1' })} {...errProps(id(k), errs.fields[k])} />
+        {...(k === 'note' ? { maxLength: 200 } : { type: 'number', inputMode: 'decimal', min: 0, ...(k.endsWith('rate') ? { max: 50 } : {}), step: k.endsWith('rate') ? '0.01' : '1' })} {...errProps(id(k), errs.fields[k])} />
       <FieldError id={`${id(k)}-error`} text={errs.fields[k]} />
     </td>
   )
@@ -844,9 +895,9 @@ function RateRow({ r, year }) {
         {cell('no_pan_rate', 'No PAN rate')}
         {cell('note', 'Note', { w: 'w-48' })}
         <td className={`${td} text-end`}>
-          <button type="button" className="btn-secondary text-xs" disabled={!changed || save.isPending} onClick={() => { setErrs({ fields: {}, text: '' }); save.mutate() }}
+          <button type="button" className="btn-secondary text-xs" disabled={!changed || save.isPending} onClick={submit}
             aria-label={`Save the rate for ${CATEGORY[r.category] || r.category}, ${PAYEE_TYPE[r.payee_type] || r.payee_type}`}>
-            {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save</button>
+            {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </td>
       </tr>
       {errs.text && <tr><td colSpan={9} className="px-3 pb-2"><FormError text={errs.text} /></td></tr>}
@@ -936,7 +987,7 @@ function CertRow({ c, payees, refresh, selected, onSelect, onSend, sending }) {
       <td className="px-3 py-2 text-end">
         {c.payee_id && ['uploaded', 'unpublished', 'published'].includes(c.status) && (
           <button type="button" className="btn-secondary text-sm" onClick={onSend} disabled={sending} data-testid={`pcert-send-${c.id}`}>
-            <Send size={14} aria-hidden="true" /> {c.status === 'published' ? 'Send again' : 'Send'}
+            <Send size={14} aria-hidden="true" /> {c.status === 'published' ? 'Send Again' : 'Send'}
           </button>
         )}
       </td>
@@ -964,7 +1015,7 @@ function Certificates() {
       return api.post('/api/payees/tds-certificates/upload', fd, { params: { tax_year: sel.year, quarter: sel.quarter }, ...LONG }).then((r) => r.data)
     },
     onSuccess: (r) => { setResult(r); setUploadError(''); setFile(null); setFileKey((k) => k + 1); refresh(); toast.success('Uploaded') },
-    onError: (e) => { setResult(null); setUploadError(errorText(e, 'Could not upload the file')) },
+    onError: (e) => { setResult(null); setUploadError(errorText(e, 'Could not upload the certificates')) },
   })
   const send = useMutation({
     mutationFn: (ids) => api.post('/api/payees/tds-certificates/send', { tax_year: sel.year, quarter: sel.quarter, ids }).then((r) => r.data),
@@ -1039,18 +1090,18 @@ function Certificates() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="pcert-list-title" className="section-title mb-0 me-auto">Certificates</h2>
               <button type="button" className="btn-secondary text-sm" disabled={!picked.length || send.isPending} onClick={() => send.mutate(picked)} data-testid="pcert-send-selected">
-                <Send size={14} aria-hidden="true" /> Send selected{picked.length ? ` (${picked.length})` : ''}
+                <Send size={14} aria-hidden="true" /> Send Selected{picked.length ? ` (${picked.length})` : ''}
               </button>
               <button type="button" className="btn-primary text-sm" disabled={!toSend.length || send.isPending} onClick={() => send.mutate(toSend)} data-testid="pcert-send-all">
-                {send.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />} Send all to send{toSend.length ? ` (${toSend.length})` : ''}
+                {send.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />} Send All to Send{toSend.length ? ` (${toSend.length})` : ''}
               </button>
             </div>
             <p className="text-xs text-slate-500">Each payee gets an email with a download link that works for 30 days.</p>
             {rows.length === 0 ? (
-              <p className="text-sm text-slate-500" data-testid="pcert-empty">No certificates uploaded for {taxYearText(sel.year)} Q{sel.quarter} yet.</p>
+              <EmptyState icon={FileText} compact testid="pcert-empty" title="No Certificates Yet" text={`No certificates uploaded for ${taxYearText(sel.year)} Q${sel.quarter} yet. Upload the TRACES zip above.`} />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm min-w-[860px]" data-testid="pcert-table">
+                <table className="w-full min-w-full text-sm sm:min-w-[860px]" data-testid="pcert-table">
                   <thead className="table-head"><tr>
                     <th className="px-3 py-2 text-start font-medium">
                       {toSend.length > 0 && <input type="checkbox" className="h-5 w-5 accent-brand-600" aria-label="Select all to send"
@@ -1072,7 +1123,7 @@ function Certificates() {
           </section>
 
           <section className="card p-4 space-y-2" aria-labelledby="pcert-missing-title" data-testid="pcert-missing">
-            <h2 id="pcert-missing-title" className="section-title mb-0">Still missing</h2>
+            <h2 id="pcert-missing-title" className="section-title mb-0">Still Missing</h2>
             <p className="text-xs text-slate-500">Payees with TDS in {taxYearText(sel.year)} Q{sel.quarter} and no certificate here yet.</p>
             {(d.missing || []).length === 0 ? <p className="text-sm text-slate-500">No one.</p> : (
               <ul className="divide-y divide-slate-100">

@@ -85,7 +85,7 @@ test('HR accepts part of the proof with a note', async ({ page, loginAs }) => {
   await page.locator('#tax-search').fill(TAG)
   await page.getByTestId(`taxadmin-row-${declId}`).click()
   await expect(page.getByTestId('taxdecl-page')).toBeVisible()
-  await expect(page.getByTestId('taxdecl-regime')).toContainText(/Old regime/)
+  await expect(page.getByTestId('taxdecl-regime')).toContainText(/Old Regime/)
   await page.getByTestId(`proof-accept-${proofId}`).click()
   await page.locator(`#rv-amount-${proofId}`).fill('40000')
   await page.getByTestId(`proof-review-save-${proofId}`).click()

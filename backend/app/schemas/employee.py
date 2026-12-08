@@ -31,6 +31,47 @@ def _validate_phone(v: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+MAX_MONTHLY_SALARY = 10_000_000          # 37 B3: 1 crore a month
+JOIN_EARLIEST = date(1950, 1, 1)
+JOIN_AHEAD_DAYS = 180
+
+
+def check_salary(v):
+    if v is not None and v < 0:
+        raise ValueError("Monthly salary cannot be negative")
+    if v is not None and v > MAX_MONTHLY_SALARY:
+        raise ValueError(f"Monthly salary looks wrong: more than {MAX_MONTHLY_SALARY:,} a month")
+    return v
+
+
+def check_join_date(v):
+    from datetime import timedelta
+    if v is not None and not (JOIN_EARLIEST <= v <= date.today() + timedelta(days=JOIN_AHEAD_DAYS)):
+        raise ValueError(f"Joining date must be between {JOIN_EARLIEST.year} and {JOIN_AHEAD_DAYS} days from today")
+    return v
+
+
+def check_person_name(v):
+    if v is None:
+        return v
+    v = v.strip()
+    if not v:
+        raise ValueError("Name cannot be empty")
+    if "<" in v or ">" in v:
+        raise ValueError("Name can't contain < or >")
+    return check_plain(v)
+
+
+FORMULA_START = ("=", "+", "-", "@", chr(9), chr(13))
+
+
+def check_plain(v):
+    """39 BUG-04: text that a spreadsheet would run as a formula is refused."""
+    if isinstance(v, str) and v.lstrip(" ").startswith(FORMULA_START):
+        raise ValueError("Can't start with = + - @ (a spreadsheet would run it as a formula)")
+    return v
+
+
 CODE_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/.")
 
 
@@ -47,12 +88,12 @@ def _clean_code(v):
 
 
 class EmployeeCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=100)
     email: EmailStr
     password: Optional[str] = None      # roadmap 20: none with invite=true
     invite: bool = False                # roadmap 20: email a "set your password" link instead
-    department: Optional[str] = None
-    designation: Optional[str] = None
+    department: Optional[str] = Field(None, max_length=100)
+    designation: Optional[str] = Field(None, max_length=100)
     monthly_salary: float = 0.0
     role: RoleEnum = RoleEnum.employee
     phone: Optional[str] = None
@@ -94,22 +135,28 @@ class EmployeeCreate(BaseModel):
     @field_validator("monthly_salary")
     @classmethod
     def validate_salary(cls, v):
-        if v < 0:
-            raise ValueError("Monthly salary cannot be negative")
-        return v
+        return check_salary(v)
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, v):
-        if not v.strip():
-            raise ValueError("Name cannot be empty")
-        return v.strip()
+        return check_person_name(v)
+
+    @field_validator("designation")
+    @classmethod
+    def validate_designation(cls, v):
+        return check_plain(v)
+
+    @field_validator("join_date")
+    @classmethod
+    def validate_join(cls, v):
+        return check_join_date(v)
 
 
 class EmployeeUpdate(BaseModel):
-    name: Optional[str] = None
-    department: Optional[str] = None
-    designation: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=100)
+    department: Optional[str] = Field(None, max_length=100)
+    designation: Optional[str] = Field(None, max_length=100)
     monthly_salary: Optional[float] = None
     role: Optional[RoleEnum] = None
     is_active: Optional[bool] = None
@@ -138,6 +185,23 @@ class EmployeeUpdate(BaseModel):
     gender: Optional[Literal["female", "male", "other"]] = None   # 28 J (HR): used only for PT
     # Phase 17 C: the HR sub-role of an HR user (full HR only; nobody changes their own); null = full HR
     hr_role: Optional[str] = Field(None, pattern=r"^(full|assistant|payroll|auditor|custom:\d{1,9})$")  # 28 K
+    version: Optional[str] = Field(None, max_length=64)   # 37 A5: like If-Match (the record_version read)
+    email: Optional[str] = Field(None, max_length=100)    # 37 B3: refused when changed (use Change email)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v):
+        return check_person_name(v)
+
+    @field_validator("designation")
+    @classmethod
+    def validate_designation(cls, v):
+        return check_plain(v)
+
+    @field_validator("join_date")
+    @classmethod
+    def validate_join(cls, v):
+        return check_join_date(v)
 
     @field_validator("date_of_birth")
     @classmethod
@@ -166,9 +230,7 @@ class EmployeeUpdate(BaseModel):
     @field_validator("monthly_salary")
     @classmethod
     def validate_salary(cls, v):
-        if v is not None and v < 0:
-            raise ValueError("Monthly salary cannot be negative")
-        return v
+        return check_salary(v)
 
 
 class EmployeeResponse(BaseModel):

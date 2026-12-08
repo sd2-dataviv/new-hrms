@@ -263,6 +263,23 @@ def _helpdesk_job():
         db.close()
 
 
+def _contract_labour_job():
+    """Daily: contract labour licences, caps, work orders and the threshold. Roadmap 36 A."""
+    from app.core.database import SessionLocal
+    from app.services import contract_labour
+
+    db = SessionLocal()
+    try:
+        n = contract_labour.daily_check(db)
+        if n["open"] or n["resolved"]:
+            print(f"[SCHEDULER] Contract labour: {n['open']} open, {n['resolved']} resolved")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        print(f"[SCHEDULER] Contract labour check failed: {e}")
+    finally:
+        db.close()
+
+
 def _assets_job():
     """Daily: warranty / AMC ending, assets held by leavers, acknowledgements outstanding. Phase 14 C."""
     from app.core.database import SessionLocal
@@ -732,6 +749,8 @@ def _add_jobs() -> None:
     _add(_controls_catch_up_job, "security_controls_catch_up", trigger="date",
          run_date=datetime.now(timezone.utc) + timedelta(minutes=2))
     _add(_assets_job, "asset_alerts", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # Phase 14 C
+    _add(_contract_labour_job, "contract_labour",
+         trigger=CronTrigger(hour=7, minute=10, timezone="Asia/Kolkata"))                              # 36 A
     _add(_recruit_retention_job, "recruit_retention",
          trigger=CronTrigger(hour=3, minute=45, timezone="Asia/Kolkata"))                              # 29 C
     _add(_recruit_embed_job, "recruit_embeddings", trigger="interval", minutes=60, max_instances=1,

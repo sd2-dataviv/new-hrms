@@ -60,30 +60,32 @@ def _count_working_days(db: Session, employee_id: int, start: date, end: date) -
 
 
 def _get_or_create_balance(db: Session, employee_id: int, leave_type: str, year: int) -> LeaveBalance:
-    balance = (
-        db.query(LeaveBalance)
-        .filter(
-            LeaveBalance.employee_id == employee_id,
-            LeaveBalance.leave_type == leave_type,
-            LeaveBalance.year == year,
-        )
-        .first()
-    )
-    if not balance:
-        balance = LeaveBalance(
-            employee_id=employee_id,
-            leave_type=leave_type,
-            year=year,
-            total_days=leave_policy.entitled_days(db, employee_id, leave_type, year),
-            used_days=0,
-            lop_days=0,
-        )
-        db.add(balance)
-        db.flush()
-    return balance
+    return leave_policy.balance_for(db, employee_id, leave_type, year)
 
 
 BACKDATE_DAYS = 31          # leave for a past absence (e.g. sick leave) can be filed this far back
+
+
+def _year_parts(db: Session, employee_id: int, start: date, end: date, days: float) -> list[tuple[int, float]]:
+    """37 B2: the working days in each calendar year of the range (a half day: one part of 0.5)."""
+    if start.year == end.year:
+        return [(start.year, days)]
+    parts = []
+    for y in range(start.year, end.year + 1):
+        n = _count_working_days(db, employee_id, max(start, date(y, 1, 1)), min(end, date(y, 12, 31)))
+        if n:
+            parts.append((y, float(n)))
+    return parts
+
+
+def _split_lop(db: Session, employee_id: int, kind: str, parts) -> list[dict]:
+    """Each year's days against that year's balance: what is over it is unpaid (LOP)."""
+    out = []
+    for y, n in parts:
+        bal = _get_or_create_balance(db, employee_id, kind, y)
+        remaining = max(0.0, bal.total_days - bal.used_days)
+        out.append({"year": y, "days": n, "lop": max(0.0, n - remaining)})
+    return out
 
 
 def _subject(db: Session, employee_id: int | None, user: Employee) -> Employee:
@@ -126,6 +128,8 @@ def request_leave(
     today = location_service.now_in(location_service.timezone_for(db, emp)).date()
     if (today - payload.start_date).days > BACKDATE_DAYS:
         raise HTTPException(status_code=400, detail=f"Leave can be filed up to {BACKDATE_DAYS} days back")
+    if payload.end_date > date(today.year + 1, 12, 31):          # 37 B2: this year and next only
+        raise HTTPException(status_code=400, detail=f"Leave can be booked up to 31 Dec {today.year + 1}")
     _ensure_open_months(db, emp.id, payload.start_date, payload.end_date)
     days = _count_working_days(db, emp.id, payload.start_date, payload.end_date)
     if days == 0:
@@ -160,12 +164,13 @@ def request_leave(
                    f"({overlap.start_date} to {overlap.end_date})",
         )
 
-    year = payload.start_date.year
+    ledger = None
     if payload.leave_type in DAY_LEAVE_TYPES:
-        balance = _get_or_create_balance(db, emp.id, payload.leave_type, year)
-        remaining = max(0.0, balance.total_days - balance.used_days)
-        is_lop = days > remaining
-        lop_days = max(0.0, days - remaining) if is_lop else 0.0
+        years = _split_lop(db, emp.id, payload.leave_type,
+                           _year_parts(db, emp.id, payload.start_date, payload.end_date, days))
+        lop_days = sum(p["lop"] for p in years)
+        is_lop = lop_days > 0
+        ledger = {"years": years}
     else:
         is_lop, lop_days = False, 0.0
         if payload.leave_type == "comp_off":
@@ -189,6 +194,7 @@ def request_leave(
         lop_days=lop_days,
         status="pending",
         reason=payload.reason,
+        ledger=ledger,
     )
     db.add(req)
     db.commit()
@@ -286,16 +292,17 @@ def approve_leave(
         return req
 
     if req.leave_type in DAY_LEAVE_TYPES:
-        balance = _get_or_create_balance(db, req.employee_id, req.leave_type, req.start_date.year)
-        non_lop = req.days_requested - req.lop_days
-        balance.used_days += non_lop
-        balance.lop_days  += req.lop_days
+        for part in leave_policy.ledger_years(req):
+            balance = _get_or_create_balance(db, req.employee_id, req.leave_type, part["year"])
+            balance.used_days += part["days"] - part["lop"]
+            balance.lop_days  += part["lop"]
     elif req.leave_type == "comp_off":
         try:
-            leave_policy.consume_comp_off(db, req.employee_id, req.days_requested, req.start_date)
+            taken = leave_policy.consume_comp_off(db, req.employee_id, req.days_requested, req.start_date)
         except ValueError as err:
             db.rollback()
             raise HTTPException(status_code=400, detail=str(err))
+        req.ledger = {"comp_off": taken}
 
     req.status      = "approved"
     req.approved_by = current_user.id
@@ -321,6 +328,68 @@ def approve_leave(
         event="leave_approved", params={"kind": req.leave_type, "dates": _dates(req)},
     )
     _message_leave(db, req, "leave_approved")
+    return req
+
+
+# ── Cancel / withdraw (37 A1) ─────────────────────────────────────────────────
+
+@router.put("/{leave_id}/cancel", response_model=LeaveRequestResponse)
+@router.post("/{leave_id}/cancel", response_model=LeaveRequestResponse)          # 39 BUG-11: the usual spellings
+@router.post("/{leave_id}/withdraw", response_model=LeaveRequestResponse)
+@router.delete("/{leave_id}", response_model=LeaveRequestResponse)
+def cancel_leave(
+    leave_id: int,
+    request: Request,
+    payload: DecisionIn = DecisionIn(),
+    db: Session = Depends(get_db),
+    current_user: Employee = Depends(get_current_user),
+):
+    """Withdraw a pending leave (its owner) or cancel an approved one: the owner before it starts,
+    HR (not their own) while its months are open. Approved days go back to the balance / comp-off."""
+    req = db.query(LeaveRequest).filter(LeaveRequest.id == leave_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Leave request not found")
+    own = req.employee_id == current_user.id
+    hr = current_user.role == "admin" and not own
+    if not own and not hr:
+        raise HTTPException(status_code=403, detail="Only the employee or HR can cancel this leave")
+    if hr:
+        if db.query(Employee.id).filter(Employee.id == req.employee_id).first() is None:
+            raise HTTPException(status_code=404, detail="Leave request not found")   # outside their scope
+    if req.status not in ("pending", "pending_hr", "approved"):
+        raise HTTPException(status_code=409, detail=f"This leave is already {req.status}")
+    if req.status == "approved":
+        today = location_service.now_in(location_service.timezone_for(db, req.employee)).date()
+        if own and req.start_date <= today:
+            raise HTTPException(status_code=409, detail="This leave has started: ask HR to cancel it")
+        _ensure_open_months(db, req.employee_id, req.start_date, req.end_date)
+    was = leave_policy.cancel(db, req, current_user.id, payload.note if payload else None)
+    db.commit()
+    db.refresh(req)
+
+    log_action(db, "leave_cancelled" if was == "approved" else "leave_withdrawn", current_user.id,
+               {"leave_id": req.id, "employee_id": req.employee_id, "leave_type": req.leave_type, "was": was,
+                "days": req.days_requested, "note": req.cancel_note},
+               request=request, resource_type="leave_request", resource_id=req.id)
+    what = f"{req.leave_type} leave from {req.start_date} to {req.end_date}"
+    if hr:
+        notify(db, req.employee_id, title="Leave cancelled by HR",
+               message=f"{current_user.name} cancelled your {what}."
+                       + (f" Reason: {req.cancel_note}" if req.cancel_note else ""),
+               category="leave", link="/leaves", created_by=current_user.id)
+    else:
+        told = {req.approved_by, req.manager_approved_by} - {None, current_user.id}
+        if was != "approved" and req.employee and req.employee.reporting_manager_id:
+            told.add(req.employee.reporting_manager_id)
+        for uid in told - {current_user.id}:
+            notify(db, uid, title="Leave withdrawn" if was != "approved" else "Leave cancelled",
+                   message=f"{current_user.name} {'withdrew' if was != 'approved' else 'cancelled'} their {what}.",
+                   category="leave", link="/leaves", created_by=current_user.id)
+    from app.services import webhooks
+    webhooks.emit(db, "leave.cancelled", {
+        "leave_id": req.id, "employee_id": req.employee_id, "leave_type": req.leave_type,
+        "start_date": req.start_date.isoformat(), "end_date": req.end_date.isoformat(),
+        "days": req.days_requested, "was": was, "by": current_user.id})
     return req
 
 

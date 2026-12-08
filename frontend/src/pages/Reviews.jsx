@@ -6,13 +6,16 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { useAuth } from '../context/AuthContext'
 import EmployeePick from '../components/EmployeePick'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { errorText } from '../services/errors'
+import { FieldError } from '../components/journeyCommon'
 
 const PERIODS = ['Q1', 'Q2', 'Q3', 'Q4', 'Annual']
 
 const TONES = [
-  { value: 'positive',     label: 'Positive',     desc: 'Focus on strengths & achievements' },
+  { value: 'positive',     label: 'Positive',     desc: 'Focus on strengths and achievements' },
   { value: 'constructive', label: 'Constructive',  desc: 'Balanced with areas for improvement' },
-  { value: 'neutral',      label: 'Neutral',       desc: 'Objective & data-driven' },
+  { value: 'neutral',      label: 'Neutral',       desc: 'Objective and data-driven' },
 ]
 
 const PERIOD_LABELS = {
@@ -30,17 +33,23 @@ export default function Reviews() {
   })
   const [result, setResult] = useState(null)
   const [copied, setCopied]  = useState(false)
+  const [errors, setErrors] = useState({})
 
 
   const mutation = useMutation({
     mutationFn: (body) => api.post('/api/reviews/generate', body).then((r) => r.data),
-    onSuccess: (data) => { setResult(data); toast.success('Review generated!') },
-    onError:   (e)    => toast.error(e.response?.data?.detail || 'Error generating review'),
+    onSuccess: (data) => { setResult(data); toast.success('Review generated') },
+    onError:   (e)    => toast.error(errorText(e, 'Could not generate the review')),
   })
 
   const handleGenerate = (e) => {
     e.preventDefault()
-    if (!form.employee_id) { toast.error('Select an employee'); return }
+    const errs = checkForm(form, {
+      employee_id: { required: true, requiredText: 'Choose an employee' },
+      year: { required: true, integer: true, minNum: 1 },
+    })
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     setResult(null)
     mutation.mutate({
       employee_id:   parseInt(form.employee_id),
@@ -54,7 +63,7 @@ export default function Reviews() {
     if (!result?.review_text) return
     navigator.clipboard.writeText(result.review_text)
     setCopied(true)
-    toast.success('Copied to clipboard!')
+    toast.success('Copied to the clipboard')
     setTimeout(() => setCopied(false), 2000)
   }
 
@@ -66,35 +75,44 @@ export default function Reviews() {
           <Star size={24} className="text-brand-600" />
           Performance Reviews
         </h1>
-        <p className="text-sm text-slate-500 mt-0.5">AI-generated reviews based on attendance & payroll data</p>
+        <p className="text-sm text-slate-500 mt-0.5">AI-generated reviews based on attendance and payroll data</p>
       </div>
 
       <div className="card p-6">
         <h2 className="text-base font-semibold text-slate-800 mb-5">Generate Review</h2>
-        <form onSubmit={handleGenerate} className="space-y-4">
+        <form onSubmit={handleGenerate} noValidate className="space-y-4">
 
           {user?.role === 'admin' && (
             <div>
-              <label className="label">Employee</label>
+              <label htmlFor="rv-employee" className="label label-req">Employee</label>
               <EmployeePick
+                id="rv-employee"
                 value={form.employee_id}
-                onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+                onChange={(e) => { setForm({ ...form, employee_id: e.target.value }); setErrors((x) => ({ ...x, employee_id: '' })) }}
                 required
-                placeholder="Select employee..."
+                placeholder="Select employee…"
                 optionLabel={(e) => `${e.name} — ${e.department}`}
+                {...invalidProps('rv-employee', errors.employee_id)}
               />
+              <FieldError id="rv-employee-error" text={errors.employee_id} />
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="label">Year</label>
+              <label htmlFor="rv-year" className="label label-req">Year</label>
               <input
+                id="rv-year"
                 type="number"
+                min={1}
+                step={1}
+                inputMode="numeric"
                 value={form.year}
-                onChange={(e) => setForm({ ...form, year: e.target.value })}
+                onChange={(e) => { setForm({ ...form, year: e.target.value }); setErrors((x) => ({ ...x, year: '' })) }}
                 className="input"
+                {...invalidProps('rv-year', errors.year)}
               />
+              <FieldError id="rv-year-error" text={errors.year} />
             </div>
             <div>
               <label className="label">Review Period</label>
@@ -119,7 +137,7 @@ export default function Reviews() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-2">Tone</label>
+            <p className="block text-xs font-medium text-slate-700 mb-2">Tone</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {TONES.map(({ value, label, desc }) => (
                 <button
@@ -150,16 +168,16 @@ export default function Reviews() {
             className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-medium px-6 py-2.5 rounded-lg text-sm"
           >
             {mutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Star size={16} />}
-            {mutation.isPending ? 'Generating review...' : 'Generate Review'}
+            {mutation.isPending ? 'Generating…' : 'Generate Review'}
           </button>
         </form>
       </div>
 
       {result && (
         <div className="card p-6 space-y-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">
                 {result.review_period} {result.year} Review — {result.employee_name}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">{result.designation} · {result.department}</p>
@@ -169,7 +187,7 @@ export default function Reviews() {
               className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-600 border border-slate-200 rounded-lg px-3 py-1.5 hover:border-brand-300 transition-colors shrink-0"
             >
               {copied ? <CheckCheck size={13} className="text-green-500" /> : <Copy size={13} />}
-              {copied ? 'Copied!' : 'Copy'}
+              {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
 
@@ -189,7 +207,7 @@ export default function Reviews() {
 
           {/* Review text */}
           <div className="bg-slate-50 rounded-xl p-5">
-            <pre className="whitespace-pre-wrap text-sm text-slate-700 font-sans leading-relaxed">
+            <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-slate-700 font-sans leading-relaxed">
               {result.review_text}
             </pre>
           </div>

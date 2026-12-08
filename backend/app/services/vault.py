@@ -334,6 +334,11 @@ def publish(db: Session, user: Employee, p: HRPolicy, require_ack: bool, aud: di
     return p
 
 
+def republish(db: Session, user: Employee, p: HRPolicy) -> HRPolicy:
+    """The text of a published policy changed: the next version, to the same people, read again if needed."""
+    return publish(db, user, p, bool(p.require_ack), p.audience)
+
+
 def _resign_cut(p: HRPolicy) -> datetime | None:
     # 35 B: an acceptance older than resign_months must be given again
     return datetime.utcnow() - timedelta(days=round(30.44 * p.resign_months)) if p.resign_months else None

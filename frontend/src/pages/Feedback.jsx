@@ -13,6 +13,8 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { Avatar } from '../components/profileCommon'
+import EmptyState from '../components/EmptyState'
+import { checkField, invalidProps } from '../services/validate'
 import { FeedbackKind, PersonPicker, useRefresh, focusFirst } from '../components/okrCommon'
 
 /* Phase 15 C: continuous feedback. Praise shows in the feed for everyone (unless the sender keeps it private);
@@ -53,7 +55,8 @@ function GiveForm({ request, onDone, prefix = 'fb' }) {
     e.preventDefault()
     const errs = {}
     if (!request && !to) errs.to_id = 'Who is it for?'
-    if (text.trim().length < 3) errs.text = 'Say what they did, in a few words'
+    const t = checkField(text, { required: true, min: 3, max: 2000, requiredText: 'Say what they did, in a few words' })
+    if (t) errs.text = t
     if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, order, idOf); return }
     setFormErr('')
     save.mutate({ ...(request ? {} : { to_id: to.id }), kind, text: text.trim(), value_tag: tag || null, is_public: kind === 'praise' ? pub : false })
@@ -61,7 +64,7 @@ function GiveForm({ request, onDone, prefix = 'fb' }) {
   return (
     <form onSubmit={submit} noValidate className="space-y-4" data-testid={`${prefix}-form`}>
       {!request && <PersonPicker id={idOf('to_id')} value={to} onChange={(p) => { setTo(p); setErrors((x) => ({ ...x, to_id: undefined })) }}
-        error={errors.to_id} label="For" testid={`${prefix}-to`} />}
+        error={errors.to_id} label="For" testid={`${prefix}-to`} required />}
       <fieldset>
         <legend className="label">What kind</legend>
         <div className="grid grid-cols-2 gap-2">
@@ -89,7 +92,7 @@ function GiveForm({ request, onDone, prefix = 'fb' }) {
         </div>
       )}
       <div>
-        <label htmlFor={idOf('text')} className="label">{kind === 'praise' ? 'What did they do well?' : 'What could they do better?'}</label>
+        <label htmlFor={idOf('text')} className="label label-req">{kind === 'praise' ? 'What did they do well?' : 'What could they do better?'}</label>
         <textarea id={idOf('text')} className="input" rows={3} value={text} maxLength={2000} dir="auto" data-testid={`${prefix}-text`}
           onChange={(e) => { setText(e.target.value); setErrors((x) => ({ ...x, text: undefined })) }}
           placeholder={kind === 'praise' ? 'e.g. Spotted the gauge fault before the batch went out' : 'e.g. Log the downtime as it happens'}
@@ -108,7 +111,7 @@ function GiveForm({ request, onDone, prefix = 'fb' }) {
       <FormError text={formErr} testid={`${prefix}-error`} />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid={`${prefix}-send`}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} className="rtl:-scale-x-100" aria-hidden="true" />} Send
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} className="rtl:-scale-x-100" aria-hidden="true" />} {save.isPending ? 'Sending…' : 'Send'}
         </button>
       </div>
     </form>
@@ -145,7 +148,7 @@ function FeedbackItem({ f, showTo = true, showFrom = true, canToggle = false }) 
       {f.objective && <p className="text-xs text-slate-500">About <Link to={`/okrs/${f.objective.id}`} className="text-brand-700 hover:underline">{f.objective.title}</Link></p>}
       {canToggle && f.kind === 'praise' && (
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => toggle.mutate()} disabled={toggle.isPending} data-testid={`fb-toggle-${f.id}`}>
-          {f.is_public ? <><Lock size={14} aria-hidden="true" /> Make private</> : <><Globe size={14} aria-hidden="true" /> Show in the feed</>}
+          {f.is_public ? <><Lock size={14} aria-hidden="true" /> Make Private</> : <><Globe size={14} aria-hidden="true" /> Show in the Feed</>}
         </button>
       )}
     </li>
@@ -155,7 +158,7 @@ function FeedbackItem({ f, showTo = true, showFrom = true, canToggle = false }) 
 function List({ q, empty, testid, ...rest }) {
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the feedback" />
-  if (!q.data.length) return <div className="card p-6 text-center text-sm text-slate-600" data-testid={`${testid}-empty`}>{empty}</div>
+  if (!q.data.length) return <div className="card"><EmptyState icon={MessageSquare} title={empty[0]} text={empty[1]} action={empty[2]} testid={`${testid}-empty`} /></div>
   return <ul className="space-y-3" data-testid={testid}>{q.data.map((f) => <FeedbackItem key={f.id} f={f} {...rest} />)}</ul>
 }
 
@@ -163,33 +166,50 @@ function ValuesEditor() {
   const values = useValues()
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
+  const [bad, setBad] = useState({})
   useEffect(() => { if (values.data && rows === null) setRows(values.data.values) }, [values.data, rows])
+  const submit = () => {
+    const errs = {}
+    rows.forEach((v, i) => { const m = checkField(v, { max: 40 }); if (m) errs[i] = m })
+    setBad(errs)
+    setErr('')
+    if (Object.keys(errs).length) { document.getElementById(`fb-value-${Object.keys(errs)[0]}`)?.focus(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.put('/api/feedback/settings', { values: rows.filter((v) => v.trim()) }).then((r) => r.data),
     onSuccess: (d) => { toast.success('Company values saved'); setRows(d.values); values.refetch() },
-    onError: (e) => { const x = splitErrors(e, [], 'Could not save the values'); setErr(x.text); toast.error(x.toast) },
+    onError: (e) => {
+      const x = splitErrors(e, (k) => /^values\.\d+$/.test(k), 'Could not save the values')
+      setBad(Object.fromEntries(Object.entries(x.fields).map(([k, v]) => [k.split('.')[1], v])))
+      setErr(x.text)
+      toast.error(x.toast)
+    },
   })
   if (!rows) return null
   return (
     <details className="card p-4" data-testid="fb-values">
-      <summary className="font-semibold text-slate-900 cursor-pointer min-h-11 flex items-center gap-2"><Tag size={15} aria-hidden="true" /> Company values (HR)</summary>
+      <summary className="font-semibold text-slate-900 cursor-pointer min-h-11 flex items-center gap-2"><Tag size={15} aria-hidden="true" /> Company Values (HR)</summary>
       <p className="text-xs text-slate-500 mt-1">People can tag praise with one of these. Up to 12.</p>
       <ul className="mt-3 space-y-2">
         {rows.map((v, i) => (
-          <li key={i} className="flex gap-2">
-            <label htmlFor={`fb-value-${i}`} className="sr-only">Value {i + 1}</label>
-            <input id={`fb-value-${i}`} className="input min-h-11" value={v} maxLength={40} dir="auto"
-              onChange={(e) => setRows((x) => x.map((y, j) => (j === i ? e.target.value : y)))} />
-            <button type="button" className="btn-secondary min-h-11 min-w-11 justify-center text-red-700" aria-label={`Remove ${v || `value ${i + 1}`}`}
-              onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Trash2 size={14} aria-hidden="true" /></button>
+          <li key={i}>
+            <div className="flex gap-2">
+              <label htmlFor={`fb-value-${i}`} className="sr-only">Value {i + 1}</label>
+              <input id={`fb-value-${i}`} className="input min-h-11" value={v} maxLength={40} dir="auto" {...invalidProps(`fb-value-${i}`, bad[i])}
+                onChange={(e) => { setRows((x) => x.map((y, j) => (j === i ? e.target.value : y))); setBad((b) => ({ ...b, [i]: undefined })) }} />
+              <button type="button" className="btn-secondary min-h-11 min-w-11 justify-center text-red-700" aria-label={`Remove ${v || `value ${i + 1}`}`}
+                onClick={() => { setRows((x) => x.filter((_, j) => j !== i)); setBad({}) }}><Trash2 size={14} aria-hidden="true" /></button>
+            </div>
+            <FieldError id={`fb-value-${i}-error`} text={bad[i]} />
           </li>
         ))}
       </ul>
       <FormError text={err} />
       <div className="mt-3 flex flex-wrap gap-2">
-        {rows.length < 12 && <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setRows((x) => [...x, ''])}><Plus size={14} aria-hidden="true" /> Add a value</button>}
-        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => { setErr(''); save.mutate() }} disabled={save.isPending}>
-          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save values
+        {rows.length < 12 && <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setRows((x) => [...x, ''])}><Plus size={14} aria-hidden="true" /> Add a Value</button>}
+        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={submit} disabled={save.isPending}>
+          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Values'}
         </button>
       </div>
     </details>
@@ -218,13 +238,17 @@ function AskForm({ objectiveId }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    if (!asked) { setErrors({ asked_id: 'Who do you want to ask?' }); focusFirst({ asked_id: 1 }, order, idOf); return }
+    const errs = {}
+    if (!asked) errs.asked_id = 'Who do you want to ask?'
+    const m = checkField(message, { max: 300 })
+    if (m) errs.message = m
+    if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, order, idOf); return }
     save.mutate({ asked_id: asked.id, objective_id: objective ? Number(objective) : null, message: message.trim() || null })
   }
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-3" data-testid="fb-ask-form">
-      <h2 className="font-semibold text-slate-900 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Ask for feedback about you</h2>
-      <PersonPicker id={idOf('asked_id')} value={asked} onChange={(p) => { setAsked(p); setErrors({}) }} error={errors.asked_id} label="Ask" testid="fb-ask-to" />
+      <h2 className="font-semibold text-slate-900 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Ask for Feedback About You</h2>
+      <PersonPicker id={idOf('asked_id')} value={asked} onChange={(p) => { setAsked(p); setErrors({}) }} error={errors.asked_id} label="Ask" testid="fb-ask-to" required />
       <div>
         <label htmlFor={idOf('objective_id')} className="label">About <span className="text-slate-400 font-normal">(optional)</span></label>
         <select id={idOf('objective_id')} className="input min-h-11" value={objective} onChange={(e) => setObjective(e.target.value)}
@@ -236,14 +260,14 @@ function AskForm({ objectiveId }) {
       </div>
       <div>
         <label htmlFor={idOf('message')} className="label">Your question <span className="text-slate-400 font-normal">(optional)</span></label>
-        <input id={idOf('message')} className="input min-h-11" value={message} maxLength={300} dir="auto" onChange={(e) => setMessage(e.target.value)}
+        <input id={idOf('message')} className="input min-h-11" value={message} maxLength={300} dir="auto" onChange={(e) => { setMessage(e.target.value); setErrors((x) => ({ ...x, message: undefined })) }}
           placeholder="e.g. How did the night shift handover go?" {...errProps(idOf('message'), errors.message)} />
         <FieldError id={`${idOf('message')}-error`} text={errors.message} />
       </div>
       <FormError text={errors._form} />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid="fb-ask-send">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} className="rtl:-scale-x-100" aria-hidden="true" />} Ask
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} className="rtl:-scale-x-100" aria-hidden="true" />} {save.isPending ? 'Sending…' : 'Ask'}
         </button>
       </div>
     </form>
@@ -271,7 +295,7 @@ function RequestToAnswer({ r, highlight }) {
       {open ? (
         <div className="border-t border-slate-100 pt-3">
           <GiveForm request={r} prefix={`fb-ans-${r.id}`} onDone={() => setOpen(false)} />
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 mt-2" onClick={() => setOpen(false)}><X size={14} aria-hidden="true" /> Not now</button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 mt-2" onClick={() => setOpen(false)}><X size={14} aria-hidden="true" /> Not Now</button>
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
@@ -300,15 +324,15 @@ function RequestsTab({ params }) {
   return (
     <div className="space-y-5">
       <section aria-labelledby="fb-to-answer-h" className="space-y-2">
-        <h2 id="fb-to-answer-h" className="font-semibold text-slate-900 flex items-center gap-2"><InboxIcon size={16} aria-hidden="true" /> Asked of you</h2>
+        <h2 id="fb-to-answer-h" className="font-semibold text-slate-900 flex items-center gap-2"><InboxIcon size={16} aria-hidden="true" /> Asked of You</h2>
         {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} fallback="Could not load the requests" />
           : q.data.to_answer.length ? <ul className="space-y-3" data-testid="fb-to-answer">{q.data.to_answer.map((r) => <RequestToAnswer key={r.id} r={r} highlight={r.id === highlight} />)}</ul>
-            : <p className="text-sm text-slate-500" data-testid="fb-to-answer-empty">Nobody is waiting for your feedback.</p>}
+            : <div className="card"><EmptyState compact icon={InboxIcon} title="Nothing to Answer" text="Nobody is waiting for your feedback." testid="fb-to-answer-empty" /></div>}
       </section>
       <AskForm objectiveId={params.get('objective') || ''} />
       {q.data?.asked?.length > 0 && (
         <section aria-labelledby="fb-asked-h" className="space-y-2">
-          <h2 id="fb-asked-h" className="font-semibold text-slate-900">You asked</h2>
+          <h2 id="fb-asked-h" className="font-semibold text-slate-900">You Asked</h2>
           <ul className="card divide-y divide-slate-100" data-testid="fb-asked">
             {q.data.asked.map((r) => {
               const [Icon, label] = REQ_STATUS[r.status] || REQ_STATUS.pending
@@ -330,7 +354,7 @@ function RequestsTab({ params }) {
   )
 }
 
-const TABS = [['feed', 'Praise feed'], ['give', 'Give feedback'], ['requests', 'Requests'], ['received', 'Received']]
+const TABS = [['feed', 'Praise Feed'], ['give', 'Give Feedback'], ['requests', 'Requests'], ['received', 'Received']]
 
 export default function Feedback() {
   const { user } = useAuth()
@@ -346,7 +370,7 @@ export default function Feedback() {
         <h1 className="page-title flex items-center gap-2"><MessageSquare size={22} className="text-brand-600" aria-hidden="true" /> Feedback</h1>
         <p className="text-sm text-slate-500 mt-0.5">Thank people when they do good work, and help them grow. Praise goes to the feed; suggestions stay private.</p>
       </div>
-      <div className="flex border-b border-slate-200 overflow-x-auto max-w-full" role="tablist" aria-label="Feedback">
+      <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap max-w-full" role="tablist" aria-label="Feedback">
         {TABS.map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`fb-tab-${key}`} onClick={() => go(key)}
             className={`px-4 py-2.5 min-h-11 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
@@ -357,9 +381,9 @@ export default function Feedback() {
       {tab === 'feed' && (
         <div className="space-y-3">
           <button type="button" className="btn-primary min-h-11 w-full sm:w-auto justify-center" onClick={() => go('give')} data-testid="fb-give-praise">
-            <ThumbsUp size={15} aria-hidden="true" /> Give praise
+            <ThumbsUp size={15} aria-hidden="true" /> Give Praise
           </button>
-          <List q={feed} testid="fb-feed" empty="No praise yet. Be the first to thank someone." />
+          <List q={feed} testid="fb-feed" empty={['No Praise Yet', 'Be the first to thank someone.']} />
           {user?.role === 'admin' && <ValuesEditor />}
         </div>
       )}
@@ -368,12 +392,12 @@ export default function Feedback() {
       {tab === 'received' && (
         <div className="space-y-5">
           <section aria-labelledby="fb-recv-h" className="space-y-2">
-            <h2 id="fb-recv-h" className="font-semibold text-slate-900">For you</h2>
-            <List q={received} testid="fb-received" showTo={false} empty="Nothing yet. You can ask people for feedback in Requests." />
+            <h2 id="fb-recv-h" className="font-semibold text-slate-900">For You</h2>
+            <List q={received} testid="fb-received" showTo={false} empty={['No Feedback Yet', 'You can ask people for feedback in Requests.']} />
           </section>
           <section aria-labelledby="fb-sent-h" className="space-y-2">
-            <h2 id="fb-sent-h" className="font-semibold text-slate-900">You sent</h2>
-            <List q={given} testid="fb-given" showFrom={false} canToggle empty="You have not sent feedback yet." />
+            <h2 id="fb-sent-h" className="font-semibold text-slate-900">You Sent</h2>
+            <List q={given} testid="fb-given" showFrom={false} canToggle empty={['Nothing Sent Yet', 'You have not sent feedback yet.']} />
           </section>
         </div>
       )}

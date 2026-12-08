@@ -332,3 +332,15 @@ def test_bonus_register_month_by_month_and_no_trainees(db, emp):
     rows = {r["name"]: r for r in _bonus_rows(db, 2026)[0]}
     assert rows["Pat"]["eligible"] and rows["Pat"]["bonus"] > 0
     assert not rows["Iris"]["eligible"] and "apprentice" in rows["Iris"]["why_not"] and rows["Iris"]["monthly_salary"] == 10_000
+
+
+def test_nothing_earned_nothing_deducted(db, emp):
+    # 37 A6: a joiner with no paid days in an LWF month: no LWF / PT, net not below 0
+    entity(db)
+    _rates(db)
+    emp.join_date = datetime(2026, 12, 31)
+    db.commit()
+    work(db, emp, date(2026, 12, 1))                   # a day before joining: not paid
+    r = payroll_service.compute_payroll(db, emp.id, 12, 2026)
+    assert r.gross_salary == 0 and (r.lwf_employee, r.professional_tax, r.tds) == (0, 0, 0)
+    assert r.net_salary >= 0

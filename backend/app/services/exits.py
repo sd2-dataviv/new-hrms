@@ -197,17 +197,37 @@ def _check_last_day(db: Session, case: ExitCase, last_day: date) -> None:
     payroll stops at the last day, so days they worked would go unpaid."""
     if last_day < today_for(db, case.employee) - timedelta(days=60):
         raise _err("last_day", "More than 60 days in the past: check the date")
+    joined = case.employee.join_date
+    joined = joined.date() if isinstance(joined, datetime) else joined
+    if joined and last_day < joined:                                   # 37 B4
+        raise _err("last_day", f"The last day can't be before they joined ({joined:%d %b %Y})")
     sent = resigned_on(db, case)
     if sent and last_day < sent:
         raise _err("last_day", f"The last day can't be before they resigned ({sent:%d %b %Y})")
 
 
-def approve(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall: str, note: str | None) -> ExitCase:
+def _set_reports_to(db: Session, case: ExitCase, reports_to_id: int | None) -> None:
+    """37 B4: who the leaver's direct reports move to at the end (default: the leaver's own manager)."""
+    if reports_to_id is None:
+        return
+    from app.routers.employees import check_manager
+    if reports_to_id == case.employee_id:
+        raise _err("reports_to_id", "Choose someone other than the person leaving")
+    try:
+        check_manager(db, None, reports_to_id)
+    except HTTPException as e:
+        raise _err("reports_to_id", e.detail[0]["msg"] if isinstance(e.detail, list) else str(e.detail))
+    case.reports_to_id = reports_to_id
+
+
+def approve(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall: str, note: str | None,
+            reports_to_id: int | None = None) -> ExitCase:
     if case.status not in ("requested", "acknowledged"):
         raise HTTPException(409, f"This exit is {case.status}")
     if case.employee_id == hr.id:
         raise HTTPException(403, "Another HR person approves your own exit")
     _check_last_day(db, case, last_day)
+    _set_reports_to(db, case, reports_to_id)
     days = _shortfall(case, last_day)
     if days and shortfall not in ("waived", "recovered"):
         raise _err("shortfall", f"{days} day(s) short of the notice: waive them, or recover them in F&F")
@@ -249,7 +269,7 @@ def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
 
 
 def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str | None, last_day: date,
-                note: str | None = None) -> ExitCase:
+                note: str | None = None, reports_to_id: int | None = None) -> ExitCase:
     if kind not in KINDS or kind == "resignation":
         raise _err("kind", "Termination, end of contract, absconding, retirement, death, not confirmed or other")
     if emp.id == hr.id:
@@ -263,7 +283,7 @@ def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str
                     created_by=hr.id)
     db.add(case)
     db.flush()
-    return approve(db, case, hr, last_day, "none", note)
+    return approve(db, case, hr, last_day, "none", note, reports_to_id)
 
 
 def change_last_day(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall: str | None) -> ExitCase:
@@ -310,6 +330,15 @@ EXIT_STEPS = [
     {"title": "Exit interview offered", "owner": "hr", "offset_days": -3, "type": "checklist", "required": False,
      "help": "The employee fills it in on their exit page (optional; may be anonymous).", "config": {}},
 ]
+# 37 B4: also added to existing exit templates by migration d9f1b3c5e7a2
+EXIT_STEPS_37 = [
+    {"title": "Reassign direct reports", "owner": "hr", "offset_days": -1, "type": "checklist", "required": True,
+     "help": "At the end of the last day any reportees left move to the manager chosen at approval "
+             "(default: this person's own manager).", "config": {}},
+    {"title": "Close open leave requests", "owner": "hr", "offset_days": -1, "type": "checklist", "required": False,
+     "help": "Leave after the last day is cancelled automatically when access ends.", "config": {}},
+]
+EXIT_STEPS += EXIT_STEPS_37
 
 
 def seed_exit_template(db: Session) -> None:
@@ -509,6 +538,7 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     case.access_off_at = datetime.utcnow()
     case.alumni_until = (case.last_day or date.today()) + timedelta(days=settings_of(db)["alumni_days"])
     case.status = "completed"
+    _hand_over(db, case, by)
     if case.journey is not None and case.journey.status == "active":
         open_titles = [t.title for t in case.journey.tasks if t.status in ("open", "blocked")]
         if open_titles:
@@ -524,6 +554,31 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     _tell(db, [h.id for h in _hr(db)], "Access ended", f"{emp.name}'s login and access ended (last day "
           f"{case.last_day:%d %b %Y}).", f"/exits/{case.id}", by.id if by else None)
     return case
+
+
+def _hand_over(db: Session, case: ExitCase, by: Employee | None) -> None:
+    """37 B4: reportees move to the chosen manager (default: the leaver's own); leave after the last day ends."""
+    from app.models.leave import LeaveRequest
+    from app.services import leave_policy
+    emp = case.employee
+    to = case.reports_to_id or emp.reporting_manager_id
+    if to == emp.id:
+        to = None
+    moved = (db.query(Employee).execution_options(skip_scope=True)
+             .filter(Employee.reporting_manager_id == emp.id, Employee.id != emp.id).all())
+    for r in moved:
+        r.reporting_manager_id = to
+    last = case.last_day or date.today()
+    open_leave = (db.query(LeaveRequest)
+                  .filter(LeaveRequest.employee_id == emp.id, LeaveRequest.end_date > last,
+                          LeaveRequest.status.in_(("pending", "pending_hr", "approved"))).all())
+    for lr in open_leave:
+        leave_policy.cancel(db, lr, by.id if by else None, "Cancelled at exit (after the last working day)")
+    if moved or open_leave:
+        from app.services.audit_service import log_action
+        log_action(db, "exit_handover", by.id if by else None,
+                   {"exit_id": case.id, "reportees": [r.id for r in moved], "to": to,
+                    "leave_cancelled": [lr.id for lr in open_leave]}, resource_type="exit", resource_id=case.id)
 
 
 def run_due(db: Session) -> int:
@@ -564,6 +619,7 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
            "last_day": case.last_day.isoformat() if case.last_day else None,
            "shortfall_days": case.shortfall_days, "shortfall": case.shortfall,
            "manager": {"id": case.manager_id, "name": case.manager.name if case.manager else None},
+           "reports_to_id": case.reports_to_id,
            "manager_note": case.manager_note,
            "manager_at": case.manager_at.isoformat() if case.manager_at else None,
            "hr_at": case.hr_at.isoformat() if case.hr_at else None,

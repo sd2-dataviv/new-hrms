@@ -189,3 +189,4 @@ from app.models.access_review import AccessReview, AccessReviewItem             
 from app.models.security_controls import (AuditDigest, ControlAttestation, ControlSnapshot,  # roadmap 35 B
                                         SecAction, SecReview, SecRisk, SecVendor)
 from app.models.hr_access_role import HRAccessRole                         # roadmap 28 K
+from app.models.contract_labour import ContractAlert, ContractWorker, ContractWorkOrder  # roadmap 36

@@ -72,7 +72,8 @@ class ReviewCycle(Base):
     department_ids     = Column(JSON, nullable=False, default=list)
     worker_type        = Column(String(10), nullable=False, default="all")         # all / worker / staff
     joined_before      = Column(Date, nullable=True)
-    self_review        = Column(Boolean, nullable=False, default=True)             # HR can turn it off per cycle
+    min_tenure_days    = Column(Integer, nullable=False, default=90, server_default="90")  # joined this long before period_end
+    self_review       = Column(Boolean, nullable=False, default=True)             # HR can turn it off per cycle
     self_due           = Column(Date, nullable=True)
     peer_due           = Column(Date, nullable=True)
     manager_due        = Column(Date, nullable=False)

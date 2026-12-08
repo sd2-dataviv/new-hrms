@@ -108,14 +108,14 @@ test('HR moves one person\'s weekly off on the Roster', async ({ page, loginAs }
   await page.getByRole('tab', { name: 'Roster' }).click()
   await page.getByRole('button', { name: 'Next week' }).click()
   const cell = page.getByTestId(`cell-${staff.id}-${iso(sunday)}`)
-  await expect(cell).toContainText('Off')
+  await expect(cell.getByText('Off', { exact: true })).toBeVisible()
   await cell.hover()
   await cell.getByRole('button', { name: `Make ${iso(sunday)} a working day for LX employee ${tag}` }).click()
   await expect(page.getByText(/is now a working day/)).toBeVisible()
-  await expect(cell).not.toContainText('Off')
+  await expect(cell.getByText('Off', { exact: true })).toHaveCount(0)
   await cell.hover()
   await cell.getByRole('button', { name: `Reset ${iso(sunday)} for LX employee ${tag}` }).click()
-  await expect(cell).toContainText('Off')
+  await expect(cell.getByText('Off', { exact: true })).toBeVisible()
   void monday
 })
 

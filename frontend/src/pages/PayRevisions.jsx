@@ -7,9 +7,11 @@ import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError, confirmDiscard, isoDaysFromToday } from '../services/validate'
 import { FieldError, errProps, fmtDay, ProgressBar } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
-import { RevisionStatus, fmtPay, useJobOptions, useJobRefresh, focusFirst } from '../components/jobCommon'
+import { RevisionStatus, fmtPay, useJobOptions, useJobRefresh } from '../components/jobCommon'
 
 /* Phase 15 D: pay revision cycles. HR sets who is in one, the budget and the review cycle whose ratings
  * guide the merit matrix; managers propose for their team; HR reviews and approves. */
@@ -29,8 +31,12 @@ function NewRevision({ onDone }) {
   })
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
-  const set = (f) => (e) => { const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setV((x) => ({ ...x, [f]: val })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
-  const toggle = (f, item) => setV((x) => ({ ...x, [f]: x[f].includes(item) ? x[f].filter((i) => i !== item) : [...x[f], item] }))
+  const [dirty, setDirty] = useState(false)
+  const close = () => { if (confirmDiscard(dirty)) onDone() }
+  const minDay = isoDaysFromToday(-366)
+  const maxDay = isoDaysFromToday(366)
+  const set = (f) => (e) => { setDirty(true); const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setV((x) => ({ ...x, [f]: val })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
+  const toggle = (f, item) => { setDirty(true); setV((x) => ({ ...x, [f]: x[f].includes(item) ? x[f].filter((i) => i !== item) : [...x[f], item] })) }
   const save = useMutation({
     mutationFn: () => api.post('/api/pay-revisions', {
       name: v.name.trim(), entity_id: v.entity_id ? Number(v.entity_id) : null, effective_date: v.effective_date,
@@ -45,15 +51,18 @@ function NewRevision({ onDone }) {
       setErrs(x.fields)
       setFormErr(x.text)
       toast.error(x.toast)
-      focusFirst(x.fields, (f) => rid(f.replace('filters.', '')))
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
-    if (v.name.trim().length < 3) local.name = 'A name, e.g. Annual increment 2027'
-    if (!v.effective_date) local.effective_date = 'From which day the new pay applies'
-    if (Object.keys(local).length) { setErrs(local); focusFirst(local, rid); return }
+    const local = checkForm(v, {
+      name: { required: true, requiredText: 'A name, e.g. Annual increment 2027', min: 3, max: 120 },
+      effective_date: { required: true, requiredText: 'From which day the new pay applies', minDate: minDay, maxDate: maxDay,
+        minDateText: 'Within a year of today', maxDateText: 'Within a year of today' },
+      budget_value: { number: true, minNum: 0, ...(v.budget_kind === 'percent' ? { maxNum: 100 } : {}) },
+    })
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
@@ -75,14 +84,14 @@ function NewRevision({ onDone }) {
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4" data-testid="pr-form">
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold text-slate-900 me-auto">New pay revision</h2>
-        <button type="button" onClick={onDone} className="p-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the form">
+        <h2 className="font-semibold text-slate-900 me-auto">New Pay Revision</h2>
+        <button type="button" onClick={close} className="p-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the form">
           <X size={18} />
         </button>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label htmlFor={rid('name')} className="label">Name</label>
+          <label htmlFor={rid('name')} className="label label-req">Name</label>
           <input id={rid('name')} className="input min-h-11 sm:min-h-0" maxLength={120} value={v.name} onChange={set('name')} disabled={busy} data-testid="pr-name" {...errProps(rid('name'), errs.name)} />
           <FieldError id={`${rid('name')}-error`} text={errs.name} />
         </div>
@@ -95,8 +104,8 @@ function NewRevision({ onDone }) {
           <FieldError id={`${rid('entity_id')}-error`} text={errs.entity_id} />
         </div>
         <div>
-          <label htmlFor={rid('effective_date')} className="label">New pay from</label>
-          <input id={rid('effective_date')} type="date" className="input min-h-11 sm:min-h-0" value={v.effective_date} onChange={set('effective_date')} disabled={busy}
+          <label htmlFor={rid('effective_date')} className="label label-req">New pay from</label>
+          <input id={rid('effective_date')} type="date" min={minDay} max={maxDay} className="input min-h-11 sm:min-h-0" value={v.effective_date} onChange={set('effective_date')} disabled={busy}
             data-testid="pr-date" {...errProps(rid('effective_date'), errs.effective_date)} />
           <FieldError id={`${rid('effective_date')}-error`} text={errs.effective_date} />
         </div>
@@ -109,7 +118,7 @@ function NewRevision({ onDone }) {
         </div>
         <div>
           <label htmlFor={rid('budget_value')} className="label">{v.budget_kind === 'percent' ? 'Budget %' : 'Budget a month'}</label>
-          <input id={rid('budget_value')} type="number" inputMode="decimal" min={0} step="0.1" dir="ltr" className="input min-h-11 sm:min-h-0" value={v.budget_value}
+          <input id={rid('budget_value')} type="number" inputMode="decimal" min={0} max={v.budget_kind === 'percent' ? 100 : undefined} step="0.1" dir="ltr" className="input min-h-11 sm:min-h-0" value={v.budget_value}
             onChange={set('budget_value')} disabled={busy} data-testid="pr-budget" {...errProps(rid('budget_value'), errs.budget_value)} />
           <FieldError id={`${rid('budget_value')}-error`} text={errs.budget_value} />
         </div>
@@ -136,9 +145,9 @@ function NewRevision({ onDone }) {
       <p className="text-xs text-slate-500">Piece-rate workers, interns and agency staff are not in pay revisions. The merit matrix (rating × position in the band) can be changed on the next screen.</p>
       <FormError text={formErr} testid="pr-form-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone} disabled={busy}>Back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="pr-create">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Create the draft
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Creating…' : 'Create the Draft'}
         </button>
       </div>
     </form>
@@ -152,9 +161,9 @@ export default function PayRevisions() {
   const q = useQuery({ queryKey: ['pay-revisions'], queryFn: () => api.get('/api/pay-revisions').then((r) => r.data) })
   return (
     <div className="space-y-4 max-w-4xl" data-testid="payrevisions-page">
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="me-auto min-w-0">
-          <h1 className="page-title flex items-center gap-2"><TrendingUp size={22} className="text-brand-600" aria-hidden="true" /> Pay revisions</h1>
+          <h1 className="page-title flex items-center gap-2"><TrendingUp size={22} className="text-brand-600" aria-hidden="true" /> Pay Revisions</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {hr ? 'The yearly increment: a budget, a merit matrix from the review ratings, managers propose, you approve.'
               : 'Propose the new pay for your team while a revision is open. HR approves.'}
@@ -162,7 +171,7 @@ export default function PayRevisions() {
         </div>
         {hr && !creating && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setCreating(true)} data-testid="pr-new">
-            <Plus size={16} aria-hidden="true" /> New revision
+            <Plus size={16} aria-hidden="true" /> New Revision
           </button>
         )}
       </div>
@@ -170,10 +179,10 @@ export default function PayRevisions() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the pay revisions" testId="pr-load-error" />
       ) : !q.data.length ? (
-        <div className="card p-8 text-center" data-testid="pr-empty">
-          <TrendingUp size={28} className="mx-auto text-slate-400" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No pay revisions {hr ? 'yet' : 'for your team'}</p>
-          {hr && <p className="text-sm text-slate-500">Set up the pay grades first, then start one.</p>}
+        <div className="card">
+          <EmptyState icon={TrendingUp} testid="pr-empty" title={hr ? 'No Pay Revisions Yet' : 'No Pay Revisions for Your Team'}
+            text={hr ? 'Set up the pay grades first, then start one.' : 'When HR opens a revision with your team in it, it shows here.'}
+            action={hr && !creating ? <button type="button" className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> New Revision</button> : null} />
         </div>
       ) : (
         <ul className="space-y-3" data-testid="pr-list">
@@ -187,7 +196,7 @@ export default function PayRevisions() {
                   </p>
                   <div className="text-xs text-slate-600">
                     <ProgressBar value={r.summary.used_pct || 0} label="Budget used" />
-                    <span>{fmtPay(r.summary.used, r.currency)} of {fmtPay(r.summary.budget, r.currency)} a month</span>
+                    <span className="[overflow-wrap:anywhere]">{fmtPay(r.summary.used, r.currency)} of {fmtPay(r.summary.budget, r.currency)} a month</span>
                     {r.summary.over_budget && <span className="ms-1 font-semibold text-red-700">· over budget</span>}
                   </div>
                 </div>

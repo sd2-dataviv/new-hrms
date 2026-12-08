@@ -44,6 +44,13 @@ class AgencyFields(BaseModel):
     licence_no: Optional[str] = Field(None, max_length=60)     # Contract Labour Act licence
     licence_expiry: Optional[date] = None
     service_charge_pct: Optional[float] = Field(None, ge=0, le=50)
+    licence_from: Optional[date] = None                         # 36 A: the rest of the licence
+    licence_max_workers: Optional[int] = Field(None, ge=1, le=100000)
+    licence_state: Optional[str] = Field(None, max_length=40)
+    licence_work: Optional[str] = Field(None, max_length=200)
+    pf_code: Optional[str] = Field(None, max_length=30)
+    esic_code: Optional[str] = Field(None, max_length=20)
+    deposit_note: Optional[str] = Field(None, max_length=200)
 
     @field_validator("gstin")
     @classmethod
@@ -77,7 +84,11 @@ def _view(a: Agency, staff: int = 0) -> dict:
             "default_shift": a.default_shift.name if a.default_shift else None, "notes": a.notes,
             "licence_no": a.licence_no,
             "licence_expiry": a.licence_expiry.isoformat() if a.licence_expiry else None,
-            "service_charge_pct": a.service_charge_pct, "is_active": a.is_active, "staff": staff}
+            "service_charge_pct": a.service_charge_pct, "is_active": a.is_active, "staff": staff,
+            "licence_from": a.licence_from.isoformat() if a.licence_from else None,
+            "licence_max_workers": a.licence_max_workers, "licence_state": a.licence_state,
+            "licence_work": a.licence_work, "pf_code": a.pf_code, "esic_code": a.esic_code,
+            "deposit_note": a.deposit_note}
 
 
 def _staff_counts(db: Session) -> dict[int, int]:

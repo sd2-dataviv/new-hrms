@@ -8,6 +8,8 @@ import { errorText } from '../services/errors'
 import { money } from '../services/money'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError, confirmDiscard } from '../services/validate'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import {
@@ -15,7 +17,7 @@ import {
 } from '../components/salaryCommon'
 import { useOfferCheck, OfferMarket } from '../components/benchmarkCommon'
 
-const TABS = [['structures', 'Structures'], ['calculator', 'CTC calculator']]
+const TABS = [['structures', 'Structures'], ['calculator', 'CTC Calculator']]
 const PCT = ['pct_ctc', 'pct_basic', 'pct_wages']
 
 function useDebounced(value, ms = 400) {
@@ -31,6 +33,7 @@ function useCatalogue() {
 let seq = 0
 const withKey = (c) => ({ ...c, _k: `l${++seq}`, value: c.value ?? 0 })
 const isStat = (code) => STATUTORY_CODES.includes(code)
+const CODE_RE = /^[a-z][a-z0-9_]{0,19}$/
 
 // The calcs a line may take
 function calcChoices(line) {
@@ -181,6 +184,8 @@ function StructureEditor({ structure, onClose }) {
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
   const [adding, setAdding] = useState('')
+  const [touched, setTouched] = useState(false)
+  const close = () => { if (confirmDiscard(touched)) onClose() }
 
   // A new structure starts from Basic + Special
   useEffect(() => {
@@ -200,15 +205,13 @@ function StructureEditor({ structure, onClose }) {
       setErrs(x.fields)
       setFormErr(x.text)
       toast.error(x.toast)
-      const first = Object.keys(x.fields)[0]
-      const m = /^components\.(\d+)\.(\w+)/.exec(first || '')
-      const el = m ? `ss-line-${m[1]}-${m[2]}` : first ? `ss-${first}` : null
-      if (el) setTimeout(() => document.getElementById(el)?.focus(), 0)
+      focusFirstError()
     },
   })
 
   const clearLineErrs = () => setErrs((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith('components'))))
   const change = (i, patch) => {
+    setTouched(true)
     setLines((ls) => ls.map((l, j) => {
       if (j !== i) return l
       const n = { ...l, ...patch }
@@ -226,8 +229,8 @@ function StructureEditor({ structure, onClose }) {
     })
     setFormErr('')
   }
-  const move = (i, d) => { setLines((ls) => { const n = [...ls]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n }); clearLineErrs() }
-  const remove = (i) => { setLines((ls) => ls.filter((_, j) => j !== i)); clearLineErrs() }
+  const move = (i, d) => { setTouched(true); setLines((ls) => { const n = [...ls]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n }); clearLineErrs() }
+  const remove = (i) => { setTouched(true); setLines((ls) => ls.filter((_, j) => j !== i)); clearLineErrs() }
   const used = new Set(lines.map((l) => l.code))
   const addable = (cat.data?.lines || []).filter((l) => !used.has(l.code))
   const add = () => {
@@ -235,25 +238,42 @@ function StructureEditor({ structure, onClose }) {
     const base = adding === '__custom' ? { code: '', label: '', kind: 'earning', calc: 'fixed', value: 0, pf: false, esi: true, wage: false }
       : addable.find((l) => l.code === adding)
     if (!base) return
+    setTouched(true)
     setLines((ls) => [...ls, withKey({ by_day: true, ...base })])
     setAdding('')
     clearLineErrs()
     setTimeout(() => document.getElementById(`ss-line-${lines.length}-${adding === '__custom' ? 'code' : 'label'}`)?.focus(), 0)
   }
-  const set = (f) => (e) => { setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
+  const set = (f) => (e) => { setTouched(true); setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
   const submit = (e) => {
     e.preventDefault()
-    if (!v.name.trim()) { setErrs({ name: 'A name, e.g. Factory worker' }); document.getElementById('ss-name')?.focus(); return }
+    const local = checkForm(v, {
+      name: { required: true, requiredText: 'A name, e.g. Factory worker', min: 2, max: 80 },
+      description: { max: 300 },
+    })
+    // the same line checks as the server (salary_structure.clean_components)
+    if (!lines.length) local.components = 'Add the lines of the structure (Basic first)'
+    lines.forEach((l, i) => {
+      const code = String(l.code || '').trim().toLowerCase()
+      if (!CODE_RE.test(code)) local[`components.${i}.code`] = 'Small letters, digits and _ (up to 20), starting with a letter'
+      if (String(l.label || '').trim().length < 2) local[`components.${i}.label`] = 'The name shown on the payslip'
+      if (!['balance', 'statutory'].includes(l.calc)) {
+        const n = Number(l.value)
+        const top = PCT.includes(l.calc) ? 100 : 100_000_000
+        if (l.value === '' || !Number.isFinite(n) || n < 0 || n > top) local[`components.${i}.value`] = PCT.includes(l.calc) ? '0 to 100 (%)' : '0 or more'
+      }
+    })
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
   const titleId = 'ss-editor-title'
   return (
-    <Modal title={editing ? `Edit ${structure.name}` : 'New salary structure'} titleId={titleId} onClose={onClose} wide testid="ss-editor">
+    <Modal title={editing ? `Edit ${structure.name}` : 'New Salary Structure'} titleId={titleId} onClose={close} wide testid="ss-editor">
       <form onSubmit={submit} noValidate className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="ss-name" className="label">Name</label>
+            <label htmlFor="ss-name" className="label label-req">Name</label>
             <input id="ss-name" className="input" maxLength={80} value={v.name} onChange={set('name')} disabled={busy} {...errProps('ss-name', errs.name)} />
             <FieldError id="ss-name-error" text={errs.name} />
           </div>
@@ -277,7 +297,7 @@ function StructureEditor({ structure, onClose }) {
           <p className="text-sm font-semibold text-slate-900">Lines</p>
           <p className="text-xs text-slate-500">One Basic line and one earning that takes the balance of the gross. Employer lines are part of the CTC, not the gross.</p>
           <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-sm" data-testid="ss-lines">
+            <table className="w-full min-w-full text-sm" data-testid="ss-lines">
               <thead className="table-head">
                 <tr>{['Code', 'Label', 'Kind', 'Worked out as', 'Value', 'Flags', 'Order'].map((h) => <th key={h} scope="col" className="px-1.5 py-2 text-start">{h}</th>)}</tr>
               </thead>
@@ -309,9 +329,9 @@ function StructureEditor({ structure, onClose }) {
         <Preview lines={lines} entityId={v.entity_id} />
         <FormError text={formErr} testid="ss-form-error" />
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="ss-save">
-            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
       </form>
@@ -335,13 +355,16 @@ function Structures() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-slate-600 me-auto">Templates of pay lines. For someone on a structure, the monthly salary is the gross and the CTC is worked out from it.</p>
+        <p className="text-sm text-slate-600 me-auto min-w-0">Templates of pay lines. For someone on a structure, the monthly salary is the gross and the CTC is worked out from it.</p>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing('new')} data-testid="ss-new">
-          <Plus size={16} aria-hidden="true" /> New structure
+          <Plus size={16} aria-hidden="true" /> New Structure
         </button>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the salary structures" testId="ss-load-error" />
+      ) : !q.data.length ? (
+        <EmptyState icon={Calculator} title="No Salary Structures Yet" text="Add a structure: its lines give the CTC and take-home from a gross."
+          action={<button type="button" className="btn-primary" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" /> New Structure</button>} testid="ss-empty" />
       ) : (
         <ul className="grid gap-3 md:grid-cols-2" data-testid="ss-list">
           {q.data.map((s) => (
@@ -386,6 +409,7 @@ function CtcCalculator() {
     onError: (e) => {
       const x = splitErrors(e, ['structure_id', 'ctc_annual', 'gross', 'entity_id', 'state', 'regime'], 'Could not work it out')
       setErrs({ ...x.fields, amount: x.fields.ctc_annual || x.fields.gross, form: x.text })
+      focusFirstError()
     },
   })
   useEffect(() => { if (!v.structure_id && q.data?.length) setV((x) => ({ ...x, structure_id: String(q.data[0].id) })) }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -395,7 +419,7 @@ function CtcCalculator() {
     const local = {}
     if (!v.structure_id) local.structure_id = 'Choose a structure'
     if (!(Number(v.amount) > 0)) local.amount = v.basis === 'ctc' ? 'The CTC a year' : 'The monthly gross'
-    if (Object.keys(local).length) { setErrs(local); document.getElementById(local.structure_id ? 'calc-structure' : 'calc-amount')?.focus(); return }
+    if (Object.keys(local).length) { setErrs(local); focusFirstError(); return }
     run.mutate({ basis: v.basis, amount: v.amount })
   }
   const d = run.data
@@ -412,7 +436,7 @@ function CtcCalculator() {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_1fr]">
       <form onSubmit={submit} noValidate className="card p-4 space-y-3 self-start" data-testid="calc-form">
         <div>
-          <label htmlFor="calc-structure" className="label">Structure</label>
+          <label htmlFor="calc-structure" className="label label-req">Structure</label>
           <select id="calc-structure" className="input" value={v.structure_id} onChange={set('structure_id')} {...errProps('calc-structure', errs.structure_id)}>
             <option value="">Choose a structure</option>
             {q.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -430,7 +454,7 @@ function CtcCalculator() {
           </div>
         </fieldset>
         <div>
-          <label htmlFor="calc-amount" className="label">{v.basis === 'ctc' ? 'CTC a year' : 'Gross a month'}</label>
+          <label htmlFor="calc-amount" className="label label-req">{v.basis === 'ctc' ? 'CTC a year' : 'Gross a month'}</label>
           <input id="calc-amount" type="number" inputMode="decimal" min="0" step="any" dir="ltr" className="input" value={v.amount} onChange={set('amount')}
             placeholder={v.basis === 'ctc' ? 'e.g. 600000' : 'e.g. 25000'} {...errProps('calc-amount', errs.amount)} data-testid="calc-amount" />
           <FieldError id="calc-amount-error" text={errs.amount} />
@@ -468,12 +492,12 @@ function CtcCalculator() {
         </fieldset>
         <FormError text={errs.form} testid="calc-error" />
         <button type="submit" className="btn-primary w-full min-h-11 sm:min-h-0" disabled={run.isPending} data-testid="calc-run">
-          {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Calculator size={15} aria-hidden="true" />} Work it out
+          {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Calculator size={15} aria-hidden="true" />} {run.isPending ? 'Working…' : 'Work It Out'}
         </button>
       </form>
       <div className="card p-4 space-y-4" aria-live="polite" data-testid="calc-result">
         {!d ? (
-          <p className="text-sm text-slate-500">Choose a structure and an amount, then Work it out.</p>
+          <p className="text-sm text-slate-500">Choose a structure and an amount, then Work It Out.</p>
         ) : (
           <>
             <BreakupTable b={d} currency={d.currency} />
@@ -492,10 +516,10 @@ export default function SalaryStructures() {
   return (
     <div className="space-y-4 max-w-6xl" data-testid="salary-structures-page">
       <div>
-        <h1 className="page-title flex items-center gap-2"><Calculator size={20} className="text-brand-600" aria-hidden="true" /> Salary structures</h1>
+        <h1 className="page-title flex items-center gap-2"><Calculator size={20} className="text-brand-600" aria-hidden="true" /> Salary Structures</h1>
         <p className="text-sm text-slate-600">Basic, DA, HRA, allowances and the company's PF, ESI and gratuity: the CTC and take-home from a gross or a CTC (India).</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto -mx-1 px-1" role="tablist" aria-label="Salary structures">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Salary structures">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k}
             className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}

@@ -40,6 +40,7 @@ from app.models.location import Location
 from app.models.org import Division
 from app.models.shift import Shift, ShiftAssignment
 from app.models.shopfloor import ProductionLine
+from app.schemas.employee import check_join_date, check_person_name, check_plain
 from app.services import department_service, excel
 
 MAX_ROWS = 5000
@@ -100,7 +101,7 @@ KINDS = {
             C("phone", "Phone", help="e.g. +919812345678"),
             C("role", "Role", help="employee (default) or manager"),
             C("designation", "Designation"),
-            C("department", "Department", help="Created if it doesn't exist"),
+            C("department", "Department", help="One from Organisation → Departments"),
             C("site", "Site", help="The site's name, as on Organisation (blank: the default site)"),
             C("division", "Division", help="A division of the site's company"),
             C("manager_code", "Manager's employee code", help="Their reporting manager (may be in this file)"),
@@ -413,6 +414,8 @@ class _Lookup:
         self.shifts = {s.name.strip().lower(): s for s in db.query(Shift).filter(Shift.is_active == True)}  # noqa: E712
         self.lines = {l.name.strip().lower(): l for l in db.query(ProductionLine).filter(ProductionLine.is_active == True)}  # noqa: E712
         self.agencies = {a.name.strip().lower(): a for a in db.query(Agency).filter(Agency.is_active == True)}  # noqa: E712
+        from app.models.department import Department
+        self.departments = {x.name.strip().lower() for x in db.query(Department)}   # 37 B3: no new ones by import
         from app.services import custom_fields
         self.custom_defs = custom_fields.definitions(db)
 
@@ -478,6 +481,14 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
             if existing is not None and existing.employee_code and existing.employee_code != code:
                 bad(n, "email", f"Belongs to {existing.name} (code {existing.employee_code})")
                 existing = None
+            elif existing is not None and code:
+                # 39 BUG-03: a person without a code is matched by email only when the name agrees too
+                row_name = " ".join(_s(r.get("name")).split()).lower()
+                if row_name and row_name != " ".join((existing.name or "").split()).lower():
+                    bad(n, "email", f"Belongs to {existing.name}, who has no employee code: the name differs")
+                    existing = None
+                else:
+                    plan.warn(n, "employee_code", f"{existing.name} is matched by email and gets the code {code}")
         if email:
             other = look.by_email.get(email)
             if other is not None and (existing is None or other.id != existing.id):
@@ -490,11 +501,15 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
         name = _s(r.get("name"))
         if not name and existing is None:
             bad(n, "name", "Required for a new employee")
+        elif name:
+            name = field_("name", lambda: check_person_name(name)) or ""
         d.update(code=code, email=email or None, name=name or None, existing=existing)
         d["phone"] = field_("phone", lambda: _validate_phone(_s(r.get("phone")) or None))
         d["role"] = field_("role", lambda: _choice(r.get("role"), ("employee", "manager"), "Role"))
-        d["designation"] = _s(r.get("designation")) or None
+        d["designation"] = field_("designation", lambda: check_plain(_s(r.get("designation")))) or None
         d["department"] = _s(r.get("department")) or None
+        if d["department"] and d["department"].lower() not in look.departments:
+            bad(n, "department", f"No department '{d['department']}': add it under Organisation → Departments first")
         site_name = _s(r.get("site")).lower()
         site = look.sites.get(site_name) if site_name else None
         if site_name and site is None:
@@ -544,7 +559,7 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
         basis = d["pay_basis"] or (existing.pay_basis if existing is not None else "monthly")
         if basis in ("daily", "hourly") and not (d["pay_rate"] or (existing is not None and existing.pay_rate)):
             bad(n, "pay_rate", f"Give the {basis} rate for {basis} pay")
-        d["join_date"] = field_("join_date", lambda: _date(r.get("join_date"), "Joining date"))
+        d["join_date"] = field_("join_date", lambda: check_join_date(_date(r.get("join_date"), "Joining date")))
         _structure_cells(look.db, plan, n, r, d, existing, basis, bad, field_)  # 26 D
         if existing is None and not _s(r.get("join_date")):          # roadmap 22: a new person, no joining day
             plan.warn(n, "join_date", "No joining day: the days before today count as absent (unpaid). "
@@ -600,6 +615,34 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
             d["_summary"] = (f"{'Update' if existing is not None else 'New'}: {d['name'] or existing.name} ({code})"
                              + (f", {site.name}" if site else "") + ("" if email else ", no email"))
             plan.items.append((n, "update" if existing is not None else "create", d))
+    _check_manager_loops(plan, look)
+
+
+def _check_manager_loops(plan: Plan, look: _Lookup) -> None:
+    """37 A3: the reporting lines after the import must not go round in a circle."""
+    by_id = {e.id: e.employee_code for e in look.by_code.values()}
+    boss = {e.employee_code: by_id.get(e.reporting_manager_id) for e in look.by_code.values()}
+    rows = {}
+    for n, _a, d in plan.items:
+        if d.get("manager_code"):
+            boss[d["code"]] = d["manager_code"]
+            rows[d["code"]] = n
+    for code, n in rows.items():
+        seen, cur = {code}, boss.get(code)
+        while cur and cur not in seen:
+            seen.add(cur)
+            cur = boss.get(cur)
+        if cur == code:
+            plan.err(n, "manager_code", "This makes a reporting loop (someone ends up managing their own manager)")
+    while True:                                  # a manager new in this file whose row is skipped
+        kept = {d["code"] for r, _a, d in plan.items if r not in plan.error_rows}
+        drop = [(r, d) for r, _a, d in plan.items if r not in plan.error_rows and d.get("manager_code")
+                and d["manager_code"] not in look.by_code and d["manager_code"] not in kept]
+        if not drop:
+            break
+        for r, d in drop:
+            plan.err(r, "manager_code", f"Their manager {d['manager_code']} is on a row with errors")
+    plan.items[:] = [it for it in plan.items if it[0] not in plan.error_rows]
 
 
 def _check_opening(db: Session, plan: Plan, look: _Lookup, kind: str, rows):

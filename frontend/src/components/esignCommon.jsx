@@ -7,6 +7,7 @@ import { say } from '../services/errors'
 import { FieldError, errProps, fmtDay, personText, usePeople } from './journeyCommon'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
 import { LANGS, langLabel } from '../i18n/langs'
 
 /* Roadmap 28 R: what the agreement (e-sign) screens share: pages/Agreements.jsx, AgreementWizard.jsx,
@@ -170,7 +171,7 @@ export function SignerFields({ row, onChange, lookups, idp, errors = {}, disable
   const sel = 'input min-h-11 sm:min-h-0'
   const pick = (list, key, label, testid, loading) => (
     <div className="min-w-0">
-      <label className="label" htmlFor={`${idp}-who`}>{label}</label>
+      <label className="label label-req" htmlFor={`${idp}-who`}>{label}</label>
       <select id={`${idp}-who`} className={sel} value={row[key]} onChange={set(key)} disabled={disabled || loading} {...errProps(`${idp}-who`, errors.who)} data-testid={testid}>
         <option value="">{loading ? 'Loading…' : 'Choose…'}</option>
         {list.map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}{p.designation ? ` · ${p.designation}` : ''}</option>)}
@@ -204,7 +205,7 @@ export function SignerFields({ row, onChange, lookups, idp, errors = {}, disable
       {party === 'outside' && (
         <>
           <div className="min-w-0">
-            <label className="label" htmlFor={`${idp}-name`}>Full name</label>
+            <label className="label label-req" htmlFor={`${idp}-name`}>Full name</label>
             <input id={`${idp}-name`} className={sel} maxLength={120} autoComplete="off" value={row.name} onChange={set('name')} disabled={disabled}
               {...errProps(`${idp}-name`, errors.name)} data-testid={`${idp}-name`} />
             <FieldError id={`${idp}-name-error`} text={errors.name} />
@@ -239,7 +240,7 @@ export function SignerFields({ row, onChange, lookups, idp, errors = {}, disable
 
 const PARAM = { employee: 'employee_id', candidate: 'candidate_id', payee: 'payee_id' }
 
-export function AgreementsFor({ party, id, title = 'Documents to sign', newLabel = 'Send a document to sign', testid = 'agreements-for' }) {
+export function AgreementsFor({ party, id, title = 'Documents to Sign', newLabel = 'Send a Document to Sign', testid = 'agreements-for' }) {
   const key = PARAM[party]
   const q = useQuery({
     queryKey: ['agreements', 'for', party, String(id)],
@@ -257,7 +258,7 @@ export function AgreementsFor({ party, id, title = 'Documents to sign', newLabel
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the documents to sign" testId={`${testid}-error`} />
-      ) : !rows.length ? <p className="text-sm text-slate-500">Nothing sent to sign yet.</p> : (
+      ) : !rows.length ? <EmptyState compact icon={FileSignature} title="Nothing Sent to Sign Yet" text="Documents sent to sign show here." testid={`${testid}-empty`} /> : (
         <ul className="divide-y divide-slate-100">
           {rows.map((r) => (
             <li key={r.id} className="py-2 flex flex-wrap items-center gap-2" data-testid={`${testid}-row-${r.id}`}>

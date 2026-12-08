@@ -22,5 +22,5 @@ test('HR sees the certificates tab; a PDF with an unknown PAN stays not matched'
 test('the person sees their TDS certificates in My Tax', async ({ page, loginAs }) => {
   await loginAs('admin', '/tax')
   await expect(page.getByTestId('tax-page')).toBeVisible()
-  await expect(page.getByTestId('my-certs')).toContainText('Your TDS certificates')
+  await expect(page.getByTestId('my-certs')).toContainText('Your TDS Certificates')
 })

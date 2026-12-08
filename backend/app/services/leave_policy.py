@@ -89,9 +89,9 @@ def comp_off_available(db: Session, employee_id: int, on: date) -> float:
     return round(sum(max(0.0, r.days - (r.used_days or 0)) for r in rows), 2)
 
 
-def consume_comp_off(db: Session, employee_id: int, days: float, on: date) -> None:
-    """Take `days` from the credits valid on `on`, the earliest to expire first."""
-    left = days
+def consume_comp_off(db: Session, employee_id: int, days: float, on: date) -> list[dict]:
+    """Take `days` from the credits valid on `on`, the earliest to expire first. Returns [{id, days}] taken."""
+    left, taken = days, []
     rows = (db.query(CompOffCredit)
             .filter(CompOffCredit.employee_id == employee_id, CompOffCredit.status == "approved",
                     CompOffCredit.expires_on >= on)
@@ -103,8 +103,31 @@ def consume_comp_off(db: Session, employee_id: int, days: float, on: date) -> No
         if take > 0:
             r.used_days = (r.used_days or 0) + take
             left -= take
+            taken.append({"id": r.id, "days": take})
     if left > 1e-9:
         raise ValueError(f"Not enough comp-off: {comp_off_available(db, employee_id, on):g} day(s) left.")
+    return taken
+
+
+def restore_comp_off(db: Session, employee_id: int, taken: list[dict] | None, days: float, on: date) -> None:
+    """37 A1: give a cancelled leave's comp-off back to the credits it came from (older leave: by expiry)."""
+    if taken:
+        for t in taken:
+            r = db.get(CompOffCredit, t["id"])
+            if r is not None:
+                r.used_days = max(0.0, (r.used_days or 0) - float(t["days"]))
+        return
+    left = days
+    rows = (db.query(CompOffCredit)
+            .filter(CompOffCredit.employee_id == employee_id, CompOffCredit.status == "approved",
+                    CompOffCredit.expires_on >= on, CompOffCredit.used_days > 0)
+            .order_by(CompOffCredit.expires_on, CompOffCredit.id).all())
+    for r in rows:
+        if left <= 0:
+            break
+        back = min(left, r.used_days or 0)
+        r.used_days -= back
+        left -= back
 
 
 def comp_off_balance(db: Session, employee_id: int, today: date) -> dict:
@@ -170,6 +193,24 @@ def entitled_days(db: Session, employee_id: int, kind: str, year: int) -> float:
     own = internship.leave_days(db, employee_id, kind, year)
     if own is not None:
         return own
+    return prorated(db, employee_id, year, _full_year_days(db, employee_id, kind, year))
+
+
+def prorated(db: Session, employee_id: int, year: int, days: float) -> float:
+    """37 B2: a joiner gets the months left in their joining year (from the joining month), to 0.5 day."""
+    from app.models.employee import Employee
+    from app.services import india_compliance
+    emp = db.get(Employee, employee_id)
+    join = india_compliance.to_date(emp.join_date) if emp is not None else None
+    if join is None or join.year < year:
+        return days
+    if join.year > year:
+        return 0.0
+    share = days * (13 - join.month) / 12
+    return float(int(share * 2 + 0.5)) / 2
+
+
+def _full_year_days(db: Session, employee_id: int, kind: str, year: int) -> float:
     if kind != "earned":
         return float(LEAVE_DEFAULTS[kind])
     from app.models.employee import Employee
@@ -228,3 +269,42 @@ def run_year_end(db: Session, year: int) -> dict:
     db.commit()
     return {"year": year, "from_year": year - 1, "caps": caps, "employees_changed": people,
             "days_carried": round(moved, 2)}
+
+
+# ─────────────────────────────────────────────────────────────── cancel (37 A1)
+
+def balance_for(db: Session, employee_id: int, kind: str, year: int) -> LeaveBalance:
+    bal = (db.query(LeaveBalance)
+           .filter(LeaveBalance.employee_id == employee_id, LeaveBalance.leave_type == kind, LeaveBalance.year == year)
+           .first())
+    if bal is None:
+        bal = LeaveBalance(employee_id=employee_id, leave_type=kind, year=year,
+                           total_days=entitled_days(db, employee_id, kind, year), used_days=0, lop_days=0)
+        db.add(bal)
+        db.flush()
+    return bal
+
+
+def ledger_years(req: LeaveRequest) -> list[dict]:
+    """The days per year a leave takes (older requests: all in the start year)."""
+    years = (req.ledger or {}).get("years")
+    if years:
+        return years
+    return [{"year": req.start_date.year, "days": req.days_requested or 0, "lop": req.lop_days or 0}]
+
+
+def cancel(db: Session, req: LeaveRequest, by_id: int | None, note: str | None) -> str:
+    """Mark it cancelled; an approved leave gives its days back. Returns the status it had. No commit."""
+    was = req.status
+    if was == "approved":
+        if req.leave_type in DAY_LEAVE_TYPES:
+            for part in ledger_years(req):
+                bal = balance_for(db, req.employee_id, req.leave_type, part["year"])
+                bal.used_days = max(0.0, (bal.used_days or 0) - (part["days"] - part["lop"]))
+                bal.lop_days = max(0.0, (bal.lop_days or 0) - part["lop"])
+        elif req.leave_type == "comp_off":
+            restore_comp_off(db, req.employee_id, (req.ledger or {}).get("comp_off"), req.days_requested, req.start_date)
+    req.status = "cancelled"
+    req.cancelled_by, req.cancelled_at = by_id, datetime.utcnow()
+    req.cancel_note = (note or "").strip()[:500] or None
+    return was

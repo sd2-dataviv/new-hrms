@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Trash2, RefreshCw, ArrowRightLeft, Plus, ShieldAlert, MessageSquare } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Trash2, RefreshCw, ArrowRightLeft, Plus, ShieldAlert, MessageSquare, Briefcase } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
+import { confirmDiscard } from '../../services/validate'
+import EmptyState from '../../components/EmptyState'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
@@ -26,7 +28,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
   const rescore = useMutation({
     mutationFn: () => api.post(`/api/recruit/applications/${appId}/evaluate`).then((r) => r.data),
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`Score ${d.score ?? '—'}`) },
-    onError: (e) => toast.error(errorText(e, 'Could not score')),
+    onError: (e) => toast.error(errorText(e, 'Could not score the application')),
   })
   if (q.isLoading) return <p className="p-3 text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p>
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} compact />
@@ -43,13 +45,13 @@ function ApplicationDetail({ appId, applicantName, hr }) {
         {d.meera_active && <Badge tone="blue">Meera is talking</Badge>}
         {d.outcome_reason && <span className="text-slate-600">Reason: {d.outcome_reason}</span>}
         <span className="me-auto" />
-        {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => rescore.mutate()} disabled={rescore.isPending}>{rescore.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Score again</button>}
+        {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => rescore.mutate()} disabled={rescore.isPending}>{rescore.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Score Again</button>}
         {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setMoving(true)} data-testid="application-move"><ArrowRightLeft size={13} /> Move…</button>}
       </div>
       {d.summary && <p className="text-sm text-slate-700">{d.summary}</p>}
       {(sd.skills || []).length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-slate-500 mb-1">Skills matched</p>
+          <p className="text-xs font-semibold text-slate-500 mb-1">Skills Matched</p>
           <ul className="flex flex-wrap gap-1">
             {sd.skills.map((s) => <li key={s.skill}><Badge tone={s.hit ? 'green' : 'slate'}>{s.hit ? '✓' : '✗'} {s.skill} ({s.weight})</Badge></li>)}
             {sd.experience_ok !== null && sd.experience_ok !== undefined && <li><Badge tone={sd.experience_ok ? 'green' : 'slate'}>{sd.experience_ok ? '✓' : '✗'} experience</Badge></li>}
@@ -97,10 +99,10 @@ function AddToVacancy({ applicant, onMade }) {
   const make = useMutation({
     mutationFn: () => api.post('/api/recruit/applications', { applicant_id: applicant.id, vacancy_id: Number(vid) }).then((r) => r.data),
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(d.made ? 'Added to the vacancy' : 'Already applied there'); setVid(''); onMade(d.id) },
-    onError: (e) => toast.error(errorText(e, 'Could not add')),
+    onError: (e) => toast.error(errorText(e, 'Could not add to the vacancy')),
   })
   return (
-    <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (vid) make.mutate() }}>
+    <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={(e) => { e.preventDefault(); if (vid) make.mutate() }}>
       <div className="flex-1 min-w-[14rem]">
         <label className="label" htmlFor="ap-add-vac">Add to a vacancy</label>
         <select id="ap-add-vac" className="input" value={vid} onChange={(e) => setVid(e.target.value)} data-testid="applicant-add-vacancy">
@@ -108,7 +110,7 @@ function AddToVacancy({ applicant, onMade }) {
           {open.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.title}{x.location ? ` · ${x.location}` : ''}</option>)}
         </select>
       </div>
-      <button type="submit" className="btn-secondary" disabled={!vid || make.isPending}>{make.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
+      <button type="submit" className="btn-secondary" disabled={!vid || make.isPending}>{make.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {make.isPending ? 'Adding…' : 'Add'}</button>
     </form>
   )
 }
@@ -123,13 +125,13 @@ function Notes({ applicant }) {
   })
   return (
     <section className="card p-4 space-y-2" aria-labelledby="ap-notes-h">
-      <h3 id="ap-notes-h" className="text-sm font-semibold text-slate-900">HR notes <span className="font-normal text-slate-400">(never shown to the candidate or managers)</span></h3>
+      <h3 id="ap-notes-h" className="text-sm font-semibold text-slate-900">HR Notes <span className="font-normal text-slate-400">(never shown to the candidate or managers)</span></h3>
       <label className="sr-only" htmlFor="ap-notes">Notes</label>
       <textarea id="ap-notes" className="input" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} disabled={applicant.erased} data-testid="applicant-notes" />
       {!applicant.erased && (
         <div className="flex justify-end">
           <button type="button" className="btn-secondary text-sm" onClick={() => save.mutate()} disabled={save.isPending || text === (applicant.notes || '')}>
-            {save.isPending && <Loader2 size={14} className="animate-spin" />} Save notes
+            {save.isPending && <Loader2 size={14} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save Notes'}
           </button>
         </div>
       )}
@@ -155,7 +157,7 @@ export default function ApplicantPage() {
   const erase = useMutation({
     mutationFn: () => api.post(`/api/recruit/applicants/${id}/erase`, { reason: why.trim() || null }).then((r) => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success('Their data was deleted'); setErasing(false) },
-    onError: (e) => { toast.error(errorText(e, 'Could not delete')); setErasing(false) },
+    onError: (e) => { toast.error(errorText(e, 'Could not delete their data')); setErasing(false) },
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} />
@@ -167,8 +169,8 @@ export default function ApplicantPage() {
       <div className="card p-4 flex flex-wrap items-start gap-3">
         <Link to="/hiring/vacancies" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10 inline-flex items-center justify-center" aria-label="Back to vacancies"><ArrowLeft size={18} /></Link>
         <div className="flex-1 min-w-0">
-          <h2 className="text-lg font-semibold text-slate-900 break-words">{a.name}</h2>
-          <p className="text-sm text-slate-500" dir="auto">{[a.phone, a.email, a.city].filter(Boolean).join(' · ') || '—'}</p>
+          <h2 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{a.name}</h2>
+          <p className="text-sm text-slate-500 [overflow-wrap:anywhere]" dir="auto">{[a.phone, a.email, a.city].filter(Boolean).join(' · ') || '—'}</p>
           <div className="flex flex-wrap gap-1.5 mt-1.5">
             {a.pool_consent ? <Badge tone="green" testid="applicant-consent">Talent pool: agreed</Badge> : <Badge testid="applicant-consent">Talent pool: not agreed</Badge>}
             {a.former_employee_id && <Badge tone="amber">Worked here before</Badge>}
@@ -186,7 +188,7 @@ export default function ApplicantPage() {
         </div>
         {hr && !a.erased && (
           <button type="button" className="btn-secondary text-sm text-red-700 border-red-200 hover:bg-red-50" onClick={() => setErasing(true)} data-testid="applicant-erase">
-            <Trash2 size={15} /> Delete their data
+            <Trash2 size={15} /> Delete Their Data
           </button>
         )}
       </div>
@@ -201,7 +203,9 @@ export default function ApplicantPage() {
       </div>
       <section className="card overflow-hidden" aria-labelledby="ap-apps-h" data-testid="applicant-applications">
         <h3 id="ap-apps-h" className="px-4 pt-4 pb-2 text-sm font-semibold text-slate-900">Applications ({a.applications.length})</h3>
-        {a.applications.length === 0 ? <p className="px-4 pb-4 text-sm text-slate-500">Not applied to any vacancy yet.</p> : (
+        {a.applications.length === 0 ? (
+          <EmptyState compact icon={Briefcase} title="No Applications Yet" text={hr && !a.erased ? 'Add them to a vacancy below.' : 'Not applied to any vacancy yet.'} />
+        ) : (
           <ul className="divide-y divide-slate-100 border-t border-slate-100">
             {a.applications.map((x) => {
               const isOpen = open.has(x.id)
@@ -212,7 +216,7 @@ export default function ApplicantPage() {
                       aria-controls={`app-${x.id}-detail`} aria-label={`${isOpen ? 'Hide' : 'Show'} the application for ${x.vacancy_title}`} onClick={() => toggle(x.id)}>
                       {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                     </button>
-                    <Link to={`/hiring/vacancies/${x.vacancy_id}`} className="font-medium text-slate-900 hover:text-brand-700 me-auto min-w-0">
+                    <Link to={`/hiring/vacancies/${x.vacancy_id}`} className="font-medium text-slate-900 hover:text-brand-700 me-auto min-w-0 [overflow-wrap:anywhere]">
                       {x.vacancy_title} <span className="font-mono text-xs text-slate-500" dir="ltr">{x.vacancy_code}</span>
                     </Link>
                     <StatusBadge status={x.stage} />
@@ -231,8 +235,8 @@ export default function ApplicantPage() {
       </section>
       {hr && <Notes key={a.updated_at} applicant={a} />}
       {erasing && (
-        <ConfirmDialog title={`Delete ${a.name}'s data?`} confirmLabel="Delete for good" danger busy={erase.isPending}
-          onConfirm={() => erase.mutate()} onClose={() => setErasing(false)} testid="applicant-erase-confirm">
+        <ConfirmDialog title={`Delete ${a.name}'s data?`} confirmLabel={erase.isPending ? 'Deleting…' : 'Delete for Good'} danger busy={erase.isPending}
+          onConfirm={() => erase.mutate()} onClose={() => { if (confirmDiscard(!!why.trim())) { setErasing(false); setWhy('') } }} testid="applicant-erase-confirm">
           <p>Their name, phone, e-mail, resume and files, parsed details, answers and messages are deleted. <b>This can't be undone.</b></p>
           <p>Their open applications are withdrawn. Only a bare record stays (that someone applied, and when), for the hiring reports and the audit log.</p>
           <div>

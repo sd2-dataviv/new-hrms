@@ -333,8 +333,12 @@ def calendar_month(db: Session, year: int, month: int) -> dict:
     rows = (db.query(StatutoryDue).filter(StatutoryDue.due_date >= first, StatutoryDue.due_date <= last)
             .order_by(StatutoryDue.due_date).all())
     rates = settings_of(db)
+    from app.models.agency import Agency                     # 36 A: contractors' licences ending this month
+    licences = [{"agency_id": a.id, "agency": a.name, "licence_no": a.licence_no, "date": a.licence_expiry.isoformat()}
+                for a in db.query(Agency).filter(Agency.is_active == True, Agency.licence_expiry >= first,  # noqa: E712
+                                                 Agency.licence_expiry <= last).order_by(Agency.licence_expiry)]
     return {"year": year, "month": month, "dues": [due_view(d, rates) for d in rows],
-            "returns": return_dues(year, month)}
+            "returns": return_dues(year, month), "licences": licences}
 
 
 def due_soon(db: Session, days: int = 7) -> list[dict]:

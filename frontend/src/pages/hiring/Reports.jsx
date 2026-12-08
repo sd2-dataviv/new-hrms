@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Loader2 } from 'lucide-react'
+import { BarChart3, Download, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
 import { blobError } from '../../components/expenseCommon'
-import { FieldError, errProps } from '../../components/journeyCommon'
+import { FieldError } from '../../components/journeyCommon'
+import { invalidProps } from '../../services/validate'
 import { CHANNELS, cap, money, useVacancyList } from '../../components/hiringCommon'
 import { useEntities } from './channelsCommon'
 
@@ -71,10 +73,10 @@ function Section({ name, title, note, params, enabled, testid, children }) {
 }
 
 function Table({ cols, rows, empty = 'Nothing in this period.', min = 640 }) {
-  if (!rows.length) return <p className="text-sm text-slate-500">{empty}</p>
+  if (!rows.length) return <EmptyState compact icon={BarChart3} title="Nothing to Show" text={`${empty} Try a wider date range or another vacancy.`} />
   return (
     <div className="overflow-x-auto -mx-4">
-      <table className="w-full text-sm" style={{ minWidth: min }}>
+      <table className="w-full min-w-full text-sm" style={{ minWidth: min }}>
         <thead className="table-head"><tr>
           {cols.map((c) => <th key={c.key} scope="col" className={`px-4 py-2 font-medium ${c.num ? 'text-end' : 'text-start'}`}>{c.label}</th>)}
         </tr></thead>
@@ -100,12 +102,12 @@ function Funnel({ data }) {
     <div className="space-y-4">
       <ol className="space-y-2" aria-label="Hiring funnel">
         {steps.map((s, i) => (
-          <li key={s.step} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3 text-sm" data-testid={`funnel-${s.step}`}>
+          <li key={s.step} className="grid grid-cols-[5.5rem_1fr_auto] sm:grid-cols-[6.5rem_1fr_auto] items-center gap-2 sm:gap-3 text-sm" data-testid={`funnel-${s.step}`}>
             <span className="font-medium text-slate-700">{STEP_LABEL[s.step] || cap(s.step)}</span>
             <span className="h-6 rounded bg-slate-100 overflow-hidden" aria-hidden="true">
               <span className="block h-full rounded bg-brand-500" style={{ width: `${Math.max(s.count ? 2 : 0, (100 * s.count) / top)}%` }} />
             </span>
-            <span className="tabular-nums text-slate-800 whitespace-nowrap text-end min-w-[9rem]">
+            <span className="tabular-nums text-slate-800 whitespace-nowrap text-end sm:min-w-[9rem]">
               <strong>{num(s.count)}</strong>
               <span className="text-slate-500"> · {pct(s.of_applied)} of applied</span>
               {i > 0 && s.drop_off !== null && <span className="block text-xs text-red-700">−{pct(s.drop_off)} from {STEP_LABEL[steps[i - 1].step].toLowerCase()}</span>}
@@ -165,22 +167,22 @@ export default function Reports() {
         )}
         <div>
           <label className="label" htmlFor="rep-from">Applied from</label>
-          <input id="rep-from" type="date" className="input" value={f.from} onChange={set('from')} {...errProps('rep-from', bad)} data-testid="report-from" />
+          <input id="rep-from" type="date" className="input" max={f.to || undefined} value={f.from} onChange={set('from')} {...invalidProps('rep-from', bad)} data-testid="report-from" />
         </div>
         <div>
-          <label className="label" htmlFor="rep-to">to</label>
-          <input id="rep-to" type="date" className="input" value={f.to} onChange={set('to')} data-testid="report-to" />
+          <label className="label" htmlFor="rep-to">To</label>
+          <input id="rep-to" type="date" className="input" min={f.from || undefined} value={f.to} onChange={set('to')} data-testid="report-to" />
         </div>
-        <FieldError id="rep-from-error" text={bad} />
+        <div className="w-full"><FieldError id="rep-from-error" text={bad} /></div>
       </div>
       <p className="text-xs text-slate-500">Dates are when people applied (interviewers: the interview date; cost: when the post was made).</p>
 
       <Section name="funnel" title="Funnel" note="How far applications got, and how many dropped at each step." params={params} enabled={on} testid="report-funnel">
-        {(d) => (d.summary.applications ? <Funnel data={d} /> : <p className="text-sm text-slate-500">No applications in this period.</p>)}
+        {(d) => (d.summary.applications ? <Funnel data={d} /> : <EmptyState compact icon={BarChart3} title="No Applications in This Period" text="Try a wider date range or another vacancy." />)}
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section name="time-to-hire" title="Time to hire" note="Days from applying to selected, and to joining." params={params} enabled={on}>
+        <Section name="time-to-hire" title="Time to Hire" note="Days from applying to selected, and to joining." params={params} enabled={on}>
           {(d) => (
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -203,7 +205,7 @@ export default function Reports() {
         <Section name="offers" title="Offers" note="Offers made to selected people and what they answered." params={params} enabled={on}>
           {(d) => (
             <div className="space-y-3">
-              <dl className="grid grid-cols-3 gap-2 text-sm">
+              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
                 {[['Offered', d.summary.offered], ['Accepted', d.summary.accepted], ['Declined', d.summary.declined], ['Expired', d.summary.expired],
                   ['Waiting', d.summary.waiting], ['Acceptance', pct(d.summary.acceptance_rate)]].map(([l, v]) => (
                   <div key={l} className="rounded-lg border border-slate-200 p-2"><dt className="text-xs text-slate-500">{l}</dt><dd className="text-lg font-semibold tabular-nums">{v ?? 0}</dd></div>
@@ -234,7 +236,7 @@ export default function Reports() {
         )}
       </Section>
 
-      <Section name="cost" title="Cost per hire" note="Posting spend (cost on each post) and agency fees for joiners from agencies, in each vacancy's currency." params={params} enabled={on}>
+      <Section name="cost" title="Cost per Hire" note="Posting spend (cost on each post) and agency fees for joiners from agencies, in each vacancy's currency." params={params} enabled={on}>
         {(d) => (
           <div className="space-y-3">
             {Object.keys(d.summary.by_currency || {}).length > 0 && (
@@ -259,7 +261,7 @@ export default function Reports() {
         )}
       </Section>
 
-      <Section name="interviewers" title="Interviewer load" note="Interviews per person and scorecards sent within a day of the interview." params={params} enabled={on}>
+      <Section name="interviewers" title="Interviewer Load" note="Interviews per person and scorecards sent within a day of the interview." params={params} enabled={on}>
         {(d) => (
           <Table min={760} rows={d.rows} empty="No interviews in this period." cols={[
             { key: 'name', label: 'Interviewer', render: (r) => r.name || `#${r.interviewer_id}` },

@@ -11,6 +11,7 @@ from app.models.hr_policy import HRPolicy
 from app.schemas.hr_policy import HRPolicyCreate, HRPolicyResponse, HRPolicyUpdate
 
 router = APIRouter(prefix="/hr-policies", tags=["HR Policies"])
+CONTENT = ("policy_name", "description", "effective_date")
 
 
 # ── List (everyone can read active policies) ──────────────────────────────────
@@ -35,7 +36,9 @@ def list_policies(
         )
     rows = q.order_by(HRPolicy.category, HRPolicy.policy_name).all()
     if current_user.role != "admin":
-        rows = [p for p in rows if not (p.audience or {}).get("access_only")]   # 35 B: HR access only
+        from app.services import vault
+        rows = [p for p in rows if p.published_at is not None and not (p.audience or {}).get("access_only")
+                and vault._audience_ok(db, p, current_user)]                # 39 BUG-07: drafts are HR's
     return rows
 
 
@@ -73,10 +76,15 @@ def update_policy(
     if not policy:
         raise HTTPException(status_code=404, detail="Policy not found")
 
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    content = any(k in CONTENT and v != getattr(policy, k) for k, v in changes.items())
+    for field, value in changes.items():
         setattr(policy, field, value)
 
     db.commit()
+    if content and policy.published_at is not None and policy.is_active:
+        from app.services import vault
+        vault.republish(db, current_user, policy)                           # 39 BUG-08: a new version
     db.refresh(policy)
     return policy
 

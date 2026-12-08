@@ -114,7 +114,31 @@ class EntityFields(BaseModel):
     @field_validator("currency")
     @classmethod
     def upper(cls, v):
-        return v.upper() if v else v
+        from app.services.job_changes import CURRENCIES
+        v = v.upper() if v else v
+        if v and v not in CURRENCIES:
+            raise ValueError(f"currency: one of {', '.join(CURRENCIES)}")
+        return v
+
+    @field_validator("registration")
+    @classmethod
+    def valid_registration(cls, v):
+        from app.routers.agencies import GSTIN
+        from app.services.form138 import PAN_RE, TAN_RE
+        if not v:
+            return v
+        checks = {"pan": (PAN_RE, "PAN: 10 characters, e.g. AAAPL1234C"),
+                  "tan": (TAN_RE, "TAN: 10 characters, e.g. MUMA12345B"),
+                  "gstin": (GSTIN, "GSTIN must be 15 characters, e.g. 27AAPFU0939F1ZV")}
+        out = {}
+        for k, val in v.items():
+            hit = checks.get(str(k).strip().lower())
+            if hit and (val or "").strip():
+                val = val.strip().upper()
+                if not hit[0].match(val):
+                    raise ValueError(hit[1])
+            out[k] = val
+        return out
 
 
 RULE_CHOICES = {"ot_formula": ("basic", "ksa"), "ramadan_mode": ("reduce", "daily_hours"),

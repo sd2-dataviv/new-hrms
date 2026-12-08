@@ -5,10 +5,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Info, Loader2, Pencil } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorText, fieldErrors } from '../services/errors'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { choiceLabel } from './journeyCommon'
+import EmptyState from './EmptyState'
+import { checkForm, focusFirstError } from '../services/validate'
+import { splitErrors, FormError } from './expenseCommon'
 
 const NUMBERS = [
   ['length_days', 'Length (days)', 7, 730],
@@ -45,8 +47,10 @@ function PolicyForm({ p, onDone }) {
       onDone()
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      setErrors(Object.keys(f).length ? f : { form: errorText(e, 'Could not save the rules') })
+      const r = splitErrors(e, [...NUMBERS.map(([k]) => k), 'checkin_days'], 'Could not save the rules')
+      setErrors({ ...r.fields, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const set = (k) => (e) => {
@@ -56,13 +60,13 @@ function PolicyForm({ p, onDone }) {
   }
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    // PolicyIn ranges (routers/probation.py)
+    const rules = Object.fromEntries(NUMBERS.map(([k, , lo, hi]) => [k, { required: true, number: true, integer: true, minNum: lo, maxNum: hi }]))
+    const errs = checkForm(form, rules)
     const nums = {}
     for (const [k, label, lo, hi] of NUMBERS) {
-      const s = String(form[k]).trim()
-      const n = Number(s)
-      if (!/^\d+$/.test(s) || n < lo || n > hi) errs[k] = `${label.replace(/ \(.*\)$/, '')}: a whole number from ${lo} to ${hi}`
-      else nums[k] = n
+      if (errs[k]) errs[k] = `${label.replace(/ \(.*\)$/, '')}: a whole number from ${lo} to ${hi}`
+      else nums[k] = Number(String(form[k]).trim())
     }
     const days = parseDays(form.checkin_days)
     if (days === null) errs.checkin_days = 'Whole numbers of days, with commas, e.g. 30, 60, 90'
@@ -70,36 +74,36 @@ function PolicyForm({ p, onDone }) {
     else if (days.length > 12) errs.checkin_days = 'At most 12 check-ins'
     else if (nums.length_days && days.some((d) => d >= nums.length_days)) errs.checkin_days = `Each check-in must fall before day ${nums.length_days} (the end)`
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({
       employment_type: p.employment_type || null, ...nums, checkin_days: days,
       leave_after_confirmation: form.leave_after_confirmation, loans_after_confirmation: form.loans_after_confirmation, is_active: form.is_active,
     })
   }
   const err = (k) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `${id}-${k}-error` } : {})
-  const msg = (k) => errors[k] && <p id={`${id}-${k}-error`} className="text-xs text-red-600 mt-1">{errors[k]}</p>
+  const msg = (k) => errors[k] && <p id={`${id}-${k}-error`} className="field-error" role="alert">{errors[k]}</p>
 
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" data-testid={`${id}-form`}>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {NUMBERS.slice(0, 1).map(([k, label, lo, hi]) => (
           <div key={k}>
-            <label htmlFor={`${id}-${k}`} className="label">{label}</label>
-            <input id={`${id}-${k}`} type="number" inputMode="numeric" min={lo} max={hi} className="input min-h-11 sm:min-h-0" value={form[k]}
+            <label htmlFor={`${id}-${k}`} className="label label-req">{label}</label>
+            <input id={`${id}-${k}`} type="number" inputMode="numeric" min={lo} max={hi} step={1} className="input min-h-11 sm:min-h-0" value={form[k]}
               onChange={set(k)} data-testid={`${id}-${k}`} {...err(k)} />
             {msg(k)}
           </div>
         ))}
         <div className="sm:col-span-1 lg:col-span-2">
           <label htmlFor={`${id}-checkin_days`} className="label">Check-ins (days after joining)</label>
-          <input id={`${id}-checkin_days`} className="input min-h-11 sm:min-h-0" value={form.checkin_days} placeholder="30, 60, 90"
+          <input id={`${id}-checkin_days`} className="input min-h-11 sm:min-h-0" inputMode="numeric" maxLength={200} value={form.checkin_days} placeholder="30, 60, 90"
             onChange={set('checkin_days')} data-testid={`${id}-checkin_days`} {...err('checkin_days')} />
           {msg('checkin_days')}
         </div>
         {NUMBERS.slice(1).map(([k, label, lo, hi]) => (
           <div key={k}>
-            <label htmlFor={`${id}-${k}`} className="label">{label}</label>
-            <input id={`${id}-${k}`} type="number" inputMode="numeric" min={lo} max={hi} className="input min-h-11 sm:min-h-0" value={form[k]}
+            <label htmlFor={`${id}-${k}`} className="label label-req">{label}</label>
+            <input id={`${id}-${k}`} type="number" inputMode="numeric" min={lo} max={hi} step={1} className="input min-h-11 sm:min-h-0" value={form[k]}
               onChange={set(k)} data-testid={`${id}-${k}`} {...err(k)} />
             {msg(k)}
           </div>
@@ -118,11 +122,11 @@ function PolicyForm({ p, onDone }) {
           Off: new joiners at {p.entity} are not put on probation by themselves. HR can still start one by hand.
         </p>
       )}
-      {errors.form && <p className="text-sm text-red-700" role="alert">{errors.form}</p>}
+      <FormError text={errors.form} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid={`${id}-save`}>
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -162,7 +166,7 @@ function PolicyCard({ p }) {
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
           {rows.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3 border-b border-slate-50 pb-1">
-              <dt className="text-slate-500">{k}</dt><dd className="font-medium text-slate-900 text-end">{v}</dd>
+              <dt className="text-slate-500 min-w-0">{k}</dt><dd className="font-medium text-slate-900 text-end">{v}</dd>
             </div>
           ))}
         </dl>
@@ -176,7 +180,7 @@ export default function ProbationPolicies() {
   return (
     <div className="space-y-4" data-testid="probation-policies">
       <div>
-        <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><BadgeCheck size={16} className="text-brand-600" aria-hidden="true" /> Probation rules</h2>
+        <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><BadgeCheck size={16} className="text-brand-600" aria-hidden="true" /> Probation Rules</h2>
         <p className="text-sm text-slate-500 mt-0.5">How long probation lasts at each company, when the manager checks in, and what waits until confirmation.</p>
       </div>
       <p className="flex gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" role="note">
@@ -185,8 +189,8 @@ export default function ProbationPolicies() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the probation rules" testId="probation-policies-error" />
       ) : !q.data?.length ? (
-        <div className="card p-8 text-center text-sm text-slate-500" data-testid="probation-policies-empty">
-          No company yet. Add one under Entities &amp; divisions first.
+        <div className="card">
+          <EmptyState icon={BadgeCheck} title="No Company Yet" text="Add one under Entities & divisions first, then set its probation rules here." testid="probation-policies-empty" />
         </div>
       ) : (
         <ul className="grid grid-cols-1 xl:grid-cols-2 gap-3">

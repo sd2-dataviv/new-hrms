@@ -5,6 +5,7 @@ import api from '../services/api'
 import LoadError from './LoadError'
 import { fmtWhen } from './journeyCommon'
 import { KindBadge } from './feedCommon'
+import EmptyState from './EmptyState'
 
 /* Phase 16 B: the dashboard card: my latest 3 posts (pinned first) and "Open the feed". */
 export default function FeedCard() {
@@ -12,12 +13,12 @@ export default function FeedCard() {
   const items = (q.data?.items || []).slice(0, 3)
   return (
     <section className="card p-4 space-y-3" data-testid="feed-card" aria-labelledby="feed-card-title">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="feed-card-title" className="font-semibold text-slate-900 flex items-center gap-2">
-          <Newspaper size={16} className="text-brand-600" aria-hidden="true" /> Company feed
+          <Newspaper size={16} className="text-brand-600" aria-hidden="true" /> Company Feed
         </h2>
         <Link to="/feed" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="feed-card-open">
-          Open the feed <ChevronRight size={14} className="rtl:rotate-180" aria-hidden="true" />
+          Open the Feed <ChevronRight size={14} className="rtl:rotate-180" aria-hidden="true" />
         </Link>
       </div>
       {q.isLoading ? (
@@ -25,7 +26,7 @@ export default function FeedCard() {
       ) : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the feed" compact testId="feed-card-error" />
       ) : !items.length ? (
-        <p className="text-sm text-slate-500" data-testid="feed-card-empty">Nothing in the feed yet.</p>
+        <EmptyState compact icon={Newspaper} testid="feed-card-empty" title="Nothing in the Feed Yet" text="Announcements, celebrations and praise show here." />
       ) : (
         <ul className="divide-y divide-slate-100">
           {items.map((it) => (

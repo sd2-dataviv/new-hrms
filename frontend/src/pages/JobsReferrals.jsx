@@ -9,6 +9,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FormError } from '../components/expenseCommon'
 import { FieldError, errProps } from '../components/journeyCommon'
+import { focusFirstError } from '../services/validate'
+import EmptyState from '../components/EmptyState'
 import { useI18n } from '../i18n'
 
 /* Roadmap 29 F: every employee sees the open jobs, refers someone and follows their referrals.
@@ -78,6 +80,7 @@ function ReferForm({ job, title, onDone }) {
       setErrs(out)
       const hidden = Object.keys(out).filter((k) => !shown.includes(k))
       setFormErr(Object.keys(out).length && !hidden.length ? '' : sayErr(t, hidden.length ? out[hidden[0]] : errorText(e, t('ref.send_failed'))))
+      focusFirstError()
     },
   })
   const pickFile = (e) => {
@@ -93,16 +96,20 @@ function ReferForm({ job, title, onDone }) {
     if (f.name.trim().length < 2) out.name = t('ref.e.name')
     if (!f.phone.trim() && !f.email.trim()) out.phone = t('ref.e.contact')
     setErrs(out); setFormErr('')
-    if (!Object.keys(out).length) send.mutate()
+    if (Object.keys(out).length) { focusFirstError(); return }
+    send.mutate()
   }
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const set = (k) => (e) => {
+    setF({ ...f, [k]: e.target.value })
+    setErrs((o) => (o[k] || (k === 'email' && o.phone) ? { ...o, [k]: undefined, ...(k === 'email' ? { phone: undefined } : {}) } : o))
+  }
   return (
     <form onSubmit={submit} className="rounded-lg border border-brand-200 bg-brand-50/40 p-3 space-y-3" data-testid="ref-form" noValidate>
       <p className="font-medium text-slate-900">{t('ref.refer_for', { job: title })}</p>
       <p className="text-sm text-slate-600">{t('ref.ask_first')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className="label" htmlFor={id('name')}>{t('ref.name')}</label>
+          <label className="label label-req" htmlFor={id('name')}>{t('ref.name')}</label>
           <input id={id('name')} className="input" autoComplete="off" value={f.name} onChange={set('name')} maxLength={120} {...errProps(id('name'), errs.name)} data-testid="ref-name" />
           <FieldError id={`${id('name')}-error`} text={errs.name} />
         </div>
@@ -124,9 +131,9 @@ function ReferForm({ job, title, onDone }) {
         </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor={id('resume')}>{t('ref.resume')} <span className="font-normal text-slate-400">{t('ref.optional')}</span></label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input ref={fileRef} id={id('resume')} type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp"
-              className="block w-full text-sm" onChange={pickFile} {...errProps(id('resume'), errs.resume)} data-testid="ref-resume" />
+              className="block w-full min-w-0 text-sm" onChange={pickFile} {...errProps(id('resume'), errs.resume)} data-testid="ref-resume" />
             {file && (
               <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10" aria-label={t('ref.remove_file')}
                 onClick={() => { setFile(null); if (fileRef.current) fileRef.current.value = '' }}><X size={16} /></button>
@@ -198,7 +205,7 @@ function Mine() {
     <section className="space-y-3" aria-labelledby="ref-mine-title">
       <h2 id="ref-mine-title" className="text-lg font-semibold text-slate-900">{t('ref.mine')}</h2>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('ref.mine_error')} /> : !q.data.length ? (
-        <p className="card p-5 text-sm text-slate-500" data-testid="ref-mine-empty">{t('ref.mine_empty')}</p>
+        <div className="card"><EmptyState icon={UserPlus} compact title={t('ref.mine_empty')} testid="ref-mine-empty" /></div>
       ) : (
         <ul className="card divide-y divide-slate-100">
           {q.data.map((r) => {
@@ -214,7 +221,7 @@ function Mine() {
                     {r.bonus_due_on && r.status === 'joined' ? ` · ${t('ref.bonus_due', { date: day(r.bonus_due_on) })}` : ''}
                   </p>
                 </div>
-                <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${WORD_TONE[w] || 'bg-slate-100 text-slate-700'}`} data-testid="ref-mine-where">
+                <span className={`rounded-full px-2.5 py-1 text-xs font-medium max-w-full break-words ${WORD_TONE[w] || 'bg-slate-100 text-slate-700'}`} data-testid="ref-mine-where">
                   {w ? t(`ref.w.${w}`) : r.where}
                 </span>
               </li>
@@ -249,12 +256,12 @@ export default function JobsReferrals() {
             <div className="relative w-full sm:w-64">
               <label htmlFor="ref-q" className="sr-only">{t('ref.search')}</label>
               <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input id="ref-q" className="input ps-9" placeholder={t('ref.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+              <input id="ref-q" type="search" maxLength={60} className="input ps-9" placeholder={t('ref.search')} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           )}
         </div>
         {jobs.isLoading ? <LoadingSpinner /> : jobs.isError ? <LoadError error={jobs.error} onRetry={jobs.refetch} retrying={jobs.isFetching} fallback={t('ref.load_error')} /> : !rows.length ? (
-          <p className="card p-5 text-sm text-slate-500" data-testid="ref-no-jobs">{words ? t('ref.no_match') : t('ref.no_jobs')}</p>
+          <div className="card"><EmptyState icon={words ? Search : Briefcase} compact title={words ? t('ref.no_match') : t('ref.no_jobs')} testid="ref-no-jobs" /></div>
         ) : (
           <ul className="space-y-3">{rows.map((j) => <Job key={j.id} job={j} />)}</ul>
         )}

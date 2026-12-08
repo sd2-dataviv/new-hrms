@@ -196,10 +196,10 @@ export function ReceiptViewer({ view, onClose }) {
   const image = /^image\//.test(view.type || '')
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[92vh] flex flex-col" role="dialog" aria-modal="true"
+      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true"
         aria-labelledby="receipt-title" data-testid="receipt-viewer">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-          <h2 id="receipt-title" className="text-base font-semibold text-slate-900 min-w-0 break-words">{view.title}</h2>
+          <h2 id="receipt-title" className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{view.title}</h2>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close the receipt" data-testid="receipt-close"
             className="p-2 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
             <X size={18} />
@@ -209,11 +209,11 @@ export function ReceiptViewer({ view, onClose }) {
           {image ? (
             <img src={view.url} alt={view.title} className="block max-h-[70vh] max-w-full mx-auto object-contain rounded-lg" data-testid="receipt-image" />
           ) : (
-            <p className="text-sm text-slate-600">This is a PDF ({view.name}). Open it in a new tab or download it.</p>
+            <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">This is a PDF ({view.name}). Open it in a new tab or download it.</p>
           )}
           <div className="flex flex-col sm:flex-row gap-2">
             <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center">
-              <ExternalLink size={15} aria-hidden="true" /> Open in a new tab
+              <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
             </a>
             <a href={view.url} download={view.name || 'receipt'} className="btn-secondary min-h-11 sm:min-h-0 justify-center">
               <Download size={15} aria-hidden="true" /> Download
@@ -256,7 +256,7 @@ export function ScanBill({ claimId, onDone, className = '', testid = 'exp-scan-b
         data-testid={id} aria-label="Scan a bill: a photo or a PDF. The AI reads it and makes a new expense." />
       <label htmlFor={id} data-testid={testid}
         className={`btn-secondary w-full min-h-11 sm:min-h-0 justify-center cursor-pointer peer-focus-visible/scan:ring-2 peer-focus-visible/scan:ring-brand-500 ${scan.isPending ? 'opacity-60 pointer-events-none' : ''}`}>
-        {scan.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ScanLine size={15} aria-hidden="true" />} Scan a bill
+        {scan.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ScanLine size={15} aria-hidden="true" />} Scan a Bill
       </label>
       {scan.isPending && <p className="text-xs text-slate-600 mt-1" role="status">Uploading…</p>}
       {err && <p className="text-xs text-red-700 mt-1" role="alert" data-testid={`${testid}-error`}>{err}</p>}

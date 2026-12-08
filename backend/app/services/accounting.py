@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.models.app_setting import AppSetting
 from app.models.org import LegalEntity
 from app.services import statutory_files
+from app.services.excel import csv_safe
 
 KEY = "accounting"
 DEFAULT_LEDGERS = {
@@ -307,8 +308,8 @@ def gl_csv(j: dict) -> str:
     w.writerow(["Date", "Journal no", "Account", "Ledger key", "Cost centre", "Debit", "Credit", "Currency", "Narration"])
     narration = f"Payroll {calendar.month_name[j['month']]} {j['year']}, {j['entity']}"
     for l in j["lines"]:
-        w.writerow([j["date"], _voucher_no(j), l["ledger"], l["ledger_key"], l["cost_centre"],
+        w.writerow([csv_safe(v) for v in (j["date"], _voucher_no(j), l["ledger"], l["ledger_key"], l["cost_centre"],
                     f"{l['debit']:.{dp}f}" if l["debit"] else "", f"{l['credit']:.{dp}f}" if l["credit"] else "",
-                    j["currency"], narration])
+                    j["currency"], narration)])
     w.writerow(["", "", "TOTAL", "", "", f"{j['total_debit']:.{dp}f}", f"{j['total_credit']:.{dp}f}", j["currency"], ""])
     return buf.getvalue()

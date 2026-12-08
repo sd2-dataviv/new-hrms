@@ -11,14 +11,14 @@ import { ROLES } from '../services/roles'
 
 const STEPS = {
   hr: [
-    { icon: Send,       title: 'Request access',        text: 'from this page, or an HR Head adds you directly.' },
-    { icon: BadgeCheck, title: 'An HR Head approves',   text: 'so only the HR team ever gets in.' },
-    { icon: KeyRound,   title: 'Sign in to the portal', text: 'with your work email and password, or from the company platform.' },
+    { icon: Send,       title: 'Request Access',        text: 'from this page, or an HR Head adds you directly.' },
+    { icon: BadgeCheck, title: 'An HR Head Approves',   text: 'so only the HR team ever gets in.' },
+    { icon: KeyRound,   title: 'Sign In to the Portal', text: 'with your work email and password, or from the company platform.' },
   ],
   all: [
-    { icon: UserPlus,        title: 'HR Head creates your account', text: 'with your work email, a temporary password and a role.' },
-    { icon: KeyRound,        title: 'You sign in',                  text: 'with that email and password, or automatically from the company platform.' },
-    { icon: LayoutDashboard, title: 'You land in your workspace',   text: 'which shows exactly what your role allows.' },
+    { icon: UserPlus,        title: 'HR Head Creates Your Account', text: 'with your work email, a temporary password and a role.' },
+    { icon: KeyRound,        title: 'You Sign In',                  text: 'with that email and password, or automatically from the company platform.' },
+    { icon: LayoutDashboard, title: 'You Land in Your Workspace',   text: 'which shows exactly what your role allows.' },
   ],
 }
 
@@ -43,7 +43,7 @@ export function AccessGuideCompact({ hrOnly = true }) {
   return (
     <div className="space-y-8">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">How access works</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">How Access Works</p>
         <ol className="mt-4 space-y-4">
           {steps.map(({ icon: Icon, title, text }, i) => (
             <li key={title} className="flex gap-3">
@@ -64,7 +64,7 @@ export function AccessGuideCompact({ hrOnly = true }) {
 
       {hrOnly ? (
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">What the HR team manages</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">What the HR Team Manages</p>
           <div className="mt-4 grid grid-cols-2 gap-2">
             {HR_MANAGES.map(({ icon: Icon, label }) => (
               <div key={label} className="flex items-center gap-2 rounded-lg bg-white/[0.03] ring-1 ring-white/10 px-3 py-2">
@@ -79,10 +79,10 @@ export function AccessGuideCompact({ hrOnly = true }) {
         </div>
       ) : (
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Who signs in</p>
-          <div className="mt-4 grid grid-cols-3 gap-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Who Signs In</p>
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {WORKSPACES.map(({ role, icon: Icon, lands }) => (
-              <div key={role} className="rounded-xl bg-white/[0.03] ring-1 ring-white/10 p-3">
+              <div key={role} className="rounded-xl bg-white/[0.03] ring-1 ring-white/10 p-3 min-w-0">
                 <Icon size={16} className="text-brand-300" />
                 <p className="mt-2 text-sm font-medium text-white">{ROLES[role].label}</p>
                 <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{ROLES[role].summary}</p>
@@ -123,31 +123,31 @@ function StepRow({ steps }) {
 /** Full diagram, in a dialog. */
 export function AccessGuideDialog({ onClose, hrOnly = true }) {
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[92vh] overflow-y-auto scroll-thin" role="dialog" aria-labelledby="guide-title">
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] overflow-y-auto scroll-thin" role="dialog" aria-modal="true" aria-labelledby="guide-title">
         <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
           <div>
-            <h2 id="guide-title" className="text-base font-semibold text-slate-900">How sign-in works</h2>
+            <h2 id="guide-title" className="text-base font-semibold text-slate-900">How Sign-in Works</h2>
             <p className="text-sm text-slate-500 mt-0.5">
               {hrOnly ? 'This is the HR team’s portal. Here is who gets in, and how.' : 'Who can use HR Manager, and what each person sees.'}
             </p>
           </div>
-          <button onClick={onClose} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
+          <button type="button" onClick={onClose} className="p-1 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
         <div className="px-6 py-6 space-y-6">
           <section>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">1 · Getting access</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">1 · Getting Access</p>
             <StepRow steps={hrOnly ? STEPS.hr : STEPS.all} />
           </section>
 
           <section>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">2 · Two ways to sign in</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">2 · Two Ways to Sign In</p>
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-sm font-medium text-slate-900">Work email and password</p>
+                <p className="text-sm font-medium text-slate-900">Work Email and Password</p>
                 <p className="mt-1 text-xs text-slate-500 leading-relaxed">
                   {hrOnly
                     ? 'The password you chose when requesting access, or the one an HR Head gave you.'
@@ -155,7 +155,7 @@ export function AccessGuideDialog({ onClose, hrOnly = true }) {
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-sm font-medium text-slate-900">Company platform</p>
+                <p className="text-sm font-medium text-slate-900">Company Platform</p>
                 <p className="mt-1 text-xs text-slate-500 leading-relaxed">
                   {hrOnly
                     ? 'Opening HR Manager from the company platform signs you in automatically, if your account has HR access.'
@@ -167,7 +167,7 @@ export function AccessGuideDialog({ onClose, hrOnly = true }) {
 
           {hrOnly ? (
             <section>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">3 · What the HR team manages</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">3 · What the HR Team Manages</p>
               <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {HR_MANAGES.map(({ icon: Icon, label }) => (
                   <div key={label} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5">
@@ -184,7 +184,7 @@ export function AccessGuideDialog({ onClose, hrOnly = true }) {
             </section>
           ) : (
             <section>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">3 · Your role decides your workspace</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">3 · Your Role Decides Your Workspace</p>
               <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 divide-y divide-slate-100">
                 {WORKSPACES.map(({ role, icon: Icon, lands, sees }) => (
                   <div key={role} className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2 sm:gap-4 p-4">

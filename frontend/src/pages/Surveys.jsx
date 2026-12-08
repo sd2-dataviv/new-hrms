@@ -7,6 +7,7 @@ import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { AnonBadge, dayText, useSurveyT } from '../components/surveyCommon'
 import { useI18n } from '../i18n'
+import EmptyState from '../components/EmptyState'
 
 /* Phase 16 A: my surveys (/surveys): the ones to answer (soonest closing first), the ones I answered, and the ones that
  * closed before I did. In the person's language; HR also gets a way to their survey builder. */
@@ -49,7 +50,7 @@ export default function Surveys() {
         </div>
         {user?.role === 'admin' && (
           <Link to="/surveys/admin" className="btn-secondary min-h-11 sm:min-h-0" data-testid="sv-manage">
-            <Settings2 size={15} aria-hidden="true" /> Manage surveys
+            <Settings2 size={15} aria-hidden="true" /> Manage Surveys
           </Link>
         )}
       </div>
@@ -62,11 +63,7 @@ export default function Surveys() {
             {d.open.length ? (
               <ul className="space-y-2" data-testid="sv-open">{d.open.map((s) => <Row key={s.id} s={s} st={st} locale={locale} />)}</ul>
             ) : (
-              <div className="card p-6 text-center" data-testid="sv-open-empty">
-                <InboxIcon size={26} className="mx-auto text-slate-400" aria-hidden="true" />
-                <p className="mt-2 font-medium text-slate-900">{st('none_open')}</p>
-                <p className="text-sm text-slate-500 mt-0.5">{st('none_open_hint')}</p>
-              </div>
+              <div className="card"><EmptyState icon={InboxIcon} title={st('none_open')} text={st('none_open_hint')} testid="sv-open-empty" /></div>
             )}
           </section>
           {d.answered.length > 0 && (

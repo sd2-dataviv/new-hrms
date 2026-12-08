@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ImageUp, Loader2, Save } from 'lucide-react'
 import { errorText } from '../../services/errors'
+import { checkForm, focusFirstError } from '../../services/validate'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import LoadingSpinner from '../../components/LoadingSpinner'
@@ -20,6 +21,12 @@ const NUMBERS = [
   ['chat_per_hour', 'Chat messages per hour', 'per web chat or phone, against abuse', 1, 10000, 1],
 ]
 const KEYS = [...NUMBERS.map((n) => n[0]), 'assistant_name', 'consent_version', 'meera_knockout']
+// routers/recruit.py SettingsIn: every field optional (empty keeps the saved value)
+const RULES = {
+  ...Object.fromEntries(NUMBERS.map(([k, , , min, max, step]) => [k, { number: true, integer: step === 1, minNum: min, maxNum: max }])),
+  assistant_name: { max: 40 },
+  consent_version: { max: 20 },
+}
 
 function Form({ data }) {
   const qc = useQueryClient()
@@ -33,15 +40,12 @@ function Form({ data }) {
       assistant_name: v.assistant_name.trim() || null, consent_version: v.consent_version.trim() || null, meera_knockout: v.meera_knockout,
     }).then((r) => r.data),
     onSuccess: (out) => { qc.setQueryData(['hiring', 'settings'], out); toast.success('Hiring settings saved') },
-    onError: (e) => { const x = splitErrors(e, KEYS, 'Could not save the settings'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, KEYS, 'Could not save the settings'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
-    for (const [k, , , min, max] of NUMBERS) if (v[k] === '' || Number(v[k]) < min || Number(v[k]) > max) local[k] = `${min} to ${max}`
-    if (!v.assistant_name.trim()) local.assistant_name = 'A name'
-    if (!v.consent_version.trim()) local.consent_version = 'A version, e.g. 2026-12'
-    if (Object.keys(local).length) { setErrs(local); document.getElementById(`hs-${Object.keys(local)[0]}`)?.focus(); return }
+    const local = checkForm(v, RULES)
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
@@ -56,7 +60,7 @@ function Form({ data }) {
         </Field>
         {NUMBERS.map(([k, label, hint, min, max, step]) => (
           <Field key={k} id={`hs-${k}`} label={label} hint={hint} error={errs[k]}>
-            <input id={`hs-${k}`} type="number" min={min} max={max} step={step} className="input" value={v[k]} onChange={set(k)} disabled={busy} {...errProps(`hs-${k}`, errs[k])} />
+            <input id={`hs-${k}`} type="number" min={min} max={max} step={step} inputMode={step === 1 ? 'numeric' : 'decimal'} className="input" value={v[k]} onChange={set(k)} disabled={busy} {...errProps(`hs-${k}`, errs[k])} />
           </Field>
         ))}
       </div>
@@ -66,7 +70,7 @@ function Form({ data }) {
       </label>
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
         <div className="me-auto min-w-0"><FormError text={formErr} /></div>
-        <button type="submit" className="btn-primary" disabled={busy} data-testid="hs-save">{busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</button>
+        <button type="submit" className="btn-primary" disabled={busy} data-testid="hs-save">{busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {busy ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   )
@@ -98,17 +102,22 @@ function Logos() {
   if (!list.length) return null
   return (
     <section className="card p-4 space-y-3" data-testid="hs-logos">
-      <h2 className="font-semibold">Careers page logo</h2>
+      <h2 className="font-semibold">Careers Page Logo</h2>
       <p className="text-sm text-slate-500">PNG, JPG or WebP, up to 2 MB. Shown on the company's careers page.</p>
       {list.map((e) => (
         <div key={e.id} className="flex flex-wrap items-center gap-3">
           <img src={`/api/public/careers/${e.id}/logo?t=${stamp}`} alt="" className="h-10 w-auto max-w-[160px] object-contain"
             onError={(ev) => { ev.currentTarget.style.display = 'none' }} onLoad={(ev) => { ev.currentTarget.style.display = '' }} />
-          <span className="text-sm me-auto">{e.name}</span>
+          <span className="text-sm me-auto min-w-0 [overflow-wrap:anywhere]">{e.name}</span>
           <label className="btn-secondary text-sm cursor-pointer">
-            {up.isPending && up.variables?.id === e.id ? <Loader2 size={14} className="animate-spin" /> : <ImageUp size={14} />} Upload logo
+            {up.isPending && up.variables?.id === e.id ? <Loader2 size={14} className="animate-spin" /> : <ImageUp size={14} />} Upload Logo
             <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" data-testid={`hs-logo-${e.id}`}
-              onChange={(ev) => { const file = ev.target.files?.[0]; ev.target.value = ''; if (file) up.mutate({ id: e.id, file }) }} />
+              onChange={(ev) => {
+                const file = ev.target.files?.[0]
+                ev.target.value = ''
+                if (file && file.size > 2 * 1024 * 1024) toast.error('A PNG, JPG or WebP image up to 2 MB, please')
+                else if (file) up.mutate({ id: e.id, file })
+              }} />
           </label>
         </div>
       ))}

@@ -9,7 +9,7 @@ import api from '../../services/api'
 export const MASK = '***'
 export const SECRET_KEYS = ['api_key', 'client_secret', 'token', 'password', 'secret', 'webhook_secret']
 export const FIELD_LABEL = {
-  base_url: 'API base URL', api_key: 'API key', account_id: 'Account id', token: 'Access token', client_secret: 'Client secret',
+  base_url: 'API base URL', api_key: 'API key', account_id: 'Account ID', token: 'Access token', client_secret: 'Client secret',
   host: 'IMAP host', port: 'Port', user: 'User name', password: 'Password', folder: 'Folder', ssl: 'Use SSL',
   webhook_secret: 'Webhook secret', address: 'Mailbox address (jobs@…)',
 }

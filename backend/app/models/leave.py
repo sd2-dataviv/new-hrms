@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Date, Float, ForeignKey, Index, Integer, String, Time, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, DateTime, Date, Float, ForeignKey, Index, Integer, String, Time, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -10,7 +10,7 @@ from app.core.database import Base
 LEAVE_TYPES = ("sick", "casual", "earned", "comp_off", "short", "wfh")   # wfh: work from home (no balance)
 DAY_LEAVE_TYPES = ("sick", "casual", "earned")      # the ones with a yearly day balance
 # pending_hr: the manager approved; a long or unpaid leave also needs HR
-LEAVE_STATUSES = ("pending", "pending_hr", "approved", "rejected")
+LEAVE_STATUSES = ("pending", "pending_hr", "approved", "rejected", "cancelled")   # 37 A1: cancelled
 HALF_DAYS = ("first", "second")   # a half-day leave: which half of the shift is taken off
 
 LEAVE_DEFAULTS = {
@@ -62,6 +62,11 @@ class LeaveRequest(Base):
     manager_approved_by = Column(Integer, ForeignKey("employees.id"), nullable=True)
     manager_approved_at = Column(DateTime, nullable=True)
     created_at    = Column(DateTime, default=datetime.utcnow)
+    # 37 A1: what approval took ({"years": [{year, days, lop}], "comp_off": [{id, days}]}), given back on cancel
+    ledger        = Column(JSON, nullable=True)
+    cancelled_by  = Column(Integer, ForeignKey("employees.id"), nullable=True)
+    cancelled_at  = Column(DateTime, nullable=True)
+    cancel_note   = Column(String(500), nullable=True)
 
     employee = relationship("Employee", foreign_keys=[employee_id], back_populates="leave_requests")
     approver = relationship("Employee", foreign_keys=[approved_by])

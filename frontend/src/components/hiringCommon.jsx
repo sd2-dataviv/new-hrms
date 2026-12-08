@@ -1,10 +1,11 @@
 /* Roadmap 29 B–C: shared bits of the Hiring area (labels, badges, lookups, the questions / skills / rounds editors). */
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle } from 'lucide-react'
+import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle, Inbox } from 'lucide-react'
 import api from '../services/api'
 import { FieldError, errProps, errAt, usePeople } from './journeyCommon'
 import { Modal } from './salaryCommon'
+import EmptyState from './EmptyState'
 import { dirOf } from '../i18n/langs'
 
 export const STAGES = ['applied', 'screening', 'hr_review', 'shortlisted', 'interview', 'selected', 'rejected', 'withdrawn', 'on_hold']
@@ -116,10 +117,10 @@ export const staffOnly = (rows) => (rows || []).filter((p) => p.role === 'admin'
 
 /* ─────────────────────────────────────────────── small pieces */
 
-export function Field({ id, label, hint, error, children, className = '' }) {
+export function Field({ id, label, hint, error, children, className = '', required = false }) {
   return (
-    <div className={className}>
-      <label htmlFor={id} className="label">{label}{hint && <span className="font-normal text-slate-400"> ({hint})</span>}</label>
+    <div className={`min-w-0 ${className}`}>
+      <label htmlFor={id} className={required ? 'label label-req' : 'label'}>{label}{hint && <span className="font-normal text-slate-400"> ({hint})</span>}</label>
       {children}
       <FieldError id={`${id}-error`} text={error} />
     </div>
@@ -131,7 +132,7 @@ export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', dange
     <Modal title={title} titleId="hiring-confirm-title" onClose={onClose} testid={testid}>
       <div className="space-y-4">
         <div className="text-sm text-slate-700 space-y-2">{children}</div>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
           <button type="button" className={danger ? 'btn bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500/30' : 'btn-primary'}
             onClick={onConfirm} disabled={busy} data-testid={testid ? `${testid}-ok` : undefined}>{confirmLabel}</button>
@@ -141,7 +142,9 @@ export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', dange
   )
 }
 
-export function Empty({ children, testid }) {
+// with a title: the shared EmptyState in a card; children alone keep the plain card
+export function Empty({ children, testid, title, text, icon = Inbox, action, compact = false }) {
+  if (title) return <div className="card"><EmptyState icon={icon} title={title} text={text ?? children} action={action} testid={testid} compact={compact} /></div>
   return <div className="card p-8 text-center text-sm text-slate-500" data-testid={testid}>{children}</div>
 }
 
@@ -151,14 +154,14 @@ export function I18nFields({ idPrefix, value, onChange, disabled }) {
   const set = (lang, k) => (e) => onChange({ ...v, [lang]: { ...(v[lang] || {}), [k]: e.target.value } })
   return (
     <details className="rounded-lg border border-slate-200 p-3">
-      <summary className="cursor-pointer text-sm font-medium text-slate-700">Hindi and Arabic text <span className="font-normal text-slate-400">(optional: the careers page and Meera use it)</span></summary>
+      <summary className="cursor-pointer text-sm font-medium text-slate-700">Hindi and Arabic Text <span className="font-normal text-slate-400">(optional: the careers page and Meera use it)</span></summary>
       <div className="grid gap-3 sm:grid-cols-2 mt-3">
         {[['hi', 'Hindi'], ['ar', 'Arabic']].map(([lang, name]) => (
           <div key={lang} className="space-y-2" dir={dirOf(lang)} lang={lang}>
             <div><label className="label" htmlFor={`${idPrefix}-${lang}-title`}>{name} title</label>
-              <input id={`${idPrefix}-${lang}-title`} className="input" value={v[lang]?.title || ''} onChange={set(lang, 'title')} disabled={disabled} /></div>
+              <input id={`${idPrefix}-${lang}-title`} className="input" maxLength={5000} value={v[lang]?.title || ''} onChange={set(lang, 'title')} disabled={disabled} /></div>
             <div><label className="label" htmlFor={`${idPrefix}-${lang}-desc`}>{name} description</label>
-              <textarea id={`${idPrefix}-${lang}-desc`} className="input" rows={3} value={v[lang]?.description || ''} onChange={set(lang, 'description')} disabled={disabled} /></div>
+              <textarea id={`${idPrefix}-${lang}-desc`} className="input" rows={3} maxLength={5000} value={v[lang]?.description || ''} onChange={set(lang, 'description')} disabled={disabled} /></div>
           </div>
         ))}
       </div>
@@ -255,7 +258,7 @@ function KnockoutValue({ id, q, onChange, error }) {
       </select>
     )
   }
-  if (q.kind === 'number') return <input id={id} type="number" step="any" className="input" value={q.koValue} onChange={(e) => onChange(e.target.value)} {...ep} />
+  if (q.kind === 'number') return <input id={id} type="number" step="any" inputMode="decimal" className="input" value={q.koValue} onChange={(e) => onChange(e.target.value)} {...ep} />
   if (q.kind === 'choice' && q.koOp === 'in') {
     const chosen = Array.isArray(q.koValue) ? q.koValue : csv(q.koValue)
     return (
@@ -285,7 +288,7 @@ export function QuestionsEditor({ value, onChange, errors = {}, idPrefix = 'q', 
   const { update, remove, move } = useList(value, onChange)
   return (
     <fieldset className="space-y-3" data-testid="questions-editor" disabled={disabled}>
-      <legend className="text-sm font-semibold text-slate-900">Screening questions</legend>
+      <legend className="text-sm font-semibold text-slate-900">Screening Questions</legend>
       <p className="text-xs text-slate-500">Meera asks these one at a time. A knock-out ends screening politely when the answer does not pass. Never ask about religion, caste, gender, marital status, children, age or a photo.</p>
       <ListError errors={errors} prefix="questions" />
       {value.map((q, i) => {
@@ -299,7 +302,7 @@ export function QuestionsEditor({ value, onChange, errors = {}, idPrefix = 'q', 
               <div className="flex-1 min-w-0 grid gap-2 sm:grid-cols-[1fr_10rem]">
                 <div>
                   <label className="sr-only" htmlFor={id('text')}>Question {i + 1}</label>
-                  <input id={id('text')} className="input" placeholder="e.g. Do you have an ITI certificate?" value={q.text}
+                  <input id={id('text')} className="input" maxLength={300} placeholder="e.g. Do you have an ITI certificate?" value={q.text}
                     onChange={(e) => update(i, { text: e.target.value })} {...errProps(id('text'), err('text'))} />
                   <FieldError id={`${id('text')}-error`} text={err('text')} />
                 </div>
@@ -366,7 +369,7 @@ export function QuestionsEditor({ value, onChange, errors = {}, idPrefix = 'q', 
       })}
       {value.length < 30 && (
         <button type="button" className="btn-secondary text-sm" onClick={() => onChange([...value, newQuestion()])} data-testid="question-add">
-          <Plus size={15} /> Add a question
+          <Plus size={15} /> Add a Question
         </button>
       )}
     </fieldset>
@@ -383,7 +386,7 @@ export function SkillsEditor({ value, onChange, errors = {}, idPrefix = 'sk', di
   const { update, remove, move } = useList(value, onChange)
   return (
     <fieldset className="space-y-3" data-testid="skills-editor" disabled={disabled}>
-      <legend className="text-sm font-semibold text-slate-900">Skills (nice to have)</legend>
+      <legend className="text-sm font-semibold text-slate-900">Skills (Nice to Have)</legend>
       <p className="text-xs text-slate-500">They make the match score (0–100). A higher weight counts more; keywords are other words that mean the same skill.</p>
       <ListError errors={errors} prefix="skills" />
       {value.map((s, i) => {
@@ -394,7 +397,7 @@ export function SkillsEditor({ value, onChange, errors = {}, idPrefix = 'sk', di
             <div className="flex-1 min-w-0 grid gap-2 sm:grid-cols-[1fr_7rem_1.4fr]">
               <div>
                 <label className="label" htmlFor={id('name')}>Skill</label>
-                <input id={id('name')} className="input" placeholder="CNC operation" value={s.name} onChange={(e) => update(i, { name: e.target.value })}
+                <input id={id('name')} className="input" maxLength={80} placeholder="CNC operation" value={s.name} onChange={(e) => update(i, { name: e.target.value })}
                   {...errProps(id('name'), err('name'))} />
                 <FieldError id={`${id('name')}-error`} text={err('name')} />
               </div>
@@ -416,7 +419,7 @@ export function SkillsEditor({ value, onChange, errors = {}, idPrefix = 'sk', di
       })}
       {value.length < 40 && (
         <button type="button" className="btn-secondary text-sm" onClick={() => onChange([...value, { _k: key(), name: '', weight: 3, keywordsText: '' }])} data-testid="skill-add">
-          <Plus size={15} /> Add a skill
+          <Plus size={15} /> Add a Skill
         </button>
       )}
     </fieldset>
@@ -460,7 +463,7 @@ export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', di
   const { update, remove, move } = useList(value, onChange)
   return (
     <fieldset className="space-y-3" data-testid="rounds-editor" disabled={disabled}>
-      <legend className="text-sm font-semibold text-slate-900">Interview rounds</legend>
+      <legend className="text-sm font-semibold text-slate-900">Interview Rounds</legend>
       <p className="text-xs text-slate-500">In order. Each round's scorecard lists what the interviewers mark (one line each).</p>
       <ListError errors={errors} prefix="rounds" />
       {value.map((r, i) => {
@@ -472,7 +475,7 @@ export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', di
               <div className="flex-1 min-w-0 grid gap-2 sm:grid-cols-4">
                 <div className="sm:col-span-2">
                   <label className="label" htmlFor={id('name')}>Round {i + 1}</label>
-                  <input id={id('name')} className="input" placeholder="Trade test" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
+                  <input id={id('name')} className="input" maxLength={100} placeholder="Trade test" value={r.name} onChange={(e) => update(i, { name: e.target.value })}
                     {...errProps(id('name'), err('name'))} />
                   <FieldError id={`${id('name')}-error`} text={err('name')} />
                 </div>
@@ -484,7 +487,7 @@ export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', di
                 </div>
                 <div>
                   <label className="label" htmlFor={id('minutes')}>Minutes</label>
-                  <input id={id('minutes')} type="number" min="5" max="480" className="input" value={r.minutes} onChange={(e) => update(i, { minutes: e.target.value })}
+                  <input id={id('minutes')} type="number" min="5" max="480" step="1" inputMode="numeric" className="input" value={r.minutes} onChange={(e) => update(i, { minutes: e.target.value })}
                     {...errProps(id('minutes'), err('minutes'))} />
                   <FieldError id={`${id('minutes')}-error`} text={err('minutes')} />
                 </div>
@@ -512,11 +515,34 @@ export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', di
       {value.length < 10 && (
         <button type="button" className="btn-secondary text-sm" data-testid="round-add"
           onClick={() => onChange([...value, { _k: key(), name: '', kind: 'hr', minutes: 30, mode: 'in_person', interviewer_ids: [], scorecardText: '' }])}>
-          <Plus size={15} /> Add a round
+          <Plus size={15} /> Add a Round
         </button>
       )}
     </fieldset>
   )
+}
+
+// Problems in the three editors before sending, keyed as the server keys them (recruit_vacancies.validate_*)
+export function editorErrors(questions = [], skills = [], rounds = []) {
+  const out = {}
+  questions.forEach((q, i) => {
+    const n = q.text.trim().length
+    if (n < 3 || n > 300) out[`questions.${i}.text`] = 'The question, 3 to 300 characters'
+    if (q.kind === 'choice' && csv(q.optionsText).length < 2) out[`questions.${i}.options`] = 'A choice needs at least two options'
+    if (q.ko) {
+      const val = q.koValue
+      const empty = Array.isArray(val) ? !val.length : !String(val ?? '').trim()
+      if (empty) out[`questions.${i}.knockout`] = 'The answer that passes'
+      else if (q.kind === 'number' && !Number.isFinite(Number(val))) out[`questions.${i}.knockout`] = 'The knock-out value is a number'
+    }
+  })
+  skills.forEach((s, i) => { if (!s.name.trim()) out[`skills.${i}.name`] = 'A skill needs a name' })
+  rounds.forEach((r, i) => {
+    if (!r.name.trim()) out[`rounds.${i}.name`] = 'A round needs a name'
+    const m = Number(r.minutes)
+    if (String(r.minutes).trim() !== '' && (!Number.isFinite(m) || m < 5 || m > 480)) out[`rounds.${i}.minutes`] = 'Minutes: 5 to 480'
+  })
+  return out
 }
 
 /* ─────────────────────────────────────────────── misc hooks */

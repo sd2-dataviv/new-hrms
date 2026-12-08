@@ -13,6 +13,8 @@ import { money } from '../services/money'
 import { useAuth } from '../context/AuthContext'
 import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
+import EmptyState from './EmptyState'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { FormError, blobError, splitErrors } from './expenseCommon'
 import { dateText, downloadFile } from './taxCommon'
 
@@ -38,6 +40,7 @@ const RATES = [
 ]
 const FILE_TYPES = /\.(pdf|jpe?g|png)$/i
 const MAX_FILE = 5 * 1024 * 1024
+const fieldMsg = (id, text) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
 const pill = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap'
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -76,7 +79,7 @@ function RatesReviewBanner() {
   const confirm = useMutation({
     mutationFn: () => api.post('/api/compliance/rates-review', { note: note.trim() || null }).then((r) => r.data),
     onSuccess: () => { toast.success('Statutory rates confirmed as checked'); setNote(''); qc.invalidateQueries({ queryKey: ['dues', 'review'] }) },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => toast.error(errorText(e, 'Could not confirm the rates check')),
   })
   if (!q.data) return null
   if (!q.data.due) {
@@ -84,7 +87,7 @@ function RatesReviewBanner() {
     return l ? <p className="text-xs text-slate-500" data-testid="rates-review-last">Statutory rates last checked on {dateText(l.at)}{l.by ? ` by ${l.by}` : ''}{l.note ? `: ${l.note}` : ''}</p> : null
   }
   return (
-    <form className="card p-4 border-amber-200 bg-amber-50/60 space-y-2" data-testid="rates-review-banner"
+    <form className="card p-4 border-amber-200 bg-amber-50/60 space-y-2" data-testid="rates-review-banner" noValidate
       onSubmit={(e) => { e.preventDefault(); confirm.mutate() }}>
       <p className="flex items-start gap-2 text-sm text-amber-900">
         <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -96,7 +99,7 @@ function RatesReviewBanner() {
           <input id="rr-note" className="input" maxLength={300} placeholder="e.g. PT slabs for Maharashtra updated" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
         <button className="btn-primary" disabled={confirm.isPending}>
-          {confirm.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Confirm checked
+          {confirm.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Confirm Checked
         </button>
       </div>
     </form>
@@ -108,10 +111,12 @@ function RatesReviewBanner() {
 function ChallanForm({ due, onDone, onCancel }) {
   const qc = useQueryClient()
   const tds = TDS_KINDS.includes(due.kind)
-  const [f, setF] = useState({ amount: String(leftOf(due) || ''), paid_on: todayIso(), reference: '', bsr_code: '', serial: '', note: '' })
+  const [start] = useState(() => ({ amount: String(leftOf(due) || ''), paid_on: todayIso(), reference: '', bsr_code: '', serial: '', note: '' }))
+  const [f, setF] = useState(start)
   const [file, setFile] = useState(null)
   const [errs, setErrs] = useState({ fields: {}, text: '' })
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setErrs((x) => ({ ...x, fields: { ...x.fields, [k]: undefined } })) }
+  const dirty = !!file || JSON.stringify(f) !== JSON.stringify(start)
   const bsr = f.bsr_code.replace(/\D/g, '')
   const serial = f.serial.replace(/\D/g, '')
   const cin = tds && bsr.length === 7 && serial && serial.length <= 5 && /^\d{4}-\d{2}-\d{2}$/.test(f.paid_on)
@@ -126,50 +131,57 @@ function ChallanForm({ due, onDone, onCancel }) {
       return api.post(`/api/compliance/dues/${due.id}/challans`, fd).then((r) => r.data)
     },
     onSuccess: (r) => { toast.success(`Challan added: ${what(r)} ${monthOf(r)}`); refreshDues(qc); onDone() },
-    onError: (e) => setErrs(splitErrors(e, shown, 'Could not add the challan')),
+    onError: (e) => { setErrs(splitErrors(e, shown, 'Could not add the challan')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (file && (!FILE_TYPES.test(file.name || '') || file.size > MAX_FILE)) {
-      setErrs({ fields: { file: 'A PDF, JPG or PNG of at most 5 MB' }, text: '' })
-      return
+    // The server's checks (statutory_dues.clean_challan)
+    const fields = checkForm(f, { amount: { required: true, requiredText: 'The amount paid' }, paid_on: { required: true, requiredText: 'The day it was paid', notFuture: true }, note: { max: 300 } })
+    if (!fields.amount && !(Number(f.amount) > 0)) fields.amount = 'More than 0'
+    if (tds) {
+      if (bsr.length !== 7) fields.bsr_code = "The bank's 7-digit BSR code (on the challan)"
+      if (serial.length < 1 || serial.length > 5) fields.serial = 'The challan serial number (up to 5 digits)'
+    } else if (!/^[A-Za-z0-9/-]{4,40}$/.test(f.reference.replace(/\s/g, ''))) {
+      fields.reference = { pf: 'The TRRN on the PF challan', esi: 'The ESI challan number' }[due.kind] || 'The receipt number'
     }
-    setErrs({ fields: {}, text: '' })
+    if (file && (!FILE_TYPES.test(file.name || '') || file.size > MAX_FILE)) fields.file = 'A PDF, JPG or PNG of at most 5 MB'
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
     save.mutate()
   }
   const id = (k) => `ch-${due.id}-${k}`
-  const err = (k) => (errs.fields[k] ? <p className="mt-1 text-xs text-red-700" id={`${id(k)}-err`}>{errs.fields[k]}</p> : null)
-  const aria = (k) => (errs.fields[k] ? { 'aria-invalid': true, 'aria-describedby': `${id(k)}-err` } : {})
+  const err = (k) => fieldMsg(id(k), errs.fields[k])
+  const aria = (k) => invalidProps(id(k), errs.fields[k])
   return (
     <form className="space-y-3 p-3 rounded-lg border border-slate-200 bg-slate-50/60" onSubmit={submit} noValidate data-testid={`challan-form-${due.id}`}>
-      <p className="text-sm font-medium text-slate-800">Add a challan: {what(due)}, {monthOf(due)}</p>
+      <p className="text-sm font-medium text-slate-800 [overflow-wrap:anywhere]">Add a Challan: {what(due)}, {monthOf(due)}</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {tds ? (<>
           <div>
-            <label className="label" htmlFor={id('bsr_code')}>BSR code</label>
+            <label className="label label-req" htmlFor={id('bsr_code')}>BSR code</label>
             <input id={id('bsr_code')} className="input" inputMode="numeric" maxLength={7} placeholder="7 digits" value={f.bsr_code} onChange={set('bsr_code')} {...aria('bsr_code')} />
             {err('bsr_code')}
           </div>
           <div>
-            <label className="label" htmlFor={id('serial')}>Challan serial</label>
+            <label className="label label-req" htmlFor={id('serial')}>Challan serial</label>
             <input id={id('serial')} className="input" inputMode="numeric" maxLength={5} placeholder="Up to 5 digits" value={f.serial} onChange={set('serial')} {...aria('serial')} />
             {err('serial')}
           </div>
         </>) : (
           <div>
-            <label className="label" htmlFor={id('reference')}>{REF_LABEL[due.kind] || 'Receipt number'}</label>
+            <label className="label label-req" htmlFor={id('reference')}>{REF_LABEL[due.kind] || 'Receipt number'}</label>
             <input id={id('reference')} className="input" maxLength={40} value={f.reference} onChange={set('reference')} {...aria('reference')} />
             {err('reference')}
           </div>
         )}
         <div>
-          <label className="label" htmlFor={id('paid_on')}>Date paid</label>
+          <label className="label label-req" htmlFor={id('paid_on')}>Date paid</label>
           <input id={id('paid_on')} type="date" className="input" max={todayIso()} value={f.paid_on} onChange={set('paid_on')} {...aria('paid_on')} />
           {err('paid_on')}
         </div>
         <div>
-          <label className="label" htmlFor={id('amount')}>Amount (₹)</label>
-          <input id={id('amount')} type="number" step="0.01" min="0.01" className="input" value={f.amount} onChange={set('amount')} {...aria('amount')} />
+          <label className="label label-req" htmlFor={id('amount')}>Amount (₹)</label>
+          <input id={id('amount')} type="number" inputMode="decimal" step="0.01" min="0.01" className="input" value={f.amount} onChange={set('amount')} {...aria('amount')} />
           {err('amount')}
         </div>
       </div>
@@ -186,14 +198,14 @@ function ChallanForm({ due, onDone, onCancel }) {
         </div>
         <div>
           <label className="label" htmlFor={id('file')}>Challan or receipt (optional: PDF, JPG, PNG, 5 MB)</label>
-          <input id={id('file')} type="file" accept=".pdf,.jpg,.jpeg,.png" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] || null)} {...aria('file')} />
+          <input id={id('file')} type="file" accept=".pdf,.jpg,.jpeg,.png" className="block w-full text-sm" onChange={(e) => { setFile(e.target.files?.[0] || null); setErrs((x) => ({ ...x, fields: { ...x.fields, file: undefined } })) }} {...aria('file')} />
           {err('file')}
         </div>
       </div>
       <FormError text={errs.text} testid={`challan-error-${due.id}`} />
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save challan</button>
-        <button type="button" className="btn-secondary" onClick={onCancel}><X size={15} /> Cancel</button>
+        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save Challan'}</button>
+        <button type="button" className="btn-secondary" onClick={() => { if (confirmDiscard(dirty)) onCancel() }}><X size={15} /> Cancel</button>
       </div>
     </form>
   )
@@ -284,17 +296,17 @@ function Register() {
           </select>
         </div>
         <button type="button" className="btn-secondary sm:ml-auto" onClick={ptSummary} disabled={busyPt}>
-          {busyPt ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />} PT summary (Excel)
+          {busyPt ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />} PT Summary (Excel)
         </button>
       </div>
       <div data-testid="dues-register">
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the dues" compact />
         ) : rows.length === 0 ? (
-          <p className="text-sm text-slate-500 card p-4" data-testid="dues-empty">No dues for {MONTHS[ym.month - 1]} {ym.year}{kind || status ? ' with these filters' : ''}. They are worked out from the month's final payslips.</p>
+          <div className="card"><EmptyState icon={Receipt} testid="dues-empty" title="No Dues for This Month" text={`No dues for ${MONTHS[ym.month - 1]} ${ym.year}${kind || status ? ' with these filters' : ''}. They are worked out from the month's final payslips.`} /></div>
         ) : (
           <div className="card overflow-x-auto">
-            <table className="w-full text-sm min-w-[980px]" data-testid="dues-table">
+            <table className="w-full min-w-full text-sm sm:min-w-[980px]" data-testid="dues-table">
               <thead className="table-head">
                 <tr>
                   {['Kind', 'Month', 'Amount', 'People', 'Due date', 'Status', 'Paid'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}
@@ -335,7 +347,7 @@ function Register() {
                       <td className="px-3 py-3 text-right">
                         {adding !== d.id && (
                           <button type="button" className="btn-secondary text-xs whitespace-nowrap" onClick={() => setAdding(d.id)} aria-label={`Add a challan for ${what(d)} ${monthOf(d)}`}>
-                            <Plus size={13} /> Add challan
+                            <Plus size={13} /> Add Challan
                           </button>
                         )}
                       </td>
@@ -370,6 +382,7 @@ function Calendar() {
   const items = q.data ? [
     ...q.data.dues.map((d) => ({ key: `d${d.id}`, date: d.due_date, label: `${what(d)} for ${monthOf(d)}`, sub: Number(leftOf(d)) > 0 && !['paid', 'late'].includes(d.status) ? `${inr(leftOf(d))} to pay` : inr(d.amount), chip: <DueStatusChip status={d.status} /> })),
     ...q.data.returns.map((r, i) => ({ key: `r${i}`, date: r.due_date, label: r.label, sub: 'File on the TIN / TRACES portal', chip: <span className={`${pill} bg-sky-50 text-sky-700`}>{r.kind === 'certificate' ? 'Certificate' : 'Return'}</span> })),
+    ...(q.data.licences || []).map((l) => ({ key: `l${l.agency_id}`, date: l.date, label: `${l.agency}: contract labour licence ends`, sub: l.licence_no ? `Licence ${l.licence_no}` : 'Renew it before this day', chip: <span className={`${pill} bg-amber-50 text-amber-700`}>Licence</span> })),
   ].sort((a, b) => a.date.localeCompare(b.date)) : []
   return (
     <div className="space-y-3" data-testid="dues-calendar">
@@ -377,7 +390,7 @@ function Calendar() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the calendar" compact />
       ) : items.length === 0 ? (
-        <p className="text-sm text-slate-500 card p-4">Nothing falls due in {MONTHS[ym.month - 1]} {ym.year}.</p>
+        <div className="card"><EmptyState icon={CalendarDays} compact title="Nothing Falls Due" text={`Nothing falls due in ${MONTHS[ym.month - 1]} ${ym.year}.`} /></div>
       ) : (
         <ul className="card divide-y divide-slate-100">
           {items.map((it) => (
@@ -401,7 +414,18 @@ const DEDUCTOR_KEYS = [
 ]
 const MAXLEN = {
   address1: 25, address2: 25, address3: 25, address4: 25, address5: 25, person_address1: 25, person_designation: 20,
-  person_name: 75, email: 75, person_email: 75, pin: 6, person_pin: 6, phone: 10, person_phone: 10, person_pan: 10, gstin: 15,
+  person_name: 75, email: 75, person_email: 75, pin: 6, person_pin: 6, phone: 15, person_phone: 15, person_pan: 10, gstin: 15,
+}
+// The server's checks (form138.clean_deductor)
+function deductorProblems(f) {
+  const out = checkForm(f, Object.fromEntries(Object.entries(MAXLEN).map(([k, max]) => [k, { max }])))
+  const v = (k) => String(f[k] || '').trim()
+  for (const k of ['pin', 'person_pin']) if (!out[k] && v(k) && !/^[1-9]\d{5}$/.test(v(k))) out[k] = 'A 6-digit PIN code'
+  for (const k of ['phone', 'person_phone']) if (!out[k] && v(k) && v(k).replace(/\D/g, '').length < 10) out[k] = '10 digits, without +91'
+  for (const k of ['email', 'person_email']) if (!out[k] && v(k) && !/^[^@\s^]+@[^@\s^]+\.[^@\s^]+$/.test(v(k))) out[k] = 'An email address'
+  if (!out.person_pan && v('person_pan') && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v('person_pan').toUpperCase())) out.person_pan = 'A PAN such as ABCDE1234F'
+  if (!out.gstin && v('gstin') && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(v('gstin').toUpperCase())) out.gstin = 'A 15-character GSTIN'
+  return out
 }
 const pickDeductor = (d) => Object.fromEntries(DEDUCTOR_KEYS.map((k) => [k, d?.[k] ?? (k === 'deductor_type' ? 'K' : '')]))
 
@@ -420,13 +444,20 @@ function DeductorForm({ view, onSaved }) {
       qc.setQueryData(['dues', 'deductor'], r)
       onSaved()
     },
-    onError: (e) => setErrs(splitErrors(e, DEDUCTOR_KEYS, 'Could not save the deductor details')),
+    onError: (e) => { setErrs(splitErrors(e, DEDUCTOR_KEYS, 'Could not save the deductor details')); focusFirstError() },
   })
+  const submit = (e) => {
+    e.preventDefault()
+    const fields = deductorProblems(f)
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const label = (k) => view.labels?.[k] || k.replace(/_/g, ' ')
   const field = (k) => {
     const id = `td-${k}`
     const err = errs.fields[k]
-    const common = { id, className: 'input', value: f[k], onChange: (e) => setF({ ...f, [k]: e.target.value }), ...(err ? { 'aria-invalid': true, 'aria-describedby': `${id}-err` } : {}) }
+    const common = { id, className: 'input', value: f[k], onChange: (e) => { setF({ ...f, [k]: e.target.value }); setErrs((x) => ({ ...x, fields: { ...x.fields, [k]: undefined } })) }, ...invalidProps(id, err) }
     let input
     if (k === 'state' || k === 'person_state') {
       input = <select {...common}><option value="">Select…</option>{(view.states || []).map((s) => <option key={s} value={s}>{s}</option>)}</select>
@@ -434,26 +465,26 @@ function DeductorForm({ view, onSaved }) {
       input = <select {...common}>{Object.entries(view.types || { K: 'Company' }).map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select>
     } else {
       const numeric = ['pin', 'person_pin', 'phone', 'person_phone'].includes(k)
-      input = <input {...common} maxLength={MAXLEN[k]} inputMode={numeric ? 'numeric' : undefined} type={k.endsWith('email') ? 'email' : 'text'} />
+      input = <input {...common} maxLength={MAXLEN[k]} inputMode={numeric ? 'numeric' : k.endsWith('email') ? 'email' : undefined} type={k.endsWith('email') ? 'email' : 'text'} />
     }
     return (
-      <div key={k}>
+      <div key={k} className="min-w-0">
         <label className="label" htmlFor={id}>{label(k)}</label>
         {input}
-        {err && <p className="mt-1 text-xs text-red-700" id={`${id}-err`}>{err}</p>}
+        {fieldMsg(id, err)}
       </div>
     )
   }
   const company = DEDUCTOR_KEYS.filter((k) => !k.startsWith('person_'))
   const person = DEDUCTOR_KEYS.filter((k) => k.startsWith('person_'))
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }} noValidate data-testid="deductor-form">
+    <form className="space-y-3" onSubmit={submit} noValidate data-testid="deductor-form">
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">The company</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{company.map(field)}</div>
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">The person responsible for deducting TDS</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{person.map(field)}</div>
       <FormError text={errs.text} />
-      <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save deductor details</button>
+      <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save Deductor Details'}</button>
     </form>
   )
 }
@@ -475,10 +506,10 @@ function DeductorCard({ openSignal, notice, onSaved }) {
   return (
     <section ref={ref} className="card p-4 space-y-3" aria-labelledby="deductor-title" data-testid="deductor-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="deductor-title" className="font-semibold text-slate-800 flex items-center gap-2"><ShieldCheck size={16} className="text-brand-600" aria-hidden="true" /> TDS deductor details</h3>
+        <h3 id="deductor-title" className="font-semibold text-slate-800 flex items-center gap-2"><ShieldCheck size={16} className="text-brand-600" aria-hidden="true" /> TDS Deductor Details</h3>
         {d && (
           <button type="button" className="btn-secondary text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? <><X size={14} /> Close</> : 'Edit details'}
+            {open ? <><X size={14} /> Close</> : 'Edit Details'}
           </button>
         )}
       </div>
@@ -489,7 +520,7 @@ function DeductorCard({ openSignal, notice, onSaved }) {
       ) : d && (<>
         <dl className="grid gap-2 sm:grid-cols-3 text-sm">
           {[['TAN', d.tan], ['PAN', d.pan], ['Name', d.name]].map(([k, v]) => (
-            <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium text-slate-900 break-words">{v || <span className="text-amber-700">Not set</span>}</dd></div>
+            <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{k}</dt><dd className="font-medium text-slate-900 [overflow-wrap:anywhere]">{v || <span className="text-amber-700">Not set</span>}</dd></div>
           ))}
         </dl>
         {notice && <FormError text={notice} testid="deductor-notice" />}
@@ -600,22 +631,22 @@ function Quarter() {
             {QUARTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </div>
-        <div className="min-w-[15rem]">
+        <div className="w-full sm:w-auto sm:min-w-[15rem]">
           <label className="label" htmlFor="dq-token">Token number of the previous regular statement (15 digits)</label>
           <input id="dq-token" className="input py-1.5" inputMode="numeric" maxLength={15} placeholder="Optional" value={token}
-            onChange={(e) => setToken(e.target.value.replace(/\D/g, ''))} {...(fileErr.token ? { 'aria-invalid': true, 'aria-describedby': 'dq-token-err' } : {})} />
-          {fileErr.token && <p className="mt-1 text-xs text-red-700" id="dq-token-err">{fileErr.token}</p>}
+            onChange={(e) => setToken(e.target.value.replace(/\D/g, ''))} {...invalidProps('dq-token', fileErr.token)} />
+          {fieldMsg('dq-token', fileErr.token)}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-primary" onClick={() => download('txt', '')} disabled={!!busy}>
-          {spin('txt')} Download Form 138 file (FVU-ready, Q1–Q3)
+          {spin('txt')} Download Form 138 File (FVU-ready, Q1–Q3)
         </button>
         <button type="button" className="btn-secondary" onClick={() => download('xlsx', '')} disabled={!!busy}>
-          {spin('xlsx')} Download quarter data (Excel)
+          {spin('xlsx')} Download Quarter Data (Excel)
         </button>
         <button type="button" className="btn-secondary" onClick={() => download('cleartax', '')} disabled={!!busy} data-testid="cleartax-24q">
-          {spin('cleartax')} ClearTax TDS import (24Q, Excel)
+          {spin('cleartax')} ClearTax TDS Import (24Q, Excel)
         </button>
       </div>
       <FormError text={fileErr.text} testid="form138-error" />
@@ -629,7 +660,7 @@ function Quarter() {
       </p>
       <div className="space-y-1.5" data-testid="form140">
         <button type="button" className="btn-secondary" onClick={() => download('txt140', '')} disabled={!!busy} data-testid="form140-download">
-          {spin('txt140')} Download Form 140 file (contractors and fees, FVU-ready)
+          {spin('txt140')} Download Form 140 File (contractors and fees, FVU-ready)
         </button>
         {ns.data && <NsChecks c={ns.data} />}
         <FormError text={err140} testid="form140-error" />
@@ -639,7 +670,7 @@ function Quarter() {
         </p>
       </div>
       {need && (
-        <form className="card p-4 border-amber-200 bg-amber-50/60 space-y-2" data-testid="tds-note-box"
+        <form className="card p-4 border-amber-200 bg-amber-50/60 space-y-2" data-testid="tds-note-box" noValidate
           onSubmit={(e) => { e.preventDefault(); if (note.trim().length >= 5) download(need.kind, note.trim()) }}>
           <FormError text={need.text} />
           <label className="label" htmlFor="dq-note">Why are they different?</label>
@@ -647,7 +678,7 @@ function Quarter() {
             placeholder="e.g. the March challan is paid in April" aria-describedby="dq-note-hint" />
           <p id="dq-note-hint" className="text-xs text-slate-500">At least 5 characters. The note is kept with the download in the audit log.</p>
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" disabled={!!busy || note.trim().length < 5}>{spin(need.kind)} Download with this note</button>
+            <button className="btn-primary" disabled={!!busy || note.trim().length < 5}>{spin(need.kind)} Download with This Note</button>
             <button type="button" className="btn-secondary" onClick={() => setNeed(null)}><X size={15} /> Cancel</button>
           </div>
         </form>
@@ -677,13 +708,13 @@ function Quarter() {
           )}
         </div>
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[560px]" data-testid="tds-challans">
+          <table className="w-full min-w-full text-sm sm:min-w-[560px]" data-testid="tds-challans">
             <thead className="table-head"><tr>{['Month', 'CIN', 'Date paid', 'Amount'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {q.data.challans.length === 0 ? <tr><td colSpan={4} className="px-3 py-3 text-slate-400">No TDS challans in this quarter.</td></tr>
+              {q.data.challans.length === 0 ? <tr><td colSpan={4}><EmptyState icon={Receipt} compact title="No TDS Challans" text="No TDS challans in this quarter. Record them on the Register." /></td></tr>
                 : q.data.challans.map((x, i) => (
                   <tr key={i}>
-                    <td className="px-3 py-2">{x.month}</td><td className="px-3 py-2 font-mono" dir="ltr">{x.cin}</td>
+                    <td className="px-3 py-2">{x.month}</td><td className="px-3 py-2 font-mono whitespace-nowrap" dir="ltr">{x.cin}</td>
                     <td className="px-3 py-2">{dateText(x.paid_on)}</td><td className="px-3 py-2">{inr(x.amount)}</td>
                   </tr>
                 ))}
@@ -703,26 +734,35 @@ function RatesForm({ initial }) {
   const qc = useQueryClient()
   const [f, setF] = useState(() => Object.fromEntries(RATES.map(([k]) => [k, initial?.[k] ?? ''])))
   const [errs, setErrs] = useState({ fields: {}, text: '' })
+  const MAX = { tds_interest_month: 10, tds_234e_day: 10000, pf_interest_year: 100, pf_damages_year: 100, esi_interest_year: 100 }
+  const submit = (e) => {
+    e.preventDefault()
+    const fields = checkForm(f, Object.fromEntries(RATES.map(([k]) => [k, { minNum: 0, maxNum: MAX[k] }])))
+    setErrs({ fields, text: '' })
+    if (Object.keys(fields).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.put('/api/compliance/dues/settings', Object.fromEntries(RATES.filter(([k]) => f[k] !== '').map(([k]) => [k, Number(f[k])]))).then((r) => r.data),
     onSuccess: (r) => { toast.success('Late-cost rates saved'); setErrs({ fields: {}, text: '' }); qc.setQueryData(['dues', 'settings'], r); qc.invalidateQueries({ queryKey: ['dues', 'register'] }) },
-    onError: (e) => setErrs(splitErrors(e, RATES.map(([k]) => k), 'Could not save the rates')),
+    onError: (e) => { setErrs(splitErrors(e, RATES.map(([k]) => k), 'Could not save the rates')); focusFirstError() },
   })
   return (
-    <form className="card p-4 space-y-3" data-testid="dues-rates" onSubmit={(e) => { e.preventDefault(); save.mutate() }} noValidate>
+    <form className="card p-4 space-y-3" data-testid="dues-rates" onSubmit={submit} noValidate>
       <p className="text-sm text-slate-600 flex items-start gap-1.5"><Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> Estimates only — confirm with your advisor.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {RATES.map(([k, label, step]) => (
           <div key={k}>
             <label className="label" htmlFor={`dr-${k}`}>{label}</label>
-            <input id={`dr-${k}`} type="number" min="0" step={step} className="input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}
-              {...(errs.fields[k] ? { 'aria-invalid': true, 'aria-describedby': `dr-${k}-err` } : {})} />
-            {errs.fields[k] && <p className="mt-1 text-xs text-red-700" id={`dr-${k}-err`}>{errs.fields[k]}</p>}
+            <input id={`dr-${k}`} type="number" inputMode="decimal" min="0" max={MAX[k]} step={step} className="input" value={f[k]}
+              onChange={(e) => { setF({ ...f, [k]: e.target.value }); setErrs((x) => ({ ...x, fields: { ...x.fields, [k]: undefined } })) }}
+              {...invalidProps(`dr-${k}`, errs.fields[k])} />
+            {fieldMsg(`dr-${k}`, errs.fields[k])}
           </div>
         ))}
       </div>
       <FormError text={errs.text} />
-      <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save rates</button>
+      <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save Rates'}</button>
     </form>
   )
 }
@@ -736,7 +776,7 @@ function Rates() {
 
 /* ─────────────────────────────────────────────────────────────── the tab */
 
-const VIEWS = [['register', 'Register', Receipt], ['calendar', 'Calendar', CalendarDays], ['quarter', 'Cross-checks & quarter', ListChecks], ['rates', 'Late-cost rates', Info]]
+const VIEWS = [['register', 'Register', Receipt], ['calendar', 'Calendar', CalendarDays], ['quarter', 'Cross-checks & Quarter', ListChecks], ['rates', 'Late-cost Rates', Info]]
 
 export default function StatutoryDues() {
   const [view, setView] = useState('register')
@@ -778,9 +818,9 @@ export function DueSoonCard() {
     <section className="card p-4 space-y-3" aria-labelledby="due-soon-title" data-testid="due-soon-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="due-soon-title" className="section-title mb-0 flex items-center gap-2">
-          <Receipt size={16} className="text-brand-600" aria-hidden="true" /> Due this week
+          <Receipt size={16} className="text-brand-600" aria-hidden="true" /> Due This Week
         </h2>
-        <Link to="/compliance?tab=dues" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline" data-testid="due-soon-all">Open dues</Link>
+        <Link to="/compliance?tab=dues" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline" data-testid="due-soon-all">Open Dues</Link>
       </div>
       <ul className="divide-y divide-slate-100">
         {items.slice(0, 6).map((d) => (

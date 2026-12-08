@@ -3,7 +3,7 @@
 export default {
   en: {
     // Pairing
-    'kiosk.pairTitle': 'Pair this tablet as a kiosk',
+    'kiosk.pairTitle': 'Pair This Tablet as a Kiosk',
     'kiosk.pairHint': 'HR gets the 6-digit code from {where}.',
     'kiosk.pairWhere': 'Attendance → Kiosks',
     'kiosk.pairingCode': 'Pairing code',
@@ -11,16 +11,16 @@ export default {
     'kiosk.pairFailed': 'Pairing failed.',
     'kiosk.noConnection': 'No connection.',
     // Punches
-    'kiosk.action.in': 'Punch in',
-    'kiosk.action.break_start': 'Start break',
-    'kiosk.action.break_end': 'End break',
-    'kiosk.action.out': 'Punch out',
+    'kiosk.action.in': 'Punch In',
+    'kiosk.action.break_start': 'Start Break',
+    'kiosk.action.break_end': 'End Break',
+    'kiosk.action.out': 'Punch Out',
     'kiosk.state.out': 'You are punched out.',
     'kiosk.state.in': 'You are punched in.',
     'kiosk.state.break': 'You are on a break.',
     'kiosk.tapWhat': 'Tap what you are doing.',
     'kiosk.hello': 'Hello, {name}',
-    'kiosk.notMe': 'Not me',
+    'kiosk.notMe': 'Not Me',
     'kiosk.punchedAt': '{name}: {action} at {time}{flag}',
     'kiosk.flagged': ' (flagged: {reason})',
     'kiosk.punchFailed': 'The punch failed.',
@@ -29,13 +29,13 @@ export default {
     'kiosk.lookAtCamera': 'Look at the camera',
     // Offline
     'kiosk.offline': "Offline: faces can't be recognised right now.",
-    'kiosk.tapToRecord': 'Tap to record your attendance',
+    'kiosk.tapToRecord': 'Tap to Record Your Attendance',
     'kiosk.noPicture': 'The camera has no picture yet.',
     'kiosk.savedOffline': 'Saved. It will be recognised when the kiosk is back online.',
     'kiosk.couldNotSave': 'Could not save.',
     'kiosk.waiting': '{count} waiting to send',
     'kiosk.notMatched': ', {count} not matched',
-    'kiosk.clear': 'clear',
+    'kiosk.clear': 'Clear',
   },
   hi: {
     'kiosk.pairTitle': 'इस टैबलेट को कियोस्क बनाएँ',

@@ -12,6 +12,18 @@ from app.models.employee import Employee
 router = APIRouter(prefix="/audit", tags=["Audit"])
 
 
+def masked_details(db: Session, viewer: Employee, log: AuditLog):
+    """37 A4: an employee edit's sensitive old / new values, hidden from HR who may not see them."""
+    d = log.details
+    if log.action != "employee_updated" or not isinstance(d, dict) or not isinstance(d.get("changes"), dict):
+        return d
+    from app.services import field_security
+    sid = int(log.resource_id) if (log.resource_id or "").isdigit() else None
+    changes = {k: (v if field_security.can_see(db, viewer, k, sid) else {"from": field_security.DOTS, "to": field_security.DOTS})
+               for k, v in d["changes"].items()}
+    return {**d, "changes": changes}
+
+
 @router.get("/logs")
 def get_audit_logs(
     limit: int = Query(50, le=200),
@@ -56,7 +68,7 @@ def get_audit_logs(
                 "resource_id":   log.resource_id,
                 "ip_address":    log.ip_address,
                 "user_agent":    log.user_agent,
-                "details":       log.details,
+                "details":       masked_details(db, current_user, log),
                 "timestamp":     log.timestamp.isoformat() if log.timestamp else None,
             }
             for log in logs

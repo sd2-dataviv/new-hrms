@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, AlertTriangle, Clock, Lock, Mail, XCircle } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, Clock, Lock, Mail, SearchX, XCircle } from 'lucide-react'
+import EmptyState from './EmptyState'
 import api from '../services/api'
 import { blobError } from './expenseCommon'
 import { fmtDay } from './journeyCommon'
@@ -214,7 +215,7 @@ export function ResultTable({ result, testid = 'rb-table', caption }) {
           </tfoot>
         )}
       </table>
-      {!rows.length && <p className="p-4 text-sm text-slate-500" data-testid={`${testid}-empty`}>No rows match.</p>}
+      {!rows.length && <EmptyState compact icon={SearchX} title="No Rows Match" text="Change the filters to see rows here." testid={`${testid}-empty`} />}
     </div>
   )
 }

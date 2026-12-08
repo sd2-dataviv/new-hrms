@@ -12,7 +12,7 @@ test('wrong password is refused', async ({ page }) => {
   await page.goto('/login')
   await page.locator('#email').fill(ACCOUNTS.admin.email)
   await page.locator('#password').fill('not-the-password')
-  await page.getByRole('button', { name: 'Sign in', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Sign In', exact: true }).last().click()
   await expect(page).toHaveURL(/\/login/)
 })
 

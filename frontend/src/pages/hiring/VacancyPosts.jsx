@@ -4,6 +4,8 @@ import { Building2, Download, ExternalLink, Loader2, Megaphone, Pencil, QrCode, 
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
+import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../../services/validate'
+import EmptyState from '../../components/EmptyState'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import { Modal } from '../../components/salaryCommon'
@@ -34,7 +36,7 @@ function PostStatus({ status }) {
 
 export function KitDialog({ kit, onClose }) {
   return (
-    <Modal title={`Post by hand: ${CHANNELS[kit.channel] || cap(kit.channel)}`} titleId="kit-title" onClose={onClose} wide testid="kit-dialog">
+    <Modal title={`Post by Hand: ${CHANNELS[kit.channel] || cap(kit.channel)}`} titleId="kit-title" onClose={onClose} wide testid="kit-dialog">
       <div className="space-y-4 text-sm">
         <div>
           <p className="label">Tracked apply link (applicants from it count for {CHANNELS[kit.channel] || kit.channel})</p>
@@ -48,8 +50,8 @@ export function KitDialog({ kit, onClose }) {
                 <li key={x.lang} className="rounded-lg border border-slate-200 p-3 space-y-2" lang={x.lang} data-testid={`kit-text-${x.lang}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-medium text-slate-900 flex-1 min-w-0">{LANG_NAME[x.lang] || x.lang}</p>
-                    <CopyButton text={x.share} label="Copy short message" />
-                    <CopyButton text={full} label="Copy full text" />
+                    <CopyButton text={x.share} label="Copy Short Message" />
+                    <CopyButton text={full} label="Copy Full Text" />
                   </div>
                   <div dir={dirOf(x.lang)} className="space-y-1">
                     <p className="font-medium break-words">{x.title}</p>
@@ -85,30 +87,31 @@ function PostDialog({ vacancyId, info, onClose, onKit }) {
   const post = useMutation({
     mutationFn: () => api.post(`${BASE}/vacancies/${vacancyId}/post`, { channels: picked }).then((r) => r.data),
     onSuccess: (r) => { setResult(r.posts); qc.invalidateQueries({ queryKey: ['hiring', 'posts', vacancyId] }) },
-    onError: (e) => setErr(splitErrors(e, ['channels'], 'Could not post')),
+    onError: (e) => { setErr(splitErrors(e, ['channels'], 'Could not post the vacancy')); focusFirstError() },
   })
-  const toggle = (c) => setPicked(picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c])
+  const toggle = (c) => { setPicked(picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c]); setErr({ fields: {}, text: '' }) }
+  const close = () => (result || confirmDiscard(picked.length > 0)) && onClose()
   return (
-    <Modal title="Post this vacancy" titleId="post-title" onClose={onClose} testid="post-dialog">
+    <Modal title="Post This Vacancy" titleId="post-title" onClose={close} testid="post-dialog">
       {result ? (
         <div className="space-y-3">
           <ul className="space-y-2">
             {result.map((p) => (
               <li key={p.channel} className="rounded-lg border border-slate-200 p-2.5 text-sm space-y-1" data-testid="post-result">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium flex-1">{CHANNELS[p.channel] || cap(p.channel)}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium flex-1 min-w-0">{CHANNELS[p.channel] || cap(p.channel)}</span>
                   <PostStatus status={p.status} />
                   {p.kit && <button type="button" className="btn-secondary text-xs" onClick={() => onKit(p.kit)} data-testid="post-result-kit"><QrCode size={14} /> Kit</button>}
                 </div>
-                {(p.message || p.error) && <p className={`text-xs ${p.error ? 'text-red-700' : 'text-slate-500'}`}>{p.error || p.message}</p>}
+                {(p.message || p.error) && <p className={`text-xs [overflow-wrap:anywhere] ${p.error ? 'text-red-700' : 'text-slate-500'}`}>{p.error || p.message}</p>}
               </li>
             ))}
           </ul>
           <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
         </div>
       ) : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!picked.length) { setErr({ fields: { channels: 'Tick at least one channel' }, text: '' }); return } post.mutate() }}>
-          <fieldset className="space-y-1.5" {...errProps('post-channels', err.fields.channels)}>
+        <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!picked.length) { setErr({ fields: { channels: 'Tick at least one channel' }, text: '' }); focusFirstError(); return } post.mutate() }}>
+          <fieldset id="post-channels" tabIndex={-1} className="space-y-1.5" {...errProps('post-channels', err.fields.channels)}>
             <legend className="text-sm text-slate-600 mb-1">Where to post it</legend>
             {(info.channels || []).map((c) => {
               const portal = PORTALS.includes(c)
@@ -127,10 +130,10 @@ function PostDialog({ vacancyId, info, onClose, onKit }) {
           </fieldset>
           <FieldError id="post-channels-error" text={err.fields.channels} />
           <FormError text={err.text} />
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={post.isPending} data-testid="post-submit">
-              {post.isPending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Post
+              {post.isPending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} {post.isPending ? 'Posting…' : 'Post'}
             </button>
           </div>
         </form>
@@ -141,19 +144,37 @@ function PostDialog({ vacancyId, info, onClose, onKit }) {
 
 /* ─────────────────────────────────────────────── edit a post (address, cost, status) */
 
+// routers/recruit_channels.py PostUpdate
+const POST_RULES = {
+  url: { max: 500 },
+  cost: { number: true, minNum: 0, maxNum: 100_000_000 },
+  currency: { max: 3 },
+  external_id: { max: 120 },
+}
+
 function EditPost({ post, onClose }) {
   const qc = useQueryClient()
-  const [f, setF] = useState({ status: post.status, url: post.url || '', cost: post.cost ?? '', currency: post.currency || '', external_id: post.external_id || '' })
+  const [start] = useState(() => ({ status: post.status, url: post.url || '', cost: post.cost ?? '', currency: post.currency || '', external_id: post.external_id || '' }))
+  const [f, setF] = useState(start)
   const [err, setErr] = useState({ fields: {}, text: '' })
+  const dirty = Object.keys(start).some((k) => String(f[k]) !== String(start[k]))
+  const close = () => confirmDiscard(dirty) && onClose()
   const save = useMutation({
     mutationFn: () => api.put(`${BASE}/posts/${post.id}`, { status: f.status, url: f.url.trim(), cost: numOrNull(f.cost) ?? 0, currency: f.currency.trim() || null, external_id: f.external_id.trim() }).then((r) => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring', 'posts', post.vacancy_id] }); toast.success('Post saved'); onClose() },
-    onError: (e) => setErr(splitErrors(e, ['status', 'url', 'cost', 'currency', 'external_id'], 'Could not save')),
+    onError: (e) => { setErr(splitErrors(e, ['status', 'url', 'cost', 'currency', 'external_id'], 'Could not save the post')); focusFirstError() },
   })
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setErr((x) => ({ fields: { ...x.fields, [k]: '' }, text: '' })) }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, POST_RULES)
+    if (!errs.url && f.url.trim() && !/^https?:\/\//i.test(f.url.trim())) errs.url = "The post's full address, starting with https://"
+    if (Object.keys(errs).length) { setErr({ fields: errs, text: '' }); focusFirstError(); return }
+    save.mutate()
+  }
   return (
-    <Modal title={`${CHANNELS[post.channel] || cap(post.channel)} post`} titleId="post-edit-title" onClose={onClose} testid="post-edit-dialog">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+    <Modal title={`${CHANNELS[post.channel] || cap(post.channel)} Post`} titleId="post-edit-title" onClose={close} testid="post-edit-dialog">
+      <form className="space-y-3" noValidate onSubmit={submit}>
         <div>
           <label className="label" htmlFor="pe-status">Status</label>
           <select id="pe-status" className="input" value={f.status} onChange={set('status')} {...errProps('pe-status', err.fields.status)}>
@@ -163,29 +184,30 @@ function EditPost({ post, onClose }) {
         </div>
         <div>
           <label className="label" htmlFor="pe-url">Post address <span className="font-normal text-slate-400">(https://…)</span></label>
-          <input id="pe-url" className="input" dir="ltr" value={f.url} onChange={set('url')} {...errProps('pe-url', err.fields.url)} />
+          <input id="pe-url" type="url" inputMode="url" maxLength={500} className="input" dir="ltr" value={f.url} onChange={set('url')} {...errProps('pe-url', err.fields.url)} />
           <FieldError id="pe-url-error" text={err.fields.url} />
         </div>
         <div className="grid gap-3 grid-cols-[1fr_6rem]">
           <div>
             <label className="label" htmlFor="pe-cost">What it cost</label>
-            <input id="pe-cost" type="number" min="0" step="any" className="input" value={f.cost} onChange={set('cost')} {...errProps('pe-cost', err.fields.cost)} data-testid="post-cost" />
+            <input id="pe-cost" type="number" min="0" max="100000000" step="any" inputMode="decimal" className="input" value={f.cost} onChange={set('cost')} {...errProps('pe-cost', err.fields.cost)} data-testid="post-cost" />
             <FieldError id="pe-cost-error" text={err.fields.cost} />
           </div>
           <div>
             <label className="label" htmlFor="pe-cur">Currency</label>
-            <input id="pe-cur" className="input uppercase" maxLength={3} value={f.currency} onChange={set('currency')} {...errProps('pe-cur', err.fields.currency)} />
+            <input id="pe-cur" className="input uppercase" maxLength={3} value={f.currency} onChange={set('currency')} {...invalidProps('pe-cur', err.fields.currency)} />
+            <FieldError id="pe-cur-error" text={err.fields.currency} />
           </div>
         </div>
         <div>
           <label className="label" htmlFor="pe-ext">The portal's id for it <span className="font-normal text-slate-400">(optional)</span></label>
-          <input id="pe-ext" className="input" dir="ltr" value={f.external_id} onChange={set('external_id')} {...errProps('pe-ext', err.fields.external_id)} />
+          <input id="pe-ext" className="input" dir="ltr" maxLength={120} value={f.external_id} onChange={set('external_id')} {...errProps('pe-ext', err.fields.external_id)} />
           <FieldError id="pe-ext-error" text={err.fields.external_id} />
         </div>
         <FormError text={err.text} />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="post-edit-save">{save.isPending && <Loader2 size={16} className="animate-spin" />} Save</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="post-edit-save">{save.isPending && <Loader2 size={16} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
     </Modal>
@@ -201,14 +223,21 @@ function AgencyLinkDialog({ vacancyId, onClose }) {
   const [fee, setFee] = useState('')
   const [made, setMade] = useState(null)
   const [err, setErr] = useState({ fields: {}, text: '' })
+  const close = () => (made || confirmDiscard(!!(agency || fee))) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm({ agency, fee }, { agency: { required: true, requiredText: 'Choose an agency' }, fee: { number: true, minNum: 0, maxNum: 100_000_000 } })
+    if (Object.keys(errs).length) { setErr({ fields: { agency_id: errs.agency, fee: errs.fee }, text: '' }); focusFirstError(); return }
+    go.mutate()
+  }
   const go = useMutation({
     mutationFn: () => api.post(`${BASE}/vacancies/${vacancyId}/agency-link`, { agency_id: Number(agency), fee: numOrNull(fee) }).then((r) => r.data),
     onSuccess: (r) => { setMade(r); qc.invalidateQueries({ queryKey: ['hiring', 'posts', vacancyId] }) },
-    onError: (e) => setErr(splitErrors(e, ['agency_id', 'fee'], 'Could not make the link')),
+    onError: (e) => { setErr(splitErrors(e, ['agency_id', 'fee'], 'Could not make the link')); focusFirstError() },
   })
   const active = (agencies.data || []).filter((a) => a.is_active)
   return (
-    <Modal title="A link for an agency" titleId="agency-link-title" onClose={onClose} testid="agency-link-dialog">
+    <Modal title="A Link for an Agency" titleId="agency-link-title" onClose={close} testid="agency-link-dialog">
       {made ? (
         <div className="space-y-3 text-sm">
           <p>Send this link to the agency. They see the vacancy, submit candidates and follow only their own submissions.</p>
@@ -217,11 +246,11 @@ function AgencyLinkDialog({ vacancyId, onClose }) {
           <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
         </div>
       ) : agencies.isLoading ? <LoadingSpinner /> : agencies.isError ? <LoadError error={agencies.error} onRetry={agencies.refetch} compact /> : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!agency) { setErr({ fields: { agency_id: 'Choose an agency' }, text: '' }); return } go.mutate() }}>
+        <form className="space-y-3" noValidate onSubmit={submit}>
           {active.length === 0 && <p className="text-sm text-slate-500">No active agencies. Add one under Workforce → Agencies.</p>}
           <div>
-            <label className="label" htmlFor="al-agency">Agency</label>
-            <select id="al-agency" className="input" value={agency} onChange={(e) => setAgency(e.target.value)} {...errProps('al-agency', err.fields.agency_id)} data-testid="agency-link-agency">
+            <label className="label label-req" htmlFor="al-agency">Agency</label>
+            <select id="al-agency" className="input" value={agency} onChange={(e) => { setAgency(e.target.value); setErr({ fields: {}, text: '' }) }} {...errProps('al-agency', err.fields.agency_id)} data-testid="agency-link-agency">
               <option value="">Choose…</option>
               {active.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
@@ -229,13 +258,13 @@ function AgencyLinkDialog({ vacancyId, onClose }) {
           </div>
           <div>
             <label className="label" htmlFor="al-fee">Fee per hire <span className="font-normal text-slate-400">(optional, for cost per hire)</span></label>
-            <input id="al-fee" type="number" min="0" step="any" className="input" value={fee} onChange={(e) => setFee(e.target.value)} {...errProps('al-fee', err.fields.fee)} />
+            <input id="al-fee" type="number" min="0" max="100000000" step="any" inputMode="decimal" className="input" value={fee} onChange={(e) => { setFee(e.target.value); setErr({ fields: {}, text: '' }) }} {...errProps('al-fee', err.fields.fee)} />
             <FieldError id="al-fee-error" text={err.fields.fee} />
           </div>
           <FormError text={err.text} />
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={go.isPending || !active.length} data-testid="agency-link-make">{go.isPending && <Loader2 size={16} className="animate-spin" />} Make the link</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={go.isPending || !active.length} data-testid="agency-link-make">{go.isPending && <Loader2 size={16} className="animate-spin" />} {go.isPending ? 'Making…' : 'Make the Link'}</button>
           </div>
         </form>
       )}
@@ -279,14 +308,15 @@ export default function VacancyPosts({ vacancy }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="posts-title" data-testid="vacancy-posts">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id="posts-title" className="font-semibold text-slate-900 flex items-center gap-2 flex-1 min-w-0"><Megaphone size={16} className="text-brand-600" aria-hidden="true" /> Where it is posted</h3>
-        <button type="button" className="btn-secondary text-sm" onClick={() => setAgencyOpen(true)} data-testid="agency-link-open"><Building2 size={15} /> Agency link</button>
+        <h3 id="posts-title" className="font-semibold text-slate-900 flex items-center gap-2 flex-1 min-w-0"><Megaphone size={16} className="text-brand-600" aria-hidden="true" /> Where It Is Posted</h3>
+        <button type="button" className="btn-secondary text-sm" onClick={() => setAgencyOpen(true)} data-testid="agency-link-open"><Building2 size={15} /> Agency Link</button>
         <button type="button" className="btn-primary text-sm" onClick={() => setPosting(true)} disabled={!open || !q.data} data-testid="vacancy-post"
           title={open ? undefined : 'Open the vacancy first'}><Send size={15} /> Post</button>
       </div>
       {!open && <p className="text-xs text-slate-500">Only an open vacancy can be posted. Pausing or closing it closes its posts.</p>}
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} compact /> : posts.length === 0 ? (
-        <p className="text-sm text-slate-500" data-testid="posts-empty">Not posted anywhere yet. The careers page shows it while it is open and public.</p>
+        <EmptyState compact icon={Megaphone} title="Not Posted Anywhere Yet" testid="posts-empty"
+          text={open ? 'The careers page shows it while it is open and public. Post it to job portals and other channels with Post.' : 'The careers page shows it while it is open and public.'} />
       ) : (
         <div className="overflow-x-auto -mx-4">
           <table className="w-full text-sm min-w-[760px]">
@@ -302,7 +332,7 @@ export default function VacancyPosts({ vacancy }) {
                     <td className="px-4 py-2">
                       <span className="font-medium">{CHANNELS[p.channel] || cap(p.channel)}</span>
                       {p.posted_at && <span className="block text-xs text-slate-500">since {fmtDay(p.posted_at)}</span>}
-                      {p.external_id && <span className="block text-xs text-slate-500 font-mono" dir="ltr">id {p.external_id}</span>}
+                      {p.external_id && <span className="block text-xs text-slate-500 font-mono max-w-[14rem] truncate" dir="ltr" title={p.external_id}>id {p.external_id}</span>}
                       {links.length > 0 && (
                         <ul className="mt-1 space-y-0.5 text-xs text-slate-600">
                           {links.map((l, i) => (
@@ -322,7 +352,7 @@ export default function VacancyPosts({ vacancy }) {
                         )}
                         {portal && p.status === 'live' && p.connected && (
                           <button type="button" className="btn-secondary text-xs" onClick={() => fetchApps.mutate(p)} disabled={fetchApps.isPending} data-testid="post-fetch">
-                            {fetchApps.isPending && fetchApps.variables?.id === p.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Fetch applicants
+                            {fetchApps.isPending && fetchApps.variables?.id === p.id ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Fetch Applicants
                           </button>
                         )}
                         <button type="button" className="btn-secondary text-xs" onClick={() => setEditing(p)} data-testid="post-edit"><Pencil size={14} /> Edit</button>
@@ -341,7 +371,7 @@ export default function VacancyPosts({ vacancy }) {
       {editing && <EditPost post={editing} onClose={() => setEditing(null)} />}
       {agencyOpen && <AgencyLinkDialog vacancyId={id} onClose={() => setAgencyOpen(false)} />}
       {closing && (
-        <ConfirmDialog title={`Close the ${CHANNELS[closing.channel] || closing.channel} post?`} confirmLabel="Close it" danger busy={close.isPending}
+        <ConfirmDialog title={`Close the ${CHANNELS[closing.channel] || closing.channel} post?`} confirmLabel="Close It" danger busy={close.isPending}
           onConfirm={() => close.mutate(closing)} onClose={() => setClosing(null)} testid="post-close-confirm">
           <p>{PORTALS.includes(closing.channel) && closing.status === 'live' && closing.connected
             ? 'It is taken down on the portal through its API.'

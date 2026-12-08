@@ -26,7 +26,7 @@ export default function MfaSetupBanner() {
       <span className="min-w-0 flex-1">
         Two-step sign-in is required for HR accounts{mfa.setup_due ? ` from ${fmtDay(mfa.setup_due)}` : ''}. Set it up now: it takes a minute.
       </span>
-      <Link to="/security" className="btn-secondary min-h-11 sm:min-h-0 px-3 py-1.5 text-xs">Set it up</Link>
+      <Link to="/security" className="btn-secondary min-h-11 sm:min-h-0 px-3 py-1.5 text-xs">Set It Up</Link>
     </div>
   )
 }

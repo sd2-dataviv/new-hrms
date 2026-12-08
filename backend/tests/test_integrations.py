@@ -113,9 +113,14 @@ def test_ledger_names_and_three_decimals(db):
 
 # ── webhooks ──────────────────────────────────────────────────────────────────
 
-def test_webhook_addresses():
+def test_webhook_addresses(monkeypatch):
     assert webhooks.check_url("https://erp.factory.com/hooks/hr") == "https://erp.factory.com/hooks/hr"
-    assert webhooks.check_url("http://10.0.4.20:8080/hrms")                       # an on-premise ERP is fine
+    for private in ("http://10.0.4.20:8080/hrms", "http://192.168.1.5/", "http://172.20.0.3/", "http://100.64.1.1/",
+                    "http://[fd00::1]/", "http://[::ffff:10.0.0.5]/"):
+        with pytest.raises(webhooks.BadUrl):
+            webhooks.check_url(private)
+    monkeypatch.setattr(webhooks.settings, "WEBHOOK_ALLOW_PRIVATE", True, raising=False)
+    assert webhooks.check_url("http://10.0.4.20:8080/hrms")                       # an on-premise ERP, when allowed
     for bad in ("ftp://x.com/a", "https://localhost/x", "http://127.0.0.1:9000/", "http://169.254.169.254/latest",
                 "https://user:pw@erp.com/", "erp.com/hook", "http://[::1]/"):
         with pytest.raises(webhooks.BadUrl):

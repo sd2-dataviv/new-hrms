@@ -8,7 +8,10 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { errorText } from '../services/errors'
-import { blobError } from '../components/expenseCommon'
+import { blobError, splitErrors } from '../components/expenseCommon'
+import { FieldError, errProps } from '../components/journeyCommon'
+import EmptyState from '../components/EmptyState'
+import { checkField } from '../services/validate'
 
 /* Roadmap 35 B1: /security/controls. Live ISO 27001 / SOC 2 checks, the tamper checks of the audit log and the
  * daily record, checks confirmed by hand, 90 days of history. Group HR edits; the auditor HR role reads. */
@@ -58,19 +61,33 @@ function ChainBox({ name, chain, testid }) {
 
 function AttestForm({ check, text, onDone }) {
   const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  const id = `at-${check.key}`
   const save = useMutation({
     mutationFn: () => api.post(`/api/security-controls/attest/${check.attest}`, { note }).then((r) => r.data),
     onSuccess: () => { toast.success('Confirmed'); setNote(''); onDone() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => {
+      const x = splitErrors(e, ['note'], 'Could not confirm the check')
+      setErr(x.fields.note || x.text)
+      toast.error(x.toast)
+    },
   })
+  const submit = (e) => {
+    e.preventDefault()
+    const m = checkField(note, { required: true, requiredText: 'Say how you checked', min: 5, max: 500 })
+    if (m) { setErr(m); document.getElementById(id)?.focus(); return }
+    setErr('')
+    save.mutate()
+  }
   return (
-    <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-      <div className="flex-1 min-w-[16rem]">
-        <label className="label" htmlFor={`at-${check.key}`}>I confirm: {text}. How did you check?</label>
-        <input id={`at-${check.key}`} className="input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)}
-          placeholder="e.g. Saw last night's copy on the Mumbai NAS, restored one file" />
+    <form className="mt-2 flex flex-wrap items-start gap-2" onSubmit={submit} noValidate>
+      <div className="flex-1 min-w-[min(16rem,100%)]">
+        <label className="label label-req" htmlFor={id}>I confirm: {text}. How did you check?</label>
+        <input id={id} className="input" value={note} maxLength={500} onChange={(e) => { setNote(e.target.value); setErr('') }}
+          placeholder="e.g. Saw last night's copy on the Mumbai NAS, restored one file" {...errProps(id, err)} />
+        <FieldError id={`${id}-error`} text={err} />
       </div>
-      <button className="btn-primary" disabled={note.trim().length < 5 || save.isPending} data-testid={`attest-${check.key}`}>Confirm</button>
+      <button className="btn-primary sm:mt-6" disabled={save.isPending} data-testid={`attest-${check.key}`}>{save.isPending ? 'Saving…' : 'Confirm'}</button>
     </form>
   )
 }
@@ -82,12 +99,12 @@ function CheckRow({ c, canEdit, attestText, onDone }) {
       <div className="flex flex-wrap items-start gap-3">
         <div className="w-28 shrink-0"><Chip status={c.status} /></div>
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-slate-900">{c.title}</p>
-          <p className="text-sm text-slate-700">{c.value}</p>
-          {c.evidence && <p className="text-xs text-slate-500 mt-0.5 break-words">{c.evidence}</p>}
+          <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{c.title}</p>
+          <p className="text-sm text-slate-700 [overflow-wrap:anywhere]">{c.value}</p>
+          {c.evidence && <p className="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{c.evidence}</p>}
           <p className="text-xs text-slate-400 mt-0.5">ISO 27001 {c.iso} · SOC 2 {c.soc2}</p>
         </div>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 shrink-0">
           {c.attest && canEdit && <button type="button" className="btn-secondary text-xs" onClick={() => setOpen((v) => !v)}>{open ? 'Close' : 'Confirm'}</button>}
           {c.link && <Link to={c.link} className="btn-secondary text-xs inline-flex items-center gap-1"><Link2 className="w-3.5 h-3.5" aria-hidden="true" />Open</Link>}
         </div>
@@ -98,7 +115,7 @@ function CheckRow({ c, canEdit, attestText, onDone }) {
 }
 
 function History({ rows }) {
-  if (!rows?.length) return <p className="text-sm text-slate-500">The first daily record is made tonight (or press Record now).</p>
+  if (!rows?.length) return <p className="text-sm text-slate-500">The first daily record is made tonight (or press Record Now).</p>
   const axis = { fontSize: 11, fill: '#666666' }
   return (
     <div style={{ height: 220 }} data-testid="controls-history">
@@ -123,7 +140,7 @@ function StarterPack({ canEdit, onDone }) {
   const add = useMutation({
     mutationFn: () => api.post('/api/security-controls/starter-pack').then((r) => r.data),
     onSuccess: (d) => { toast.success(`Added ${d.policies} policies${d.course ? ', the course' : ''}${d.risks ? `, ${d.risks} risks` : ''}`); st.refetch(); onDone() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not add the starter pack')),
   })
   const s = st.data
   if (!s || (s.policies >= s.policies_total && s.course && s.risks)) return null
@@ -131,11 +148,11 @@ function StarterPack({ canEdit, onDone }) {
     <div className="card p-4 flex flex-wrap items-center gap-3" data-testid="starter-pack">
       <PackagePlus className="w-5 h-5 text-sky-700" aria-hidden="true" />
       <div className="flex-1 min-w-[14rem]">
-        <p className="font-medium text-slate-900">Starter pack</p>
+        <p className="font-medium text-slate-900">Starter Pack</p>
         <p className="text-sm text-slate-600">The 12 security policies as drafts (HR access only, signed again every year), the yearly security
           awareness course for people with HR access, and a starter risk register. Edit the policies' &lt;placeholders&gt; before you publish them.</p>
       </div>
-      {canEdit && <button type="button" className="btn-primary" disabled={add.isPending} onClick={() => add.mutate()} data-testid="starter-pack-add">Add the starter pack</button>}
+      {canEdit && <button type="button" className="btn-primary" disabled={add.isPending} onClick={() => add.mutate()} data-testid="starter-pack-add">{add.isPending ? 'Adding…' : 'Add the Starter Pack'}</button>}
     </div>
   )
 }
@@ -148,7 +165,7 @@ export default function SecurityControls() {
   const snap = useMutation({
     mutationFn: () => api.post('/api/security-controls/snapshot').then((r) => r.data),
     onSuccess: (d) => { toast.success(`Recorded ${d.day}`); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not make the record')),
   })
   const groups = useMemo(() => {
     const d = q.data
@@ -168,20 +185,20 @@ export default function SecurityControls() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-[16rem]">
-          <h1 className="text-2xl font-semibold text-slate-900">Security controls</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Security Controls</h1>
           <p className="text-sm text-slate-500">Checked live against ISO 27001 and SOC 2. A record is sealed every night; auditors read it from here
             or the evidence pack. The certificate itself comes from an accredited auditor.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/security/registers" className="btn-secondary">Registers</Link>
           <button type="button" className="btn-secondary inline-flex items-center gap-1.5" onClick={() => saveBlob('/api/security-controls/record.csv', 'controls.csv')} data-testid="controls-csv">
-            <Download className="w-4 h-4" aria-hidden="true" />Daily record</button>
+            <Download className="w-4 h-4" aria-hidden="true" />Daily Record</button>
           {d.can_edit && <button type="button" className="btn-secondary inline-flex items-center gap-1.5" disabled={snap.isPending} onClick={() => snap.mutate()} data-testid="controls-snapshot">
-            <RefreshCw className="w-4 h-4" aria-hidden="true" />Record now</button>}
+            <RefreshCw className={`w-4 h-4 ${snap.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />Record Now</button>}
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4" data-testid="controls-counts">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="controls-counts">
         {['fail', 'warn', 'manual', 'pass'].map((k) => (
           <button key={k} type="button" onClick={() => setShow(show === k ? 'open' : k)}
             className={`card p-3.5 text-left ${show === k ? 'ring-2 ring-sky-400' : ''}`} aria-pressed={show === k}>
@@ -208,7 +225,7 @@ export default function SecurityControls() {
             {ORDER.map((k) => <option key={k} value={k}>{STATUS[k].label}</option>)}
           </select>
         </div>
-        {!groups.length && <p className="py-6 text-center text-slate-500 flex items-center justify-center gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-600" aria-hidden="true" />Nothing to do here.</p>}
+        {!groups.length && <EmptyState icon={CheckCircle2} title="Nothing to Do" text={show === 'open' ? 'Every check passes or is not used.' : 'No checks match this filter.'} compact testid="controls-empty" />}
         {groups.map((g) => (
           <section key={g.key} className="mt-3" aria-labelledby={`area-${g.key}`}>
             <h3 id={`area-${g.key}`} className="text-xs font-semibold uppercase tracking-wide text-slate-500">{g.label}</h3>
@@ -220,7 +237,7 @@ export default function SecurityControls() {
       </div>
 
       <div className="card p-4">
-        <h2 className="font-semibold text-slate-900 mb-2">Last 90 days</h2>
+        <h2 className="font-semibold text-slate-900 mb-2">Last 90 Days</h2>
         <History rows={d.history} />
       </div>
     </div>

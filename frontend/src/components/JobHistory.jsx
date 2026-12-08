@@ -4,6 +4,8 @@ import { History, Plus, UserPlus } from 'lucide-react'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import LoadError from './LoadError'
+import LoadingSpinner from './LoadingSpinner'
+import EmptyState from './EmptyState'
 import { fmtDay } from './journeyCommon'
 import { KindChip, ChangeStatus, ChangeLines, Warnings, fmtPay, fmtCompa } from './jobCommon'
 
@@ -23,27 +25,27 @@ export default function JobHistory({ employeeId }) {
     <section className="card p-4 space-y-3" aria-labelledby="jh-title" data-testid="job-history">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="jh-title" className="font-semibold text-slate-900 flex items-center gap-2 me-auto">
-          <History size={17} className="text-brand-600" aria-hidden="true" /> Job and pay history
+          <History size={17} className="text-brand-600" aria-hidden="true" /> Job and Pay History
         </h2>
         {canPropose && (
           <Link to={`/job-changes?employee=${employeeId}`} className="btn-secondary min-h-11 sm:min-h-0" data-testid="jh-propose">
-            <Plus size={15} aria-hidden="true" /> Propose a change
+            <Plus size={15} aria-hidden="true" /> Propose a Change
           </Link>
         )}
       </div>
-      {q.isLoading ? <p className="text-sm text-slate-500">Loading…</p> : q.isError ? (
+      {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the history" testId="jh-error" />
       ) : (
         <>
           {q.data.grade && (
-            <p className="text-sm text-slate-700" data-testid="jh-grade">
+            <p className="text-sm text-slate-700 [overflow-wrap:anywhere]" data-testid="jh-grade">
               Grade <span className="font-semibold">{q.data.grade.name}</span> ({fmtPay(q.data.grade.min_pay, q.data.grade.currency)} – {fmtPay(q.data.grade.max_pay, q.data.grade.currency)} a month)
               · compa-ratio <span className="font-semibold">{fmtCompa(q.data.compa_ratio)}</span>
             </p>
           )}
           <Warnings items={q.data.band_warning ? [q.data.band_warning] : []} testid="jh-band" />
           {!q.data.events.length ? (
-            <p className="text-sm text-slate-500" data-testid="jh-empty">No changes recorded yet.</p>
+            <EmptyState compact icon={History} title="No Changes Yet" text="Promotions, transfers and pay changes show here." testid="jh-empty" />
           ) : (
             <ol className="relative border-s border-slate-200 ms-2 space-y-4" data-testid="jh-events">
               {q.data.events.map((ev) => (

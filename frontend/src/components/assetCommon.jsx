@@ -179,7 +179,7 @@ export function LostForm({ asset, onDone, onCancel, noteId, yesTestid, hint = tr
   }
   return (
     <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" onSubmit={submit} noValidate aria-label={`Report ${asset.tag} lost`}>
-      <label htmlFor={noteId} className="label">What happened, where and when?</label>
+      <label htmlFor={noteId} className="label label-req">What happened, where and when?</label>
       <textarea id={noteId} ref={ref} rows={3} className="input" maxLength={300} value={note} disabled={lost.isPending}
         placeholder="e.g. Left it on the bus on Monday evening"
         onChange={(e) => { setNote(e.target.value); setErrors({}) }} {...errProps(noteId, errors.note)} />
@@ -194,7 +194,7 @@ export function LostForm({ asset, onDone, onCancel, noteId, yesTestid, hint = tr
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={lost.isPending}>Cancel</button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={lost.isPending} data-testid={yesTestid}>
-          {lost.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <SearchX size={15} aria-hidden="true" />} Report it lost
+          {lost.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <SearchX size={15} aria-hidden="true" />} Report It Lost
         </button>
       </div>
     </form>

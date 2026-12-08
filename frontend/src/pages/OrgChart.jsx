@@ -6,6 +6,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { Avatar } from '../components/profileCommon'
+import EmptyState from '../components/EmptyState'
 
 /* Phase 14 F: the org chart (everyone). Who reports to whom, as a tree you open level by level: it opens
  * at you (your managers above, your team below). Search jumps to anyone. Initials only, no photos. */
@@ -64,10 +65,10 @@ function Node({ p, tree, open, toggle, me, focus, depth }) {
         ) : <span className="h-11 w-11 sm:h-7 sm:w-7 shrink-0" aria-hidden="true" />}
         <Avatar name={p.name} size="sm" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-slate-900 break-words">
+          <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
             {p.name}{p.id === me && <span className="ms-1.5 text-[11px] font-semibold text-brand-700">(you)</span>}
           </p>
-          <p className="text-xs text-slate-500 break-words">
+          <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
             {[p.designation, p.department].filter(Boolean).join(' · ')}
             {team > 0 && <span> · {children.length} direct{team > children.length ? `, ${team} in all` : ''}</span>}
           </p>
@@ -107,8 +108,8 @@ function Chart({ data }) {
             <ul className="absolute z-10 mt-1 w-full card p-1 shadow-lg" data-testid="oc-hits">
               {hits.map((p) => (
                 <li key={p.id}>
-                  <button type="button" className="w-full text-start rounded-md px-3 py-2 min-h-11 sm:min-h-0 hover:bg-slate-50 text-sm" onClick={() => jump(p.id)}
-                    data-testid={`oc-hit-${p.id}`}>
+                  <button type="button" className="w-full text-start rounded-md px-3 py-2 min-h-11 sm:min-h-0 hover:bg-slate-50 text-sm truncate" onClick={() => jump(p.id)}
+                    data-testid={`oc-hit-${p.id}`} title={p.name}>
                     <span className="font-medium">{p.name}</span>
                     <span className="text-slate-500">{p.designation ? ` · ${p.designation}` : ''}</span>
                   </button>
@@ -119,13 +120,15 @@ function Chart({ data }) {
           {needle && !hits.length && <p className="mt-1 text-xs text-slate-500" role="status">No one by that name</p>}
         </div>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => jump(data.me)} data-testid="oc-me">
-          <Crosshair size={15} aria-hidden="true" /> Show me
+          <Crosshair size={15} aria-hidden="true" /> Show Me
         </button>
       </div>
       <p className="text-xs text-slate-500" data-testid="oc-count">{data.people.length} people · {tree.roots.length} at the top</p>
-      <ul className="card p-2 overflow-x-auto" data-testid="oc-tree" aria-label="Org chart">
-        {tree.roots.map((p) => <Node key={p.id} p={p} tree={tree} open={open} toggle={toggle} me={data.me} focus={focus} depth={0} />)}
-      </ul>
+      {tree.roots.length ? (
+        <ul className="card p-2 overflow-x-auto" data-testid="oc-tree" aria-label="Org chart">
+          {tree.roots.map((p) => <Node key={p.id} p={p} tree={tree} open={open} toggle={toggle} me={data.me} focus={focus} depth={0} />)}
+        </ul>
+      ) : <div className="card"><EmptyState icon={GitFork} title="No One in the Org Chart Yet" text="Add people with a manager and the chart builds itself." /></div>}
     </div>
   )
 }
@@ -136,7 +139,7 @@ export default function OrgChart() {
     <div className="space-y-4 max-w-4xl" data-testid="orgchart-page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><GitFork size={22} className="text-brand-600" aria-hidden="true" /> Org chart</h1>
+          <h1 className="page-title flex items-center gap-2"><GitFork size={22} className="text-brand-600" aria-hidden="true" /> Org Chart</h1>
           <p className="text-sm text-slate-500 mt-0.5">Who reports to whom. Tap the arrow to see someone's team.</p>
         </div>
         <Link to="/directory" className="btn-secondary min-h-11 sm:min-h-0"><Contact size={15} aria-hidden="true" /> Directory</Link>

@@ -10,6 +10,7 @@ from datetime import date
 import pytest
 from openpyxl import Workbook
 
+from app.models.department import Department
 from app.models.compliance import EmployeeStatutory
 from app.models.payroll import PayrollRecord, YtdFigure
 from app.services import bulk_import, income_tax
@@ -30,6 +31,7 @@ def xlsx(headers, rows):
 
 
 def test_a_greythr_style_export_maps_itself(db):
+    db.add(Department(name="Production", is_active=True))      # 37 B3
     data = xlsx(["Employee No", "Employee Name", "Work Email", "Mobile Number", "Date of Joining", "Job Title",
                  "Department Name", "PAN Number", "UAN Number", "Bank Account Number", "IFSC Code"],
                 [["GT-101", "Asha Rao", "asha@example.com", "9800000001", "2025-06-01", "Welder", "Production",

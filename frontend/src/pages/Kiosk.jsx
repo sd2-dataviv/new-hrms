@@ -85,15 +85,15 @@ function Pairing({ notice, onPaired }) {
   return (
     <div className="relative min-h-screen flex items-center justify-center bg-slate-900 p-6">
       <LanguagePicker compact save={false} className="absolute top-4 end-4" />
-      <form onSubmit={submit} className="w-full max-w-sm bg-white rounded-2xl p-6 space-y-4 text-center" data-testid="kiosk-pairing">
+      <form onSubmit={submit} noValidate className="w-full max-w-sm bg-white rounded-2xl p-6 space-y-4 text-center" data-testid="kiosk-pairing">
         <Tablet size={36} className="mx-auto text-brand-600" />
         <h1 className="text-lg font-semibold text-slate-900">{t('kiosk.pairTitle')}</h1>
         {notice && <p className="text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-2">{notice}</p>}
         <p className="text-sm text-slate-500">{hintBefore}<span className="font-medium">{t('kiosk.pairWhere')}</span>{hintAfter}</p>
-        <input aria-label={t('kiosk.pairingCode')} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required pattern="\d{6}"
+        <input id="kiosk-code" aria-label={t('kiosk.pairingCode')} aria-invalid={error ? true : undefined} aria-describedby={error ? 'kiosk-code-error' : undefined} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required pattern="\d{6}"
           value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
           className="input text-center text-3xl tracking-[0.4em] tabular-nums" placeholder="000000" />
-        {error && <p className="text-sm text-red-700" data-testid="pair-error">{error}</p>}
+        {error && <p id="kiosk-code-error" className="text-sm text-red-700" role="alert" data-testid="pair-error">{error}</p>}
         <button type="submit" disabled={busy || code.length !== 6} className="btn-primary w-full justify-center">
           {busy && <Loader2 size={16} className="animate-spin" />} {t('kiosk.pair')}
         </button>
@@ -259,7 +259,7 @@ function KioskScreen({ me, onUnpaired }) {
           {person && (
             <div className="absolute inset-x-0 bottom-0 bg-slate-900/85 backdrop-blur p-5 space-y-4" data-testid="kiosk-person">
               <div className="text-center">
-                <p className="text-2xl font-semibold">{t('kiosk.hello', { name: person.name })}</p>
+                <p className="text-2xl font-semibold [overflow-wrap:anywhere]">{t('kiosk.hello', { name: person.name })}</p>
                 <p className="text-sm text-slate-300">{t(STATE_TEXT[person.state])} {t('kiosk.tapWhat')}</p>
               </div>
               <div className={`grid gap-3 ${person.allowed.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
@@ -280,7 +280,7 @@ function KioskScreen({ me, onUnpaired }) {
           {result && (
             <div className={`absolute inset-x-0 bottom-0 p-6 text-center text-xl font-semibold ${result.ok ? 'bg-green-600/90' : 'bg-red-600/90'}`}
               data-testid="kiosk-result">
-              <span className="inline-flex items-center gap-2">{result.ok ? <CheckCircle2 /> : <AlertTriangle />} {result.text}</span>
+              <span className="inline-flex items-center gap-2 [overflow-wrap:anywhere]">{result.ok ? <CheckCircle2 className="shrink-0" /> : <AlertTriangle className="shrink-0" />} {result.text}</span>
             </div>
           )}
         </div>
@@ -298,9 +298,9 @@ function KioskScreen({ me, onUnpaired }) {
         )}
 
         {(pending > 0 || failed.length > 0) && (
-          <p className="text-sm text-slate-300 flex items-center gap-2" data-testid="kiosk-waiting">
+          <p className="text-sm text-slate-300 flex flex-wrap items-center justify-center gap-2" data-testid="kiosk-waiting">
             <CloudUpload size={15} /> {t('kiosk.waiting', { count: pending })}{failed.length ? t('kiosk.notMatched', { count: failed.length }) : ''}
-            {failed.length > 0 && <button className="underline" onClick={() => failed.forEach((f) => queue.remove(f.client_uuid))}>{t('kiosk.clear')}</button>}
+            {failed.length > 0 && <button type="button" className="underline" onClick={() => failed.forEach((f) => queue.remove(f.client_uuid))}>{t('kiosk.clear')}</button>}
           </p>
         )}
       </main>

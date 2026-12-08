@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
-import { Search, Loader2, Send, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { Search, Loader2, Send, CheckCircle2, AlertTriangle, Users } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
+import { checkForm, focusFirstError } from '../../services/validate'
 import { errProps, fmtDay } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import { Badge, Field, Empty, CHANNELS, csv, numOrNull, useVacancyList } from '../../components/hiringCommon'
+
+// routers/recruit.py PoolSearchIn
+const RULES = { q: { max: 500 }, location: { max: 100 }, min_experience: { number: true, minNum: 0, maxNum: 60 } }
 
 function ScoreBar({ value }) {
   const v = Math.max(0, Math.min(100, Math.round(value || 0)))
@@ -38,16 +42,18 @@ export default function TalentPool() {
       min_experience: numOrNull(v.min_experience), skills: csv(v.skills), consent_only: v.consent_only, limit: 100,
     }).then((r) => r.data),
     onSuccess: () => { setPicked(new Set()); setSent(null); setInviteTo((x) => x || v.vacancy_id) },
-    onError: (e) => { const x = splitErrors(e, ['q', 'vacancy_id', 'location', 'min_experience', 'skills'], 'Could not search'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, ['q', 'vacancy_id', 'location', 'min_experience', 'skills'], 'Could not search the talent pool'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const invite = useMutation({
     mutationFn: () => api.post('/api/recruit/pool/invite', { vacancy_id: Number(inviteTo), applicant_ids: [...picked] }).then((r) => r.data),
     onSuccess: (out) => { setSent(out); setPicked(new Set()); toast.success(`${out.sent.length} invited${out.skipped.length ? `, ${out.skipped.length} skipped` : ''}`) },
-    onError: (e) => toast.error(errorText(e, 'Could not invite')),
+    onError: (e) => toast.error(errorText(e, 'Could not send the invitations')),
   })
   const submit = (e) => {
     e.preventDefault()
-    if (!v.vacancy_id && !v.q.trim() && !csv(v.skills).length) { setErrs({ q: 'Pick a vacancy, or type what you look for' }); document.getElementById('tp-q')?.focus(); return }
+    const local = checkForm(v, RULES)
+    if (!local.q && !v.vacancy_id && !v.q.trim() && !csv(v.skills).length) local.q = 'Pick a vacancy, or type what you look for'
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     search.mutate()
   }
   const res = search.data
@@ -68,16 +74,16 @@ export default function TalentPool() {
             </select>
           </Field>
           <Field id="tp-q" label="Words" hint="e.g. TIG welding stainless" error={errs.q} className="sm:col-span-2">
-            <input id="tp-q" className="input" value={v.q} onChange={set('q')} {...errProps('tp-q', errs.q)} data-testid="pool-q" />
+            <input id="tp-q" className="input" maxLength={500} value={v.q} onChange={set('q')} {...errProps('tp-q', errs.q)} data-testid="pool-q" />
           </Field>
           <Field id="tp-location" label="City" error={errs.location}>
-            <input id="tp-location" className="input" value={v.location} onChange={set('location')} />
+            <input id="tp-location" className="input" maxLength={100} value={v.location} onChange={set('location')} {...errProps('tp-location', errs.location)} />
           </Field>
           <Field id="tp-skills" label="Must have skills" hint="commas between" error={errs.skills} className="sm:col-span-2">
-            <input id="tp-skills" className="input" value={v.skills} onChange={set('skills')} />
+            <input id="tp-skills" className="input" value={v.skills} onChange={set('skills')} {...errProps('tp-skills', errs.skills)} />
           </Field>
           <Field id="tp-exp" label="Experience (years, at least)" error={errs.min_experience}>
-            <input id="tp-exp" type="number" min="0" max="60" step="0.5" className="input" value={v.min_experience} onChange={set('min_experience')} />
+            <input id="tp-exp" type="number" min="0" max="60" step="0.5" inputMode="decimal" className="input" value={v.min_experience} onChange={set('min_experience')} {...errProps('tp-exp', errs.min_experience)} />
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -85,7 +91,7 @@ export default function TalentPool() {
           <span className="me-auto" />
           <FormError text={formErr} />
           <button type="submit" className="btn-primary" disabled={search.isPending} data-testid="pool-search-go">
-            {search.isPending ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />} Search
+            {search.isPending ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />} {search.isPending ? 'Searching…' : 'Search'}
           </button>
         </div>
       </form>
@@ -98,7 +104,7 @@ export default function TalentPool() {
               <span className="ms-2 font-normal text-slate-500">{res.method === 'embeddings' ? 'ranked by profile similarity (AI) and keywords' : 'ranked by keywords (the AI model did not answer)'}</span>
             </h3>
           </div>
-          {items.length === 0 ? <Empty>Nobody matches. Try fewer words or skills.</Empty> : (
+          {items.length === 0 ? <Empty icon={Users} title="Nobody Matches" text={`Try fewer words or skills, or another vacancy${v.consent_only ? ', or include people who did not agree to be contacted' : ''}.`} /> : (
             <>
               <div className="card p-3 flex flex-wrap items-end gap-2" data-testid="pool-invite-bar">
                 <label className="flex items-center gap-2 text-sm min-h-10 me-2">
@@ -136,7 +142,7 @@ export default function TalentPool() {
                         aria-label={can ? `Select ${r.name}` : `${r.name} can't be invited`} title={can ? '' : r.pool_consent ? 'Already applied to this vacancy' : 'Did not agree to be contacted about other jobs'} />
                       <div className="flex-1 min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Link to={`/hiring/applicants/${r.id}`} className="font-medium text-slate-900 hover:text-brand-700">{r.name}</Link>
+                          <Link to={`/hiring/applicants/${r.id}`} className="font-medium text-slate-900 hover:text-brand-700 min-w-0 [overflow-wrap:anywhere]">{r.name}</Link>
                           {r.pool_consent ? <Badge tone="green" testid="pool-consent">Agreed to contact</Badge> : <Badge testid="pool-consent">No consent</Badge>}
                           {r.already_applied && <Badge tone="blue">Already applied</Badge>}
                           {r.former_employee && <Badge tone="amber">Worked here before</Badge>}
@@ -145,7 +151,7 @@ export default function TalentPool() {
                         </div>
                         <p className="text-xs text-slate-500">{[r.city, r.experience_years !== null && r.experience_years !== undefined ? `${r.experience_years} years` : null, CHANNELS[r.source] || r.source,
                           r.last_activity_at ? `active ${fmtDay(r.last_activity_at)}` : null].filter(Boolean).join(' · ')}</p>
-                        {r.skills?.length > 0 && <p className="text-xs text-slate-600 truncate">{r.skills.join(', ')}</p>}
+                        {r.skills?.length > 0 && <p className="text-xs text-slate-600 truncate" title={r.skills.join(', ')}>{r.skills.join(', ')}</p>}
                         {r.why?.length > 0 && <p className="text-xs text-slate-700"><span className="text-slate-500">Why:</span> {r.why.join('; ')}</p>}
                       </div>
                     </li>

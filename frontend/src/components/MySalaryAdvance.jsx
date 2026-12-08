@@ -10,6 +10,7 @@ import { FieldError, errProps } from './journeyCommon'
 import { FormError, splitErrors } from './expenseCommon'
 import { dateText } from './taxCommon'
 import { useI18n } from '../i18n'
+import { focusFirstError } from '../services/validate'
 
 /* Roadmap 28 I: the worker asks for part of this month's earned pay as an advance. */
 
@@ -97,14 +98,14 @@ function AskForm({ currency, minimum, available }) {
   const ask = useMutation({
     mutationFn: (body) => api.post('/api/advances/me', body).then((r) => r.data),
     onSuccess: (a) => { setF({ amount: '', reason: '' }); qc.invalidateQueries({ queryKey: ['my-advances'] }); toast.success(t('adv.asked', { amount: fmt(Number(a.amount) || 0) })) },
-    onError: (e) => setErrs(splitErrors(e, ['amount', 'reason'], t('adv.send_failed'))),
+    onError: (e) => { setErrs(splitErrors(e, ['amount', 'reason'], t('adv.send_failed'))); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
     const n = Number(f.amount)
     const bad = !(n > 0) ? t('adv.enter_amount') : n < minimum ? t('adv.at_least', { amount: fmt(minimum) })
       : n > available ? t('adv.up_to', { amount: fmt(available) }) : ''
-    if (bad) { setErrs({ fields: { amount: bad }, text: '' }); document.getElementById('ma-amount')?.focus(); return }
+    if (bad) { setErrs({ fields: { amount: bad }, text: '' }); focusFirstError(); return }
     setErrs({ fields: {}, text: '' })
     ask.mutate({ amount: n, reason: f.reason.trim() || null })
   }
@@ -114,7 +115,7 @@ function AskForm({ currency, minimum, available }) {
     <form className="space-y-3" onSubmit={submit} noValidate aria-label={t('adv.form')} data-testid="my-advance-form">
       <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
         <div>
-          <label className="label" htmlFor="ma-amount">{t('adv.amount')} ({currencySymbol(currency)})</label>
+          <label className="label label-req" htmlFor="ma-amount">{t('adv.amount')} ({currencySymbol(currency)})</label>
           <input id="ma-amount" className="input" type="number" min={minimum || undefined} max={available} step="1" inputMode="decimal"
             value={f.amount} onChange={(e) => set('amount', e.target.value)} disabled={busy} {...errProps('ma-amount', fe.amount)} />
           <FieldError id="ma-amount-error" text={fe.amount} />
@@ -150,8 +151,8 @@ function MyRequests({ rows, t, fmtDate }) {
             <span className="text-slate-500 whitespace-nowrap">{day(a.created_at)}</span>
             <span className="font-medium text-slate-900" dir="ltr">{amountText(a)}</span>
             <AdvanceChip status={a.status} testid={`my-advance-status-${a.id}`} t={t} />
-            <span className="flex-1 min-w-[10rem] text-xs text-slate-500 space-y-0.5">
-              {a.reason && <span className="block break-words">{a.reason}</span>}
+            <span className="flex-1 min-w-0 basis-40 text-xs text-slate-500 space-y-0.5">
+              {a.reason && <span className="block [overflow-wrap:anywhere]">{a.reason}</span>}
               {a.status === 'rejected' && a.reject_reason && <span className="block text-red-700 break-words">{a.reject_reason}</span>}
               {a.paid_at && <span className="block text-emerald-700">{t('adv.paid_on', { date: day(a.paid_at) })}{a.payment_ref === 'outside' ? ` · ${t('adv.paid_outside')}` : a.payment_ref ? ` · ${a.payment_ref}` : ''}</span>}
             </span>

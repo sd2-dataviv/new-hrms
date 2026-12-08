@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps, fmtDay, fmtWhen, todayIso, personText } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
@@ -59,8 +60,8 @@ function ActForm({ asset, path, method = 'post', title, intro, fields, initial, 
   return (
     <form className={`rounded-lg border p-3 space-y-3 ${danger ? 'border-red-200 bg-red-50/40' : 'border-slate-200'}`} onSubmit={submit} noValidate
       data-testid={testid} aria-label={title}>
-      <div>
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{title}</h3>
         {intro && <p className="text-xs text-slate-500 mt-0.5">{intro}</p>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -72,7 +73,7 @@ function ActForm({ asset, path, method = 'post', title, intro, fields, initial, 
           }
           return (
             <div key={f.key} className={f.type === 'textarea' ? 'sm:col-span-2' : ''}>
-              <label htmlFor={f.id} className="label">{f.label}</label>
+              <label htmlFor={f.id} className={f.req ? 'label label-req' : 'label'}>{f.label}</label>
               {f.type === 'select' ? (
                 <select className="input min-h-11 sm:min-h-0" {...common}>
                   {f.options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -144,9 +145,9 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
   }
   const busy = assign.isPending
   return (
-    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="aa-form" aria-label="Hand it over">
+    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="aa-form" aria-label="Hand It Over">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">Hand it over</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Hand It Over</h3>
         <p className="text-xs text-slate-500 mt-0.5">They get a message and confirm on their phone that they received it.</p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -155,7 +156,7 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
             : people.isError ? <LoadError compact error={people.error} onRetry={people.refetch} retrying={people.isFetching} fallback="Could not load the people" />
               : noList ? (
                 <div>
-                  <label htmlFor="aa-person" className="label">Their employee ID</label>
+                  <label htmlFor="aa-person" className="label label-req">Their employee ID</label>
                   <input id="aa-person" ref={firstRef} className="input min-h-11 sm:min-h-0" inputMode="numeric" dir="ltr" value={person} disabled={busy}
                     onChange={(e) => { setPerson(e.target.value.replace(/\D/g, '')); setErrors((er) => ({ ...er, employee_id: undefined })) }}
                     {...errProps('aa-person', errors.employee_id)} />
@@ -173,7 +174,7 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
                     </div>
                   </div>
                   <div>
-                    <label htmlFor="aa-person" className="label">Give it to</label>
+                    <label htmlFor="aa-person" className="label label-req">Give it to</label>
                     <select id="aa-person" ref={firstRef} className="input min-h-11 sm:min-h-0" value={person} disabled={busy}
                       onChange={(e) => { setPerson(e.target.value); setErrors((er) => ({ ...er, employee_id: undefined })) }}
                       {...errProps('aa-person', errors.employee_id)}>
@@ -203,7 +204,7 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy || people.isLoading} data-testid="aa-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserPlus size={15} aria-hidden="true" />} Hand it over
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserPlus size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Hand It Over'}
         </button>
       </div>
     </form>
@@ -260,9 +261,9 @@ function ChargeForm({ asset, onDone, onCancel }) {
     </label>
   )
   return (
-    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ac-form" aria-label="Exit charge">
+    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ac-form" aria-label="Exit Charge">
       <div>
-        <h3 className="text-sm font-semibold text-slate-900">Exit charge</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Exit Charge</h3>
         <p className="text-xs text-slate-500 mt-0.5">If it is not returned, this is taken from {asset.holder?.name || 'their'}{asset.holder ? "'s" : ''} full & final.</p>
       </div>
       <fieldset>
@@ -274,7 +275,7 @@ function ChargeForm({ asset, onDone, onCancel }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {mode === 'amount' && (
           <div>
-            <label htmlFor="ac-amount" className="label">Amount ({asset.currency || 'INR'})</label>
+            <label htmlFor="ac-amount" className="label label-req">Amount ({asset.currency || 'INR'})</label>
             <input id="ac-amount" type="number" inputMode="decimal" min={0} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={amount} disabled={busy}
               data-testid="ac-amount" onChange={(e) => { setAmount(e.target.value); setErrors((er) => ({ ...er, amount: undefined })) }} {...errProps('ac-amount', errors.amount)} />
             <FieldError id="ac-amount-error" text={errors.amount} />
@@ -291,7 +292,7 @@ function ChargeForm({ asset, onDone, onCancel }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="ac-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <HandCoins size={15} aria-hidden="true" />} Save the charge
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <HandCoins size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save the Charge'}
         </button>
       </div>
     </form>
@@ -302,7 +303,7 @@ function ChargeForm({ asset, onDone, onCancel }) {
 
 function Timeline({ rows, meta }) {
   const list = [...(rows || [])].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id))
-  if (!list.length) return <p className="text-sm text-slate-500">Nothing yet.</p>
+  if (!list.length) return <EmptyState icon={History} title="No History Yet" compact />
   return (
     <ol className="space-y-3" data-testid="asset-history-list">
       {list.map((m) => (
@@ -369,14 +370,14 @@ function Details({ a, meta, sites, isHR, full }) {
 /* ─────────────────────────────────────────────────────────────── the page */
 
 const ACTIONS = [
-  ['assign', 'Hand over', UserPlus, 'asset-assign'],
-  ['return', 'Take back', Undo2, 'asset-return'],
-  ['repair', 'Send to repair', Wrench, 'asset-repair'],
-  ['repair_back', 'Back from repair', CheckCircle2, 'asset-repair-back'],
+  ['assign', 'Hand Over', UserPlus, 'asset-assign'],
+  ['return', 'Take Back', Undo2, 'asset-return'],
+  ['repair', 'Send to Repair', Wrench, 'asset-repair'],
+  ['repair_back', 'Back from Repair', CheckCircle2, 'asset-repair-back'],
   ['found', 'Found', SearchIcon, 'asset-found'],
-  ['exit_charge', 'Exit charge', HandCoins, 'asset-charge'],
+  ['exit_charge', 'Exit Charge', HandCoins, 'asset-charge'],
   ['retire', 'Retire', Archive, 'asset-retire'],
-  ['lost', 'Report lost', SearchX, 'asset-lost'],
+  ['lost', 'Report Lost', SearchX, 'asset-lost'],
 ]
 
 export default function AssetDetail() {
@@ -398,7 +399,7 @@ export default function AssetDetail() {
     </Link>
   ) : (
     <Link to="/my-assets" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11">
-      <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" /> My assets
+      <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" /> My Assets
     </Link>
   )
   if (q.isLoading) return <LoadingSpinner />
@@ -423,7 +424,7 @@ export default function AssetDetail() {
       {back}
       <div className="card p-4 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="page-title break-words min-w-0">
+          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">
             <span className="font-mono" dir="ltr">{a.tag}</span> <span className="text-slate-700 font-medium">{a.name}</span>
           </h1>
           <AssetStatusBadge status={a.status} label={a.status_label} meta={meta} testid="asset-status" />
@@ -432,10 +433,10 @@ export default function AssetDetail() {
         {manager && (
           <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 pt-1">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={print} disabled={printing} data-testid="asset-label">
-              {printing ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Printer size={15} aria-hidden="true" />} Print label
+              {printing ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Printer size={15} aria-hidden="true" />} Print Label
             </button>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" aria-expanded={panel === 'edit'} onClick={() => toggle('edit')} data-testid="asset-edit">
-              <Pencil size={15} aria-hidden="true" /> Edit details
+              <Pencil size={15} aria-hidden="true" /> Edit Details
             </button>
           </div>
         )}
@@ -449,13 +450,13 @@ export default function AssetDetail() {
         <div className="lg:col-span-2 space-y-4 min-w-0">
           {(can.acknowledge || (isMine && !manager)) && (
             <section className="card p-4 space-y-3" aria-labelledby="asset-mine-title" data-testid="asset-mine">
-              <h2 id="asset-mine-title" className="section-title mb-0 flex items-center gap-2"><Package size={16} className="text-brand-600" aria-hidden="true" /> It is with you</h2>
+              <h2 id="asset-mine-title" className="section-title mb-0 flex items-center gap-2"><Package size={16} className="text-brand-600" aria-hidden="true" /> It Is with You</h2>
               {can.acknowledge ? (
                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 space-y-2">
                   <p className="text-sm text-amber-900">Did you get it? Please confirm.</p>
                   <button type="button" className="btn-primary w-full sm:w-auto min-h-11 justify-center" disabled={ack.isPending}
                     onClick={() => ack.mutate(a.id)} data-testid="asset-ack">
-                    {ack.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />} I have received it
+                    {ack.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />} I Have Received It
                   </button>
                 </div>
               ) : a.acknowledged_at ? (
@@ -467,19 +468,19 @@ export default function AssetDetail() {
 
           {actions.length > 0 && (
             <section className="card p-4 space-y-3" aria-labelledby="asset-actions-title" data-testid="asset-actions">
-              <h2 id="asset-actions-title" className="section-title mb-0">{manager ? 'What to do' : 'Lost it?'}</h2>
+              <h2 id="asset-actions-title" className="section-title mb-0">{manager ? 'What to Do' : 'Lost It?'}</h2>
               <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
                 {actions.map(([k, label, Icon, tid]) => (
                   <button key={k} type="button" aria-expanded={panel === k} onClick={() => toggle(k)} data-testid={tid}
                     className={`btn-secondary min-h-11 sm:min-h-0 justify-center ${panel === k ? 'ring-2 ring-brand-500' : ''} ${k === 'lost' || k === 'retire' ? 'text-red-700' : ''}`}>
-                    <Icon size={15} aria-hidden="true" /> {k === 'lost' && !manager ? 'Report it lost' : label}
+                    <Icon size={15} aria-hidden="true" /> {k === 'lost' && !manager ? 'Report It Lost' : label}
                   </button>
                 ))}
               </div>
 
               {panel === 'assign' && can.assign && <AssignForm asset={a} isHR={isHR} onDone={close} onCancel={close} />}
               {panel === 'return' && can.return && (
-                <ActForm asset={a} path="return" title="Take it back" testid="ar-form" saveTestid="ar-save" icon={Undo2} submitLabel="Take it back"
+                <ActForm asset={a} path="return" title="Take It Back" testid="ar-form" saveTestid="ar-save" icon={Undo2} submitLabel="Take It Back"
                   intro={a.holder ? `From ${a.holder.name}.` : null} successText={`${a.tag} is taken back`} onDone={close} onCancel={close}
                   initial={{ condition: 'good', to: 'stock', note: '' }}
                   fields={[
@@ -491,7 +492,7 @@ export default function AssetDetail() {
                   body={(v) => ({ condition: v.condition, to: v.to, note: v.note.trim() || null })} />
               )}
               {panel === 'repair' && can.repair && (
-                <ActForm asset={a} path="repair" title="Send to repair" testid="rp-form" saveTestid="rp-save" icon={Wrench} submitLabel="Send to repair"
+                <ActForm asset={a} path="repair" title="Send to Repair" testid="rp-form" saveTestid="rp-save" icon={Wrench} submitLabel="Send to Repair"
                   successText={`${a.tag} is in repair`} onDone={close} onCancel={close} initial={{ vendor: '', note: '' }}
                   fields={[
                     { key: 'vendor', id: 'rp-vendor', label: 'Repair shop (optional)', input: { maxLength: 120 } },
@@ -500,7 +501,7 @@ export default function AssetDetail() {
                   body={(v) => ({ vendor: v.vendor.trim() || null, note: v.note.trim() || null })} />
               )}
               {panel === 'repair_back' && can.repair_back && (
-                <ActForm asset={a} path="repair-back" title="Back from repair" testid="rb-form" saveTestid="rb-save" icon={CheckCircle2} submitLabel="Back to stock"
+                <ActForm asset={a} path="repair-back" title="Back from Repair" testid="rb-form" saveTestid="rb-save" icon={CheckCircle2} submitLabel="Back to Stock"
                   successText={`${a.tag} is back in stock`} onDone={close} onCancel={close} initial={{ cost: '', condition: 'good', note: '' }}
                   fields={[
                     { key: 'cost', id: 'rb-cost', label: `Repair cost (${a.currency || 'INR'}, optional)`, type: 'number' },
@@ -514,15 +515,15 @@ export default function AssetDetail() {
                   body={(v) => ({ cost: String(v.cost).trim() ? Number(v.cost) : null, condition: v.condition, note: v.note.trim() || null })} />
               )}
               {panel === 'retire' && can.retire && (
-                <ActForm asset={a} path="retire" title="Retire it" testid="rt-form" saveTestid="rt-save" icon={Archive} submitLabel="Retire it" danger
+                <ActForm asset={a} path="retire" title="Retire It" testid="rt-form" saveTestid="rt-save" icon={Archive} submitLabel="Retire It" danger
                   intro="It leaves the register's book value. It can't be handed over again." successText={`${a.tag} is retired`} onDone={close} onCancel={close}
                   initial={{ note: '' }}
-                  fields={[{ key: 'note', id: 'rt-note', label: 'Why', type: 'textarea', placeholder: 'Sold, scrapped, beyond repair, …' }]}
+                  fields={[{ key: 'note', id: 'rt-note', label: 'Why', req: true, type: 'textarea', placeholder: 'Sold, scrapped, beyond repair, …' }]}
                   validate={(v) => (v.note.trim() ? {} : { note: 'Say why: sold, scrapped, beyond repair, …' })}
                   body={(v) => ({ note: v.note.trim() })} />
               )}
               {panel === 'found' && can.found && (
-                <ActForm asset={a} path="found" title="It was found" testid="fd-form" saveTestid="fd-save" icon={SearchIcon} submitLabel="Mark found"
+                <ActForm asset={a} path="found" title="It Was Found" testid="fd-form" saveTestid="fd-save" icon={SearchIcon} submitLabel="Mark Found"
                   successText={`${a.tag} is found`} onDone={close} onCancel={close} initial={{ note: '' }}
                   fields={[{ key: 'note', id: 'fd-note', label: 'Where (optional)', type: 'textarea' }]}
                   body={(v) => ({ note: v.note.trim() || null })} />

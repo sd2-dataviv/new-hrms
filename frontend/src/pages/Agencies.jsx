@@ -4,79 +4,104 @@ import { Building2, Plus, Pencil, Download, Loader2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
+import { splitErrors, FormError } from '../components/expenseCommon'
 
 const inr = (n) => `₹${(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`  // agencies: INR for now
 const BASIS = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' }
 
+const AG_RULES = {
+  name: { required: true, label: 'Name', min: 2, max: 120 },
+  contact_person: { max: 100 },
+  email: { max: 120, pattern: 'email' },
+  phone: { max: 30 },
+  gstin: { pattern: 'gstin' },
+  licence_no: { max: 60 },
+  service_charge_pct: { minNum: 0, maxNum: 50 },
+  notes: { max: 2000 },
+}
+const AG_FIELDS = ['name', 'contact_person', 'email', 'phone', 'gstin', 'default_shift_id', 'licence_no', 'licence_expiry', 'service_charge_pct', 'notes']
+
 function AgencyModal({ agency, shifts, onClose }) {
   const qc = useQueryClient()
-  const [form, setForm] = useState({
+  const [start] = useState(() => ({
     name: agency?.name || '', contact_person: agency?.contact_person || '', email: agency?.email || '',
     phone: agency?.phone || '', gstin: agency?.gstin || '', default_shift_id: agency?.default_shift_id ? String(agency.default_shift_id) : '',
     notes: agency?.notes || '', is_active: agency?.is_active ?? true,
     licence_no: agency?.licence_no || '', licence_expiry: agency?.licence_expiry || '',
     service_charge_pct: agency?.service_charge_pct ?? '',
-  })
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  }))
+  const [form, setForm] = useState(start)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(start)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
     mutationFn: (body) => (agency ? api.put(`/api/agencies/${agency.id}`, body) : api.post('/api/agencies', body)).then((r) => r.data),
     onSuccess: (a) => { qc.invalidateQueries({ queryKey: ['agencies'] }); toast.success(`${a.name} saved`); onClose() },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => { const r = splitErrors(e, AG_FIELDS, 'Could not save the agency'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
+    const errs = checkForm(form, AG_RULES)
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     save.mutate({
       ...form, default_shift_id: form.default_shift_id ? Number(form.default_shift_id) : null,
-      email: form.email || null, gstin: form.gstin || null, phone: form.phone || null,
+      email: form.email.trim() || null, gstin: form.gstin.trim().toUpperCase() || null, phone: form.phone || null,
       contact_person: form.contact_person || null, notes: form.notes || null,
       licence_no: form.licence_no || null, licence_expiry: form.licence_expiry || null,
       service_charge_pct: form.service_charge_pct === '' ? null : Number(form.service_charge_pct),
       ...(agency ? {} : { is_active: undefined }),
     })
   }
+  const err = (id, k) => (errors[k] ? <p id={`${id}-error`} className="field-error" role="alert">{errors[k]}</p> : null)
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} className="bg-white rounded-2xl shadow-pop w-full max-w-lg p-6 space-y-3" data-testid="agency-modal">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900">{agency ? `Edit ${agency.name}` : 'New agency'}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded-md text-slate-400 hover:bg-slate-100"><X size={18} /></button>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <form onSubmit={submit} noValidate className="bg-white rounded-2xl shadow-pop w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6 space-y-3" data-testid="agency-modal">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{agency ? `Edit ${agency.name}` : 'New Agency'}</h2>
+          <button type="button" onClick={close} aria-label="Close" className="p-1 rounded-md text-slate-400 hover:bg-slate-100"><X size={18} /></button>
         </div>
-        <div><label className="label" htmlFor="ag-name">Name</label>
-          <input id="ag-name" className="input" required minLength={2} value={form.name} onChange={set('name')} /></div>
-        <div className="grid grid-cols-2 gap-3">
+        <div><label className="label label-req" htmlFor="ag-name">Name</label>
+          <input id="ag-name" className="input" maxLength={120} value={form.name} onChange={set('name')} {...invalidProps('ag-name', errors.name)} />{err('ag-name', 'name')}</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="label" htmlFor="ag-contact">Contact person</label>
-            <input id="ag-contact" className="input" value={form.contact_person} onChange={set('contact_person')} /></div>
+            <input id="ag-contact" className="input" maxLength={100} value={form.contact_person} onChange={set('contact_person')} {...invalidProps('ag-contact', errors.contact_person)} />{err('ag-contact', 'contact_person')}</div>
           <div><label className="label" htmlFor="ag-phone">Phone</label>
-            <input id="ag-phone" className="input" value={form.phone} onChange={set('phone')} /></div>
+            <input id="ag-phone" className="input" type="tel" inputMode="tel" maxLength={30} value={form.phone} onChange={set('phone')} {...invalidProps('ag-phone', errors.phone)} />{err('ag-phone', 'phone')}</div>
           <div><label className="label" htmlFor="ag-email">E-mail</label>
-            <input id="ag-email" className="input" type="email" value={form.email} onChange={set('email')} /></div>
+            <input id="ag-email" className="input" type="email" inputMode="email" maxLength={120} value={form.email} onChange={set('email')} {...invalidProps('ag-email', errors.email)} />{err('ag-email', 'email')}</div>
           <div><label className="label" htmlFor="ag-gstin">GSTIN</label>
-            <input id="ag-gstin" className="input uppercase" maxLength={15} placeholder="27AAPFU0939F1ZV" value={form.gstin} onChange={set('gstin')} /></div>
+            <input id="ag-gstin" className="input uppercase" maxLength={15} placeholder="27AAPFU0939F1ZV" value={form.gstin} onChange={set('gstin')} {...invalidProps('ag-gstin', errors.gstin)} />{err('ag-gstin', 'gstin')}</div>
         </div>
         <div><label className="label" htmlFor="ag-shift">Default shift <span className="font-normal text-slate-400">(when the roster has nothing for its staff)</span></label>
-          <select id="ag-shift" className="input" value={form.default_shift_id} onChange={set('default_shift_id')}>
+          <select id="ag-shift" className="input" value={form.default_shift_id} onChange={set('default_shift_id')} {...invalidProps('ag-shift', errors.default_shift_id)}>
             <option value="">The company's default shift</option>
             {shifts.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start}–{s.end})</option>)}
-          </select></div>
-        <div className="grid grid-cols-2 gap-3">
+          </select>{err('ag-shift', 'default_shift_id')}</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="label" htmlFor="ag-licence">Contract labour licence no.</label>
-            <input id="ag-licence" className="input" value={form.licence_no} onChange={set('licence_no')} /></div>
+            <input id="ag-licence" className="input" maxLength={60} value={form.licence_no} onChange={set('licence_no')} {...invalidProps('ag-licence', errors.licence_no)} />{err('ag-licence', 'licence_no')}</div>
           <div><label className="label" htmlFor="ag-licence-exp">Licence valid until</label>
-            <input id="ag-licence-exp" type="date" className="input" value={form.licence_expiry} onChange={set('licence_expiry')} /></div>
+            <input id="ag-licence-exp" type="date" className="input" value={form.licence_expiry} onChange={set('licence_expiry')} {...invalidProps('ag-licence-exp', errors.licence_expiry)} />{err('ag-licence-exp', 'licence_expiry')}</div>
         </div>
         <div><label className="label" htmlFor="ag-fee">Service charge % <span className="font-normal text-slate-400">(its fee on the wages: the bill check adds it, with employer PF and ESI)</span></label>
-          <input id="ag-fee" type="number" min="0" max="50" step="0.01" className="input max-w-[10rem]" value={form.service_charge_pct} onChange={set('service_charge_pct')} /></div>
+          <input id="ag-fee" type="number" inputMode="decimal" min="0" max="50" step="0.01" className="input max-w-[10rem]" value={form.service_charge_pct} onChange={set('service_charge_pct')} {...invalidProps('ag-fee', errors.service_charge_pct)} />{err('ag-fee', 'service_charge_pct')}</div>
         <div><label className="label" htmlFor="ag-notes">Notes</label>
-          <textarea id="ag-notes" className="input" rows={2} value={form.notes} onChange={set('notes')} /></div>
+          <textarea id="ag-notes" className="input" rows={2} maxLength={2000} value={form.notes} onChange={set('notes')} {...invalidProps('ag-notes', errors.notes)} />{err('ag-notes', 'notes')}</div>
         {agency && (
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.is_active}
             onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Active</label>
         )}
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <FormError text={error} testid="agency-error" />
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={save.isPending}>
-            {save.isPending && <Loader2 size={15} className="animate-spin" />} Save
+            {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}
           </button>
         </div>
       </form>
@@ -102,13 +127,13 @@ function Summary({ agency }) {
       a.click()
       URL.revokeObjectURL(url)
     },
-    onError: () => toast.error('Could not download'),
+    onError: (e) => toast.error(errorText(e, 'Could not download the summary')),
   })
   return (
     <div className="card p-4 space-y-3" data-testid="agency-summary">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1">
-          <h3 className="text-sm font-semibold text-slate-800">{agency.name}: month summary</h3>
+        <div className="flex-1 min-w-0">
+          <h3 className="text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{agency.name}: Month Summary</h3>
           <p className="text-xs text-slate-500">Days, hours, overtime and amount per person, to check the agency's invoice.</p>
         </div>
         <div><label className="label" htmlFor="ag-month">Month</label>
@@ -119,7 +144,7 @@ function Summary({ agency }) {
       </div>
       {isLoading ? <LoadingSpinner /> : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[720px]">
+          <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
               {['Name', 'Paid', 'Rate', 'Days', 'Hours', 'OT hours', 'Late', 'Amount', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
             </tr></thead>
@@ -137,7 +162,7 @@ function Summary({ agency }) {
                   <td className="px-3 py-2 text-xs text-slate-500 max-w-[14rem] truncate" title={r.note || ''}>{r.note}</td>
                 </tr>
               ))}
-              {data.rows.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-400">No staff linked to this agency yet (set the agency on the Employees page).</td></tr>}
+              {data.rows.length === 0 && <tr><td colSpan={9}><EmptyState icon={Building2} compact title="No Staff Linked Yet" text="No staff linked to this agency yet (set the agency on the Employees page)." /></td></tr>}
             </tbody>
             <tfoot><tr className="border-t border-slate-200">
               <td className="px-3 py-2 font-semibold" colSpan={7}>Total, {data.period}</td>
@@ -165,13 +190,13 @@ export default function Agencies() {
           <h1 className="page-title flex items-center gap-2"><Building2 size={22} className="text-brand-600" /> Agencies</h1>
           <p className="text-sm text-slate-500 mt-0.5">Contractor agencies and the staff they supply. Link a person to an agency, and set how they are paid, on the Employees page.</p>
         </div>
-        <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> New agency</button>
+        <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> New Agency</button>
       </div>
       {isLoading ? <LoadingSpinner /> : agencies.length === 0 ? (
-        <div className="card p-8 text-center text-sm text-slate-500">No agencies yet.</div>
+        <div className="card"><EmptyState icon={Building2} title="No Agencies Yet" text="Add the contractor agencies that supply staff with New Agency; their month summary shows here." /></div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[720px]">
+          <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
               {['Agency', 'Contact', 'GSTIN', 'Default shift', 'Staff', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
             </tr></thead>
@@ -179,13 +204,13 @@ export default function Agencies() {
               {agencies.map((a) => (
                 <tr key={a.id} className={a.is_active ? '' : 'opacity-60'} data-testid={`agency-${a.id}`}>
                   <td className="px-4 py-3 font-medium text-slate-900">{a.name}{!a.is_active && <span className="ml-2 text-xs text-slate-400">inactive</span>}</td>
-                  <td className="px-4 py-3 text-slate-600">{[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ') || '—'}</td>
+                  <td className="px-4 py-3 text-slate-600 max-w-[16rem] truncate" title={[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ')}>{[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-4 py-3 font-mono text-xs">{a.gstin || '—'}</td>
                   <td className="px-4 py-3">{a.default_shift || 'Company default'}</td>
                   <td className="px-4 py-3 tabular-nums">{a.staff}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
-                      <button className="btn-secondary text-xs" onClick={() => setOpen(open?.id === a.id ? null : a)}>Month summary</button>
+                      <button className="btn-secondary text-xs" onClick={() => setOpen(open?.id === a.id ? null : a)}>Month Summary</button>
                       <button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)}><Pencil size={15} /></button>
                     </div>
                   </td>

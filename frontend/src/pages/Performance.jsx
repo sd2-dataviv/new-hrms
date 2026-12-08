@@ -10,7 +10,9 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtDay, dueText, addDays, todayIso } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
-import { FormStatus, CycleStatus, PipStatus, RatingBadge, usePerfRefresh, focusFirst } from '../components/performanceCommon'
+import { FormStatus, CycleStatus, PipStatus, RatingBadge, usePerfRefresh } from '../components/performanceCommon'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError, confirmDiscard } from '../services/validate'
 
 /* Phase 15 B: performance.
  *   Mine    my reviews (the rating only after the release), feedback colleagues asked me for, my improvement plan
@@ -18,14 +20,8 @@ import { FormStatus, CycleStatus, PipStatus, RatingBadge, usePerfRefresh, focusF
  *   Cycles  HR: the review cycles; a new one starts as a draft (who is in it and the launch are on its page)
  * The server decides what each person sees; this page only lists it. */
 
-function Empty({ icon: Icon, title, text, testid }) {
-  return (
-    <div className="card p-6 text-center" data-testid={testid}>
-      <Icon size={26} className="mx-auto text-slate-400" aria-hidden="true" />
-      <p className="mt-2 font-medium text-slate-900">{title}</p>
-      {text && <p className="text-sm text-slate-500 mt-0.5">{text}</p>}
-    </div>
-  )
+function Empty(props) {
+  return <div className="card"><EmptyState {...props} /></div>
 }
 
 function RowLink({ to, children, testid, label }) {
@@ -49,7 +45,7 @@ function Mine({ data }) {
     <div className="space-y-5">
       {toAnswer.length > 0 && (
         <section aria-labelledby="perf-peer-title" className="space-y-2">
-          <h2 id="perf-peer-title" className="section-title mb-0 flex items-center gap-1.5"><MessageSquare size={15} className="text-brand-600" aria-hidden="true" /> Feedback colleagues asked you for</h2>
+          <h2 id="perf-peer-title" className="section-title mb-0 flex items-center gap-1.5"><MessageSquare size={15} className="text-brand-600" aria-hidden="true" /> Feedback Colleagues Asked You For</h2>
           <p className="text-xs text-slate-500 flex items-center gap-1"><EyeOff size={12} aria-hidden="true" /> They never see your name: answers are shown only grouped, once 3 or more colleagues answered.</p>
           <ul className="space-y-2">
             {toAnswer.map((p) => (
@@ -62,9 +58,9 @@ function Mine({ data }) {
         </section>
       )}
       <section aria-labelledby="perf-mine-title" className="space-y-2">
-        <h2 id="perf-mine-title" className="section-title mb-0 flex items-center gap-1.5"><ClipboardList size={15} className="text-brand-600" aria-hidden="true" /> My reviews</h2>
+        <h2 id="perf-mine-title" className="section-title mb-0 flex items-center gap-1.5"><ClipboardList size={15} className="text-brand-600" aria-hidden="true" /> My Reviews</h2>
         {!data.forms.length ? (
-          <Empty icon={ClipboardList} title="No reviews yet" text="When HR opens a review cycle, your self review shows up here and in your Inbox." testid="perf-mine-empty" />
+          <Empty icon={ClipboardList} title="No Reviews Yet" text="When HR opens a review cycle, your self review shows up here and in your Inbox." testid="perf-mine-empty" />
         ) : (
           <ul className="space-y-2" data-testid="perf-mine">
             {data.forms.map((f) => (
@@ -89,7 +85,7 @@ function Mine({ data }) {
       )}
       {data.pips.length > 0 && (
         <section aria-labelledby="perf-mypip-title" className="space-y-2">
-          <h2 id="perf-mypip-title" className="section-title mb-0">My improvement plan</h2>
+          <h2 id="perf-mypip-title" className="section-title mb-0">My Improvement Plan</h2>
           <ul className="space-y-2">
             {data.pips.map((p) => (
               <RowLink key={p.id} to={`/performance/pips/${p.id}`} testid={`perf-mypip-${p.id}`} label="Open my improvement plan">
@@ -114,16 +110,16 @@ function Team({ data }) {
     <div className="space-y-5">
       <section aria-labelledby="perf-team-title" className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 id="perf-team-title" className="section-title mb-0 me-auto flex items-center gap-1.5"><Users size={15} className="text-brand-600" aria-hidden="true" /> My team's reviews</h2>
+          <h2 id="perf-team-title" className="section-title mb-0 me-auto flex items-center gap-1.5"><Users size={15} className="text-brand-600" aria-hidden="true" /> My Team's Reviews</h2>
           <div className="flex rounded-lg border border-slate-300 overflow-hidden" role="group" aria-label="Show">
-            {[['todo', 'To write'], ['all', 'All']].map(([k, label]) => (
+            {[['todo', 'To Write'], ['all', 'All']].map(([k, label]) => (
               <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} data-testid={`perf-team-filter-${k}`}
                 className={`px-3 min-h-11 sm:min-h-9 text-sm ${filter === k ? 'bg-brand-600 text-white' : 'bg-white text-slate-700'}`}>{label}</button>
             ))}
           </div>
         </div>
         {!rows.length ? (
-          <Empty icon={CheckCircle2} title={filter === 'todo' ? 'Nothing to write' : 'No reviews for your team'} testid="perf-team-empty"
+          <Empty icon={CheckCircle2} title={filter === 'todo' ? 'Nothing to Write' : 'No Reviews for Your Team'} testid="perf-team-empty"
             text={filter === 'todo' ? 'Every review of your team is in. HR calibrates and releases them.' : ''} />
         ) : (
           <ul className="space-y-2" data-testid="perf-team">
@@ -145,7 +141,7 @@ function Team({ data }) {
       </section>
       {data.team_pips.length > 0 && (
         <section aria-labelledby="perf-teampip-title" className="space-y-2">
-          <h2 id="perf-teampip-title" className="section-title mb-0">Improvement plans</h2>
+          <h2 id="perf-teampip-title" className="section-title mb-0">Improvement Plans</h2>
           <ul className="space-y-2">
             {data.team_pips.map((p) => (
               <RowLink key={p.id} to={`/performance/pips/${p.id}`} testid={`perf-teampip-${p.id}`} label={`Open the plan of ${p.employee?.name}`}>
@@ -162,18 +158,21 @@ function Team({ data }) {
 
 /* ─────────────────────────────────────────────────────────────── HR: cycles */
 
-const FIELDS = ['name', 'period_start', 'period_end', 'template_id', 'worker_template_id', 'self_due', 'peer_due', 'manager_due', 'calibration_due', 'release_due']
+const FIELDS = ['name', 'period_start', 'period_end', 'template_id', 'worker_template_id', 'min_tenure_days', 'self_due', 'peer_due', 'manager_due', 'calibration_due', 'release_due']
 
 function NewCycle({ onCancel }) {
   const navigate = useNavigate()
   const refresh = usePerfRefresh()
   const templates = useQuery({ queryKey: ['perf-templates'], queryFn: () => api.get('/api/performance/templates').then((r) => r.data) })
   const t0 = todayIso()
-  const [f, setF] = useState({
+  const [start] = useState(() => ({
     name: '', period_start: `${new Date().getFullYear()}-01-01`, period_end: `${new Date().getFullYear()}-12-31`,
-    template_id: '', worker_template_id: '', self_review: true,
+    template_id: '', worker_template_id: '', self_review: true, min_tenure_days: '90',
     self_due: addDays(t0, 14), peer_due: addDays(t0, 14), manager_due: addDays(t0, 28), calibration_due: addDays(t0, 35), release_due: addDays(t0, 42),
-  })
+  }))
+  const [f, setF] = useState(start)
+  const dirty = JSON.stringify(f) !== JSON.stringify(start)
+  const cancel = () => { if (confirmDiscard(dirty)) onCancel() }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const staff = (templates.data || []).filter((t) => t.kind === 'staff' && t.is_active)
@@ -189,28 +188,42 @@ function NewCycle({ onCancel }) {
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
-      focusFirst(FIELDS.filter((k) => r.fields[k]).map((k) => `pc-${k}`))
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (f.name.trim().length < 3) errs.name = 'A name, e.g. Annual review 2026'
-    if (!f.manager_due) errs.manager_due = 'When the manager reviews are due'
-    if (f.self_review && !f.self_due) errs.self_due = 'When the self reviews are due'
+    const errs = checkForm(f, {
+      name: { required: true, min: 3, max: 120, requiredText: 'A name, e.g. Annual review 2026' },
+      period_start: { required: true, requiredText: 'When the period reviewed starts' },
+      period_end: { required: true, requiredText: 'When the period reviewed ends', minDate: f.period_start || undefined, minDateText: 'The period ends after it starts' },
+      min_tenure_days: { integer: true, minNum: 0, maxNum: 3650 },
+      manager_due: { required: true, requiredText: 'When the manager reviews are due' },
+      ...(f.self_review ? { self_due: { required: true, requiredText: 'When the self reviews are due', maxDate: f.manager_due || undefined, maxDateText: 'Self reviews are due before the manager reviews' } } : {}),
+      peer_due: { maxDate: f.manager_due || undefined, maxDateText: 'Peer feedback is due before the manager reviews' },
+      calibration_due: { minDate: f.manager_due || undefined, minDateText: 'Calibration comes after the manager reviews' },
+      release_due: { minDate: f.calibration_due || f.manager_due || undefined, minDateText: 'The release comes after calibration' },
+    })
+    for (const k of ['self_due', 'peer_due', 'manager_due', 'calibration_due', 'release_due']) {
+      if (errs[k] || !f[k] || (k === 'self_due' && !f.self_review)) continue
+      if (f.period_start && f[k] < f.period_start) errs[k] = `A due date on or after the period start (${fmtDay(f.period_start)})`
+      else if (f[k] < t0) errs[k] = 'A due date today or later'
+    }
+    if (!tplId) errs.template_id = 'Choose a template'
+    const tenure = Number(f.min_tenure_days === '' ? 90 : f.min_tenure_days)
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) { focusFirst(FIELDS.filter((k) => errs[k]).map((k) => `pc-${k}`)); return }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({
       name: f.name.trim(), period_start: f.period_start || null, period_end: f.period_end || null,
       template_id: Number(tplId) || null, worker_template_id: Number(wtplId) || null, self_review: f.self_review,
-      self_due: f.self_review ? f.self_due || null : null, peer_due: f.peer_due || null, manager_due: f.manager_due || null,
+      min_tenure_days: tenure, self_due: f.self_review ? f.self_due || null : null, peer_due: f.peer_due || null, manager_due: f.manager_due || null,
       calibration_due: f.calibration_due || null, release_due: f.release_due || null,
     })
   }
-  const date = (k, label) => (
+  const date = (k, label, req) => (
     <div>
-      <label htmlFor={`pc-${k}`} className="label">{label}</label>
+      <label htmlFor={`pc-${k}`} className={`label${req ? ' label-req' : ''}`}>{label}</label>
       <input id={`pc-${k}`} type="date" className="input min-h-11 sm:min-h-0" value={f[k]} onChange={set(k)} disabled={save.isPending} {...errProps(`pc-${k}`, errors[k])} />
       <FieldError id={`pc-${k}-error`} text={errors[k]} />
     </div>
@@ -219,21 +232,21 @@ function NewCycle({ onCancel }) {
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate data-testid="perf-new-cycle" aria-labelledby="perf-new-title">
       <div className="flex items-start gap-2">
         <div className="me-auto">
-          <h2 id="perf-new-title" className="section-title mb-0">New review cycle</h2>
+          <h2 id="perf-new-title" className="section-title mb-0">New Review Cycle</h2>
           <p className="text-xs text-slate-500">Saved as a draft. On its page you choose who is in it, see the list, then launch.</p>
         </div>
-        <button type="button" className="btn-secondary px-2 min-h-11 sm:min-h-0" onClick={onCancel} aria-label="Close"><X size={16} aria-hidden="true" /></button>
+        <button type="button" className="btn-secondary px-2 min-h-11 sm:min-h-0" onClick={cancel} aria-label="Close"><X size={16} aria-hidden="true" /></button>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="sm:col-span-3">
-          <label htmlFor="pc-name" className="label">Name</label>
+          <label htmlFor="pc-name" className="label label-req">Name</label>
           <input id="pc-name" className="input min-h-11 sm:min-h-0" maxLength={120} value={f.name} onChange={set('name')} placeholder="Annual review 2026" disabled={save.isPending} {...errProps('pc-name', errors.name)} />
           <FieldError id="pc-name-error" text={errors.name} />
         </div>
-        {date('period_start', 'Period from')}
-        {date('period_end', 'Period to')}
+        {date('period_start', 'Period from', true)}
+        {date('period_end', 'Period to', true)}
         <div>
-          <label htmlFor="pc-template_id" className="label">Staff form</label>
+          <label htmlFor="pc-template_id" className="label label-req">Staff form</label>
           <select id="pc-template_id" className="input min-h-11 sm:min-h-0" value={tplId} onChange={set('template_id')} disabled={save.isPending} {...errProps('pc-template_id', errors.template_id)}>
             {staff.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.goals_weight}% goals)</option>)}
           </select>
@@ -246,21 +259,28 @@ function NewCycle({ onCancel }) {
             <option value="none">The staff form for everyone</option>
           </select>
         </div>
+        <div>
+          <label htmlFor="pc-min_tenure_days" className="label">Minimum tenure (days)</label>
+          <input id="pc-min_tenure_days" type="number" min={0} max={3650} step={1} inputMode="numeric" className="input min-h-11 sm:min-h-0"
+            value={f.min_tenure_days} onChange={set('min_tenure_days')} disabled={save.isPending} {...errProps('pc-min_tenure_days', errors.min_tenure_days)} />
+          <p className="text-[11px] text-slate-500 mt-1">Joined at least this long before the period ends.</p>
+          <FieldError id="pc-min_tenure_days-error" text={errors.min_tenure_days} />
+        </div>
         <label className="flex items-center gap-2 text-sm min-h-11 sm:col-span-2">
           <input type="checkbox" className="h-5 w-5" checked={f.self_review} onChange={set('self_review')} disabled={save.isPending} data-testid="pc-self-review" />
           Everyone writes a self review first
         </label>
-        {f.self_review && date('self_due', 'Self reviews due')}
+        {f.self_review && date('self_due', 'Self reviews due', true)}
         {date('peer_due', 'Peer feedback due')}
-        {date('manager_due', 'Manager reviews due')}
+        {date('manager_due', 'Manager reviews due', true)}
         {date('calibration_due', 'Calibration by')}
         {date('release_due', 'Release by')}
       </div>
       <FormError text={error} testid="perf-new-error" />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onCancel} disabled={save.isPending}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={cancel} disabled={save.isPending}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending || templates.isLoading} data-testid="perf-new-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save draft
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Draft'}
         </button>
       </div>
     </form>
@@ -273,10 +293,10 @@ function Cycles({ isHr }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="section-title mb-0 me-auto flex items-center gap-1.5"><CalendarClock size={15} className="text-brand-600" aria-hidden="true" /> Review cycles</h2>
+        <h2 className="section-title mb-0 me-auto flex items-center gap-1.5"><CalendarClock size={15} className="text-brand-600" aria-hidden="true" /> Review Cycles</h2>
         {isHr && !adding && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => setAdding(true)} data-testid="perf-new-open">
-            <Plus size={15} aria-hidden="true" /> New cycle
+            <Plus size={15} aria-hidden="true" /> New Cycle
           </button>
         )}
       </div>
@@ -284,7 +304,8 @@ function Cycles({ isHr }) {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the cycles" testId="perf-cycles-error" />
       ) : !q.data.length ? (
-        <Empty icon={CalendarClock} title="No review cycles yet" text="Start one: a name, the period and the due dates." testid="perf-cycles-empty" />
+        <Empty icon={CalendarClock} title="No Review Cycles Yet" text="Start one: a name, the period and the due dates." testid="perf-cycles-empty"
+          action={isHr && !adding ? <button type="button" className="btn-primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> New Cycle</button> : null} />
       ) : (
         <ul className="space-y-2" data-testid="perf-cycles">
           {q.data.map((c) => (
@@ -311,7 +332,7 @@ export default function Performance() {
   const meta = useQuery({ queryKey: ['perf-meta'], queryFn: () => api.get('/api/performance/meta').then((r) => r.data), staleTime: 600_000 })
   const isHr = !!meta.data?.is_hr
   const tabs = [['mine', 'Mine', ClipboardList]]
-  if (q.data && (q.data.is_manager || q.data.team.length || q.data.team_pips.length)) tabs.push(['team', 'My team', Users])
+  if (q.data && (q.data.is_manager || q.data.team.length || q.data.team_pips.length)) tabs.push(['team', 'My Team', Users])
   if (isHr || meta.data?.heads_departments) tabs.push(['cycles', 'Cycles', CalendarClock])
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : 'mine'

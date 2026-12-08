@@ -5,6 +5,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import { errorText } from '../services/errors'
+import EmptyState from './EmptyState'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MON = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'short' }))
@@ -95,11 +97,13 @@ function SlabRows({ rows, onChange, name }) {
   )
 }
 
-const Field = ({ id, label, children, help }) => (
-  <div><label className="label" htmlFor={id}>{label}</label>{children}{help && <p className="text-xs text-slate-400 mt-1">{help}</p>}</div>
+const Field = ({ id, label, children, help, req, error }) => (
+  <div><label className={`label${req ? ' label-req' : ''}`} htmlFor={id}>{label}</label>{children}{help && <p className="text-xs text-slate-400 mt-1">{help}</p>}
+    {error && <p id={`${id}-error`} className="field-error" role="alert">{error}</p>}</div>
 )
+const DUE_RULE = { due_day: { integer: true, minNum: 1, maxNum: 28 } }
 
-function PtFields({ f, set }) {
+function PtFields({ f, set, errors = {} }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -109,8 +113,8 @@ function PtFields({ f, set }) {
             set({ period: p, months: p === 'half_yearly' ? (f.months.length === 2 ? f.months : [9, 3]) : p === 'yearly' ? (f.months.length === 1 ? f.months : [3]) : f.months })
           }}>{PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </Field>
-        <Field id="re-due" label="Paid by day (of the next month)">
-          <input id="re-due" type="number" min="1" max="28" className="input" value={f.due_day} onChange={(e) => set({ due_day: e.target.value })} />
+        <Field id="re-due" label="Paid by day (of the next month)" error={errors.due_day}>
+          <input id="re-due" type="number" inputMode="numeric" min="1" max="28" step="1" className="input" value={f.due_day} onChange={(e) => set({ due_day: e.target.value })} {...invalidProps('re-due', errors.due_day)} />
         </Field>
       </div>
       {f.period === 'yearly' && (
@@ -133,7 +137,7 @@ function PtFields({ f, set }) {
   )
 }
 
-function LwfFields({ f, set }) {
+function LwfFields({ f, set, errors = {} }) {
   const setTier = (i, k, v) => set({ tiers: f.tiers.map((t, j) => (j === i ? { ...t, [k]: v } : t)) })
   return (
     <div className="space-y-4">
@@ -171,7 +175,7 @@ function LwfFields({ f, set }) {
       )}
       {f.type === 'percent' && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="re-pct" label="Employee share (% of wages)"><input id="re-pct" type="number" min="0" max="10" step="0.01" className="input" value={f.percent} onChange={(e) => set({ percent: e.target.value })} /></Field>
+          <Field id="re-pct" label="Employee share (% of wages)" error={errors.percent}><input id="re-pct" type="number" inputMode="decimal" min="0" max="10" step="0.01" className="input" value={f.percent} onChange={(e) => set({ percent: e.target.value })} {...invalidProps('re-pct', errors.percent)} /></Field>
           <Field id="re-eemax" label="Employee at most"><input id="re-eemax" type="number" min="0" step="0.01" className="input" value={f.employee_max} onChange={(e) => set({ employee_max: e.target.value })} /></Field>
           <Field id="re-ermode" label="Employer pays">
             <select id="re-ermode" className="input" value={f.erMode} onChange={(e) => set({ erMode: e.target.value })}>
@@ -185,7 +189,7 @@ function LwfFields({ f, set }) {
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field id="re-covered" label="Covers wages up to" help="Leave empty if everyone is covered."><input id="re-covered" type="number" min="0" className="input" value={f.covered_wages_upto} onChange={(e) => set({ covered_wages_upto: e.target.value })} /></Field>
-        <Field id="re-due" label="Paid by day (of the next month)"><input id="re-due" type="number" min="1" max="28" className="input" value={f.due_day} onChange={(e) => set({ due_day: e.target.value })} /></Field>
+        <Field id="re-due" label="Paid by day (of the next month)" error={errors.due_day}><input id="re-due" type="number" inputMode="numeric" min="1" max="28" step="1" className="input" value={f.due_day} onChange={(e) => set({ due_day: e.target.value })} {...invalidProps('re-due', errors.due_day)} /></Field>
       </div>
     </div>
   )
@@ -200,9 +204,26 @@ export function RateEditor({ state: initialState, rows = {}, kind: initialKind =
   const [mode, setMode] = useState(() => Object.fromEntries(['pt', 'lwf'].map((k) => [k, rows[k] && correct ? 'correct' : 'new'])))
   const [from, setFrom] = useState(onDate || iso(new Date()))
   const [error, setError] = useState('')
+  const [errors, setErrors] = useState({})
+  const [start] = useState(() => JSON.stringify({ state: initialState || '', from: onDate || iso(new Date()), forms }))
+  const dirty = JSON.stringify({ state, from, forms }) !== start
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const f = forms[kind]
   const row = rows[kind]
-  const set = (patch) => { setForms((x) => ({ ...x, [kind]: { ...x[kind], ...patch } })); setError('') }
+  const set = (patch) => { setForms((x) => ({ ...x, [kind]: { ...x[kind], ...patch } })); setError(''); setErrors((er) => { const n = { ...er }; Object.keys(patch).forEach((k) => delete n[k]); return n }) }
+  const submit = (e) => {
+    e.preventDefault()
+    setError('')
+    const errs = {
+      ...checkForm(f, { ...DUE_RULE, notes: { max: 300 }, source_url: { max: 400 },
+        ...(kind === 'lwf' && f.type === 'percent' && !f.none ? { percent: { maxNum: 10 } } : {}) }),
+      ...(initialState ? {} : checkForm({ state }, { state: { required: true, label: 'State', min: 2, max: 40 } })),
+      ...(row && mode[kind] === 'correct' ? {} : checkForm({ from }, { from: { required: true, label: 'From' } })),
+    }
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => {
       const base = { data: toData(kind, f), notes: f.notes.trim() || null, source_url: f.source_url.trim() || null }
@@ -211,32 +232,32 @@ export function RateEditor({ state: initialState, rows = {}, kind: initialKind =
         : api.post('/api/compliance/rates', { ...base, kind, state: state.trim(), effective_from: from }).then((r) => r.data)
     },
     onSuccess: (r) => { refresh(qc); toast.success(`${KIND[r.kind]} saved for ${r.state} from ${r.effective_from}`); onClose() },
-    onError: (e) => setError(errorText(e, 'Could not save')),
+    onError: (e) => { setError(errorText(e, `Could not save the ${kind === 'pt' ? 'professional tax' : 'LWF'} row`)); focusFirstError() },
   })
-  const label = kind === 'pt' ? 'professional tax' : 'LWF'
+  const label = kind === 'pt' ? 'Professional Tax' : 'LWF'
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[92vh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="re-title" data-testid="rate-editor">
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <div className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="re-title" data-testid="rate-editor">
         <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
-          <div>
-            <h2 id="re-title" className="text-base font-semibold text-slate-900">{initialState ? `${initialState}: PT and LWF` : 'Add a PT or LWF row'}</h2>
+          <div className="min-w-0">
+            <h2 id="re-title" className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{initialState ? `${initialState}: PT and LWF` : 'Add a PT or LWF Row'}</h2>
             {row && <p className="text-sm text-slate-500 mt-0.5">In force: from {row.effective_from}{row.confirmed ? ', confirmed' : ', not confirmed'}</p>}
           </div>
-          <button type="button" onClick={onClose} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close"><X size={18} /></button>
+          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close"><X size={18} /></button>
         </div>
-        <form id="rate-editor-form" className="overflow-y-auto scroll-thin px-6 py-5 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); setError(''); save.mutate() }}>
-          <div className="flex gap-1 border-b border-slate-200" role="tablist">
+        <form id="rate-editor-form" className="overflow-y-auto scroll-thin px-6 py-5 space-y-4" noValidate onSubmit={submit}>
+          <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
             {['pt', 'lwf'].map((k) => (
               <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setError('') }}
                 className={`px-3 py-1.5 text-sm font-medium border-b-2 -mb-px ${kind === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-                {k === 'pt' ? 'Professional tax' : 'Labour welfare fund'}</button>))}
+                {k === 'pt' ? 'Professional Tax' : 'Labour Welfare Fund'}</button>))}
           </div>
-          {!initialState && <Field id="re-state" label="State"><input id="re-state" className="input" required value={state} onChange={(e) => { setState(e.target.value); setError('') }} /></Field>}
+          {!initialState && <Field id="re-state" label="State" req error={errors.state}><input id="re-state" className="input" maxLength={40} value={state} onChange={(e) => { setState(e.target.value); setError(''); setErrors((er) => ({ ...er, state: undefined })) }} {...invalidProps('re-state', errors.state)} /></Field>}
           <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={f.none} onChange={(e) => set({ none: e.target.checked })} /> No {kind === 'pt' ? 'PT' : 'LWF'} in this state</label>
-          {!f.none && (kind === 'pt' ? <PtFields f={f} set={set} /> : <LwfFields f={f} set={set} />)}
+          {!f.none && (kind === 'pt' ? <PtFields f={f} set={set} errors={errors} /> : <LwfFields f={f} set={set} errors={errors} />)}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field id="re-src" label="Source (link to the notification)"><input id="re-src" type="url" className="input" placeholder="https://" value={f.source_url} onChange={(e) => set({ source_url: e.target.value })} /></Field>
-            <Field id="re-notes" label="Notes"><input id="re-notes" className="input" maxLength={300} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
+            <Field id="re-src" label="Source (link to the notification)" error={errors.source_url}><input id="re-src" type="url" inputMode="url" className="input" maxLength={400} placeholder="https://" value={f.source_url} onChange={(e) => set({ source_url: e.target.value })} {...invalidProps('re-src', errors.source_url)} /></Field>
+            <Field id="re-notes" label="Notes" error={errors.notes}><input id="re-notes" className="input" maxLength={300} value={f.notes} onChange={(e) => set({ notes: e.target.value })} {...invalidProps('re-notes', errors.notes)} /></Field>
           </div>
           {row ? (
             <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2"><legend className="px-1 text-sm font-medium text-slate-700">Save</legend>
@@ -246,13 +267,13 @@ export function RateEditor({ state: initialState, rows = {}, kind: initialKind =
                 Correct this row (from {row.effective_from}){row.confirmed && <span className="text-xs text-amber-700">: it will need confirming again</span>}</label>
             </fieldset>
           ) : (
-            <Field id="re-from" label="From"><input id="re-from" type="date" className="input w-auto" value={from} onChange={(e) => { setFrom(e.target.value); setError('') }} /></Field>
+            <Field id="re-from" label="From" req error={errors.from}><input id="re-from" type="date" className="input w-auto" value={from} onChange={(e) => { setFrom(e.target.value); setError(''); setErrors((er) => ({ ...er, from: undefined })) }} {...invalidProps('re-from', errors.from)} /></Field>
           )}
           {error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 flex gap-1.5" role="alert" data-testid="rate-editor-error"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{error}</p>}
         </form>
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" form="rate-editor-form" className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save {label}</button>
+        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" form="rate-editor-form" className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {save.isPending ? 'Saving…' : `Save ${label}`}</button>
         </div>
       </div>
     </div>
@@ -277,7 +298,7 @@ function ConfirmChip({ r, confirm }) {
         : <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">Unconfirmed</span>}
       {!r.confirmed && (
         <button type="button" className="text-xs text-brand-700 hover:underline disabled:opacity-50" disabled={confirm.isPending}
-          aria-label={`Mark ${KIND[r.kind]} for ${r.state} confirmed`} onClick={(e) => { e.stopPropagation(); confirm.mutate(r.id) }}>Mark confirmed</button>
+          aria-label={`Mark ${KIND[r.kind]} for ${r.state} confirmed`} onClick={(e) => { e.stopPropagation(); confirm.mutate(r.id) }}>Mark Confirmed</button>
       )}
     </span>
   )
@@ -289,7 +310,7 @@ function RuleText({ r }) {
     <div className="space-y-0.5">
       {r.data?.none ? <p className="text-slate-400">No {KIND[r.kind]}</p> : <p className="text-slate-700">{r.text}</p>}
       {(r.warnings || []).map((w, i) => <p key={i} className="text-xs text-red-600 flex gap-1"><AlertTriangle size={12} className="mt-0.5 shrink-0" />{w}</p>)}
-      <p className="text-xs text-slate-400">from {r.effective_from}
+      <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">from {r.effective_from}
         {url && <> · <a href={url} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline inline-flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>source <ExternalLink size={11} /></a></>}
         {r.notes && <> · {r.notes}</>}</p>
     </div>
@@ -327,17 +348,17 @@ function ByState() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="label" htmlFor="rs-on">In force on</label><input id="rs-on" type="date" className="input w-auto py-1.5" value={on} onChange={(e) => setOn(e.target.value)} /></div>
-        <div className="relative"><label className="sr-only" htmlFor="rs-q">Search states</label>
+        <div className="relative w-full sm:w-auto"><label className="sr-only" htmlFor="rs-q">Search states</label>
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input id="rs-q" type="search" className="input pl-8 py-1.5 w-56" placeholder="Search states" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <input id="rs-q" type="search" className="input pl-8 py-1.5 w-full sm:w-56" placeholder="Search states" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <label className="flex items-center gap-2 text-sm pb-2"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} data-testid="rs-mine" /> Only states with our sites</label>
       </div>
       {isLoading ? <LoadingSpinner /> : isError ? <p className="text-sm text-red-600" role="alert">{errorText(error, 'Could not load the states')}</p> : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[760px]" data-testid="rate-states">
+          <table className="w-full min-w-full text-sm sm:min-w-[760px]" data-testid="rate-states">
             <thead className="table-head"><tr>{['State', 'Professional tax', 'Labour welfare fund'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {shown.length === 0 && <tr><td colSpan={3} className="px-4 py-3 text-slate-400">No state matches.</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={3}><EmptyState icon={Search} compact title="No State Matches" text={q.trim() ? 'Try another name, or clear the search.' : 'No states to show for this day.'} /></td></tr>}
               {shown.map((r) => (
                 <tr key={r.state} className="cursor-pointer hover:bg-slate-50" onClick={() => open(r, 'pt')} data-testid={`rate-state-${r.state}`}>
                   <td className="px-4 py-3 align-top font-medium text-slate-900 whitespace-nowrap">{r.state}
@@ -370,12 +391,12 @@ function AllRows() {
   if (isLoading) return <LoadingSpinner />
   return (
     <div className="space-y-3">
-      <div className="flex justify-end"><button type="button" className="btn-secondary text-sm" onClick={() => setEdit({ rows: {}, kind: 'pt' })}><Plus size={14} /> Add a row</button></div>
+      <div className="flex justify-end"><button type="button" className="btn-secondary text-sm" onClick={() => setEdit({ rows: {}, kind: 'pt' })}><Plus size={14} /> Add a Row</button></div>
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[720px]" data-testid="rates-table">
+        <table className="w-full min-w-full text-sm sm:min-w-[720px]" data-testid="rates-table">
           <thead className="table-head"><tr>{['', 'State', 'Rule', 'Checked', ''].map((h, i) => <th key={i} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
-            {rows.length === 0 && <tr><td colSpan={5} className="px-4 py-3 text-slate-400">No rows yet.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={5}><EmptyState icon={Plus} compact title="No Rows Yet" text="Add a PT or LWF row with Add a Row." /></td></tr>}
             {rows.map((r) => (
               <tr key={r.id}>
                 <td className="px-4 py-3 align-top font-medium">{r.kind === 'pt' ? 'Prof. tax' : 'LWF'}</td>
@@ -410,7 +431,7 @@ export default function StatutoryRates() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 max-w-2xl">Professional tax and labour welfare fund, by the site's state. Every row is data: have your compliance advisor check it against the notification, then mark it confirmed.</p>
         <div className="inline-flex rounded-lg border border-slate-200 p-0.5" role="group" aria-label="View">
-          {[['state', 'By state'], ['all', 'All rows']].map(([v, l]) => (
+          {[['state', 'By State'], ['all', 'All Rows']].map(([v, l]) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
               className={`px-3 py-1 text-sm rounded-md ${view === v ? 'bg-brand-600 text-white' : 'text-slate-600'}`}>{l}</button>))}
         </div>

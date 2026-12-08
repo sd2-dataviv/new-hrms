@@ -8,6 +8,7 @@ import {
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import { relativeToSite, osmLink } from '../services/geo'
 import * as queue from '../services/offlineQueue'
@@ -266,14 +267,14 @@ function SiteStatus({ site, geo }) {
   return (
     <div className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm ${tone}`} data-testid="site-status">
       <span className="mt-0.5 shrink-0">{icon}</span>
-      <p>{text}</p>
+      <p className="min-w-0 [overflow-wrap:anywhere]">{text}</p>
     </div>
   )
 }
 
 function Timeline({ punches, waiting = [], tz }) {
   const { t } = useI18n()
-  if (!punches?.length && !waiting.length) return <p className="text-sm text-slate-400">{t('punch.timeline.empty')}</p>
+  if (!punches?.length && !waiting.length) return <EmptyState icon={Clock} title={t('punch.timeline.empty')} compact />
   return (
     <ol className="space-y-2" data-testid="punch-timeline">
       {punches.map((p) => (
@@ -295,7 +296,7 @@ function Timeline({ punches, waiting = [], tz }) {
       {waiting.map((w) => (
         <li key={w.client_uuid} className="flex items-center gap-3 text-sm" data-testid="punch-waiting">
           <span className="w-12 tabular-nums font-medium text-slate-500">{timeIn(w.captured_at, tz)}</span>
-          <span className="flex-1 text-slate-500">{ACTIONS[w.kind] && t(ACTIONS[w.kind].label)}</span>
+          <span className="flex-1 text-slate-500">{KIND_TEXT[w.kind] && t(KIND_TEXT[w.kind])}</span>
           <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 flex items-center gap-1">
             <CloudUpload size={12} /> {t('punch.timeline.waiting')}
           </span>
@@ -317,10 +318,10 @@ function NotSent({ items, tz, onDiscard }) {
         return (
           <div key={f.client_uuid} className="text-sm space-y-1.5">
             <p className="text-slate-800">
-              <span className="font-medium">{ACTIONS[f.kind] && t(ACTIONS[f.kind].label)}</span> {t('punch.failed.taken', { day, time: timeIn(f.captured_at, tz) })}
+              <span className="font-medium">{KIND_TEXT[f.kind] && t(KIND_TEXT[f.kind])}</span> {t('punch.failed.taken', { day, time: timeIn(f.captured_at, tz) })}
             </p>
             <p className="text-red-700">{f.error}</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Link to={`/attendance?date=${day}&correct=1`} className="btn-secondary text-xs">
                 <FilePen size={14} /> {t('punch.failed.correction')}
               </Link>
@@ -381,7 +382,7 @@ export default function Punch() {
   const saveOffline = async (entry) => {
     try {
       await queue.add(entry)
-      toast(t('punch.toast.savedOffline', { action: t(ACTIONS[entry.kind].label), time: timeIn(entry.captured_at, st?.timezone) }),
+      toast(t('punch.toast.savedOffline', { action: t(KIND_TEXT[entry.kind]), time: timeIn(entry.captured_at, st?.timezone) }),
         { icon: '📶', duration: 6000 })
       setPhoto(null); setPreview(null)
     } catch (err) {
@@ -412,13 +413,13 @@ export default function Punch() {
         throw e
       }
       const r = data.record
-      const action = t(ACTIONS[kind].label)
+      const action = t(KIND_TEXT[kind])      // the punch's name ("Punch in at 09:00"), not the button's
       if (r.flagged) toast(t('punch.toast.flagged', { action, time: r.time, reason: r.flag_reason }), { icon: '⚠️', duration: 6000 })
       else toast.success(t('punch.toast.done', { action, time: r.time }))
       setPhoto(null); setPreview(null)
       refreshAll()
     } catch (e) {
-      toast.error(errorText(e, t), { duration: 6000 })
+      toast.error(errorText(e, t('punch.err.failed')), { duration: 6000 })
       if (e?.response?.status === 409) refetch()
     } finally {
       setBusy(null)
@@ -426,7 +427,7 @@ export default function Punch() {
   }
 
   if (isLoading) return <LoadingSpinner />
-  if (!st) return <p className="text-sm text-slate-500">{t('punch.err.load')} <button className="text-brand-600" onClick={() => refetch()}>{t('punch.retry')}</button></p>
+  if (!st) return <p className="text-sm text-slate-500">{t('punch.err.load')} <button type="button" className="text-brand-600" onClick={() => refetch()}>{t('punch.retry')}</button></p>
 
   const shift = st.shift
   const since = st.punches.filter((p) => p.kind !== 'sighting').at(-1)
@@ -446,7 +447,7 @@ export default function Punch() {
       </div>
       <div className="text-center">
         <p className="text-4xl font-semibold tabular-nums text-slate-900" data-testid="punch-clock">{clock}</p>
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">
           {fmtDate(st.date, { weekday: 'long', day: 'numeric', month: 'long' })} · {st.timezone}
         </p>
       </div>
@@ -468,10 +469,10 @@ export default function Punch() {
 
       <div className="card p-4 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <p className="font-semibold text-slate-900" data-testid="punch-state">
+          <p className="font-semibold text-slate-900 min-w-0" data-testid="punch-state">
             {sinceText && STATE_SINCE[state] ? t(STATE_SINCE[state], { time: sinceText }) : t(STATE_TEXT[state])}
           </p>
-          <button onClick={() => refetch()} className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100" title={t('punch.refresh')} aria-label={t('punch.refresh')}>
+          <button type="button" onClick={() => refetch()} className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100" title={t('punch.refresh')} aria-label={t('punch.refresh')}>
             <RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />
           </button>
         </div>

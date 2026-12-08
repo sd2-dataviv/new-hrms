@@ -9,7 +9,7 @@ hours approved for that day.
   POST /overtime/{id}/approve | reject  the employee's manager, or HR (never your own)
   POST /overtime/{id}/cancel            the employee or who asked, while it is pending or still ahead
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -87,6 +87,8 @@ def ask_overtime(payload: OvertimeIn, request: Request, db: Session = Depends(ge
         emp = db.get(Employee, emp_id)
         if emp is None:
             raise HTTPException(404, "Employee not found")
+    if payload.date > _today(db, emp) + timedelta(days=31):
+        raise HTTPException(400, "Overtime can be asked at most 31 days ahead")
     timesheet_service.ensure_unlocked(db, emp.id, payload.date)
     existing = (db.query(OvertimeApproval)
                 .filter(OvertimeApproval.employee_id == emp.id, OvertimeApproval.date == payload.date,

@@ -12,6 +12,8 @@ export default defineConfig({
     // production build (nginx), not under `npm run dev`.
     VitePWA({
       registerType: 'autoUpdate',
+      // the manifest is fetched with cookies, so it loads behind Cloudflare Access
+      useCredentials: true,
       injectRegister: 'auto',
       includeAssets: ['favicon-64.png', 'apple-touch-icon.png'],
       manifest: {

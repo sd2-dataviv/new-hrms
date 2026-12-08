@@ -8,9 +8,13 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
+import { splitErrors, FormError } from '../components/expenseCommon'
 import { useI18n } from '../i18n'
 import { InductionNudge, StateBadge, downloadCertificate, dueText, useDay } from '../components/learningCommon'
 import { downloadPdf } from '../components/esignCommon'
+import EmptyState from '../components/EmptyState'
+import { FieldError } from '../components/journeyCommon'
+import { focusFirstError, invalidProps, todayISO } from '../services/validate'
 
 /* Roadmap 34 J: /learning. My courses (overdue first), my team's (managers: status, assign, one more attempt),
  * and the classroom sessions I train (mark who came: present = passed). In the person's language. */
@@ -53,12 +57,12 @@ function Mine({ data }) {
       <section aria-labelledby="lrn-due" className="space-y-2">
         <h2 id="lrn-due" className="section-title">{t('learning.due')}</h2>
         {data.due.length ? <ul className="space-y-2">{data.due.map((a) => <CourseRow key={a.id} a={a} />)}</ul>
-          : <p className="text-sm text-slate-500" data-testid="lrn-none-due">{t('learning.none_due')}</p>}
+          : <div className="card"><EmptyState compact icon={CheckCircle2} title={t('learning.none_due')} testid="lrn-none-due" /></div>}
       </section>
       <section aria-labelledby="lrn-done" className="space-y-2">
         <h2 id="lrn-done" className="section-title">{t('learning.done')}</h2>
         {data.done.length ? <ul className="space-y-2">{data.done.map((a) => <CourseRow key={a.id} a={a} />)}</ul>
-          : <p className="text-sm text-slate-500">{t('learning.none_done')}</p>}
+          : <div className="card"><EmptyState compact icon={GraduationCap} title={t('learning.none_done')} /></div>}
       </section>
     </div>
   )
@@ -72,46 +76,62 @@ function AssignForm({ people, onDone }) {
   const [who, setWho] = useState([])
   const [due, setDue] = useState('')
   const [err, setErr] = useState('')
+  const [errors, setErrors] = useState({})
   const send = useMutation({
     mutationFn: () => api.post('/api/learning/assign', { course_id: Number(course), employee_ids: who, due_on: due || null }).then((r) => r.data),
     onSuccess: (d) => { toast.success(t('learning.team.assigned', { n: d.assigned, skipped: d.skipped })); qc.invalidateQueries({ queryKey: ['learning-team'] }); onDone() },
-    onError: (e) => setErr(errorText(e)),
+    onError: (e) => {
+      const r = splitErrors(e, ['course_id', 'employee_ids', 'due_on'], 'Could not assign the course')
+      setErrors(r.fields)
+      setErr(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (!course) return setErr(t('learning.team.pick'))
-    if (!who.length) return setErr(t('learning.team.pick_people'))
+    const errs = {}
+    if (!course) errs.course_id = t('learning.team.pick')
+    if (!who.length) errs.employee_ids = t('learning.team.pick_people')
+    if (due && due < todayISO()) errs.due_on = "The due date can't be in the past"
+    setErrors(errs)
     setErr('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
     send.mutate()
   }
   return (
-    <form onSubmit={submit} className="card p-4 space-y-3" data-testid="lrn-assign-form">
+    <form onSubmit={submit} noValidate className="card p-4 space-y-3" data-testid="lrn-assign-form">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="label" htmlFor="lrn-a-course">{t('learning.team.course')}</label>
-          <select id="lrn-a-course" className="input min-h-11 sm:min-h-0" value={course} onChange={(e) => setCourse(e.target.value)}>
+          <label className="label label-req" htmlFor="lrn-a-course">{t('learning.team.course')}</label>
+          <select id="lrn-a-course" className="input min-h-11 sm:min-h-0" value={course} {...invalidProps('lrn-a-course', errors.course_id)}
+            onChange={(e) => { setCourse(e.target.value); setErrors((x) => ({ ...x, course_id: undefined })) }}>
             <option value="">{t('learning.team.pick')}</option>
             {(courses.data || []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
           </select>
+          <FieldError id="lrn-a-course-error" text={errors.course_id} />
         </div>
         <div>
           <label className="label" htmlFor="lrn-a-due">{t('learning.team.due')}</label>
-          <input id="lrn-a-due" type="date" className="input min-h-11 sm:min-h-0" value={due} onChange={(e) => setDue(e.target.value)} />
+          <input id="lrn-a-due" type="date" className="input min-h-11 sm:min-h-0" value={due} min={todayISO()} {...invalidProps('lrn-a-due', errors.due_on)}
+            onChange={(e) => { setDue(e.target.value); setErrors((x) => ({ ...x, due_on: undefined })) }} />
+          <FieldError id="lrn-a-due-error" text={errors.due_on} />
         </div>
       </div>
-      <fieldset>
-        <legend className="label">{t('learning.team.people')}</legend>
+      <fieldset aria-describedby={errors.employee_ids ? 'lrn-a-who-error' : undefined}>
+        <legend className="label label-req">{t('learning.team.people')}</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
           {people.map((p) => (
             <label key={p.employee_id} className="flex items-center gap-2 min-h-11 sm:min-h-0 text-sm">
-              <input type="checkbox" checked={who.includes(p.employee_id)}
-                onChange={(e) => setWho(e.target.checked ? [...who, p.employee_id] : who.filter((x) => x !== p.employee_id))} />
-              <span dir="auto">{p.name}</span>
+              <input type="checkbox" checked={who.includes(p.employee_id)} {...(people[0] === p ? invalidProps('lrn-a-who', errors.employee_ids) : {})}
+                onChange={(e) => { setWho(e.target.checked ? [...who, p.employee_id] : who.filter((x) => x !== p.employee_id)); setErrors((x) => ({ ...x, employee_ids: undefined })) }} />
+              <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
             </label>
           ))}
         </div>
+        <FieldError id="lrn-a-who-error" text={errors.employee_ids} />
       </fieldset>
-      {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
+      <FormError text={err} />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending}>
         {send.isPending && <Loader2 size={14} className="animate-spin" />} {t('learning.team.send')}
       </button>
@@ -128,7 +148,7 @@ function Team() {
   const retry = useMutation({
     mutationFn: (id) => api.post(`/api/learning/assignments/${id}/retry`).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['learning-team'] }),
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not allow another attempt')),
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} />
@@ -141,7 +161,7 @@ function Team() {
         </button>
       )}
       {assigning && <AssignForm people={people} onDone={() => setAssigning(false)} />}
-      {!people.length ? <p className="text-sm text-slate-500">{t('learning.team.none')}</p> : (
+      {!people.length ? <div className="card"><EmptyState icon={Users} title={t('learning.team.none')} /></div> : (
         <ul className="space-y-2">
           {people.map((p) => (
             <li key={p.employee_id} className="card p-3.5 space-y-2" data-testid={`lrn-team-${p.employee_id}`}>
@@ -179,12 +199,22 @@ function SessionMark({ s }) {
   const { t, fmtDate, fmtTime } = useI18n()
   const qc = useQueryClient()
   const [marks, setMarks] = useState(() => Object.fromEntries(s.attendees.map((x) => [x.employee_id, { present: x.present ?? true, score: x.score ?? '' }])))
+  const [bad, setBad] = useState({})
+  const submit = () => {
+    const errs = {}
+    for (const [id, m] of Object.entries(marks)) {
+      if (m.score !== '' && m.score != null && !(Number(m.score) >= 0 && Number(m.score) <= 100)) errs[id] = 'A score is 0 to 100'
+    }
+    setBad(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.post(`/api/learning/sessions/${s.id}/mark`, {
       marks: Object.entries(marks).map(([id, m]) => ({ employee_id: Number(id), present: m.present, score: m.score === '' ? null : Number(m.score) })),
     }).then((r) => r.data),
     onSuccess: (d) => { toast.success(t('learning.s.saved', { n: d.passed })); qc.invalidateQueries({ queryKey: ['learning-me'] }) },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save who came')),
   })
   return (
     <li className="card p-3.5 space-y-2" data-testid={`lrn-session-${s.id}`}>
@@ -208,12 +238,16 @@ function SessionMark({ s }) {
                     onChange={(e) => setMarks({ ...marks, [x.employee_id]: { ...marks[x.employee_id], present: e.target.checked } })} />
                   <span dir="auto">{x.name}</span> <span className="sr-only">{t('learning.s.present')}</span>
                 </label>
-                <input type="number" min={0} max={100} className="input w-24 min-h-11 sm:min-h-0" dir="ltr" placeholder="%" aria-label={`${t('learning.s.score')}: ${x.name}`}
-                  value={marks[x.employee_id]?.score ?? ''} onChange={(e) => setMarks({ ...marks, [x.employee_id]: { ...marks[x.employee_id], score: e.target.value } })} />
+                <div>
+                  <input type="number" min={0} max={100} step={1} inputMode="numeric" className="input w-24 min-h-11 sm:min-h-0" dir="ltr" placeholder="%" aria-label={`${t('learning.s.score')}: ${x.name}`}
+                    {...invalidProps(`lrn-score-${s.id}-${x.employee_id}`, bad[x.employee_id])}
+                    value={marks[x.employee_id]?.score ?? ''} onChange={(e) => { setMarks({ ...marks, [x.employee_id]: { ...marks[x.employee_id], score: e.target.value } }); setBad((b) => ({ ...b, [x.employee_id]: undefined })) }} />
+                  <FieldError id={`lrn-score-${s.id}-${x.employee_id}-error`} text={bad[x.employee_id]} />
+                </div>
               </li>
             ))}
           </ul>
-          <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending || !s.attendees.length}>
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={submit} disabled={save.isPending || !s.attendees.length}>
             {save.isPending && <Loader2 size={14} className="animate-spin" />} {t('learning.s.save')}
           </button>
         </>
@@ -246,7 +280,7 @@ export default function Learning() {
         )}
       </div>
       {tabs.length > 1 && (
-        <div className="flex gap-1 border-b border-slate-200" role="tablist">
+        <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
           {tabs.map(([k, label, Icon]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`lrn-tab-${k}`}
               className={`px-3 py-2 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}

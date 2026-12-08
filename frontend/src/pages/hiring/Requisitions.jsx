@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Send, Check, X, Ban, Pencil, Briefcase, ChevronDown, ChevronRight } from 'lucide-react'
+import { Plus, Loader2, Send, Check, X, Ban, Pencil, Briefcase, ChevronDown, ChevronRight, ClipboardList } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
+import { checkForm, confirmDiscard, focusFirstError } from '../../services/validate'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
@@ -19,6 +20,14 @@ import {
 const FIELDS = ['location_id', 'department_id', 'designation', 'headcount', 'grade_id', 'employment_type', 'budget_monthly', 'reason',
   'replacing_id', 'justification', 'needed_by', 'template_id', 'approver_id']
 const s = (x) => (x === null || x === undefined ? '' : String(x))
+// routers/recruit.py RequisitionIn; a site and a designation (recruit_vacancies.requisition_save)
+const RULES = {
+  location_id: { required: true, requiredText: 'Choose a site' },
+  designation: { required: true, requiredText: 'The designation', min: 2, max: 100 },
+  headcount: { number: true, integer: true, minNum: 1, maxNum: 1000 },
+  budget_monthly: { number: true, minNum: 0, maxNum: 100_000_000 },
+  justification: { max: 4000 },
+}
 
 function useSiteOptions() {
   return useSites().data || []
@@ -26,12 +35,13 @@ function useSiteOptions() {
 
 function ReqForm({ req, hr, sites, onClose }) {
   const qc = useQueryClient()
-  const [v, setV] = useState({
-    location_id: s(req?.location_id), department_id: s(req?.department_id), designation: req?.designation || '', headcount: req?.headcount ?? 1,
+  const [start] = useState(() => ({
+    location_id: s(req?.location_id), department_id: s(req?.department_id), designation: req?.designation || '', headcount: s(req?.headcount ?? 1),
     grade_id: s(req?.grade_id), employment_type: req?.employment_type || 'full_time', budget_monthly: s(req?.budget_monthly),
     reason: req?.reason || 'new', replacing_id: s(req?.replacing_id), justification: req?.justification || '', needed_by: req?.needed_by || '',
     template_id: s(req?.template_id), approver_id: s(req?.approver_id),
-  })
+  }))
+  const [v, setV] = useState(start)
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
   const depts = useDepartments()
@@ -52,25 +62,24 @@ function ReqForm({ req, hr, sites, onClose }) {
         .then((r) => (andSubmit ? api.post(`/api/recruit/requisitions/${r.data.id}/submit`) : r)).then((r) => r.data)
     },
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${r.number} ${r.status === 'pending' ? 'sent for approval' : 'saved'}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not save'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not save the requisition'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const go = (andSubmit) => (e) => {
     e?.preventDefault?.()
-    const local = {}
-    if (!v.location_id) local.location_id = 'Choose a site'
-    if (v.designation.trim().length < 2) local.designation = 'The designation'
-    if (!(Number(v.headcount) >= 1)) local.headcount = 'At least 1'
-    if (Object.keys(local).length) { setErrs(local); document.getElementById(`rq-${Object.keys(local)[0]}`)?.focus(); return }
+    const local = checkForm(v, RULES)
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate(andSubmit)
   }
+  const dirty = Object.keys(start).some((k) => v[k] !== start[k])
+  const close = () => confirmDiscard(dirty) && onClose()
   const busy = save.isPending
   const f = (k) => `rq-${k}`
   const inp = (k) => ({ id: f(k), className: 'input', value: v[k], onChange: set(k), disabled: busy, ...errProps(f(k), errs[k]) })
   return (
-    <Modal title={req ? `Edit ${req.number}` : 'New requisition'} titleId="req-form-title" onClose={onClose} testid="req-form" wide>
+    <Modal title={req ? `Edit ${req.number}` : 'New Requisition'} titleId="req-form-title" onClose={close} testid="req-form" wide>
       <form onSubmit={go(false)} noValidate className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field id={f('location_id')} label="Site *" error={errs.location_id}>
+          <Field id={f('location_id')} label="Site" required error={errs.location_id}>
             <select {...inp('location_id')}>
               <option value="">Choose…</option>
               {sites.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -88,15 +97,15 @@ function ReqForm({ req, hr, sites, onClose }) {
               <option value="">—</option>{(templates.data || []).map((t) => <option key={t.id} value={t.id}>{t.name} · {t.designation}</option>)}
             </select>
           </Field>
-          <Field id={f('designation')} label="Designation *" error={errs.designation}><input {...inp('designation')} placeholder="Welder" /></Field>
-          <Field id={f('headcount')} label="Headcount" error={errs.headcount}><input {...inp('headcount')} type="number" min="1" max="1000" /></Field>
+          <Field id={f('designation')} label="Designation" required error={errs.designation}><input {...inp('designation')} maxLength={100} placeholder="Welder" /></Field>
+          <Field id={f('headcount')} label="Headcount" error={errs.headcount}><input {...inp('headcount')} type="number" min="1" max="1000" step="1" inputMode="numeric" /></Field>
           <Field id={f('employment_type')} label="Employment" error={errs.employment_type}>
             <select {...inp('employment_type')}>{Object.entries(EMPLOYMENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </Field>
           <Field id={f('grade_id')} label="Grade" error={errs.grade_id}>
             <select {...inp('grade_id')}><option value="">—</option>{(grades.data || []).map((g) => <option key={g.id} value={g.id}>{g.name} ({g.currency})</option>)}</select>
           </Field>
-          <Field id={f('budget_monthly')} label="Budget a month (per person)" error={errs.budget_monthly}><input {...inp('budget_monthly')} type="number" min="0" /></Field>
+          <Field id={f('budget_monthly')} label="Budget a month (per person)" error={errs.budget_monthly}><input {...inp('budget_monthly')} type="number" min="0" max="100000000" step="any" inputMode="decimal" /></Field>
           <Field id={f('needed_by')} label="Needed by" error={errs.needed_by}><input {...inp('needed_by')} type="date" /></Field>
           <Field id={f('reason')} label="Why" error={errs.reason}>
             <select {...inp('reason')}>{Object.entries(REQ_REASONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -118,9 +127,9 @@ function ReqForm({ req, hr, sites, onClose }) {
         </Field>
         <FormError text={formErr} />
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-secondary" disabled={busy} data-testid="req-save">{busy && <Loader2 size={15} className="animate-spin" />} Save draft</button>
-          <button type="button" className="btn-primary" disabled={busy} onClick={go(true)} data-testid="req-save-submit"><Send size={15} /> Save and send for approval</button>
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-secondary" disabled={busy} data-testid="req-save">{busy && !save.variables && <Loader2 size={15} className="animate-spin" />} {busy && !save.variables ? 'Saving…' : 'Save Draft'}</button>
+          <button type="button" className="btn-primary" disabled={busy} onClick={go(true)} data-testid="req-save-submit">{busy && save.variables ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} {busy && save.variables ? 'Sending…' : 'Save and Send for Approval'}</button>
         </div>
       </form>
     </Modal>
@@ -144,41 +153,44 @@ function PlanHint({ v }) {
 }
 
 const ACT = {
-  submit: { label: 'Send for approval', note: false },
+  submit: { label: 'Send for Approval', note: false },
   approve: { label: 'Approve', note: 'optional' },
   reject: { label: 'Reject', note: 'required' },
-  cancel: { label: 'Cancel the requisition', note: 'optional' },
+  cancel: { label: 'Cancel the Requisition', note: 'optional' },
 }
 
 function ActDialog({ req, action, onClose }) {
   const qc = useQueryClient()
   const [note, setNote] = useState('')
   const [err, setErr] = useState('')
+  const [noteErr, setNoteErr] = useState('')
   const a = ACT[action]
+  const close = () => confirmDiscard(!!note.trim()) && onClose()
   const act = useMutation({
     mutationFn: () => api.post(`/api/recruit/requisitions/${req.id}/${action}`, a.note ? { note: note.trim() || null } : undefined).then((r) => r.data),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${r.number}: ${r.status}`); onClose() },
-    onError: (e) => { const t = errorText(e, 'Could not do that'); setErr(t); toast.error(t) },
+    onError: (e) => { const t = errorText(e, `Could not ${action === 'submit' ? 'send' : action} the requisition`); setErr(t); toast.error(t) },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (a.note === 'required' && !note.trim()) { setErr('Say why it is not approved'); document.getElementById('req-act-note')?.focus(); return }
+    if (a.note === 'required' && !note.trim()) { setNoteErr('Say why it is not approved'); focusFirstError(); return }
     act.mutate()
   }
   return (
-    <Modal title={`${a.label}: ${req.number}`} titleId="req-act-title" onClose={onClose} testid={`req-${action}-dialog`}>
-      <form onSubmit={submit} className="space-y-3">
-        <p className="text-sm text-slate-600">{req.headcount} × {req.designation}{req.location ? ` at ${req.location}` : ''}{req.raised_by_name ? `, raised by ${req.raised_by_name}` : ''}.</p>
+    <Modal title={`${a.label}: ${req.number}`} titleId="req-act-title" onClose={close} testid={`req-${action}-dialog`}>
+      <form onSubmit={submit} noValidate className="space-y-3">
+        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{req.headcount} × {req.designation}{req.location ? ` at ${req.location}` : ''}{req.raised_by_name ? `, raised by ${req.raised_by_name}` : ''}.</p>
         {a.note && (
           <div>
-            <label className="label" htmlFor="req-act-note">Note {a.note === 'required' ? '*' : <span className="font-normal text-slate-400">(optional)</span>}</label>
-            <textarea id="req-act-note" className="input" rows={2} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr('') }}
-              {...errProps('req-act-note', err)} data-testid="req-act-note" />
+            <label className={a.note === 'required' ? 'label label-req' : 'label'} htmlFor="req-act-note">Note {a.note === 'required' ? null : <span className="font-normal text-slate-400">(optional)</span>}</label>
+            <textarea id="req-act-note" className="input" rows={2} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr(''); setNoteErr('') }}
+              {...errProps('req-act-note', noteErr)} data-testid="req-act-note" />
+            {noteErr && <p id="req-act-note-error" className="field-error" role="alert">{noteErr}</p>}
           </div>
         )}
         <FormError text={err} />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Back</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={close}>Back</button>
           <button type="submit" className={action === 'reject' || action === 'cancel' ? 'btn bg-red-600 text-white hover:bg-red-700' : 'btn-primary'} disabled={act.isPending} data-testid="req-act-ok">
             {act.isPending && <Loader2 size={15} className="animate-spin" />} {a.label}
           </button>
@@ -193,36 +205,44 @@ function MakeVacancy({ req, onClose }) {
   const navigate = useNavigate()
   const people = usePeople()
   const staff = staffOnly(people.data)
-  const [v, setV] = useState({ title: req.designation, hiring_manager_id: '', recruiter_id: '', closes_on: '', pay_disclosure: 'none' })
+  const [start] = useState(() => ({ title: req.designation, hiring_manager_id: '', recruiter_id: '', closes_on: '', pay_disclosure: 'none' }))
+  const [v, setV] = useState(start)
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
   const set = (k) => (e) => { setV((x) => ({ ...x, [k]: e.target.value })); setErrs({}); setFormErr('') }
+  const close = () => confirmDiscard(Object.keys(start).some((k) => v[k] !== start[k])) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const local = checkForm(v, { title: { min: 2, max: 150 } })
+    if (Object.keys(local).length) { setErrs(local); focusFirstError(); return }
+    make.mutate()
+  }
   const make = useMutation({
     mutationFn: () => api.post(`/api/recruit/requisitions/${req.id}/vacancy`, {
       title: v.title.trim() || null, hiring_manager_id: idOrNull(v.hiring_manager_id), recruiter_id: idOrNull(v.recruiter_id),
       closes_on: v.closes_on || null, pay_disclosure: v.pay_disclosure,
     }).then((r) => r.data),
     onSuccess: (vac) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${vac.code} made: check it and open it`); navigate(`/hiring/vacancies/${vac.id}/edit`) },
-    onError: (e) => { const x = splitErrors(e, ['title', 'hiring_manager_id', 'recruiter_id', 'closes_on', 'pay_disclosure'], 'Could not make the vacancy'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, ['title', 'hiring_manager_id', 'recruiter_id', 'closes_on', 'pay_disclosure'], 'Could not make the vacancy'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const f = (k) => `mv-${k}`
   return (
-    <Modal title={`Make a vacancy from ${req.number}`} titleId="mv-dialog-title" onClose={onClose} testid="req-make-vacancy">
-      <form onSubmit={(e) => { e.preventDefault(); make.mutate() }} className="space-y-3">
+    <Modal title={`Make a Vacancy from ${req.number}`} titleId="mv-dialog-title" onClose={close} testid="req-make-vacancy">
+      <form onSubmit={submit} noValidate className="space-y-3">
         <p className="text-sm text-slate-600">It copies the site, designation, headcount, grade and the template's questions, skills and rounds. It starts as a draft.</p>
-        <Field id={f('title')} label="Title candidates see" error={errs.title}><input id={f('title')} className="input" value={v.title} onChange={set('title')} {...errProps(f('title'), errs.title)} /></Field>
+        <Field id={f('title')} label="Title candidates see" error={errs.title}><input id={f('title')} className="input" maxLength={150} value={v.title} onChange={set('title')} {...errProps(f('title'), errs.title)} /></Field>
         <Field id={f('hiring_manager_id')} label="Hiring manager" hint="the person who raised it, if a manager and empty" error={errs.hiring_manager_id}>
-          <select id={f('hiring_manager_id')} className="input" value={v.hiring_manager_id} onChange={set('hiring_manager_id')}>
+          <select id={f('hiring_manager_id')} className="input" value={v.hiring_manager_id} onChange={set('hiring_manager_id')} {...errProps(f('hiring_manager_id'), errs.hiring_manager_id)}>
             <option value="">—</option>{staff.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Field>
         <Field id={f('recruiter_id')} label="Recruiter (HR)" error={errs.recruiter_id}>
-          <select id={f('recruiter_id')} className="input" value={v.recruiter_id} onChange={set('recruiter_id')}>
+          <select id={f('recruiter_id')} className="input" value={v.recruiter_id} onChange={set('recruiter_id')} {...errProps(f('recruiter_id'), errs.recruiter_id)}>
             <option value="">—</option>{staff.filter((p) => p.role === 'admin').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id={f('closes_on')} label="Closes on" error={errs.closes_on}><input id={f('closes_on')} type="date" className="input" value={v.closes_on} onChange={set('closes_on')} /></Field>
+          <Field id={f('closes_on')} label="Closes on" error={errs.closes_on}><input id={f('closes_on')} type="date" className="input" value={v.closes_on} onChange={set('closes_on')} {...errProps(f('closes_on'), errs.closes_on)} /></Field>
           <Field id={f('pay_disclosure')} label="Pay candidates see" error={errs.pay_disclosure}>
             <select id={f('pay_disclosure')} className="input" value={v.pay_disclosure} onChange={set('pay_disclosure')}>
               {Object.entries(DISCLOSURE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -230,9 +250,9 @@ function MakeVacancy({ req, onClose }) {
           </Field>
         </div>
         <FormError text={formErr} />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={make.isPending} data-testid="req-make-vacancy-ok">{make.isPending ? <Loader2 size={15} className="animate-spin" /> : <Briefcase size={15} />} Make the vacancy</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={make.isPending} data-testid="req-make-vacancy-ok">{make.isPending ? <Loader2 size={15} className="animate-spin" /> : <Briefcase size={15} />} {make.isPending ? 'Making…' : 'Make the Vacancy'}</button>
         </div>
       </form>
     </Modal>
@@ -270,10 +290,12 @@ export default function Requisitions() {
         </div>
         {hr && <label className="flex items-center gap-2 text-sm min-h-10"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} data-testid="req-mine" /> Only mine</label>}
         <span className="me-auto" />
-        <button type="button" className="btn-primary" onClick={() => setEditing({})} data-testid="req-new"><Plus size={16} /> New requisition</button>
+        <button type="button" className="btn-primary" onClick={() => setEditing({})} data-testid="req-new"><Plus size={16} /> New Requisition</button>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : rows.length === 0 ? (
-        <Empty>No requisitions{status ? ` that are ${status}` : ''}. {hr ? '' : 'Raise one when your team needs people.'}</Empty>
+        <Empty icon={ClipboardList} title={status || mine ? 'No Requisitions Match' : 'No Requisitions Yet'}
+          text={status || mine ? `None ${status ? `that are ${status}` : 'raised by you'}. Try another status.` : 'Raise one when your team needs people; HR approves it and makes the vacancy.'}
+          action={status || mine ? null : <button type="button" className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> New Requisition</button>} />
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[900px]">
@@ -291,7 +313,7 @@ export default function Requisitions() {
                       <button type="button" className="p-1 rounded text-slate-500 hover:bg-slate-100 min-h-9 min-w-9 inline-flex items-center justify-center" aria-expanded={isOpen}
                         aria-label={`${isOpen ? 'Hide' : 'Show'} details of ${r.number}`} onClick={() => toggle(r.id)}>{isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
                     </td>
-                    <td className="px-3 py-2"><div className="font-medium text-slate-900">{r.designation}</div><div className="text-xs font-mono text-slate-500" dir="ltr">{r.number}</div></td>
+                    <td className="px-3 py-2 max-w-[16rem]"><div className="font-medium text-slate-900 [overflow-wrap:anywhere]">{r.designation}</div><div className="text-xs font-mono text-slate-500" dir="ltr">{r.number}</div></td>
                     <td className="px-3 py-2 text-slate-600">{r.location || '—'}</td>
                     <td className="px-3 py-2 tabular-nums">{r.headcount}</td>
                     <td className="px-3 py-2 text-slate-600">{REQ_REASONS[r.reason] || r.reason || '—'}</td>
@@ -307,7 +329,7 @@ export default function Requisitions() {
                         {r.status === 'draft' && canEdit && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'submit' })} data-testid="req-submit"><Send size={13} /> Send</button>}
                         {r.status === 'pending' && (r.can_decide ?? hr) && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'approve' })} data-testid="req-approve"><Check size={13} /> Approve</button>}
                         {r.status === 'pending' && (r.can_decide ?? hr) && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'reject' })} data-testid="req-reject"><X size={13} /> Reject</button>}
-                        {r.status === 'approved' && hr && !r.vacancy && <button type="button" className="btn-primary text-xs py-1" onClick={() => setMaking(r)} data-testid="req-make-vacancy-btn"><Briefcase size={13} /> Make vacancy</button>}
+                        {r.status === 'approved' && hr && !r.vacancy && <button type="button" className="btn-primary text-xs py-1" onClick={() => setMaking(r)} data-testid="req-make-vacancy-btn"><Briefcase size={13} /> Make Vacancy</button>}
                         {['draft', 'pending', 'approved'].includes(r.status) && canEdit && !r.vacancy && (
                           <button type="button" className={`${btn} text-red-700`} onClick={() => setActing({ req: r, action: 'cancel' })} aria-label={`Cancel ${r.number}`} data-testid="req-cancel"><Ban size={13} /></button>
                         )}

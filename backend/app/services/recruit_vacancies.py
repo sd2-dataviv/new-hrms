@@ -568,12 +568,15 @@ def stage_counts(db: Session, vacancy_ids: list[int]) -> dict[int, dict]:
     return out
 
 
-def vacancy_status(db: Session, user: Employee, v: Vacancy, status: str) -> Vacancy:
+def vacancy_status(db: Session, user: Employee, v: Vacancy, status: str, reject_open: bool = False,
+                   message: str | None = None) -> Vacancy:
     if status not in VACANCY_STATUSES:
         raise err("status", f"Status: {', '.join(VACANCY_STATUSES)}")
     old = v.status
     if old == status:
         return v
+    if status in ("closed", "filled"):
+        _reject_open(db, user, v, status, reject_open, message)
     if status == "open":
         _check_vacancy(v)
         if v.closes_on and v.closes_on < date.today():
@@ -596,6 +599,36 @@ def vacancy_status(db: Session, user: Employee, v: Vacancy, status: str) -> Vaca
                resource_id=v.id)
     db.commit()
     return v
+
+
+def _reject_open(db: Session, user: Employee, v: Vacancy, status: str, reject_open: bool, message: str | None) -> int:
+    """Closing with applicants still open: 409 with the count, or (reject_open) reject them and tell them."""
+    from app.models.recruit import OPEN_STAGES, Application
+    from app.services import recruit_applicants as apps_svc
+    open_apps = (db.query(Application).filter(Application.vacancy_id == v.id, Application.stage.in_(OPEN_STAGES))
+                 .order_by(Application.id).all())
+    if not open_apps:
+        return 0
+    n = len(open_apps)
+    if not reject_open:
+        who = "them" if n != 1 else "it"
+        raise HTTPException(409, {"message": f"{n} application{'s are' if n != 1 else ' is'} still open on {v.code}: "
+                                             f"move {who} on first, or close and reject {who} with a message",
+                                  "open_applications": n})
+    text = (message or "").strip()[:1000]
+    reason = f"Vacancy {status}"
+    for app in open_apps:
+        if app.applicant is None or app.applicant.erased_at:
+            rc.move(db, app, "rejected", by=user.id, reason=reason)
+            continue
+        apps_svc.move_and_tell(db, user, app, "rejected", reason=reason, tell=not text)
+        if text:
+            rc.tell(db, app.applicant, text, application=app, hr_id=user.id, author="hr")
+            app.told_at = datetime.utcnow()
+    log_action(db, "vacancy_open_rejected", user.id, {"code": v.code, "to": status, "rejected": n},
+               resource_type="vacancy", resource_id=v.id)
+    db.commit()
+    return n
 
 
 def _close_posts(db: Session, v: Vacancy) -> None:

@@ -6,6 +6,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { Avatar } from '../components/profileCommon'
+import EmptyState from '../components/EmptyState'
 
 /* Phase 14 F: the people directory (everyone). Name, job, department and manager; a phone only when the
  * person allows it (My profile), HR sees every phone. Active people only. */
@@ -42,9 +43,9 @@ export default function Directory() {
           <h1 className="page-title flex items-center gap-2"><Contact size={22} className="text-brand-600" aria-hidden="true" /> Directory</h1>
           <p className="text-sm text-slate-500 mt-0.5">Find a colleague. A phone shows only if they chose to share it.</p>
         </div>
-        <div className="flex gap-2 text-sm">
-          <Link to="/org-chart" className="btn-secondary min-h-11 sm:min-h-0"><GitFork size={15} aria-hidden="true" /> Org chart</Link>
-          <Link to="/my-profile" className="btn-secondary min-h-11 sm:min-h-0"><UserCog size={15} aria-hidden="true" /> My profile</Link>
+        <div className="flex flex-wrap gap-2 text-sm">
+          <Link to="/org-chart" className="btn-secondary min-h-11 sm:min-h-0"><GitFork size={15} aria-hidden="true" /> Org Chart</Link>
+          <Link to="/my-profile" className="btn-secondary min-h-11 sm:min-h-0"><UserCog size={15} aria-hidden="true" /> My Profile</Link>
         </div>
       </div>
       <div className="flex flex-col sm:flex-row gap-2">
@@ -63,11 +64,9 @@ export default function Directory() {
       {loading ? <LoadingSpinner /> : error.isError ? (
         <LoadError error={error.error} onRetry={error.refetch} retrying={error.isFetching} fallback="Could not load the directory" testId="dir-load-error" />
       ) : !rows?.length ? (
-        <div className="card p-8 text-center" data-testid="dir-empty">
-          <Search size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No one found</p>
-          <p className="text-sm text-slate-500">Try part of the name, or another department.</p>
-        </div>
+        <div className="card"><EmptyState icon={Search} title="No One Found" testid="dir-empty"
+          text={q || dept ? 'Try part of the name, or another department.' : 'Nobody is in the directory yet.'}
+          action={q || dept ? <button type="button" className="btn-secondary" onClick={() => { setText(''); setQ(''); setDept('') }}>Clear the Search</button> : null} /></div>
       ) : (
         <>
           <p className="text-sm text-slate-600" data-testid="dir-count" aria-live="polite">{total === 1 ? '1 person' : `${total.toLocaleString()} people`}</p>
@@ -76,8 +75,8 @@ export default function Directory() {
               <li key={p.id} className="card p-4 flex gap-3 min-w-0" data-testid={`dir-card-${p.id}`}>
                 <Avatar name={p.name} />
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="font-semibold text-slate-900 break-words">{p.name}</p>
-                  <p className="text-sm text-slate-600 break-words">{[p.designation, p.department].filter(Boolean).join(' · ') || '—'}</p>
+                  <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{p.name}</p>
+                  <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{[p.designation, p.department].filter(Boolean).join(' · ') || '—'}</p>
                   {p.site && <p className="text-xs text-slate-500 break-words">{p.site}</p>}
                   {p.manager && <p className="text-xs text-slate-500 break-words">Reports to {p.manager.name}</p>}
                   <div className="flex flex-col gap-1 pt-1 text-sm">
@@ -88,8 +87,8 @@ export default function Directory() {
                       </a>
                     )}
                     {p.email && (
-                      <a href={`mailto:${p.email}`} className="inline-flex items-center gap-1.5 text-brand-700 hover:underline break-all min-h-11 sm:min-h-0" dir="ltr">
-                        <Mail size={14} className="shrink-0" aria-hidden="true" /> {p.email}
+                      <a href={`mailto:${p.email}`} className="inline-flex items-center gap-1.5 text-brand-700 hover:underline min-w-0 min-h-11 sm:min-h-0" dir="ltr" title={p.email}>
+                        <Mail size={14} className="shrink-0" aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">{p.email}</span>
                       </a>
                     )}
                   </div>
@@ -101,7 +100,7 @@ export default function Directory() {
             <div className="flex flex-col items-center gap-1 pt-1">
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => res.fetchNextPage()}
                 disabled={res.isFetchingNextPage} data-testid="dir-more">
-                {res.isFetchingNextPage ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />} Load more
+                {res.isFetchingNextPage ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />} Load More
               </button>
               <p className="text-xs text-slate-500">Showing {rows.length.toLocaleString()} of {total.toLocaleString()}</p>
             </div>

@@ -19,7 +19,11 @@ import {
   useExitMeta, ExitStatusBadge, ExitKindBadge, lastDayText, shortfallText, ExitTimeline, NOTICE_COUNTRIES, RATING_KEYS,
 } from '../components/exitCommon'
 import { AssetStatusBadge, assetMoney } from '../components/assetCommon'
+import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError, isoDaysFromToday } from '../services/validate'
 import RehireForm from '../components/RehireForm'      // roadmap 21
+import EmployeePick from '../components/EmployeePick'
 
 /* Phase 13: exits, for HR and managers.
  *   /exits       the open exits (filters: status, kind, search); HR also: people on notice without an exit,
@@ -64,24 +68,18 @@ function useApply(id) {
   }
 }
 
-// Field errors the form shows next to its inputs; the rest as one line (and a toast)
-function splitErrors(e, shown, fallback) {
-  const fe = fieldErrors(e)
-  const text = errorText(e, fallback)
-  const hidden = Object.keys(fe).filter((k) => !shown.includes(k))
-  return { fields: fe, text: Object.keys(fe).length && !hidden.length ? '' : text, toast: text }
-}
-
-function FormError({ text, testid }) {
-  if (!text) return null
-  return (
-    <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid={testid}>
-      <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 break-words">{text}</span>
-    </p>
-  )
-}
-
 /* ─────────────────────────────────────────────────────────────── HR: start an exit */
+
+// Server (services/exits.py _check_last_day): not more than 60 days back; one spare day for time zones
+const lastDayRule = () => ({ required: true, requiredText: 'Pick the last working day.', minDate: isoDaysFromToday(-61),
+  minDateText: 'More than 60 days in the past: check the date' })
+const START_RULES = () => ({
+  employee_id: { required: true, requiredText: 'Choose the person.' },
+  kind: { required: true, requiredText: 'Choose why they are leaving.' },
+  last_day: lastDayRule(),
+  reason: { max: 2000, label: 'Reason' },
+  note: { max: 500, label: 'Note' },
+})
 
 function StartExit({ prefill, labels, kinds, onCancel }) {
   const navigate = useNavigate()
@@ -110,20 +108,15 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!f.employee_id) errs.employee_id = 'Choose the person.'
-    if (!f.kind) errs.kind = 'Choose why they are leaving.'
-    if (!f.last_day) errs.last_day = 'Pick their last working day.'
+    const errs = checkForm(f, START_RULES())
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) {
-      document.getElementById(errs.employee_id ? 'ex-employee' : errs.kind ? 'ex-kind' : 'ex-last-day')?.focus()
-      return
-    }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     start.mutate({
       employee_id: Number(f.employee_id), kind: f.kind, last_day: f.last_day,
       reason: f.reason.trim() || null, note: f.note.trim() || null,
@@ -134,7 +127,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate data-testid="ex-start-form" aria-labelledby="ex-start-title">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 id="ex-start-title" className="section-title mb-0">Start an exit</h2>
+          <h2 id="ex-start-title" className="section-title mb-0">Start an Exit</h2>
           <p className="text-xs text-slate-500 mt-0.5">For a termination, end of contract, absconding, retirement, death or not confirmed. It is approved straight away and the clearance checklist starts. Resignations come from the employee.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
@@ -142,7 +135,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="sm:col-span-2">
-          <label htmlFor="ex-employee" className="label">Who is leaving</label>
+          <label htmlFor="ex-employee" className="label label-req">Who is leaving</label>
           <select id="ex-employee" ref={firstRef} className="input min-h-11 sm:min-h-0" value={f.employee_id} onChange={set('employee_id')}
             disabled={people.isLoading || start.isPending} {...errProps('ex-employee', errors.employee_id)}>
             <option value="">{people.isLoading ? 'Loading people…' : 'Choose a person'}</option>
@@ -152,7 +145,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
           {people.isError && <LoadError compact error={people.error} onRetry={people.refetch} retrying={people.isFetching} fallback="Could not load the list of people" testId="ex-employee-load-error" />}
         </div>
         <div>
-          <label htmlFor="ex-kind" className="label">Kind of exit</label>
+          <label htmlFor="ex-kind" className="label label-req">Kind of exit</label>
           <select id="ex-kind" className="input min-h-11 sm:min-h-0" value={f.kind} onChange={set('kind')} disabled={start.isPending} {...errProps('ex-kind', errors.kind)}>
             <option value="">Choose…</option>
             {choices.map((k) => <option key={k} value={k}>{labels.kinds[k] || k}</option>)}
@@ -160,8 +153,8 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
           <FieldError id="ex-kind-error" text={errors.kind} />
         </div>
         <div>
-          <label htmlFor="ex-last-day" className="label">Last working day</label>
-          <input id="ex-last-day" type="date" className="input min-h-11 sm:min-h-0" value={f.last_day} onChange={set('last_day')} disabled={start.isPending}
+          <label htmlFor="ex-last-day" className="label label-req">Last working day</label>
+          <input id="ex-last-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={f.last_day} onChange={set('last_day')} disabled={start.isPending}
             {...errProps('ex-last-day', errors.last_day)} />
           <FieldError id="ex-last-day-error" text={errors.last_day} />
           {f.last_day && f.last_day < todayIso() && !errors.last_day && <p className="text-xs text-amber-700 mt-1">That day is in the past: access ends straight after approval.</p>}
@@ -183,7 +176,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={start.isPending} data-testid="ex-start-submit">
-          {start.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserMinus size={15} aria-hidden="true" />} Start exit
+          {start.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserMinus size={15} aria-hidden="true" />} {start.isPending ? 'Starting…' : 'Start Exit'}
         </button>
       </div>
     </form>
@@ -212,24 +205,26 @@ function ExitSettings({ onClose }) {
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
+      focusFirstError()
     },
   })
-  const whole = (v, max) => /^\d+$/.test(String(v).trim()) && Number(v) <= max
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    for (const [cc] of NOTICE_COUNTRIES) if (!whole(notice[cc], 180)) errs[`notice_days.${cc}`] = '0 to 180 days'
-    if (!whole(alumni, 1095)) errs.alumni_days = '0 to 1095 days (3 years)'
+    // Server clamps notice to 0..180 and alumni to 0..1095 (services/exits.py)
+    const days = (max, text) => ({ required: true, requiredText: text, number: true, integer: true, minNum: 0, maxNum: max })
+    const rules = { alumni_days: days(1095, '0 to 1095 days (3 years)') }
+    for (const [cc] of NOTICE_COUNTRIES) rules[`notice_days.${cc}`] = days(180, '0 to 180 days')
+    const errs = checkForm({ alumni_days: alumni, ...Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [`notice_days.${cc}`, notice[cc]])) }, rules)
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({ notice_days: Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [cc, Number(notice[cc])])), alumni_days: Number(alumni) })
   }
   return (
     <section className="card p-4 space-y-4" data-testid="ex-settings" aria-labelledby="ex-settings-title">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 id="ex-settings-title" className="section-title mb-0">Exit settings</h2>
+          <h2 id="ex-settings-title" className="section-title mb-0">Exit Settings</h2>
           <p className="text-xs text-slate-500 mt-0.5">The notice period after confirmation, by country (during probation the probation policy's notice applies). Alumni: how long a former employee can still sign in to download payslips and letters.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
@@ -247,7 +242,7 @@ function ExitSettings({ onClose }) {
                 return (
                   <div key={cc}>
                     <label htmlFor={`ex-notice-${cc}`} className="label">{name}</label>
-                    <input id={`ex-notice-${cc}`} type="number" inputMode="numeric" min={0} max={180} className="input min-h-11 sm:min-h-0" dir="ltr"
+                    <input id={`ex-notice-${cc}`} type="number" inputMode="numeric" min={0} max={180} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
                       value={notice[cc]} disabled={save.isPending}
                       onChange={(e) => { const v = e.target.value; setNotice((n) => ({ ...n, [cc]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }}
                       {...errProps(`ex-notice-${cc}`, errors[k])} />
@@ -259,7 +254,7 @@ function ExitSettings({ onClose }) {
           </fieldset>
           <div className="max-w-xs">
             <label htmlFor="ex-alumni-days" className="label">Alumni access (days after the last day)</label>
-            <input id="ex-alumni-days" type="number" inputMode="numeric" min={0} max={1095} className="input min-h-11 sm:min-h-0" dir="ltr"
+            <input id="ex-alumni-days" type="number" inputMode="numeric" min={0} max={1095} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
               value={alumni} disabled={save.isPending} onChange={(e) => { setAlumni(e.target.value); setErrors((er) => ({ ...er, alumni_days: undefined })) }}
               {...errProps('ex-alumni-days', errors.alumni_days)} />
             <FieldError id="ex-alumni-days-error" text={errors.alumni_days} />
@@ -269,7 +264,7 @@ function ExitSettings({ onClose }) {
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose}>Close</button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="ex-settings-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Save settings
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Settings'}
             </button>
           </div>
         </form>
@@ -288,7 +283,7 @@ function Suggestions({ onStart, labels }) {
   if (!rows.length) return null
   return (
     <section className="card p-4 border-amber-200 bg-amber-50/40" data-testid="ex-suggestions" aria-labelledby="ex-sugg-title">
-      <h2 id="ex-sugg-title" className="section-title mb-1">On notice, no exit yet</h2>
+      <h2 id="ex-sugg-title" className="section-title mb-1">On Notice, No Exit Yet</h2>
       <p className="text-xs text-slate-600 mb-3">They are marked "on notice" (for example not confirmed after probation) but nobody has started their exit. Start it to agree the last day and run the clearance.</p>
       <ul className="divide-y divide-amber-100">
         {rows.map((s) => (
@@ -299,7 +294,7 @@ function Suggestions({ onStart, labels }) {
             </div>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => onStart(s)}
               data-testid={`ex-suggestion-start-${s.employee_id}`} aria-label={`Start exit for ${s.name}`}>
-              <UserMinus size={15} aria-hidden="true" /> Start exit
+              <UserMinus size={15} aria-hidden="true" /> Start Exit
             </button>
           </li>
         ))}
@@ -328,19 +323,20 @@ function InterviewSummary({ labels }) {
   return (
     <section className="card p-4 space-y-4" data-testid="ex-interview-summary" aria-labelledby="ex-ivs-title">
       <div>
-        <h2 id="ex-ivs-title" className="section-title mb-0 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Exit interviews</h2>
+        <h2 id="ex-ivs-title" className="section-title mb-0 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Exit Interviews</h2>
         <p className="text-xs text-slate-500 mt-0.5">Totals of every answer, anonymous ones included. Managers never see these.</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the exit interview totals" testId="ex-ivs-load-error" />
       ) : !s?.responses ? (
-        <p className="text-sm text-slate-500" data-testid="ex-ivs-empty">No exit interviews yet. People leaving fill one in on their exit page (it is optional).</p>
+        <EmptyState compact icon={MessageSquare} title="No Exit Interviews Yet" testid="ex-ivs-empty"
+          text="People leaving fill one in on their exit page (it is optional)." />
       ) : (
         <>
           <p className="text-sm text-slate-700"><span className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid="ex-ivs-responses">{s.responses}</span> {s.responses === 1 ? 'answer' : 'answers'}</p>
           {reasons.length > 0 && (
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Top reasons</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Top Reasons</h3>
               <ul className="space-y-1.5" data-testid="ex-ivs-reasons">
                 {reasons.map(([k, n]) => (
                   <li key={k} className="text-sm">
@@ -352,7 +348,7 @@ function InterviewSummary({ labels }) {
             </div>
           )}
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Average rating (1 to 5)</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Average Rating (1 to 5)</h3>
             <ul className="space-y-1.5" data-testid="ex-ivs-ratings">
               {RATING_KEYS.map((k) => {
                 const v = s.average?.[k]
@@ -368,7 +364,7 @@ function InterviewSummary({ labels }) {
             </ul>
           </div>
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Would come back</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Would Come Back</h3>
             <p className="text-sm text-slate-700" data-testid="ex-ivs-return">
               <span className="font-semibold text-emerald-700">{back.yes} yes</span> · <span className="font-semibold text-red-700">{back.no} no</span>
             </p>
@@ -413,7 +409,7 @@ function ExitCard({ x, labels }) {
 function ExitTable({ rows, labels, showClearance }) {
   return (
     <div className="card overflow-x-auto" data-testid="exits-table">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-full text-sm">
         <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
           <tr>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Person</th>
@@ -483,11 +479,11 @@ export default function Exits() {
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" aria-expanded={panel === 'settings'}
               onClick={() => setPanel((p) => (p === 'settings' ? null : 'settings'))} data-testid="ex-settings-open">
-              <Settings2 size={15} aria-hidden="true" /> Exit settings
+              <Settings2 size={15} aria-hidden="true" /> Exit Settings
             </button>
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" aria-expanded={panel === 'start'}
               onClick={() => { setPrefill(null); setPanel((p) => (p === 'start' ? null : 'start')) }} data-testid="ex-start-open">
-              <Plus size={15} aria-hidden="true" /> Start an exit
+              <Plus size={15} aria-hidden="true" /> Start an Exit
             </button>
           </div>
         )}
@@ -525,13 +521,16 @@ export default function Exits() {
           {list.isLoading ? <LoadingSpinner /> : list.isError ? (
             <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the exits" testId="exits-load-error" />
           ) : rows.length === 0 ? (
-            <div className="card p-8 text-center" data-testid="exits-empty">
-              <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
-              <p className="mt-2 font-medium text-slate-900">{filtered ? 'No exits match' : 'No one is leaving right now'}</p>
-              <p className="text-sm text-slate-500">
-                {filtered ? 'Try another search, status or kind.' : isHR ? 'Resignations show up here as people send them. For anything else, start an exit.'
+            <div className="card">
+              <EmptyState icon={filtered ? Search : CheckCircle2} testid="exits-empty"
+                title={filtered ? 'No Exits Match' : 'No One Is Leaving Right Now'}
+                text={filtered ? 'Try another search, status or kind.' : isHR ? 'Resignations show up here as people send them. For anything else, start an exit.'
                   : 'When someone in your team resigns, it shows up here and in your Inbox.'}
-              </p>
+                action={isHR && !filtered && panel !== 'start' ? (
+                  <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setPrefill(null); setPanel('start') }}>
+                    <Plus size={15} aria-hidden="true" /> Start an Exit
+                  </button>
+                ) : null} />
             </div>
           ) : wide ? (
             <div className={list.isFetching ? 'opacity-70' : ''}><ExitTable rows={rows} labels={labels} showClearance={showClearance} /></div>
@@ -564,25 +563,29 @@ function AckForm({ x }) {
   const ack = useMutation({
     mutationFn: (body) => api.post(`/api/exits/${x.id}/acknowledge`, body).then((r) => r.data),
     onSuccess: (data) => { apply(data); toast.success('Acknowledged. HR approves the last day next.') },
-    onError: (e) => { const r = splitErrors(e, ['note', 'proposed_last_day'], 'Could not acknowledge it'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, ['note', 'proposed_last_day'], 'Could not acknowledge it'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (day && day < todayIso()) { setErrors({ proposed_last_day: "The last day can't be in the past." }); return }
-    setErrors({})
+    const errs = checkForm({ note, proposed_last_day: day }, {
+      note: { max: 500, label: 'Note' },
+      proposed_last_day: { minDate: todayIso(), minDateText: "The last day can't be in the past." },
+    })
+    setErrors(errs)
     setError('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
     ack.mutate({ note: note.trim() || null, proposed_last_day: day || null })
   }
   return (
     <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-ack-form" aria-labelledby="ex-ack-title">
       <div>
-        <h3 id="ex-ack-title" className="text-sm font-semibold text-slate-900">Acknowledge the resignation</h3>
+        <h3 id="ex-ack-title" className="text-sm font-semibold text-slate-900">Acknowledge the Resignation</h3>
         <p className="text-xs text-slate-500">{x.employee?.name} asked for {fmtDay(x.requested_last_day)} as the last day. You can propose another day; HR decides.</p>
       </div>
       <div>
         <label htmlFor="ex-ack-note" className="label">Note for HR <span className="font-normal text-slate-400">(optional)</span></label>
         <input id="ex-ack-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={note} disabled={ack.isPending}
-          placeholder="e.g. Tried to retain; handover to Ravi" onChange={(e) => setNote(e.target.value)} {...errProps('ex-ack-note', errors.note)} />
+          placeholder="e.g. Tried to retain; handover to Ravi" onChange={(e) => { setNote(e.target.value); setErrors((er) => ({ ...er, note: undefined })) }} {...errProps('ex-ack-note', errors.note)} />
         <FieldError id="ex-ack-note-error" text={errors.note} />
       </div>
       <div className="max-w-xs">
@@ -632,36 +635,37 @@ function ApproveForm({ x }) {
   const [day, setDay] = useState(x.manager_last_day || x.requested_last_day || x.earliest_last_day || '')
   const [shortfall, setShortfall] = useState('')
   const [note, setNote] = useState('')
+  const [reportsTo, setReportsTo] = useState('')   // 37 B4: blank = the leaver's own manager
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const n = shortBy(x, day)
   const approve = useMutation({
     mutationFn: (body) => api.post(`/api/exits/${x.id}/approve`, body).then((r) => r.data),
     onSuccess: (data) => { apply(data); toast.success(`Approved: last day ${fmtDay(data?.last_day || day)}`) },
-    onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall', 'note'], 'Could not approve it'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall', 'note', 'reports_to_id'], 'Could not approve it'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!day) errs.last_day = 'Pick the last working day.'
+    const errs = checkForm({ last_day: day, note }, { last_day: lastDayRule(), note: { max: 500, label: 'Note' } })
     if (n && !shortfall) errs.shortfall = 'Choose: waive them, or recover them in F&F.'
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) return
-    approve.mutate({ last_day: day, shortfall: n ? shortfall : 'none', note: note.trim() || null })
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    approve.mutate({ last_day: day, shortfall: n ? shortfall : 'none', note: note.trim() || null,
+      reports_to_id: reportsTo ? Number(reportsTo) : null })
   }
   return (
     <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-approve-form" aria-labelledby="ex-approve-title">
       <div>
-        <h3 id="ex-approve-title" className="text-sm font-semibold text-slate-900">Approve and set the last day</h3>
+        <h3 id="ex-approve-title" className="text-sm font-semibold text-slate-900">Approve and Set the Last Day</h3>
         <p className="text-xs text-slate-500">
           {x.manager_last_day ? `The manager proposes ${fmtDay(x.manager_last_day)}. ` : x.status === 'requested' ? 'The manager has not acknowledged it yet; you can approve it anyway. ' : ''}
           They become "on notice" and the clearance checklist starts.
         </p>
       </div>
       <div className="max-w-xs">
-        <label htmlFor="ex-approve-day" className="label">Last working day</label>
-        <input id="ex-approve-day" type="date" className="input min-h-11 sm:min-h-0" value={day} disabled={approve.isPending}
+        <label htmlFor="ex-approve-day" className="label label-req">Last working day</label>
+        <input id="ex-approve-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={day} disabled={approve.isPending}
           onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, last_day: undefined, shortfall: undefined })) }} {...errProps('ex-approve-day', errors.last_day)} />
         <FieldError id="ex-approve-day-error" text={errors.last_day} />
         {day && day < todayIso() && !errors.last_day && <p className="text-xs text-amber-700 mt-1" data-testid="ex-approve-past">That day is in the past: access ends straight after approval.</p>}
@@ -669,15 +673,22 @@ function ApproveForm({ x }) {
       </div>
       <ShortfallChoice n={n} value={shortfall} onChange={(v) => { setShortfall(v); setErrors((er) => ({ ...er, shortfall: undefined })) }}
         error={errors.shortfall} prefix="ex-shortfall" disabled={approve.isPending} />
+      <div className="max-w-xs">
+        <label htmlFor="ex-approve-reports-to" className="label">Their direct reports move to <span className="font-normal text-slate-400">(at the end)</span></label>
+        <EmployeePick id="ex-approve-reports-to" value={reportsTo} onChange={(e) => setReportsTo(e.target.value)}
+          placeholder={x.manager?.name ? `${x.manager.name} (their manager)` : 'Their own manager'} exclude={x.employee?.id}
+          testid="ex-approve-reports-to" disabled={approve.isPending} />
+        <FieldError id="ex-approve-reports-to-error" text={errors.reports_to_id} />
+      </div>
       <div>
         <label htmlFor="ex-approve-note" className="label">Note to them <span className="font-normal text-slate-400">(optional)</span></label>
         <input id="ex-approve-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={note} disabled={approve.isPending}
-          onChange={(e) => setNote(e.target.value)} {...errProps('ex-approve-note', errors.note)} />
+          onChange={(e) => { setNote(e.target.value); setErrors((er) => ({ ...er, note: undefined })) }} {...errProps('ex-approve-note', errors.note)} />
         <FieldError id="ex-approve-note-error" text={errors.note} />
       </div>
       <FormError text={error} testid="ex-approve-error" />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={approve.isPending} data-testid="ex-approve-submit">
-        {approve.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Approve
+        {approve.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {approve.isPending ? 'Approving…' : 'Approve'}
       </button>
     </form>
   )
@@ -706,13 +717,13 @@ function WithdrawForm({ x }) {
       <p className="text-sm text-slate-800">Withdraw {x.kind === 'resignation' ? 'the resignation' : 'this exit'}? {x.employee?.name} stays on as before; their manager and HR are told.</p>
       <label htmlFor="ex-withdraw-note" className="label">Why <span className="font-normal text-slate-400">(optional)</span></label>
       <input id="ex-withdraw-note" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={note} disabled={withdraw.isPending}
-        placeholder="e.g. Agreed to stay after a talk" onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}
+        placeholder="e.g. Agreed to stay after a talk" onChange={(e) => { setNote(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}
         {...errProps('ex-withdraw-note', error)} />
       <FieldError id="ex-withdraw-note-error" text={error} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep it</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep It</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={withdraw.isPending} data-testid="ex-withdraw-confirm">
-          {withdraw.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Withdraw it
+          {withdraw.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Withdraw It
         </button>
       </div>
     </form>
@@ -733,22 +744,29 @@ function CancelExitForm({ x }) {
   if (!open) {
     return (
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-cancel-open" onClick={() => { setError(''); setOpen(true) }}>
-        <Undo2 size={15} aria-hidden="true" /> Cancel exit…
+        <Undo2 size={15} aria-hidden="true" /> Cancel Exit…
       </button>
     )
   }
   return (
     <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-2" data-testid="ex-cancel-form" noValidate
-      onSubmit={(e) => { e.preventDefault(); setError(''); cancel.mutate({ reason: reason.trim() }) }}>
+      onSubmit={(e) => {
+        e.preventDefault()
+        // CancelIn: reason 3 to 300 characters
+        const m = checkForm({ reason }, { reason: { required: true, requiredText: 'Say why they stay.', min: 3, max: 300 } }).reason
+        setError(m || '')
+        if (m) { focusFirstError(); return }
+        cancel.mutate({ reason: reason.trim() })
+      }}>
       <p className="text-sm text-slate-700">They stay: the last working day is removed and the clearance tasks are closed.</p>
-      <label htmlFor="ex-cancel-reason" className="label">Why *</label>
+      <label htmlFor="ex-cancel-reason" className="label label-req">Why</label>
       <input id="ex-cancel-reason" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={reason} disabled={cancel.isPending}
-        onChange={(e) => setReason(e.target.value)} placeholder="e.g. Accepted the counter-offer" {...errProps('ex-cancel-reason', error)} />
+        onChange={(e) => { setReason(e.target.value); setError('') }} placeholder="e.g. Accepted the counter-offer" {...errProps('ex-cancel-reason', error)} />
       <FieldError id="ex-cancel-reason-error" text={error} />
       <div className="flex flex-col sm:flex-row gap-2 sm:justify-end">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} disabled={cancel.isPending}>Keep the exit</button>
-        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={cancel.isPending || reason.trim().length < 3} data-testid="ex-cancel-confirm">
-          {cancel.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Cancel the exit
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} disabled={cancel.isPending}>Keep the Exit</button>
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={cancel.isPending} data-testid="ex-cancel-confirm">
+          {cancel.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Cancel the Exit
         </button>
       </div>
     </form>
@@ -767,30 +785,29 @@ function LastDayForm({ x }) {
   const save = useMutation({
     mutationFn: (body) => api.put(`/api/exits/${x.id}/last-day`, body).then((r) => r.data),
     onSuccess: (data) => { apply(data); setOpen(false); toast.success(`Last day moved to ${fmtDay(data?.last_day || day)}; the clearance moved with it`) },
-    onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall'], 'Could not change the last day'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall'], 'Could not change the last day'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
   if (!open) {
     return (
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-lastday-open" onClick={() => setOpen(true)}>
-        <Pencil size={15} aria-hidden="true" /> Change the last day
+        <Pencil size={15} aria-hidden="true" /> Change the Last Day
       </button>
     )
   }
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!day) errs.last_day = 'Pick the last working day.'
+    const errs = checkForm({ last_day: day }, { last_day: lastDayRule() })
     if (n && !shortfall) errs.shortfall = 'Choose: waive them, or recover them in F&F.'
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({ last_day: day, shortfall: n ? shortfall : null })
   }
   return (
     <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-lastday-form">
       <div className="max-w-xs">
-        <label htmlFor="ex-new-day" className="label">New last working day</label>
-        <input id="ex-new-day" type="date" className="input min-h-11 sm:min-h-0" value={day} autoFocus disabled={save.isPending}
+        <label htmlFor="ex-new-day" className="label label-req">New last working day</label>
+        <input id="ex-new-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={day} autoFocus disabled={save.isPending}
           onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, last_day: undefined, shortfall: undefined })) }} {...errProps('ex-new-day', errors.last_day)} />
         <FieldError id="ex-new-day-error" text={errors.last_day} />
         <p className="text-xs text-slate-400 mt-1">Open clearance tasks move with it.</p>
@@ -801,7 +818,7 @@ function LastDayForm({ x }) {
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending || day === x.last_day} data-testid="ex-lastday-submit">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarDays size={15} aria-hidden="true" />} Save last day
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarDays size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Last Day'}
         </button>
       </div>
     </form>
@@ -821,7 +838,7 @@ function EndAccess({ x }) {
     return (
       <div className="space-y-1">
         <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" data-testid="ex-end-access" onClick={() => { setError(''); setOpen(true) }}>
-          <Power size={15} aria-hidden="true" /> End access now…
+          <Power size={15} aria-hidden="true" /> End Access Now…
         </button>
         <p className="text-xs text-slate-400">Otherwise it ends by itself at the end of the last day{x.last_day ? ` (${fmtDay(x.last_day)})` : ''}.</p>
       </div>
@@ -836,7 +853,7 @@ function EndAccess({ x }) {
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} autoFocus>Cancel</button>
         <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={end.isPending}
           onClick={() => end.mutate()} data-testid="ex-end-access-yes">
-          {end.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Power size={15} aria-hidden="true" />} End access now
+          {end.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Power size={15} aria-hidden="true" />} End Access Now
         </button>
       </div>
     </div>
@@ -870,13 +887,13 @@ function Clearance({ x, isHR }) {
             </ul>
           )}
           <Link to={`/journeys/${c.journey_id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-clearance-link">
-            <ExternalLink size={14} aria-hidden="true" /> Open the clearance checklist
+            <ExternalLink size={14} aria-hidden="true" /> Open the Clearance Checklist
           </Link>
         </>
       )}
       {c.charges?.length > 0 && (
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Charges (recovered in the F&F)</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Charges (Recovered in the F&F)</h3>
           <ul className="divide-y divide-slate-100 text-sm" data-testid="ex-charges">
             {c.charges.map((ch) => (
               <li key={ch.task_id} className="flex justify-between gap-3 py-1.5" data-testid={`ex-charge-${ch.task_id}`}>
@@ -895,9 +912,9 @@ function PPE({ x }) {
   if (!x.ppe) return null
   return (
     <section className="card p-4 space-y-2" data-testid="ex-ppe" aria-labelledby="ex-ppe-title">
-      <h2 id="ex-ppe-title" className="section-title mb-0 flex items-center gap-2"><HardHat size={16} className="text-brand-600" aria-hidden="true" /> PPE issued</h2>
+      <h2 id="ex-ppe-title" className="section-title mb-0 flex items-center gap-2"><HardHat size={16} className="text-brand-600" aria-hidden="true" /> PPE Issued</h2>
       <p className="text-xs text-slate-500">For Stores: what to collect back (or charge for on the clearance step).</p>
-      {x.ppe.length === 0 ? <p className="text-sm text-slate-500" data-testid="ex-ppe-empty">Nothing on the PPE register.</p> : (
+      {x.ppe.length === 0 ? <EmptyState compact icon={HardHat} title="Nothing on the PPE Register" text="Nothing to collect back." testid="ex-ppe-empty" /> : (
         <ul className="divide-y divide-slate-100 text-sm">
           {x.ppe.map((p) => (
             <li key={p.id} className="py-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5" data-testid={`ex-ppe-${p.id}`}>
@@ -918,8 +935,8 @@ function ExitAssets({ x }) {
   if (!x.assets) return null
   return (
     <section className="card p-4 space-y-2" data-testid="ex-assets" aria-labelledby="ex-assets-title">
-      <h2 id="ex-assets-title" className="section-title mb-0 flex items-center gap-2"><Package size={16} className="text-brand-600" aria-hidden="true" /> Assets to return</h2>
-      {x.assets.length === 0 ? <p className="text-sm text-slate-500" data-testid="ex-assets-empty">Holds nothing from the assets register.</p> : (
+      <h2 id="ex-assets-title" className="section-title mb-0 flex items-center gap-2"><Package size={16} className="text-brand-600" aria-hidden="true" /> Assets to Return</h2>
+      {x.assets.length === 0 ? <EmptyState compact icon={Package} title="No Assets to Return" text="Holds nothing from the assets register." testid="ex-assets-empty" /> : (
         <>
           <p className="text-xs text-slate-500">Not returned by the last day: the exit charge goes into the full & final.</p>
           <ul className="divide-y divide-slate-100 text-sm">
@@ -933,7 +950,7 @@ function ExitAssets({ x }) {
                   {a.exit_charge != null && <> · charge <b className="tabular-nums" dir="ltr">{Number(a.exit_charge) === 0 ? 'waived' : assetMoney(a.exit_charge, a.currency)}</b></>}
                 </span>
                 <Link to={`/asset-register/${a.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0"
-                  data-testid={`ex-asset-take-${a.id}`}><Undo2 size={13} aria-hidden="true" /> Take back</Link>
+                  data-testid={`ex-asset-take-${a.id}`}><Undo2 size={13} aria-hidden="true" /> Take Back</Link>
               </li>
             ))}
           </ul>
@@ -968,7 +985,7 @@ function Settlement({ x }) {
   const shown = result || (x.settlement_summary ? { total: x.settlement_summary.total, currency: x.settlement_summary.currency } : null)
   return (
     <section className="card p-4 space-y-3" data-testid="ex-settlement" aria-labelledby="ex-fnf-title">
-      <h2 id="ex-fnf-title" className="section-title mb-0 flex items-center gap-2"><Wallet size={16} className="text-brand-600" aria-hidden="true" /> Full & final</h2>
+      <h2 id="ex-fnf-title" className="section-title mb-0 flex items-center gap-2"><Wallet size={16} className="text-brand-600" aria-hidden="true" /> Full & Final</h2>
       {!ready ? <p className="text-sm text-slate-500">After HR approves the exit and its last day.</p> : made ? (
         <div className="space-y-2" data-testid="ex-settlement-made">
           <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5"><CheckCircle2 size={15} aria-hidden="true" /> F&F made{
@@ -979,7 +996,7 @@ function Settlement({ x }) {
           {(result?.warnings || []).map((w) => <p key={w} className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="shrink-0 mt-0.5" aria-hidden="true" /> {w}</p>)}
           {x.settlement_override && <p className="text-xs text-slate-500">Made while the clearance was open: “{x.settlement_override}”</p>}
           <Link to={FNF_LINK} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-settlement-link">
-            <ExternalLink size={14} aria-hidden="true" /> Open it under Compliance → Full & final
+            <ExternalLink size={14} aria-hidden="true" /> Open It Under Compliance → Full & Final
           </Link>
         </div>
       ) : (
@@ -988,22 +1005,29 @@ function Settlement({ x }) {
           {!blocked && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={make.isPending}
               onClick={() => { setError(''); make.mutate({}) }} data-testid="ex-settlement-make">
-              {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Wallet size={15} aria-hidden="true" />} Make the F&F
+              {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Wallet size={15} aria-hidden="true" />} {make.isPending ? 'Making…' : 'Make the F&F'}
             </button>
           )}
           {blocked && (
             <form className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2" noValidate data-testid="ex-settlement-blocked"
-              onSubmit={(e) => { e.preventDefault(); if (!override.trim()) { setOverrideErr('Say why it goes ahead before the clearance is finished.'); return } setOverrideErr(''); make.mutate({ override: override.trim() }) }}>
+              onSubmit={(e) => {
+                e.preventDefault()
+                // the server needs a reason while the clearance is open (SettlementIn: up to 300)
+                const m = checkForm({ override }, { override: { required: true, requiredText: 'Say why it goes ahead before the clearance is finished.', max: 300 } }).override
+                setOverrideErr(m || '')
+                if (m) { focusFirstError(); return }
+                make.mutate({ override: override.trim() })
+              }}>
               <p className="text-sm text-amber-900 flex items-start gap-1.5" role="alert"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 break-words">{blocked}</span></p>
-              <label htmlFor="ex-override" className="label">Reason to go ahead</label>
+              <label htmlFor="ex-override" className="label label-req">Reason to go ahead</label>
               <input id="ex-override" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={override} disabled={make.isPending}
                 placeholder="e.g. Laptop to be returned by courier; charge added" onChange={(e) => { setOverride(e.target.value); setOverrideErr('') }}
                 {...errProps('ex-override', overrideErr)} />
               <FieldError id="ex-override-error" text={overrideErr} />
               <div className="flex flex-col-reverse sm:flex-row gap-2">
-                <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setBlocked(''); setOverride('') }}>Wait for the clearance</button>
+                <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setBlocked(''); setOverride('') }}>Wait for the Clearance</button>
                 <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={make.isPending} data-testid="ex-settlement-override">
-                  {make.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Make it anyway
+                  {make.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Make It Anyway
                 </button>
               </div>
             </form>
@@ -1048,11 +1072,11 @@ function Letters({ x }) {
               <button type="button" className={`${made ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} disabled={make.isPending}
                 onClick={() => make.mutate()} data-testid="ex-letters-make">
                 {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
-                {made ? 'Make them again' : 'Make relieving and experience letters'}
+                {make.isPending ? 'Making…' : made ? 'Make Them Again' : 'Make Relieving and Experience Letters'}
               </button>
               {made && (
                 <Link to={`/documents?employee=${x.employee?.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-letters-docs">
-                  <ExternalLink size={14} aria-hidden="true" /> Open their documents
+                  <ExternalLink size={14} aria-hidden="true" /> Open Their Documents
                 </Link>
               )}
             </div>
@@ -1068,7 +1092,7 @@ function Interview({ x, isHR, labels }) {
   const iv = x.interview
   return (
     <section className="card p-4 space-y-2" data-testid="ex-interview" aria-labelledby="ex-iv-title">
-      <h2 id="ex-iv-title" className="section-title mb-0 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Exit interview</h2>
+      <h2 id="ex-iv-title" className="section-title mb-0 flex items-center gap-2"><MessageSquare size={16} className="text-brand-600" aria-hidden="true" /> Exit Interview</h2>
       {!iv ? (
         <p className="text-sm text-slate-500" data-testid="ex-interview-none">Not filled in yet. {isHR ? 'They can fill it in on their exit page (optional).' : ''}</p>
       ) : !isHR ? (
@@ -1164,7 +1188,7 @@ export function ExitDetail() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
         <div className="lg:col-span-2 space-y-4 min-w-0">
           <section className="card p-4 space-y-3" aria-labelledby="ex-dates-title">
-            <h2 id="ex-dates-title" className="section-title mb-0">Dates and notice</h2>
+            <h2 id="ex-dates-title" className="section-title mb-0">Dates and Notice</h2>
             <Dates x={x} />
             {reason && (
               <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="ex-reason">
@@ -1186,7 +1210,7 @@ export function ExitDetail() {
 
           {actions && (
             <section className="card p-4 space-y-3" data-testid="ex-actions" aria-label="What to do next">
-              <h2 className="section-title mb-0">What to do next</h2>
+              <h2 className="section-title mb-0">What to Do Next</h2>
               {canAck && <AckForm x={x} />}
               {isHR && before && <ApproveForm key={`${x.id}-${x.manager_last_day}-${x.requested_last_day}`} x={x} />}
               {isHR && s === 'approved' && <LastDayForm x={x} />}
@@ -1199,7 +1223,7 @@ export function ExitDetail() {
           )}
           {isHR && s === 'completed' && x.employee && (
             <section className="card p-4 space-y-2" data-testid="ex-rehire" aria-label="Rehire">
-              <h2 className="section-title mb-0">Bring them back</h2>
+              <h2 className="section-title mb-0">Bring Them Back</h2>
               <RehireForm employee={x.employee} />
             </section>
           )}
@@ -1217,7 +1241,7 @@ export function ExitDetail() {
           {isHR && <Letters x={x} />}
           <Interview x={x} isHR={isHR} labels={labels} />
           <section className="card p-4" aria-labelledby="ex-tl-title">
-            <h2 id="ex-tl-title" className="section-title">What happened</h2>
+            <h2 id="ex-tl-title" className="section-title">What Happened</h2>
             <ExitTimeline x={x} fmtWhen={fmtWhen} />
           </section>
         </div>

@@ -4,9 +4,32 @@ services:
     restart: unless-stopped
   backend:
     restart: unless-stopped
+    environment:
+      # testers reach 5195 through Cloudflare (Access) at this address
+      PUBLIC_APP_URL: "https://hrms-qa.instavivai.com"
+      TRUSTED_PROXY_HOPS: "2"
+    volumes:
+      # 37 B9: uploaded / generated files survive rebuilds and both backends see the same ones
+      - hrms5195_stored:/app/stored_documents
+      - hrms5195_empdocs:/app/employee_documents
   backend-hr:
     restart: unless-stopped
+    environment:
+      # testers reach 5195 through Cloudflare (Access) at this address
+      PUBLIC_APP_URL: "https://hrms-qa.instavivai.com"
+      TRUSTED_PROXY_HOPS: "2"
+    volumes:
+      # 37 B9: uploaded / generated files survive rebuilds and both backends see the same ones
+      - hrms5195_stored:/app/stored_documents
+      - hrms5195_empdocs:/app/employee_documents
   face-stub:
     restart: unless-stopped
   frontend:
     restart: unless-stopped
+    environment:
+      # Cloudflare adds its Web Analytics beacon on the public address (as on 5185)
+      CLOUDFLARE_ANALYTICS: "on"
+
+volumes:
+  hrms5195_stored: {}
+  hrms5195_empdocs: {}

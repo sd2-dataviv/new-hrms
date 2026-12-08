@@ -342,6 +342,7 @@ def test_mentor_and_manager_dont_see_an_interns_stipend(db, people, monkeypatch)
     from app.services import internship
     mentor = make_employee(db, "Mentor")
     riya = make_employee(db, "Riya")
+    riya.employment_type = "intern"
     i = internship.create(db, riya, end_date=date.today() + timedelta(days=60), mentor_id=mentor.id, stipend=8000,
                           by=people.full)
     assert internship.view(db, i, mentor)["stipend"] is None

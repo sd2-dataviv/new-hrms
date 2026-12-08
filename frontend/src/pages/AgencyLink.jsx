@@ -5,6 +5,8 @@ import { AlertTriangle, Building2, CheckCircle2, Loader2, MapPin, Send, X } from
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { focusFirstError } from '../services/validate'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { PUBLIC, statusOf } from '../components/linkCommon'
@@ -26,7 +28,7 @@ function Shell({ company, children }) {
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-2">
           <Building2 size={20} className="text-brand-600 shrink-0" aria-hidden="true" />
-          <p className="text-lg font-semibold truncate">{company ? `${company}: agency submissions` : 'Agency submissions'}</p>
+          <p className="text-lg font-semibold truncate">{company ? `${company}: Agency Submissions` : 'Agency Submissions'}</p>
         </div>
       </header>
       <main className="max-w-3xl mx-auto px-4 py-5 space-y-4">{children}</main>
@@ -59,7 +61,7 @@ function Submit({ token, onDone }) {
       setErr({ fields: {}, text: '' })
       onDone(page)
     },
-    onError: (e) => { setDone(''); setErr(splitErrors(e, ['name', 'phone', 'email', 'note', 'consent', 'resume'], 'Could not submit')) },
+    onError: (e) => { setDone(''); setErr(splitErrors(e, ['name', 'phone', 'email', 'note', 'consent', 'resume'], 'Could not submit the candidate')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
@@ -68,7 +70,8 @@ function Submit({ token, onDone }) {
     if (f.phone.trim().length < 6) fields.phone = 'Their phone number, please'
     if (!f.consent) fields.consent = 'Confirm the candidate agreed to share their details for this job'
     setErr({ fields, text: '' })
-    if (!Object.keys(fields).length) send.mutate()
+    if (Object.keys(fields).length) { focusFirstError(); return }
+    send.mutate()
   }
   const pick = (e) => {
     const x = e.target.files?.[0] || null
@@ -77,30 +80,33 @@ function Submit({ token, onDone }) {
     if (bad) { e.target.value = ''; return }
     setFile(x)
   }
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const set = (k) => (e) => {
+    setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+    setErr((o) => ({ ...o, fields: { ...o.fields, [k]: undefined } }))
+  }
   const fe = err.fields
   return (
     <form onSubmit={submit} className="card p-4 space-y-3" data-testid="agency-submit" noValidate aria-labelledby="ag-submit-title">
-      <h2 id="ag-submit-title" className="text-lg font-semibold">Submit a candidate</h2>
+      <h2 id="ag-submit-title" className="text-lg font-semibold">Submit a Candidate</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="ag-name">Full name</label>
+          <label className="label label-req" htmlFor="ag-name">Full name</label>
           <input id="ag-name" className="input" value={f.name} onChange={set('name')} maxLength={120} autoComplete="off" {...errProps('ag-name', fe.name)} data-testid="agency-name" />
           <FieldError id="ag-name-error" text={fe.name} />
         </div>
         <div>
-          <label className="label" htmlFor="ag-phone">Phone number</label>
+          <label className="label label-req" htmlFor="ag-phone">Phone number</label>
           <input id="ag-phone" type="tel" inputMode="tel" className="input" value={f.phone} onChange={set('phone')} maxLength={20} autoComplete="off" {...errProps('ag-phone', fe.phone)} data-testid="agency-phone" />
           <FieldError id="ag-phone-error" text={fe.phone} />
         </div>
         <div>
           <label className="label" htmlFor="ag-email">E-mail <span className="font-normal text-slate-400">(optional)</span></label>
-          <input id="ag-email" type="email" className="input" value={f.email} onChange={set('email')} maxLength={120} autoComplete="off" {...errProps('ag-email', fe.email)} />
+          <input id="ag-email" type="email" inputMode="email" className="input" value={f.email} onChange={set('email')} maxLength={120} autoComplete="off" {...errProps('ag-email', fe.email)} />
           <FieldError id="ag-email-error" text={fe.email} />
         </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor="ag-resume">Resume <span className="font-normal text-slate-400">(PDF, Word or a photo, up to 10 MB, optional)</span></label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input ref={fileRef} id="ag-resume" type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,.webp" className="block w-full text-sm" onChange={pick} {...errProps('ag-resume', fe.resume)} data-testid="agency-resume" />
             {file && <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10" aria-label="Remove the file"
               onClick={() => { setFile(null); if (fileRef.current) fileRef.current.value = '' }}><X size={16} /></button>}
@@ -124,7 +130,7 @@ function Submit({ token, onDone }) {
       {done && <p className="text-sm text-emerald-700 flex items-center gap-1.5" role="status" data-testid="agency-done"><CheckCircle2 size={15} aria-hidden="true" /> {done}</p>}
       <div className="flex justify-end">
         <button type="submit" className="btn-primary" disabled={send.isPending} data-testid="agency-send">
-          {send.isPending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} Submit
+          {send.isPending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />} {send.isPending ? 'Sending…' : 'Submit'}
         </button>
       </div>
     </form>
@@ -174,13 +180,13 @@ export default function AgencyLink() {
           <p className="card p-4 text-sm text-amber-900 bg-amber-50/60 border-amber-200" role="status" data-testid="agency-closed">This job is closed: it takes no more submissions.</p>
         )}
         <section className="space-y-2" aria-labelledby="ag-subs">
-          <h2 id="ag-subs" className="text-lg font-semibold">Your submissions</h2>
-          {d.submissions.length === 0 ? <p className="card p-4 text-sm text-slate-500">None yet.</p> : (
+          <h2 id="ag-subs" className="text-lg font-semibold">Your Submissions</h2>
+          {d.submissions.length === 0 ? <div className="card"><EmptyState icon={Send} compact title="No Submissions Yet" text={d.open ? 'Submit a candidate above and follow their progress here.' : 'Candidates you submit show here.'} /></div> : (
             <ul className="card divide-y divide-slate-100">
               {d.submissions.map((s) => (
                 <li key={s.id} className="p-3 flex flex-wrap items-center gap-2" data-testid="agency-submission">
                   <span className="flex-1 min-w-0 font-medium break-words">{s.name}</span>
-                  <span className="text-xs text-slate-500">{fmtDay(s.submitted_on)}</span>
+                  <span className="text-xs text-slate-500 whitespace-nowrap">{fmtDay(s.submitted_on)}</span>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${WORD_TONE[s.where] || 'bg-slate-100 text-slate-700'}`}>{s.where}</span>
                 </li>
               ))}

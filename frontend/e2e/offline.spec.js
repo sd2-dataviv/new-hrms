@@ -51,11 +51,11 @@ test('a punch taken offline waits on the phone and is sent when back online', as
 
   await context.setOffline(true)
   await expect(page.getByTestId('offline-banner')).toBeVisible()
-  await button(page, 'Punch in').click()
+  await button(page, 'Punch In').click()
   await expect(page.getByText(/Punch in at \d\d:\d\d saved on this phone/)).toBeVisible()
   await expect(page.getByTestId('punch-state')).toContainText('You are punched in since')
   await expect(page.getByTestId('punch-waiting')).toContainText('Waiting to send')
-  await expect(button(page, 'Start break')).toBeVisible()           // the next punch can be taken offline too
+  await expect(button(page, 'Start Break')).toBeVisible()           // the next punch can be taken offline too
   expect(await serverPunches()).toHaveLength(0)
 
   await context.setOffline(false)
@@ -70,14 +70,14 @@ test('a punch taken offline waits on the phone and is sent when back online', as
 test('one the server refuses is kept with the reason, and can be discarded', async ({ page, context, loginAs }) => {
   await openPunch(page, loginAs, FAR)
   await context.setOffline(true)
-  await button(page, 'Punch out').click()                          // punch out isn't fenced here: it fits and is sent
+  await button(page, 'Punch Out').click()                          // punch out isn't fenced here: it fits and is sent
   await expect(page.getByText(/Punch out at \d\d:\d\d saved on this phone/)).toBeVisible()
-  await button(page, 'Punch in').click()                           // punch in is: refused from 1.4 km away
+  await button(page, 'Punch In').click()                           // punch in is: refused from 1.4 km away
   await expect(page.getByTestId('punch-waiting')).toHaveCount(2)
 
   await context.setOffline(false)
   const failed = page.getByTestId('punch-failed')
-  await expect(failed).toContainText("Couldn't send", { timeout: 20_000 })
+  await expect(failed).toContainText("Couldn't Send", { timeout: 20_000 })
   await expect(failed).toContainText(`from QA Offline ${tag}`)
   await expect(failed.getByRole('link', { name: 'Request a correction' })).toHaveAttribute('href', /\/attendance\?date=\d{4}-\d\d-\d\d&correct=1/)
   expect((await serverPunches()).map((p) => p.kind)).toEqual(['in', 'out'])

@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, XCircle, Info, Star, Download, Loader2, FileCheck2
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
 import { blobError } from './expenseCommon'
 
 /* Phase 14 E: what the income tax screens share (pages/MyTax.jsx, pages/TaxAdmin.jsx).
@@ -56,7 +57,7 @@ export function fyBefore(fy) {
 }
 export const fyText = (fy) => (fy ? `FY ${fy}` : '')
 
-export const REGIME_NAMES = { new: 'New regime', old: 'Old regime' }
+export const REGIME_NAMES = { new: 'New Regime', old: 'Old Regime' }
 
 /* ─────────────────────────────────────────────────────────────── proofs */
 
@@ -235,7 +236,7 @@ export function ChoicesSummary({ d }) {
         ) : <p className="text-slate-500">No rent declared.</p>}
       </div>
       <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Previous employer this year</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Previous Employer This Year</h3>
         {prev ? (
           <p className="text-slate-700 break-words">
             {prev.name}{prev.tan && <> · TAN <span className="font-mono" dir="ltr">{prev.tan}</span></>} · salary <span dir="ltr">{rupees(prev.income)}</span> · TDS <span dir="ltr">{rupees(prev.tds)}</span>
@@ -289,12 +290,12 @@ export function MyCertificates() {
   return (
     <section className="card p-4 sm:p-5 space-y-2" aria-labelledby="my-certs-title" data-testid="my-certs">
       <h2 id="my-certs-title" className="text-base font-semibold text-slate-900 flex items-center gap-2">
-        <FileCheck2 size={18} className="text-brand-600" aria-hidden="true" /> Your TDS certificates
+        <FileCheck2 size={18} className="text-brand-600" aria-hidden="true" /> Your TDS Certificates
       </h2>
-      {q.isLoading ? <p className="text-sm text-slate-500">Loading…</p> : q.isError ? (
+      {q.isLoading ? <p className="text-sm text-slate-500 flex items-center gap-2" role="status"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading…</p> : q.isError ? (
         <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your certificates" testId="my-certs-load-error" />
       ) : !rows.length ? (
-        <p className="text-sm text-slate-500" data-testid="my-certs-empty">None yet: your employer publishes it after filing (due 15 June).</p>
+        <EmptyState compact icon={FileCheck2} title="No Certificates Yet" text="Your employer publishes it here after filing (due 15 June)." testid="my-certs-empty" />
       ) : (
         <ul className="divide-y divide-slate-100">
           {rows.map((c) => (

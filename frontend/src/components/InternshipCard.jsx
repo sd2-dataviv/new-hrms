@@ -11,10 +11,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, ChevronDown, ChevronRight, FileText, GraduationCap, Loader2, Play } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorText, fieldErrors } from '../services/errors'
+import { errorText } from '../services/errors'
 import { useAuth } from '../context/AuthContext'
 import LoadError from './LoadError'
-import { fmtDay, todayIso, usePeople, personText } from './journeyCommon'
+import EmptyState from './EmptyState'
+import { fmtDay, todayIso, addDays, usePeople, personText } from './journeyCommon'
+import { checkForm, focusFirstError } from '../services/validate'
+import { splitErrors, FormError } from './expenseCommon'
 import { pill, relDays } from './ProbationCard'
 
 /* ─────────────────────────────────────────────────────────────── shared bits */
@@ -101,7 +104,7 @@ export function MentorSelect({ id, value, onChange, exclude, people, error, test
         <option value="">{loading ? 'Loading…' : '— No mentor yet —'}</option>
         {people.filter((p) => String(p.id) !== String(exclude || '')).map((p) => <option key={p.id} value={p.id}>{personText(p)}</option>)}
       </select>
-      {error && <p id={`${id}-error`} className="text-xs text-red-600 mt-1">{error}</p>}
+      {error && <p id={`${id}-error`} className="field-error" role="alert">{error}</p>}
     </>
   )
 }
@@ -116,6 +119,15 @@ export const parseStipend = (s) => {
 }
 
 /* ─────────────────────────────────────────────────────────────── Start an internship (HR) */
+
+// Server: services/internship.py _check_dates (end after start, at most 3 years); StartIn stipend 0 to 1 crore
+export const STIPEND_MAX = 10_000_000
+export const endDateRule = (start, extra = {}) => ({
+  ...(start ? { after: [start, 'The end is after the start.'], maxDate: addDays(start, 3 * 365 + 1), maxDateText: 'At most 3 years from the start.' } : {}),
+  ...extra,
+})
+export const STIPEND_RULE = { number: true, minNum: 0, maxNum: STIPEND_MAX }
+const STIPEND_TEXT = 'A number, 0 or more. Leave it empty for unpaid.'
 
 const EMPTY_START = {
   employee_id: '', track: 'intern', start_date: '', end_date: '', mentor_id: '', stipend: '',
@@ -142,11 +154,13 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
       onDone?.(d)
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      if (f['college.coordinator_email']) f.coordinator_email = f['college.coordinator_email']
-      const text = errorText(e, 'Could not start the internship')
-      setErrors(Object.keys(f).length ? f : { form: text })
-      toast.error(text)
+      const shown = ['employee_id', 'track', 'start_date', 'end_date', 'mentor_id', 'stipend', 'trade', 'contract_no', 'college.coordinator_email']
+      const r = splitErrors(e, shown, 'Could not start the internship')
+      const f = { ...r.fields }
+      if (f['college.coordinator_email']) { f.coordinator_email = f['college.coordinator_email']; setCollegeOpen(true) }
+      setErrors({ ...f, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const set = (k) => (e) => {
@@ -156,16 +170,21 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
   }
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!form.employee_id) errs.employee_id = 'Choose the employee.'
-    const startDay = form.start_date || todayIso()
-    if (form.end_date && form.end_date <= startDay) errs.end_date = form.start_date ? 'The end is after the start.' : 'The end is after today (the start).'
+    // an empty start counts from the joining day, which only the server knows
+    const errs = checkForm(form, {
+      employee_id: { required: true, requiredText: 'Choose the employee.' },
+      end_date: endDateRule(form.start_date, { required: true, requiredText: 'Choose the day it ends.' }),
+      stipend: STIPEND_RULE,
+      coordinator_email: { pattern: 'email', max: 120 },
+      college_name: { max: 120, label: 'College' }, college_course: { max: 120, label: 'Course' }, coordinator_name: { max: 120, label: 'Coordinator name' },
+      ...(form.track === 'apprentice' ? { trade: { max: 80, label: 'Trade' }, contract_no: { max: 60, label: 'Contract no.' } } : {}),
+    })
+    if (fixed) delete errs.employee_id
+    if (errs.stipend && !String(errs.stipend).includes('or less')) errs.stipend = STIPEND_TEXT
     const stipend = parseStipend(form.stipend)
-    if (Number.isNaN(stipend) || (stipend !== null && stipend < 0)) errs.stipend = 'A number, 0 or more. Leave it empty for unpaid.'
-    if (form.coordinator_email.trim() && !EMAIL_RE.test(form.coordinator_email.trim())) errs.coordinator_email = 'Not a valid email address.'
     setErrors(errs)
-    if (errs.coordinator_email) setCollegeOpen(true)
-    if (Object.keys(errs).length) return
+    if (errs.coordinator_email || errs.college_name || errs.college_course || errs.coordinator_name) setCollegeOpen(true)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     const college = {
       name: form.college_name.trim() || null, course: form.college_course.trim() || null,
       coordinator_name: form.coordinator_name.trim() || null, coordinator_email: form.coordinator_email.trim() || null,
@@ -184,17 +203,17 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
   }
   const p = idPrefix
   const ep = (k) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `${p}-${k}-error` } : {})
-  const msg = (k) => errors[k] && <p id={`${p}-${k}-error`} className="text-xs text-red-600 mt-1">{errors[k]}</p>
+  const msg = (k) => errors[k] && <p id={`${p}-${k}-error`} className="field-error" role="alert">{errors[k]}</p>
   const unpaid = !parseStipend(form.stipend)
 
   return (
     <form onSubmit={submit} noValidate className={fixed ? 'rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3' : 'card p-4 space-y-3'}
       data-testid={`${p}-form`}>
-      {!fixed && <h2 className="section-title mb-0">Start an internship</h2>}
+      {!fixed && <h2 className="section-title mb-0">Start an Internship</h2>}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {!fixed && (
           <div className="sm:col-span-2 lg:col-span-1">
-            <label htmlFor={`${p}-employee_id`} className="label">Employee</label>
+            <label htmlFor={`${p}-employee_id`} className="label label-req">Employee</label>
             <select id={`${p}-employee_id`} className="input min-h-11 sm:min-h-0" value={form.employee_id} onChange={set('employee_id')}
               data-testid={`${p}-employee`} {...ep('employee_id')}>
               <option value="">{people.isLoading ? 'Loading…' : 'Choose an employee'}</option>
@@ -229,8 +248,9 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
           </div>
         )}
         <div>
-          <label htmlFor={`${p}-end_date`} className="label">Ends <span className="font-normal text-slate-400">(optional)</span></label>
+          <label htmlFor={`${p}-end_date`} className="label label-req">Ends</label>
           <input id={`${p}-end_date`} type="date" className="input min-h-11 sm:min-h-0" value={form.end_date} min={form.start_date || undefined}
+            max={form.start_date ? addDays(form.start_date, 3 * 365 + 1) : undefined}
             onChange={set('end_date')} data-testid={`${p}-end`} {...ep('end_date')} />
           {msg('end_date')}
         </div>
@@ -241,7 +261,7 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
         </div>
         <div>
           <label htmlFor={`${p}-stipend`} className="label">Stipend a month <span className="font-normal text-slate-400">(optional)</span></label>
-          <input id={`${p}-stipend`} type="number" inputMode="decimal" min={0} step="any" className="input min-h-11 sm:min-h-0" value={form.stipend}
+          <input id={`${p}-stipend`} type="number" inputMode="decimal" min={0} max={STIPEND_MAX} step="any" className="input min-h-11 sm:min-h-0" value={form.stipend}
             placeholder="Unpaid" onChange={set('stipend')} data-testid={`${p}-stipend`}
             aria-invalid={errors.stipend ? true : undefined} aria-describedby={errors.stipend ? `${p}-stipend-error` : `${p}-stipend-hint`} />
           {!errors.stipend && unpaid && <p id={`${p}-stipend-hint`} className="text-xs text-amber-700 mt-1" data-testid={`${p}-unpaid-hint`}>Unpaid: no payslip is made.</p>}
@@ -276,7 +296,8 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
                 {[['college_name', 'College', 'college-name'], ['college_course', 'Course', 'college-course'], ['coordinator_name', 'Coordinator name', 'coord-name']].map(([k, label, t]) => (
                   <div key={k}>
                     <label htmlFor={`${p}-${k}`} className="label">{label}</label>
-                    <input id={`${p}-${k}`} className="input min-h-11 sm:min-h-0" maxLength={120} value={form[k]} onChange={set(k)} data-testid={`${p}-${t}`} />
+                    <input id={`${p}-${k}`} className="input min-h-11 sm:min-h-0" maxLength={120} value={form[k]} onChange={set(k)} data-testid={`${p}-${t}`} {...ep(k)} />
+                    {msg(k)}
                   </div>
                 ))}
                 <div>
@@ -295,12 +316,12 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
         </div>
       )}
       {fixed && <p className="text-xs text-slate-500">Counts from the joining day. The reviews are planned from the dates; HR can add the college on the internship page.</p>}
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid={`${p}-error`}>{errors.form}</p>}
+      <FormError text={errors.form} testid={`${p}-error`} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         {onCancel && <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} data-testid={`${p}-cancel`}>Cancel</button>}
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={start.isPending} data-testid={`${p}-submit`}>
           {start.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-          {form.track === 'apprentice' ? 'Start the apprenticeship' : 'Start the internship'}
+          {start.isPending ? 'Starting…' : form.track === 'apprentice' ? 'Start the Apprenticeship' : 'Start the Internship'}
         </button>
       </div>
     </form>
@@ -356,16 +377,16 @@ export default function InternshipCard({ employeeId, employmentType }) {
           </p>
           {isOpen(it) && <NextReview it={it} review={it.next_review} testid="ic-next" />}
           {it.warning && (
-            <p className="text-sm text-amber-800 flex items-start gap-1.5" data-testid="ic-warning"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {it.warning}</p>
+            <p className="text-sm text-amber-800 flex items-start gap-1.5 min-w-0 [overflow-wrap:anywhere]" data-testid="ic-warning"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {it.warning}</p>
           )}
         </div>
       )}
-      {q.isSuccess && !it && <p className="text-sm text-slate-500" data-testid="ic-none">An intern without an internship yet: start one to plan the reviews and the certificate.</p>}
+      {q.isSuccess && !it && <EmptyState compact icon={GraduationCap} title="No Internship Yet" text="An intern without an internship yet: start one to plan the reviews and the certificate." testid="ic-none" />}
       {canStart && (starting
         ? <StartInternship employeeId={employeeId} idPrefix="ic-start" onDone={() => setStarting(false)} onCancel={() => setStarting(false)} />
         : (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setStarting(true)} data-testid="ic-start">
-            <Play size={15} aria-hidden="true" /> Start internship
+            <Play size={15} aria-hidden="true" /> Start Internship
           </button>
         ))}
     </section>
@@ -388,14 +409,14 @@ export function MyInternship({ always = false }) {
   if (q.isLoading) return always ? <p className="text-sm text-slate-500 flex items-center gap-1.5"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading…</p> : null
   if (q.isError) return always ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your internship" testId="my-intern-error" /> : null
   if (!it) {
-    return always ? <div className="card p-8 text-center text-sm text-slate-600" data-testid="my-intern-none">You have no internship.</div> : null
+    return always ? <div className="card"><EmptyState icon={GraduationCap} title="No Internship" text="You have no internship. HR starts one when you join as an intern or apprentice." testid="my-intern-none" /></div> : null
   }
   const word = it.track === 'apprentice' ? 'Apprenticeship' : 'Internship'
   const goals = it.goals || []
   return (
     <section className="card p-4 space-y-2" aria-labelledby="my-intern-title" data-testid="my-internship">
       <h2 id="my-intern-title" className="section-title mb-0 flex items-center gap-2">
-        <GraduationCap size={16} className="text-brand-600" aria-hidden="true" /> My {word.toLowerCase()}
+        <GraduationCap size={16} className="text-brand-600" aria-hidden="true" /> My {word}
       </h2>
       <p className="text-sm text-slate-700" data-testid="my-intern-status">
         {isOpen(it)
@@ -444,15 +465,15 @@ export function InternsEndingCard() {
     <section className="card p-4 space-y-3" aria-labelledby="intern-ending-title" data-testid="intern-ending-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="intern-ending-title" className="section-title mb-0 flex items-center gap-2">
-          <GraduationCap size={16} className="text-brand-600" aria-hidden="true" /> Interns ending in 30 days
+          <GraduationCap size={16} className="text-brand-600" aria-hidden="true" /> Interns Ending in 30 Days
         </h2>
-        <Link to="/interns?tab=ending" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline" data-testid="intern-ending-all">See all</Link>
+        <Link to="/interns?tab=ending" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline" data-testid="intern-ending-all">See All</Link>
       </div>
       <ul className="divide-y divide-slate-100">
         {items.slice(0, 5).map((it) => (
           <li key={it.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 min-w-0" data-testid={`intern-ending-${it.id}`}>
             <span className="min-w-0 flex items-center gap-1.5">
-              <Link to={`/interns/${it.id}`} className="text-sm font-medium text-slate-900 hover:underline truncate">{it.employee?.name}</Link>
+              <Link to={`/interns/${it.id}`} className="text-sm font-medium text-slate-900 hover:underline truncate" title={it.employee?.name}>{it.employee?.name}</Link>
               {it.track === 'apprentice' && <TrackChip track={it.track} />}
             </span>
             <span className={`text-xs ${it.end_date < todayIso() ? 'text-red-700' : 'text-slate-500'}`}>

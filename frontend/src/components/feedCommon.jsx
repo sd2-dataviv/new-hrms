@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Megaphone, Cake, PartyPopper, UserPlus, Trophy, BarChart3, ThumbsUp, Pin, PinOff, EyeOff, Eye, Flag, Trash2, Send,
-  Loader2, MessageCircle, Users, Smartphone, ExternalLink, Tag, X, Check, RotateCcw,
+  Loader2, MessageCircle, Users, Smartphone, ExternalLink, Tag, X, Check, RotateCcw, ImageOff,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -58,13 +58,17 @@ export function imageProblem(file) {
   return ''
 }
 
+// Photos the server said are missing: shown as the placeholder without asking again (no repeated 404s)
+const MISSING = new Set()
+
 export function FeedImage({ url, alt = '', testid }) {
   const [src, setSrc] = useState(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState(() => !url || MISSING.has(url))
   useEffect(() => {
     let alive = true
     let made = null
     setSrc(null)
+    if (!url || MISSING.has(url)) { setFailed(true); return undefined }
     setFailed(false)
     api.get(url, { responseType: 'blob' })
       .then((r) => {
@@ -72,10 +76,17 @@ export function FeedImage({ url, alt = '', testid }) {
         if (alive) setSrc(made)
         else URL.revokeObjectURL(made)
       })
-      .catch(() => { if (alive) setFailed(true) })
+      .catch((e) => { if (e?.response?.status === 404) MISSING.add(url); if (alive) setFailed(true) })
     return () => { alive = false; if (made) URL.revokeObjectURL(made) }
   }, [url])
-  if (failed) return <p className="text-xs text-slate-500">The photo could not be loaded.</p>
+  if (failed) {
+    return (
+      <div className="w-full h-24 rounded-lg bg-slate-50 flex items-center justify-center text-slate-300" role="img"
+        aria-label={alt || 'Photo not available'} title="Photo not available" data-testid={testid ? `${testid}-missing` : undefined}>
+        <ImageOff size={28} aria-hidden="true" />
+      </div>
+    )
+  }
   if (!src) return <div className="w-full aspect-video rounded-lg bg-slate-100 animate-pulse" aria-hidden="true" />
   return <img src={src} alt={alt} className="w-full max-h-96 object-contain rounded-lg bg-slate-50" loading="lazy" data-testid={testid} />
 }
@@ -140,8 +151,8 @@ function ReportForm({ comment, onDone }) {
       onSubmit={(e) => { e.preventDefault(); setErr(''); send.mutate() }} aria-label="Report this comment">
       <label htmlFor={id} className="label">Why? <span className="text-slate-400 font-normal">(optional; only HR sees it)</span></label>
       <input id={id} ref={ref} className="input min-h-11" maxLength={300} dir="auto" value={reason}
-        onChange={(e) => setReason(e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-error` : undefined} />
-      {err && <p id={`${id}-error`} className="text-xs text-red-600" role="alert">{err}</p>}
+        onChange={(e) => { setReason(e.target.value); setErr('') }} aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-error` : undefined} />
+      {err && <p id={`${id}-error`} className="field-error" role="alert">{err}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending} data-testid={`feed-report-send-${comment.id}`}>
           {send.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Flag size={14} aria-hidden="true" />} Report to HR
@@ -164,10 +175,10 @@ function Comment({ c, hr }) {
   return (
     <li className={`rounded-lg px-3 py-2 ${c.hidden ? 'bg-slate-100 border border-dashed border-slate-300' : 'bg-slate-50'}`} data-testid={`feed-comment-${c.id}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-sm font-semibold text-slate-900">{c.author?.name}</span>
+        <span className="text-sm font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{c.author?.name}</span>
         <time className="text-[11px] text-slate-500" dateTime={c.created_at}>{fmtWhen(c.created_at)}</time>
         {hr && c.hidden && <span className={`${pill} bg-slate-200 text-slate-700`}><EyeOff size={11} aria-hidden="true" /> Hidden</span>}
-        {hr && c.reported && <span className={`${pill} bg-amber-100 text-amber-900`} data-testid={`feed-comment-reported-${c.id}`}><Flag size={11} aria-hidden="true" /> Reported{c.report_reason ? `: ${c.report_reason}` : ''}</span>}
+        {hr && c.reported && <span className={`${pill} bg-amber-100 text-amber-900`} data-testid={`feed-comment-reported-${c.id}`}><Flag size={11} aria-hidden="true" /> <span className="whitespace-normal [overflow-wrap:anywhere]">Reported{c.report_reason ? `: ${c.report_reason}` : ''}</span></span>}
       </div>
       <p className="text-sm text-slate-800 whitespace-pre-line break-words" dir="auto">{c.text}</p>
       <div className="flex flex-wrap gap-1 mt-1">
@@ -186,7 +197,7 @@ function Comment({ c, hr }) {
         {hr && (c.hidden ? (
           <button type="button" className="inline-flex items-center gap-1 text-xs text-slate-700 min-h-11 sm:min-h-0 px-1" disabled={act.isPending}
             onClick={() => act.mutate({ method: 'post', path: `${base}/unhide`, done: 'Comment shown again' })} data-testid={`feed-comment-unhide-${c.id}`}>
-            <Eye size={12} aria-hidden="true" /> Show again
+            <Eye size={12} aria-hidden="true" /> Show Again
           </button>
         ) : (
           <>
@@ -237,7 +248,7 @@ function CommentBox({ item }) {
         <input id={id} ref={ref} className="input min-h-11" maxLength={1000} dir="auto" placeholder="Write a comment…" value={text}
           onChange={(e) => { setText(e.target.value); setErr('') }} data-testid={`feed-comment-input-${item.id}`}
           aria-invalid={err ? true : undefined} aria-describedby={err ? `${id}-error` : undefined} />
-        {err && <p id={`${id}-error`} className="text-xs text-red-600 mt-1" role="alert">{err}</p>}
+        {err && <p id={`${id}-error`} className="field-error" role="alert">{err}</p>}
       </div>
       <button type="submit" className="btn-primary min-h-11 min-w-11 justify-center" disabled={send.isPending}
         aria-label="Post the comment" data-testid={`feed-comment-send-${item.id}`}>
@@ -261,11 +272,11 @@ function Moderation({ item }) {
   return (
     <div className="flex flex-wrap gap-2" data-testid={`feed-moderate-${item.id}`}>
       <button type="button" className={btn} disabled={act.isPending} onClick={() => act.mutate(item.pinned ? 'unpin' : 'pin')} data-testid={`feed-pin-${item.id}`}>
-        {item.pinned ? <><PinOff size={14} aria-hidden="true" /> Unpin</> : <><Pin size={14} aria-hidden="true" /> Pin to the top</>}
+        {item.pinned ? <><PinOff size={14} aria-hidden="true" /> Unpin</> : <><Pin size={14} aria-hidden="true" /> Pin to the Top</>}
       </button>
       <button type="button" className={`${btn} ${item.hidden ? '' : 'text-red-700'}`} disabled={act.isPending}
         onClick={() => act.mutate(item.hidden ? 'unhide' : 'hide')} data-testid={`feed-hide-${item.id}`}>
-        {item.hidden ? <><RotateCcw size={14} aria-hidden="true" /> Show again</> : <><EyeOff size={14} aria-hidden="true" /> Hide post</>}
+        {item.hidden ? <><RotateCcw size={14} aria-hidden="true" /> Show Again</> : <><EyeOff size={14} aria-hidden="true" /> Hide Post</>}
       </button>
     </div>
   )
@@ -313,7 +324,7 @@ export function PostCard({ item, hr = false, all = false }) {
       <p className="text-sm text-slate-800 whitespace-pre-line break-words" dir="auto" data-testid={`feed-text-${item.key}`}>{item.text}</p>
       {item.image && <FeedImage url={item.image.url} alt={item.title || 'Photo with the announcement'} testid={`feed-image-${item.key}`} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-        <span className="inline-flex items-center gap-1"><Users size={12} aria-hidden="true" /> For: {item.audience_label}</span>
+        <span className="inline-flex items-center gap-1 min-w-0 [overflow-wrap:anywhere]"><Users size={12} className="shrink-0" aria-hidden="true" /> For: {item.audience_label}</span>
         {hr && item.reads && <span className="inline-flex items-center gap-1 font-medium text-slate-700" data-testid={`feed-reads-${item.id}`}><Eye size={12} aria-hidden="true" /> {readText(item.reads)}</span>}
         {hr && item.whatsapp && <span className="inline-flex items-center gap-1"><Smartphone size={12} aria-hidden="true" /> Also sent on WhatsApp</span>}
       </div>
@@ -328,7 +339,7 @@ export function PostCard({ item, hr = false, all = false }) {
             <div className="space-y-2">
               {!all && item.comment_count > shown.length && (
                 <Link to={`/feed?post=${item.id}`} className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
-                  <MessageCircle size={14} aria-hidden="true" /> See all {item.comment_count} comments
+                  <MessageCircle size={14} aria-hidden="true" /> See All {item.comment_count} Comments
                 </Link>
               )}
               <ul className="space-y-2" aria-label="Comments">{shown.map((c) => <Comment key={c.id} c={c} hr={hr} />)}</ul>

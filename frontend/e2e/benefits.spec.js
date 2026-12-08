@@ -26,5 +26,5 @@ test('HR creates a benefit plan', async ({ page, loginAs }) => {
 test('a worker sees My benefits', async ({ page, loginAs }) => {
   await loginAs('alice', '/benefits')
   await expect(page.getByRole('heading', { name: 'My benefits' })).toBeVisible()
-  await expect(page.getByTestId('my-family')).toContainText('My family')
+  await expect(page.getByTestId('my-family')).toContainText('My Family')
 })

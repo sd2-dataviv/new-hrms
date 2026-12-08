@@ -8,6 +8,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard } from '../services/validate'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError, receiptProblem, blobError, ReceiptViewer } from '../components/expenseCommon'
@@ -214,6 +216,7 @@ function ProofForm({ d, fy, form, onDone }) {
     const errs = {}
     if (!item) errs.item = 'Choose what this proof is for'
     if (!filled(amount) || !(Number(amount) > 0)) errs.amount = 'The amount this proof shows'
+    else if (Number(amount) > 10_000_000) errs.amount = 'Between 0 and 10,000,000'
     if (!file) errs.file = errors.file || 'Take a photo or choose a PDF'
     setErrors(errs)
     setError('')
@@ -225,12 +228,13 @@ function ProofForm({ d, fy, form, onDone }) {
     up.mutate()
   }
   const busy = up.isPending
+  const close = () => { if (confirmDiscard(!!(item || filled(amount) || file))) onDone() }
   return (
     <form className="rounded-lg border border-brand-200 bg-brand-50/30 p-3 space-y-3" onSubmit={submit} noValidate data-testid="proof-form" aria-labelledby="pf-title">
       <div className="flex items-start justify-between gap-2">
-        <h3 id="pf-title" className="text-sm font-semibold text-slate-900">Add a proof</h3>
+        <h3 id="pf-title" className="text-sm font-semibold text-slate-900">Add a Proof</h3>
         <button type="button" className="p-2 -m-1 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
-          aria-label="Close the proof form" onClick={onDone}><X size={16} /></button>
+          aria-label="Close the proof form" onClick={close}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="min-w-0">
@@ -245,7 +249,7 @@ function ProofForm({ d, fy, form, onDone }) {
         </div>
         <div className="min-w-0">
           <label htmlFor="pf-amount" className="label">Amount on the proof (₹)</label>
-          <input id="pf-amount" type="number" inputMode="decimal" min={0} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={amount}
+          <input id="pf-amount" type="number" inputMode="decimal" min={0} max={10000000} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={amount}
             disabled={busy} data-testid="proof-amount" onChange={(e) => { setAmount(e.target.value); setErrors((er) => ({ ...er, amount: undefined })) }}
             {...errProps('pf-amount', errors.amount)} aria-describedby={errors.amount ? 'pf-amount-error' : item === 'prev_employer' ? 'pf-amount-hint' : undefined} />
           <FieldError id="pf-amount-error" text={errors.amount} />
@@ -258,13 +262,13 @@ function ProofForm({ d, fy, form, onDone }) {
             data-testid="proof-camera" aria-label="Take a photo of the proof" />
           <label htmlFor="pf-camera"
             className={`btn-secondary sm:hidden min-h-11 justify-center cursor-pointer text-sm peer-focus-visible/cam:ring-2 peer-focus-visible/cam:ring-brand-500 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-            <Camera size={15} aria-hidden="true" /> Take a photo
+            <Camera size={15} aria-hidden="true" /> Take a Photo
           </label>
           <input id="pf-file" type="file" accept="image/*,application/pdf" className="sr-only peer/file" onChange={pick} disabled={busy}
             data-testid="proof-file" aria-label="Choose the proof (a photo or a PDF, at most 8 MB)" {...errProps('pf-file', errors.file)} />
           <label htmlFor="pf-file"
             className={`btn-secondary min-h-11 sm:min-h-0 justify-center cursor-pointer text-sm peer-focus-visible/file:ring-2 peer-focus-visible/file:ring-brand-500 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-            <Upload size={15} aria-hidden="true" /> {file ? 'Choose another' : 'Photo or PDF'}
+            <Upload size={15} aria-hidden="true" /> {file ? 'Choose Another' : 'Photo or PDF'}
           </label>
         </div>
         {file && <p className="text-xs text-slate-700 break-all" data-testid="proof-file-name">Chosen: {file.name}</p>}
@@ -273,9 +277,9 @@ function ProofForm({ d, fy, form, onDone }) {
       </div>
       <FormError text={error} testid="proof-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="proof-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileCheck2 size={15} aria-hidden="true" />} {busy ? 'Uploading…' : 'Add the proof'}
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileCheck2 size={15} aria-hidden="true" />} {busy ? 'Uploading…' : 'Add the Proof'}
         </button>
       </div>
     </form>
@@ -319,9 +323,9 @@ function ProofRow({ p, canRemove, onView, fyKey }) {
             <span className="text-red-800">Remove this proof?</span>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm text-red-700" onClick={() => del.mutate()} disabled={del.isPending}
               data-testid={`proof-remove-yes-${p.id}`}>
-              {del.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, remove
+              {del.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, Remove
             </button>
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setConfirm(false)}>Keep it</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setConfirm(false)}>Keep It</button>
           </span>
         )}
       </div>
@@ -349,7 +353,7 @@ function Proofs({ d, fy, fyKey }) {
         </div>
         {d.editable && !adding && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={() => setAdding(true)} data-testid="proof-add">
-            <Plus size={15} aria-hidden="true" /> Add a proof
+            <Plus size={15} aria-hidden="true" /> Add a Proof
           </button>
         )}
       </div>
@@ -358,7 +362,7 @@ function Proofs({ d, fy, fyKey }) {
       </p>
       {adding && <ProofForm d={d} fy={fy} form={{ fyKey }} onDone={() => setAdding(false)} />}
       {byItem.length === 0 ? (
-        !adding && <p className="text-sm text-slate-500" data-testid="tax-no-proofs">No proofs yet.</p>
+        !adding && <EmptyState compact icon={FileCheck2} title="No Proofs Yet" text={d.editable ? 'Add a photo or PDF of each receipt and HR checks it.' : 'No proofs were added this year.'} testid="tax-no-proofs" />
       ) : (
         <div className="space-y-3">
           {byItem.map(([k, list]) => (
@@ -491,7 +495,7 @@ function Declaration({ d, fyKey, fyPicker }) {
 
       <form className="space-y-4" onSubmit={onSave} noValidate aria-label="My tax declaration">
         <section className="card p-4 space-y-3" aria-labelledby="tax-regime-title">
-          <h2 id="tax-regime-title" className="section-title mb-0">Choose your regime</h2>
+          <h2 id="tax-regime-title" className="section-title mb-0">Choose Your Regime</h2>
           <p className="text-xs text-slate-500">The new regime has lower rates but no deductions. The old one counts your investments, rent and loan interest.</p>
           <div id="tx-regime" tabIndex={-1} {...errProps('tx-regime', errors['tx-regime'])}>
             <RegimeCards comp={comp} value={f.regime} onPick={pickRegime} disabled={ro || busy || lockedNow} />
@@ -514,13 +518,13 @@ function Declaration({ d, fyKey, fyPicker }) {
         <section className="card p-4 space-y-3" aria-labelledby="tax-invest-title">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 id="tax-invest-title" className="section-title mb-0">What you invest and pay</h2>
+              <h2 id="tax-invest-title" className="section-title mb-0">What You Invest and Pay</h2>
               <p className="text-xs text-slate-500 mt-0.5">These count only in the old regime. Write the amounts for the whole year.</p>
             </div>
             {!old && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm justify-center w-full sm:w-auto" aria-expanded={openOld}
                 aria-controls="tax-old-fields" onClick={() => setShowOld((s) => !s)} data-testid="tax-show-old">
-                <ChevronDown size={15} className={openOld ? 'rotate-180' : ''} aria-hidden="true" /> {openOld ? 'Hide them' : 'Fill them in to compare'}
+                <ChevronDown size={15} className={openOld ? 'rotate-180' : ''} aria-hidden="true" /> {openOld ? 'Hide Them' : 'Fill Them in to Compare'}
               </button>
             )}
           </div>
@@ -531,7 +535,7 @@ function Declaration({ d, fyKey, fyPicker }) {
           )}
           {openOld && (
             <div id="tax-old-fields" className={`space-y-3 ${old ? '' : 'opacity-80'}`}>
-              <Group title="80C savings" sub={`Up to ${rupees(cap80c)} in all, with your PF.`} testid="tax-80c">
+              <Group title="80C Savings" sub={`Up to ${rupees(cap80c)} in all, with your PF.`} testid="tax-80c">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {ITEMS_80C.map((k) => (
                     <Money key={k} id={`tx-${k}`} label={itemLabel(d.labels, k)} value={f.items[k]} onChange={setItem(k)} error={errors[`tx-${k}`]} disabled={ro || busy} />
@@ -543,7 +547,7 @@ function Declaration({ d, fyKey, fyPicker }) {
                   {total80c > cap80c && <p className="text-xs text-amber-800">Only {rupees(cap80c)} counts: the rest saves no tax.</p>}
                 </div>
               </Group>
-              <Group title="80D health insurance" sub={`Up to ${rupees(f.senior_self ? lim['80d_self_senior'] : lim['80d_self'])} for you and family, ${rupees(f.senior_parents ? lim['80d_parents_senior'] : lim['80d_parents'])} for parents.`} testid="tax-80d">
+              <Group title="80D Health Insurance" sub={`Up to ${rupees(f.senior_self ? lim['80d_self_senior'] : lim['80d_self'])} for you and family, ${rupees(f.senior_parents ? lim['80d_parents_senior'] : lim['80d_parents'])} for parents.`} testid="tax-80d">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Money id="tx-80d_self" label={itemLabel(d.labels, '80d_self')} value={f.items['80d_self']} onChange={setItem('80d_self')} error={errors['tx-80d_self']} disabled={ro || busy} />
@@ -557,7 +561,7 @@ function Declaration({ d, fyKey, fyPicker }) {
                   </div>
                 </div>
               </Group>
-              <Group title="NPS and home loan" testid="tax-other">
+              <Group title="NPS and Home Loan" testid="tax-other">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Money id="tx-80ccd1b" label={itemLabel(d.labels, '80ccd1b')} value={f.items['80ccd1b']} onChange={setItem('80ccd1b')} error={errors['tx-80ccd1b']}
                     disabled={ro || busy} hint={`Up to ${rupees(lim['80ccd1b'])}`} />
@@ -588,7 +592,7 @@ function Declaration({ d, fyKey, fyPicker }) {
               </Group>
             </div>
           )}
-          <Group title="Previous employer this year" sub="If you worked somewhere else since 1 April: their salary and TDS count in both regimes. Leave it empty if not." testid="tax-prev">
+          <Group title="Previous Employer This Year" sub="If you worked somewhere else since 1 April: their salary and TDS count in both regimes. Leave it empty if not." testid="tax-prev">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Text id="tx-prev-name" label="Company name" maxLength={120} value={f.prev.name} onChange={setPrev('name')} error={errors['tx-prev-name']} disabled={ro || busy} />
               <Text id="tx-prev-tan" label={<>TAN <span className="font-normal text-slate-400">(optional)</span></>} maxLength={10} dir="ltr" className="input min-h-11 sm:min-h-0 uppercase"
@@ -603,7 +607,7 @@ function Declaration({ d, fyKey, fyPicker }) {
           {!ro && (
             <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
               <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="tax-save">
-                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
               </button>
             </div>
           )}
@@ -612,24 +616,24 @@ function Declaration({ d, fyKey, fyPicker }) {
       </form>
 
       <section className="card p-4 space-y-2" aria-labelledby="tax-year-title">
-        <h2 id="tax-year-title" className="section-title mb-0">Your tax this year</h2>
+        <h2 id="tax-year-title" className="section-title mb-0">Your Tax This Year</h2>
         {dirty && <p className="text-xs text-amber-800">Save to see your changes here.</p>}
         <Breakdown comp={comp} regime={comp?.chosen || d.regime} />
       </section>
 
       <Proofs d={d} fy={fy} fyKey={fyKey} />
 
-      <section className="card p-4 flex flex-col sm:flex-row sm:items-center gap-2" aria-label="Send and download">
+      <section className="card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2" aria-label="Send and download">
         <p className="text-sm text-slate-600 sm:me-auto">
           {d.status === 'submitted' ? 'HR has your declaration. Send it again after you change something.' : 'When it is ready, send it to HR.'}
         </p>
         {!ro && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={onSubmit} disabled={busy} data-testid="tax-submit">
-            {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {d.status === 'submitted' ? 'Send to HR again' : 'Send to HR'}
+            {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {d.status === 'submitted' ? 'Send to HR Again' : 'Send to HR'}
           </button>
         )}
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={statement} disabled={downloading} data-testid="tax-statement">
-          {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Annual salary and tax statement <span className="text-xs font-normal">(for information — not the certificate)</span>
+          {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Annual Salary and Tax Statement <span className="text-xs font-normal">(for information — not the certificate)</span>
         </button>
       </section>
     </div>
@@ -658,7 +662,7 @@ export default function MyTax() {
   return (
     <div className="space-y-4 max-w-4xl" data-testid="tax-page">
       <div className="min-w-0">
-        <h1 className="page-title flex items-center gap-2"><Calculator size={22} className="text-brand-600" aria-hidden="true" /> My income tax</h1>
+        <h1 className="page-title flex items-center gap-2"><Calculator size={22} className="text-brand-600" aria-hidden="true" /> My Income Tax</h1>
         <p className="text-sm text-slate-500 mt-0.5">Choose your regime, tell us what you invest, and see the tax (TDS) taken from your salary each month.</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError || !d ? (
@@ -666,7 +670,7 @@ export default function MyTax() {
       ) : d.applies === false ? (
         <div className="card p-6 text-center" data-testid="tax-not-applicable">
           <Globe2 size={28} className="mx-auto text-slate-400" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No personal income tax here</p>
+          <p className="mt-2 font-medium text-slate-900">No Personal Income Tax Here</p>
           <p className="text-sm text-slate-500">Income tax declarations are for India only.</p>
         </div>
       ) : (

@@ -1,5 +1,5 @@
 // Roadmap 26 G: Monthly inputs: HR downloads the month's sheet, then adds a bonus for one person on screen.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, ensureDepartment } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 let admin, worker
@@ -10,6 +10,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
+  await ensureDepartment(admin, `Press ${TAG}`)
   const r = await admin.post('/api/employees', { data: {
     name: `Inputs Worker ${TAG}`, email: `inputs.worker.${TAG}@company.com`, password: 'Welcome@123', role: 'employee',
     designation: 'Operator', department: `Press ${TAG}`, monthly_salary: 20000,

@@ -893,6 +893,12 @@ def save_dependant(db: Session, emp: Employee, data: dict, d: Dependant | None =
         d.document_id = data.get("document_id") or None
     if "is_active" in data and data["is_active"] is not None:
         d.is_active = bool(data["is_active"])
+    if d.is_active is not False and d.relation == "spouse" and db.query(Dependant.id).filter(
+            Dependant.employee_id == emp.id, Dependant.relation == "spouse", Dependant.is_active == True,  # noqa: E712
+            Dependant.id != (d.id or 0)).first():
+        raise _err(["relation"], "You have a spouse listed already")
+    if d.relation == "child" and d.date_of_birth and (age_on(d.date_of_birth, date.today()) or 0) > DEFAULT_DEPENDANTS["child_age"]:
+        raise _err(["date_of_birth"], f"Children up to {DEFAULT_DEPENDANTS['child_age']} years")
     if new:
         db.add(d)
     db.commit()

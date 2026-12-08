@@ -5,6 +5,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { FormError } from '../components/expenseCommon'
 import MyPayslips from '../components/MyPayslips'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
@@ -40,7 +42,7 @@ function Letters({ employeeId }) {
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your letters" testId="alumni-docs-load-error" />
   const rows = q.data || []
-  if (!rows.length) return <p className="text-sm text-slate-500" data-testid="alumni-docs-empty">No letters yet. HR publishes your relieving and experience letters here.</p>
+  if (!rows.length) return <EmptyState compact icon={FileText} title="No Letters Yet" text="HR publishes your relieving and experience letters here." testid="alumni-docs-empty" />
   return (
     <>
       <ul className="divide-y divide-slate-100" data-testid="alumni-docs">
@@ -54,13 +56,13 @@ function Letters({ employeeId }) {
               </div>
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" disabled={busy === d.id}
                 onClick={() => download(d)} aria-label={`Download ${label}`} data-testid={`alumni-doc-download-${d.id}`}>
-                {busy === d.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />} Download
+                {busy === d.id ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />} {busy === d.id ? 'Downloading…' : 'Download'}
               </button>
             </li>
           )
         })}
       </ul>
-      {error && <p className="text-sm text-red-700 mt-2" role="alert">{error}</p>}
+      <div className="mt-2"><FormError text={error} /></div>
     </>
   )
 }
@@ -75,7 +77,7 @@ export default function Alumni() {
   return (
     <div className="space-y-4 max-w-3xl" data-testid="alumni-home">
       <div>
-        <h1 className="page-title">Hello{user?.name ? `, ${user.name}` : ''}</h1>
+        <h1 className="page-title break-words">Hello{user?.name ? `, ${user.name}` : ''}</h1>
         <p className="text-sm text-slate-600 mt-1" data-testid="alumni-intro">
           {lastDay ? <>You worked here until <b>{fmtDay(lastDay)}</b>. </> : null}
           {until ? <>You can download your payslips and letters until <b>{fmtDay(until)}</b>.</> : 'You can still download your payslips and letters for a while.'}
@@ -85,21 +87,21 @@ export default function Alumni() {
 
       {x?.settlement && (
         <section className="card p-4 sm:p-5 space-y-2" aria-labelledby="alumni-fnf-title" data-testid="alumni-fnf">
-          <h2 id="alumni-fnf-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Wallet size={18} className="text-brand-600" aria-hidden="true" /> Your full & final</h2>
+          <h2 id="alumni-fnf-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Wallet size={18} className="text-brand-600" aria-hidden="true" /> Your Full & Final</h2>
           {x.settlement.last_working_day && <p className="text-xs text-slate-500">Last working day {fmtDay(x.settlement.last_working_day)}</p>}
           <SettlementStatement s={x.settlement} testid="alumni-fnf-statement" />
         </section>
       )}
 
       <section className="card p-4 sm:p-5 space-y-2" aria-labelledby="alumni-letters-title">
-        <h2 id="alumni-letters-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><FileText size={18} className="text-brand-600" aria-hidden="true" /> Your letters</h2>
+        <h2 id="alumni-letters-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><FileText size={18} className="text-brand-600" aria-hidden="true" /> Your Letters</h2>
         <Letters employeeId={id} />
       </section>
 
       <MyCertificates />
 
       <section className="space-y-2" aria-labelledby="alumni-payslips-title">
-        <h2 id="alumni-payslips-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Receipt size={18} className="text-brand-600" aria-hidden="true" /> Your payslips</h2>
+        <h2 id="alumni-payslips-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Receipt size={18} className="text-brand-600" aria-hidden="true" /> Your Payslips</h2>
         <MyPayslips />
       </section>
     </div>

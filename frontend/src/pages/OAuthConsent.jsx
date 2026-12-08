@@ -22,7 +22,7 @@ function Problem({ text }) {
   return (
     <div role="alert" className="space-y-3" data-testid="oauth-error">
       <h1 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-        <AlertTriangle size={20} className="text-red-600 shrink-0" aria-hidden="true" /> Can't connect the app
+        <AlertTriangle size={20} className="text-red-600 shrink-0" aria-hidden="true" /> Can't Connect the App
       </h1>
       <p className="text-sm text-slate-700 break-words">{text}</p>
       <p className="text-xs text-slate-500">You can close this window.</p>

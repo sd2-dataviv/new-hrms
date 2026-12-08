@@ -6,9 +6,11 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { checkField, focusFirstError, confirmDiscard } from '../services/validate'
 import { FieldError, errProps, fmtDay, ProgressBar } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError } from '../components/expenseCommon'
-import { RevisionStatus, fmtPay, fmtPct, fmtCompa, monthLabel, thisMonth, useJobRefresh, focusFirst } from '../components/jobCommon'
+import { RevisionStatus, fmtPay, fmtPct, fmtCompa, monthLabel, thisMonth, useJobRefresh } from '../components/jobCommon'
 import { PositionBadge, basisText } from '../components/benchmarkCommon'
 
 /* Phase 15 D: one pay revision's worksheet. Managers propose for their direct reports while it is open;
@@ -50,19 +52,35 @@ function Settings({ rev, onSaved }) {
       setErrs(x.fields)
       setFormErr(x.text)
       toast.error(x.toast)
-      focusFirst(x.fields, (k) => `pm-${k.replace(/\./g, '-')}`)
+      focusFirstError()
     },
   })
+  const submitSettings = (e) => {
+    e.preventDefault()
+    const local = {}
+    for (const r of ['1', '2', '3', '4', '5']) {
+      for (const k of ['below_mid', 'at_or_above_mid']) {
+        const msg = checkField(m[r]?.[k], { required: true, requiredText: 'A percentage, e.g. 6', number: true, minNum: 0, maxNum: 100 })
+        if (msg) local[`matrix.${r}.${k}`] = msg
+      }
+    }
+    const bv = checkField(value, { number: true, minNum: 0, ...(kind === 'percent' ? { maxNum: 100 } : {}) })
+    if (bv) local.budget_value = bv
+    setErrs(local)
+    setFormErr('')
+    if (Object.keys(local).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const editable = ['draft', 'open', 'review'].includes(rev.status)
   return (
     <section className="card" data-testid="pr-settings">
       <button type="button" className="w-full flex items-center gap-2 p-4 text-start min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
         <BadgePercent size={16} className="text-brand-600" aria-hidden="true" />
-        <span className="font-semibold text-slate-900 me-auto">Merit matrix and budget</span>
+        <span className="font-semibold text-slate-900 me-auto">Merit Matrix and Budget</span>
         {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
       </button>
       {open && (
-        <form className="px-4 pb-4 space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <form className="px-4 pb-4 space-y-3" noValidate onSubmit={submitSettings}>
           <p className="text-xs text-slate-500">The guideline % for each final rating: higher for people below their band's mid-point (compa-ratio under 1).</p>
           <div className="overflow-x-auto">
             <table className="text-sm min-w-[18rem]">
@@ -78,7 +96,7 @@ function Settings({ rev, onSaved }) {
                         <td key={k} className="px-2 py-1">
                           <input id={id} type="number" min={0} max={100} step="0.5" inputMode="decimal" dir="ltr" disabled={!editable || save.isPending}
                             className="input w-24 min-h-11 sm:min-h-0" value={m[r]?.[k] ?? ''} aria-label={`Rating ${r}, ${k === 'below_mid' ? 'below' : 'at or above'} the mid-point, %`}
-                            onChange={(e) => setM((x) => ({ ...x, [r]: { ...x[r], [k]: e.target.value } }))} {...errProps(id, err)} />
+                            onChange={(e) => { setM((x) => ({ ...x, [r]: { ...x[r], [k]: e.target.value } })); setErrs((x) => ({ ...x, [`matrix.${r}.${k}`]: '' })) }} {...errProps(id, err)} />
                           <FieldError id={`${id}-error`} text={err} />
                         </td>
                       )
@@ -98,8 +116,8 @@ function Settings({ rev, onSaved }) {
             </div>
             <div>
               <label htmlFor="pm-budget_value" className="label">{kind === 'percent' ? 'Budget %' : `Budget a month (${rev.currency})`}</label>
-              <input id="pm-budget_value" type="number" min={0} step="0.1" inputMode="decimal" dir="ltr" className="input min-h-11 sm:min-h-0" value={value}
-                onChange={(e) => setValue(e.target.value)} disabled={!editable || save.isPending} {...errProps('pm-budget_value', errs.budget_value)} />
+              <input id="pm-budget_value" type="number" min={0} max={kind === 'percent' ? 100 : undefined} step="0.1" inputMode="decimal" dir="ltr" className="input min-h-11 sm:min-h-0" value={value}
+                onChange={(e) => { setValue(e.target.value); setErrs((x) => ({ ...x, budget_value: '' })) }} disabled={!editable || save.isPending} {...errProps('pm-budget_value', errs.budget_value)} />
               <FieldError id="pm-budget_value-error" text={errs.budget_value} />
             </div>
           </div>
@@ -107,7 +125,7 @@ function Settings({ rev, onSaved }) {
           {editable && (
             <div className="flex justify-end">
               <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="pr-settings-save">
-                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
               </button>
             </div>
           )}
@@ -125,7 +143,9 @@ function LineEditor({ rev, ln, grades, onSaved, onClose }) {
   })
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
-  const set = (f) => (e) => { setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
+  const [dirty, setDirty] = useState(false)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  const set = (f) => (e) => { setDirty(true); setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
   const save = useMutation({
     mutationFn: () => {
       const body = { new_grade_id: v.new_grade_id ? Number(v.new_grade_id) : null, new_designation: v.new_designation.trim() || null,
@@ -141,9 +161,28 @@ function LineEditor({ rev, ln, grades, onSaved, onClose }) {
       setErrs(x.fields)
       setFormErr(x.text)
       toast.error(x.toast)
-      focusFirst(x.fields, (f) => lid(ln.id, f))
+      focusFirstError()
     },
   })
+  // the same limits as the server (pay_revision.set_line)
+  const submit = (e) => {
+    e.preventDefault()
+    const local = {}
+    const add = (f, rule) => { const msg = checkField(v[f], rule); if (msg) local[f] = msg }
+    if (mode === 'pct') add('proposed_pct', { number: true, minNum: -50, maxNum: 200 })
+    else {
+      add('new_pay', { number: true, maxNum: 100_000_000 })
+      if (!local.new_pay && v.new_pay !== '' && !(Number(v.new_pay) > 0)) local.new_pay = 'More than 0'
+    }
+    add('new_designation', { min: 2, max: 100 })
+    add('bonus', { number: true, minNum: 0, maxNum: 100_000_000 })
+    if (v.bonus !== '' && Number(v.bonus) !== 0) add('bonus_month', { required: true, requiredText: 'The payroll month that pays it', minDate: thisMonth(), minDateText: 'This month or later' })
+    add('comment', { max: 300 })
+    setErrs(local)
+    setFormErr('')
+    if (Object.keys(local).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const cur = Number(ln.current_pay || 0)
   const preview = mode === 'pct' ? (v.proposed_pct === '' ? null : cur * (1 + Number(v.proposed_pct) / 100)) : (v.new_pay === '' ? null : Number(v.new_pay))
   const busy = save.isPending
@@ -155,20 +194,20 @@ function LineEditor({ rev, ln, grades, onSaved, onClose }) {
     </div>
   )
   return (
-    <form noValidate onSubmit={(e) => { e.preventDefault(); save.mutate() }} className="space-y-3 p-3 bg-slate-50 rounded-lg" data-testid={`pl-form-${ln.id}`}>
+    <form noValidate onSubmit={submit} className="space-y-3 p-3 bg-slate-50 rounded-lg" data-testid={`pl-form-${ln.id}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-semibold text-slate-900 me-auto">{ln.employee?.name}: pay now {fmtPay(cur, rev.currency)} {UNIT[ln.pay_basis] || ''}</p>
+        <p className="text-sm font-semibold text-slate-900 me-auto min-w-0 [overflow-wrap:anywhere]">{ln.employee?.name}: pay now {fmtPay(cur, rev.currency)} {UNIT[ln.pay_basis] || ''}</p>
         <div className="inline-flex rounded-lg border border-slate-200 bg-white" role="radiogroup" aria-label="Propose as">
-          {[['pct', 'A %'], ['amount', 'A new amount']].map(([k, label]) => (
-            <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => setMode(k)} disabled={busy}
+          {[['pct', 'A %'], ['amount', 'A New Amount']].map(([k, label]) => (
+            <button key={k} type="button" role="radio" aria-checked={mode === k} onClick={() => { setMode(k); setErrs({}) }} disabled={busy}
               className={`px-3 min-h-11 sm:min-h-8 text-sm ${mode === k ? 'bg-brand-50 text-brand-700 font-medium' : 'text-slate-600'}`}>{label}</button>
           ))}
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         {mode === 'pct'
-          ? field('proposed_pct', `Increase %${ln.suggested_pct != null ? ` (guideline ${ln.suggested_pct} %)` : ''}`, { type: 'number', step: '0.1', inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pct-${ln.id}` })
-          : field('new_pay', `New pay ${UNIT[ln.pay_basis] || ''}`, { type: 'number', step: '0.01', min: 0, inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pay-${ln.id}` })}
+          ? field('proposed_pct', `Increase %${ln.suggested_pct != null ? ` (guideline ${ln.suggested_pct} %)` : ''}`, { type: 'number', step: '0.1', min: -50, max: 200, inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pct-${ln.id}` })
+          : field('new_pay', `New pay ${UNIT[ln.pay_basis] || ''}`, { type: 'number', step: '0.01', min: 0, max: 100_000_000, inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pay-${ln.id}` })}
         <div>
           <label htmlFor={lid(ln.id, 'new_grade_id')} className="label">Promote to grade <span className="font-normal text-slate-400">(optional)</span></label>
           <select id={lid(ln.id, 'new_grade_id')} className="input min-h-11 sm:min-h-0" value={v.new_grade_id} onChange={set('new_grade_id')} disabled={busy} {...errProps(lid(ln.id, 'new_grade_id'), errs.new_grade_id)}>
@@ -178,8 +217,8 @@ function LineEditor({ rev, ln, grades, onSaved, onClose }) {
           <FieldError id={`${lid(ln.id, 'new_grade_id')}-error`} text={errs.new_grade_id} />
         </div>
         {field('new_designation', 'New designation (optional)', { maxLength: 100 })}
-        {field('bonus', 'One-time bonus (optional)', { type: 'number', step: '0.01', min: 0, inputMode: 'decimal', dir: 'ltr' })}
-        {field('bonus_month', 'Paid with the salary of', { type: 'month', dir: 'ltr' })}
+        {field('bonus', 'One-time bonus (optional)', { type: 'number', step: '0.01', min: 0, max: 100_000_000, inputMode: 'decimal', dir: 'ltr' })}
+        {field('bonus_month', 'Paid with the salary of', { type: 'month', min: thisMonth(), dir: 'ltr' })}
         {field('comment', 'Comment (optional)', { maxLength: 300 })}
       </div>
       {preview != null && Number.isFinite(preview) && (
@@ -187,9 +226,9 @@ function LineEditor({ rev, ln, grades, onSaved, onClose }) {
       )}
       <FormError text={formErr} testid={`pl-error-${ln.id}`} />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}><X size={15} aria-hidden="true" /> Back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}><X size={15} aria-hidden="true" /> Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid={`pl-save-${ln.id}`}>
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -231,9 +270,9 @@ function Steps({ rev, onDone }) {
   }
   return (
     <div className="flex flex-wrap gap-2">
-      {rev.status === 'draft' && btn('open', Play, 'Open for managers', true)}
-      {rev.status === 'open' && btn('review', Send, 'Send to HR review', true)}
-      {rev.status === 'review' && btn('back', Undo2, 'Back to managers')}
+      {rev.status === 'draft' && btn('open', Play, 'Open for Managers', true)}
+      {rev.status === 'open' && btn('review', Send, 'Send to HR Review', true)}
+      {rev.status === 'review' && btn('back', Undo2, 'Back to Managers')}
       {rev.status === 'review' && btn('approve', CheckCircle2, 'Approve', true)}
     </div>
   )
@@ -275,11 +314,11 @@ export default function PayRevision() {
   return (
     <div className="space-y-4 max-w-6xl" data-testid="payrevision-page">
       <Link to="/pay-revisions" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11 sm:min-h-0">
-        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> Pay revisions
+        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> Pay Revisions
       </Link>
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="me-auto min-w-0">
-          <h1 className="page-title flex flex-wrap items-center gap-2 break-words"><TrendingUp size={22} className="text-brand-600" aria-hidden="true" /> {rev.name}
+          <h1 className="page-title flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]"><TrendingUp size={22} className="text-brand-600" aria-hidden="true" /> {rev.name}
             <RevisionStatus status={rev.status} testid="pr-status" /></h1>
           <p className="text-sm text-slate-500 mt-0.5">New pay from {fmtDay(rev.effective_date)} · {rev.currency}{rev.review_cycle_id ? ' · guideline % from the review ratings' : ''}</p>
         </div>
@@ -291,10 +330,10 @@ export default function PayRevision() {
       <Budget s={rev.summary} total={rev.is_hr} currency={rev.currency} />
       {rev.is_hr && <Settings key={`${rev.status}-${rev.budget_value}`} rev={rev} onSaved={put} />}
       {!rev.lines.length ? (
-        <div className="card p-8 text-center text-sm text-slate-500" data-testid="pr-no-lines">Nobody is in this revision yet. Widen who is in it, or check the pay grades.</div>
+        <div className="card"><EmptyState icon={TrendingUp} testid="pr-no-lines" title="Nobody in This Revision Yet" text="Nobody is in this revision yet. Widen who is in it, or check the pay grades." /></div>
       ) : (
         <div className="card overflow-x-auto" data-testid="pr-sheet">
-          <table className={`w-full text-sm ${hasMarket ? 'min-w-[58rem]' : 'min-w-[52rem]'}`}>
+          <table className={`w-full min-w-full text-sm ${hasMarket ? 'min-w-[58rem]' : 'min-w-[52rem]'}`}>
             <thead className="bg-slate-50 text-xs text-slate-500">
               <tr>
                 {heads.map((h, i) => (
@@ -307,8 +346,8 @@ export default function PayRevision() {
                 <Fragment key={ln.id}>
                   <tr className="border-t border-slate-100 align-top" data-testid={`pl-row-${ln.id}`}>
                     <td className="px-3 py-2">
-                      <p className="font-medium text-slate-900">{ln.employee?.name}</p>
-                      <p className="text-xs text-slate-500">{[ln.employee?.designation, ln.employee?.department].filter(Boolean).join(' · ')}</p>
+                      <p className="font-medium text-slate-900 truncate max-w-[14rem]" title={ln.employee?.name}>{ln.employee?.name}</p>
+                      <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{[ln.employee?.designation, ln.employee?.department].filter(Boolean).join(' · ')}</p>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{ln.grade?.name || '—'} · {fmtCompa(ln.compa_ratio)}</td>
                     <td className="px-3 py-2">{ln.rating ?? '—'}</td>

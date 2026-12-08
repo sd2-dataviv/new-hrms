@@ -687,7 +687,7 @@ def search(db: Session, q: str, limit: int = 3) -> list[dict]:
         if s:
             scored.append((s, {"kind": "article", "id": a.id, "title": a.title, "snippet": _snippet(a.body, words),
                                "url": f"/help/articles/{a.id}", "text": a.body}))
-    for p in db.query(HRPolicy).filter(HRPolicy.is_active == True):  # noqa: E712
+    for p in db.query(HRPolicy).filter(HRPolicy.is_active == True, HRPolicy.published_at.isnot(None)):  # noqa: E712
         tw, bw = _words(p.policy_name), _words(p.description)
         s = 3 * sum(1 for w in words if w in tw) + sum(1 for w in words if w in bw)
         if s:

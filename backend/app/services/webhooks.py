@@ -37,6 +37,7 @@ EVENTS = {
     "punch.flagged": "A punch flagged (outside the geofence, liveness, TimeGuard)",
     "leave.requested": "A leave request made",
     "leave.decided": "A leave request approved or rejected",
+    "leave.cancelled": "A leave withdrawn or cancelled (37 A1)",
     "correction.decided": "An attendance correction approved or rejected",
     "overtime.decided": "Overtime approved or rejected",
     "timesheet.signed": "A month's timesheets signed off",
@@ -89,16 +90,24 @@ class BadUrl(ValueError):
     pass
 
 
+CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
 def _blocked_ip(ip: str) -> bool:
     a = ipaddress.ip_address(ip)
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
     if getattr(settings, "WEBHOOK_ALLOW_LOOPBACK", False) and a.is_loopback:
         return False
-    return a.is_loopback or a.is_link_local or a.is_multicast or a.is_unspecified or a.is_reserved
+    if a.is_loopback or a.is_link_local or a.is_multicast or a.is_unspecified or a.is_reserved:
+        return True
+    private = a.is_private or (a.version == 4 and a in CGNAT)
+    return private and not getattr(settings, "WEBHOOK_ALLOW_PRIVATE", False)
 
 
 def check_url(url: str, resolve: bool = False) -> str:
-    """The address must be http(s) with a host; loopback and link-local (169.254.x: cloud
-    metadata) are refused. Private networks are allowed: an on-premise ERP lives there."""
+    """The address must be http(s) with a host; loopback, link-local (169.254.x: cloud metadata) and
+    private networks are refused (39 BUG-09; WEBHOOK_ALLOW_PRIVATE lets an on-premise ERP in)."""
     u = urlparse((url or "").strip())
     if u.scheme not in ("http", "https") or not u.hostname:
         raise BadUrl("Give the full address, starting with https://")
@@ -110,7 +119,7 @@ def check_url(url: str, resolve: bool = False) -> str:
     except socket.gaierror:
         raise BadUrl(f"Can't find the server {host}")
     if host.lower() in ("localhost", "metadata.google.internal") or any(_blocked_ip(i) for i in ips):
-        raise BadUrl("That address is not allowed (this machine or a link-local / cloud metadata address)")
+        raise BadUrl("That address is not allowed (this machine, a private network or a cloud metadata address)")
     return url.strip()
 
 

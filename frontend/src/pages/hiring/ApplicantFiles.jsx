@@ -7,8 +7,11 @@ import { errorText } from '../../services/errors'
 import { blobError } from '../../components/expenseCommon'
 import { fmtWhen } from '../../components/journeyCommon'
 import { cap } from '../../components/hiringCommon'
+import EmptyState from '../../components/EmptyState'
+import { focusFirstError, invalidProps } from '../../services/validate'
 
 const KINDS = { resume: 'Resume', certificate: 'Certificate', id: 'ID', other: 'Other' }
+const MAX_FILE = 10 * 1024 * 1024
 const size = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`)
 
 // The file through the API (it needs the sign-in), as an object URL
@@ -36,6 +39,7 @@ export default function ApplicantFiles({ applicant, hr }) {
   const { url, error, loading } = useFileUrl(applicant.id, file)
   const [upload, setUpload] = useState(null)
   const [kind, setKind] = useState('resume')
+  const [upErr, setUpErr] = useState('')
   const done = () => qc.invalidateQueries({ queryKey: ['hiring'] })
   const send = useMutation({
     mutationFn: () => {
@@ -54,7 +58,7 @@ export default function ApplicantFiles({ applicant, hr }) {
       else if (p.status === 'pending') toast.success('Added: the AI is reading the photo (a minute or two)')
       else toast.success(`Resume read${p.method === 'ai' ? ' by the AI' : ''}: check the fields`)
     },
-    onError: (e) => toast.error(errorText(e, 'Could not upload')),
+    onError: (e) => { setUpErr(errorText(e, 'Could not upload the file')); focusFirstError() },
   })
   const reparse = useMutation({
     mutationFn: () => api.post(`/api/recruit/applicants/${applicant.id}/parse`, null, { params: file ? { file_id: file.id } : {} }).then((r) => r.data),
@@ -66,10 +70,10 @@ export default function ApplicantFiles({ applicant, hr }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="ap-files-h" data-testid="applicant-files">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id="ap-files-h" className="text-sm font-semibold text-slate-900 me-auto">Resume and files</h3>
+        <h3 id="ap-files-h" className="text-sm font-semibold text-slate-900 me-auto">Resume and Files</h3>
         {hr && file && file.kind === 'resume' && !applicant.erased && (
           <button type="button" className="btn-secondary text-xs py-1" onClick={() => reparse.mutate()} disabled={reparse.isPending} data-testid="applicant-reparse">
-            {reparse.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Read again
+            {reparse.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Read Again
           </button>
         )}
         {file && url && (
@@ -85,11 +89,11 @@ export default function ApplicantFiles({ applicant, hr }) {
         </div>
       )}
       {!file ? (
-        <p className="text-sm text-slate-500">No resume yet.</p>
+        <EmptyState compact icon={FileText} title="No Resume Yet" text={hr && !applicant.erased ? 'Upload one below: it is read and fills in the details.' : 'HR adds it when they have one.'} />
       ) : (
         <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden" data-testid="applicant-file-preview">
-          <p className="px-3 py-1.5 text-xs text-slate-500 border-b border-slate-200 flex items-center gap-1.5 bg-white"><FileText size={12} aria-hidden="true" />
-            <span className="truncate">{file.filename}</span> · {size(file.size)}</p>
+          <p className="px-3 py-1.5 text-xs text-slate-500 border-b border-slate-200 flex items-center gap-1.5 bg-white min-w-0"><FileText size={12} className="shrink-0" aria-hidden="true" />
+            <span className="truncate min-w-0" title={file.filename}>{file.filename}</span> <span className="shrink-0">· {size(file.size)}</span></p>
           {loading ? <p className="p-6 text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Opening…</p>
             : error ? <p className="p-4 text-sm text-red-700" role="alert">{error}</p>
               : isPdf && url ? <iframe src={url} title={`Resume of ${applicant.name}`} className="w-full h-[70vh] bg-white" />
@@ -105,10 +109,17 @@ export default function ApplicantFiles({ applicant, hr }) {
         </div>
       )}
       {hr && !applicant.erased && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (upload) send.mutate() }}>
+        <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={(e) => {
+          e.preventDefault()
+          const why = !upload ? 'Choose a file' : !upload.size ? 'The file is empty' : upload.size > MAX_FILE ? 'Up to 10 MB' : ''
+          if (why) { setUpErr(why); focusFirstError(); return }
+          send.mutate()
+        }}>
           <div className="flex-1 min-w-[12rem]">
             <label className="label" htmlFor="ap-upload">Upload a file <span className="font-normal text-slate-400">(PDF, Word, text, or a photo: JPG, PNG, WebP; 10 MB)</span></label>
-            <input id="ap-upload" type="file" accept=".pdf,.docx,.doc,.txt,.jpg,.jpeg,.png,.webp" className="block w-full text-sm" onChange={(e) => setUpload(e.target.files?.[0] || null)} data-testid="applicant-upload-file" />
+            <input id="ap-upload" type="file" accept=".pdf,.docx,.doc,.txt,.jpg,.jpeg,.png,.webp" className="block w-full min-w-0 text-sm" onChange={(e) => { setUpload(e.target.files?.[0] || null); setUpErr('') }}
+              {...invalidProps('ap-upload', upErr)} data-testid="applicant-upload-file" />
+            {upErr && <p id="ap-upload-error" className="field-error" role="alert">{upErr}</p>}
           </div>
           <div>
             <label className="label" htmlFor="ap-upload-kind">Kind</label>
@@ -117,7 +128,7 @@ export default function ApplicantFiles({ applicant, hr }) {
             </select>
           </div>
           <button type="submit" className="btn-secondary" disabled={!upload || send.isPending} data-testid="applicant-upload">
-            {send.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Upload
+            {send.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {send.isPending ? 'Uploading…' : 'Upload'}
           </button>
         </form>
       )}

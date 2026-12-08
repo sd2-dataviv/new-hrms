@@ -140,6 +140,8 @@ def known_db_error(exc: Exception) -> tuple[int, str, str] | None:
     text = f"{exc} {getattr(exc, 'orig', '') or ''}"
     if "cannot contain NUL" in text:
         return 400, "bad_characters", "The request has a character that is not allowed (NUL)."
+    if getattr(getattr(exc, "orig", None), "pgcode", None) == "22001" or "value too long" in text:   # 37 B3
+        return 422, "too_long", "A value is longer than allowed. Shorten it and try again."
     if isinstance(exc, IntegrityError):
         pg = getattr(exc.orig, "pgcode", None) or next((c for k, c in _SQLITE.items() if f"{k} constraint" in text), None)
         return _DB_REFUSED.get(pg)

@@ -643,7 +643,8 @@ def bank_file(year: int, month: int, request: Request, entity_id: Optional[int] 
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(statutory_files.BANK_HEADERS)
-    w.writerows(statutory_files.bank_rows(statutory_files.month_rows(db, year, month, entity_id=entity_id), year, month))
+    w.writerows([[excel.csv_safe(c) for c in row]                     # 37 B3: no formulas from names
+                 for row in statutory_files.bank_rows(statutory_files.month_rows(db, year, month, entity_id=entity_id), year, month)])
     log_action(db, "statutory_file_downloaded", current_user.id, {"file": "bank_neft", "year": year, "month": month},
                request=request, resource_type="compliance")
     return Response(out.getvalue(), media_type="text/csv",

@@ -4,7 +4,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Clock, Plus, X, Loader2, ChevronLeft, ChevronRight, CalendarDays, MapPin, Pencil, AlertTriangle, PartyPopper, Fingerprint, ChevronDown, Lock, FilePen, Tablet, Camera, CameraOff, ScanFace } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { FormError, splitErrors } from '../components/expenseCommon'
+import { checkForm, confirmDiscard, focusFirstError, invalidProps, todayISO } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import LocationsModal from '../components/LocationsModal'
 import HolidaysModal from '../components/HolidaysModal'
@@ -62,23 +66,62 @@ const normaliseTime = (v) => {
   const m = v.trim().match(/^([01]?\d|2[0-3]):?([0-5]\d)$/)
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : v.trim()
 }
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+const timeProblem = (v) => (v && !TIME_RE.test(normaliseTime(v)) ? 'Use 24-hour HH:MM, e.g. 09:30 or 18:05' : '')
+const toMin = (v) => { const [h, m] = normaliseTime(v).split(':').map(Number); return h * 60 + m }
+const TIME_KEYS = ['login_time', 'lunch_time', 'logout_time']
+
+function FieldMsg({ id, text }) {
+  return text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null
+}
+
+// Escape closes a dialog (after asking when something was typed)
+function useEscape(fn) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') fn() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+}
 
 /* 24-hour HH:MM entry. The native time picker follows the browser locale and
  * shows AM/PM on many machines, so a plain text field is used instead. */
-function Time24Input({ value, onChange }) {
+function Time24Input({ id, value, onChange, error }) {
   return (
-    <input type="text" inputMode="numeric" placeholder="HH:MM" maxLength={5}
-      pattern="([01]\d|2[0-3]):[0-5]\d" title="24-hour time, e.g. 09:30 or 18:05"
-      value={value} onChange={(e) => onChange(e.target.value)} onBlur={(e) => onChange(normaliseTime(e.target.value))}
-      className="input" />
+    <>
+      <input id={id} type="text" inputMode="numeric" placeholder="HH:MM" maxLength={5}
+        pattern="([01]\d|2[0-3]):[0-5]\d" title="24-hour time, e.g. 09:30 or 18:05"
+        value={value} onChange={(e) => onChange(e.target.value)} onBlur={(e) => onChange(normaliseTime(e.target.value))}
+        className="input" {...invalidProps(id, error)} />
+      <FieldMsg id={id} text={error} />
+    </>
   )
 }
+
+// Three time boxes: each must be HH:MM (order is checked by the server for night shifts)
+function TimeBoxes({ prefix, form, set, errors }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div><label className="label" htmlFor={`${prefix}-in`}>Check-in</label><Time24Input id={`${prefix}-in`} value={form.login_time} onChange={set('login_time')} error={errors.login_time} /></div>
+      <div><label className="label" htmlFor={`${prefix}-lunch`}>Lunch</label><Time24Input id={`${prefix}-lunch`} value={form.lunch_time} onChange={set('lunch_time')} error={errors.lunch_time} /></div>
+      <div><label className="label" htmlFor={`${prefix}-out`}>Check-out</label><Time24Input id={`${prefix}-out`} value={form.logout_time} onChange={set('logout_time')} error={errors.logout_time} /></div>
+    </div>
+  )
+}
+
+const timeErrors = (form) => {
+  const errs = {}
+  for (const k of TIME_KEYS) { const m = timeProblem(form[k]); if (m) errs[k] = m }
+  return errs
+}
+
+const LOG_FIELDS = ['employee_id', 'date', 'login_time', 'lunch_time', 'logout_time', 'active_minutes', 'idle_minutes']
 
 function LogModal({ defaultDate, onClose }) {
   const qc = useQueryClient()
   const { user } = useAuth()
 
-  const [form, setForm] = useState({
+  const [start] = useState(() => ({
     employee_id: user?.role === 'admin' ? '' : String(user?.id),
     date: defaultDate,
     login_time: '',
@@ -86,16 +129,57 @@ function LogModal({ defaultDate, onClose }) {
     logout_time: '',
     active_minutes: '',
     idle_minutes: '',
-  })
+  }))
+  const [form, setForm] = useState(start)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(start)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  useEscape(close)
+  const set = (key) => (v) => { setForm((f) => ({ ...f, [key]: v })); setErrors((er) => ({ ...er, [key]: undefined })) }
 
   const mutation = useMutation({
     mutationFn: (data) => api.post('/api/attendance/log', data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['daily-punches'] }); toast.success('Logged!'); onClose() },
-    onError: (e) => toast.error(e.response?.data?.detail || 'Error'),
+    onError: (e, data) => {
+      // 37 A2: the day already has times: replace only when HR says so
+      if (e.response?.data?.code === 'day_has_times' && window.confirm(errorText(e))) {
+        mutation.mutate({ ...data, replace: true })
+        return
+      }
+      const r = splitErrors(e, LOG_FIELDS, 'Could not log the attendance')
+      setErrors(r.fields); setError(r.text); focusFirstError()
+    },
   })
+
+  const check = () => {
+    const errs = {
+      ...checkForm(form, {
+        employee_id: { required: true, requiredText: 'Choose the employee' },
+        date: { required: true, label: 'Date', notFuture: true },
+        active_minutes: { integer: true, minNum: 0, maxNum: 1440 },
+        idle_minutes: { integer: true, minNum: 0, maxNum: 1440 },
+      }),
+      ...timeErrors(form),
+    }
+    const has = (k) => form[k] && !errs[k]
+    if (has('login_time') && has('logout_time') && toMin(form.logout_time) <= toMin(form.login_time)) errs.logout_time = 'Check-out must be after check-in'
+    if (has('lunch_time') && ((has('login_time') && toMin(form.lunch_time) <= toMin(form.login_time))
+      || (has('logout_time') && toMin(form.lunch_time) >= toMin(form.logout_time)))) errs.lunch_time = 'Lunch must be between check-in and check-out'
+    if (!errs.active_minutes && !errs.idle_minutes && !errs.logout_time) {
+      const span = has('login_time') && has('logout_time') ? toMin(form.logout_time) - toMin(form.login_time) : 1440
+      if ((parseInt(form.active_minutes) || 0) + (parseInt(form.idle_minutes) || 0) > span) {
+        errs.active_minutes = `Active and idle minutes add up to more than the day (${span} min)`
+      }
+    }
+    return errs
+  }
 
   const handleSubmit = (e) => {
     e.preventDefault()
+    const errs = check()
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     const at = (t) => (t ? `${form.date}T${normaliseTime(t)}` : null)
     mutation.mutate({
       employee_id: parseInt(form.employee_id),
@@ -109,56 +193,48 @@ function LogModal({ defaultDate, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="log-title">
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-lg font-semibold">Log Attendance</h2>
-          <button onClick={onClose}><X size={18} className="text-slate-400" /></button>
+          <h2 id="log-title" className="text-lg font-semibold">Log Attendance</h2>
+          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
         </div>
-        <form onSubmit={handleSubmit} className="space-y-3 text-sm">
+        <form onSubmit={handleSubmit} noValidate className="space-y-3 text-sm">
           {user?.role === 'admin' && (
             <div>
-              <label className="label">Employee</label>
-              <EmployeePick value={form.employee_id} onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
-                required placeholder="Select employee" optionLabel={(e) => e.name} />
+              <label className="label label-req" htmlFor="log-emp">Employee</label>
+              <EmployeePick id="log-emp" value={form.employee_id} onChange={(e) => set('employee_id')(e.target.value)}
+                placeholder="Select employee" optionLabel={(e) => e.name} {...invalidProps('log-emp', errors.employee_id)} />
+              <FieldMsg id="log-emp" text={errors.employee_id} />
             </div>
           )}
           <div>
-            <label className="label">Date</label>
-            <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
-              className="input" required />
+            <label className="label label-req" htmlFor="log-date">Date</label>
+            <input id="log-date" type="date" value={form.date} max={todayISO()} onChange={(e) => set('date')(e.target.value)}
+              className="input" {...invalidProps('log-date', errors.date)} />
+            <FieldMsg id="log-date" text={errors.date} />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="label">Check-in</label>
-              <Time24Input value={form.login_time} onChange={(v) => setForm((f) => ({ ...f, login_time: v }))} />
-            </div>
-            <div>
-              <label className="label">Lunch</label>
-              <Time24Input value={form.lunch_time} onChange={(v) => setForm((f) => ({ ...f, lunch_time: v }))} />
-            </div>
-            <div>
-              <label className="label">Check-out</label>
-              <Time24Input value={form.logout_time} onChange={(v) => setForm((f) => ({ ...f, logout_time: v }))} />
-            </div>
-          </div>
+          <TimeBoxes prefix="log" form={form} set={set} errors={errors} />
           <p className="text-xs text-slate-400 -mt-1">24-hour time, in the employee's office local time.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="label">Active Min</label>
-              <input type="number" value={form.active_minutes} onChange={(e) => setForm({ ...form, active_minutes: e.target.value })}
-                className="input" />
+              <label className="label" htmlFor="log-active">Active Min</label>
+              <input id="log-active" type="number" min={0} max={1440} step={1} inputMode="numeric" value={form.active_minutes}
+                onChange={(e) => set('active_minutes')(e.target.value)} className="input" {...invalidProps('log-active', errors.active_minutes)} />
+              <FieldMsg id="log-active" text={errors.active_minutes} />
             </div>
             <div>
-              <label className="label">Idle Min</label>
-              <input type="number" value={form.idle_minutes} onChange={(e) => setForm({ ...form, idle_minutes: e.target.value })}
-                className="input" />
+              <label className="label" htmlFor="log-idle">Idle Min</label>
+              <input id="log-idle" type="number" min={0} max={1440} step={1} inputMode="numeric" value={form.idle_minutes}
+                onChange={(e) => set('idle_minutes')(e.target.value)} className="input" {...invalidProps('log-idle', errors.idle_minutes)} />
+              <FieldMsg id="log-idle" text={errors.idle_minutes} />
             </div>
           </div>
+          <FormError text={error} testid="log-error" />
           <button type="submit" disabled={mutation.isPending}
             className="w-full bg-brand-600 text-white py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-60">
             {mutation.isPending && <Loader2 size={15} className="animate-spin" />}
-            Log Attendance
+            {mutation.isPending ? 'Saving…' : 'Log Attendance'}
           </button>
         </form>
       </div>
@@ -170,10 +246,16 @@ function LogModal({ defaultDate, onClose }) {
  * field clears that punch. The server re-derives late / half day / status. */
 function EditDayModal({ row, date, onClose }) {
   const qc = useQueryClient()
-  const [form, setForm] = useState({
+  const [start] = useState(() => ({
     login_time: row.check_in || '', lunch_time: row.lunch || '', logout_time: row.check_out || '',
-  })
-  const set = (key) => (v) => setForm((f) => ({ ...f, [key]: v }))
+  }))
+  const [form, setForm] = useState(start)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(start)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  useEscape(close)
+  const set = (key) => (v) => { setForm((f) => ({ ...f, [key]: v })); setErrors((er) => ({ ...er, [key]: undefined })) }
 
   const mutation = useMutation({
     mutationFn: (data) => api.put('/api/attendance/day', data).then((r) => r.data),
@@ -184,13 +266,16 @@ function EditDayModal({ row, date, onClose }) {
       onClose()
     },
     onError: (e) => {
-      const d = e.response?.data?.detail
-      toast.error(typeof d === 'string' ? d : Array.isArray(d) ? d.map((x) => (x.msg || '').replace(/^value error,\s*/i, '')).join(', ') : 'Could not save')
+      const r = splitErrors(e, TIME_KEYS, 'Could not save the times')
+      setErrors(r.fields); setError(r.text); focusFirstError()
     },
   })
 
   const handleSubmit = (e) => {
     e.preventDefault()
+    const errs = timeErrors(form)
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     mutation.mutate({
       employee_id: row.employee_id,
       date,
@@ -201,21 +286,17 @@ function EditDayModal({ row, date, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
-        <div className="flex justify-between items-start mb-4">
-          <div>
-            <h2 className="text-lg font-semibold">Edit attendance</h2>
-            <p className="text-sm text-slate-500">{row.name} · {date} · {row.timezone}</p>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="edit-day-title">
+        <div className="flex justify-between items-start gap-3 mb-4">
+          <div className="min-w-0">
+            <h2 id="edit-day-title" className="text-lg font-semibold">Edit Attendance</h2>
+            <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">{row.name} · {date} · {row.timezone}</p>
           </div>
-          <button onClick={onClose}><X size={18} className="text-slate-400" /></button>
+          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
         </div>
-        <form onSubmit={handleSubmit} className="space-y-3 text-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div><label className="label">Check-in</label><Time24Input value={form.login_time} onChange={set('login_time')} /></div>
-            <div><label className="label">Lunch</label><Time24Input value={form.lunch_time} onChange={set('lunch_time')} /></div>
-            <div><label className="label">Check-out</label><Time24Input value={form.logout_time} onChange={set('logout_time')} /></div>
-          </div>
+        <form onSubmit={handleSubmit} noValidate className="space-y-3 text-sm">
+          <TimeBoxes prefix="edit" form={form} set={set} errors={errors} />
           <p className="text-xs text-slate-400 -mt-1">
             24-hour office time. Leave a box empty to remove that punch. Status (present, late, half day,
             absent) is recalculated on save and the change is recorded in the audit log.
@@ -223,10 +304,11 @@ function EditDayModal({ row, date, onClose }) {
           <div className="flex items-center gap-2 text-xs text-slate-500">
             Current status: <StatusBadge status={row.status} />
           </div>
+          <FormError text={error} testid="edit-day-error" />
           <button type="submit" disabled={mutation.isPending}
             className="w-full bg-brand-600 text-white py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-60">
             {mutation.isPending && <Loader2 size={15} className="animate-spin" />}
-            Save changes
+            {mutation.isPending ? 'Saving…' : 'Save Changes'}
           </button>
         </form>
       </div>
@@ -289,20 +371,19 @@ function PunchTimeline({ punches }) {
   )
 }
 
-const errorDetail = (e, fallback) => {
-  const d = e?.response?.data?.detail
-  if (typeof d === 'string') return d
-  if (Array.isArray(d)) return d.map((x) => (x.msg || '').replace(/^value error,\s*/i, '')).join(', ')
-  return fallback
-}
-
 /* Ask your manager (or HR) to change one of your days. */
 function CorrectionModal({ row, date, onClose }) {
   const qc = useQueryClient()
-  const [form, setForm] = useState({
+  const [start] = useState(() => ({
     login_time: row.check_in || '', lunch_time: row.lunch || '', logout_time: row.check_out || '', reason: '',
-  })
-  const set = (key) => (v) => setForm((f) => ({ ...f, [key]: v }))
+  }))
+  const [form, setForm] = useState(start)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(start)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  useEscape(close)
+  const set = (key) => (v) => { setForm((f) => ({ ...f, [key]: v })); setErrors((er) => ({ ...er, [key]: undefined })) }
   const mutation = useMutation({
     mutationFn: (data) => api.post('/api/attendance/corrections', data).then((r) => r.data),
     onSuccess: () => {
@@ -310,10 +391,19 @@ function CorrectionModal({ row, date, onClose }) {
       toast.success('Correction requested. Your manager has been told.')
       onClose()
     },
-    onError: (e) => toast.error(errorDetail(e, 'Could not send the request')),
+    onError: (e) => {
+      const r = splitErrors(e, [...TIME_KEYS, 'reason'], 'Could not send the request')
+      setErrors(r.fields); setError(r.text); focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
+    const errs = {
+      ...timeErrors(form),
+      ...checkForm(form, { reason: { required: true, requiredText: 'Say briefly why the times are wrong', min: 5, max: 1000 } }),
+    }
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     mutation.mutate({
       date,
       login_time: normaliseTime(form.login_time) || null,
@@ -323,35 +413,33 @@ function CorrectionModal({ row, date, onClose }) {
     })
   }
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6">
-        <div className="flex justify-between items-start mb-4">
-          <div>
-            <h2 className="text-lg font-semibold">Request a correction</h2>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="corr-title">
+        <div className="flex justify-between items-start gap-3 mb-4">
+          <div className="min-w-0">
+            <h2 id="corr-title" className="text-lg font-semibold">Request a Correction</h2>
             <p className="text-sm text-slate-500">
               {date} · recorded {row.check_in || '—'} / {row.lunch || '—'} / {row.check_out || '—'}
             </p>
           </div>
-          <button onClick={onClose} aria-label="Close"><X size={18} className="text-slate-400" /></button>
+          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
         </div>
-        <form onSubmit={submit} className="space-y-3 text-sm">
-          <div className="grid grid-cols-3 gap-3">
-            <div><label className="label">Check-in</label><Time24Input value={form.login_time} onChange={set('login_time')} /></div>
-            <div><label className="label">Lunch</label><Time24Input value={form.lunch_time} onChange={set('lunch_time')} /></div>
-            <div><label className="label">Check-out</label><Time24Input value={form.logout_time} onChange={set('logout_time')} /></div>
-          </div>
+        <form onSubmit={submit} noValidate className="space-y-3 text-sm">
+          <TimeBoxes prefix="corr" form={form} set={set} errors={errors} />
           <div>
-            <label className="label" htmlFor="corr-reason">Why are the times wrong?</label>
-            <textarea id="corr-reason" required minLength={5} maxLength={1000} rows={3} value={form.reason}
+            <label className="label label-req" htmlFor="corr-reason">Why are the times wrong?</label>
+            <textarea id="corr-reason" minLength={5} maxLength={1000} rows={3} value={form.reason}
               onChange={(e) => set('reason')(e.target.value)} className="input"
-              placeholder="e.g. The face camera was down when I left" />
+              placeholder="e.g. The face camera was down when I left" {...invalidProps('corr-reason', errors.reason)} />
+            <FieldMsg id="corr-reason" text={errors.reason} />
           </div>
           <p className="text-xs text-slate-400 -mt-1">
             24-hour office time; leave a box empty for "no such punch". Your manager decides (HR if you have none).
           </p>
+          <FormError text={error} testid="corr-error" />
           <button type="submit" disabled={mutation.isPending}
             className="w-full bg-brand-600 text-white py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-60">
-            {mutation.isPending && <Loader2 size={15} className="animate-spin" />} Send request
+            {mutation.isPending && <Loader2 size={15} className="animate-spin" />} {mutation.isPending ? 'Sending…' : 'Send Request'}
           </button>
         </form>
       </div>
@@ -389,13 +477,13 @@ function MyCorrections() {
   const cancel = useMutation({
     mutationFn: (id) => api.post(`/api/attendance/corrections/${id}/cancel`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['corrections'] }); toast.success('Request cancelled') },
-    onError: (e) => toast.error(errorDetail(e, 'Could not cancel')),
+    onError: (e) => toast.error(errorText(e, 'Could not cancel the request')),
   })
   if (!data.length) return null
   const times = (c) => [c.login_time, c.lunch_time, c.logout_time].map((x) => x || '—').join(' / ')
   return (
     <div className="card p-4" data-testid="my-corrections">
-      <h2 className="text-sm font-semibold text-slate-700 mb-2">My correction requests</h2>
+      <h2 className="text-sm font-semibold text-slate-700 mb-2">My Correction Requests</h2>
       <ul className="divide-y divide-slate-50">
         {data.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
@@ -527,7 +615,7 @@ export default function Attendance() {
           )}
           <Link to="/camera-log" data-testid="camera-log-link"
             className="flex items-center gap-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2 rounded-lg">
-            <ScanFace size={16} /> Camera log
+            <ScanFace size={16} /> Camera Log
           </Link>
           <Link to="/punch"
             className="flex items-center gap-2 border border-brand-600 text-brand-700 hover:bg-brand-50 text-sm font-medium px-4 py-2 rounded-lg">
@@ -561,7 +649,7 @@ export default function Attendance() {
               className="text-sm text-brand-600 hover:text-brand-700 font-medium px-2">Today</button>
           )}
         </div>
-        <div className="text-sm text-slate-500">
+        <div className="text-sm text-slate-500 min-w-0">
           <span className="font-medium text-slate-700">{prettyDate}{showHijri && <span className="ml-2 text-xs font-normal text-slate-500" data-testid="hijri-date">{hijri(date)}</span>}</span>
           <span className="mx-2">·</span>
           <span className="text-green-700 font-medium">{present} present</span>
@@ -578,7 +666,7 @@ export default function Attendance() {
       {/* Monthly summary */}
       <div className="card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <h2 className="text-sm font-semibold text-slate-700">Monthly summary — {monthLabel}</h2>
+          <h2 className="text-sm font-semibold text-slate-700">Monthly Summary — {monthLabel}</h2>
           {user?.role === 'admin' && (
             <div className="flex flex-wrap items-center gap-2">
               <EmployeePick value={empId} onChange={(e) => setEmpId(e.target.value)} aria-label="Employee for the monthly summary"
@@ -591,7 +679,7 @@ export default function Attendance() {
         {!empId ? (
           <p className="text-sm text-slate-400">Select an employee to see their monthly summary.</p>
         ) : !report ? (
-          <p className="text-sm text-slate-400">Loading…</p>
+          <LoadingSpinner size="sm" />
         ) : (
           <div className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -645,7 +733,7 @@ export default function Attendance() {
 
       {isLoading || waitForSites ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-full text-sm">
             <thead className="table-head">
               <tr>
                 {['Employee', 'Location', 'Shift', 'Check-in', 'Lunch', 'Check-out', 'Punches', 'Status', ''].map((h) => (
@@ -658,8 +746,8 @@ export default function Attendance() {
                 <Fragment key={p.employee_id}>
                 <tr className="hover:bg-slate-50">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900">{p.name || `Employee #${p.employee_id}`}</div>
-                    <div className="text-xs text-slate-500">{p.email || `ID: ${p.employee_id}`}</div>
+                    <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={p.name || undefined}>{p.name || `Employee #${p.employee_id}`}</div>
+                    <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={p.email || undefined}>{p.email || `ID: ${p.employee_id}`}</div>
                   </td>
                   <td className="px-4 py-3">
                     <div className="text-slate-700">{p.location || '—'}</div>
@@ -717,7 +805,7 @@ export default function Attendance() {
                           </button>
                         )}
                         {isAdmin && (
-                          <button onClick={() => setEditing(p)} title="Edit times"
+                          <button onClick={() => setEditing(p)} title="Edit times" aria-label="Edit times"
                             className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100">
                             <Pencil size={15} />
                           </button>
@@ -734,15 +822,15 @@ export default function Attendance() {
                 </Fragment>
               ))}
               {punches.length === 0 && (
-                <tr><td colSpan={9} className="text-center py-12 text-slate-400">
-                  <Clock size={32} className="mx-auto mb-2 opacity-30" />
-                  No attendance for this day
+                <tr><td colSpan={9}>
+                  <EmptyState icon={Clock} title="No Attendance for This Day"
+                    text={q || statusFilter ? 'Nobody matches the search or filter. Clear it to see everyone.' : 'Punches, camera sightings and logged days show here.'} />
                 </td></tr>
               )}
             </tbody>
           </table>
           {isAdmin && total > size && (
-            <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="att-pages">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="att-pages">
               <span>{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
               <span className="flex gap-2">
                 <button type="button" className="btn-secondary px-3 py-1" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>

@@ -10,7 +10,7 @@ export const call = (plugin, method, options = {}) => cap().nativePromise(plugin
 // A plugin event (App 'backButton', 'resume'...); returns a function that stops listening
 export function listen(plugin, eventName, fn) {
   const id = cap().nativeCallback(plugin, 'addListener', { eventName }, fn)
-  return () => { Promise.resolve(id).then((callbackId) => call(plugin, 'removeListener', { eventName, callbackId })).catch(() => {}) }
+  return () => { Promise.resolve(id).then((callbackId) => call(plugin, 'removeListener', { eventName, callbackId })).catch(() => { }) }
 }
 
 export const appVersion = () => { try { return shell()?.version?.() || '' } catch { return '' } }
@@ -80,7 +80,7 @@ export function installDownloads() {
 const ROOTS = ['/', '/dashboard', '/login', '/punch']
 export function installBackButton(navigate) {
   return listen('App', 'backButton', () => {
-    if (ROOTS.includes(window.location.pathname) || window.history.length <= 1) call('App', 'exitApp').catch(() => {})
+    if (ROOTS.includes(window.location.pathname) || window.history.length <= 1) call('App', 'exitApp').catch(() => { })
     else navigate(-1)
   })
 }
@@ -113,13 +113,13 @@ export async function setRefresh(value) {
 
 export async function clearRefresh() {
   localStorage.removeItem('refresh_token')
-  if (isNative()) await call('SecureStorage', 'internalRemoveItem', { prefixedKey: key(), sync: false }).catch(() => {})
+  if (isNative()) await call('SecureStorage', 'internalRemoveItem', { prefixedKey: key(), sync: false }).catch(() => { })
 }
 
 // An older session kept in web storage moves into the secure store once
 export async function moveRefresh() {
   const old = localStorage.getItem('refresh_token')
-  if (isNative() && old) await setRefresh(old).catch(() => {})
+  if (isNative() && old) await setRefresh(old).catch(() => { })
 }
 
 /* ───────────────────────── fingerprint / face unlock (the phone's own; nothing stored by us) */

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Download, FileSignature, Loader2, XCircle } from 'lucide-react'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
+import { focusFirstError, invalidProps } from '../services/validate'
 import LoadError from '../components/LoadError'
 import LinkCodeStep, { PUBLIC, Problem, isGone, readSession, sayError, statusOf, useLongDate, writeSession } from '../components/linkCommon'
 import LetterPages from '../components/LetterPages'
@@ -96,15 +97,18 @@ function Decline({ token, session, onDone, onSessionEnded, onGone }) {
   const [sure, setSure] = useState(false)
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
+  const [reasonErr, setReasonErr] = useState('')
   const decline = useMutation({
-    mutationFn: () => api.post(`/api/public/sign/${encodeURIComponent(token)}/decline`, { reason: reason.trim() || null },
+    mutationFn: () => api.post(`/api/public/sign/${encodeURIComponent(token)}/decline`, { reason: reason.trim() },
       { ...PUBLIC, headers: { 'X-Link-Session': session } }).then((r) => r.data),
     onSuccess: () => onDone('declined'),
     onError: (e) => {
       if (statusOf(e) === 401) { onSessionEnded(); return }
       if (isGone(e)) { onGone(errorText(e, t('sign.errDecline'))); return }
-      setErr(sayError(e, t('sign.errDecline')))
+      const fe = fieldErrors(e)
       setSure(false)
+      if (fe.reason) { setReasonErr(fe.reason); setErr(''); focusFirstError(); return }
+      setErr(sayError(e, t('sign.errDecline')))
     },
   })
   if (!open) {
@@ -118,10 +122,19 @@ function Decline({ token, session, onDone, onSessionEnded, onGone }) {
   }
   return (
     <form className="card p-5 space-y-3 border-slate-300" data-testid="sign-decline-form" noValidate
-      onSubmit={(e) => { e.preventDefault(); if (!sure) { setSure(true); return } decline.mutate() }}>
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (reason.trim().length < 3) { setReasonErr(t('sign.reasonShort')); setSure(false); focusFirstError(); return }
+        if (!sure) { setSure(true); return }
+        decline.mutate()
+      }}>
       <h2 className="text-lg font-semibold">{t('sign.declineTitle')}</h2>
-      <label htmlFor="sign-decline-reason" className="label text-base">{t('sign.declineReason')}</label>
-      <textarea id="sign-decline-reason" className="input min-h-[5rem] text-base" maxLength={500} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} disabled={sure} />
+      <div>
+        <label htmlFor="sign-decline-reason" className="label label-req text-base">{t('sign.reasonLabel')}</label>
+        <textarea id="sign-decline-reason" className="input min-h-[5rem] text-base" maxLength={500} rows={3} value={reason} required disabled={sure}
+          onChange={(e) => { setReason(e.target.value); if (reasonErr) setReasonErr('') }} {...invalidProps('sign-decline-reason', reasonErr)} />
+        {reasonErr && <p id="sign-decline-reason-error" className="field-error text-base" role="alert" data-testid="sign-decline-reason-error">{reasonErr}</p>}
+      </div>
       <Problem text={err} testid="sign-decline-error" />
       {sure ? (
         <div className="space-y-2 rounded-lg bg-red-50 border border-red-200 p-3" data-testid="sign-decline-confirm">
@@ -136,8 +149,8 @@ function Decline({ token, session, onDone, onSessionEnded, onGone }) {
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <button type="submit" className="btn-secondary text-red-700 w-full min-h-12 text-base justify-center" data-testid="sign-decline">{t('sign.decline')}</button>
-          <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" onClick={() => setOpen(false)}>{t('sign.declineNo')}</button>
+          <button type="submit" className="btn-secondary text-red-700 w-full min-h-12 text-base justify-center" data-testid="sign-decline" disabled={decline.isPending}>{t('sign.decline')}</button>
+          <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" onClick={() => { setOpen(false); setReasonErr('') }}>{t('sign.declineNo')}</button>
         </div>
       )}
     </form>
@@ -235,7 +248,7 @@ function DocStep({ token, session, onDone, onSessionEnded, onGone }) {
               {drawErr && <p id="sign-signature-msg" className="text-base text-red-700 mt-1" role="alert" data-testid="sign-signature-error">{drawErr}</p>}
             </div>
             <div>
-              <label htmlFor="sign-name" className="label text-base">{t('sign.nameLabel')}</label>
+              <label htmlFor="sign-name" className="label label-req text-base">{t('sign.nameLabel')}</label>
               <input id="sign-name" className="input min-h-12 text-base" autoComplete="name" maxLength={120} dir="auto" value={name}
                 onChange={(e) => { setName(e.target.value); if (nameErr) setNameErr('') }}
                 aria-invalid={nameErr ? true : undefined} aria-describedby={nameErr ? 'sign-name-msg' : undefined} />

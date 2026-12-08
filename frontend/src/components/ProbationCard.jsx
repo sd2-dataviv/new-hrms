@@ -14,6 +14,9 @@ import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
 import { useAuth } from '../context/AuthContext'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { FormError } from './expenseCommon'
 import { fmtDay, todayIso, addDays, daysBetween } from './journeyCommon'
 
 /* ─────────────────────────────────────────────────────────────── shared bits */
@@ -58,10 +61,10 @@ export function relDays(iso) {
   if (n === -1) return 'yesterday'
   return n > 0 ? `in ${n} days` : `${-n} days ago`
 }
-export const reviewTitle = (r) => (r?.kind === 'checkin' ? `Check-in day ${r.day_no}` : 'Decision')
+export const reviewTitle = (r) => (r?.kind === 'checkin' ? `Check-in Day ${r.day_no}` : 'Decision')
 export const isLate = (iso) => !!iso && String(iso).slice(0, 10) < todayIso()
 
-// The next step as a link: "Check-in day 30 due 12 Dec" (red when late)
+// The next step as a link: "Check-in Day 30 due 12 Dec" (red when late)
 export function NextStep({ next, testid }) {
   if (!next) return null
   const late = isLate(next.due_date)
@@ -103,21 +106,25 @@ export function StartProbation({ employeeId, name, onDone }) {
     },
     onError: (e) => {
       const f = fieldErrors(e)
-      setErrors(Object.keys(f).length ? f : { form: errorText(e, 'Could not start the probation') })
+      const text = errorText(e, 'Could not start the probation')
+      setErrors(f.start_date ? { start_date: f.start_date } : { form: text })
+      toast.error(text)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (day && day > latest) errs.start_date = `At most 60 days ahead (by ${fmtDay(latest)}).`
+    // routers/probation.py start: at most 60 days ahead
+    const errs = checkForm({ start_date: day }, { start_date: { maxDate: latest, maxDateText: `At most 60 days ahead (by ${fmtDay(latest)}).` } })
     setErrors(errs)
-    if (!Object.keys(errs).length) start.mutate()
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    start.mutate()
   }
   if (!open) {
     return (
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setErrors({}); setOpen(true) }}
         data-testid="prob-start">
-        <Play size={15} aria-hidden="true" /> Start probation
+        <Play size={15} aria-hidden="true" /> Start Probation
       </button>
     )
   }
@@ -127,15 +134,15 @@ export function StartProbation({ employeeId, name, onDone }) {
         <label htmlFor={`prob-start-day-${employeeId}`} className="label">Starts on <span className="font-normal text-slate-400">(optional)</span></label>
         <input id={`prob-start-day-${employeeId}`} type="date" className="input min-h-11 sm:min-h-0" max={latest} value={day}
           onChange={(e) => { setDay(e.target.value); setErrors({}) }} data-testid="prob-start-date"
-          aria-invalid={errors.start_date ? true : undefined} aria-describedby={errors.start_date ? `prob-start-day-${employeeId}-error` : undefined} />
-        {errors.start_date && <p id={`prob-start-day-${employeeId}-error`} className="text-xs text-red-600 mt-1">{errors.start_date}</p>}
+          {...invalidProps(`prob-start-day-${employeeId}`, errors.start_date)} />
+        {errors.start_date && <p id={`prob-start-day-${employeeId}-error`} className="field-error" role="alert">{errors.start_date}</p>}
       </div>
       <p className="text-xs text-slate-500">Leave it empty to count from the joining day. The check-ins and the decision are planned from the company&apos;s probation rules.</p>
-      {errors.form && <p className="text-sm text-red-700" role="alert">{errors.form}</p>}
+      <FormError text={errors.form} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={start.isPending} data-testid="prob-start-confirm">
-          {start.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Start probation
+          {start.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {start.isPending ? 'Starting…' : 'Start Probation'}
         </button>
       </div>
     </form>
@@ -200,8 +207,8 @@ export default function ProbationCard({ employeeId }) {
             <StatusText p={p} />
           </div>
           {p.pending && (
-            <p className="text-sm text-amber-800 flex items-center gap-1.5" data-testid="prob-card-pending">
-              <AlertTriangle size={14} aria-hidden="true" /> {p.pending.recommended_by || 'The manager'} recommends: {OUTCOME_LABEL[p.pending.outcome]}. Waiting for HR.
+            <p className="text-sm text-amber-800 flex items-start gap-1.5 min-w-0 [overflow-wrap:anywhere]" data-testid="prob-card-pending">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {p.pending.recommended_by || 'The manager'} recommends: {OUTCOME_LABEL[p.pending.outcome]}. Waiting for HR.
             </p>
           )}
           {!p.pending && nextReview && <NextStep next={nextReview} testid="prob-card-next" />}
@@ -232,7 +239,7 @@ export function MyProbation({ always = false }) {
   return (
     <section className="card p-4 space-y-2" aria-labelledby="my-prob-title" data-testid="my-probation">
       <h2 id="my-prob-title" className="section-title mb-0 flex items-center gap-2">
-        <BadgeCheck size={16} className="text-brand-600" aria-hidden="true" /> My probation
+        <BadgeCheck size={16} className="text-brand-600" aria-hidden="true" /> My Probation
       </h2>
       <p className="text-sm text-slate-700" data-testid="my-prob-status">
         {p.status === 'confirmed' && !p.confirmed_on && !decisions.length ? 'You are not on probation.' : <StatusText p={p} />}
@@ -275,9 +282,9 @@ export function ProbationEndingCard() {
     <section className="card p-4 space-y-3" aria-labelledby="prob-ending-title" data-testid="prob-ending-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="prob-ending-title" className="section-title mb-0 flex items-center gap-2">
-          <BadgeCheck size={16} className="text-brand-600" aria-hidden="true" /> Probations ending in 30 days
+          <BadgeCheck size={16} className="text-brand-600" aria-hidden="true" /> Probations Ending in 30 Days
         </h2>
-        <Link to="/probation" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline" data-testid="prob-ending-all">See all</Link>
+        <Link to="/probation" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline" data-testid="prob-ending-all">See All</Link>
       </div>
       {counts.overdue > 0 && (
         <Link to="/probation?tab=overdue" className="flex items-center gap-1.5 text-sm text-red-700 hover:underline" data-testid="prob-ending-overdue">
@@ -285,12 +292,12 @@ export function ProbationEndingCard() {
         </Link>
       )}
       {items.length === 0 ? (
-        <p className="text-sm text-slate-500" data-testid="prob-ending-empty">No probation ends in the next 30 days.</p>
+        <EmptyState compact icon={CalendarClock} title="Nothing Ending Soon" text="No probation ends in the next 30 days." testid="prob-ending-empty" />
       ) : (
         <ul className="divide-y divide-slate-100">
           {items.slice(0, 5).map((it) => (
             <li key={it.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 min-w-0" data-testid={`prob-ending-${it.id}`}>
-              <Link to={`/probation/employees/${it.id}`} className="text-sm font-medium text-slate-900 hover:underline min-w-0 truncate">{it.name}</Link>
+              <Link to={`/probation/employees/${it.id}`} className="text-sm font-medium text-slate-900 hover:underline min-w-0 truncate" title={it.name}>{it.name}</Link>
               <span className={`text-xs ${isLate(it.probation_end) ? 'text-red-700' : 'text-slate-500'}`}>
                 ends {fmtDay(it.probation_end)} · {relDays(it.probation_end)}
               </span>

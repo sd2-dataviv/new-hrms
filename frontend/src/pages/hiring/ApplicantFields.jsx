@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, CheckCircle2, Save, Plus, Trash2, Info } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { checkForm, focusFirstError } from '../../services/validate'
 import { errProps, FieldError, fmtWhen } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import { Badge, CHANNELS, csv, lines, numOrNull } from '../../components/hiringCommon'
@@ -13,6 +14,20 @@ const SCALARS = [
   ['current_employer', 'Current employer'], ['current_pay', 'Current pay', 'number'], ['expected_pay', 'Expected pay', 'number'],
   ['notice_days', 'Notice (days)', 'number'],
 ]
+// routers/recruit.py ApplicantIn
+const RULES = {
+  name: { required: true, label: 'Name', min: 2, max: 120 },
+  phone: { min: 6, max: 20 },
+  email: { pattern: 'email', max: 254 },
+  city: { max: 100 },
+  experience_years: { number: true, minNum: 0, maxNum: 60 },
+  current_employer: { max: 150 },
+  current_pay: { number: true, minNum: 0 },
+  expected_pay: { number: true, minNum: 0 },
+  notice_days: { number: true, integer: true, minNum: 0, maxNum: 365 },
+  source_detail: { max: 150 },
+}
+const INPUT_MODE = { phone: 'tel', email: 'email', experience_years: 'decimal', current_pay: 'decimal', expected_pay: 'decimal', notice_days: 'numeric' }
 const LISTS = [['skills', 'Skills'], ['certifications', 'Certifications'], ['languages', 'Languages'], ['tags', 'Tags']]
 const PARSE = { none: ['Not read', 'slate'], pending: ['Reading the photo…', 'blue'], parsed: ['Read: to check', 'amber'], failed: ['Could not read', 'red'], checked: ['Checked by HR', 'green'] }
 const str = (x) => (x === null || x === undefined ? '' : String(x))
@@ -75,6 +90,7 @@ export default function ApplicantFields({ applicant, hr }) {
     setErrs(x.fields)
     setFormErr(x.text)
     toast.error(x.toast)
+    focusFirstError()
   }
   const save = useMutation({
     mutationFn: () => api.put(`/api/recruit/applicants/${a.id}`, toApi(f)).then((r) => r.data),
@@ -87,11 +103,15 @@ export default function ApplicantFields({ applicant, hr }) {
     onError: (e) => onErr(e, 'Could not mark it checked'),
   })
   const busy = save.isPending || checked.isPending
+  const valid = () => {
+    const out = checkForm(f, RULES)
+    if (!out.phone && !out.email && !f.phone.trim() && !f.email.trim()) out.phone = 'A phone number or an e-mail'
+    if (Object.keys(out).length) { setErrs(out); setFormErr(''); focusFirstError(); return false }
+    return true
+  }
   const submit = (e) => {
     e.preventDefault()
-    if (f.name.trim().length < 2) { setErrs({ name: 'The name, at least 2 letters' }); return }
-    if (!f.phone.trim() && !f.email.trim()) { setErrs({ phone: 'A phone number or an e-mail' }); return }
-    save.mutate()
+    if (valid()) save.mutate()
   }
   const [plabel, ptone] = PARSE[a.parse_status] || [a.parse_status, 'slate']
   const id = (k) => `apf-${k}`
@@ -110,8 +130,9 @@ export default function ApplicantFields({ applicant, hr }) {
         <div className="grid gap-3 sm:grid-cols-2">
           {SCALARS.map(([k, label, type]) => (
             <div key={k}>
-              <label className="label" htmlFor={id(k)}>{label}</label>
-              <input id={id(k)} className="input" type={type || (k === 'email' ? 'email' : 'text')} step="any" dir={['phone', 'email'].includes(k) ? 'ltr' : undefined}
+              <label className={k === 'name' ? 'label label-req' : 'label'} htmlFor={id(k)}>{label}</label>
+              <input id={id(k)} className="input" type={type || (k === 'email' ? 'email' : k === 'phone' ? 'tel' : 'text')} step={type === 'number' ? (k === 'notice_days' ? '1' : 'any') : undefined}
+                min={type === 'number' ? 0 : undefined} max={RULES[k]?.maxNum} maxLength={RULES[k]?.max} inputMode={INPUT_MODE[k]} dir={['phone', 'email'].includes(k) ? 'ltr' : undefined}
                 value={f[k]} onChange={set(k)} {...errProps(id(k), errs[k])} />
               <FieldError id={`${id(k)}-error`} text={errs[k]} />
               {!ro && <Parsed value={parsed[k]} current={f[k]} onUse={use(k)} label={label} />}
@@ -152,7 +173,7 @@ export default function ApplicantFields({ applicant, hr }) {
                 onClick={() => setF((x) => ({ ...x, employers: x.employers.filter((_, j) => j !== i) }))}><Trash2 size={15} /></button>
             </div>
           ))}
-          {!ro && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setF((x) => ({ ...x, employers: [...x.employers, { _k: `e${++ek}`, name: '', title: '', from: '', to: '' }] }))}><Plus size={13} /> Add an employer</button>}
+          {!ro && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setF((x) => ({ ...x, employers: [...x.employers, { _k: `e${++ek}`, name: '', title: '', from: '', to: '' }] }))}><Plus size={13} /> Add an Employer</button>}
           {!ro && <Parsed value={(parsed.employers || []).map((e) => [e?.title, e?.name].filter(Boolean).join(' at '))} current={f.employers.map((e) => [e.title, e.name].filter(Boolean).join(' at '))} onUse={use('employers')} label="employers" />}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -165,17 +186,18 @@ export default function ApplicantFields({ applicant, hr }) {
           </div>
           <div>
             <label className="label" htmlFor={id('source_detail')}>Source detail</label>
-            <input id={id('source_detail')} className="input" value={f.source_detail} onChange={set('source_detail')} />
+            <input id={id('source_detail')} className="input" maxLength={150} value={f.source_detail} onChange={set('source_detail')} {...errProps(id('source_detail'), errs.source_detail)} />
+            <FieldError id={`${id('source_detail')}-error`} text={errs.source_detail} />
           </div>
         </div>
       </fieldset>
       {!ro && (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <div className="me-auto min-w-0"><FormError text={formErr} /></div>
-          <button type="submit" className="btn-secondary" disabled={busy} data-testid="applicant-save">{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</button>
-          <button type="button" className="btn-primary" disabled={busy} onClick={() => checked.mutate()} data-testid="applicant-checked"
+          <button type="submit" className="btn-secondary" disabled={busy} data-testid="applicant-save">{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="btn-primary" disabled={busy} onClick={() => valid() && checked.mutate()} data-testid="applicant-checked"
             title="Saves these fields as correct; the score is worked out again">
-            {checked.isPending ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />} Mark checked
+            {checked.isPending ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />} {checked.isPending ? 'Saving…' : 'Mark Checked'}
           </button>
         </div>
       )}

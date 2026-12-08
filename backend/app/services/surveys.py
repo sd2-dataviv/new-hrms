@@ -848,12 +848,18 @@ def respond(db: Session, user: Employee, s: Survey, answers: dict, today: date |
         raise HTTPException(403, "This survey is not for you")
     if inv.answered:
         raise HTTPException(409, "You have already answered this survey")
-    given = {}
+    given, unknown = {}, []
+    ids = {q.id for q in s.questions}
     for k, v in (answers or {}).items():
         try:
             given[int(k)] = v
         except (TypeError, ValueError):
+            unknown.append(str(k))
             continue
+        if int(k) not in ids:
+            unknown.append(str(k))
+    if unknown:
+        raise _err("answers", f"Not questions of this survey: {', '.join(unknown[:20])}")
     errors, rows = [], []
     for q in s.questions:
         try:

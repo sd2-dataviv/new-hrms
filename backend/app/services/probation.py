@@ -87,8 +87,10 @@ def start(db: Session, emp: Employee, start_day: date | None = None, commit: boo
         raise HTTPException(409, f"{emp.name} is already on probation until {emp.probation_end:%d %b %Y}")
     p = policy_for(db, emp)
     begin = start_day or _start_of(emp)
-    emp.employment_status = "probation"
     length = p.length_days if not shorten_days else max(MIN_AFTER_INTERNSHIP, p.length_days - shorten_days)
+    if begin + timedelta(days=length) < date.today():
+        raise HTTPException(422, f"That probation would already have ended on {begin + timedelta(days=length):%d %b %Y}")
+    emp.employment_status = "probation"
     emp.probation_end = begin + timedelta(days=length)
     emp.confirmed_on = None
     emp.probation_extended_days = 0
@@ -96,6 +98,17 @@ def start(db: Session, emp: Employee, start_day: date | None = None, commit: boo
     if commit:
         db.commit()
     return rows
+
+
+def start_for_new_hire(db: Session, emp: Employee) -> None:
+    """HR adding someone by the form: probation from their joining day (interns: none; already over: none)."""
+    from app.services import internship
+    if emp.employment_type == "intern" or internship.current(db, emp.id) is not None:
+        return None
+    if _start_of(emp) + timedelta(days=policy_for(db, emp).length_days) < date.today():
+        return None
+    start(db, emp)
+    return None
 
 
 def _open(db: Session, emp: Employee) -> list[ProbationReview]:

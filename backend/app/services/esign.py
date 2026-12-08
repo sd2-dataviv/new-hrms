@@ -964,6 +964,8 @@ def sign(db: Session, r: SignRequest, s: SignSigner, full_name: str, drawing: by
 def decline(db: Session, r: SignRequest, s: SignSigner, reason: str, *, ip: str | None, agent: str | None) -> SignRequest:
     from app.services.notification_service import notify
     _check_turn(db, r, s)
+    if len((reason or "").strip()) < 3:
+        raise _err("reason", "Say why you decline (at least 3 characters)")      # 39 BUG-10
     s.status, s.decline_reason = "declined", (reason or "").strip()[:500] or None
     r.status = "declined"
     for x in r.signers:

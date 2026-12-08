@@ -2,7 +2,7 @@ import re
 from datetime import date, datetime
 from typing import Any, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class AttendanceLogCreate(BaseModel):
@@ -12,10 +12,11 @@ class AttendanceLogCreate(BaseModel):
     login_time:     Optional[datetime] = None
     lunch_time:     Optional[datetime] = None
     logout_time:    Optional[datetime] = None
-    active_minutes: int = 0
-    idle_minutes:   int = 0
+    active_minutes: int = Field(0, ge=0, le=1440)
+    idle_minutes:   int = Field(0, ge=0, le=1440)
     apps_used:      Optional[Any] = None
     is_holiday:     bool = False   # only flag that can be set manually; rest are auto-calculated
+    replace:        bool = False   # 37 A2: HR overwrites a day that already has times
 
 
 class AttendanceLogResponse(BaseModel):

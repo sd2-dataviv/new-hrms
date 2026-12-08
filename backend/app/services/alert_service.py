@@ -1,4 +1,5 @@
 import smtplib
+from html import escape as _h_escape
 from calendar import monthrange
 from datetime import date
 from email.mime.multipart import MIMEMultipart
@@ -14,6 +15,10 @@ from app.models.payroll import PayrollRecord
 from app.services import location_service, timeguard
 
 
+def _h(v) -> str:
+    return _h_escape(str(v))   # 37 B3: names and text go into the HTML email as text
+
+
 def check_timeguard_yesterday(db: Session) -> tuple[date, list[dict]]:
     """Everyone's open TimeGuard exceptions from yesterday (the default office's day)."""
     from datetime import timedelta
@@ -26,7 +31,7 @@ def check_timeguard_yesterday(db: Session) -> tuple[date, list[dict]]:
 
 def _timeguard_email(items: list[dict], day: date) -> str:
     rows = "".join(
-        f"<tr><td>{e['severity']}</td><td>{e['employee_name']}</td><td>{e['title']}</td><td>{e['detail']}</td></tr>"
+        f"<tr><td>{_h(e['severity'])}</td><td>{_h(e['employee_name'])}</td><td>{_h(e['title'])}</td><td>{_h(e['detail'])}</td></tr>"
         for e in items[:100])
     return (f"<h2>TimeGuard: {len(items)} attendance exception(s) on {day:%d %b %Y}</h2>"
             f"<table border='1' cellpadding='6' cellspacing='0'><tr><th>Severity</th><th>Employee</th>"
@@ -191,8 +196,8 @@ def check_low_productivity(db: Session) -> list[dict]:
 
 def _absent_email(absent: list[dict], today: date) -> str:
     rows = "".join(
-        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{e['name']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{e['department']}</td></tr>"
+        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['name'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['department'])}</td></tr>"
         for e in absent
     )
     return f"""
@@ -212,11 +217,11 @@ def _absent_email(absent: list[dict], today: date) -> str:
 
 def _attrition_email(high_risk: list[dict], today: date) -> str:
     rows = "".join(
-        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{e['name']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{e['department']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee;color:#dc2626'>{e['risk_score']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{e['productivity']}%</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{e['attendance_rate']}%</td></tr>"
+        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['name'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['department'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee;color:#dc2626'>{_h(e['risk_score'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['productivity'])}%</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['attendance_rate'])}%</td></tr>"
         for e in high_risk
     )
     return f"""
@@ -239,8 +244,8 @@ def _attrition_email(high_risk: list[dict], today: date) -> str:
 
 def _payroll_email(pending: list[dict], today: date) -> str:
     rows = "".join(
-        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{e['name']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{e['department']}</td></tr>"
+        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['name'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['department'])}</td></tr>"
         for e in pending
     )
     month_name = today.strftime("%B %Y")
@@ -261,9 +266,9 @@ def _payroll_email(pending: list[dict], today: date) -> str:
 
 def _low_productivity_email(low: list[dict], today: date) -> str:
     rows = "".join(
-        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{e['name']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee'>{e['department']}</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #eee;color:#dc2626'>{e['productivity']}%</td></tr>"
+        f"<tr><td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['name'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee'>{_h(e['department'])}</td>"
+        f"<td style='padding:8px;border-bottom:1px solid #eee;color:#dc2626'>{_h(e['productivity'])}%</td></tr>"
         for e in low
     )
     return f"""
@@ -300,7 +305,7 @@ def check_expiring_documents(db: Session, days: int = 30) -> list[dict]:
 
 
 def _documents_email(items: list[dict]) -> str:
-    rows = "".join(f"<tr><td>{i['name']}</td><td>{i['kind']}</td><td>{i['expiry']}</td>"
+    rows = "".join(f"<tr><td>{_h(i['name'])}</td><td>{_h(i['kind'])}</td><td>{_h(i['expiry'])}</td>"
                    f"<td>{'EXPIRED' if i['days_left'] < 0 else str(i['days_left']) + ' days'}</td></tr>" for i in items)
     return (f"<h3>Staff documents expiring</h3><table border='1' cellpadding='4' cellspacing='0'>"
             f"<tr><th>Name</th><th>Document</th><th>Expiry</th><th>Left</th></tr>{rows}</table>")

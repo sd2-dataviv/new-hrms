@@ -8,6 +8,7 @@ import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
 import { splitErrors, FormError } from './expenseCommon'
 import { SourceChip, signed } from './MonthlyInputs'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 
 /* Roadmap 26 G: one person's one-time pay inputs for a month (the One employee tab). */
 
@@ -17,6 +18,10 @@ const KINDS = [
 ]
 const AGAIN = 'Compute again to see it on the payslip'
 const EMPTY = { kind: 'e:bonus', amount: '', label: '', note: '' }
+// services/monthly_inputs.py: earnings over 0 up to 1 crore; deductions over 0 (compliance.py); days ±31 in halves
+const amountRule = (earning) => ({ required: true, label: 'Amount', number: true, minNum: 0.01, ...(earning ? { maxNum: 10000000 } : {}) })
+const Err = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
+const fixMore = (errs) => { if (errs.amount === '0.01 or more') errs.amount = 'More than 0'; return errs }
 
 export default function PersonInputs({ employeeId, year, month, currency }) {
   const qc = useQueryClient()
@@ -39,7 +44,36 @@ export default function PersonInputs({ employeeId, year, month, currency }) {
     setChanged(true)
     toast.success(`${msg}. ${AGAIN}`)
   }
-  const failed = (set, shown, fallback) => (e) => { const s = splitErrors(e, shown, fallback); set(s); toast.error(s.toast) }
+  const failed = (set, shown, fallback) => (e) => { const s = splitErrors(e, shown, fallback); set(s); toast.error(s.toast); focusFirstError() }
+  const editSubmit = (x) => (e) => {
+    e.preventDefault()
+    const f = fixMore(checkForm(edit, { amount: amountRule(true), label: { required: x.kind === 'other', requiredText: 'What is it for (shown on the payslip)?', max: 80 }, note: { max: 300 } }))
+    setEditErr({ fields: f, text: '' })
+    if (Object.keys(f).length) { focusFirstError(); return }
+    editM.mutate(edit)
+  }
+  const daysSubmit = (e) => {
+    e.preventDefault()
+    const f = checkForm(days, { days: { label: 'Days', number: true, minNum: -31, maxNum: 31 } })
+    if (!f.days && days.days !== '' && Math.abs(Number(days.days) * 2 - Math.round(Number(days.days) * 2)) > 1e-9) f.days = 'Whole or half days (e.g. 1, 0.5, -1.5)'
+    if (!f.days && Number(days.days) && days.reason.trim().length < 3) f.reason = 'Why (shown on the payslip), e.g. Camera missed 14 Oct'
+    if (f.days === '-31 or more') f.days = 'At most 31 days either way'
+    setDaysErr({ fields: f, text: '' })
+    if (Object.keys(f).length) { focusFirstError(); return }
+    daysM.mutate({ days: days.days === '' ? null : Number(days.days), reason: days.reason || null })
+  }
+  const addSubmit = (e) => {
+    e.preventDefault()
+    const side = add.kind.split(':')[0]
+    const f = fixMore(checkForm(add, {
+      amount: amountRule(side === 'e'),
+      ...(add.kind === 'e:other' ? { label: { required: true, requiredText: 'What is it for (shown on the payslip)?', max: 80 } } : {}),
+      note: { required: add.kind === 'd:fine' || add.kind === 'd:damage', requiredText: 'Say what the fine or damage is for (the register shows it)', max: 300 },
+    }))
+    setAddErr({ fields: f, text: '' })
+    if (Object.keys(f).length) { focusFirstError(); return }
+    addM.mutate(add)
+  }
 
   const addM = useMutation({
     mutationFn: ({ kind, amount, label, note }) => {
@@ -81,8 +115,8 @@ export default function PersonInputs({ employeeId, year, month, currency }) {
   return (
     <div className="card p-5 space-y-4" data-testid="person-inputs">
       <div>
-        <h2 className="text-base font-semibold text-slate-800">This month's inputs</h2>
-        <p className="text-xs text-slate-500">{v.name}{v.code ? ` · ${v.code}` : ''}: one-time pay for {new Date(v.year, v.month - 1, 15).toLocaleString('en', { month: 'long' })} {v.year}, kept for every compute and Run payroll.</p>
+        <h2 className="text-base font-semibold text-slate-800">This Month's Inputs</h2>
+        <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.name}{v.code ? ` · ${v.code}` : ''}: one-time pay for {new Date(v.year, v.month - 1, 15).toLocaleString('en', { month: 'long' })} {v.year}, kept for every compute and Run payroll.</p>
       </div>
       {final && (
         <p className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800" data-testid="person-inputs-final">
@@ -98,19 +132,22 @@ export default function PersonInputs({ employeeId, year, month, currency }) {
             <ul className="divide-y divide-slate-50 text-sm" data-testid="person-inputs-earnings">
               {v.earnings.map((x) => (edit?.id === x.id ? (
                 <li key={x.id} className="py-2">
-                  <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end" onSubmit={(e) => { e.preventDefault(); editM.mutate(edit) }}>
-                    <div><label className="label" htmlFor={`ed-amount-${x.id}`}>Amount</label>
-                      <input id={`ed-amount-${x.id}`} type="number" step="0.01" min="0" required className="input" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} />
-                      {editErr.fields.amount && <p className="text-xs text-red-600 mt-1">{editErr.fields.amount}</p>}</div>
-                    <div><label className="label" htmlFor={`ed-label-${x.id}`}>{x.kind === 'other' ? 'What for (on the payslip)' : 'Label'}</label>
-                      <input id={`ed-label-${x.id}`} className="input" maxLength={80} required={x.kind === 'other'} value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />
-                      {editErr.fields.label && <p className="text-xs text-red-600 mt-1">{editErr.fields.label}</p>}</div>
-                    <div className="flex gap-1">
-                      <button type="submit" className="btn-primary text-xs">Save</button>
+                  <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end" noValidate onSubmit={editSubmit(x)}>
+                    <div><label className="label label-req" htmlFor={`ed-amount-${x.id}`}>Amount</label>
+                      <input id={`ed-amount-${x.id}`} type="number" step="0.01" min="0" max="10000000" inputMode="decimal" required className="input" value={edit.amount}
+                        onChange={(e) => { setEdit({ ...edit, amount: e.target.value }); setEditErr((r) => ({ ...r, fields: { ...r.fields, amount: undefined } })) }} {...invalidProps(`ed-amount-${x.id}`, editErr.fields.amount)} />
+                      <Err id={`ed-amount-${x.id}`} text={editErr.fields.amount} /></div>
+                    <div><label className={x.kind === 'other' ? 'label label-req' : 'label'} htmlFor={`ed-label-${x.id}`}>{x.kind === 'other' ? 'What for (on the payslip)' : 'Label'}</label>
+                      <input id={`ed-label-${x.id}`} className="input" maxLength={80} required={x.kind === 'other'} value={edit.label}
+                        onChange={(e) => { setEdit({ ...edit, label: e.target.value }); setEditErr((r) => ({ ...r, fields: { ...r.fields, label: undefined } })) }} {...invalidProps(`ed-label-${x.id}`, editErr.fields.label)} />
+                      <Err id={`ed-label-${x.id}`} text={editErr.fields.label} /></div>
+                    <div className="flex flex-wrap gap-1">
+                      <button type="submit" className="btn-primary text-xs" disabled={editM.isPending}>{editM.isPending ? 'Saving…' : 'Save'}</button>
                       <button type="button" className="btn-secondary text-xs" onClick={() => { setEdit(null); setEditErr({ fields: {}, text: '' }) }}>Cancel</button>
                     </div>
                     <div className="sm:col-span-3"><label className="label" htmlFor={`ed-note-${x.id}`}>Note</label>
-                      <input id={`ed-note-${x.id}`} className="input" maxLength={300} value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></div>
+                      <input id={`ed-note-${x.id}`} className="input" maxLength={300} value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} {...invalidProps(`ed-note-${x.id}`, editErr.fields.note)} />
+                      <Err id={`ed-note-${x.id}`} text={editErr.fields.note} /></div>
                     <div className="sm:col-span-3"><FormError text={editErr.text} /></div>
                   </form>
                 </li>
@@ -159,15 +196,16 @@ export default function PersonInputs({ employeeId, year, month, currency }) {
                     onClick={() => daysM.mutate({ days: null, reason: null })}><Trash2 size={12} aria-hidden="true" /> Clear</button>
                 </p>
               ) : <p className="text-sm text-slate-400 mb-2">No correction.</p>}
-              <form className="grid gap-2 sm:grid-cols-[8rem_1fr_auto] items-end"
-                onSubmit={(e) => { e.preventDefault(); daysM.mutate({ days: days.days === '' ? null : Number(days.days), reason: days.reason || null }) }}>
+              <form className="grid gap-2 sm:grid-cols-[8rem_1fr_auto] items-end" noValidate onSubmit={daysSubmit}>
                 <div><label className="label" htmlFor="pi-days">Paid days ±</label>
-                  <input id="pi-days" type="number" step="0.5" className="input" required value={days.days} onChange={(e) => setDays({ ...days, days: e.target.value })} />
-                  {daysErr.fields.days && <p className="text-xs text-red-600 mt-1">{daysErr.fields.days}</p>}</div>
+                  <input id="pi-days" type="number" step="0.5" min="-31" max="31" inputMode="decimal" className="input" required value={days.days}
+                    onChange={(e) => { setDays({ ...days, days: e.target.value }); setDaysErr({ fields: {}, text: '' }) }} {...invalidProps('pi-days', daysErr.fields.days)} />
+                  <Err id="pi-days" text={daysErr.fields.days} /></div>
                 <div><label className="label" htmlFor="pi-days-reason">Reason (shown on the payslip)</label>
-                  <input id="pi-days-reason" className="input" maxLength={200} placeholder="e.g. Camera missed 14 Oct" value={days.reason} onChange={(e) => setDays({ ...days, reason: e.target.value })} />
-                  {daysErr.fields.reason && <p className="text-xs text-red-600 mt-1">{daysErr.fields.reason}</p>}</div>
-                <button type="submit" className="btn-secondary">{v.days ? 'Change' : 'Set'}</button>
+                  <input id="pi-days-reason" className="input" maxLength={200} placeholder="e.g. Camera missed 14 Oct" value={days.reason}
+                    onChange={(e) => { setDays({ ...days, reason: e.target.value }); setDaysErr((r) => ({ ...r, fields: { ...r.fields, reason: undefined } })) }} {...invalidProps('pi-days-reason', daysErr.fields.reason)} />
+                  <Err id="pi-days-reason" text={daysErr.fields.reason} /></div>
+                <button type="submit" className="btn-secondary">{daysM.isPending ? 'Saving…' : v.days ? 'Change' : 'Set'}</button>
                 <p className="sm:col-span-3 text-xs text-slate-400">Half days allowed (e.g. +1.5 or −0.5). Changes pay only, never attendance. 0 removes it.</p>
                 <div className="sm:col-span-3"><FormError text={daysErr.text} /></div>
               </form>
@@ -175,26 +213,29 @@ export default function PersonInputs({ employeeId, year, month, currency }) {
           )}
         </div>
 
-        <form className="border-t border-slate-100 pt-3 grid gap-2 sm:grid-cols-[1fr_8rem_1.5fr_auto] items-end" data-testid="person-inputs-add"
-          onSubmit={(e) => { e.preventDefault(); addM.mutate(add) }}>
-          <div><label className="label" htmlFor="pi-kind">Type</label>
+        <form className="border-t border-slate-100 pt-3 grid gap-2 sm:grid-cols-[1fr_8rem_1.5fr_auto] items-end" data-testid="person-inputs-add" noValidate
+          onSubmit={addSubmit}>
+          <div><label className="label label-req" htmlFor="pi-kind">Type</label>
             <select id="pi-kind" className="input" value={add.kind} onChange={(e) => { setAdd({ ...add, kind: e.target.value }); setAddErr({ fields: {}, text: '' }) }}>
               <optgroup label="Earnings">{KINDS.filter(([k]) => k.startsWith('e:')).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
               <optgroup label="Deductions">{KINDS.filter(([k]) => k.startsWith('d:')).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
             </select></div>
-          <div><label className="label" htmlFor="pi-amount">Amount</label>
-            <input id="pi-amount" type="number" step="0.01" min="0" required className="input" value={add.amount} onChange={(e) => setAdd({ ...add, amount: e.target.value })} />
-            {fe.amount && <p className="text-xs text-red-600 mt-1">{fe.amount}</p>}</div>
+          <div><label className="label label-req" htmlFor="pi-amount">Amount</label>
+            <input id="pi-amount" type="number" step="0.01" min="0" max={kindSide === 'e' ? 10000000 : undefined} inputMode="decimal" required className="input" value={add.amount}
+              onChange={(e) => { setAdd({ ...add, amount: e.target.value }); setAddErr((r) => ({ ...r, fields: { ...r.fields, amount: undefined } })) }} {...invalidProps('pi-amount', fe.amount)} />
+            <Err id="pi-amount" text={fe.amount} /></div>
           {isOtherEarning ? (
-            <div><label className="label" htmlFor="pi-label">What for (on the payslip)</label>
-              <input id="pi-label" className="input" maxLength={80} required value={add.label} onChange={(e) => setAdd({ ...add, label: e.target.value })} />
-              {fe.label && <p className="text-xs text-red-600 mt-1">{fe.label}</p>}</div>
+            <div><label className="label label-req" htmlFor="pi-label">What for (on the payslip)</label>
+              <input id="pi-label" className="input" maxLength={80} required value={add.label}
+                onChange={(e) => { setAdd({ ...add, label: e.target.value }); setAddErr((r) => ({ ...r, fields: { ...r.fields, label: undefined } })) }} {...invalidProps('pi-label', fe.label)} />
+              <Err id="pi-label" text={fe.label} /></div>
           ) : (
-            <div><label className="label" htmlFor="pi-note">{kindSide === 'd' ? `What for${needsNote ? ' (required)' : ''}` : 'Note'}</label>
-              <input id="pi-note" className="input" maxLength={300} required={needsNote} value={add.note} onChange={(e) => setAdd({ ...add, note: e.target.value })} />
-              {fe.note && <p className="text-xs text-red-600 mt-1">{fe.note}</p>}</div>
+            <div><label className={needsNote ? 'label label-req' : 'label'} htmlFor="pi-note">{kindSide === 'd' ? 'What for' : 'Note'}</label>
+              <input id="pi-note" className="input" maxLength={300} required={needsNote} value={add.note}
+                onChange={(e) => { setAdd({ ...add, note: e.target.value }); setAddErr((r) => ({ ...r, fields: { ...r.fields, note: undefined } })) }} {...invalidProps('pi-note', fe.note)} />
+              <Err id="pi-note" text={fe.note} /></div>
           )}
-          <button type="submit" className="btn-primary">{addM.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} aria-hidden="true" />} Add</button>
+          <button type="submit" className="btn-primary">{addM.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} aria-hidden="true" />} {addM.isPending ? 'Adding…' : 'Add'}</button>
           <div className="sm:col-span-4"><FormError text={addErr.text} testid="person-inputs-error" /></div>
         </form>
       </fieldset>

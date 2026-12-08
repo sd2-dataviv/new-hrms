@@ -62,6 +62,9 @@ def compute_payroll(
         warnings.append(f"The attendance for {month_range(year, month)[0]:%B %Y} is not signed off yet: "
                         "corrections or exceptions may still change it (Timesheets page).")
     record.warnings = warnings
+    log_action(db, "payroll_computed", current_user.id,                       # 37 A4
+               {"employee_id": employee_id, "year": year, "month": month, "gross": record.gross_salary,
+                "net": record.net_salary}, resource_type="payroll_record", resource_id=record.id)
     # Phase 6 C: show the Hijri month on the payslip when the employee's entity has it on
     from app.services import india_compliance, org_scope
     ent = org_scope.entity_of(db, record.employee) if record.employee else None
@@ -182,7 +185,10 @@ def get_run(run_id: int, db: Session = Depends(get_db), current_user: Employee =
 def finalise(payload: FinaliseIn, request: Request, db: Session = Depends(get_db),
              current_user: Employee = Depends(require_pay_hr)):
     """Draft -> final: locked, shown to the employee, used by the monthly files."""
-    done = payroll_run.finalise(db, payload.record_ids, current_user)
+    try:
+        done = payroll_run.finalise(db, payload.record_ids, current_user)
+    except payroll_run.NegativeNet as e:
+        raise HTTPException(status_code=409, detail=str(e))
     from app.services import messaging
     for r in done:
         from app.services.notification_service import notify

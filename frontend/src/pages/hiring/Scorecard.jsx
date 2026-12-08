@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, Lock, Save, Send } from 'lucide-react'
+import { ArrowLeft, ClipboardCheck, Loader2, Lock, Save, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
+import { checkForm, focusFirstError, invalidProps } from '../../services/validate'
 import { fmtWhen } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import { Badge } from '../../components/hiringCommon'
@@ -13,7 +15,7 @@ import { IvStatusBadge, ModeText, RECS, RecBadge, nameList } from './interviewCo
 
 const SCORE_TEXT = { 1: 'Poor', 2: 'Below the bar', 3: 'Meets the bar', 4: 'Good', 5: 'Excellent' }
 
-function ScoreRadios({ name, legend, value, onChange, disabled, testid }) {
+function ScoreRadios({ name, legend, value, onChange, disabled, testid, error }) {
   return (
     <fieldset disabled={disabled} data-testid={testid}>
       <legend className="sr-only">{legend}</legend>
@@ -22,7 +24,7 @@ function ScoreRadios({ name, legend, value, onChange, disabled, testid }) {
           <label key={n} title={SCORE_TEXT[n]} className={`relative inline-flex items-center justify-center min-h-10 min-w-10 rounded-md border text-sm font-medium cursor-pointer
             has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:disabled]:cursor-default
             ${value === n ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
-            <input type="radio" className="sr-only" name={name} value={n} checked={value === n} onChange={() => onChange(n)} aria-label={`${n}: ${SCORE_TEXT[n]}`} />
+            <input type="radio" className="sr-only" name={name} value={n} checked={value === n} onChange={() => onChange(n)} aria-label={`${n}: ${SCORE_TEXT[n]}`} {...invalidProps(name, error)} />
             {n}
           </label>
         ))}
@@ -61,7 +63,7 @@ function Others({ cards }) {
   if (!cards.length) return null
   return (
     <section className="card p-4 space-y-2" aria-labelledby="sc-others-h">
-      <h3 id="sc-others-h" className="text-sm font-semibold text-slate-900">Other interviewers' scorecards <span className="font-normal text-slate-400">(read-only)</span></h3>
+      <h3 id="sc-others-h" className="text-sm font-semibold text-slate-900">Other Interviewers' Scorecards <span className="font-normal text-slate-400">(read-only)</span></h3>
       {cards.map((c) => <CardView key={c.id} card={c} title={c.interviewer || `#${c.interviewer_id}`} />)}
     </section>
   )
@@ -72,7 +74,7 @@ function Header({ iv, back }) {
     <div className="card p-4 flex flex-wrap items-start gap-3" data-testid="scorecard-header">
       <Link to={back} className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10 inline-flex items-center justify-center" aria-label="Back to interviews"><ArrowLeft size={18} /></Link>
       <div className="flex-1 min-w-0 space-y-0.5">
-        <h2 className="text-lg font-semibold text-slate-900">{iv.applicant.name} <span className="font-normal text-slate-500">· {iv.round_no}. {iv.round_name}</span></h2>
+        <h2 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{iv.applicant.name} <span className="font-normal text-slate-500">· {iv.round_no}. {iv.round_name}</span></h2>
         <p className="text-sm text-slate-600">{iv.vacancy.title} <span className="font-mono text-xs" dir="ltr">{iv.vacancy.code}</span> · {iv.label} <span className="text-slate-400">({iv.timezone})</span> · {iv.minutes} min</p>
         <p className="text-sm flex flex-wrap gap-x-3"><ModeText mode={iv.mode} place={iv.place} /><span className="text-slate-600">{nameList(iv.interviewers) || 'No interviewer set'}</span></p>
       </div>
@@ -93,19 +95,28 @@ function Form({ data, readOnly }) {
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
   const upd = (i, patch) => { setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x))); setErr('') }
+  // Submitting needs the overall mark and a recommendation (as the server checks)
+  const send = (submit) => {
+    const es = checkForm({ overall, rec, note }, {
+      ...(submit ? { overall: { required: true, requiredText: 'Give the overall mark to submit' }, rec: { required: true, requiredText: 'Pick a recommendation to submit' } } : {}),
+      note: { max: 4000 },
+    })
+    if (Object.keys(es).length) { setErrs({ ...(es.rec ? { recommendation: es.rec } : {}), ...(es.overall ? { overall: es.overall } : {}), ...(es.note ? { note: es.note } : {}) }); focusFirstError(); return }
+    save.mutate(submit)
+  }
   const save = useMutation({
     mutationFn: (submit) => api.put(`/api/recruit/interviews/${iv.id}/scorecard`, {
       ratings: rows.map((r) => ({ criterion: r.criterion, score: r.score, note: r.note.trim() || null })),
       overall, recommendation: rec || null, note: note.trim() || null, submit,
     }).then((r) => r.data),
     onSuccess: (_, submit) => { qc.invalidateQueries({ queryKey: ['hiring'] }); setErrs({}); toast.success(submit ? 'Scorecard submitted' : 'Saved') },
-    onError: (e) => { const x = splitErrors(e, (k) => k === 'overall' || k === 'recommendation' || k.startsWith('ratings'), 'Could not save the scorecard'); setErrs(x.fields); setErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, (k) => k === 'overall' || k === 'recommendation' || k === 'note' || k.startsWith('ratings'), 'Could not save the scorecard'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const submitted = sc?.submitted_at
   return (
-    <form className="card p-4 space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(true) }} data-testid="scorecard-form">
+    <form className="card p-4 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); send(true) }} data-testid="scorecard-form">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-slate-900 me-auto">My scorecard</h3>
+        <h3 className="text-sm font-semibold text-slate-900 me-auto">My Scorecard</h3>
         {readOnly && <Badge testid="scorecard-readonly"><Lock size={11} aria-hidden="true" /> Read-only</Badge>}
         {submitted && <Badge tone="green" testid="scorecard-submitted">Submitted {fmtWhen(submitted)}</Badge>}
       </div>
@@ -116,8 +127,8 @@ function Form({ data, readOnly }) {
               <div className="space-y-1.5">
                 <p className="text-sm font-medium text-slate-800" id={`sc-c-${i}`}>{r.criterion}</p>
                 <label className="sr-only" htmlFor={`sc-note-${i}`}>Note on {r.criterion}</label>
-                <input id={`sc-note-${i}`} className="input text-sm" placeholder="Note (optional)" maxLength={500} value={r.note} onChange={(e) => upd(i, { note: e.target.value })} disabled={readOnly} />
-                {(errs[`ratings.${i}.score`] || errs[`ratings.${i}.criterion`]) && <p className="text-xs text-red-700" role="alert">{errs[`ratings.${i}.score`] || errs[`ratings.${i}.criterion`]}</p>}
+                <input id={`sc-note-${i}`} className="input text-sm" placeholder="Note (optional)" maxLength={500} value={r.note} onChange={(e) => upd(i, { note: e.target.value })} disabled={readOnly} {...invalidProps(`sc-note-${i}`, errs[`ratings.${i}.note`])} />
+                {(errs[`ratings.${i}.score`] || errs[`ratings.${i}.criterion`] || errs[`ratings.${i}.note`]) && <p id={`sc-note-${i}-error`} className="field-error" role="alert">{errs[`ratings.${i}.score`] || errs[`ratings.${i}.criterion`] || errs[`ratings.${i}.note`]}</p>}
               </div>
               <ScoreRadios name={`sc-score-${i}`} legend={`${r.criterion} score`} value={r.score} onChange={(n) => upd(i, { score: n })} disabled={readOnly} testid={`scorecard-score-${i}`} />
             </li>
@@ -126,35 +137,36 @@ function Form({ data, readOnly }) {
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <p className="label" aria-hidden="true">Overall</p>
-          <ScoreRadios name="sc-overall" legend="Overall" value={overall} onChange={(n) => { setOverall(n); setErrs((x) => ({ ...x, overall: '' })) }} disabled={readOnly} testid="scorecard-overall" />
-          {errs.overall && <p className="text-xs text-red-700 mt-1" role="alert">{errs.overall}</p>}
+          <p className="label label-req" aria-hidden="true">Overall</p>
+          <ScoreRadios name="sc-overall" legend="Overall" value={overall} onChange={(n) => { setOverall(n); setErrs((x) => ({ ...x, overall: '' })) }} disabled={readOnly} testid="scorecard-overall" error={errs.overall} />
+          {errs.overall && <p id="sc-overall-error" className="field-error" role="alert">{errs.overall}</p>}
         </div>
         <fieldset disabled={readOnly}>
-          <legend className="label">Recommendation</legend>
+          <legend className="label label-req">Recommendation</legend>
           <div className="flex flex-wrap gap-1.5" data-testid="scorecard-recommendation">
             {Object.entries(RECS).map(([k, [l]]) => (
               <label key={k} className={`flex items-center gap-1.5 rounded-md border px-2.5 min-h-10 text-sm cursor-pointer ${rec === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
-                <input type="radio" name="sc-rec" value={k} checked={rec === k} onChange={() => { setRec(k); setErrs((x) => ({ ...x, recommendation: '' })) }} /> {l}
+                <input type="radio" name="sc-rec" value={k} checked={rec === k} onChange={() => { setRec(k); setErrs((x) => ({ ...x, recommendation: '' })) }} {...invalidProps('sc-rec', errs.recommendation)} /> {l}
               </label>
             ))}
           </div>
-          {errs.recommendation && <p className="text-xs text-red-700 mt-1" role="alert">{errs.recommendation}</p>}
+          {errs.recommendation && <p id="sc-rec-error" className="field-error" role="alert">{errs.recommendation}</p>}
         </fieldset>
       </div>
       <div>
         <label className="label" htmlFor="sc-note">Note</label>
-        <textarea id="sc-note" className="input" rows={3} maxLength={4000} value={note} onChange={(e) => setNote(e.target.value)} disabled={readOnly} data-testid="scorecard-note" />
+        <textarea id="sc-note" className="input" rows={3} maxLength={4000} value={note} onChange={(e) => { setNote(e.target.value); setErrs((x) => ({ ...x, note: '' })) }} disabled={readOnly} data-testid="scorecard-note" {...invalidProps('sc-note', errs.note)} />
+        {errs.note && <p id="sc-note-error" className="field-error" role="alert">{errs.note}</p>}
       </div>
       <FormError text={err} />
       {!readOnly && (
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={() => save.mutate(false)} disabled={save.isPending} data-testid="scorecard-save">
-            {save.isPending && save.variables === false ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {submitted ? 'Save changes' : 'Save draft'}
+          <button type="button" className="btn-secondary" onClick={() => send(false)} disabled={save.isPending} data-testid="scorecard-save">
+            {save.isPending && save.variables === false ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <><Save size={15} /> {submitted ? 'Save Changes' : 'Save Draft'}</>}
           </button>
           {!submitted && (
             <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="scorecard-submit">
-              {save.isPending && save.variables === true ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Submit
+              {save.isPending && save.variables === true ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <><Send size={15} /> Submit</>}
             </button>
           )}
         </div>
@@ -178,7 +190,7 @@ export default function Scorecard({ my = false }) {
         <p className="card p-4 text-sm text-slate-600 flex items-center gap-2" role="status" data-testid="scorecard-readonly-note"><Lock size={15} aria-hidden="true" /> Read-only: only the interviewers on this interview (or HR) fill its scorecard.</p>
       ) : <Form key={d.scorecard?.id ?? 'new'} data={d} readOnly={d.interview.status === 'cancelled'} />}
       <Others cards={others} />
-      {d.read_only && !others.length && <p className="text-sm text-slate-500" data-testid="scorecard-none">No scorecard is submitted yet.</p>}
+      {d.read_only && !others.length && <div className="card"><EmptyState icon={ClipboardCheck} testid="scorecard-none" title="No Scorecards Yet" text="No scorecard is submitted yet. They show here once the interviewers send them." /></div>}
     </div>
   )
 }

@@ -11,8 +11,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CalendarClock, CheckCircle2, Download, Loader2, UserCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorText, fieldErrors } from '../services/errors'
-import { fmtDay } from './journeyCommon'
+import { errorText } from '../services/errors'
+import { fmtDay, FieldError, errProps } from './journeyCommon'
+import { focusFirstError } from '../services/validate'
+import { splitErrors, FormError } from './expenseCommon'
 
 const todayIso = () => {
   const d = new Date()
@@ -50,8 +52,9 @@ function Postpone({ c, onDone }) {
       onDone()
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      setErrors(Object.keys(f).length ? f : { form: errorText(e, 'Could not move the day') })
+      const r = splitErrors(e, ['joining_date', 'reason'], 'Could not move the day')
+      setErrors({ ...r.fields, form: r.text || undefined })
+      focusFirstError()
     },
   })
   const submit = (e) => {
@@ -62,32 +65,33 @@ function Postpone({ c, onDone }) {
     else if (day === c.joining_date) errs.joining_date = 'That is already the joining day.'
     if (!reason.trim()) errs.reason = 'Say why the day moves.'
     setErrors(errs)
-    if (!Object.keys(errs).length) save.mutate()
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
   }
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" data-testid="d1-postpone-form">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="d1-day" className="label">New joining day</label>
+          <label htmlFor="d1-day" className="label label-req">New joining day</label>
           <input id="d1-day" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} value={day}
             onChange={(e) => { setDay(e.target.value); setErrors((x) => ({ ...x, joining_date: undefined, form: undefined })) }}
-            aria-invalid={errors.joining_date ? true : undefined} aria-describedby={errors.joining_date ? 'd1-day-error' : undefined} />
-          {errors.joining_date && <p id="d1-day-error" className="text-xs text-red-600 mt-1">{errors.joining_date}</p>}
+            {...errProps('d1-day', errors.joining_date)} />
+          <FieldError id="d1-day-error" text={errors.joining_date} />
         </div>
         <div>
-          <label htmlFor="d1-reason" className="label">Why?</label>
+          <label htmlFor="d1-reason" className="label label-req">Why?</label>
           <input id="d1-reason" className="input min-h-11 sm:min-h-0" maxLength={300} value={reason} placeholder="e.g. Notice period at the old job"
             onChange={(e) => { setReason(e.target.value); setErrors((x) => ({ ...x, reason: undefined, form: undefined })) }}
-            aria-invalid={errors.reason ? true : undefined} aria-describedby={errors.reason ? 'd1-reason-error' : undefined} />
-          {errors.reason && <p id="d1-reason-error" className="text-xs text-red-600 mt-1">{errors.reason}</p>}
+            {...errProps('d1-reason', errors.reason)} />
+          <FieldError id="d1-reason-error" text={errors.reason} />
         </div>
       </div>
       <p className="text-xs text-slate-500">The onboarding steps move with the day. Tell {c.name.split(' ')[0]} the new day yourself.</p>
-      {errors.form && <p className="text-sm text-red-700" role="alert">{errors.form}</p>}
+      <FormError text={errors.form} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="d1-postpone-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Move the day
+          {save.isPending ? <><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Saving…</> : 'Move the Day'}
         </button>
       </div>
     </form>
@@ -110,13 +114,13 @@ function Hired({ c, result }) {
         <CheckCircle2 size={16} aria-hidden="true" />
         {result?.name || c.name} is an employee{result?.employee_code ? <> (<span className="font-mono" dir="ltr">{result.employee_code}</span>)</> : ''}.
         <Link to={`/employees/${result?.employee_id || c.employee_id}`} className="inline-flex items-center min-h-11 sm:min-h-0 font-medium text-brand-700 hover:underline"
-          data-testid="d1-open-employee">Open their page</Link>
+          data-testid="d1-open-employee">Open Their Page</Link>
       </p>
       {result?.batch_id && !taken && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900 space-y-2">
           <p>Their temporary password is on a login sheet you can download <b>once</b>. Give it to them on Day 1; they change it at the first sign-in.</p>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={get} disabled={busy} data-testid="d1-sheet">
-            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download the login sheet
+            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download the Login Sheet
           </button>
         </div>
       )}
@@ -130,7 +134,7 @@ function Hired({ c, result }) {
           <ul className="mt-1 space-y-1 text-sm text-red-900 list-disc ps-5">
             {result.followups.map((f, i) => <li key={f.task_id || i}><b>{f.title}</b>{f.help ? `: ${f.help}` : ''}</li>)}
           </ul>
-          {result.journey_id && <Link to={`/journeys/${result.journey_id}`} className="text-sm font-medium text-brand-700 hover:underline">Open the journey</Link>}
+          {result.journey_id && <Link to={`/journeys/${result.journey_id}`} className="text-sm font-medium text-brand-700 hover:underline">Open the Journey</Link>}
         </div>
       )}
     </div>
@@ -179,7 +183,7 @@ export default function DayOneCard({ c }) {
               ? <span className="text-slate-500">· becomes an employee by itself at 00:05 site time that day</span>
               : <span className="text-slate-500">· hired on that day once pre-boarding is complete</span>}
           </p>
-          {check.isLoading && <p className="text-sm text-slate-500 flex items-center gap-1.5"><Loader2 size={14} className="animate-spin" /> Checking…</p>}
+          {check.isLoading && <p className="text-sm text-slate-500 flex items-center gap-1.5"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Checking…</p>}
           {check.isError && <p className="text-sm text-red-700" role="alert">{errorText(check.error, 'Could not check the hire')}</p>}
           {k && (
             <div className="text-sm space-y-1.5" data-testid="d1-check">
@@ -194,9 +198,9 @@ export default function DayOneCard({ c }) {
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-900" role="alert" data-testid="d1-problems">
                   <p className="font-medium">The hire would be refused:</p>
                   <ul className="list-disc ps-5">{k.problems.map((t) => <li key={t}>{t}</li>)}</ul>
-                  {k.problems.some((t) => /code series/i.test(t)) && (
-                    <Link to="/organisation?tab=entities" className="mt-1 inline-flex min-h-11 sm:min-h-0 items-center font-medium text-brand-700 hover:underline"
-                      data-testid="d1-setup-codes">Set up the employee codes</Link>
+                  {(k.code_series_link || k.problems.some((t) => /code series/i.test(t))) && (
+                    <Link to={k.code_series_link || '/organisation?tab=entities'} className="mt-1 inline-flex min-h-11 sm:min-h-0 items-center font-medium text-brand-700 hover:underline"
+                      data-testid="d1-setup-codes">Set Up the Employee Codes</Link>
                   )}
                 </div>
               )}
@@ -213,25 +217,25 @@ export default function DayOneCard({ c }) {
                 onboarding steps start at once, and payroll counts from {early || isToday ? 'today' : fmtDay(c.joining_date)}.
               </p>
               <div className="flex flex-col-reverse sm:flex-row gap-2">
-                <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirm(false)}>Not yet</button>
+                <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirm(false)}>Not Yet</button>
                 <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={hire.isPending}
                   onClick={() => hire.mutate()} data-testid="d1-hire-confirm">
-                  {hire.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Yes, hire {first}
+                  {hire.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Yes, Hire {first}
                 </button>
               </div>
             </div>
           ) : (
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
               <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={!k?.can_hire}
                 onClick={() => { setErr(''); setConfirm(true) }} data-testid="d1-hire" aria-describedby={!k?.can_hire ? 'd1-hire-why' : undefined}>
-                <UserCheck size={15} aria-hidden="true" /> Hire now
+                <UserCheck size={15} aria-hidden="true" /> Hire Now
               </button>
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMoving(true)} data-testid="d1-postpone">
                 <CalendarClock size={15} aria-hidden="true" /> Postpone
               </button>
               {k && !k.can_hire && (
                 <p id="d1-hire-why" className="text-xs text-slate-500 self-center">
-                  {c.status !== 'ready' ? 'Hire now opens once everything above is done.' : 'Fix the problems above first.'}
+                  {c.status !== 'ready' ? 'Hire Now opens once everything above is done.' : 'Fix the problems above first.'}
                 </p>
               )}
             </div>

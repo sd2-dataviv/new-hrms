@@ -303,6 +303,8 @@ class VacancyIn(BaseModel):
 
 class StatusIn(BaseModel):
     status: str
+    reject_open: bool = False
+    message: Optional[str] = Field(None, max_length=1000)
 
 
 def _vac_for(db: Session, user: Employee, vid: int) -> Vacancy:
@@ -354,7 +356,7 @@ def update_vacancy(vid: int, body: VacancyIn, db: Session = Depends(get_db), use
 @router.post("/vacancies/{vid}/status")
 def vacancy_status(vid: int, body: StatusIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     v = get_or_404(db, Vacancy, vid, "Vacancy")
-    return vac_svc.vacancy_view(db, vac_svc.vacancy_status(db, user, v, body.status))
+    return vac_svc.vacancy_view(db, vac_svc.vacancy_status(db, user, v, body.status, body.reject_open, body.message))
 
 
 @router.post("/vacancies/{vid}/draft")

@@ -11,6 +11,8 @@ import LoadingSpinner from './LoadingSpinner'
 import { downloadFile, dateText } from './taxCommon'
 import { FormError, splitErrors } from './expenseCommon'
 import { fmtWhen } from './journeyCommon'
+import EmptyState from './EmptyState'
+import { checkForm, checkField, focusFirstError } from '../services/validate'
 
 /* Payroll → Payouts (26 A): pay salaries through an approved payment batch (a bank file or RazorpayX payouts). */
 
@@ -54,7 +56,7 @@ function ModeChip({ mode }) {
   return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${mode === 'payout' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-700'}`}>{MODE[mode] || mode}</span>
 }
 function FieldMsg({ id, text }) {
-  return text ? <p id={id} className="text-xs text-red-600 mt-1">{text}</p> : null
+  return text ? <p id={id} className="field-error" role="alert">{text}</p> : null
 }
 const errProps = (id, text) => ({ 'aria-invalid': text ? true : undefined, 'aria-describedby': text ? `${id}-error` : undefined })
 
@@ -73,10 +75,10 @@ export default function Payouts() {
   return (
     <div className="space-y-5" data-testid="payouts">
       {!batchId && (
-        <div className="flex gap-1" role="tablist" aria-label="Payouts">
-          {[['batches', 'Payment batches'], ['settings', 'Settings']].map(([k, l]) => (
+        <div className="flex gap-1 overflow-x-auto whitespace-nowrap" role="tablist" aria-label="Payouts">
+          {[['batches', 'Payment Batches'], ['settings', 'Settings']].map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k === 'settings' ? { view: k } : {})}
-              className={`px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
+              className={`shrink-0 px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
           ))}
         </div>
       )}
@@ -109,7 +111,7 @@ function BatchList({ onOpen, start }) {
         <span className="flex-1" />
         {!adding && (
           <button type="button" className="btn-primary" onClick={() => setAdding(true)} data-testid="payout-new">
-            <Plus size={15} aria-hidden="true" /> New payment batch
+            <Plus size={15} aria-hidden="true" /> New Payment Batch
           </button>
         )}
       </div>
@@ -119,7 +121,8 @@ function BatchList({ onOpen, start }) {
         {list.isLoading ? <LoadingSpinner /> : list.isError ? (
           <div className="p-4"><LoadError compact error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the payment batches" /></div>
         ) : !list.data?.length ? (
-          <p className="p-4 text-sm text-slate-400" data-testid="payout-empty">No payment batches{status ? ' with this status' : ''} yet.</p>
+          <EmptyState icon={Send} title={status ? 'No Payment Batches With This Status' : 'No Payment Batches Yet'} testid="payout-empty"
+            text={status ? 'Pick another status above.' : 'Prepare a batch to pay salaries, bills, advances or claims; another pay HR person approves it.'} />
         ) : (
           <table className="w-full text-sm min-w-[960px]" data-testid="payout-batches">
             <thead className="table-head"><tr>
@@ -131,7 +134,7 @@ function BatchList({ onOpen, start }) {
               {list.data.map((b) => (
                 <tr key={b.id} className="cursor-pointer hover:bg-slate-50" onClick={() => onOpen(b.id)} data-testid={`payout-batch-${b.id}`}>
                   <td className={td}>
-                    <button type="button" className="font-medium text-brand-700 hover:underline text-start" onClick={(e) => { e.stopPropagation(); onOpen(b.id) }}>{b.label}</button>
+                    <button type="button" className="block max-w-[16rem] truncate font-medium text-brand-700 hover:underline text-start" title={b.label} onClick={(e) => { e.stopPropagation(); onOpen(b.id) }}>{b.label}</button>
                     <span className="block text-xs text-slate-400">#{b.id}</span>
                   </td>
                   <td className={td}><ModeChip mode={b.mode} /></td>
@@ -183,18 +186,28 @@ function NewBatchForm({ source, onCancel, onCreated }) {
       toast.success(`Prepared ${b.label}: ${countText(b)}`)
       onCreated(b.id)
     },
-    onError: (e) => { const s = splitErrors(e, BATCH_FIELDS, 'Could not prepare the batch'); setErrs({ fields: s.fields, text: s.text }) },
+    onError: (e) => { const s = splitErrors(e, BATCH_FIELDS, 'Could not prepare the batch'); setErrs({ fields: s.fields, text: s.text }); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    setErrs({ fields: {}, text: '' })
+    // services/payouts.py: the month 2000–2100, a final off-cycle run, both release dates; a note up to 300
+    const f = checkForm(form, {
+      ...(form.source === 'month' ? { year: { required: true, label: 'Year', number: true, integer: true, minNum: 2000, maxNum: 2100 } } : {}),
+      ...(form.source === 'offcycle' ? { offcycle_id: { required: true, requiredText: 'Pick a final off-cycle run' } } : {}),
+      ...(form.source === 'released' ? {
+        released_from: { required: true, requiredText: 'The day releases start from' },
+        released_to: { required: true, requiredText: 'The last day', minDate: form.released_from || undefined, minDateText: 'On or after the start date' },
+      } : {}),
+      note: { max: 300 },
+    })
+    setErrs({ fields: f, text: '' })
+    if (Object.keys(f).length) { focusFirstError(); return }
     const [kind, id] = form.scope.split(':')
     const b = { source: form.source, mode: form.mode, note: form.note.trim() || null }
     if (form.source === 'month') {
       Object.assign(b, { year: Number(form.year), month: Number(form.month),
         entity_id: kind === 'e' ? Number(id) : null, location_id: kind === 's' ? Number(id) : null })
     } else if (form.source === 'offcycle') {
-      if (!form.offcycle_id) { setErrs({ fields: { offcycle_id: 'Pick a final off-cycle run' }, text: '' }); return }
       b.offcycle_id = Number(form.offcycle_id)
     } else if (PICKS_COMPANY.includes(form.source)) {
       if (form.bill_entity) b.entity_id = Number(form.bill_entity)
@@ -209,11 +222,11 @@ function NewBatchForm({ source, onCancel, onCreated }) {
   return (
     <form className="card p-5 space-y-4" onSubmit={submit} noValidate data-testid="payout-form" aria-label="New payment batch">
       <div>
-        <h3 className="font-semibold text-slate-900">New payment batch</h3>
+        <h3 className="font-semibold text-slate-900">New Payment Batch</h3>
         <p className="text-xs text-slate-500">You prepare it; another pay HR person approves it with their 2-step code before anything is paid.</p>
       </div>
       <fieldset>
-        <legend className="label">What it pays</legend>
+        <legend className="label label-req">What it pays</legend>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="What it pays">
           {SOURCES.map(([k, l, help]) => (
             <label key={k} htmlFor={`pb-source-${k}`} className={`flex items-start gap-2 rounded-lg border p-3 text-sm cursor-pointer ${form.source === k ? 'border-brand-500 bg-brand-50/40' : 'border-slate-200'}`}>
@@ -228,15 +241,17 @@ function NewBatchForm({ source, onCancel, onCreated }) {
       {form.source === 'month' && (
         <div className="grid gap-3 sm:grid-cols-[1.2fr_0.8fr_2fr]">
           <div>
-            <label className="label" htmlFor="pb-month">Month</label>
+            <label className="label label-req" htmlFor="pb-month">Month</label>
             <select id="pb-month" className="input" value={form.month} onChange={(e) => set('month', e.target.value)} disabled={busy} {...errProps('pb-month', fe.month)}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
             <FieldMsg id="pb-month-error" text={fe.month} />
           </div>
           <div>
-            <label className="label" htmlFor="pb-year">Year</label>
-            <input id="pb-year" type="number" className="input" value={form.year} onChange={(e) => set('year', e.target.value)} disabled={busy} />
+            <label className="label label-req" htmlFor="pb-year">Year</label>
+            <input id="pb-year" type="number" inputMode="numeric" min={2000} max={2100} step={1} className="input" value={form.year}
+              onChange={(e) => set('year', e.target.value)} disabled={busy} {...errProps('pb-year', fe.year)} />
+            <FieldMsg id="pb-year-error" text={fe.year} />
           </div>
           <div>
             <label className="label" htmlFor="pb-scope">Who</label>
@@ -252,7 +267,7 @@ function NewBatchForm({ source, onCancel, onCreated }) {
       )}
       {form.source === 'offcycle' && (
         <div>
-          <label className="label" htmlFor="pb-offcycle">Off-cycle run</label>
+          <label className="label label-req" htmlFor="pb-offcycle">Off-cycle run</label>
           {runs.isError ? <LoadError compact error={runs.error} onRetry={runs.refetch} retrying={runs.isFetching} fallback="Could not load the off-cycle runs" /> : (
             <select id="pb-offcycle" className="input" value={form.offcycle_id} onChange={(e) => set('offcycle_id', e.target.value)} disabled={busy || runs.isLoading}
               {...errProps('pb-offcycle', fe.offcycle_id)}>
@@ -287,13 +302,13 @@ function NewBatchForm({ source, onCancel, onCreated }) {
       {form.source === 'released' && (
         <div className="flex flex-wrap items-start gap-3">
           <div>
-            <label className="label" htmlFor="pb-from">Released from</label>
+            <label className="label label-req" htmlFor="pb-from">Released from</label>
             <input id="pb-from" type="date" className="input" value={form.released_from} onChange={(e) => set('released_from', e.target.value)} disabled={busy}
               {...errProps('pb-from', fe.released_from)} />
             <FieldMsg id="pb-from-error" text={fe.released_from} />
           </div>
           <div>
-            <label className="label" htmlFor="pb-to">To</label>
+            <label className="label label-req" htmlFor="pb-to">To</label>
             <input id="pb-to" type="date" className="input" value={form.released_to} min={form.released_from} onChange={(e) => set('released_to', e.target.value)} disabled={busy}
               {...errProps('pb-to', fe.released_to)} />
             <FieldMsg id="pb-to-error" text={fe.released_to} />
@@ -302,7 +317,7 @@ function NewBatchForm({ source, onCancel, onCreated }) {
       )}
 
       <fieldset>
-        <legend className="label">How it is paid</legend>
+        <legend className="label label-req">How it is paid</legend>
         <div className="flex flex-wrap gap-4 text-sm">
           {[['file', 'Bank file (upload it on the bank portal)'], ['payout', 'RazorpayX payouts (the app pays each person)']].map(([k, l]) => (
             <label key={k} className="flex items-center gap-2" htmlFor={`pb-mode-${k}`}>
@@ -318,10 +333,10 @@ function NewBatchForm({ source, onCancel, onCreated }) {
         <FieldMsg id="pb-note-error" text={fe.note} />
       </div>
       <FormError text={errs.text} testid="payout-form-error" />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid="payout-prepare">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} aria-hidden="true" />} Prepare batch
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} aria-hidden="true" />} {busy ? 'Preparing…' : 'Prepare Batch'}
         </button>
       </div>
     </form>
@@ -358,7 +373,7 @@ function BatchPage({ id, onBack }) {
   if (q.isError) {
     return (
       <div className="space-y-3">
-        <button type="button" className="btn-secondary" onClick={onBack}><ArrowLeft size={15} aria-hidden="true" /> All payment batches</button>
+        <button type="button" className="btn-secondary" onClick={onBack}><ArrowLeft size={15} aria-hidden="true" /> All Payment Batches</button>
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the payment batch" />
       </div>
     )
@@ -372,7 +387,7 @@ function BatchPage({ id, onBack }) {
   return (
     <div className="space-y-5" data-testid="payout-batch">
       <button type="button" className="text-sm text-brand-700 hover:underline inline-flex items-center gap-1" onClick={onBack}>
-        <ArrowLeft size={14} aria-hidden="true" /> All payment batches
+        <ArrowLeft size={14} aria-hidden="true" /> All Payment Batches
       </button>
       <div className="card p-5 space-y-3">
         <div className="flex flex-wrap items-start gap-3">
@@ -396,7 +411,7 @@ function BatchPage({ id, onBack }) {
           </div>
           {canCancel && !confirm && (
             <button type="button" className="btn-secondary text-red-700" onClick={() => { setConfirmError(''); setConfirm(true) }} aria-expanded={confirm} data-testid="payout-cancel">
-              <Ban size={15} aria-hidden="true" /> Cancel batch
+              <Ban size={15} aria-hidden="true" /> Cancel Batch
             </button>
           )}
         </div>
@@ -414,11 +429,11 @@ function BatchPage({ id, onBack }) {
           <div className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" role="group" aria-label="Cancel the batch">
             <p className="text-sm text-slate-700">Cancel {b.label}? Nothing in it is paid; its payslips can go into another batch.</p>
             <FormError text={confirmError} testid="payout-cancel-error" />
-            <div className="flex gap-2 justify-end">
-              <button type="button" className="btn-secondary text-xs" onClick={() => setConfirm(false)} disabled={cancel.isPending}>Keep it</button>
+            <div className="flex flex-wrap gap-2 justify-end">
+              <button type="button" className="btn-secondary text-xs" onClick={() => setConfirm(false)} disabled={cancel.isPending}>Keep It</button>
               <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 text-xs" disabled={cancel.isPending}
                 onClick={() => { setConfirmError(''); cancel.mutate() }} data-testid="payout-cancel-yes">
-                {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <Ban size={13} />} Yes, cancel</button>
+                {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <Ban size={13} />} {cancel.isPending ? 'Cancelling…' : 'Yes, Cancel'}</button>
             </div>
           </div>
         )}
@@ -433,11 +448,11 @@ function BatchPage({ id, onBack }) {
 
       {b.left_out?.length > 0 && (
         <div className="card overflow-x-auto" data-testid="payout-left-out">
-          <p className="px-4 pt-3 font-semibold text-slate-900 flex items-center gap-1.5"><AlertTriangle size={15} className="text-amber-600" aria-hidden="true" /> Left out ({b.left_out.length})</p>
+          <p className="px-4 pt-3 font-semibold text-slate-900 flex items-center gap-1.5"><AlertTriangle size={15} className="text-amber-600" aria-hidden="true" /> Left Out ({b.left_out.length})</p>
           <table className="w-full text-sm min-w-[480px] mt-2">
             <thead className="table-head"><tr><th className={th}>Person</th><th className={th}>Why</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {b.left_out.map((x, i) => <tr key={`${x.employee_id ?? `p${x.payee_id}`}-${i}`}><td className={td}>{x.name}</td><td className={`${td} text-slate-600`}>{x.why}</td></tr>)}
+              {b.left_out.map((x, i) => <tr key={`${x.employee_id ?? `p${x.payee_id}`}-${i}`}><td className={`${td} max-w-[14rem] truncate`} title={x.name}>{x.name}</td><td className={`${td} text-slate-600`}>{x.why}</td></tr>)}
             </tbody>
           </table>
         </div>
@@ -450,7 +465,7 @@ function BatchPage({ id, onBack }) {
             {flagsUsed.map((f) => <li key={f}><span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold">{FLAGS[f][0]}</span> {FLAGS[f][1]}</li>)}
           </ul>
         )}
-        {!lines.length ? <p className="p-4 text-sm text-slate-400">No payments in this batch.</p> : (
+        {!lines.length ? <EmptyState compact title="No Payments in This Batch" text="Everyone it could pay is listed under Left Out, with the reason." /> : (
           <table className="w-full text-sm min-w-[1000px] mt-2" data-testid="payout-lines">
             <thead className="table-head"><tr>
               {['Name', 'Account', 'IFSC'].map((h) => <th key={h} className={th}>{h}</th>)}
@@ -473,7 +488,7 @@ function LineRow({ l, mode, onChanged }) {
   const [note, setNote] = useState('')
   const [err, setErr] = useState({ fields: {}, text: '' })
   const done = (v, msg) => { setOpen(null); setNote(''); onChanged(v); toast.success(msg) }
-  const fail = (e, fb) => { const s = splitErrors(e, ['note'], fb); setErr({ fields: s.fields, text: s.text }) }
+  const fail = (e, fb) => { const s = splitErrors(e, ['note'], fb); setErr({ fields: s.fields, text: s.text }); focusFirstError() }
   const retry = useMutation({
     mutationFn: () => api.post(`/api/payouts/lines/${l.id}/retry`).then((r) => r.data),
     onSuccess: (v) => done(v, `Paying ${l.name} again`),
@@ -495,7 +510,7 @@ function LineRow({ l, mode, onChanged }) {
   return (
     <>
       <tr data-testid={`payout-line-${l.id}`}>
-        <td className={td}><span className="font-medium text-slate-900">{l.name}</span>{l.attempt > 1 && <span className="block text-xs text-slate-400">Try {l.attempt}</span>}</td>
+        <td className={td}><span className="block max-w-[14rem] truncate font-medium text-slate-900" title={l.name}>{l.name}</span>{l.attempt > 1 && <span className="block text-xs text-slate-400">Try {l.attempt}</span>}</td>
         <td className={`${td} font-mono text-xs`} dir="ltr">{l.account || '—'}</td>
         <td className={`${td} font-mono text-xs`} dir="ltr">{l.ifsc || '—'}</td>
         <td className={`${num} font-medium text-slate-900`}>{inr(l.amount)}</td>
@@ -520,9 +535,9 @@ function LineRow({ l, mode, onChanged }) {
           {failed && (
             <>
               <button type="button" className="btn-secondary text-xs me-1" disabled={busy} aria-expanded={open === 'outside'} onClick={() => toggle('outside')} aria-label={`Paid outside: ${l.name}`}>
-                <Check size={13} /> Paid outside</button>
+                <Check size={13} /> Paid Outside</button>
               <button type="button" className="btn-secondary text-xs" disabled={busy} aria-expanded={open === 'cancel'} onClick={() => toggle('cancel')} aria-label={`Cancel the line for ${l.name}`}>
-                <X size={13} /> Cancel line</button>
+                <X size={13} /> Cancel Line</button>
             </>
           )}
         </td>
@@ -531,27 +546,34 @@ function LineRow({ l, mode, onChanged }) {
         <tr>
           <td colSpan={9} className="px-3 pb-3">
             {open === 'outside' ? (
-              <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label={`Paid outside: ${l.name}`}
-                onSubmit={(e) => { e.preventDefault(); setErr({ fields: {}, text: '' }); outside.mutate() }}>
-                <label className="label" htmlFor={`pl-note-${l.id}`}>How it was paid</label>
+              <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label={`Paid outside: ${l.name}`} noValidate
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  // services/payouts.py write_off: at least 3 characters
+                  const m = checkField(note, { required: true, requiredText: 'How it was paid (e.g. Cash on 3 Dec)', min: 3, max: 300 })
+                  setErr({ fields: m ? { note: m } : {}, text: '' })
+                  if (m) { focusFirstError(); return }
+                  outside.mutate()
+                }}>
+                <label className="label label-req" htmlFor={`pl-note-${l.id}`}>How it was paid</label>
                 <input id={`pl-note-${l.id}`} className="input" maxLength={300} value={note} placeholder="e.g. Cash on 3 Dec"
                   onChange={(e) => { setNote(e.target.value); setErr({ fields: {}, text: '' }) }} disabled={busy} {...errProps(`pl-note-${l.id}`, err.fields.note)} />
                 <FieldMsg id={`pl-note-${l.id}-error`} text={err.fields.note} />
                 <FormError text={err.text} />
-                <div className="flex gap-2 justify-end">
+                <div className="flex flex-wrap gap-2 justify-end">
                   <button type="button" className="btn-secondary text-xs" onClick={() => setOpen(null)} disabled={busy}>Cancel</button>
                   <button type="submit" className="btn-primary text-xs" disabled={busy}>
-                    {outside.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Mark paid outside</button>
+                    {outside.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} {outside.isPending ? 'Saving…' : 'Mark Paid Outside'}</button>
                 </div>
               </form>
             ) : (
               <div className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" role="group" aria-label={`Cancel the line for ${l.name}`}>
                 <p className="text-sm text-slate-700">Give up this payment to {l.name} here? Their payslip can then go into another batch.</p>
                 <FormError text={err.text} />
-                <div className="flex gap-2 justify-end">
-                  <button type="button" className="btn-secondary text-xs" onClick={() => setOpen(null)} disabled={busy}>Keep it</button>
+                <div className="flex flex-wrap gap-2 justify-end">
+                  <button type="button" className="btn-secondary text-xs" onClick={() => setOpen(null)} disabled={busy}>Keep It</button>
                   <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 text-xs" disabled={busy} onClick={() => { setErr({ fields: {}, text: '' }); cancel.mutate() }}>
-                    {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Yes, cancel the line</button>
+                    {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} {cancel.isPending ? 'Cancelling…' : 'Yes, Cancel the Line'}</button>
                 </div>
               </div>
             )}
@@ -587,23 +609,23 @@ function ApprovePanel({ batch, onDone }) {
   const approve = useMutation({
     mutationFn: () => api.post(`/api/payouts/batches/${batch.id}/approve`, { code: code.trim(), method }).then((r) => r.data),
     onSuccess: (v) => { toast.success(v.mode === 'payout' ? 'Approved: paying through RazorpayX' : 'Approved: download the bank file'); onDone(v) },
-    onError: (e) => { const s = splitErrors(e, ['code', 'method'], 'Could not approve the batch'); setErr({ fields: s.fields, text: s.text }) },
+    onError: (e) => { const s = splitErrors(e, ['code', 'method'], 'Could not approve the batch'); setErr({ fields: s.fields, text: s.text }); focusFirstError() },
   })
   const busy = sendCode.isPending || approve.isPending
   const wait = Math.max(0, Math.ceil((againAt - Date.now()) / 1000))
   if (me.isSuccess && methods.length === 0) {
     return (
       <div className="card p-5 space-y-2 border-brand-200" data-testid="payout-needs-2step">
-        <h3 className="font-semibold text-slate-900 flex items-center gap-1.5"><KeyRound size={16} aria-hidden="true" /> 2-step sign-in needed</h3>
+        <h3 className="font-semibold text-slate-900 flex items-center gap-1.5"><KeyRound size={16} aria-hidden="true" /> 2-step Sign-in Needed</h3>
         <p className="text-sm text-slate-700">Approving a payment needs a 2-step code. Set up 2-step sign-in first, then come back to approve.</p>
-        <Link to="/security" className="btn-secondary text-sm inline-flex">Open Sign-in security</Link>
+        <Link to="/security" className="btn-secondary text-sm inline-flex">Open Sign-in Security</Link>
       </div>
     )
   }
   return (
-    <form className="card p-5 space-y-3 border-brand-200" data-testid="payout-approve" aria-label="Approve the batch"
+    <form className="card p-5 space-y-3 border-brand-200" data-testid="payout-approve" aria-label="Approve the batch" noValidate
       onSubmit={(e) => { e.preventDefault(); clear(); approve.mutate() }}>
-      <h3 className="font-semibold text-slate-900 flex items-center gap-1.5"><KeyRound size={16} aria-hidden="true" /> Approve with your 2-step code</h3>
+      <h3 className="font-semibold text-slate-900 flex items-center gap-1.5"><KeyRound size={16} aria-hidden="true" /> Approve with Your 2-step Code</h3>
       <p className="text-xs text-slate-500">{countText(batch)}, {inr(batch.total)}{batch.mode === 'payout' ? ': RazorpayX starts paying as soon as you approve.' : ': then the bank file can be downloaded.'}</p>
       {batch.approve_note && <p className="text-xs text-amber-800 flex items-center gap-1.5" data-testid="payout-own-held"><AlertTriangle size={13} aria-hidden="true" /> {batch.approve_note}</p>}
       {methods.length > 1 && <fieldset>
@@ -621,20 +643,20 @@ function ApprovePanel({ batch, onDone }) {
       {method === 'code' && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary text-sm" disabled={busy || wait > 0} onClick={() => { clear(); sendCode.mutate() }} data-testid="payout-send-code">
-            {sendCode.isPending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} aria-hidden="true" />} {sent ? 'Send it again' : 'Send me a code'}{wait > 0 ? ` (${wait} s)` : ''}
+            {sendCode.isPending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} aria-hidden="true" />} {sent ? 'Send It Again' : 'Send Me a Code'}{wait > 0 ? ` (${wait} s)` : ''}
           </button>
           {sent && <span className="text-xs text-slate-600" data-testid="payout-code-sent">Sent to {(sent.to || []).join(', ') || 'you'}{sent.expires_in ? ` · valid ${Math.round(sent.expires_in / 60)} min` : ''}</span>}
         </div>
       )}
       <div className="max-w-xs">
-        <label className="label" htmlFor="pa-code">Code</label>
+        <label className="label label-req" htmlFor="pa-code">Code</label>
         <input id="pa-code" className="input tracking-widest" inputMode="numeric" autoComplete="one-time-code" maxLength={20} value={code}
           onChange={(e) => { setCode(e.target.value); clear() }} disabled={busy} {...errProps('pa-code', err.fields.code)} />
         <FieldMsg id="pa-code-error" text={err.fields.code} />
       </div>
       <FormError text={err.text} testid="payout-approve-error" />
       <button type="submit" className="btn-primary" disabled={busy || !code.trim()} data-testid="payout-approve-submit">
-        {approve.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} aria-hidden="true" />} Approve
+        {approve.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} aria-hidden="true" />} {approve.isPending ? 'Approving…' : 'Approve'}
       </button>
     </form>
   )
@@ -671,50 +693,50 @@ function FileSteps({ batch, onChanged }) {
   const nFailed = Object.keys(failed).length
   return (
     <div className="card p-5 space-y-3" data-testid="payout-file-steps">
-      <h3 className="font-semibold text-slate-900">Bank file</h3>
+      <h3 className="font-semibold text-slate-900">Bank File</h3>
       <ol className="text-sm text-slate-600 list-decimal ms-5 space-y-0.5">
         <li>Download the bank file and upload it on the bank portal.</li>
         <li>Mark it sent to the bank once uploaded.</li>
         <li>When the bank has paid it, mark it paid (tick any line the bank did not pay).</li>
       </ol>
-      {batch.file_name && <p className="text-xs text-slate-500">Last file: <span className="font-mono">{batch.file_name}</span></p>}
+      {batch.file_name && <p className="text-xs text-slate-500 min-w-0 [overflow-wrap:anywhere]">Last file: <span className="font-mono">{batch.file_name}</span></p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary" onClick={download} disabled={pending} data-testid="payout-download">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} aria-hidden="true" />} Download bank file
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} aria-hidden="true" />} Download Bank File
         </button>
         {batch.status === 'approved' && (
           <button type="button" className="btn-primary" onClick={() => { setError(''); sent.mutate() }} disabled={pending} data-testid="payout-mark-sent">
-            {sent.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} Mark sent to bank
+            {sent.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} Mark Sent to Bank
           </button>
         )}
         {['sent', 'failures'].includes(batch.status) && processing.length > 0 && !marking && (
           <button type="button" className="btn-primary" onClick={() => { setError(''); setMarking(true) }} disabled={pending} data-testid="payout-mark-paid">
-            <Check size={15} aria-hidden="true" /> Mark paid
+            <Check size={15} aria-hidden="true" /> Mark Paid
           </button>
         )}
       </div>
       {marking && processing.length > 0 && (
-        <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label="Mark paid"
+        <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label="Mark paid" noValidate
           onSubmit={(e) => { e.preventDefault(); setError(''); paid.mutate() }}>
           <p className="text-sm text-slate-700">Tick the lines the bank did <strong>not</strong> pay; every other line is marked paid.</p>
           <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white" role="group" aria-label="Failed lines">
             {processing.map((l) => (
               <div key={l.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
-                <label className="flex items-center gap-2 min-w-[14rem] flex-1">
+                <label className="flex items-center gap-2 min-w-0 sm:min-w-[14rem] flex-1">
                   <input type="checkbox" checked={l.id in failed} onChange={() => toggle(l.id)} disabled={pending} aria-label={`${l.name} failed`} />
-                  <span>{l.name} <span className="text-xs text-slate-500">· {inr(l.amount)} · <span dir="ltr">{l.account}</span></span></span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{l.name} <span className="text-xs text-slate-500">· {inr(l.amount)} · <span dir="ltr">{l.account}</span></span></span>
                 </label>
                 {l.id in failed && (
-                  <input className="input py-1 text-sm flex-1 min-w-[12rem]" maxLength={300} placeholder="Reason (e.g. Account closed)" aria-label={`Reason for ${l.name}`}
+                  <input className="input py-1 text-sm flex-1 min-w-0 sm:min-w-[12rem]" maxLength={300} placeholder="Reason (e.g. Account closed)" aria-label={`Reason for ${l.name}`}
                     value={failed[l.id]} onChange={(e) => setFailed((f) => ({ ...f, [l.id]: e.target.value }))} disabled={pending} />
                 )}
               </div>
             ))}
           </div>
-          <div className="flex gap-2 justify-end">
+          <div className="flex flex-wrap gap-2 justify-end">
             <button type="button" className="btn-secondary text-xs" onClick={() => setMarking(false)} disabled={pending}>Cancel</button>
             <button type="submit" className="btn-primary text-xs" disabled={pending} data-testid="payout-mark-paid-yes">
-              {paid.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Mark {processing.length - nFailed} paid{nFailed ? `, ${nFailed} failed` : ''}</button>
+              {paid.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} {paid.isPending ? 'Saving…' : `Mark ${processing.length - nFailed} Paid${nFailed ? `, ${nFailed} Failed` : ''}`}</button>
           </div>
         </form>
       )}
@@ -746,7 +768,7 @@ function Reconciliation() {
           <select id="pr-month" className="input" value={form.month} onChange={(e) => setForm({ ...form, month: e.target.value })}>
             {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></div>
         <div><label className="label" htmlFor="pr-year">Year</label>
-          <input id="pr-year" type="number" className="input w-28" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} /></div>
+          <input id="pr-year" type="number" inputMode="numeric" min={2000} max={2100} step={1} className="input w-28" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} /></div>
         <div><label className="label" htmlFor="pr-entity">Company</label>
           <select id="pr-entity" className="input" value={form.entity_id} onChange={(e) => setForm({ ...form, entity_id: e.target.value })}>
             <option value="">All companies</option>
@@ -788,7 +810,7 @@ function Settings() {
       <div className="card p-5 space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-slate-900">Paying salaries</h3>
+            <h3 className="font-semibold text-slate-900">Paying Salaries</h3>
             <p className="text-xs text-slate-500">The company's bank account, its bank file layout and RazorpayX.</p>
           </div>
           {list.length > 1 && (
@@ -820,6 +842,23 @@ function AccountForm({ entityId, initial }) {
   }))
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const [test, setTest] = useState(null)
+  // services/payouts.py save_account: account 5–35 letters or digits, an IFSC, limits more than 0
+  const validate = () => {
+    const rzpOn = form.provider === 'razorpayx'
+    const f = checkForm(form, {
+      ifsc: { pattern: 'ifsc' }, bank_name: { max: 100 },
+      per_person_limit: { label: 'Limit', number: true, minNum: 0.01 }, per_batch_limit: { label: 'Limit', number: true, minNum: 0.01 },
+      ...(rzpOn ? {
+        rzp_key_id: { required: true, requiredText: 'RazorpayX needs the key id', max: 60 },
+        rzp_account_number: { required: true, requiredText: 'The RazorpayX account number to pay from', max: 40 },
+        ...(initial.has_key_secret ? {} : { rzp_key_secret: { required: true, requiredText: 'RazorpayX needs the key secret', max: 200 } }),
+      } : {}),
+    })
+    const acct = String(form.account_number || '').replace(/\s/g, '')
+    if (acct && !/^[A-Za-z0-9]{5,35}$/.test(acct)) f.account_number = '5 to 35 letters or digits'
+    for (const k of ['per_person_limit', 'per_batch_limit']) if (f[k] === '0.01 or more') f[k] = 'More than 0'
+    return f
+  }
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const save = useMutation({
     mutationFn: () => {
@@ -831,7 +870,7 @@ function AccountForm({ entityId, initial }) {
       return api.put('/api/payouts/accounts', body).then((r) => r.data)
     },
     onSuccess: (v) => { qc.setQueryData(['payout-account', entityId], v); setForm((f) => ({ ...f, rzp_key_secret: '', rzp_webhook_secret: '' })); toast.success('Saved') },
-    onError: (e) => { const s = splitErrors(e, ACCOUNT_FIELDS, 'Could not save the settings'); setErrs({ fields: s.fields, text: s.text }) },
+    onError: (e) => { const s = splitErrors(e, ACCOUNT_FIELDS, 'Could not save the settings'); setErrs({ fields: s.fields, text: s.text }); focusFirstError() },
   })
   const check = useMutation({
     mutationFn: () => api.post('/api/payouts/accounts/test', null, { params: entityId ? { entity_id: Number(entityId) } : {} }).then((r) => r.data),
@@ -845,19 +884,19 @@ function AccountForm({ entityId, initial }) {
   const webhook = `${window.location.origin}/api/payouts/razorpayx/webhook`
   const input = (k, label, extra = {}) => (
     <div className={extra.wide ? 'sm:col-span-2' : undefined}>
-      <label className="label" htmlFor={`ps-${k}`}>{label}</label>
+      <label className={extra.req ? 'label label-req' : 'label'} htmlFor={`ps-${k}`}>{label}</label>
       <input id={`ps-${k}`} className="input" value={form[k]} onChange={(e) => set(k, e.target.value)} disabled={busy}
         type={extra.type || 'text'} placeholder={extra.placeholder} autoComplete={extra.type === 'password' ? 'new-password' : 'off'}
-        {...(extra.type === 'number' ? { min: 0, step: '1' } : {})} {...errProps(`ps-${k}`, fe[k])} />
+        maxLength={extra.max} {...(extra.type === 'number' ? { min: 0, step: '1', inputMode: 'decimal' } : {})} {...errProps(`ps-${k}`, fe[k])} />
       <FieldMsg id={`ps-${k}-error`} text={fe[k]} />
     </div>
   )
   return (
-    <form className="space-y-4" noValidate aria-label="Paying salaries settings" onSubmit={(e) => { e.preventDefault(); setErrs({ fields: {}, text: '' }); save.mutate() }}>
+    <form className="space-y-4" noValidate aria-label="Paying salaries settings" onSubmit={(e) => { e.preventDefault(); const f = validate(); setErrs({ fields: f, text: '' }); if (Object.keys(f).length) { focusFirstError(); return } save.mutate() }}>
       <div className="grid gap-3 sm:grid-cols-3">
-        {input('account_number', 'Our bank account number')}
-        {input('ifsc', 'IFSC', { placeholder: 'HDFC0001234' })}
-        {input('bank_name', 'Bank name')}
+        {input('account_number', 'Our bank account number', { max: 40 })}
+        {input('ifsc', 'IFSC', { placeholder: 'HDFC0001234', max: 11 })}
+        {input('bank_name', 'Bank name', { max: 100 })}
         <div className="sm:col-span-3">
           <label className="label" htmlFor="ps-layout_id">Bank file layout</label>
           <select id="ps-layout_id" className="input" value={form.layout_id} onChange={(e) => set('layout_id', e.target.value)} disabled={busy || layouts.isLoading}
@@ -901,14 +940,14 @@ function AccountForm({ entityId, initial }) {
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            {input('rzp_key_id', 'Key id')}
-            {input('rzp_account_number', 'RazorpayX account number')}
-            {input('rzp_key_secret', 'Key secret', { type: 'password', placeholder: initial.has_key_secret ? 'saved — leave blank to keep' : '' })}
-            {input('rzp_webhook_secret', 'Webhook secret', { type: 'password', placeholder: initial.has_webhook_secret ? 'saved — leave blank to keep' : '' })}
+            {input('rzp_key_id', 'Key id', { max: 60, req: true })}
+            {input('rzp_account_number', 'RazorpayX account number', { max: 40, req: true })}
+            {input('rzp_key_secret', 'Key secret', { type: 'password', max: 200, req: !initial.has_key_secret, placeholder: initial.has_key_secret ? 'saved — leave blank to keep' : '' })}
+            {input('rzp_webhook_secret', 'Webhook secret', { type: 'password', max: 200, placeholder: initial.has_webhook_secret ? 'saved — leave blank to keep' : '' })}
             <div className="sm:col-span-2">
               <label className="label" htmlFor="ps-webhook">Webhook URL (paste it into RazorpayX)</label>
-              <div className="flex gap-2">
-                <input id="ps-webhook" className="input font-mono text-xs" readOnly value={webhook} dir="ltr" onFocus={(e) => e.target.select()} />
+              <div className="flex gap-2 min-w-0">
+                <input id="ps-webhook" className="input font-mono text-xs min-w-0" readOnly value={webhook} dir="ltr" onFocus={(e) => e.target.select()} />
                 <button type="button" className="btn-secondary text-xs shrink-0" aria-label="Copy the webhook URL"
                   onClick={() => navigator.clipboard?.writeText(webhook).then(() => toast.success('Copied'), () => {})}><Copy size={13} /> Copy</button>
               </div>
@@ -916,7 +955,7 @@ function AccountForm({ entityId, initial }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn-secondary text-sm" disabled={check.isPending || busy} onClick={() => { setTest(null); check.mutate() }} data-testid="payout-test">
-              {check.isPending ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} aria-hidden="true" />} Test connection
+              {check.isPending ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} aria-hidden="true" />} Test Connection
             </button>
             {test ? <span className={`text-sm ${test.ok ? 'text-green-700' : 'text-red-700'}`} role="status" data-testid="payout-test-result">{test.text}</span>
               : <span className="text-xs text-slate-400">Uses the saved settings: save first.</span>}
@@ -935,7 +974,7 @@ function AccountForm({ entityId, initial }) {
       <FormError text={errs.text} testid="payout-settings-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary" disabled={busy} data-testid="payout-settings-save">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -949,17 +988,17 @@ function Layouts() {
   const toggle = useMutation({
     mutationFn: (l) => api.put(`/api/payouts/layouts/${l.id}`, { is_active: !l.is_active }).then((r) => r.data),
     onSuccess: (l) => { qc.invalidateQueries({ queryKey: ['payout-layouts'] }); toast.success(`${l.name}: ${l.is_active ? 'in use' : 'hidden'}`) },
-    onError: (e) => toast.error(errorText(e, 'Could not change it')),
+    onError: (e) => toast.error(errorText(e, 'Could not change the layout')),
   })
   return (
     <div className="card p-5 space-y-3" data-testid="payout-layouts">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-slate-900">Bank file layouts</h3>
+          <h3 className="font-semibold text-slate-900">Bank File Layouts</h3>
           <p className="text-xs text-slate-500">Presets for HDFC, ICICI, SBI, Axis and Kotak, or your own copy. Check the layout with your bank before the first real file.</p>
         </div>
         {!adding && q.data && (
-          <button type="button" className="btn-secondary" onClick={() => setAdding(true)} data-testid="payout-layout-new"><Plus size={15} aria-hidden="true" /> New layout</button>
+          <button type="button" className="btn-secondary" onClick={() => setAdding(true)} data-testid="payout-layout-new"><Plus size={15} aria-hidden="true" /> New Layout</button>
         )}
       </div>
       {adding && q.data && <LayoutForm data={q.data} onClose={() => setAdding(false)} />}
@@ -972,7 +1011,7 @@ function Layouts() {
             <tbody className="divide-y divide-slate-100">
               {q.data.layouts.map((l) => (
                 <tr key={l.id} className={l.is_active ? '' : 'opacity-60'}>
-                  <td className={`${td} font-medium text-slate-900`}>{l.name}{l.region === 'gulf' && <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold">Gulf{l.country ? ` · ${l.country}` : ''}</span>}</td>
+                  <td className={`${td} font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]`}>{l.name}{l.region === 'gulf' && <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold">Gulf{l.country ? ` · ${l.country}` : ''}</span>}</td>
                   <td className={td}><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${l.preset ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>{l.preset ? 'Preset' : 'Custom'}</span></td>
                   <td className={`${td} uppercase text-xs`}>{l.file_type}{l.header_row ? '' : <span className="normal-case text-slate-400"> · no header</span>}</td>
                   <td className={td}>{l.columns.length}</td>
@@ -1018,6 +1057,7 @@ function LayoutForm({ data, onClose }) {
     onError: (e) => {
       const s = splitErrors(e, (k) => ['name', 'separator', 'date_format', 'file_type'].includes(k) || k.startsWith('columns'), 'Could not save the layout')
       setErrs({ fields: s.fields, text: s.text })
+      focusFirstError()
     },
   })
   const fe = errs.fields
@@ -1026,7 +1066,15 @@ function LayoutForm({ data, onClose }) {
   const fields = Object.entries(data.fields || {})
   return (
     <form className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4" noValidate aria-label="New layout" data-testid="payout-layout-form"
-      onSubmit={(e) => { e.preventDefault(); setErrs({ fields: {}, text: '' }); create.mutate() }}>
+      onSubmit={(e) => {
+        e.preventDefault()
+        // services/bank_files.py: a name of 2+ characters, 1 to 60 columns
+        const f = checkForm(form, { name: { required: true, label: 'Name', min: 2, max: 80, plain: true }, note: { max: 300 } })
+        if (!form.columns.length) f.columns = 'Between 1 and 60 columns'
+        setErrs({ fields: f, text: '' })
+        if (Object.keys(f).length) { focusFirstError(); return }
+        create.mutate()
+      }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="pl-from">Start from</label>
@@ -1035,7 +1083,7 @@ function LayoutForm({ data, onClose }) {
           </select>
         </div>
         <div>
-          <label className="label" htmlFor="pl-name">Name</label>
+          <label className="label label-req" htmlFor="pl-name">Name</label>
           <input id="pl-name" className="input" maxLength={80} value={form.name} onChange={(e) => set('name', e.target.value)} disabled={busy} {...errProps('pl-name', fe.name)} />
           <FieldMsg id="pl-name-error" text={fe.name} />
         </div>
@@ -1047,17 +1095,17 @@ function LayoutForm({ data, onClose }) {
           {form.columns.map((c, i) => (
             <div key={i} className="flex flex-wrap items-start gap-2">
               <span className="w-6 pt-2 text-xs text-slate-400 text-end">{i + 1}</span>
-              <div>
-                <select className="input py-1.5 text-sm w-52" value={c.field} onChange={(e) => setCol(i, { field: e.target.value })} disabled={busy}
+              <div className="min-w-0 flex-1 sm:flex-none">
+                <select className="input py-1.5 text-sm w-full sm:w-52" value={c.field} onChange={(e) => setCol(i, { field: e.target.value })} disabled={busy}
                   aria-label={`Column ${i + 1} field`} {...errProps(`pl-col-${i}`, colErr(i))}>
                   {fields.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
                 <FieldMsg id={`pl-col-${i}-error`} text={colErr(i)} />
               </div>
-              <input className="input py-1.5 text-sm flex-1 min-w-[10rem]" maxLength={60} value={c.header} placeholder="Header text" disabled={busy}
+              <input className="input py-1.5 text-sm flex-1 min-w-0 sm:min-w-[10rem]" maxLength={60} value={c.header} placeholder="Header text" disabled={busy}
                 aria-label={`Column ${i + 1} header`} onChange={(e) => setCol(i, { header: e.target.value })} />
               {c.field === 'fixed' && (
-                <input className="input py-1.5 text-sm w-40" maxLength={60} value={c.fixed} placeholder="Fixed text" disabled={busy}
+                <input className="input py-1.5 text-sm w-full sm:w-40" maxLength={60} value={c.fixed} placeholder="Fixed text" disabled={busy}
                   aria-label={`Column ${i + 1} fixed text`} onChange={(e) => setCol(i, { fixed: e.target.value })} />
               )}
               <span className="flex gap-1">
@@ -1069,7 +1117,7 @@ function LayoutForm({ data, onClose }) {
           ))}
         </div>
         <button type="button" className="mt-2 text-sm text-brand-700 hover:underline inline-flex items-center gap-1" disabled={busy || form.columns.length >= 60}
-          onClick={() => set('columns', [...form.columns, { field: 'blank', header: '', fixed: '' }])}><Plus size={13} aria-hidden="true" /> Add column</button>
+          onClick={() => set('columns', [...form.columns, { field: 'blank', header: '', fixed: '' }])}><Plus size={13} aria-hidden="true" /> Add Column</button>
         <FieldMsg id="pl-columns-error" text={fe.columns} />
       </div>
 
@@ -1113,13 +1161,14 @@ function LayoutForm({ data, onClose }) {
       </fieldset>
       <div>
         <label className="label" htmlFor="pl-note">Note <span className="font-normal text-slate-400">(optional)</span></label>
-        <input id="pl-note" className="input" maxLength={300} value={form.note} onChange={(e) => set('note', e.target.value)} disabled={busy} />
+        <input id="pl-note" className="input" maxLength={300} value={form.note} onChange={(e) => set('note', e.target.value)} disabled={busy} {...errProps('pl-note', fe.note)} />
+        <FieldMsg id="pl-note-error" text={fe.note} />
       </div>
       <FormError text={errs.text} testid="payout-layout-error" />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid="payout-layout-save">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} Save layout
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save Layout'}
         </button>
       </div>
     </form>

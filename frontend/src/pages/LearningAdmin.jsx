@@ -9,6 +9,10 @@ import LoadError from '../components/LoadError'
 import { errorText } from '../services/errors'
 import { usePick, useDebounced } from '../components/EmployeePick'
 import { downloadPdf } from '../components/esignCommon'
+import EmptyState from '../components/EmptyState'
+import { FieldError } from '../components/journeyCommon'
+import { splitErrors, FormError } from '../components/expenseCommon'
+import { checkForm, focusFirstError, invalidProps, todayISO } from '../services/validate'
 
 /* Roadmap 34 J: Learning admin (/learning/admin, HR, English): courses, rules (who must take what, when), people
  * (assign, status, cancel, one more attempt), classroom sessions (schedule, attendance sheet, mark), the compliance
@@ -25,22 +29,23 @@ const useLists = () => ({
 })
 const asArr = (d) => (Array.isArray(d) ? d : d?.items || d?.entities || [])
 
-function PeoplePicker({ value, onChange, label = 'People' }) {
+function PeoplePicker({ value, onChange, label = 'People', error, required = false }) {
   const [q, setQ] = useState('')
   const found = usePick({ q: useDebounced(q) })
   const [names, setNames] = useState({})
   return (
     <div className="space-y-1.5">
-      <label className="label" htmlFor="lrn-pp-q">{label}</label>
+      <label className={`label${required ? ' label-req' : ''}`} htmlFor="lrn-pp-q">{label}</label>
       <div className="flex flex-wrap gap-1.5">
         {value.map((id) => (
-          <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800">
-            {names[id] || `#${id}`}
+          <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800 max-w-full">
+            <span className="truncate" title={names[id] || `#${id}`}>{names[id] || `#${id}`}</span>
             <button type="button" aria-label={`Remove ${names[id] || id}`} onClick={() => onChange(value.filter((x) => x !== id))}><X size={12} /></button>
           </span>
         ))}
       </div>
-      <input id="lrn-pp-q" type="search" className="input text-sm" placeholder="Type a name or code" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input id="lrn-pp-q" type="search" className="input text-sm" placeholder="Type a name or code" value={q} onChange={(e) => setQ(e.target.value)} {...invalidProps('lrn-pp-q', error)} />
+      <FieldError id="lrn-pp-q-error" text={error} />
       {q && (
         <ul className="max-h-48 overflow-auto rounded border border-slate-200 divide-y divide-slate-100">
           {(found.data || []).filter((p) => !value.includes(p.id)).map((p) => (
@@ -63,10 +68,10 @@ function Courses() {
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} />
   return (
     <div className="space-y-3">
-      <Link to="/learning/admin/courses/new" className="btn-primary" data-testid="lrn-new-course"><Plus size={15} /> New course</Link>
-      {!q.data.length ? <p className="text-sm text-slate-500">No courses yet. Make one: safety, POSH, code of conduct, data privacy, product or sales training, onboarding.</p> : (
+      <Link to="/learning/admin/courses/new" className="btn-primary" data-testid="lrn-new-course"><Plus size={15} /> New Course</Link>
+      {!q.data.length ? <div className="card"><EmptyState title="No Courses Yet" text="Make one: safety, POSH, code of conduct, data privacy, product or sales training, onboarding." /></div> : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs"><tr>
               <th className="text-start p-2">Course</th><th className="text-start p-2">Category</th><th className="p-2">Items / questions</th>
               <th className="p-2">Assigned</th><th className="p-2">Passed</th><th className="p-2">Overdue</th><th className="p-2">Valid</th>
@@ -114,6 +119,20 @@ function Rules() {
   const courses = useQuery({ queryKey: ['learning-admin-courses'], queryFn: () => api.get('/api/learning/admin/courses').then((r) => r.data) })
   const rules = useQuery({ queryKey: ['learning-rules'], queryFn: () => api.get('/api/learning/admin/rules').then((r) => r.data) })
   const [f, setF] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [formErr, setFormErr] = useState('')
+  const open = (v) => { setErrors({}); setFormErr(''); setF(v) }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, {
+      course_id: { required: true, requiredText: 'Pick a course' },
+      due_days: { required: true, integer: true, minNum: 0, maxNum: 365 },
+    })
+    setErrors(errs)
+    setFormErr('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => {
       const b = { ...f, course_id: Number(f.course_id), due_days: Number(f.due_days), starts_on: f.starts_on || null,
@@ -122,25 +141,33 @@ function Rules() {
       return (f.id ? api.put(`/api/learning/admin/rules/${f.id}`, b) : api.post('/api/learning/admin/rules', b)).then((r) => r.data)
     },
     onSuccess: (d) => { toast.success(`Rule saved: ${d.assigned_now} assigned now`); setF(null); qc.invalidateQueries({ queryKey: ['learning-rules'] }); qc.invalidateQueries({ queryKey: ['learning-admin-courses'] }) },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => {
+      const r = splitErrors(e, ['course_id', 'who', 'worker_types', 'due_days'], 'Could not save the rule')
+      setErrors(r.fields)
+      setFormErr(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
   })
   const del = useMutation({
     mutationFn: (id) => api.delete(`/api/learning/admin/rules/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['learning-rules'] }),
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not delete the rule')),
   })
   const name = (list, id) => asArr(list.data).find((x) => x.id === id)?.name || `#${id}`
   return (
     <div className="space-y-3">
-      {!f && <button type="button" className="btn-primary" onClick={() => setF(blankRule())} data-testid="lrn-new-rule"><Plus size={15} /> New rule</button>}
+      {!f && <button type="button" className="btn-primary" onClick={() => open(blankRule())} data-testid="lrn-new-rule"><Plus size={15} /> New Rule</button>}
       {f && (
-        <form className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }} data-testid="lrn-rule-form">
+        <form className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3" noValidate onSubmit={submit} data-testid="lrn-rule-form">
           <div>
-            <label className="label" htmlFor="lr-course">Course</label>
-            <select id="lr-course" className="input" value={f.course_id} onChange={(e) => setF({ ...f, course_id: e.target.value })} disabled={!!f.id}>
+            <label className="label label-req" htmlFor="lr-course">Course</label>
+            <select id="lr-course" className="input" value={f.course_id} {...invalidProps('lr-course', errors.course_id)}
+              onChange={(e) => { setF({ ...f, course_id: e.target.value }); setErrors((x) => ({ ...x, course_id: undefined })) }} disabled={!!f.id}>
               <option value="">Choose a course</option>
               {(courses.data || []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
+            <FieldError id="lr-course-error" text={errors.course_id} />
           </div>
           <div>
             <label className="label" htmlFor="lr-who">Who</label>
@@ -160,15 +187,17 @@ function Rules() {
           <fieldset>
             <legend className="label">Worker type <span className="font-normal text-slate-400">(none: all)</span></legend>
             {Object.entries(WT).map(([k, l]) => (
-              <label key={k} className="me-3 inline-flex items-center gap-1.5 text-sm">
+              <label key={k} className="me-3 inline-flex items-center gap-1.5 text-sm min-h-11 sm:min-h-0">
                 <input type="checkbox" checked={f.worker_types.includes(k)} onChange={(e) => setF({ ...f, worker_types: e.target.checked ? [...f.worker_types, k] : f.worker_types.filter((x) => x !== k) })} /> {l}
               </label>
             ))}
           </fieldset>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="label" htmlFor="lr-due">Due within (days)</label>
-              <input id="lr-due" type="number" min={0} max={365} className="input" value={f.due_days} onChange={(e) => setF({ ...f, due_days: e.target.value })} />
+              <label className="label label-req" htmlFor="lr-due">Due within (days)</label>
+              <input id="lr-due" type="number" min={0} max={365} step={1} inputMode="numeric" className="input" value={f.due_days} {...invalidProps('lr-due', errors.due_days)}
+                onChange={(e) => { setF({ ...f, due_days: e.target.value }); setErrors((x) => ({ ...x, due_days: undefined })) }} />
+              <FieldError id="lr-due-error" text={errors.due_days} />
             </div>
             <div>
               <label className="label" htmlFor="lr-start">Starts on</label>
@@ -178,20 +207,21 @@ function Rules() {
           <p className="text-xs text-slate-400 sm:col-span-2">Due N days after joining, or after the start day for people already here. New joiners get it on their joining day.</p>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.repeat} onChange={(e) => setF({ ...f, repeat: e.target.checked })} /> Assign again when the certificate expires</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> Active</label>
-          <div className="sm:col-span-2 flex gap-2">
-            <button type="submit" className="btn-primary" disabled={save.isPending || !f.course_id}>{save.isPending && <Loader2 size={14} className="animate-spin" />} Save the rule</button>
+          <div className="sm:col-span-2"><FormError text={formErr} /></div>
+          <div className="sm:col-span-2 flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={14} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save the Rule'}</button>
             <button type="button" className="btn-secondary" onClick={() => setF(null)}>Cancel</button>
           </div>
         </form>
       )}
       {rules.isLoading ? <LoadingSpinner /> : rules.isError ? <LoadError error={rules.error} onRetry={rules.refetch} /> : !rules.data.length ? (
-        <p className="text-sm text-slate-500">No rules yet. A rule assigns a course by itself, e.g. the safety induction to every new shop-floor worker.</p>
+        <div className="card"><EmptyState title="No Rules Yet" text="A rule assigns a course by itself, e.g. the safety induction to every new shop-floor worker." /></div>
       ) : (
         <ul className="space-y-2">
           {rules.data.map((r) => (
             <li key={r.id} className={`card p-3 flex flex-wrap items-center gap-2 text-sm ${r.is_active ? '' : 'opacity-60'}`} data-testid={`lrn-rule-${r.id}`}>
               <div className="flex-1 min-w-0">
-                <p className="font-medium">{r.course}</p>
+                <p className="font-medium [overflow-wrap:anywhere]">{r.course}</p>
                 <p className="text-xs text-slate-500">
                   {r.who === 'new_joiners' ? 'New joiners' : r.who === 'hr_access' ? 'People with HR access' : 'Everyone'} · due in {r.due_days} days · from {r.starts_on}
                   {r.entity_ids.length > 0 && ` · ${r.entity_ids.map((x) => name(ents, x)).join(', ')}`}
@@ -202,7 +232,7 @@ function Rules() {
                   {r.repeat ? ' · repeats' : ''} · {r.assigned} assigned
                 </p>
               </div>
-              <button type="button" className="btn-secondary text-xs" onClick={() => setF({ ...r, designations: r.designations.join(', '), starts_on: r.starts_on || '' })}>Edit</button>
+              <button type="button" className="btn-secondary text-xs" onClick={() => open({ ...r, designations: r.designations.join(', '), starts_on: r.starts_on || '' })}>Edit</button>
               <button type="button" className="p-1.5 text-slate-500 hover:text-red-600" aria-label={`Delete the rule for ${r.course}`} onClick={() => del.mutate(r.id)}><Trash2 size={14} /></button>
             </li>
           ))}
@@ -222,58 +252,86 @@ function People() {
     queryFn: () => api.get('/api/learning/admin/assignments', { params: { course_id: filters.course_id || undefined, status: filters.status || undefined, q: qd || undefined } }).then((r) => r.data),
   })
   const [assign, setAssign] = useState(null)
+  const [aErr, setAErr] = useState({})
+  const [aText, setAText] = useState('')
+  const openAssign = (v) => { setAErr({}); setAText(''); setAssign(v) }
+  const submitAssign = (e) => {
+    e.preventDefault()
+    const errs = checkForm(assign, {
+      course_id: { required: true, requiredText: 'Pick a course' },
+      due_on: { minDate: todayISO(), minDateText: "The due date can't be in the past" },
+    })
+    if (!assign.people.length) errs.employee_ids = 'Pick at least one person'
+    else if (assign.people.length > 5000) errs.employee_ids = 'At most 5000 people at once'
+    setAErr(errs)
+    setAText('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    send.mutate()
+  }
   const [check, setCheck] = useState('')
   const [checked, setChecked] = useState(null)
   const refresh = () => { qc.invalidateQueries({ queryKey: ['learning-assignments'] }); qc.invalidateQueries({ queryKey: ['learning-admin-courses'] }) }
   const send = useMutation({
     mutationFn: () => api.post('/api/learning/assign', { course_id: Number(assign.course_id), employee_ids: assign.people, due_on: assign.due_on || null }).then((r) => r.data),
     onSuccess: (d) => { toast.success(`Assigned to ${d.assigned}; already had it: ${d.skipped}`); setAssign(null); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => {
+      const r = splitErrors(e, ['course_id', 'employee_ids', 'due_on'], 'Could not assign the course')
+      setAErr(r.fields)
+      setAText(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
   })
   const act = useMutation({
     mutationFn: ([id, what]) => api.post(`/api/learning/${what === 'cancel' ? 'admin/' : ''}assignments/${id}/${what}`).then((r) => r.data),
     onSuccess: refresh,
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not change it')),
   })
   const lookup = async () => {
-    try { setChecked((await api.get(`/api/learning/admin/certificates/${encodeURIComponent(check.trim())}`)).data) } catch (e) { toast.error(errorText(e)) }
+    try { setChecked((await api.get(`/api/learning/admin/certificates/${encodeURIComponent(check.trim())}`)).data) } catch (e) { toast.error(errorText(e, 'Could not check the certificate')) }
   }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2 items-end">
-        {!assign && <button type="button" className="btn-primary" onClick={() => setAssign({ course_id: '', people: [], due_on: '' })} data-testid="lrn-assign-open"><Plus size={15} /> Assign a course</button>}
-        <div className="ms-auto flex items-end gap-2">
+        {!assign && <button type="button" className="btn-primary" onClick={() => openAssign({ course_id: '', people: [], due_on: '' })} data-testid="lrn-assign-open"><Plus size={15} /> Assign a Course</button>}
+        <div className="ms-auto flex flex-wrap items-end gap-2">
           <div>
             <label className="label" htmlFor="lrn-cert">Check a certificate</label>
-            <input id="lrn-cert" className="input text-sm w-44" placeholder="TRN-2026-000123" value={check} onChange={(e) => setCheck(e.target.value)}
+            <input id="lrn-cert" className="input text-sm w-44" placeholder="TRN-2026-000123" maxLength={60} value={check} onChange={(e) => setCheck(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && check.trim()) lookup() }} />
           </div>
           <button type="button" className="btn-secondary text-sm" onClick={lookup} disabled={!check.trim()}><BadgeCheck size={14} /> Check</button>
         </div>
       </div>
       {checked && (
-        <p className={`text-sm ${checked.found && checked.valid ? 'text-emerald-700' : 'text-red-700'}`} role="status" data-testid="lrn-cert-result">
+        <p className={`text-sm [overflow-wrap:anywhere] ${checked.found && checked.valid ? 'text-emerald-700' : 'text-red-700'}`} role="status" data-testid="lrn-cert-result">
           {checked.found ? `${checked.number}: ${checked.name}, ${checked.course}, completed ${checked.completed_on}, ${checked.valid ? `valid${checked.valid_until ? ` until ${checked.valid_until}` : ''}` : 'expired'}` : `${checked.number}: not found`}
         </p>
       )}
       {assign && (
-        <form className="card p-4 space-y-3" onSubmit={(e) => { e.preventDefault(); send.mutate() }}>
+        <form className="card p-4 space-y-3" noValidate onSubmit={submitAssign}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="label" htmlFor="la-course">Course</label>
-              <select id="la-course" className="input" value={assign.course_id} onChange={(e) => setAssign({ ...assign, course_id: e.target.value })}>
+              <label className="label label-req" htmlFor="la-course">Course</label>
+              <select id="la-course" className="input" value={assign.course_id} {...invalidProps('la-course', aErr.course_id)}
+                onChange={(e) => { setAssign({ ...assign, course_id: e.target.value }); setAErr((x) => ({ ...x, course_id: undefined })) }}>
                 <option value="">Choose a course</option>
                 {(courses.data || []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
+              <FieldError id="la-course-error" text={aErr.course_id} />
             </div>
             <div>
               <label className="label" htmlFor="la-due">Due by <span className="font-normal text-slate-400">(empty: in 14 days)</span></label>
-              <input id="la-due" type="date" className="input" value={assign.due_on} onChange={(e) => setAssign({ ...assign, due_on: e.target.value })} />
+              <input id="la-due" type="date" className="input" min={todayISO()} value={assign.due_on} {...invalidProps('la-due', aErr.due_on)}
+                onChange={(e) => { setAssign({ ...assign, due_on: e.target.value }); setAErr((x) => ({ ...x, due_on: undefined })) }} />
+              <FieldError id="la-due-error" text={aErr.due_on} />
             </div>
           </div>
-          <PeoplePicker value={assign.people} onChange={(v) => setAssign({ ...assign, people: v })} />
-          <div className="flex gap-2">
-            <button type="submit" className="btn-primary" disabled={send.isPending || !assign.course_id || !assign.people.length}>{send.isPending && <Loader2 size={14} className="animate-spin" />} Assign</button>
+          <PeoplePicker value={assign.people} required error={aErr.employee_ids}
+            onChange={(v) => { setAssign({ ...assign, people: v }); setAErr((x) => ({ ...x, employee_ids: undefined })) }} />
+          <FormError text={aText} />
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary" disabled={send.isPending}>{send.isPending && <Loader2 size={14} className="animate-spin" />} {send.isPending ? 'Saving…' : 'Assign'}</button>
             <button type="button" className="btn-secondary" onClick={() => setAssign(null)}>Cancel</button>
           </div>
         </form>
@@ -292,9 +350,11 @@ function People() {
           <input type="search" className="input text-sm ps-7" placeholder="Name or code" aria-label="Search people" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
         </div>
       </div>
-      {list.isLoading ? <LoadingSpinner /> : list.isError ? <LoadError error={list.error} onRetry={list.refetch} /> : !list.data.length ? <p className="text-sm text-slate-500">Nobody here.</p> : (
+      {list.isLoading ? <LoadingSpinner /> : list.isError ? <LoadError error={list.error} onRetry={list.refetch} /> : !list.data.length ? (
+        <div className="card"><EmptyState title="Nobody Here" text={filters.course_id || filters.status || filters.q ? 'Nobody matches these filters.' : 'Assign a course and the people show here.'} /></div>
+      ) : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs"><tr>
               <th className="text-start p-2">Person</th><th className="text-start p-2">Course</th><th className="text-start p-2">Status</th>
               <th className="p-2">Due</th><th className="p-2">Score</th><th className="p-2">Valid until</th><th className="p-2">From</th><th className="p-2" />
@@ -311,7 +371,7 @@ function People() {
                   <td className="p-2 text-center">{a.source_label}</td>
                   <td className="p-2 whitespace-nowrap">
                     {a.certificate_no && <button type="button" className="text-xs text-brand-700 hover:underline me-2" onClick={async () => { const e = await downloadPdf(`/api/learning/assignments/${a.id}/certificate.pdf?lang=en`, `certificate-${a.certificate_no}.pdf`); if (e) toast.error(e) }}>Certificate</button>}
-                    {a.status === 'failed' && a.attempts_left === 0 && <button type="button" className="text-xs text-brand-700 hover:underline me-2" onClick={() => act.mutate([a.id, 'retry'])}>One more attempt</button>}
+                    {a.status === 'failed' && a.attempts_left === 0 && <button type="button" className="text-xs text-brand-700 hover:underline me-2" onClick={() => act.mutate([a.id, 'retry'])}>One More Attempt</button>}
                     {['assigned', 'in_progress', 'failed'].includes(a.status) && <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => act.mutate([a.id, 'cancel'])}>Remove</button>}
                   </td>
                 </tr>
@@ -340,39 +400,79 @@ function Sessions() {
       employee_ids: f.people,
     }).then((r) => r.data),
     onSuccess: () => { toast.success('Session scheduled; the people are told'); setF(null); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => {
+      const r = splitErrors(e, ['course_id', 'starts_at', 'trainer_id', 'minutes'], 'Could not schedule the session')
+      setSErr(r.fields)
+      setSText(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
   })
+  const [sErr, setSErr] = useState({})
+  const [sText, setSText] = useState('')
+  const openSession = (v) => { setSErr({}); setSText(''); setF(v) }
+  const submitSession = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, {
+      course_id: { required: true, requiredText: 'Pick a course' },
+      starts_at: { required: true, requiredText: 'The day and time' },
+      minutes: { required: true, integer: true, minNum: 5, maxNum: 1440, requiredText: '5 to 1440 minutes' },
+      trainer_name: { max: 120 },
+      venue: { max: 160 },
+    })
+    if (!errs.starts_at && new Date(f.starts_at) < new Date()) errs.starts_at = "A day and time that hasn't passed yet"
+    if (!f.trainer_id && !f.trainer_name.trim()) errs.trainer_id = "Pick the trainer, or type an outside trainer's name"
+    setSErr(errs)
+    setSText('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
+  const [markErr, setMarkErr] = useState({})
   const [marking, setMarking] = useState(null)
   const mark = useMutation({
     mutationFn: (s) => api.post(`/api/learning/sessions/${s.id}/mark`, { marks: Object.entries(marking.marks).map(([id, m]) => ({ employee_id: Number(id), present: m.present, score: m.score === '' ? null : Number(m.score) })) }).then((r) => r.data),
     onSuccess: (d) => { toast.success(`${d.passed} passed`); setMarking(null); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save who came')),
   })
-  const cancel = useMutation({ mutationFn: (id) => api.post(`/api/learning/admin/sessions/${id}/cancel`), onSuccess: refresh, onError: (e) => toast.error(errorText(e)) })
+  const submitMark = (s) => {
+    const errs = {}
+    for (const [id, m] of Object.entries(marking.marks)) if (m.score !== '' && m.score != null && !(Number(m.score) >= 0 && Number(m.score) <= 100)) errs[id] = 'A score is 0 to 100'
+    setMarkErr(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    mark.mutate(s)
+  }
+  const cancel = useMutation({ mutationFn: (id) => api.post(`/api/learning/admin/sessions/${id}/cancel`), onSuccess: refresh, onError: (e) => toast.error(errorText(e, 'Could not cancel the session')) })
   return (
     <div className="space-y-3">
-      {!f && <button type="button" className="btn-primary" onClick={() => setF({ course_id: '', trainer_id: '', trainer_name: '', location_id: '', venue: '', starts_at: '', minutes: 60, people: [] })} data-testid="lrn-new-session"><Plus size={15} /> Schedule a session</button>}
+      {!f && <button type="button" className="btn-primary" onClick={() => openSession({ course_id: '', trainer_id: '', trainer_name: '', location_id: '', venue: '', starts_at: '', minutes: 60, people: [] })} data-testid="lrn-new-session"><Plus size={15} /> Schedule a Session</button>}
       {f && (
-        <form className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <form className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3" noValidate onSubmit={submitSession}>
           <div>
-            <label className="label" htmlFor="ls-course">Course</label>
-            <select id="ls-course" className="input" value={f.course_id} onChange={(e) => setF({ ...f, course_id: e.target.value })}>
+            <label className="label label-req" htmlFor="ls-course">Course</label>
+            <select id="ls-course" className="input" value={f.course_id} {...invalidProps('ls-course', sErr.course_id)}
+              onChange={(e) => { setF({ ...f, course_id: e.target.value }); setSErr((x) => ({ ...x, course_id: undefined })) }}>
               <option value="">Choose a course</option>
               {(courses.data || []).filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
+            <FieldError id="ls-course-error" text={sErr.course_id} />
           </div>
           <div>
-            <label className="label" htmlFor="ls-start">Day and time</label>
-            <input id="ls-start" type="datetime-local" className="input" value={f.starts_at} onChange={(e) => setF({ ...f, starts_at: e.target.value })} />
+            <label className="label label-req" htmlFor="ls-start">Day and time</label>
+            <input id="ls-start" type="datetime-local" className="input" value={f.starts_at} {...invalidProps('ls-start', sErr.starts_at)}
+              onChange={(e) => { setF({ ...f, starts_at: e.target.value }); setSErr((x) => ({ ...x, starts_at: undefined })) }} />
+            <FieldError id="ls-start-error" text={sErr.starts_at} />
           </div>
           <div>
-            <label className="label" htmlFor="ls-trainer">Trainer (an employee)</label>
-            <select id="ls-trainer" className="input" value={f.trainer_id} onChange={(e) => setF({ ...f, trainer_id: e.target.value })}>
+            <label className="label label-req" htmlFor="ls-trainer">Trainer (an employee)</label>
+            <select id="ls-trainer" className="input" value={f.trainer_id} {...invalidProps('ls-trainer', sErr.trainer_id)}
+              onChange={(e) => { setF({ ...f, trainer_id: e.target.value }); setSErr((x) => ({ ...x, trainer_id: undefined })) }}>
               <option value="">An outside trainer</option>
               {(trainers.data || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <input type="search" className="input mt-1 text-sm" placeholder="Search people" aria-label="Search trainers" value={trainerQ} onChange={(e) => setTrainerQ(e.target.value)} />
-            {!f.trainer_id && <input className="input mt-1 text-sm" placeholder="Outside trainer's name" aria-label="Outside trainer's name" value={f.trainer_name} onChange={(e) => setF({ ...f, trainer_name: e.target.value })} />}
+            {!f.trainer_id && <input className="input mt-1 text-sm" placeholder="Outside trainer's name" aria-label="Outside trainer's name" maxLength={120} value={f.trainer_name}
+              onChange={(e) => { setF({ ...f, trainer_name: e.target.value }); setSErr((x) => ({ ...x, trainer_id: undefined })) }} />}
+            <FieldError id="ls-trainer-error" text={sErr.trainer_id} />
           </div>
           <div>
             <label className="label" htmlFor="ls-site">Site</label>
@@ -380,43 +480,50 @@ function Sessions() {
               <option value="">—</option>
               {asArr(sites.data).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <input className="input mt-1 text-sm" placeholder="Room / venue" aria-label="Venue" value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} />
+            <input className="input mt-1 text-sm" placeholder="Room / venue" aria-label="Venue" maxLength={160} value={f.venue} onChange={(e) => setF({ ...f, venue: e.target.value })} />
           </div>
           <div>
-            <label className="label" htmlFor="ls-min">Minutes</label>
-            <input id="ls-min" type="number" min={5} className="input" value={f.minutes} onChange={(e) => setF({ ...f, minutes: e.target.value })} />
+            <label className="label label-req" htmlFor="ls-min">Minutes</label>
+            <input id="ls-min" type="number" min={5} max={1440} step={1} inputMode="numeric" className="input" value={f.minutes} {...invalidProps('ls-min', sErr.minutes)}
+              onChange={(e) => { setF({ ...f, minutes: e.target.value }); setSErr((x) => ({ ...x, minutes: undefined })) }} />
+            <FieldError id="ls-min-error" text={sErr.minutes} />
           </div>
           <div className="sm:col-span-2"><PeoplePicker value={f.people} onChange={(v) => setF({ ...f, people: v })} label="Who attends" /></div>
-          <div className="sm:col-span-2 flex gap-2">
-            <button type="submit" className="btn-primary" disabled={save.isPending || !f.course_id || !f.starts_at}>{save.isPending && <Loader2 size={14} className="animate-spin" />} Schedule</button>
+          <div className="sm:col-span-2"><FormError text={sText} /></div>
+          <div className="sm:col-span-2 flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={14} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Schedule'}</button>
             <button type="button" className="btn-secondary" onClick={() => setF(null)}>Cancel</button>
           </div>
         </form>
       )}
       {list.isLoading ? <LoadingSpinner /> : list.isError ? <LoadError error={list.error} onRetry={list.refetch} /> : !list.data.length ? (
-        <p className="text-sm text-slate-500">No sessions. Classroom sessions are for people without phones: the trainer marks who came, and that counts as passed.</p>
+        <div className="card"><EmptyState title="No Sessions Yet" text="Classroom sessions are for people without phones: the trainer marks who came, and that counts as passed." /></div>
       ) : (
         <ul className="space-y-2">
           {list.data.map((s) => (
             <li key={s.id} className="card p-3 space-y-2 text-sm" data-testid={`lrn-sess-${s.id}`}>
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium me-auto">{s.course} · {s.starts_at?.slice(0, 16).replace('T', ' ')} · {s.trainer || '—'}{s.location ? ` · ${s.location}` : ''}{s.venue ? `, ${s.venue}` : ''}</p>
+                <p className="font-medium me-auto min-w-0 [overflow-wrap:anywhere]">{s.course} · {s.starts_at?.slice(0, 16).replace('T', ' ')} · {s.trainer || '—'}{s.location ? ` · ${s.location}` : ''}{s.venue ? `, ${s.venue}` : ''}</p>
                 <span className="text-xs">{s.status === 'done' ? 'Marked' : s.status === 'cancelled' ? 'Cancelled' : 'Planned'} · {s.attendees.length} people</span>
                 <button type="button" className="btn-secondary text-xs" onClick={async () => { const e = await downloadPdf(`/api/learning/sessions/${s.id}/sheet.pdf`, `training-attendance-${s.id}.pdf`); if (e) toast.error(e) }}><Download size={13} /> Sheet</button>
-                {s.status !== 'cancelled' && <button type="button" className="btn-secondary text-xs" onClick={() => setMarking({ id: s.id, marks: Object.fromEntries(s.attendees.map((x) => [x.employee_id, { present: x.present ?? true, score: x.score ?? '' }])) })}>Mark attendance</button>}
+                {s.status !== 'cancelled' && <button type="button" className="btn-secondary text-xs" onClick={() => { setMarkErr({}); setMarking({ id: s.id, marks: Object.fromEntries(s.attendees.map((x) => [x.employee_id, { present: x.present ?? true, score: x.score ?? '' }])) }) }}>Mark Attendance</button>}
                 {s.status === 'planned' && <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => cancel.mutate(s.id)}>Cancel</button>}
               </div>
               {marking?.id === s.id && (
                 <div className="space-y-1">
                   {s.attendees.map((x) => (
-                    <div key={x.employee_id} className="flex items-center gap-2">
-                      <label className="flex-1 flex items-center gap-2"><input type="checkbox" checked={!!marking.marks[x.employee_id]?.present}
-                        onChange={(e) => setMarking({ ...marking, marks: { ...marking.marks, [x.employee_id]: { ...marking.marks[x.employee_id], present: e.target.checked } } })} /> {x.name}</label>
-                      <input type="number" min={0} max={100} className="input w-20 text-sm" placeholder="%" aria-label={`Score for ${x.name}`} value={marking.marks[x.employee_id]?.score ?? ''}
-                        onChange={(e) => setMarking({ ...marking, marks: { ...marking.marks, [x.employee_id]: { ...marking.marks[x.employee_id], score: e.target.value } } })} />
+                    <div key={x.employee_id} className="flex flex-wrap items-center gap-2">
+                      <label className="flex-1 min-w-0 flex items-center gap-2"><input type="checkbox" checked={!!marking.marks[x.employee_id]?.present}
+                        onChange={(e) => setMarking({ ...marking, marks: { ...marking.marks, [x.employee_id]: { ...marking.marks[x.employee_id], present: e.target.checked } } })} /> <span className="[overflow-wrap:anywhere]">{x.name}</span></label>
+                      <div>
+                        <input type="number" min={0} max={100} step={1} inputMode="numeric" className="input w-20 text-sm" placeholder="%" aria-label={`Score for ${x.name}`} value={marking.marks[x.employee_id]?.score ?? ''}
+                          {...invalidProps(`lsm-${s.id}-${x.employee_id}`, markErr[x.employee_id])}
+                          onChange={(e) => { setMarking({ ...marking, marks: { ...marking.marks, [x.employee_id]: { ...marking.marks[x.employee_id], score: e.target.value } } }); setMarkErr((m) => ({ ...m, [x.employee_id]: undefined })) }} />
+                        <FieldError id={`lsm-${s.id}-${x.employee_id}-error`} text={markErr[x.employee_id]} />
+                      </div>
                     </div>
                   ))}
-                  <button type="button" className="btn-primary text-sm" onClick={() => mark.mutate(s)} disabled={mark.isPending || !s.attendees.length}>Save: present = passed</button>
+                  <button type="button" className="btn-primary text-sm" onClick={() => submitMark(s)} disabled={mark.isPending || !s.attendees.length}>{mark.isPending ? 'Saving…' : 'Save: Present = Passed'}</button>
                 </div>
               )}
             </li>
@@ -438,13 +545,13 @@ function Report() {
       a.download = 'training_compliance.xlsx'
       a.click()
       setTimeout(() => URL.revokeObjectURL(href), 1000)
-    } catch (e) { toast.error(errorText(e)) }
+    } catch (e) { toast.error(errorText(e, 'Could not download the Excel file')) }
   }
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} />
   const tbl = (rows, label, k) => (
     <div className="card overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="min-w-full text-sm">
         <thead className="bg-slate-50 text-slate-600 text-xs"><tr><th className="text-start p-2">{label}</th><th className="p-2">Assigned</th><th className="p-2">Passed</th><th className="p-2">Done %</th><th className="p-2">Overdue</th><th className="p-2">Expiring (30 days)</th></tr></thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((r) => (
@@ -464,9 +571,9 @@ function Report() {
         <span className="text-red-700">Overdue {q.data.total.overdue}</span><span className="text-amber-700">Expiring {q.data.total.expiring}</span>
         <button type="button" className="btn-secondary text-sm ms-auto" onClick={exportIt}><Download size={14} /> Excel</button>
       </div>
-      <h2 className="section-title">By course</h2>
+      <h2 className="section-title">By Course</h2>
       {tbl(q.data.by_course, 'Course', 'course_id')}
-      <h2 className="section-title">By site</h2>
+      <h2 className="section-title">By Site</h2>
       {tbl(q.data.by_site, 'Site', 'location_id')}
     </div>
   )
@@ -479,7 +586,7 @@ function Settings() {
   const save = useMutation({
     mutationFn: (b) => api.put('/api/learning/admin/settings', b).then((r) => r.data),
     onSuccess: () => { toast.success('Saved'); qc.invalidateQueries({ queryKey: ['learning-meta'] }) },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save the setting')),
   })
   if (meta.isLoading) return <LoadingSpinner />
   if (meta.isError) return <LoadError error={meta.error} onRetry={meta.refetch} />
@@ -487,10 +594,10 @@ function Settings() {
   const list = asArr(ents.data)
   return (
     <div className="card p-4 space-y-3 max-w-2xl" data-testid="lrn-settings">
-      <h2 className="section-title">Safety induction before work</h2>
+      <h2 className="section-title">Safety Induction Before Work</h2>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={s.induction_before_work} onChange={(e) => save.mutate({ induction_before_work: e.target.checked })} data-testid="lrn-induction-on" />
-        <span>Flag a punch by someone who has a "required before work" course not yet passed. The punch is recorded, not blocked; the supervisor and HR are told, and the person sees "Finish your safety induction" on Punch and the dashboard.</span>
+        <span>Flag a punch by someone who has a "required before work" course not yet passed. The punch is recorded, not blocked; the supervisor and HR are told, and the person sees "Finish Your Safety Induction" on Punch and the dashboard.</span>
       </label>
       {s.induction_before_work && list.length > 1 && (
         <fieldset className="space-y-1">
@@ -515,10 +622,10 @@ export default function LearningAdmin() {
   return (
     <div className="space-y-5" data-testid="learning-admin">
       <div>
-        <h1 className="page-title">Learning admin</h1>
+        <h1 className="page-title">Learning Admin</h1>
         <p className="text-sm text-slate-500 mt-0.5">Courses for every kind of team: safety and induction, POSH, code of conduct, data privacy, product and sales training, office onboarding.</p>
       </div>
-      <div className="flex flex-wrap gap-1 border-b border-slate-200" role="tablist">
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
         {TABS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`lrn-admin-tab-${k}`}
             className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}

@@ -8,6 +8,8 @@ import {
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { focusFirstError, invalidProps } from '../services/validate'
 
 // A file of thousands of rows can take minutes to check and save
 const LONG = { timeout: 15 * 60_000 }
@@ -48,13 +50,22 @@ async function saveBlob(path, fallbackName = 'file') {
 
 const TABS = [
   ['employees', 'Employees', Users],
-  ['leave_balances', 'Leave balances', CalendarDays],
+  ['leave_balances', 'Leave Balances', CalendarDays],
   ['loans', 'Loans', HandCoins],
   ['allowances', 'Allowances', Coins],
-  ['ytd', 'Year so far', CalendarClock],
+  ['ytd', 'Year So Far', CalendarClock],
   ['assets', 'Assets', Boxes],
-  ['faces', 'Face photos', Images],
+  ['faces', 'Face Photos', Images],
 ]
+// 40 B: the server's limits (services/bulk_import.py)
+const MB = 1024 * 1024
+function fileProblem(f, { exts, maxMb }) {
+  if (!f) return 'Choose a file first'
+  if (!f.size) return 'This file is empty'
+  if (!exts.some((x) => f.name.toLowerCase().endsWith(x))) return `Choose a ${exts.join(' or ')} file`
+  if (f.size > maxMb * MB) return `The file is larger than ${maxMb} MB`
+  return ''
+}
 const KIND_LABEL = { employees: 'Employees', leave_balances: 'Leave balances', loans: 'Loans', allowances: 'Allowances', ytd: 'The year so far (from the old payroll)', assets: 'Assets', faces: 'Face photos' }
 const STATUS_TONE = { done: 'bg-green-100 text-green-700', running: 'bg-blue-100 text-blue-700', failed: 'bg-red-100 text-red-700' }
 const STATUS_LABEL = { done: 'Done', running: 'Running', failed: 'Failed' }
@@ -75,7 +86,7 @@ function WarningsTable({ warnings }) {
   if (!warnings?.length) return null
   return (
     <div className="card overflow-x-auto">
-      <p className="px-4 pt-3 text-sm font-semibold text-amber-700 flex items-center gap-1.5"><AlertTriangle size={15} /> Worth a look ({warnings.length})</p>
+      <p className="px-4 pt-3 text-sm font-semibold text-amber-700 flex items-center gap-1.5"><AlertTriangle size={15} aria-hidden="true" /> Worth a Look ({warnings.length})</p>
       <table className="w-full text-sm min-w-[480px] mt-2" data-testid="import-warnings">
         <thead className="table-head"><tr>{['Row', 'Column', 'Note'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">
@@ -92,7 +103,7 @@ function ErrorsTable({ errors }) {
   if (!errors?.length) return null
   return (
     <div className="card overflow-x-auto">
-      <p className="px-4 pt-3 text-sm font-semibold text-red-700 flex items-center gap-1.5"><AlertTriangle size={15} /> Rows with problems</p>
+      <p className="px-4 pt-3 text-sm font-semibold text-red-700 flex items-center gap-1.5"><AlertTriangle size={15} aria-hidden="true" /> Rows with Problems</p>
       <table className="w-full text-sm min-w-[480px] mt-2" data-testid="import-errors">
         <thead className="table-head"><tr>{['Row', 'Column', 'Problem'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">
@@ -123,7 +134,7 @@ function PreviewTable({ preview }) {
   if (!preview?.length) return null
   return (
     <div className="card overflow-x-auto">
-      <p className="px-4 pt-3 text-sm font-semibold text-slate-800">First rows</p>
+      <p className="px-4 pt-3 text-sm font-semibold text-slate-800">First Rows</p>
       <table className="w-full text-sm min-w-[480px] mt-2" data-testid="import-preview">
         <thead className="table-head"><tr>{['Row', 'Action', 'Details'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">
@@ -158,7 +169,7 @@ function CredentialsCard({ batchId, onDownloaded }) {
       {done
         ? <p className="text-sm font-medium text-green-700 flex items-center gap-1.5"><CheckCircle2 size={15} /> Downloaded. Keep the sheet somewhere safe and hand each person their own line.</p>
         : <button type="button" className="btn-primary" disabled={busy} onClick={download}>
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Download login sheet
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} {busy ? 'Downloading…' : 'Download Login Sheet'}
         </button>}
     </div>
   )
@@ -167,7 +178,7 @@ function CredentialsCard({ batchId, onDownloaded }) {
 function ResultCard({ result }) {
   return (
     <div className="card p-4 space-y-2" data-testid="import-result">
-      <p className="font-semibold text-slate-900 flex items-center gap-1.5"><CheckCircle2 size={16} className="text-green-600" /> Import finished</p>
+      <p className="font-semibold text-slate-900 flex items-center gap-1.5"><CheckCircle2 size={16} className="text-green-600" aria-hidden="true" /> Import Finished</p>
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
         <span>Added: <strong data-testid="import-created">{result.created ?? 0}</strong></span>
         <span>Updated: <strong data-testid="import-updated">{result.updated ?? 0}</strong></span>
@@ -185,7 +196,9 @@ function DataImport({ kind, info }) {
   const [check, setCheck] = useState(null)
   const [mode, setMode] = useState('valid_only')
   const [result, setResult] = useState(null)
+  const [fileError, setFileError] = useState('')
   const label = KIND_LABEL[kind] || info?.label || kind
+  const fileId = `import-file-${kind}`
 
   const form = (extra = {}) => {
     const fd = new FormData()
@@ -196,7 +209,7 @@ function DataImport({ kind, info }) {
   const doCheck = useMutation({
     mutationFn: () => api.post(`/api/imports/${kind}/check`, form(), LONG).then((r) => r.data),
     onSuccess: (r) => { setCheck(r); setResult(null); toast.success('File checked') },
-    onError: (e) => { setCheck(null); toast.error(errorText(e, 'Could not check the file')) },
+    onError: (e) => { setCheck(null); setFileError(errorText(e, 'Could not check the file')); focusFirstError() },
   })
   const doImport = useMutation({
     mutationFn: () => api.post(`/api/imports/${kind}`, form({ mode }), LONG).then((r) => r.data),
@@ -214,7 +227,13 @@ function DataImport({ kind, info }) {
     },
   })
 
-  const pick = (f) => { setFile(f || null); setCheck(null); setResult(null) }
+  const pick = (f) => { setFile(f || null); setCheck(null); setResult(null); setFileError('') }
+  const submitCheck = (e) => {
+    e.preventDefault()
+    const bad = fileProblem(file, { exts: ['.xlsx', '.xlsm', '.csv'], maxMb: 10 })
+    if (bad) { setFileError(bad); focusFirstError(); return }
+    doCheck.mutate()
+  }
   const count = check ? (mode === 'all_or_nothing' ? check.rows : check.ok_rows) ?? 0 : 0
   const canImport = !!file && !!check && !result && !doImport.isPending && count > 0
   const columns = info?.columns || []
@@ -243,22 +262,23 @@ function DataImport({ kind, info }) {
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary" aria-label={`Download template for ${label}`}
             onClick={() => saveBlob(`/api/imports/${kind}/template.xlsx`, `${kind}-template.xlsx`)}>
-            <Download size={15} /> Download template
+            <Download size={15} /> Download Template
           </button>
           <span className="text-xs text-slate-500">Fill in the template, one row per {kind === 'employees' ? 'person' : kind === 'ytd' ? 'person and month' : 'entry'}, and keep the header row.</span>
         </div>
       </div>
 
-      <form className="card p-4 space-y-4" data-testid={`import-form-${kind}`}
-        onSubmit={(e) => { e.preventDefault(); if (file) doCheck.mutate() }}>
-        <div className="grid gap-3 md:grid-cols-[1fr_auto] items-end">
-          <div>
-            <label className="label" htmlFor={`import-file-${kind}`}>Excel or CSV file</label>
-            <input id={`import-file-${kind}`} type="file" accept=".xlsx,.csv" className="input py-1.5" data-testid="import-file"
-              onChange={(e) => pick(e.target.files?.[0])} />
+      <form className="card p-4 space-y-4" data-testid={`import-form-${kind}`} onSubmit={submitCheck} noValidate>
+        <div className="grid gap-3 md:grid-cols-[1fr_auto] items-start">
+          <div className="min-w-0">
+            <label className="label label-req" htmlFor={fileId}>Excel or CSV file</label>
+            <input id={fileId} type="file" accept=".xlsx,.xlsm,.csv" className="input py-1.5" data-testid="import-file"
+              onChange={(e) => pick(e.target.files?.[0])} {...invalidProps(fileId, fileError)} />
+            {fileError ? <p id={`${fileId}-error`} className="field-error" role="alert">{fileError}</p>
+              : <p className="text-xs text-slate-500 mt-1">Up to 10 MB and 5,000 rows.</p>}
           </div>
-          <button type="submit" className="btn-secondary" disabled={!file || doCheck.isPending}>
-            {doCheck.isPending ? <Loader2 size={15} className="animate-spin" /> : <FileCheck2 size={15} />} Check file
+          <button type="submit" className="btn-secondary md:mt-6" disabled={doCheck.isPending}>
+            {doCheck.isPending ? <Loader2 size={15} className="animate-spin" /> : <FileCheck2 size={15} />} {doCheck.isPending ? 'Checking…' : 'Check File'}
           </button>
         </div>
 
@@ -268,7 +288,7 @@ function DataImport({ kind, info }) {
         {check && <PreviewTable preview={check.preview} />}
 
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-slate-800">If some rows have errors</legend>
+          <legend className="text-sm font-semibold text-slate-800">If Some Rows Have Errors</legend>
           <div className="flex items-start gap-2 text-sm">
             <input type="radio" id={`mode-valid-${kind}`} name={`mode-${kind}`} value="valid_only" className="mt-1"
               checked={mode === 'valid_only'} onChange={() => setMode('valid_only')} />
@@ -287,7 +307,7 @@ function DataImport({ kind, info }) {
             <p className="text-xs text-red-600">This file has rows with errors, so nothing will be imported. Fix them and check again.</p>
           )}
           <button type="button" className="btn-primary" disabled={!canImport} onClick={() => doImport.mutate()} data-testid="import-run">
-            {doImport.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Import {count} {count === 1 ? 'row' : 'rows'}
+            {doImport.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {doImport.isPending ? 'Importing…' : `Import ${count} ${count === 1 ? 'Row' : 'Rows'}`}
           </button>
         </div>
       </form>
@@ -307,6 +327,7 @@ function FaceImport() {
   const [file, setFile] = useState(null)
   const [replace, setReplace] = useState(false)
   const [batchId, setBatchId] = useState(null)
+  const [fileError, setFileError] = useState('')
   const upload = useMutation({
     mutationFn: () => {
       const fd = new FormData()
@@ -315,7 +336,7 @@ function FaceImport() {
       return api.post('/api/imports/faces', fd, LONG).then((r) => r.data)
     },
     onSuccess: (r) => { setBatchId(r.batch_id); qc.invalidateQueries({ queryKey: ['import-batches'] }); toast.success('Photos uploaded: enrolling faces') },
-    onError: (e) => toast.error(errorText(e, 'Could not upload the photos')),
+    onError: (e) => { setFileError(errorText(e, 'Could not upload the photos')); focusFirstError() },
   })
   const batch = useQuery({
     queryKey: ['import-batch', batchId],
@@ -351,26 +372,33 @@ function FaceImport() {
           <li>The CCTV cameras are the main way attendance is taken, so good photos here matter.</li>
         </ul>
       </div>
-      <form className="card p-4 space-y-3" data-testid="face-form" onSubmit={(e) => { e.preventDefault(); if (file) upload.mutate() }}>
-        <div>
-          <label className="label" htmlFor="face-zip">Zip file of photos</label>
+      <form className="card p-4 space-y-3" data-testid="face-form" noValidate onSubmit={(e) => {
+        e.preventDefault()
+        const bad = fileProblem(file, { exts: ['.zip'], maxMb: 300 })
+        if (bad) { setFileError(bad); focusFirstError(); return }
+        upload.mutate()
+      }}>
+        <div className="min-w-0">
+          <label className="label label-req" htmlFor="face-zip">Zip file of photos</label>
           <input id="face-zip" type="file" accept=".zip" className="input py-1.5" data-testid="face-file"
-            onChange={(e) => setFile(e.target.files?.[0] || null)} />
+            onChange={(e) => { setFile(e.target.files?.[0] || null); setFileError('') }} {...invalidProps('face-zip', fileError)} />
+          {fileError ? <p id="face-zip-error" className="field-error" role="alert">{fileError}</p>
+            : <p className="text-xs text-slate-500 mt-1">Up to 300 MB.</p>}
         </div>
-        <div className="flex items-center gap-2 text-sm">
-          <input id="face-replace" type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+        <div className="flex items-start gap-2 text-sm">
+          <input id="face-replace" type="checkbox" className="mt-1" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
           <label htmlFor="face-replace">Replace existing faces (otherwise the photos are added to what is enrolled)</label>
         </div>
         <div className="flex justify-end">
-          <button type="submit" className="btn-primary" disabled={!file || upload.isPending || status === 'running'}>
-            {upload.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Upload photos
+          <button type="submit" className="btn-primary" disabled={upload.isPending || status === 'running'}>
+            {upload.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {upload.isPending ? 'Uploading…' : 'Upload Photos'}
           </button>
         </div>
       </form>
 
       {batchId != null && (
         <div className="card p-4 space-y-2">
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-medium text-slate-800 flex items-center gap-1.5">
               {status === 'running' || !b ? <Loader2 size={15} className="animate-spin text-brand-600" /> : status === 'done' ? <CheckCircle2 size={15} className="text-green-600" /> : <AlertTriangle size={15} className="text-red-600" />}
               {!b || status === 'running' ? 'Enrolling faces…' : status === 'done' ? 'Finished' : 'Stopped with an error'}
@@ -392,7 +420,7 @@ function FaceImport() {
           <table className="w-full text-sm min-w-[520px]" data-testid="face-results">
             <thead className="table-head"><tr>{['Code', 'Name', 'Result', 'Note'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {results.length === 0 && <tr><td colSpan={4} className={`${td} text-slate-400`}>No photos were found in the zip file.</td></tr>}
+              {results.length === 0 && <tr><td colSpan={4}><EmptyState compact icon={Images} title="No Photos Found" text="The zip file had no photos named by employee code, like E1023.jpg." /></td></tr>}
               {results.map((r, i) => (
                 <tr key={`${r.code}-${i}`}>
                   <td className={`${td} font-mono`} dir="ltr">{r.code}</td>
@@ -427,13 +455,13 @@ function RecentImports() {
   }
   return (
     <section className="space-y-2">
-      <h2 className="font-semibold text-slate-800 flex items-center gap-2"><History size={16} /> Recent imports</h2>
+      <h2 className="font-semibold text-slate-800 flex items-center gap-2"><History size={16} aria-hidden="true" /> Recent Imports</h2>
       {isLoading ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[820px]" data-testid="import-batches">
             <thead className="table-head"><tr>{['When', 'What', 'File', 'Added', 'Updated', 'Skipped', 'Errors', 'Status', ''].map((h, i) => <th key={i} className={th}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 && <tr><td colSpan={9} className={`${td} text-slate-400`}>No imports yet.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={9}><EmptyState compact icon={History} title="No Imports Yet" text="Check and import a file above, and it is listed here." /></td></tr>}
               {rows.map((b) => (
                 <tr key={b.id} data-testid={`import-batch-${b.id}`}>
                   <td className={`${td} whitespace-nowrap`}>{when(b.created_at)}{b.by && <span className="block text-xs text-slate-400">{b.by}</span>}</td>
@@ -451,7 +479,7 @@ function RecentImports() {
                     {b.credentials_available && (
                       <button type="button" className="btn-secondary text-xs py-1" disabled={busy === b.id} onClick={() => sheet(b)}
                         aria-label={`Download login sheet for ${b.file_name}`}>
-                        {busy === b.id ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />} Login sheet
+                        {busy === b.id ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />} Login Sheet
                       </button>
                     )}
                   </td>
@@ -478,14 +506,14 @@ export default function BulkImport() {
     <div className="space-y-5">
       <div>
         <Link to={tab === 'assets' ? '/asset-register' : '/employees'} className="text-xs text-slate-500 hover:text-brand-700 inline-flex items-center gap-1"><ArrowLeft size={13} className="rtl:rotate-180" /> {tab === 'assets' ? 'Assets' : 'Employees'}</Link>
-        <h1 className="page-title flex items-center gap-2 mt-1"><Upload size={22} className="text-brand-600" /> Bulk import</h1>
+        <h1 className="page-title flex items-center gap-2 mt-1"><Upload size={22} className="text-brand-600" aria-hidden="true" /> Bulk Import</h1>
         <p className="text-sm text-slate-500 mt-0.5">Add or update many people at once from an Excel or CSV file: employees, leave balances, loans and allowances, the year so far from the old payroll, and face photos for the cameras. Check the file first; nothing is saved until you import it.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden scroll-thin" role="tablist" aria-label="What to import">
         {TABS.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
+            className={`shrink-0 flex items-center gap-1.5 px-3 py-2 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
+            <Icon size={15} aria-hidden="true" /> {label}
           </button>
         ))}
       </div>

@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     #   all_roles: creates an Employee account and signs straight in.
     # Set false so only the HR Head can create accounts.
     ALLOW_SIGNUP: bool = True
+    WEBHOOK_ALLOW_PRIVATE: bool = False      # 39 BUG-09: on-premise ERP on a private network
 
     @property
     def hr_only(self) -> bool:

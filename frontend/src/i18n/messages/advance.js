@@ -1,7 +1,7 @@
 // Roadmap 28 I: the worker's salary advance card. Hindi and Arabic to be checked by a native speaker.
 export default {
   en: {
-    'adv.title': 'Salary advance', 'adv.intro': 'Part of the pay you have already earned this month, before payday.',
+    'adv.title': 'Salary Advance', 'adv.intro': 'Part of the pay you have already earned this month, before payday.',
     'adv.earned_pre': 'You have earned about', 'adv.earned_post': 'so far this month',
     'adv.take_pre': '; you can take up to', 'adv.take_post': '',
     'adv.how': "How it's worked out", 'adv.paid_days': 'Paid days', 'adv.of': 'of', 'adv.gross': 'Gross so far',
@@ -10,10 +10,10 @@ export default {
     'adv.note': "The final payslip may differ. The advance is recovered from this month's salary.",
     'adv.load_error': 'Could not load your salary advance',
     'adv.form': 'Ask for a salary advance', 'adv.amount': 'Amount', 'adv.reason': 'Reason', 'adv.optional': '(optional)',
-    'adv.ask': 'Ask for advance', 'adv.asked': 'Asked for {amount}: pay HR will look at it',
+    'adv.ask': 'Ask for Advance', 'adv.asked': 'Asked for {amount}: pay HR will look at it',
     'adv.send_failed': 'Could not send the request', 'adv.enter_amount': 'Enter an amount',
     'adv.at_least': 'At least {amount}', 'adv.up_to': 'Up to {amount}',
-    'adv.mine': 'My requests', 'adv.cancel': 'Cancel', 'adv.cancel_label': 'Cancel the request of {date}',
+    'adv.mine': 'My Requests', 'adv.cancel': 'Cancel', 'adv.cancel_label': 'Cancel the request of {date}',
     'adv.cancelled': 'Request cancelled', 'adv.cancel_failed': 'Could not cancel the request',
     'adv.paid_on': 'Paid on {date}', 'adv.paid_outside': 'Paid in cash/other',
     'adv.st.requested': 'Waiting for approval', 'adv.st.approved': 'Approved', 'adv.st.paid': 'Paid',

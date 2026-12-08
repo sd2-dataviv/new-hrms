@@ -27,7 +27,7 @@ export function CalcStep({ ds, cat, def, set, err }) {
   const base = outputColumns({ ...def, calc: [] }, ds, cat)
   const update = (i, patch) => set({ calc: calc.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
   return (
-    <ExtraStep n={6} icon={Calculator} title="Formula columns" testid="rb-step-calc"
+    <ExtraStep n={6} icon={Calculator} title="Formula Columns" testid="rb-step-calc"
       hint="Work out a new column from the others, row by row (and again on the totals row). Use the column names below.">
       <p className="text-xs text-slate-600 break-words" data-testid="rb-calc-columns">
         <span className="font-medium">Columns: </span>
@@ -70,7 +70,7 @@ export function CalcStep({ ds, cat, def, set, err }) {
       {calc.length < 10 && (
         <button type="button" className="btn-secondary text-sm" data-testid="rb-add-calc"
           onClick={() => set({ calc: [...calc, { label: '', key: '', formula: '', decimals: 2 }] })}>
-          <Plus size={14} aria-hidden="true" /> Add a formula column
+          <Plus size={14} aria-hidden="true" /> Add a Formula Column
         </button>
       )}
     </ExtraStep>
@@ -97,12 +97,12 @@ export function CombineStep({ ds, cat, def, set, err, renderFilters }) {
   const e = err('definition.combine')
   if (!groups.length) {
     return (
-      <ExtraStep n={7} icon={GitMerge} title="Add a second dataset" testid="rb-step-combine"
+      <ExtraStep n={7} icon={GitMerge} title="Add a Second Dataset" testid="rb-step-combine"
         hint="Group the report first (step 4): the second dataset is joined on the same groups, e.g. person and month." />
     )
   }
   return (
-    <ExtraStep n={7} icon={GitMerge} title="Add a second dataset" testid="rb-step-combine"
+    <ExtraStep n={7} icon={GitMerge} title="Add a Second Dataset" testid="rb-step-combine"
       hint="Side by side with a second dataset, matched on the groups: attendance days against pay, leave against overtime…">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="min-w-0">
@@ -171,7 +171,7 @@ export function CombineStep({ ds, cat, def, set, err, renderFilters }) {
               )
             })}
             <button type="button" className="btn-secondary text-sm" onClick={() => setRd({ aggregates: [...(rd.aggregates || []), { fn: 'count', field: '' }] })}>
-              <Plus size={14} aria-hidden="true" /> Add a summary
+              <Plus size={14} aria-hidden="true" /> Add a Summary
             </button>
           </div>
           {renderFilters(rds, rd, setRd)}
@@ -199,7 +199,7 @@ export function LayoutStep({ ds, cat, def, set, err }) {
   const pe = err('definition.pivot')
   const ce = err('definition.chart')
   return (
-    <ExtraStep n={8} icon={BarChart3} title="Layout and chart" testid="rb-step-layout">
+    <ExtraStep n={8} icon={BarChart3} title="Layout and Chart" testid="rb-step-layout">
       <label className="flex items-center gap-2 text-sm min-h-9">
         <input type="checkbox" className="h-4 w-4" checked={!!def.totals} onChange={(e) => set({ totals: e.target.checked })} data-testid="rb-totals" />
         A totals row at the bottom

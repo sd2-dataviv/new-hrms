@@ -22,6 +22,16 @@ import { useAuth } from '../context/AuthContext'
 import { money } from '../services/money'
 import { hijri, useHijri } from '../services/hijri'
 import EmployeePick from '../components/EmployeePick'
+import { errorText } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+
+// The server keeps bonus and deductions as the month's inputs: 0 to 1 crore (services/monthly_inputs.py)
+const RULES = {
+  employee_id: { required: true, requiredText: 'Select an employee' },
+  year: { required: true, label: 'Year', number: true, integer: true },
+  bonus: { label: 'Bonus', minNum: 0, maxNum: 10000000 },
+  deductions: { label: 'Other deductions', minNum: 0, maxNum: 10000000 },
+}
 
 export default function Payroll() {
   const { user, can } = useAuth()
@@ -35,6 +45,8 @@ export default function Payroll() {
     deductions: '0',
   })
   const [result, setResult] = useState(null)
+  const [errors, setErrors] = useState({})
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const [params, setParams] = useSearchParams()
   const tab = canCompute && ['run', 'inputs', 'holds', 'advances', 'benefits', 'offcycle', 'payouts', 'payees'].includes(params.get('tab')) ? params.get('tab') : 'one'
   const qc = useQueryClient()
@@ -52,12 +64,14 @@ export default function Payroll() {
       for (const k of [['pay-inputs-person'], ['pay-inputs'], ['deductions']]) qc.invalidateQueries({ queryKey: k })
       toast.success('Payroll computed!')
     },
-    onError: (e) => toast.error(e.response?.data?.detail || 'Error computing payroll'),
+    onError: (e) => toast.error(errorText(e, 'Could not compute the payroll')),
   })
 
   const handleCompute = (e) => {
     e.preventDefault()
-    if (!form.employee_id) { toast.error('Select an employee'); return }
+    const errs = checkForm(form, RULES)
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     mutation.mutate({
       employee_id: form.employee_id,
       month: form.month,
@@ -78,7 +92,7 @@ export default function Payroll() {
   return (
     <div className={`space-y-6 ${tab === 'one' ? 'max-w-3xl' : 'max-w-6xl'}`}>
       <div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="page-title">
             {canCompute ? 'Payroll' : t('payslip.title')}
           </h1>
@@ -95,9 +109,9 @@ export default function Payroll() {
       {!canCompute && <MySalaryAdvance />}
       {canCompute && (
         <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
-          {[['one', 'One employee'], ['run', 'Run payroll'], ['inputs', 'Monthly inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']].map(([k, l]) => (
+          {[['one', 'One Employee'], ['run', 'Run Payroll'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']].map(([k, l]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'one' ? {} : { tab: k })}
-              className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>{l}</button>
+              className={`shrink-0 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>{l}</button>
           ))}
         </div>
       )}
@@ -116,27 +130,29 @@ export default function Payroll() {
       {canCompute && tab === 'one' && (
       <div className="card p-6">
         <h2 className="text-base font-semibold text-slate-800 mb-5">Compute Salary</h2>
-        <form onSubmit={handleCompute} className="space-y-4">
+        <form onSubmit={handleCompute} noValidate className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {(
               <div className="sm:col-span-3">
-                <label className="label" htmlFor="pay-employee">Employee</label>
+                <label className="label label-req" htmlFor="pay-employee">Employee</label>
                 <EmployeePick
                   id="pay-employee"
                   value={form.employee_id}
-                  onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
+                  onChange={(e) => set('employee_id', e.target.value)}
                   required
-                  placeholder="Select employee..."
+                  placeholder="Select employee…"
                   optionLabel={(e) => `${e.name} — ${e.department}`}
+                  {...invalidProps('pay-employee', errors.employee_id)}
                 />
+                {errors.employee_id && <p id="pay-employee-error" className="field-error" role="alert">{errors.employee_id}</p>}
               </div>
             )}
             <div>
-              <label className="label" htmlFor="pay-month">Month</label>
+              <label className="label label-req" htmlFor="pay-month">Month</label>
               <select
                 id="pay-month"
                 value={form.month}
-                onChange={(e) => setForm({ ...form, month: e.target.value })}
+                onChange={(e) => set('month', e.target.value)}
                 className="input"
               >
                 {Array.from({ length: 12 }, (_, i) => (
@@ -147,14 +163,18 @@ export default function Payroll() {
               </select>
             </div>
             <div>
-              <label className="label" htmlFor="pay-year">Year</label>
+              <label className="label label-req" htmlFor="pay-year">Year</label>
               <input
                 id="pay-year"
                 type="number"
+                inputMode="numeric"
+                step={1}
                 value={form.year}
-                onChange={(e) => setForm({ ...form, year: e.target.value })}
+                onChange={(e) => set('year', e.target.value)}
                 className="input"
+                {...invalidProps('pay-year', errors.year)}
               />
+              {errors.year && <p id="pay-year-error" className="field-error" role="alert">{errors.year}</p>}
             </div>
           </div>
 
@@ -167,11 +187,15 @@ export default function Payroll() {
                   type="number"
                   step="0.01"
                   min="0"
+                  max="10000000"
+                  inputMode="decimal"
                   value={form[key]}
-                  onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                  onChange={(e) => set(key, e.target.value)}
                   className="input"
-                  aria-describedby="pay-inputs-help"
+                  aria-invalid={errors[key] ? true : undefined}
+                  aria-describedby={errors[key] ? `pay-${key}-error pay-inputs-help` : 'pay-inputs-help'}
                 />
+                {errors[key] && <p id={`pay-${key}-error`} className="field-error" role="alert">{errors[key]}</p>}
               </div>
             ))}
             <p id="pay-inputs-help" className="sm:col-span-2 -mt-2 text-xs text-slate-500">Saved as this month's inputs (kept for Run payroll)</p>
@@ -188,7 +212,7 @@ export default function Payroll() {
             className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-medium px-6 py-2.5 rounded-lg text-sm"
           >
             {mutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />}
-            {mutation.isPending ? 'Computing...' : 'Compute Payroll'}
+            {mutation.isPending ? 'Computing…' : 'Compute Payroll'}
           </button>
         </form>
       </div>
@@ -201,16 +225,16 @@ export default function Payroll() {
 
       {result && tab === 'one' && (
         <div className="card p-6">
-          <h2 className="text-base font-semibold text-slate-800 mb-1 flex items-center gap-2">
+          <h2 className="text-base font-semibold text-slate-800 mb-1 flex flex-wrap items-center gap-2">
             {(result.currency || 'INR') === 'INR' ? <IndianRupee size={18} className="text-brand-600" /> : <Wallet size={18} className="text-brand-600" />}
             Salary Breakdown — {new Date(result.year, result.month - 1).toLocaleString('default', { month: 'long' })} {result.year}
             {(showHijri || result.hijri) && <span className="text-xs font-normal text-slate-500" data-testid="payroll-hijri">({hijri(`${result.year}-${String(result.month).padStart(2, '0')}-01`)} – {hijri(`${result.year}-${String(result.month).padStart(2, '0')}-${String(result.days_in_month || 28).padStart(2, '0')}`)})</span>}
           </h2>
           {result.employee_name && (
-            <p className="text-sm text-slate-500 mb-5 ml-7">
+            <p className="text-sm text-slate-500 mb-5 ml-7 min-w-0 [overflow-wrap:anywhere]">
               {result.employee_name}
               {result.employee_email && <span className="text-slate-400"> · {result.employee_email}</span>}
-              {result.status && <span data-testid="payroll-status" className={`ml-2 px-2 py-0.5 rounded-full text-xs font-medium ${result.status === 'final' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>{result.status === 'final' ? 'Final' : 'Draft: finalise it on Run payroll'}</span>}
+              {result.status && <span data-testid="payroll-status" className={`ml-2 px-2 py-0.5 rounded-full text-xs font-medium ${result.status === 'final' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>{result.status === 'final' ? 'Final' : 'Draft: finalise it on Run Payroll'}</span>}
             </p>
           )}
           {(result.is_contractor || (result.pay_basis && result.pay_basis !== 'monthly')) && (
@@ -324,7 +348,7 @@ export default function Payroll() {
           {/* Phase 14 A: approved expense claims paid back with the salary: not taxed, outside gross, in the net */}
           {result.reimbursement > 0 && (
             <div className="mb-4" data-testid="payroll-reimbursement">
-              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Expense claims paid back</p>
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Expense Claims Paid Back</p>
               <div className="space-y-2 text-sm">
                 {(result.reimbursement_items?.length ? result.reimbursement_items : [{ label: 'Expense claims', amount: result.reimbursement }]).map((i, idx) => (
                   <div key={`${i.claim_id || i.label}-${idx}`} className="flex justify-between gap-3 border-b border-slate-50 pb-2">
@@ -340,7 +364,7 @@ export default function Payroll() {
           {/* Employer cost info */}
           {!gulf && result.employer_items?.length > 0 ? (
             <div className="mb-5 text-sm bg-blue-50 rounded-lg px-4 py-3 space-y-1.5" data-testid="payroll-employer">
-              <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Paid by the company (not deducted)</p>
+              <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Paid by the Company (Not Deducted)</p>
               {result.employer_items.map((i, idx) => (
                 <div key={`${i.code || i.label}-${idx}`} className="flex justify-between gap-3">
                   <span className="text-slate-600 min-w-0 break-words">{i.label}</span>
@@ -348,7 +372,7 @@ export default function Payroll() {
                 </div>
               ))}
               <div className="flex justify-between gap-3 border-t border-blue-100 pt-1.5" data-testid="payroll-ctc-month">
-                <span className="font-semibold text-slate-700">CTC this month</span>
+                <span className="font-semibold text-slate-700">CTC This Month</span>
                 <span className="font-semibold text-slate-900 shrink-0">{fmt((Number(result.gross_salary) || 0) + result.employer_items.reduce((s, i) => s + (Number(i.amount) || 0), 0))}</span>
               </div>
               {result.min_wage != null && (

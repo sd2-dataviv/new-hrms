@@ -102,7 +102,7 @@ test('on a phone the worker reads it, fails once, then passes and gets the certi
   await page.getByTestId('lrn-submit').click()
   await expect(page.getByTestId('lrn-result')).toContainText('50')
   await expect(page.getByTestId('lrn-result')).toContainText('2')              // attempts left
-  await page.getByRole('button', { name: /Try again/ }).click()
+  await page.getByRole('button', { name: /Try Again/ }).click()
   await quiz.getByLabel('The assembly point').check()
   await quiz.getByLabel('Safety shoes').check()
   await page.getByTestId('lrn-submit').click()

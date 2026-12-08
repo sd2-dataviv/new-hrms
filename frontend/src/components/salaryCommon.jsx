@@ -62,7 +62,7 @@ export function Modal({ title, titleId, onClose, children, wide = false, testid 
   }, [])
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={boxRef} className={`bg-white rounded-2xl shadow-pop w-full ${wide ? 'max-w-5xl' : 'max-w-lg'} max-h-[92vh] flex flex-col`}
+      <div ref={boxRef} className={`bg-white rounded-2xl shadow-pop w-full ${wide ? 'max-w-5xl' : 'max-w-lg'} max-h-[90dvh] flex flex-col`}
         role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testid}>
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
           <h2 id={titleId} className="text-base font-semibold text-slate-900 min-w-0 break-words">{title}</h2>
@@ -105,7 +105,7 @@ export function BreakupTable({ b, currency, testid = 'salary-breakup' }) {
   const emp = (b.lines || []).filter((l) => l.kind === 'employer')
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm min-w-[22rem]" data-testid={testid}>
+      <table className="w-full min-w-full text-sm sm:min-w-[22rem]" data-testid={testid}>
         <thead>
           <tr className="text-xs text-slate-500 border-b border-slate-200">
             <th scope="col" className="pb-1.5 text-start font-medium">Line</th>

@@ -6,13 +6,15 @@ import api from '../services/api'
 import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { usePlan } from '../services/plan'
 
 /* 34 D: the cloud account's plan, usage, invoices and a plan change (Admin). /billing
  * India pays by Razorpay (a payment link); the Gulf by bank transfer (an invoice). */
 
 const STATE = {
   trial: ['Trial', 'bg-blue-100 text-blue-800'], active: ['Active', 'bg-emerald-100 text-emerald-800'],
-  past_due: ['Payment due', 'bg-amber-100 text-amber-800'], grace: ['Overdue', 'bg-amber-100 text-amber-800'],
+  past_due: ['Payment Due', 'bg-amber-100 text-amber-800'], grace: ['Overdue', 'bg-amber-100 text-amber-800'],
   read_only: ['Read-only', 'bg-red-100 text-red-700'], suspended: ['Suspended', 'bg-red-100 text-red-700'],
   cancelled: ['Cancelled', 'bg-slate-100 text-slate-600'],
 }
@@ -36,14 +38,17 @@ function Bank({ bank }) {
   return (
     <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm" data-testid="billing-bank">
       {Object.entries(bank).filter(([, v]) => v).map(([k, v]) => (
-        <div key={k} className="contents"><dt className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</dt><dd className="font-medium break-all">{v}</dd></div>
+        <div key={k} className="contents"><dt className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</dt><dd className="font-medium min-w-0 [overflow-wrap:anywhere]">{v}</dd></div>
       ))}
     </dl>
   )
 }
 
 export default function Billing() {
-  const q = useQuery({ queryKey: ['billing'], queryFn: () => api.get('/api/billing').then((r) => r.data), retry: false })
+  // A standalone install has no billing (the server answers 404): ask only on a cloud account
+  const pl = usePlan()
+  const cloud = !!pl.data?.cloud
+  const q = useQuery({ queryKey: ['billing'], queryFn: () => api.get('/api/billing').then((r) => r.data), retry: false, enabled: cloud })
   const [period, setPeriod] = useState('monthly')
   const [result, setResult] = useState(null)
   const upgrade = useMutation({
@@ -57,7 +62,15 @@ export default function Billing() {
     onError: (err) => toast.error(errorText(err, 'Could not change the plan')),
   })
 
-  if (q.isLoading) return <LoadingSpinner />
+  if (pl.isLoading || (cloud && q.isLoading)) return <LoadingSpinner />
+  if (!cloud && !pl.error) {
+    return (
+      <div className="card" data-testid="billing-page">
+        <EmptyState icon={CreditCard} title="No Billing on This Install" text="This HRMS runs on your own server, so there is no plan or invoice here. Billing shows for cloud accounts." testid="billing-standalone" />
+      </div>
+    )
+  }
+  if (pl.error && !q.data) return <LoadError error={pl.error} onRetry={pl.refetch} fallback="Could not load billing" />
   if (q.error) return <LoadError error={q.error} onRetry={q.refetch} fallback="Could not load billing" />
   const b = q.data || {}
   const plan = b.plan || {}
@@ -70,7 +83,7 @@ export default function Billing() {
       <section className="card p-5 space-y-3" aria-labelledby="billing-plan-h">
         <div className="flex flex-wrap items-center gap-3">
           <CreditCard size={20} className="text-brand-600" aria-hidden="true" />
-          <h2 id="billing-plan-h" className="text-lg font-semibold text-slate-900">{plan.label || 'Your plan'}</h2>
+          <h2 id="billing-plan-h" className="text-lg font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{plan.label || 'Your Plan'}</h2>
           <Pill tone={stateTone} testid="billing-state">{stateLabel}</Pill>
         </div>
         {b.state === 'trial' && b.trial_ends && <p className="text-sm text-slate-600">The trial ends on {day(b.trial_ends)}.</p>}
@@ -93,7 +106,7 @@ export default function Billing() {
 
       <section className="card p-5 space-y-3" aria-labelledby="billing-upgrade-h">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 id="billing-upgrade-h" className="text-base font-semibold text-slate-900">Change plan</h2>
+          <h2 id="billing-upgrade-h" className="text-base font-semibold text-slate-900">Change Plan</h2>
           <div className="ms-auto inline-flex rounded-lg border border-slate-200 p-0.5" role="group" aria-label="Billing period">
             {['monthly', 'yearly'].map((p) => (
               <button key={p} type="button" onClick={() => setPeriod(p)} aria-pressed={period === p}
@@ -103,7 +116,7 @@ export default function Billing() {
             ))}
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {(b.plans || []).map((p) => (
             <div key={p.code} className="rounded-lg border border-slate-200 p-4 space-y-2" data-testid={`billing-plan-${p.code}`}>
               <p className="font-semibold text-slate-900">{p.label}</p>
@@ -112,7 +125,7 @@ export default function Billing() {
               <button type="button" className="btn-primary w-full justify-center" disabled={upgrade.isPending || p.code === plan.code && b.state === 'active'}
                 onClick={() => upgrade.mutate(p.code)}>
                 {upgrade.isPending && upgrade.variables === p.code ? <Loader2 size={14} className="animate-spin" /> : null}
-                {p.code === plan.code ? (b.state === 'active' ? 'Current plan' : 'Pay for this plan') : 'Choose'}
+                {p.code === plan.code ? (b.state === 'active' ? 'Current Plan' : 'Pay for This Plan') : 'Choose'}
               </button>
             </div>
           ))}
@@ -120,7 +133,7 @@ export default function Billing() {
         {result?.url && (
           <p className="text-sm">
             <a href={result.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 underline">
-              Open the payment page <ExternalLink size={14} aria-hidden="true" />
+              Open the Payment Page <ExternalLink size={14} aria-hidden="true" />
             </a>
           </p>
         )}
@@ -134,9 +147,9 @@ export default function Billing() {
 
       <section className="card p-5" aria-labelledby="billing-inv-h">
         <h2 id="billing-inv-h" className="text-base font-semibold text-slate-900 mb-3">Invoices</h2>
-        {(b.invoices || []).length === 0 ? <p className="text-sm text-slate-500">No invoices yet.</p> : (
+        {(b.invoices || []).length === 0 ? <EmptyState compact icon={CreditCard} title="No Invoices Yet" text="Invoices show here once a plan is paid for." /> : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm" data-testid="billing-invoices">
+            <table className="min-w-full w-full text-sm whitespace-nowrap" data-testid="billing-invoices">
               <thead><tr className="text-start text-slate-500">
                 <th className="py-2 pe-3 text-start font-medium">Invoice</th><th className="py-2 pe-3 text-start font-medium">Date</th>
                 <th className="py-2 pe-3 text-start font-medium">Amount</th><th className="py-2 pe-3 text-start font-medium">Tax</th>

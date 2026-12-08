@@ -44,17 +44,17 @@ const queryClient = new QueryClient({
 const nativeReady = isNative() ? (installDownloads(), moveRefresh()) : Promise.resolve()
 
 Promise.all([ssoReady, nativeReady]).then(() => {
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        {/* Phase 7 C: English / Hindi / Arabic (right to left) on the workers' screens */}
-        <I18nProvider>
-          <ErrorBoundary><App /></ErrorBoundary>
-          <Toaster position="bottom-center" containerStyle={{ bottom: 88 }} toastOptions={{ duration: 3000 }} />   {/* not over page headers; above the phone tab bar */}
-        </I18nProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
-  </React.StrictMode>
-)
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          {/* Phase 7 C: English / Hindi / Arabic (right to left) on the workers' screens */}
+          <I18nProvider>
+            <ErrorBoundary><App /></ErrorBoundary>
+            <Toaster position="bottom-center" containerStyle={{ bottom: 88 }} toastOptions={{ duration: 3000 }} />   {/* not over page headers; above the phone tab bar */}
+          </I18nProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </React.StrictMode>
+  )
 })

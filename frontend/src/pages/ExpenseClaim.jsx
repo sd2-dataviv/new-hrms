@@ -9,6 +9,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { money } from '../services/money'
@@ -62,6 +64,8 @@ const LINE_IDS = {
   currency: 'el-currency', rate: 'el-rate', km: 'el-km', vehicle: 'el-vehicle', days: 'el-days',
 }
 const LINE_ORDER = Object.keys(LINE_IDS)
+const MAX_AMOUNT = 10_000_000      // the server's ranges (services/expenses.py _line_values)
+const MAX_RATE = 100_000
 const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 
 function LineForm({ c, meta, line, onDone }) {
@@ -79,7 +83,6 @@ function LineForm({ c, meta, line, onDone }) {
   const firstRef = useRef(null)
   useEffect(() => { firstRef.current?.focus() }, [])
   const set = (k) => (e) => { const v = e.target.value; setF((o) => ({ ...o, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
-  const focusFirst = (errs) => { const k = LINE_ORDER.find((key) => errs[key]); if (k) document.getElementById(LINE_IDS[k])?.focus() }
   const mileage = f.category === 'mileage'
   const perDay = !mileage && !!policy?.categories?.[f.category]?.limit_per_day   // a hotel for 4 nights on one line
   const cur = (f.currency || '').trim().toUpperCase()
@@ -96,7 +99,7 @@ function LineForm({ c, meta, line, onDone }) {
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
-      setTimeout(() => focusFirst(r.fields), 0)
+      focusFirstError()
     },
   })
   const submit = (e) => {
@@ -104,6 +107,7 @@ function LineForm({ c, meta, line, onDone }) {
     const errs = {}
     if (!f.date) errs.date = 'Pick the date'
     else if (f.date > today) errs.date = "The date can't be in the future"
+    else if (f.date < addDays(today, -366)) errs.date = 'More than a year ago: check the date'
     if (!f.category) errs.category = 'Choose a category'
     const nDays = Number(f.days || 1)
     if (perDay && (!Number.isInteger(nDays) || nDays < 1 || nDays > 60)) errs.days = '1 to 60 days'
@@ -116,12 +120,14 @@ function LineForm({ c, meta, line, onDone }) {
     } else {
       const a = Number(f.amount)
       if (!f.amount || !Number.isFinite(a) || a <= 0) errs.amount = 'Enter the amount'
+      else if (a > MAX_AMOUNT) errs.amount = 'At most 10,000,000'
       if (!/^[A-Z]{3}$/.test(cur)) errs.currency = 'A 3-letter currency code, e.g. USD'
       else if (foreign && !(Number(f.rate) > 0)) errs.rate = `How many ${c.currency} is 1 ${cur}?`
+      else if (foreign && Number(f.rate) > MAX_RATE) errs.rate = 'At most 100,000'
     }
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) { focusFirst(errs); return }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     const body = { date: f.date, category: f.category, description: f.description.trim(), merchant: f.merchant.trim() || null }
     if (mileage) Object.assign(body, { km: Number(f.km), vehicle: f.vehicle })
     else Object.assign(body, { days: perDay ? Number(f.days || 1) : 1, amount: Number(f.amount), currency: cur, ...(foreign ? { rate: Number(f.rate) } : {}) })
@@ -133,19 +139,19 @@ function LineForm({ c, meta, line, onDone }) {
     <form className="rounded-lg border border-brand-200 bg-brand-50/30 p-3 sm:p-4 space-y-3" onSubmit={submit} noValidate data-testid="el-form"
       aria-labelledby="el-form-title">
       <div className="flex items-start justify-between gap-2">
-        <h3 id="el-form-title" className="text-sm font-semibold text-slate-900">{line ? 'Change the expense' : 'Add an expense'}</h3>
+        <h3 id="el-form-title" className="text-sm font-semibold text-slate-900">{line ? 'Change the Expense' : 'Add an Expense'}</h3>
         <button type="button" className="p-2 -m-1 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
           aria-label="Close the expense form" onClick={() => onDone(null)}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="el-date" className="label">Date</label>
-          <input id="el-date" ref={firstRef} type="date" className="input min-h-11 sm:min-h-0" max={today} value={f.date} onChange={set('date')} disabled={busy}
+          <label htmlFor="el-date" className="label label-req">Date</label>
+          <input id="el-date" ref={firstRef} type="date" className="input min-h-11 sm:min-h-0" min={addDays(today, -366)} max={today} value={f.date} onChange={set('date')} disabled={busy}
             {...errProps('el-date', errors.date)} />
           <FieldError id="el-date-error" text={errors.date} />
         </div>
         <div>
-          <label htmlFor="el-category" className="label">Category</label>
+          <label htmlFor="el-category" className="label label-req">Category</label>
           <select id="el-category" className="input min-h-11 sm:min-h-0" value={f.category} onChange={set('category')} disabled={busy}
             {...errProps('el-category', errors.category)} aria-describedby={errors.category ? 'el-category-error' : hints.length ? 'el-category-hint' : undefined}>
             <option value="">Choose…</option>
@@ -159,7 +165,7 @@ function LineForm({ c, meta, line, onDone }) {
           )}
         </div>
         <div className="sm:col-span-2">
-          <label htmlFor="el-description" className="label">What was it for</label>
+          <label htmlFor="el-description" className="label label-req">What was it for</label>
           <input id="el-description" className="input min-h-11 sm:min-h-0" maxLength={300} value={f.description} onChange={set('description')} disabled={busy}
             placeholder={mileage ? 'e.g. Plant to the customer and back' : 'e.g. Lunch with the installation team'} {...errProps('el-description', errors.description)} />
           <FieldError id="el-description-error" text={errors.description} />
@@ -172,7 +178,7 @@ function LineForm({ c, meta, line, onDone }) {
         </div>
         {perDay && (
           <div>
-            <label htmlFor="el-days" className="label">Days / nights it covers <span className="font-normal text-slate-400">(the date is the first)</span></label>
+            <label htmlFor="el-days" className="label label-req">Days / nights it covers <span className="font-normal text-slate-400">(the date is the first)</span></label>
             <input id="el-days" type="number" inputMode="numeric" min={1} max={60} step={1} dir="ltr" className="input min-h-11 sm:min-h-0" value={f.days}
               onChange={set('days')} disabled={busy} {...errProps('el-days', errors.days)} />
             <FieldError id="el-days-error" text={errors.days} />
@@ -181,13 +187,13 @@ function LineForm({ c, meta, line, onDone }) {
         {mileage ? (
           <>
             <div>
-              <label htmlFor="el-km" className="label">Distance (km)</label>
+              <label htmlFor="el-km" className="label label-req">Distance (km)</label>
               <input id="el-km" type="number" inputMode="decimal" min={0.1} max={5000} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={f.km}
                 onChange={set('km')} disabled={busy} {...errProps('el-km', errors.km)} />
               <FieldError id="el-km-error" text={errors.km} />
             </div>
             <div>
-              <label htmlFor="el-vehicle" className="label">Vehicle</label>
+              <label htmlFor="el-vehicle" className="label label-req">Vehicle</label>
               <select id="el-vehicle" className="input min-h-11 sm:min-h-0" value={f.vehicle} onChange={set('vehicle')} disabled={busy} {...errProps('el-vehicle', errors.vehicle)}>
                 {Object.entries(meta.vehicles).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
@@ -202,13 +208,13 @@ function LineForm({ c, meta, line, onDone }) {
         ) : (
           <>
             <div>
-              <label htmlFor="el-amount" className="label">Amount</label>
-              <input id="el-amount" type="number" inputMode="decimal" min={0} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={f.amount}
+              <label htmlFor="el-amount" className="label label-req">Amount</label>
+              <input id="el-amount" type="number" inputMode="decimal" min={0.01} max={MAX_AMOUNT} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={f.amount}
                 onChange={set('amount')} disabled={busy} {...errProps('el-amount', errors.amount)} />
               <FieldError id="el-amount-error" text={errors.amount} />
             </div>
             <div>
-              <label htmlFor="el-currency" className="label">Currency</label>
+              <label htmlFor="el-currency" className="label label-req">Currency</label>
               <input id="el-currency" className="input min-h-11 sm:min-h-0 uppercase" maxLength={3} dir="ltr" autoCapitalize="characters" value={f.currency}
                 onChange={(e) => { const v = e.target.value.toUpperCase(); setF((o) => ({ ...o, currency: v })); setErrors((er) => ({ ...er, currency: undefined, rate: undefined })) }}
                 disabled={busy} {...errProps('el-currency', errors.currency)} />
@@ -217,8 +223,8 @@ function LineForm({ c, meta, line, onDone }) {
             </div>
             {foreign && (
               <div className="sm:col-span-2">
-                <label htmlFor="el-rate" className="label">Exchange rate: 1 {cur} = ? {c.currency}</label>
-                <input id="el-rate" type="number" inputMode="decimal" min={0} step="any" dir="ltr" className="input min-h-11 sm:min-h-0 sm:max-w-xs" value={f.rate}
+                <label htmlFor="el-rate" className="label label-req">Exchange rate: 1 {cur} = ? {c.currency}</label>
+                <input id="el-rate" type="number" inputMode="decimal" min={0} max={MAX_RATE} step="any" dir="ltr" className="input min-h-11 sm:min-h-0 sm:max-w-xs" value={f.rate}
                   placeholder={`1 ${cur} = ? ${c.currency}`} onChange={set('rate')} disabled={busy} {...errProps('el-rate', errors.rate)} />
                 <FieldError id="el-rate-error" text={errors.rate} />
                 <p className="text-xs text-slate-600 mt-1" data-testid="el-base" aria-live="polite">
@@ -233,7 +239,7 @@ function LineForm({ c, meta, line, onDone }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => onDone(null)} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="el-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {line ? 'Save the change' : 'Add the expense'}
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {busy ? 'Saving…' : line ? 'Save the Change' : 'Add the Expense'}
         </button>
       </div>
       {!line && <p className="text-xs text-slate-500">After adding it, attach a photo of the bill.</p>}
@@ -278,19 +284,19 @@ function ReceiptPick({ c, ln }) {
           data-testid={`line-receipt-camera-${ln.id}`} aria-label={`Take a photo of the bill for ${what}`} />
         <label htmlFor={`line-receipt-camera-${ln.id}`}
           className={`btn-secondary sm:hidden min-h-11 justify-center cursor-pointer text-sm peer-focus-visible/cam:ring-2 peer-focus-visible/cam:ring-brand-500 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-          <Camera size={15} aria-hidden="true" /> Take a photo
+          <Camera size={15} aria-hidden="true" /> Take a Photo
         </label>
         <input id={`line-receipt-input-${ln.id}`} type="file" accept="image/*,application/pdf" className="sr-only peer/file" onChange={pick} disabled={busy}
           data-testid={`line-receipt-input-${ln.id}`} aria-label={`${ln.receipt ? 'Replace' : 'Attach'} the receipt for ${what} (a photo or a PDF)`} />
         <label htmlFor={`line-receipt-input-${ln.id}`}
           className={`btn-secondary min-h-11 sm:min-h-0 justify-center cursor-pointer text-sm peer-focus-visible/file:ring-2 peer-focus-visible/file:ring-brand-500 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
           {up.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />}
-          {ln.receipt ? 'Replace the receipt' : 'Photo or PDF'}
+          {ln.receipt ? 'Replace the Receipt' : 'Photo or PDF'}
         </label>
         {ln.receipt && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm text-red-700" disabled={busy}
             onClick={() => del.mutate()} data-testid={`line-receipt-remove-${ln.id}`} aria-label={`Remove the receipt for ${what}`}>
-            {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <X size={15} aria-hidden="true" />} Remove receipt
+            {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <X size={15} aria-hidden="true" />} Remove Receipt
           </button>
         )}
       </div>
@@ -327,8 +333,8 @@ function LineCard({ ln, c, meta, flagged, canEdit, onEdit, onView, hr, cut, setC
     <li className="py-3 space-y-2" data-testid={`line-${ln.id}`}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-slate-900 break-words">{ln.description}</p>
-          <p className="text-xs text-slate-500 break-words">
+          <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{ln.description}</p>
+          <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
             {fmtDay(ln.date)} · {ln.category_label || categoryLabel(meta, ln.category)}
             {ln.merchant && <> · {ln.merchant}</>}
             {ln.category === 'mileage' && ln.km != null && <> · {ln.km} km by {meta.vehicles[ln.vehicle] || ln.vehicle}</>}
@@ -362,7 +368,7 @@ function LineCard({ ln, c, meta, flagged, canEdit, onEdit, onView, hr, cut, setC
         {ln.receipt && (
           <button type="button" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" onClick={view} disabled={opening}
             data-testid={`line-receipt-${ln.id}`} aria-label={`View the receipt for ${ln.description}`}>
-            {opening ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />} View receipt
+            {opening ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />} View Receipt
           </button>
         )}
         {flagged > 0 && (
@@ -391,10 +397,10 @@ function LineCard({ ln, c, meta, flagged, canEdit, onEdit, onView, hr, cut, setC
           ) : (
             <div className="rounded-lg border border-red-200 bg-red-50 p-2.5 flex flex-col sm:flex-row sm:items-center gap-2" role="group" aria-label={`Delete ${ln.description}?`}>
               <p className="text-sm text-red-800 flex-1">Delete this expense{ln.receipt ? ' and its receipt' : ''}?</p>
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => setConfirm(false)} disabled={del.isPending}>Keep it</button>
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => setConfirm(false)} disabled={del.isPending}>Keep It</button>
               <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center text-sm" disabled={del.isPending}
                 onClick={() => del.mutate()} data-testid={`line-delete-yes-${ln.id}`}>
-                {del.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, delete
+                {del.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, Delete
               </button>
             </div>
           )}
@@ -428,7 +434,7 @@ function Flags({ flags }) {
   return (
     <section className={`card p-4 space-y-2 ${blocking ? 'border-red-200 bg-red-50/40' : 'border-amber-200 bg-amber-50/40'}`} aria-labelledby="claim-flags-title">
       <h2 id="claim-flags-title" className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-        <AlertTriangle size={15} className={blocking ? 'text-red-600' : 'text-amber-600'} aria-hidden="true" /> {flags.length} thing{flags.length === 1 ? '' : 's'} to check
+        <AlertTriangle size={15} className={blocking ? 'text-red-600' : 'text-amber-600'} aria-hidden="true" /> {flags.length} Thing{flags.length === 1 ? '' : 's'} to Check
       </h2>
       <ul className="space-y-1.5" data-testid="claim-flags">
         {flags.map((f, i) => (
@@ -484,7 +490,7 @@ function History({ c }) {
     : c.status === 'pending_hr' ? 'Waiting for HR / Finance' : c.status === 'approved' ? payText(c) : ''
   return (
     <section className="card p-4" aria-labelledby="claim-history-title" data-testid="claim-history">
-      <h2 id="claim-history-title" className="section-title">What happened</h2>
+      <h2 id="claim-history-title" className="section-title">What Happened</h2>
       <ol className="relative border-s-2 border-slate-100 ms-2">
         {steps.map((s) => (
           <li key={s.k} className="relative ps-6 pb-4 last:pb-0" data-testid={`claim-step-${s.k}`}>
@@ -539,13 +545,13 @@ function SubmitBox({ c }) {
         <>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={empty}
             onClick={() => { setProblems([]); setStep('confirm') }} data-testid="claim-submit">
-            <Send size={15} aria-hidden="true" /> Send for approval
+            <Send size={15} aria-hidden="true" /> Send for Approval
           </button>
           {empty && <p className="text-xs text-slate-500">Add at least one expense first.</p>}
         </>
       ) : (
         <div className="rounded-lg border border-slate-300 bg-white p-3 space-y-2" role="alertdialog" aria-labelledby="cs-title" aria-describedby="cs-text" data-testid="claim-submit-confirm">
-          <h3 id="cs-title" className="text-sm font-semibold text-slate-900">Send {c.title} for approval?</h3>
+          <h3 id="cs-title" className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">Send {c.title} for approval?</h3>
           <p id="cs-text" className="text-sm text-slate-700">
             {c.lines.length} expense{c.lines.length === 1 ? '' : 's'}, <b dir="ltr">{money(c.total, c.currency)}</b>. It goes to your manager, then HR / Finance.
             You can't change it while it is with them.{payNow && ' You ask to be paid as soon as it is approved.'}
@@ -560,10 +566,10 @@ function SubmitBox({ c }) {
             <p className="text-sm text-red-700 flex items-start gap-1.5"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {block.length} thing{block.length === 1 ? '' : 's'} will stop it being sent: see the list above.</p>
           )}
           <div className="flex flex-col-reverse sm:flex-row gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setStep('idle')} disabled={send.isPending}>Go back</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setStep('idle')} disabled={send.isPending}>Go Back</button>
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => send.mutate()} disabled={send.isPending}
               data-testid="claim-submit-yes" autoFocus>
-              {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Yes, send it
+              {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {send.isPending ? 'Sending…' : 'Yes, Send It'}
             </button>
           </div>
         </div>
@@ -583,7 +589,7 @@ function CancelBox({ c }) {
   if (!open) {
     return (
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center text-red-700" onClick={() => setOpen(true)} data-testid="claim-cancel">
-        <Ban size={15} aria-hidden="true" /> Cancel the claim
+        <Ban size={15} aria-hidden="true" /> Cancel the Claim
       </button>
     )
   }
@@ -591,10 +597,10 @@ function CancelBox({ c }) {
     <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="group" aria-label="Cancel the claim?">
       <p className="text-sm text-red-800">Cancel this claim? Nobody will pay it. You can start a new one.</p>
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} disabled={cancel.isPending}>Keep it</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} disabled={cancel.isPending}>Keep It</button>
         <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" onClick={() => cancel.mutate()} disabled={cancel.isPending}
           data-testid="claim-cancel-yes">
-          {cancel.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Ban size={15} aria-hidden="true" />} Yes, cancel it
+          {cancel.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Ban size={15} aria-hidden="true" />} Yes, Cancel It
         </button>
       </div>
     </div>
@@ -613,12 +619,12 @@ function SentBack({ c }) {
   const note = byHR ? c.hr_note : c.manager_note
   return (
     <section className="card p-4 space-y-2 border-red-200 bg-red-50/40" data-testid="claim-sent-back" aria-labelledby="sb-title">
-      <h2 id="sb-title" className="text-sm font-semibold text-red-800 flex items-center gap-1.5"><Undo2 size={15} aria-hidden="true" /> Sent back{who ? ` by ${who}` : ''}</h2>
+      <h2 id="sb-title" className="text-sm font-semibold text-red-800 flex items-center gap-1.5"><Undo2 size={15} aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">Sent Back{who ? ` by ${who}` : ''}</span></h2>
       {note && <p className="text-sm text-slate-800 whitespace-pre-line break-words" data-testid="claim-sent-back-note">“{note}”</p>}
       {c.can?.reopen && (
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" onClick={() => reopen.mutate()} disabled={reopen.isPending}
           data-testid="claim-reopen">
-          {reopen.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />} Edit and send again
+          {reopen.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Pencil size={15} aria-hidden="true" />} Edit and Send Again
         </button>
       )}
     </section>
@@ -700,7 +706,7 @@ function Decision({ c, cuts, setCutErrors }) {
   return (
     <section className="card p-4 space-y-3 border-brand-200" data-testid="claim-decision" aria-labelledby="cd-title">
       <div>
-        <h2 id="cd-title" className="section-title mb-0">{hr ? 'Approve and pay (HR / Finance)' : 'Your decision'}</h2>
+        <h2 id="cd-title" className="section-title mb-0">{hr ? 'Approve and Pay (HR / Finance)' : 'Your Decision'}</h2>
         <p className="text-xs text-slate-500 mt-0.5">
           {hr ? 'Check the receipts and flags. To pay less for a line, type the amount you approve and why, on the line above.'
             : `${c.employee?.name || 'They'} reports to you. After you approve it, HR / Finance check it and pay it with the salary.`}
@@ -739,9 +745,9 @@ function Decision({ c, cuts, setCutErrors }) {
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="group" aria-label="Send it back?">
           <p className="text-sm text-red-800">Send it back to {c.employee?.name || 'them'}? They can fix it and send it again.</p>
           <div className="flex flex-col-reverse sm:flex-row gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setMode('idle'); setNoteErr('') }} disabled={busy}>Go back</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setMode('idle'); setNoteErr('') }} disabled={busy}>Go Back</button>
             <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" onClick={doReject} disabled={busy} data-testid="claim-reject-yes">
-              {reject.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Yes, send it back
+              {reject.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Yes, Send It Back
             </button>
           </div>
         </div>
@@ -749,7 +755,7 @@ function Decision({ c, cuts, setCutErrors }) {
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy}
             onClick={() => { setMode('reject'); setError(''); setTimeout(() => document.getElementById('cd-note')?.focus(), 0) }} data-testid="claim-reject">
-            <Undo2 size={15} aria-hidden="true" /> Send back…
+            <Undo2 size={15} aria-hidden="true" /> Send Back…
           </button>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={doApprove} data-testid="claim-approve">
             {approve.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
@@ -769,9 +775,9 @@ function PayWhen({ c }) {
     onSuccess: (data) => { apply(data); toast.success(data?.pay_now ? 'It will be paid now, in a payment batch' : 'It will be paid with the salary') },
     onError: (e) => toast.error(errorText(e, 'Could not change how it is paid')),
   })
-  const opts = [[true, 'Pay now'], [false, 'With the salary']]
+  const opts = [[true, 'Pay Now'], [false, 'With the Salary']]
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center gap-2" data-testid="claim-pay-when">
+    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2" data-testid="claim-pay-when">
       <span className="text-sm text-slate-700" id="claim-pay-when-label">How it is paid</span>
       <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 self-start" role="group" aria-labelledby="claim-pay-when-label">
         {opts.map(([on, l]) => (
@@ -857,14 +863,14 @@ export default function ExpenseClaim() {
             <div className="flex flex-wrap gap-2">
               <ScanBill claimId={c.id} testid="claim-scan-bill" onDone={(d) => apply(d?.claim)} />
               <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => setEditing('new')} data-testid="el-add">
-                <Plus size={15} aria-hidden="true" /> Add an expense
+                <Plus size={15} aria-hidden="true" /> Add an Expense
               </button>
             </div>
           )}
         </div>
         {can.edit && editing === 'new' && <LineForm key="new" c={c} meta={meta} onDone={() => setEditing(null)} />}
         {lines.length === 0 ? (
-          editing !== 'new' && <p className="text-sm text-slate-500 py-2" data-testid="claim-no-lines">No expenses yet. {can.edit ? 'Add each bill as an expense.' : ''}</p>
+          editing !== 'new' && <EmptyState icon={Receipt} compact title="No Expenses Yet" text={can.edit ? 'Add each bill as an expense, or scan a bill.' : 'Nothing has been added to this claim.'} testid="claim-no-lines" />
         ) : (
           <ul className="divide-y divide-slate-100">
             {lines.map((ln) => (editing === ln.id && can.edit ? (

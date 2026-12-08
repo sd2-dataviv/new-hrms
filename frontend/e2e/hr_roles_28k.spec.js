@@ -66,8 +66,8 @@ test('a view-only person reads, is refused changes, and sees only their areas', 
   const nav = page.getByRole('navigation').first()
   await expect(nav.getByRole('link', { name: 'Employees', exact: true })).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Compliance', exact: true })).toHaveCount(0)
-  await expect(nav.getByRole('link', { name: 'Income tax', exact: true })).toHaveCount(0)
-  await expect(nav.getByRole('link', { name: 'Roles and access', exact: true })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Income Tax', exact: true })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Roles and Access', exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

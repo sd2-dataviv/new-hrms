@@ -65,17 +65,17 @@ function PurposeRow({ p, record, version, onChanged }) {
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => withdraw.mutate()} disabled={withdraw.isPending}
               data-testid={`pv-withdraw-yes-${p.key}`}>
-              {withdraw.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />} Yes, withdraw
+              {withdraw.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />} Yes, Withdraw
             </button>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirm(false)}>
-              <X size={14} aria-hidden="true" /> Keep it
+              <X size={14} aria-hidden="true" /> Keep It
             </button>
           </div>
         </div>
       )}
       {!agreed && sameVersion && (
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => agree.mutate()} disabled={agree.isPending} data-testid={`pv-agree-${p.key}`}>
-          {agree.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />} Agree to this
+          {agree.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />} Agree to This
         </button>
       )}
       <FormError text={error} testid={`pv-error-${p.key}`} />
@@ -105,7 +105,7 @@ function DownloadMyData({ left }) {
   })
   return (
     <section className="card p-4 space-y-2" aria-labelledby="pv-dl-title" data-testid="pv-download">
-      <h2 id="pv-dl-title" className="font-semibold text-slate-900 flex items-center gap-1.5"><Download size={16} aria-hidden="true" /> Download my data</h2>
+      <h2 id="pv-dl-title" className="font-semibold text-slate-900 flex items-center gap-1.5"><Download size={16} aria-hidden="true" /> Download My Data</h2>
       <p className="text-sm text-slate-600">A ZIP of everything held about you: your record, attendance, leave, payslips, requests and your documents.</p>
       <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => dl.mutate()} disabled={dl.isPending || left === 0}
         data-testid="pv-download-btn">
@@ -133,7 +133,7 @@ export default function Privacy() {
       <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Privacy</h1>
       <section className="card" aria-labelledby="pv-consent-title" data-testid="pv-consent">
         <div className="p-4 border-b border-slate-100">
-          <h2 id="pv-consent-title" className="font-semibold text-slate-900">What you agreed to</h2>
+          <h2 id="pv-consent-title" className="font-semibold text-slate-900">What You Agreed To</h2>
           {n ? (
             <p className="text-sm text-slate-600" data-testid="pv-consent-summary">
               {rec?.version === n.version
@@ -162,7 +162,7 @@ export default function Privacy() {
       <DownloadMyData left={d.exports_left_today} />
       <p className="text-sm text-slate-600 flex flex-wrap items-center gap-2">
         Something wrong in your details?
-        <Link to="/my-profile" className="btn-secondary min-h-11 sm:min-h-0"><UserCog size={15} aria-hidden="true" /> Ask to change it in My profile</Link>
+        <Link to="/my-profile" className="btn-secondary min-h-11 sm:min-h-0"><UserCog size={15} aria-hidden="true" /> Ask to Change It in My Profile</Link>
       </p>
     </div>
   )

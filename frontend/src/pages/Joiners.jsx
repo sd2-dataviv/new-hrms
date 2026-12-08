@@ -10,6 +10,8 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { errorCode, errorText, fieldErrors } from '../services/errors'
+import { confirmDiscard, todayISO } from '../services/validate'
+import EmptyState from '../components/EmptyState'
 import { money } from '../services/money'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -197,7 +199,7 @@ function Duplicates({ check, rejoinId, onRejoin }) {
               </span>
             ) : (
               <button type="button" className="btn-secondary px-2 py-1 text-xs min-h-11 sm:min-h-0" data-testid={`jn-rejoin-${e.id}`} onClick={() => onRejoin(String(e.id))}>
-                <Link2 size={13} aria-hidden="true" /> Rejoining? Link to the old record
+                <Link2 size={13} aria-hidden="true" /> Rejoining? Link to the Old Record
               </button>
             )}
           </li>
@@ -219,6 +221,7 @@ const FIELD_IDS = {
   'college.name': 'jn-college-name', 'college.course': 'jn-college-course',
   'college.coordinator_name': 'jn-college-coordinator', 'college.coordinator_email': 'jn-college-email',
 }
+const REQUIRED = ['name', 'phone', 'location_id', 'designation', 'joining_date', 'monthly_salary', 'ctc_annual', 'pay_rate', 'internship_end']
 const str = (v) => (v === null || v === undefined ? '' : String(v))
 const toForm = (c) => ({
   name: c?.name || '', phone: c?.phone || '', email: c?.email || '', location_id: str(c?.location_id), department: c?.department || '',
@@ -253,7 +256,7 @@ const toBody = (f, pay = false) => ({
   } : { internship_track: null, internship_end: null, mentor_id: null, college: null }),
 })
 
-function validate(f, dup) {
+function validate(f, dup, joinedBefore) {
   const e = {}
   if (f.name.trim().length < 2) e.name = 'Type their full name.'
   if (f.phone.replace(/\D/g, '').length < 6) e.phone = 'Type their mobile number with the country code.'
@@ -261,17 +264,22 @@ function validate(f, dup) {
   if (!f.location_id) e.location_id = 'Choose the site they will work at.'
   if (f.designation.trim().length < 2) e.designation = 'Type the job, e.g. Machine operator.'
   if (!f.joining_date) e.joining_date = 'Pick the joining day.'
+  else if (f.joining_date !== joinedBefore && f.joining_date < todayISO()) e.joining_date = 'Choose today or a later day.'
   if (f.pay_basis === 'monthly' && f.salary_structure_id) {
     if (!(Number(f.ctc_annual) > 0)) e.ctc_annual = 'Enter the CTC a year.'
+    else if (Number(f.ctc_annual) > 1_000_000_000) e.ctc_annual = '1,00,00,00,000 or less.'
   } else if (f.pay_basis === 'monthly' && !(Number(f.monthly_salary) > 0)) e.monthly_salary = 'Enter the monthly salary.'
   if (f.pay_basis === 'stipend' && !(Number(f.monthly_salary) > 0)) e.monthly_salary = 'Enter the monthly stipend.'
+  if (!e.monthly_salary && !e.ctc_annual && Number(f.monthly_salary) > 10_000_000) e.monthly_salary = '1,00,00,000 or less.'
   if (INTERN_BASES.includes(f.pay_basis) && f.employment_type !== 'intern') e.pay_basis = 'A stipend or unpaid is only for interns.'
   if (f.employment_type === 'intern') {
     if (!f.internship_end) e.internship_end = 'Pick the last day of the internship.'
     else if (f.joining_date && f.internship_end <= f.joining_date) e.internship_end = 'The last day must be after the joining day.'
+    else if (f.joining_date && (new Date(f.internship_end) - new Date(f.joining_date)) / 86_400_000 > 4 * 366) e.internship_end = 'At most 4 years (an apprenticeship\'s longest).'
     if (f.college_email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.college_email.trim())) e['college.coordinator_email'] = 'Check the email address.'
   }
   if ((f.pay_basis === 'daily' || f.pay_basis === 'hourly') && !(Number(f.pay_rate) > 0)) e.pay_rate = `Enter the ${f.pay_basis === 'daily' ? 'daily' : 'hourly'} rate.`
+  else if ((f.pay_basis === 'daily' || f.pay_basis === 'hourly') && Number(f.pay_rate) > 1_000_000) e.pay_rate = '10,00,000 or less.'
   if (dup?.employees?.length) {
     const x = dup.employees[0]
     e.phone = e.phone || `${x.name} already works here with this phone or email.`
@@ -366,7 +374,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
   const set = (k) => (e) => { const v = e.target.value; setForm((f) => ({ ...f, [k]: v })); if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined })) }
   const submit = (e) => {
     e.preventDefault()
-    const errs = validate(form, dup)
+    const errs = validate(form, dup, candidate?.joining_date)
     setErrors(errs)
     setFormError(blocked ? `${dup.employees[0].name} already works here with this phone or email. Open their employee record instead of adding them again.` : '')
     const first = Object.keys(FIELD_IDS).find((k) => errs[k])
@@ -380,10 +388,12 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
     save.mutate(body)
   }
 
+  const dirty = JSON.stringify(form) !== JSON.stringify(toForm(candidate))
+  const cancel = onCancel ? () => { if (confirmDiscard(dirty)) onCancel() } : null
   const sel = 'input min-h-11 sm:min-h-0'
   const field = (key, label, input, hint, optional) => (
     <div>
-      <label className="label" htmlFor={FIELD_IDS[key]}>{label}{optional && <span className="font-normal text-slate-400"> (optional)</span>}</label>
+      <label className={`label ${REQUIRED.includes(key) ? 'label-req' : ''}`} htmlFor={FIELD_IDS[key]}>{label}{optional && <span className="font-normal text-slate-400"> (optional)</span>}</label>
       {input}
       {hint && <p className="text-xs text-slate-400 mt-1">{hint}</p>}
       <FieldError id={`${FIELD_IDS[key]}-error`} text={errors[key]} />
@@ -396,18 +406,18 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
       <div className="flex items-start justify-between gap-3">
         <h2 id="joiner-form-title" className="text-base font-semibold text-slate-900 flex items-center gap-2">
           {editing ? <Pencil size={16} className="text-brand-600" aria-hidden="true" /> : <UserPlus size={16} className="text-brand-600" aria-hidden="true" />}
-          {editing ? `Edit ${candidate.name}` : 'Add a joiner'}
+          {editing ? `Edit ${candidate.name}` : 'Add a Joiner'}
         </h2>
         {onCancel && (
           <button type="button" className="p-2 -m-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
-            onClick={onCancel} aria-label={editing ? 'Stop editing' : 'Close the form'}>
+            onClick={cancel} aria-label={editing ? 'Stop editing' : 'Close the form'}>
             <X size={18} />
           </button>
         )}
       </div>
 
       <fieldset className="space-y-3">
-        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">The person</legend>
+        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">The Person</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {field('name', 'Full name', <input id="jn-name" className={sel} maxLength={120} autoComplete="off" value={form.name} onChange={set('name')} {...ep('name')} />,
             'As it should be on the offer letter.')}
@@ -431,7 +441,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
       </fieldset>
 
       <fieldset className="space-y-3">
-        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">The job</legend>
+        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">The Job</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {field('location_id', 'Site',
             <>
@@ -470,7 +480,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
             <select id="jn-employment" className={sel} value={form.employment_type} onChange={set('employment_type')} {...ep('employment_type')}>
               {CHOICES.employment_type.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>)}
-          {field('joining_date', 'Joining day', <input id="jn-joining" type="date" className={sel} value={form.joining_date} onChange={set('joining_date')} {...ep('joining_date')} />)}
+          {field('joining_date', 'Joining day', <input id="jn-joining" type="date" className={sel} min={form.joining_date && form.joining_date === candidate?.joining_date ? undefined : todayISO()} value={form.joining_date} onChange={set('joining_date')} {...ep('joining_date')} />)}
         </div>
       </fieldset>
 
@@ -483,7 +493,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
                 .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>)}
           {(form.pay_basis === 'monthly' || form.pay_basis === 'stipend') && field('monthly_salary', `${form.pay_basis === 'stipend' ? 'Monthly stipend' : basicOnly ? 'Monthly basic (no structure)' : 'Monthly salary'}${sites.currencyOf(form.location_id) ? ` (${sites.currencyOf(form.location_id)})` : ''}`,
-            <input id="jn-salary" type="number" inputMode="decimal" min="0" step="any" dir="ltr" className={`${sel} text-start ${onStructure ? 'bg-slate-50' : ''}`} value={form.monthly_salary}
+            <input id="jn-salary" type="number" inputMode="decimal" min="0" max="10000000" step="any" dir="ltr" className={`${sel} text-start ${onStructure ? 'bg-slate-50' : ''}`} value={form.monthly_salary}
               onChange={set('monthly_salary')} readOnly={onStructure} aria-readonly={onStructure || undefined} {...ep('monthly_salary')} />,
             onStructure ? 'Worked out from the CTC' : basicOnly ? 'Gross = basic + 40 % HRA' : null)}
           {payHr && form.pay_basis === 'monthly' && field('salary_structure_id', 'Salary structure',
@@ -496,9 +506,9 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
               {structures.isError && <LoadError compact error={structures.error} onRetry={structures.refetch} retrying={structures.isFetching} fallback="Could not load the salary structures" testId="jn-structures-error" />}
             </>, null, true)}
           {onStructure && field('ctc_annual', `CTC a year${sites.currencyOf(form.location_id) ? ` (${sites.currencyOf(form.location_id)})` : ''}`,
-            <input id="jn-ctc" type="number" inputMode="decimal" min="0" step="any" dir="ltr" className={`${sel} text-start`} value={form.ctc_annual} onChange={set('ctc_annual')} {...ep('ctc_annual')} />)}
+            <input id="jn-ctc" type="number" inputMode="decimal" min="0" max="1000000000" step="any" dir="ltr" className={`${sel} text-start`} value={form.ctc_annual} onChange={set('ctc_annual')} {...ep('ctc_annual')} />)}
           {(form.pay_basis === 'daily' || form.pay_basis === 'hourly') && field('pay_rate', `${form.pay_basis === 'daily' ? 'Rate per day' : 'Rate per hour'}${sites.currencyOf(form.location_id) ? ` (${sites.currencyOf(form.location_id)})` : ''}`,
-            <input id="jn-rate" type="number" inputMode="decimal" min="0" step="any" dir="ltr" className={`${sel} text-start`} value={form.pay_rate} onChange={set('pay_rate')} {...ep('pay_rate')} />)}
+            <input id="jn-rate" type="number" inputMode="decimal" min="0" max="1000000" step="any" dir="ltr" className={`${sel} text-start`} value={form.pay_rate} onChange={set('pay_rate')} {...ep('pay_rate')} />)}
           {onStructure && Number(ctcAsked) > 0 && (
             <div className="sm:col-span-2 lg:col-span-3 rounded-lg bg-slate-50 px-3 py-2 text-sm" role="status" aria-live="polite" data-testid="jn-ctc-preview">
               {ctcPreview.isFetching && !ctcPreview.data ? (
@@ -538,13 +548,13 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
                 {list.filter((p) => p.is_active !== false).map((p) => <option key={p.id} value={String(p.id)}>{p.name}{p.designation ? ` · ${p.designation}` : ''}</option>)}
               </select>, null, true)}
             {field('college.name', 'College / institute',
-              <input id="jn-college-name" className={sel} value={form.college_name} onChange={set('college_name')} placeholder="e.g. COEP Pune" {...ep('college.name')} />, null, true)}
+              <input id="jn-college-name" className={sel} maxLength={120} value={form.college_name} onChange={set('college_name')} placeholder="e.g. COEP Pune" {...ep('college.name')} />, null, true)}
             {field('college.course', 'Course',
-              <input id="jn-college-course" className={sel} value={form.college_course} onChange={set('college_course')} placeholder="e.g. B.Tech Mechanical" {...ep('college.course')} />, null, true)}
+              <input id="jn-college-course" className={sel} maxLength={120} value={form.college_course} onChange={set('college_course')} placeholder="e.g. B.Tech Mechanical" {...ep('college.course')} />, null, true)}
             {field('college.coordinator_name', 'College coordinator',
-              <input id="jn-college-coordinator" className={sel} value={form.college_coordinator} onChange={set('college_coordinator')} {...ep('college.coordinator_name')} />, null, true)}
+              <input id="jn-college-coordinator" className={sel} maxLength={120} value={form.college_coordinator} onChange={set('college_coordinator')} {...ep('college.coordinator_name')} />, null, true)}
             {field('college.coordinator_email', "Coordinator's email",
-              <input id="jn-college-email" type="email" dir="ltr" className={`${sel} text-start`} value={form.college_email} onChange={set('college_email')} {...ep('college.coordinator_email')} />, null, true)}
+              <input id="jn-college-email" type="email" dir="ltr" className={`${sel} text-start`} maxLength={254} value={form.college_email} onChange={set('college_email')} {...ep('college.coordinator_email')} />, null, true)}
           </div>
           {form.internship_track === 'apprentice' && (
             <p className="text-sm text-slate-500">An apprentice's contract is registered on the government apprenticeship portal; the letter says so.</p>
@@ -553,7 +563,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
       )}
 
       <fieldset className="space-y-3">
-        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">How we found them</legend>
+        <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">How We Found Them</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {field('source', 'Source',
             <select id="jn-source" className={sel} value={form.source} onChange={set('source')} {...ep('source')}>
@@ -591,10 +601,10 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
         </p>
       )}
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        {onCancel && <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel}>Cancel</button>}
+        {onCancel && <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={cancel}>Cancel</button>}
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="jn-save">
           {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : editing ? <CheckCircle2 size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
-          {editing ? 'Save changes' : 'Add joiner'}
+          {save.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Add Joiner'}
         </button>
       </div>
     </form>
@@ -652,7 +662,7 @@ function Board({ items, columns }) {
 function Table({ items }) {
   return (
     <div className="card overflow-x-auto" data-testid="joiners-table">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-full text-sm">
         <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
           <tr>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Name</th>
@@ -748,17 +758,17 @@ export default function Joiners() {
           <h1 className="page-title flex items-center gap-2"><UserPlus size={22} className="text-brand-600" aria-hidden="true" /> Joiners</h1>
           <p className="text-sm text-slate-500 mt-0.5">People you have selected, from the offer letter to their first day.</p>
         </div>
-        <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 w-full sm:w-auto">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" onClick={() => setSettingsOpen((o) => !o)}
             aria-expanded={settingsOpen} aria-controls="pb-settings" data-testid="pb-settings-open">
-            <Settings2 size={15} aria-hidden="true" /> Pre-boarding settings
+            <Settings2 size={15} aria-hidden="true" /> Pre-boarding Settings
           </button>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" onClick={() => setSealOpen((o) => !o)}
             aria-expanded={sealOpen} aria-controls="signing-seal" data-testid="signing-seal-open">
-            <ShieldCheck size={15} aria-hidden="true" /> Signing & seal
+            <ShieldCheck size={15} aria-hidden="true" /> Signing & Seal
           </button>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" onClick={openAdd} data-testid="jn-add">
-            <Plus size={15} aria-hidden="true" /> Add a joiner
+            <Plus size={15} aria-hidden="true" /> Add a Joiner
           </button>
         </div>
       </div>
@@ -810,18 +820,17 @@ export default function Joiners() {
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the joiners" testId="joiners-load-error" />
       ) : nobody ? (
-        <div className="card p-10 text-center" data-testid="joiners-empty">
-          <UserPlus size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No joiners yet</p>
-          <p className="text-sm text-slate-500">Add the people you have selected; then send each one an offer letter they can accept on their phone.</p>
-          <button type="button" className="btn-primary mt-4 min-h-11 sm:min-h-0" onClick={openAdd}><Plus size={15} aria-hidden="true" /> Add a joiner</button>
+        <div className="card">
+          <EmptyState icon={UserPlus} title="No Joiners Yet" testid="joiners-empty"
+            text="Add the people you have selected; then send each one an offer letter they can accept on their phone."
+            action={<button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={openAdd}><Plus size={15} aria-hidden="true" /> Add a Joiner</button>} />
         </div>
       ) : wide && view === 'board' ? (
         <div className={list.isFetching ? 'opacity-70' : ''}><Board items={shown} columns={columns} /></div>
       ) : shown.length === 0 ? (
-        <div className="card p-8 text-center" data-testid="joiners-none">
-          <p className="font-medium text-slate-900">No one here</p>
-          <p className="text-sm text-slate-500">{filtered ? 'Try another search, site or joining week.' : 'Pick another status above.'}</p>
+        <div className="card">
+          <EmptyState icon={Search} title="No One Here" testid="joiners-none" compact
+            text={filtered ? 'Try another search, site or joining week.' : 'Pick another status above.'} />
         </div>
       ) : wide ? (
         <div className={list.isFetching ? 'opacity-70' : ''}><Table items={shown} /></div>
@@ -875,7 +884,7 @@ function OfferPreview({ offer, onClose }) {
   }, [onClose])
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[92vh] flex flex-col" role="dialog" aria-modal="true"
+      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true"
         aria-labelledby="offer-preview-title" data-testid="offer-preview">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
           <h2 id="offer-preview-title" className="text-base font-semibold text-slate-900">Offer letter (version {offer.version}) as they will see it</h2>
@@ -923,7 +932,7 @@ function SentLink({ result, first }) {
           onFocus={(e) => e.target.select()} />
         <div className="flex gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 flex-1 justify-center" onClick={copy} data-testid="of-copy" aria-label="Copy the offer link">
-            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {copied ? 'Copied' : 'Copy link'}
+            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {copied ? 'Copied' : 'Copy Link'}
           </button>
           <a href={result.link} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 flex-1 justify-center" data-testid="of-open-link"
             aria-label="Open the offer link in a new tab">
@@ -963,7 +972,7 @@ function MakeOffer({ c, again }) {
   const submit = (e) => {
     e.preventDefault()
     const n = Number(days)
-    if (!Number.isInteger(n) || n < 1 || n > 60) { setErrors({ days: 'Between 1 and 60 days.' }); document.getElementById('of-days')?.focus(); return }
+    if (days.trim() === '' || !Number.isInteger(n) || n < 1 || n > 60) { setErrors({ days: 'Between 1 and 60 days.' }); document.getElementById('of-days')?.focus(); return }
     setErrors({})
     setErr('')
     make.mutate({ note: note.trim() || null, expires_in_days: n })
@@ -974,19 +983,19 @@ function MakeOffer({ c, again }) {
         <div>
           <label htmlFor="of-note" className="label">Note on the letter <span className="font-normal text-slate-400">(optional)</span></label>
           <input id="of-note" className="input min-h-11 sm:min-h-0" maxLength={500} placeholder="e.g. Bring your Aadhaar and two photos on the first day"
-            value={note} onChange={(e) => setNote(e.target.value)} {...errProps('of-note', errors.note)} />
+            value={note} onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: undefined })) }} {...errProps('of-note', errors.note)} />
           <FieldError id="of-note-error" text={errors.note} />
         </div>
         <div>
-          <label htmlFor="of-days" className="label">Valid for (days)</label>
+          <label htmlFor="of-days" className="label label-req">Valid for (days)</label>
           <input id="of-days" type="number" inputMode="numeric" min={1} max={60} step={1} dir="ltr" className="input min-h-11 sm:min-h-0 text-start"
-            value={days} onChange={(e) => setDays(e.target.value)} {...errProps('of-days', errors.days)} />
+            value={days} onChange={(e) => { setDays(e.target.value); setErrors((x) => ({ ...x, days: undefined })) }} {...errProps('of-days', errors.days)} />
           <FieldError id="of-days-error" text={errors.days} />
         </div>
       </div>
       {err && <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid="of-make-error"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {err}</p>}
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={make.isPending} data-testid="of-make">
-        {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />} {again ? 'Make a new offer' : 'Make offer'}
+        {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />} {make.isPending ? 'Making…' : again ? 'Make a New Offer' : 'Make Offer'}
       </button>
       <p className="text-xs text-slate-500">The letter uses {c.name}'s job, site, pay and joining day as they are now. Nothing is sent until you press Send.</p>
     </form>
@@ -1012,7 +1021,7 @@ function WithdrawOffer({ c, o }) {
   if (!open) {
     return (
       <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" data-testid="of-withdraw-open" onClick={() => { setErr(''); setOpen(true) }}>
-        <Ban size={15} aria-hidden="true" /> Withdraw offer…
+        <Ban size={15} aria-hidden="true" /> Withdraw Offer…
       </button>
     )
   }
@@ -1025,9 +1034,9 @@ function WithdrawOffer({ c, o }) {
       <p className="text-xs text-slate-500">The link stops working at once. You can make a new offer afterwards.</p>
       {err && <p className="text-sm text-red-700" role="alert" data-testid="of-withdraw-error">{err}</p>}
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep the offer</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep the Offer</button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={withdraw.isPending} data-testid="of-withdraw-confirm">
-          {withdraw.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Withdraw offer
+          {withdraw.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Withdraw Offer
         </button>
       </div>
     </form>
@@ -1092,17 +1101,17 @@ function OfferCard({ c }) {
       {o && (live || o.status === 'accepted') && (
         <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setPreview(true)} data-testid="of-preview">
-            <FileText size={15} aria-hidden="true" /> Preview letter
+            <FileText size={15} aria-hidden="true" /> Preview Letter
           </button>
           {live && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => send.mutate()} disabled={send.isPending} data-testid="of-send">
               {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-              {o.status === 'sent' ? `Send again to ${first}` : `Send to ${first}`}
+              {o.status === 'sent' ? `Send Again to ${first}` : `Send to ${first}`}
             </button>
           )}
           {o.status === 'accepted' && o.signed_pdf && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={download} disabled={downloading} data-testid="of-pdf">
-              {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download signed letter
+              {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download Signed Letter
             </button>
           )}
           {live && <WithdrawOffer c={c} o={o} />}
@@ -1136,22 +1145,22 @@ function DropJoiner({ c }) {
   if (!open) {
     return (
       <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" data-testid="jn-drop-open" onClick={() => { setErr(''); setOpen(true) }}>
-        <UserX size={15} aria-hidden="true" /> Drop joiner…
+        <UserX size={15} aria-hidden="true" /> Drop Joiner…
       </button>
     )
   }
   return (
     <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" data-testid="jn-drop-form" noValidate
       onSubmit={(e) => { e.preventDefault(); if (!reason.trim()) { setErr('Say why they are dropped.'); document.getElementById('jn-drop-reason')?.focus(); return } setErr(''); drop.mutate(reason.trim()) }}>
-      <label htmlFor="jn-drop-reason" className="label">Why are they dropped? <span className="font-normal text-slate-400">(required)</span></label>
+      <label htmlFor="jn-drop-reason" className="label label-req">Why are they dropped?</label>
       <input id="jn-drop-reason" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={reason} placeholder="e.g. Did not come on the joining day"
         onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }} {...errProps('jn-drop-reason', err)} />
       <FieldError id="jn-drop-reason-error" text={err} />
       <p className="text-xs text-slate-500">An open offer is withdrawn and its link stops working. This can't be undone; add them again if needed.</p>
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep them</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep Them</button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={drop.isPending} data-testid="jn-drop-confirm">
-          {drop.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Drop joiner
+          {drop.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Drop Joiner
         </button>
       </div>
     </form>
@@ -1183,13 +1192,13 @@ function RejoinPrompt({ c, former, onDone }) {
             <span><b>{e.name}</b>{e.employee_code ? <span dir="ltr"> (#{e.employee_code})</span> : null}{e.designation ? `, ${e.designation}` : ''}</span>
             <button type="button" className="btn-secondary px-2 py-1 text-xs min-h-11 sm:min-h-0" disabled={link.isPending} data-testid={`jn-rejoin-link-${e.id}`}
               onClick={() => link.mutate(e.id)}>
-              {link.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />} Link to the old record
+              {link.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />} Link to the Old Record
             </button>
           </li>
         ))}
       </ul>
       {err && <p className="text-red-700" role="alert">{err}</p>}
-      <button type="button" className="text-xs text-slate-600 underline min-h-11 sm:min-h-0" onClick={onDone} data-testid="jn-rejoin-dismiss">No, this is a new person</button>
+      <button type="button" className="text-xs text-slate-600 underline min-h-11 sm:min-h-0" onClick={onDone} data-testid="jn-rejoin-dismiss">No, This Is a New Person</button>
     </div>
   )
 }
@@ -1346,10 +1355,10 @@ export function JoinerDetail() {
       {/* Phase 11 C: after the offer is accepted (read only once they are hired) */}
       {['accepted', 'preboarding', 'ready', 'hired'].includes(c.status) && <PreboardingCard key={c.id} c={c} />}
       <DayOneCard c={c} />
-      <AgreementsFor party="candidate" id={c.id} newLabel="Send a document to sign" testid="jn-agreements" />
+      <AgreementsFor party="candidate" id={c.id} newLabel="Send a Document to Sign" testid="jn-agreements" />
 
       <section className="card p-4" aria-labelledby="jd-timeline-title">
-        <h2 id="jd-timeline-title" className="section-title">What happened</h2>
+        <h2 id="jd-timeline-title" className="section-title">What Happened</h2>
         <ol className="relative border-s-2 border-slate-100 ms-2" data-testid="joiner-timeline">
           {events.map((e) => (
             <li key={e.key} className="relative ps-6 pb-4 last:pb-0">

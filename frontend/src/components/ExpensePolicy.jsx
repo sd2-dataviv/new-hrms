@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Loader2, Plus, Trash2 } from 'lucide-react'
+import { BarChart3, Check, Loader2, Plus, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
+import { focusFirstError } from '../services/validate'
 import { FieldError, errProps, todayIso } from './journeyCommon'
 import { CATEGORY_KEYS, categoryLabel, splitErrors, FormError, fmtMoney } from './expenseCommon'
 
@@ -22,7 +24,8 @@ export function ExpenseReports() {
   const [start, setStart] = useState(firstOfMonth)
   const [end, setEnd] = useState(todayIso)
   const [by, setBy] = useState('category')
-  const bad = !start || !end ? 'Pick both dates.' : end < start ? "The end can't be before the start." : ''
+  const span = start && end ? (Date.parse(end) - Date.parse(start)) / 86_400_000 : 0
+  const bad = !start || !end ? 'Pick both dates.' : end < start ? "The end can't be before the start." : span > 400 ? 'At most about a year at a time.' : ''
   const q = useQuery({
     queryKey: ['expense-report', { start, end, by }],
     queryFn: () => api.get('/api/expenses/report', { params: { start, end, by } }).then((r) => r.data),
@@ -34,7 +37,7 @@ export function ExpenseReports() {
   const head = { category: 'Category', department: 'Department', person: 'Person' }[by]
   return (
     <section className="space-y-3" aria-labelledby="rp-title">
-      <h2 id="rp-title" className="section-title mb-0">Approved expenses</h2>
+      <h2 id="rp-title" className="section-title mb-0">Approved Expenses</h2>
       <p className="text-xs text-slate-500">Approved and paid claims, by the date of each expense. Cut lines count at the approved amount.</p>
       <div className="grid grid-cols-2 sm:grid-cols-[auto_auto_auto] gap-2 sm:items-end">
         <div>
@@ -58,10 +61,10 @@ export function ExpenseReports() {
       {bad ? null : q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the report" testId="exp-report-load-error" />
       ) : !rows.length ? (
-        <p className="card p-6 text-center text-sm text-slate-500" data-testid="exp-report-empty">No approved expenses in these dates.</p>
+        <div className="card"><EmptyState icon={BarChart3} title="No Approved Expenses" text="Nothing approved or paid in these dates. Try a wider range." testid="exp-report-empty" compact /></div>
       ) : (
         <div className={`card overflow-x-auto ${q.isFetching ? 'opacity-70' : ''}`}>
-          <table className="w-full text-sm" data-testid="exp-report-table">
+          <table className="w-full min-w-full text-sm" data-testid="exp-report-table">
             <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th scope="col" className="px-3 py-2 text-start font-semibold">{head}</th>
@@ -73,7 +76,7 @@ export function ExpenseReports() {
             <tbody className="divide-y divide-slate-100">
               {rows.map((r) => (
                 <tr key={`${r.currency}-${r.key}`} data-testid={`exp-report-row-${r.key}`}>
-                  <td className="px-3 py-2 text-slate-900 break-words">{r.label}</td>
+                  <td className="px-3 py-2 text-slate-900 [overflow-wrap:anywhere]">{r.label}</td>
                   <td className="px-3 py-2 text-end tabular-nums">{r.claims}</td>
                   <td className="px-3 py-2 text-end tabular-nums">{r.lines}</td>
                   <td className="px-3 py-2 text-end tabular-nums font-medium whitespace-nowrap" dir="ltr">{fmtMoney(r.total, r.currency)}</td>
@@ -97,6 +100,9 @@ export function ExpenseReports() {
 
 /* ─────────────────────────────────────────────────────────────── policy */
 
+// The server's ranges (services/expenses.py save_policy)
+const MAX_AMOUNT = 10_000_000
+const MAX_KM_RATE = 1000
 const str = (v) => (v === null || v === undefined ? '' : String(v))
 const numOrNull = (v) => (String(v).trim() === '' ? null : Number(v))
 
@@ -127,12 +133,12 @@ function inputFor(field) {
   }[field] || null
 }
 
-function NumField({ id, label, value, onChange, error, disabled, placeholder, suffix }) {
+function NumField({ id, label, value, onChange, error, disabled, placeholder, suffix, req, max = MAX_AMOUNT, integer }) {
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="label">{label}</label>
+      <label htmlFor={id} className={`label${req ? ' label-req' : ''}`}>{label}</label>
       <div className="flex items-center gap-1.5">
-        <input id={id} type="number" inputMode="decimal" min={0} step="any" dir="ltr" className="input min-h-11 sm:min-h-0 min-w-0" value={value}
+        <input id={id} type="number" inputMode={integer ? 'numeric' : 'decimal'} min={0} max={max} step={integer ? 1 : 'any'} dir="ltr" className="input min-h-11 sm:min-h-0 min-w-0" value={value}
           placeholder={placeholder} disabled={disabled} onChange={(e) => onChange(e.target.value)} {...errProps(id, error)} />
         {suffix && <span className="text-xs text-slate-500 shrink-0">{suffix}</span>}
       </div>
@@ -182,8 +188,7 @@ export function ExpensePolicy({ meta }) {
       setErrors(fe)
       setError(r.text)
       toast.error(r.toast)
-      const first = Object.keys(fe)[0]
-      if (first) document.getElementById(first)?.focus()
+      focusFirstError()
     },
   })
   const setCat = (k, key) => (v) => { setF((o) => ({ ...o, categories: { ...o.categories, [k]: { ...o.categories[k], [key]: v } } })); setErrors((er) => ({ ...er, [`pol-${k}-${key}`]: undefined })) }
@@ -193,17 +198,19 @@ export function ExpensePolicy({ meta }) {
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
-    const pos = (v) => String(v).trim() === '' || (Number.isFinite(Number(v)) && Number(v) > 0)
+    const pos = (v) => String(v).trim() === '' || (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= MAX_AMOUNT)
+    const rate = (v) => String(v).trim() !== '' && Number(v) >= 0 && Number(v) <= MAX_KM_RATE
     for (const k of CATEGORY_KEYS) {
       const c = f.categories[k]
-      if (!pos(c.day)) errs[`pol-${k}-day`] = 'More than 0, or empty for no limit'
-      if (!pos(c.claim)) errs[`pol-${k}-claim`] = 'More than 0, or empty for no limit'
+      if (!pos(c.day)) errs[`pol-${k}-day`] = 'More than 0 (at most 10,000,000), or empty for no limit'
+      if (!pos(c.claim)) errs[`pol-${k}-claim`] = 'More than 0 (at most 10,000,000), or empty for no limit'
     }
-    if (String(f.receipt_above).trim() === '' || !(Number(f.receipt_above) >= 0)) errs['pol-receipt-above'] = 'An amount (0 = a receipt for everything)'
+    const ra = Number(f.receipt_above)
+    if (String(f.receipt_above).trim() === '' || !(ra >= 0) || ra > MAX_AMOUNT) errs['pol-receipt-above'] = 'An amount (0 = a receipt for everything)'
     const age = Number(f.max_age_days)
     if (!Number.isInteger(age) || age < 1 || age > 366) errs['pol-max-age'] = '1 to 366 days'
-    if (String(f.km_car).trim() === '' || !(Number(f.km_car) >= 0)) errs['pol-km-car'] = 'A rate (0 or more)'
-    if (String(f.km_two).trim() === '' || !(Number(f.km_two) >= 0)) errs['pol-km-two_wheeler'] = 'A rate (0 or more)'
+    if (!rate(f.km_car)) errs['pol-km-car'] = `A rate from 0 to ${MAX_KM_RATE}`
+    if (!rate(f.km_two)) errs['pol-km-two_wheeler'] = `A rate from 0 to ${MAX_KM_RATE}`
     f.overrides.forEach((o, i) => {
       if (!o.value.trim()) errs[`pol-ov-${i}-value`] = 'Which designation or grade'
       if (!pos(o.day)) errs[`pol-ov-${i}-day`] = 'More than 0, or empty'
@@ -211,8 +218,7 @@ export function ExpensePolicy({ meta }) {
     })
     setErrors(errs)
     setError('')
-    const first = Object.keys(errs)[0]
-    if (first) { document.getElementById(first)?.focus(); return }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({
       categories: Object.fromEntries(CATEGORY_KEYS.map((k) => {
         const c = f.categories[k]
@@ -227,9 +233,9 @@ export function ExpensePolicy({ meta }) {
   const busy = save.isPending
   return (
     <section className="space-y-4" data-testid="exp-policy" aria-labelledby="pol-title">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
-        <div>
-          <h2 id="pol-title" className="section-title mb-0">Expense policy{q.data?.entity?.name ? `: ${q.data.entity.name}` : ''}</h2>
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between gap-2">
+        <div className="min-w-0">
+          <h2 id="pol-title" className="section-title mb-0 [overflow-wrap:anywhere]">Expense Policy{q.data?.entity?.name ? `: ${q.data.entity.name}` : ''}</h2>
           <p className="text-xs text-slate-500 mt-0.5">Amounts in {cur}. "Warn" flags a line for the approvers; "Block" stops the claim being sent.</p>
         </div>
         {list.length > 1 && (
@@ -247,7 +253,7 @@ export function ExpensePolicy({ meta }) {
         <form className="space-y-4" onSubmit={submit} noValidate>
           <fieldset className="card p-4 space-y-3">
             <legend className="sr-only">Categories</legend>
-            <h3 className="text-sm font-semibold text-slate-900">Categories and limits</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Categories and Limits</h3>
             <p className="text-xs text-slate-500">Leave a limit empty for no limit. A day's limit adds up the person's other claims for that day too.</p>
             <ul className="divide-y divide-slate-100">
               {CATEGORY_KEYS.map((k) => {
@@ -274,14 +280,14 @@ export function ExpensePolicy({ meta }) {
 
           <fieldset className="card p-4 space-y-3">
             <legend className="sr-only">Receipts, dates and rates</legend>
-            <h3 className="text-sm font-semibold text-slate-900">Receipts, dates and rates</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Receipts, Dates and Rates</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <NumField id="pol-receipt-above" label={`Receipt needed above (${cur})`} value={f.receipt_above} onChange={setTop('receipt_above', 'pol-receipt-above')} error={errors['pol-receipt-above']} disabled={busy} />
+              <NumField id="pol-receipt-above" label={`Receipt needed above (${cur})`} req value={f.receipt_above} onChange={setTop('receipt_above', 'pol-receipt-above')} error={errors['pol-receipt-above']} disabled={busy} />
               <ModeSelect id="pol-receipt-mode" label="No receipt" value={f.receipt_mode} onChange={setTop('receipt_mode')} disabled={busy} error={errors['pol-receipt-mode']} />
-              <NumField id="pol-max-age" label="Bills accepted for (days)" value={f.max_age_days} onChange={setTop('max_age_days', 'pol-max-age')} error={errors['pol-max-age']} disabled={busy} />
+              <NumField id="pol-max-age" label="Bills accepted for (days)" req integer max={366} value={f.max_age_days} onChange={setTop('max_age_days', 'pol-max-age')} error={errors['pol-max-age']} disabled={busy} />
               <ModeSelect id="pol-age-mode" label="An older bill" value={f.age_mode} onChange={setTop('age_mode')} disabled={busy} error={errors['pol-age-mode']} />
-              <NumField id="pol-km-car" label={`Car, per km (${cur})`} value={f.km_car} onChange={setTop('km_car', 'pol-km-car')} error={errors['pol-km-car']} disabled={busy} />
-              <NumField id="pol-km-two_wheeler" label={`Two-wheeler, per km (${cur})`} value={f.km_two} onChange={setTop('km_two', 'pol-km-two_wheeler')} error={errors['pol-km-two_wheeler']} disabled={busy} />
+              <NumField id="pol-km-car" label={`Car, per km (${cur})`} req max={MAX_KM_RATE} value={f.km_car} onChange={setTop('km_car', 'pol-km-car')} error={errors['pol-km-car']} disabled={busy} />
+              <NumField id="pol-km-two_wheeler" label={`Two-wheeler, per km (${cur})`} req max={MAX_KM_RATE} value={f.km_two} onChange={setTop('km_two', 'pol-km-two_wheeler')} error={errors['pol-km-two_wheeler']} disabled={busy} />
             </div>
             <label htmlFor="pol-weekends" className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer min-h-11 sm:min-h-0">
               <input id="pol-weekends" type="checkbox" className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-brand-600" checked={f.flag_weekends}
@@ -299,7 +305,7 @@ export function ExpensePolicy({ meta }) {
           <fieldset className="card p-4 space-y-3">
             <legend className="sr-only">Different limits</legend>
             <div>
-              <h3 className="text-sm font-semibold text-slate-900">Different limits for a designation or grade</h3>
+              <h3 className="text-sm font-semibold text-slate-900">Different Limits for a Designation or Grade</h3>
               <p className="text-xs text-slate-500">E.g. managers may spend more on lodging. These replace the category's limits for those people (empty = no limit).</p>
             </div>
             {f.overrides.length === 0 && <p className="text-sm text-slate-400" data-testid="pol-ov-empty">None. Everyone has the limits above.</p>}
@@ -314,7 +320,7 @@ export function ExpensePolicy({ meta }) {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor={`pol-ov-${i}-value`} className="label">{o.match === 'grade' ? 'Grade' : 'Designation'}</label>
+                    <label htmlFor={`pol-ov-${i}-value`} className="label label-req">{o.match === 'grade' ? 'Grade' : 'Designation'}</label>
                     <input id={`pol-ov-${i}-value`} className="input min-h-11 sm:min-h-0" maxLength={100} value={o.value} disabled={busy}
                       placeholder={o.match === 'grade' ? 'e.g. M2' : 'e.g. Manager'} onChange={(e) => setOv(i, 'value')(e.target.value)} {...errProps(`pol-ov-${i}-value`, errors[`pol-ov-${i}-value`])} />
                     <FieldError id={`pol-ov-${i}-value-error`} text={errors[`pol-ov-${i}-value`]} />
@@ -337,17 +343,17 @@ export function ExpensePolicy({ meta }) {
             </ul>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={busy} data-testid="pol-ov-add"
               onClick={() => setF((x) => ({ ...x, overrides: [...x.overrides, { match: 'designation', value: '', category: 'lodging', day: '', claim: '' }] }))}>
-              <Plus size={15} aria-hidden="true" /> Add a different limit
+              <Plus size={15} aria-hidden="true" /> Add a Different Limit
             </button>
           </fieldset>
 
           <FormError text={error} testid="exp-policy-error" />
           <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => { setF(toForm(q.data)); setErrors({}); setError('') }}>
-              Undo changes
+              Undo Changes
             </button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="exp-policy-save">
-              {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Save the policy
+              {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save the Policy'}
             </button>
           </div>
           <p className="text-xs text-slate-400">Claims already sent keep the flags they had when they were sent.</p>

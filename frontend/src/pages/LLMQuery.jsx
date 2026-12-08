@@ -12,6 +12,7 @@ import { API_BASE } from '../services/config'
 import { refreshAccessToken } from '../services/api'
 import { initials } from '../components/Sidebar'
 import { useAuth } from '../context/AuthContext'
+import { errorText } from '../services/errors'
 
 const SUGGESTIONS = [
   { title: 'Attrition risk',   prompt: 'Show the attrition risk for all employees' },
@@ -67,10 +68,10 @@ function ConfirmCard({ msg, busy, onDecide }) {
         <ShieldCheck size={16} className="text-amber-600" aria-hidden="true" /> The assistant wants to: {a.title}
       </p>
       {a.details?.length > 0 && (
-        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
+        <dl className="grid grid-cols-1 sm:grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm min-w-0">
           {a.details.map((d) => (
             <div key={d.label} className="contents">
-              <dt className="text-slate-500">{d.label}</dt><dd className="text-slate-900 break-words">{show(d.value)}</dd>
+              <dt className="text-slate-500">{d.label}</dt><dd className="text-slate-900 min-w-0 [overflow-wrap:anywhere]">{show(d.value)}</dd>
             </div>
           ))}
         </dl>
@@ -106,8 +107,8 @@ function Feedback({ traceId }) {
       await api.post(`/api/llm/traces/${traceId}/feedback`, { rating, note: why || null })
       setSent(rating)
       setAsking(false)
-    } catch {
-      setErr('Could not send it')
+    } catch (e) {
+      setErr(errorText(e, 'Could not send the feedback'))
     }
   }
   if (sent) return <p className="mt-2 text-xs text-slate-500" data-testid="ai-feedback-sent">Thanks for the feedback.</p>
@@ -122,8 +123,8 @@ function Feedback({ traceId }) {
         </button>
       </span>
       {asking && (
-        <form className="mt-1 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); send(-1, note) }}>
-          <input className="input !w-auto flex-1 min-w-[12rem] !py-1 text-xs" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)}
+        <form className="mt-1 flex flex-wrap items-center gap-2" noValidate onSubmit={(e) => { e.preventDefault(); send(-1, note) }}>
+          <input className="input !w-auto flex-1 min-w-0 basis-48 !py-1 text-xs" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="What was wrong? (optional)" aria-label="What was wrong" data-testid="ai-feedback-note" />
           <button type="submit" className="btn-secondary !py-1 text-xs" data-testid="ai-feedback-send">Send</button>
         </form>
@@ -447,7 +448,7 @@ export default function LLMQuery() {
   return (
     <div className="flex flex-col h-[calc(100dvh-6rem)] sm:h-[calc(100dvh-7rem)] lg:h-[calc(100dvh-8rem)]">
       <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="page-title">AI Assistant</h1>
           <p className="page-subtitle">
             Answers come from live HR data: employees, attendance, payroll, leave and policy.
@@ -458,15 +459,15 @@ export default function LLMQuery() {
             )}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {user?.role === 'admin' && (
             <button onClick={() => setShowSettings(true)} className="btn-secondary">
-              <Settings2 size={15} /> AI settings
+              <Settings2 size={15} /> AI Settings
             </button>
           )}
           {!empty && (
             <button onClick={reset} className="btn-secondary">
-              <RotateCcw size={15} /> New chat
+              <RotateCcw size={15} /> New Chat
             </button>
           )}
         </div>
@@ -524,7 +525,7 @@ export default function LLMQuery() {
                       {msg.error ? (
                         <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                           <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                          <span>{msg.text}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{msg.text}</span>
                         </div>
                       ) : (
                         <>

@@ -96,7 +96,7 @@ export async function formSignIn(page, who) {
   const after = empId ? lastCodeId(empId) : 0
   await page.locator('#email').fill(creds.email)
   await page.locator('#password').fill(creds.password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Sign In', exact: true }).last().click()
   if (!empId) return
   const step = page.getByTestId('mfa-step')
   await Promise.race([step.waitFor().catch(() => {}), page.waitForURL((u) => !u.pathname.startsWith('/login')).catch(() => {})])
@@ -230,3 +230,9 @@ export async function drawSignature(page, testid = 'signature-pad') {
 }
 
 export { expect }
+
+/** 37: departments must exist before people join them; make one for a test (an existing one is fine). */
+export async function ensureDepartment(api, name) {
+  const r = await api.post('/api/departments', { data: { name } })
+  if (![201, 400].includes(r.status())) throw new Error(`department ${name}: ${r.status()} ${await r.text()}`)
+}

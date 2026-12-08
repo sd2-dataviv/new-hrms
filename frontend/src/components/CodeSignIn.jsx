@@ -63,7 +63,7 @@ export function LoginStep({ id, label, hint, placeholder, value, onChange, onSen
   return (
     <form onSubmit={submit} className="space-y-5" noValidate data-testid={testid}>
       <div>
-        <label htmlFor={id} className="label">{label}</label>
+        <label htmlFor={id} className="label label-req">{label}</label>
         <input id={id} ref={ref} type="text" inputMode={inputMode} autoComplete="username" autoCapitalize="none" spellCheck={false}
           dir="ltr" required value={value} onChange={(e) => { onChange(e.target.value); setError('') }}
           placeholder={placeholder} className="input min-h-11 py-2.5" data-testid={`${testid}-login`} {...errProps(id, error)} />
@@ -130,7 +130,7 @@ export function CodeStep({ login, purpose, wait, verify, submitLabel, onBack, te
         {t('login.codeSent')}
       </p>
       <div>
-        <label htmlFor={`${testid}-input`} className="label">{t('login.codeEnter')}</label>
+        <label htmlFor={`${testid}-input`} className="label label-req">{t('login.codeEnter')}</label>
         <CodeInput id={`${testid}-input`} value={code} onChange={(v) => { setCode(v); setError('') }} error={error}
           inputRef={ref} testid={`${testid}-input`} />
       </div>

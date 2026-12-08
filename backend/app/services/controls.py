@@ -3,6 +3,7 @@
   run_checks(db)        about 40 live checks: pass / fail / warn / manual (a person confirms) / na
   nightly(db)           the day's audit-log digest, the controls snapshot, the 13-month trim, both chains verified
   verify_audit(db)      the audit-log digest chain: an old row changed or deleted breaks it
+  cached_audit(db)      its last result (Verify / nightly), for the page
   verify_snapshots(db)  the snapshot chain
   attest(...)           "confirmed by hand" for what the app cannot see (an off-site copy, SSO MFA...)
 
@@ -115,6 +116,8 @@ def digest_days(db: Session, today: date | None = None) -> int:
         db.add(AuditDigest(day=day, rows=n, last_id=last_id, prev=prev, digest=digest))
         prev, day, made = digest, day + timedelta(days=1), made + 1
     db.commit()
+    if made:
+        forget_audit_check(db)           # new sealed days: the next view checks again
     return made
 
 
@@ -132,6 +135,13 @@ def _audit_cut(db: Session) -> date | None:
 
 
 def verify_audit(db: Session) -> dict:
+    """The full check (rehashes every sealed day); the result is kept for the page (cached_audit)."""
+    result = _verify_audit(db)
+    _remember_audit(db, result)
+    return result
+
+
+def _verify_audit(db: Session) -> dict:
     rows = _q(db, AuditDigest).order_by(AuditDigest.day).all()
     cut = _audit_cut(db)
     prev, checked = None, 0
@@ -149,6 +159,47 @@ def verify_audit(db: Session) -> dict:
                     "reason": f"the audit log of that day changed ({n} rows now, {d.rows} when sealed)"}
     return {"intact": True, "days": len(rows), "checked": checked, "broken_day": None,
             "first": rows[0].day.isoformat() if rows else None, "last": rows[-1].day.isoformat() if rows else None}
+
+
+# 37 B9: the page reads the last full audit check (Verify / nightly) instead of rehashing every row
+AUDIT_CHECK_KEY = "controls_audit_check"
+AUDIT_CHECK_MAX_HOURS = 26
+
+
+def _remember_audit(db: Session, result: dict) -> None:
+    from app.models.app_setting import AppSetting
+    value = json.dumps({**result, "checked_at": _iso(_now())})
+    try:
+        row = db.get(AppSetting, AUDIT_CHECK_KEY)
+        if row is None:
+            db.add(AppSetting(key=AUDIT_CHECK_KEY, value=value))
+        else:
+            row.value = value
+        db.commit()
+    except Exception:  # noqa: BLE001 - keeping the result must never break the check
+        db.rollback()
+
+
+def forget_audit_check(db: Session) -> None:
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, AUDIT_CHECK_KEY)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+
+
+def cached_audit(db: Session) -> dict:
+    """The last full audit check if it is recent (nightly runs daily); otherwise a full check now."""
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, AUDIT_CHECK_KEY)
+    try:
+        saved = json.loads(row.value) if row and row.value else None
+        at = datetime.fromisoformat(saved["checked_at"].rstrip("Z")) if saved else None
+    except (ValueError, KeyError, TypeError):
+        saved, at = None, None
+    if saved and at and _now() - at < timedelta(hours=AUDIT_CHECK_MAX_HOURS):
+        return saved
+    return verify_audit(db)
 
 
 def verify_snapshots(db: Session) -> dict:
@@ -600,18 +651,22 @@ CHECKS = [
 KEYS = [c[0] for c in CHECKS]
 
 
-def _context(db: Session) -> dict:
+def chains(db: Session) -> dict:
+    """The audit chain from the last full check, the snapshot chain (small) checked now."""
+    return {"audit_chain": cached_audit(db), "snap_chain": verify_snapshots(db)}
+
+
+def _context(db: Session, chain: dict | None = None) -> dict:
     from app.services import access_review as ar
     from app.services import login_security, monitoring
     admins = _admins(db)
     return {"admins": admins, "ways": ar.two_step_map(db), "signed": ar.last_sign_ins(db),
             "policy": login_security.policy(db), "backup": monitoring.backup_state(db),
-            "full_hr": [e for e in admins if ar.is_full_group_hr(db, e)],
-            "audit_chain": verify_audit(db), "snap_chain": verify_snapshots(db)}
+            "full_hr": [e for e in admins if ar.is_full_group_hr(db, e)], **(chain or chains(db))}
 
 
-def run_checks(db: Session) -> list[dict]:
-    ctx = _context(db)
+def run_checks(db: Session, chain: dict | None = None) -> list[dict]:
+    ctx = _context(db, chain)
     out = []
     for key, area, title, fn, iso, soc2, link in CHECKS:
         try:
@@ -685,14 +740,15 @@ def nightly(db: Session) -> dict:
 
 def view(db: Session, user: Employee) -> dict:
     ensure_view(db, user)
-    results = run_checks(db)
+    chain = chains(db)
+    results = run_checks(db, chain)
     hist = (_q(db, ControlSnapshot).order_by(ControlSnapshot.day.desc()).limit(90).all())
     for r in results:
         if r.get("attest"):
             a = attestation(db, r["attest"])
             r["attested"] = {"at": _iso(a.confirmed_at), "until": _iso(a.valid_until), "note": a.note} if a else None
     return {"checks": results, "counts": _counts(results), "areas": AREAS, "can_edit": can_edit(db, user),
-            "audit_chain": verify_audit(db), "snapshot_chain": verify_snapshots(db),
+            "audit_chain": chain["audit_chain"], "snapshot_chain": chain["snap_chain"],
             "history": [{"day": s.day.isoformat(), "pass": s.passed, "fail": s.failed, "warn": s.warned,
                          "manual": s.manual} for s in reversed(hist)],
             "attest": {k: v[0] for k, v in ATTEST.items()}}

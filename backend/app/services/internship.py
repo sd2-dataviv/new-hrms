@@ -88,6 +88,10 @@ def create(db: Session, emp: Employee, *, track: str = "intern", start_date: dat
         raise _err("track", "Intern or apprentice")
     if current(db, emp.id):
         raise HTTPException(409, f"{emp.name} already has an internship that is not finished")
+    if emp.employment_type == "full_time" or emp.employment_status == "probation" or emp.confirmed_on is not None:
+        raise HTTPException(409, f"{emp.name} is a permanent employee: an internship is for interns and apprentices")
+    if end_date is None:
+        raise _err("end_date", "The day the internship ends")
     start = start_date or (emp.join_date.date() if isinstance(emp.join_date, datetime) else emp.join_date) or _today()
     _check_dates(start, end_date)
     _check_mentor(db, mentor_id, emp)

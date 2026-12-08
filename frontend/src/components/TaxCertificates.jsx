@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Upload, Loader2, Send, Undo2, FileText, Link2 } from 'lucide-react'
+import { Upload, Loader2, Send, Undo2, FileText, Link2, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import EmployeePick from './EmployeePick'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
+import { invalidProps, focusFirstError } from '../services/validate'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
@@ -15,6 +17,16 @@ import { rupees, dateText, downloadFile, taxYearText, certForm, SignedChip } fro
  * upload the zip, match by PAN (the rest by hand), check against our figures, publish. */
 
 const LONG = { timeout: 15 * 60_000 }
+const MAX_PDF = 5 * 1024 * 1024
+
+// The server takes TRACES' zip or one PDF of at most 5 MB (services/tds_certificates.py)
+function fileProblem(f) {
+  if (!f) return ''
+  const n = (f.name || '').toLowerCase()
+  if (!n.endsWith('.zip') && !n.endsWith('.pdf')) return "Upload TRACES' zip of certificates, or a PDF"
+  if (n.endsWith('.pdf') && f.size > MAX_PDF) return `${f.name} is larger than 5 MB`
+  return ''
+}
 
 // The year that ended last 31 March (its first year)
 function lastYear() {
@@ -84,15 +96,16 @@ function Unpublish({ c, refresh, onClose }) {
   const go = useMutation({
     mutationFn: () => api.post(`/api/tax/certificates/${c.id}/unpublish`, { reason: reason.trim() }).then((r) => r.data),
     onSuccess: () => { refresh(); onClose(); toast.success('Unpublished') },
-    onError: (e) => { const r = splitErrors(e, ['reason'], 'Could not unpublish it'); setErrors(r.fields); setError(r.text) },
+    onError: (e) => { const r = splitErrors(e, ['reason'], 'Could not unpublish it'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
   const submit = () => {
+    setError('')
     if (reason.trim().length < 3) { setErrors({ reason: 'Why (e.g. the wrong file)' }); document.getElementById(id)?.focus(); return }
     go.mutate()
   }
   return (
     <div className="mt-1 space-y-1" role="group" aria-label="Unpublish the certificate">
-      <label htmlFor={id} className="label">Why (kept in the log)</label>
+      <label htmlFor={id} className="label label-req">Why (kept in the log)</label>
       <input id={id} className="input min-h-11 sm:min-h-0 text-sm" value={reason} maxLength={300}
         onChange={(e) => { setReason(e.target.value); setErrors({}) }} {...errProps(id, errors.reason)} />
       <FieldError id={`${id}-error`} text={errors.reason} />
@@ -128,7 +141,7 @@ function Row({ c, refresh, selected, onSelect, onPublish, publishing }) {
       <td className="px-3 py-2 min-w-[12rem]">
         {c.employee_id ? (
           <>
-            <span className="block font-medium text-slate-900 break-words">{c.name}</span>
+            <span className="block font-medium text-slate-900 [overflow-wrap:anywhere]">{c.name}</span>
             {c.code && <span className="block text-xs text-slate-500">{c.code}</span>}
           </>
         ) : (
@@ -180,6 +193,7 @@ export default function TaxCertificates() {
   const [fileKey, setFileKey] = useState(0)
   const [result, setResult] = useState(null)
   const [uploadError, setUploadError] = useState('')
+  const [fileError, setFileError] = useState('')
   const [picked, setPicked] = useState([])
   const [confirmAll, setConfirmAll] = useState(false)
   const key = ['tax-certs', year]
@@ -236,7 +250,7 @@ export default function TaxCertificates() {
             {activeEntities.length > 1 && (
               <div>
                 <label htmlFor="cert-entity" className="label">Company</label>
-                <select id="cert-entity" className="input min-h-11 sm:min-h-0" value={entity} onChange={(e) => setEntity(e.target.value)}>
+                <select id="cert-entity" className="input min-h-11 sm:min-h-0 max-w-full" value={entity} onChange={(e) => setEntity(e.target.value)}>
                   <option value="">Not set</option>
                   {activeEntities.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
@@ -245,7 +259,9 @@ export default function TaxCertificates() {
             <div className="min-w-0 flex-1">
               <label htmlFor="cert-file" className="label">TRACES zip (or one PDF)</label>
               <input key={fileKey} id="cert-file" type="file" accept=".zip,.pdf,application/zip,application/pdf" className="input min-h-11 sm:min-h-0 text-sm"
-                onChange={(e) => { setFile(e.target.files?.[0] || null); setUploadError(''); setResult(null) }} data-testid="cert-file" />
+                onChange={(e) => { const f = e.target.files?.[0] || null; const bad = fileProblem(f); setFileError(bad); setFile(bad ? null : f); setUploadError(''); setResult(null); if (bad) focusFirstError() }}
+                data-testid="cert-file" {...invalidProps('cert-file', fileError)} />
+              {fileError && <p id="cert-file-error" className="field-error" role="alert">{fileError}</p>}
             </div>
           </div>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={!file || upload.isPending}
@@ -266,7 +282,7 @@ export default function TaxCertificates() {
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the certificates" />
       ) : (
         <>
-          <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="cert-counts">
+          <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" data-testid="cert-counts">
             {[['published', 'Published'], ['to_publish', 'To publish'], ['unmatched', 'Not matched'], ['unsigned', 'Not signed'], ['missing', 'Still missing']].map(([k, label]) => (
               <div key={k} className="card p-3">
                 <dt className="text-xs text-slate-500">{label}</dt>
@@ -280,23 +296,23 @@ export default function TaxCertificates() {
               <h2 id="cert-list-title" className="section-title mb-0 me-auto">Certificates</h2>
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" disabled={!picked.length || publish.isPending}
                 onClick={() => publish.mutate(picked)} data-testid="cert-publish-selected">
-                <Send size={14} aria-hidden="true" /> Publish selected{picked.length ? ` (${picked.length})` : ''}
+                <Send size={14} aria-hidden="true" /> Publish Selected{picked.length ? ` (${picked.length})` : ''}
               </button>
               <button type="button" className="btn-primary min-h-11 sm:min-h-0 text-sm" disabled={!publishable.length || publish.isPending}
                 onClick={() => setConfirmAll(true)} data-testid="cert-publish-all">
-                {publish.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />} Publish all matched
+                {publish.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Send size={14} aria-hidden="true" />} Publish All Matched
               </button>
             </div>
             {confirmAll && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Publish all matched?">
                 <span>Publish {publishable.length} certificate{publishable.length === 1 ? '' : 's'}? Each person sees it in My Tax and gets a message.</span>
                 <button type="button" className="btn-primary min-h-11 sm:min-h-0 text-sm" onClick={() => publish.mutate(null)} disabled={publish.isPending}
-                  data-testid="cert-publish-all-yes">Yes, publish</button>
+                  data-testid="cert-publish-all-yes">Yes, Publish</button>
                 <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setConfirmAll(false)}>Cancel</button>
               </div>
             )}
             {rows.length === 0 ? (
-              <p className="text-sm text-slate-500" data-testid="cert-empty">No certificates uploaded for {d.year} yet.</p>
+              <EmptyState compact icon={FileText} title="No Certificates Yet" text={`No certificates uploaded for ${d.year} yet. Upload the TRACES zip above and they show here.`} testid="cert-empty" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[960px]" data-testid="cert-table">
@@ -324,13 +340,13 @@ export default function TaxCertificates() {
           </section>
 
           <section className="card p-4 space-y-2" aria-labelledby="cert-missing-title" data-testid="cert-missing">
-            <h2 id="cert-missing-title" className="section-title mb-0">Still missing</h2>
+            <h2 id="cert-missing-title" className="section-title mb-0">Still Missing</h2>
             <p className="text-xs text-slate-500">People with TDS in {d.year} and no certificate here yet.</p>
-            {(d.missing || []).length === 0 ? <p className="text-sm text-slate-500">No one.</p> : (
+            {(d.missing || []).length === 0 ? <EmptyState compact icon={CheckCircle2} title="No One Missing" text="Everyone with TDS this year has a certificate here." /> : (
               <ul className="divide-y divide-slate-100">
                 {d.missing.map((m) => (
                   <li key={m.employee_id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid={`cert-missing-${m.employee_id}`}>
-                    <span className="font-medium text-slate-900 break-words">{m.name}</span>
+                    <span className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{m.name}</span>
                     {m.code && <span className="text-xs text-slate-500">{m.code}</span>}
                     {!m.active && <span className="text-[11px] font-semibold rounded-full bg-slate-100 text-slate-700 px-2 py-0.5">Left</span>}
                     <span className="ms-auto tabular-nums text-slate-700" dir="ltr">TDS {rupees(m.tds)}</span>

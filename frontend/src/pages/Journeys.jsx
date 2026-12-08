@@ -11,6 +11,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
+import { focusFirstError } from '../services/validate'
+import EmptyState from '../components/EmptyState'
 import { useCustomFields } from '../components/CustomFields'
 import JourneyTemplates from '../components/JourneyTemplates'
 import { TaskActions, TaskEvidence } from '../components/JourneyTaskActions'
@@ -95,10 +97,11 @@ function StartJourneyForm({ meta, prefillId, onStarted }) {
       const text = errorText(e, 'Could not start the journey')
       setFormError(Object.keys(fe).length && Object.keys(fe).every((k) => START_FIELDS.includes(k)) ? '' : text)
       toast.error(text)
+      focusFirstError()
     },
   })
 
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: '' })) }
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
@@ -108,7 +111,7 @@ function StartJourneyForm({ meta, prefillId, onStarted }) {
     setErrors(errs)
     setFormError('')
     setStarted(null)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     start.mutate({
       employee_id: Number(form.employee_id), kind: form.kind, template_id: form.template_id ? Number(form.template_id) : null,
       anchor_date: form.anchor_date, buddy_id: form.buddy_id ? Number(form.buddy_id) : null, note: form.note.trim() || null,
@@ -117,10 +120,10 @@ function StartJourneyForm({ meta, prefillId, onStarted }) {
 
   return (
     <form ref={ref} onSubmit={submit} className="card p-4 space-y-3 scroll-mt-4" data-testid="start-journey-form" noValidate>
-      <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Plus size={16} className="text-brand-600" /> Start a journey</p>
+      <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Plus size={16} className="text-brand-600" /> Start a Journey</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <div className="sm:col-span-2 lg:col-span-1">
-          <label className="label" htmlFor="sj-employee">Person</label>
+          <label className="label label-req" htmlFor="sj-employee">Person</label>
           <select id="sj-employee" className="input min-h-11 sm:min-h-0" value={form.employee_id} disabled={people.isLoading}
             onChange={set('employee_id')} {...errProps('sj-employee', errors.employee_id)}>
             <option value="">{people.isLoading ? 'Loading people…' : 'Choose the person'}</option>
@@ -152,7 +155,7 @@ function StartJourneyForm({ meta, prefillId, onStarted }) {
           <FieldError id="sj-template-error" text={errors.template_id} />
         </div>
         <div>
-          <label className="label" htmlFor="sj-date">{anchorFieldLabel(form.kind)}</label>
+          <label className="label label-req" htmlFor="sj-date">{anchorFieldLabel(form.kind)}</label>
           <input id="sj-date" type="date" className="input min-h-11 sm:min-h-0" value={form.anchor_date}
             onChange={(e) => { setDateTouched(true); set('anchor_date')(e) }} {...errProps('sj-date', errors.anchor_date)} />
           <p className="text-xs text-slate-400 mt-1">Each step is due some days before or after this day.</p>
@@ -186,7 +189,7 @@ function StartJourneyForm({ meta, prefillId, onStarted }) {
       )}
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={start.isPending} data-testid="sj-submit">
-          {start.isPending ? <Loader2 size={15} className="animate-spin" /> : <RouteIcon size={15} />} Start journey
+          {start.isPending ? <Loader2 size={15} className="animate-spin" /> : <RouteIcon size={15} />} {start.isPending ? 'Starting…' : 'Start Journey'}
         </button>
       </div>
     </form>
@@ -202,12 +205,12 @@ function JourneyRow({ j, labels }) {
       <div className="flex flex-col md:flex-row md:items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Link to={`/journeys/${j.id}`} className="font-medium text-slate-900 hover:underline">{name}</Link>
+            <Link to={`/journeys/${j.id}`} className="font-medium text-slate-900 hover:underline min-w-0 [overflow-wrap:anywhere]">{name}</Link>
             {j.employee?.employee_code && <span className="font-mono text-xs text-slate-400" dir="ltr">#{j.employee.employee_code}</span>}
             <KindBadge kind={j.kind} labels={labels} />
             {j.status !== 'active' && <JourneyStatusBadge status={j.status} testid={`journey-status-${j.id}`} />}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">
             {j.template}
             {' · '}<span data-testid={`journey-anchor-${j.id}`}>{anchorText(j.kind, j.anchor_date)}</span>
             {j.buddy?.name && <> · Buddy: {j.buddy.name}</>}
@@ -277,12 +280,9 @@ function People({ meta, isHR }) {
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the journeys" testId="journeys-load-error" />
       ) : rows.length === 0 ? (
-        <div className="card p-10 text-center" data-testid="journeys-empty">
-          <RouteIcon size={28} className="mx-auto text-slate-300" />
-          <p className="mt-2 font-medium text-slate-900">{filtered ? 'No journeys match' : 'No journeys running'}</p>
-          <p className="text-sm text-slate-500">
-            {filtered ? 'Try another search or filter.' : isHR ? 'Start one above when someone joins.' : 'When someone in your team joins, their onboarding shows here.'}
-          </p>
+        <div className="card">
+          <EmptyState icon={RouteIcon} testid="journeys-empty" title={filtered ? 'No Journeys Match' : 'No Journeys Running'}
+            text={filtered ? 'Try another search or filter.' : isHR ? 'Start one above when someone joins.' : 'When someone in your team joins, their onboarding shows here.'} />
         </div>
       ) : (
         <ul className={`card divide-y divide-slate-100 ${list.isFetching ? 'opacity-70' : ''}`} data-testid="journeys">
@@ -295,7 +295,7 @@ function People({ meta, isHR }) {
 
 /* ─────────────────────────────────────────────────────────────── My tasks */
 
-const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['week', 'This week'], ['later', 'Later']]
+const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['week', 'This Week'], ['later', 'Later']]
 function groupOf(t, today, week) {
   if (t.overdue || t.due_date < today) return 'overdue'
   if (t.due_date === today) return 'today'
@@ -311,7 +311,7 @@ function TaskCard({ t, labels, isHR }) {
     <li className="px-4 py-3" data-testid={`jtask-${t.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <TaskStatusBadge task={t} testid={`jtask-status-${t.id}`} />
-        <p className="text-sm font-medium text-slate-900">{t.title}</p>
+        <p className="text-sm font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{t.title}</p>
         {!t.required && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">Optional</span>}
       </div>
       <p className="text-xs text-slate-500 mt-0.5">
@@ -352,10 +352,9 @@ function MyTasks({ meta, isHR }) {
       {tasks.isLoading ? <LoadingSpinner /> : tasks.isError ? (
         <LoadError error={tasks.error} onRetry={tasks.refetch} retrying={tasks.isFetching} fallback="Could not load your tasks" testId="jtasks-load-error" />
       ) : total === 0 ? (
-        <div className="card p-10 text-center" data-testid="jtasks-empty">
-          <CheckCircle2 size={28} className="mx-auto text-emerald-500" />
-          <p className="mt-2 font-medium text-slate-900">Nothing to do</p>
-          <p className="text-sm text-slate-500">When a step of someone's journey is yours, it shows here and in your Inbox.</p>
+        <div className="card">
+          <EmptyState icon={CheckCircle2} testid="jtasks-empty" title="Nothing to Do"
+            text="When a step of someone's journey is yours, it shows here and in your Inbox." />
         </div>
       ) : GROUPS.filter(([k]) => grouped[k].length).map(([k, label]) => (
         <section key={k} className="space-y-2" data-testid={`jtasks-${k}`} aria-labelledby={`jtasks-${k}-title`}>
@@ -425,7 +424,7 @@ function OwnersForm({ initial, meta, people, sites }) {
     }
     setErrors(errs)
     setFormError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate(body)
   }
   const personOptions = (people || []).map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}</option>)
@@ -437,7 +436,7 @@ function OwnersForm({ initial, meta, people, sites }) {
           const f = form[o]
           return (
             <section key={o} className="card p-4 space-y-3" data-testid={`owner-${o}`} aria-labelledby={`ow-${o}-title`}>
-              <h3 id={`ow-${o}-title`} className="text-sm font-semibold text-slate-900">{label} steps</h3>
+              <h3 id={`ow-${o}-title`} className="text-sm font-semibold text-slate-900">{label} Steps</h3>
               <div className="grid grid-cols-1 sm:grid-cols-[9rem_1fr] gap-2 sm:items-center">
                 <label htmlFor={`ow-${o}-all`} className="text-sm text-slate-600">Everywhere</label>
                 <select id={`ow-${o}-all`} className="input min-h-11 sm:min-h-0" value={f.all} onChange={(e) => setOwner(o, { all: e.target.value })}>
@@ -474,7 +473,7 @@ function OwnersForm({ initial, meta, people, sites }) {
               ))}
               <button type="button" className="btn-secondary px-3 py-1.5 text-xs min-h-11 sm:min-h-0" data-testid={`ow-${o}-add`} disabled={!sites.length}
                 onClick={() => setOwner(o, { sites: [...f.sites, { site: '', person: '' }] })}>
-                <Plus size={14} /> Add a site
+                <Plus size={14} /> Add a Site
               </button>
             </section>
           )
@@ -487,7 +486,7 @@ function OwnersForm({ initial, meta, people, sites }) {
       )}
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="owners-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} Save
+          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
         {dirty && !save.isPending && <span className="text-xs text-amber-700">Unsaved changes</span>}
       </div>
@@ -533,7 +532,7 @@ function RunNow() {
       {result && <span className="text-sm text-slate-600" role="status" data-testid="jr-run-result">{result}</span>}
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={run.isPending} onClick={() => run.mutate()} data-testid="jr-run"
         title="Automatic steps due today run, and reminders and escalations are sent. This also happens by itself every day.">
-        {run.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run reminders now
+        {run.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Run Reminders Now
       </button>
     </div>
   )
@@ -549,7 +548,7 @@ export default function Journeys() {
   const [params, setParams] = useSearchParams()
   const tabs = [
     ...(isHR || isMgr ? [['people', 'People', Users]] : []),
-    ['tasks', 'My tasks', ListChecks],
+    ['tasks', 'My Tasks', ListChecks],
     ...(isHR ? [['templates', 'Templates', RouteIcon], ['owners', 'Owners', UserCog]] : []),
   ]
   const asked = params.get('tab')
@@ -558,7 +557,7 @@ export default function Journeys() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="page-title flex items-center gap-2"><RouteIcon size={22} className="text-brand-600" /> Journeys</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {isHR ? 'Onboarding as dated steps for HR, IT, Admin, Stores, the manager and the joiner.'
@@ -569,7 +568,7 @@ export default function Journeys() {
       </div>
       {/* phones: no icons and tighter padding so all four tabs fit at 360 px; overflow-y-hidden stops the
           -mb-px underline from adding a vertical scrollbar to the strip */}
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Journeys">
+      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Journeys">
         {tabs.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`jr-tab-${key}`} onClick={() => setTab(key)}
             className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
@@ -622,13 +621,13 @@ function BuddyPicker({ j, isHR, user }) {
     <form className="space-y-1" onSubmit={(e) => { e.preventDefault(); save.mutate(buddy ? Number(buddy) : null) }} noValidate>
       <label htmlFor="jd-buddy" className="label">Buddy</label>
       <div className="flex flex-wrap gap-2">
-        <select id="jd-buddy" className="input flex-1 min-w-[12rem] min-h-11 sm:min-h-0" value={buddy} disabled={loading} onChange={(e) => setBuddy(e.target.value)}
+        <select id="jd-buddy" className="input flex-1 min-w-0 basis-48 min-h-11 sm:min-h-0" value={buddy} disabled={loading} onChange={(e) => { setBuddy(e.target.value); setErr('') }}
           {...errProps('jd-buddy', err)}>
           <option value="">{loading ? 'Loading people…' : 'No buddy (their manager does buddy steps)'}</option>
           {choices.map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}</option>)}
         </select>
         <button type="submit" className="btn-secondary min-h-11 sm:min-h-0" disabled={!changed || save.isPending} data-testid="jd-buddy-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} Save buddy
+          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save Buddy'}
         </button>
       </div>
       <p className="text-xs text-slate-400">Open buddy steps move to the new buddy.</p>
@@ -653,13 +652,13 @@ function MoveDate({ j }) {
     onError: (e) => { const text = errorText(e, 'Could not move the date'); setErr(fieldErrors(e).anchor_date || text); toast.error(text) },
   })
   return (
-    <form className="space-y-1" onSubmit={(e) => { e.preventDefault(); if (!day) { setErr('Pick the day.'); return } save.mutate(day) }} noValidate>
-      <label htmlFor="jd-date" className="label">{anchorFieldLabel(j.kind)}</label>
+    <form className="space-y-1" onSubmit={(e) => { e.preventDefault(); if (!day) { setErr('Pick the day.'); focusFirstError(); return } save.mutate(day) }} noValidate>
+      <label htmlFor="jd-date" className="label label-req">{anchorFieldLabel(j.kind)}</label>
       <div className="flex flex-wrap gap-2">
-        <input id="jd-date" type="date" className="input flex-1 min-w-[10rem] min-h-11 sm:min-h-0" value={day || ''} onChange={(e) => setDay(e.target.value)}
+        <input id="jd-date" type="date" className="input flex-1 min-w-0 basis-40 min-h-11 sm:min-h-0" value={day || ''} onChange={(e) => { setDay(e.target.value); setErr('') }}
           {...errProps('jd-date', err)} />
         <button type="submit" className="btn-secondary min-h-11 sm:min-h-0" disabled={day === j.anchor_date || save.isPending} data-testid="jd-date-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <CalendarDays size={15} />} Move date
+          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <CalendarDays size={15} />} Move Date
         </button>
       </div>
       <p className="text-xs text-slate-400">Open tasks move with it; done tasks keep their dates.</p>
@@ -685,22 +684,22 @@ function CancelJourney({ j }) {
   if (!open) {
     return (
       <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" data-testid="jd-cancel-open" onClick={() => { setErr(''); setOpen(true) }}>
-        <X size={15} /> Cancel this journey…
+        <X size={15} /> Cancel This Journey…
       </button>
     )
   }
   return (
     <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" data-testid="jd-cancel-form" noValidate
-      onSubmit={(e) => { e.preventDefault(); if (!note.trim()) { setErr('Say why it is cancelled.'); return } setErr(''); cancel.mutate(note.trim()) }}>
-      <label htmlFor="jd-cancel-note" className="label">Why is it cancelled? <span className="font-normal text-slate-400">(required)</span></label>
+      onSubmit={(e) => { e.preventDefault(); if (!note.trim()) { setErr('Say why it is cancelled.'); focusFirstError(); return } setErr(''); cancel.mutate(note.trim()) }}>
+      <label htmlFor="jd-cancel-note" className="label label-req">Why is it cancelled?</label>
       <input id="jd-cancel-note" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={note} placeholder="e.g. Did not join"
-        onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }} {...errProps('jd-cancel-note', err)} />
+        onChange={(e) => { setNote(e.target.value); setErr('') }} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }} {...errProps('jd-cancel-note', err)} />
       <FieldError id="jd-cancel-note-error" text={err} />
       <p className="text-xs text-slate-500">Open tasks stop and no more reminders are sent. This can't be undone; start a new journey if needed.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(false)}>Keep it</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(false)}>Keep It</button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" disabled={cancel.isPending} data-testid="jd-cancel-confirm">
-          {cancel.isPending && <Loader2 size={15} className="animate-spin" />} Cancel journey
+          {cancel.isPending && <Loader2 size={15} className="animate-spin" />} Cancel Journey
         </button>
       </div>
     </form>
@@ -719,7 +718,7 @@ function TimelineTask({ t, labels, isHR, journeyActive, fieldLabels, journeyKind
         {(t.status === 'open' || t.status === 'blocked') && <> · {dueText(t.due_date, t.status)}</>}
       </p>
       <div className="mt-0.5 flex flex-wrap items-center gap-2">
-        <p className={`text-sm font-medium ${t.status === 'skipped' ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{t.title}</p>
+        <p className={`text-sm font-medium min-w-0 [overflow-wrap:anywhere] ${t.status === 'skipped' ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{t.title}</p>
         <TaskStatusBadge task={t} testid={`jd-task-status-${t.id}`} />
         {!t.required && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">Optional</span>}
       </div>
@@ -769,7 +768,7 @@ export function JourneyDetail() {
       </Link>
       <div className="card p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="page-title" data-testid="jd-person">
+          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]" data-testid="jd-person">
             {isHR && j.employee?.id ? <Link to={`/employees/${j.employee.id}`} className="hover:underline">{name}</Link> : name}
           </h1>
           {j.employee?.employee_code && <span className="font-mono text-sm text-slate-400" dir="ltr">#{j.employee.employee_code}</span>}
@@ -801,7 +800,7 @@ export function JourneyDetail() {
 
       <section aria-labelledby="jd-timeline-title" className="card p-4">
         <h2 id="jd-timeline-title" className="section-title">Steps</h2>
-        {tasks.length === 0 ? <p className="text-sm text-slate-500">This journey has no steps.</p> : (
+        {tasks.length === 0 ? <EmptyState compact icon={ListChecks} title="No Steps" text="This journey has no steps." /> : (
           <ol className="relative border-s-2 border-slate-100 ms-2" data-testid="jd-timeline">
             {tasks.map((t, i) => (
               <TodayAware key={t.id} show={active && i === todayAt}>

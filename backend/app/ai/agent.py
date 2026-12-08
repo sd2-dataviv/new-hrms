@@ -86,7 +86,8 @@ DOMAINS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
      ("list_exits", "get_my_exit")),
     (("employee", "staff", "join", "email", "phone", "details", "profile", "kaun hai", "who is", "onboard", "naya",
       "kitne log", "how many people"),
-     ("list_employees", "get_employee", "list_employee_uploaded_documents", "create_employee", "update_employee")),
+     ("list_employees", "get_employee", "get_team_member_detail", "list_employee_uploaded_documents",
+      "create_employee", "update_employee")),
     (("letter", "document", "offer", "certificate", "experience", "relieving", "appointment", "warning"),
      ("list_documents", "list_employee_documents", "get_document_versions", "verify_document",
       "generate_document", "publish_document")),
@@ -117,7 +118,33 @@ DOMAINS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
      ("get_headcount_plan",)),                                                                 # 34 B: HR only
 ]
 BASE = ("get_my_summary", "search_hr_policies", "get_employee")
+MANAGER_BASE = ("get_my_summary", "search_hr_policies", "get_team_member_detail")   # get_employee 403s for them
 PEOPLE = ("list_employees",)
+MANAGER_PEOPLE = ("get_team_members",)
+
+# 37 B8: write tools are offered (and proposed) only when the question asks for a change
+ACTION_WORDS = (
+    "create", "add", "make", "update", "change", "edit", "set", "assign", "approve", "reject", "decline", "cancel",
+    "withdraw", "apply", "request", "submit", "raise", "send", "notify", "mark", "generate", "publish", "compute",
+    "run", "process", "book", "remind", "transfer", "move", "promote", "hire", "onboard", "issue", "record", "fix",
+    "correct", "close", "reopen", "upload", "save", "enable", "disable", "grant", "allot", "allocate", "delete",
+    "remove", "verify", "pay out", "i need", "i want", "i'd like",
+    "karo", "kar do", "kardo", "kar dijiye", "kar dein", "kar de", "karna hai", "karni hai", "kijiye", "karein",
+    "manzoor", "namanzoor", "lagao", "laga do", "hatao", "hata do", "badlo", "badal do", "badliye", "jodo",
+    "jod do", "de do", "dedo", "daal do", "dal do", "daalo", "dijiye", "chahiye", "lena hai", "nikalo", "nikal do", "chalao", "galat",
+)
+ACTION_STEMS = ("bhej", "bana")                    # bhejo, bhej do, banao, bana do, banaiye
+ACTION_INTENT = re.compile(
+    r"(?<![a-z])(?:(?:" + "|".join(re.escape(w).replace(r"\ ", r"\s+") for w in ACTION_WORDS) + r")(?![a-z])"
+    r"|(?:" + "|".join(ACTION_STEMS) + r")[a-z]*)"
+    r"|وافق|اعتمد|ارفض|أرسل|ارسل|أنشئ|انشئ|أضف|اضف|غيّر|عدّل|سجّل|ألغ", re.I)
+
+
+def wants_action(question: str, history: list | None = None) -> bool:
+    """The question, or the person's last message before it, asks to change something."""
+    last_user = next((m.get("content", "") for m in reversed(history or []) if m.get("role") == "user"), "")
+    return bool(ACTION_INTENT.search(question or "") or ACTION_INTENT.search(last_user or ""))
+
 
 EMPLOYEE_TOOLS = {
     "get_my_summary", "get_my_attendance", "get_my_trend", "get_my_leave", "get_my_activity", "get_my_goals",
@@ -132,7 +159,7 @@ EMPLOYEE_TOOLS = {
 }
 MANAGER_EXTRA = {
     "get_team_members", "get_team_summary", "get_team_attendance", "get_team_tasks", "get_team_pending_leaves",
-    "get_team_member_detail", "get_team_goals", "get_pending_leaves", "approve_leave", "reject_leave", "get_employee",
+    "get_team_member_detail", "get_team_goals", "get_pending_leaves", "approve_leave", "reject_leave",
     "list_tasks", "create_task", "update_task", "get_department_members", "get_daily_punches",
     "get_recent_punches", "approve_correction", "reject_correction", "get_timeguard_exceptions",  # AI-2
     "get_timesheet_status",
@@ -163,7 +190,9 @@ def select_tools(tools: list[dict], user: Employee, question: str, history: list
     AI_TOOLS_PROMPT_CHARS. `sim` (AI-2: similarity by meaning, app/ai/routing.py): ranked by it, with a boost
     for the tools the question's words point to. Without it: by the words (DOMAINS), then a few basics."""
     text = " " + " ".join([question] + [m.get("content", "") for m in (history or [])[-2:]]).lower() + " "
-    by_name = {t["name"]: t for t in tools if allowed_for(user, t)}
+    intent = wants_action(question, history)
+    by_name = {t["name"]: t for t in tools if allowed_for(user, t) and (intent or t["policy"] != "write")}
+    base, people = (MANAGER_BASE, MANAGER_PEOPLE) if user.role == "manager" else (BASE, PEOPLE)
     hits = [(sum(1 for w in words if re.search(r"(?<![a-z])" + re.escape(w.strip()), text)), len(names), names)
             for words, names in DOMAINS]
     keyword: list[str] = []
@@ -176,11 +205,11 @@ def select_tools(tools: list[dict], user: Employee, question: str, history: list
         wanted = wanted or keyword
     else:
         wanted = keyword
-    wanted += [n for n in BASE if n in by_name and n not in wanted]
-    if len(wanted) <= len(BASE):                                  # nothing matched: a general start
+    wanted += [n for n in base if n in by_name and n not in wanted]
+    if len(wanted) <= len(base):                                  # nothing matched: a general start
         wanted += [n for n in ("get_today_attendance", "get_daily_punches", "get_my_attendance", "get_leave_balance")
                    if n in by_name and n not in wanted]
-    for n in PEOPLE:                                              # finding a person by name always fits
+    for n in people:                                              # finding a person by name always fits
         if n in by_name and n not in wanted[:settings.AI_MAX_TOOLS]:
             if n in wanted:
                 wanted.remove(n)
@@ -205,6 +234,7 @@ def as_model_tool(t: dict) -> dict:
 
 def system_prompt(user: Employee) -> str:
     today = date.today()
+    finder = "get_team_members, then get_team_member_detail" if user.role == "manager" else "list_employees with search=<name>"
     return f"""You are the HR assistant inside this company's HRMS. Today is {today:%d %B %Y} (month={today.month}, year={today.year}).
 The person asking: {user.name} (role: {user.role}, employee id: {user.id}).
 
@@ -215,8 +245,9 @@ The person asking: {user.name} (role: {user.role}, employee id: {user.id}).
 - To change something (create, update, approve, compute, generate, send), call that tool once: the HRMS
   shows the person an Approve card. Don't ask for confirmation yourself and don't say it is done until
   the tool result says so. Deleting is not possible from here: point to the HRMS page.
-- Never guess an id. With only a person's name, find them first (list_employees with search=<name>).
-- Use only the tools you are given, by their exact names. If none fits, say plainly that it can't be done
+- A question that only asks for information never changes data.
+- Never guess an id. With only a person's name, find them first ({finder}).
+- Use only the tools you are given, by their exact names, with only the arguments they list. If none fits, say plainly that it can't be done
   from the assistant (and where in the HRMS it can), and don't say you will do it.
 - Answer in the person's language (English, Hindi or Hinglish), short and clear; amounts in ₹.
 """
@@ -239,6 +270,14 @@ def card(tool: str, args: dict) -> dict:
     details = [{"label": k.replace("_", " ").capitalize(), "value": "***" if SECRET_ARG.search(k) else v}
                for k, v in (args or {}).items() if v not in (None, "", [], {})]
     return {"title": title, "details": details}
+
+
+def known_args(tool: dict | None, args) -> dict:
+    """Only the arguments the tool lists: small models invent others, and the MCP call then fails."""
+    if not isinstance(args, dict):
+        return {}
+    props = ((tool or {}).get("parameters") or {}).get("properties")
+    return args if props is None else {k: v for k, v in args.items() if k in props}
 
 
 def _ok(result: dict) -> bool:
@@ -265,9 +304,10 @@ def _audit(db: Session, user: Employee, action: str, details: dict):
 # ─────────────────────────────────────────────────────────────── the loop
 
 class _Turn:
-    def __init__(self, db, user, toolbox, offered, calls_used=0, trace=None):
+    def __init__(self, db, user, toolbox, offered, calls_used=0, trace=None, intent=True):
         from app.ai.tracing import Trace
         self.db, self.user, self.toolbox, self.offered = db, user, toolbox, offered
+        self.intent = intent
         self.trace = trace or Trace("ask", getattr(user, "id", None))
         self.calls_used = calls_used
         self.deadline = time.monotonic() + settings.AI_TURN_TIMEOUT_SECONDS
@@ -376,10 +416,14 @@ def _loop(turn: _Turn, messages: list, llm=None):
             except json.JSONDecodeError:
                 args = {}
             tool = turn.names.get(name)
+            args = known_args(tool, args)
             if tool is None:
                 result = {"status": "ERROR", "message": f"'{name}' is not available here"}
             elif turn.calls_used >= settings.AI_MAX_TOOL_CALLS:
                 result = {"status": "ERROR", "message": "Tool call limit for this question reached: answer with what you have"}
+            elif tool["policy"] == "write" and not turn.intent:
+                result = {"status": "ERROR", "message": "This question only asks for information; don't change data. "
+                                                        "Answer it with the read tools."}
             elif tool["policy"] == "write":
                 yield from _ask_approval(turn, messages, call, args, calls[i + 1:])
                 return
@@ -418,8 +462,8 @@ def _run_tool(turn: _Turn, name: str, args: dict) -> dict:
         result = {"status": "ERROR", "message": str(err)}
     ms = round((time.monotonic() - t0) * 1000)
     _audit(turn.db, turn.user, "ai_tool_called", {"tool": name, "args": redact(args), "ok": _ok(result), "ms": ms})
-    turn.trace.tool_step(name, ms, _ok(result), redact(args), None if _ok(result) else str(result.get("message") or ""),
-                         (turn.names.get(name) or {}).get("policy"))
+    why = None if _ok(result) else str(result.get("message") or result.get("data") or result.get("status") or "")
+    turn.trace.tool_step(name, ms, _ok(result), redact(args), why, (turn.names.get(name) or {}).get("policy"))
     return {**result, "_ms": ms}
 
 
@@ -466,7 +510,7 @@ def stream(question: str, db: Session, user: Employee, history: list | None, tok
         offered = []
     messages = [{"role": "system", "content": system_prompt(user)}, *_history(history),
                 {"role": "user", "content": question}]
-    turn = _Turn(db, user, toolbox, offered)
+    turn = _Turn(db, user, toolbox, offered, intent=wants_action(question, history))
     tr = turn.trace
     tr.question, tr.offered = question, [t["name"] for t in offered]
     if sim:
@@ -528,7 +572,7 @@ def _resumed(turn: _Turn, action, approve: bool, state: dict, llm):
         db.commit()
         yield _sse({"type": "status", "text": f"Doing it: {action.tool.replace('_', ' ')}…", "tool": action.tool,
                     "label": _label(user, action.tool)})
-        result = _run_tool(turn, action.tool, action.args or {})
+        result = _run_tool(turn, action.tool, known_args(turn.names.get(action.tool), action.args or {}))
         ms = result.pop("_ms", None)
         action.result = json.loads(json.dumps(result, default=str))
         db.commit()

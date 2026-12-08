@@ -7,9 +7,11 @@ import api from '../../services/api'
 import { errorText } from '../../services/errors'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
+import { focusFirstError, invalidProps } from '../../services/validate'
 import { FormError, splitErrors } from '../../components/expenseCommon'
-import { FieldError, errProps, fmtWhen } from '../../components/journeyCommon'
-import { Badge, CHANNELS, Empty, cap } from '../../components/hiringCommon'
+import { FieldError, fmtWhen } from '../../components/journeyCommon'
+import { Badge, CHANNELS, cap } from '../../components/hiringCommon'
 import { FIELD_HINT, FIELD_LABEL, LinkBox, MAIL_STATUS, MASK, SECRET_KEYS, useEntities } from './channelsCommon'
 
 /* Roadmap 29 F: job-portal accounts, the e-mail-in mailbox, the public feeds and the mails e-mail-in read.
@@ -37,18 +39,28 @@ function AccountCard({ acc, entityId, onSaved }) {
       toast.success(`${CHANNELS[acc.channel] || cap(acc.channel)} saved`)
       onSaved()
     },
-    onError: (e) => setErr(splitErrors(e, ['config', 'enabled'], 'Could not save')),
+    onError: (e) => { setErr(splitErrors(e, (k) => k === 'config' || k === 'enabled' || k.startsWith('config.'), 'Could not save the account')); focusFirstError() },
   })
   const check = useMutation({
     mutationFn: () => api.post(`${BASE}/accounts/${acc.channel}/test`, {}, { params: { entity_id: entityId } }).then((r) => r.data),
     onSuccess: (r) => { setTest(r); onSaved() },
-    onError: (e) => setTest({ ok: false, message: errorText(e, 'Could not test') }),
+    onError: (e) => setTest({ ok: false, message: errorText(e, 'Could not test the account') }),
   })
-  const set = (k) => (e) => setCfg({ ...cfg, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const set = (k) => (e) => { setCfg({ ...cfg, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }); setErr((x) => ({ ...x, fields: { ...x.fields, [`config.${k}`]: '' } })) }
+  // As the server reads the config (recruit_channels.save_account): port a number, a webhook secret of 16+
+  const submit = (e) => {
+    e.preventDefault()
+    const fe = {}
+    if (email && String(cfg.port ?? '').trim() && !/^[+-]?\d+$/.test(String(cfg.port).trim())) fe['config.port'] = 'The port is a number, e.g. 993'
+    const ws = String(cfg.webhook_secret ?? '')
+    if (email && ws && ws !== MASK && ws !== 'new' && ws.length < 16) fe['config.webhook_secret'] = 'At least 16 characters (or "new" to make one)'
+    if (Object.keys(fe).length) { setErr({ fields: fe, text: '' }); focusFirstError(); return }
+    save.mutate()
+  }
   const [label, tone] = ACC_STATUS[acc.status] || [cap(acc.status), 'slate']
   const fields = acc.fields.filter((f) => !(email && f === 'webhook_secret'))
   return (
-    <section className="card p-4 space-y-3" data-testid={`channel-account-${acc.channel}`} aria-labelledby={id('title')}>
+    <form className="card p-4 space-y-3" noValidate onSubmit={submit} data-testid={`channel-account-${acc.channel}`} aria-labelledby={id('title')}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={id('title')} className="font-semibold text-slate-900 flex items-center gap-2 flex-1 min-w-0">
           {email ? <Mail size={16} className="text-brand-600" aria-hidden="true" /> : <Plug size={16} className="text-brand-600" aria-hidden="true" />}
@@ -70,8 +82,9 @@ function AccountCard({ acc, entityId, onSaved }) {
             <div key={f} className={f === 'base_url' || f === 'address' ? 'sm:col-span-2' : ''}>
               <label className="label" htmlFor={id(f)}>{FIELD_LABEL[f] || cap(f)}{FIELD_HINT[f] && <span className="font-normal text-slate-400"> ({FIELD_HINT[f]})</span>}</label>
               <input id={id(f)} className="input" type={secret ? 'password' : f === 'port' ? 'number' : 'text'} autoComplete={secret ? 'new-password' : 'off'}
-                dir="ltr" value={cfg[f] ?? ''} onChange={set(f)} onFocus={secret && cfg[f] === MASK ? (e) => e.target.select() : undefined}
-                {...errProps(id(f), err.fields[`config.${f}`])} />
+                dir="ltr" maxLength={500} inputMode={f === 'port' ? 'numeric' : undefined} min={f === 'port' ? 1 : undefined} step={f === 'port' ? 1 : undefined}
+                value={cfg[f] ?? ''} onChange={set(f)} onFocus={secret && cfg[f] === MASK ? (e) => e.target.select() : undefined}
+                {...invalidProps(id(f), err.fields[`config.${f}`])} />
               {secret && cfg[f] === MASK && <p className="text-xs text-slate-400 mt-1">Saved. Leave *** to keep it, or type a new one.</p>}
               <FieldError id={`${id(f)}-error`} text={err.fields[`config.${f}`]} />
             </div>
@@ -80,14 +93,14 @@ function AccountCard({ acc, entityId, onSaved }) {
       </div>
       {email && (
         <div className="rounded-lg border border-slate-200 p-3 space-y-2 text-sm">
-          <p className="font-medium text-slate-800 flex items-center gap-1.5"><KeyRound size={14} aria-hidden="true" /> Provider webhook (SendGrid, Mailgun inbound parse)</p>
-          <p className="text-xs text-slate-500">Instead of IMAP, a mail provider can post each mail to a secret address{acc.webhook_path ? <> (<span className="font-mono" dir="ltr">{acc.webhook_path}</span>)</> : ''}.</p>
+          <p className="font-medium text-slate-800 flex items-center gap-1.5"><KeyRound size={14} aria-hidden="true" /> Provider Webhook (SendGrid, Mailgun Inbound Parse)</p>
+          <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">Instead of IMAP, a mail provider can post each mail to a secret address{acc.webhook_path ? <> (<span className="font-mono" dir="ltr">{acc.webhook_path}</span>)</> : ''}.</p>
           {cfg.webhook_secret === 'new' ? <p className="text-xs text-amber-800">A new address is made when you save; the old one stops working.</p>
             : acc.webhook_set ? <p className="text-xs text-emerald-700 flex items-center gap-1" data-testid="email-webhook-set"><CheckCircle2 size={12} aria-hidden="true" /> Webhook address is set (shown only once, when it was made).</p>
               : <p className="text-xs text-slate-500">An address is made when you save.</p>}
           {hook && <div data-testid="email-webhook-url"><p className="text-xs text-amber-800 mb-1">Copy it now: it is shown only this once.</p><LinkBox url={hook} label="Webhook address" /></div>}
           <button type="button" className="btn-secondary text-xs" onClick={() => setCfg({ ...cfg, webhook_secret: 'new' })} disabled={cfg.webhook_secret === 'new'} data-testid="email-webhook-new">
-            {acc.webhook_set ? 'Make a new one' : 'Make a webhook address'}
+            {acc.webhook_set ? 'Make a New One' : 'Make a Webhook Address'}
           </button>
         </div>
       )}
@@ -101,14 +114,14 @@ function AccountCard({ acc, entityId, onSaved }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-primary text-sm" onClick={() => save.mutate()} disabled={save.isPending} data-testid={id('save')}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save
+        <button type="submit" className="btn-primary text-sm" disabled={save.isPending} data-testid={id('save')}>
+          {save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <><Save size={15} /> Save</>}
         </button>
         <button type="button" className="btn-secondary text-sm" onClick={() => check.mutate()} disabled={check.isPending} data-testid={id('test')}>
           {check.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plug size={15} />} Test
         </button>
       </div>
-    </section>
+    </form>
   )
 }
 
@@ -147,7 +160,7 @@ function MailLog({ entityId }) {
   return (
     <section className="space-y-3" aria-labelledby="mail-log-title">
       <div className="flex flex-wrap items-end gap-3">
-        <h3 id="mail-log-title" className="font-semibold text-slate-900 flex items-center gap-2 flex-1 min-w-0"><Inbox size={16} className="text-brand-600" aria-hidden="true" /> Mails e-mail-in read</h3>
+        <h3 id="mail-log-title" className="font-semibold text-slate-900 flex items-center gap-2 flex-1 min-w-0"><Inbox size={16} className="text-brand-600" aria-hidden="true" /> Mails E-mail-in Read</h3>
         <div>
           <label className="label" htmlFor="mail-status">Status</label>
           <select id="mail-status" className="input" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="mail-status-filter">
@@ -161,14 +174,15 @@ function MailLog({ entityId }) {
           {upload.isPending ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Upload an .eml
         </label>
         <button type="button" className="btn-secondary" onClick={() => poll.mutate()} disabled={poll.isPending} data-testid="mail-poll">
-          {poll.isPending ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Read mailbox now
+          {poll.isPending ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Read Mailbox Now
         </button>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : rows.length === 0 ? (
-        <Empty testid="mail-empty">{status ? 'No mails with this status.' : 'No mails read yet.'}</Empty>
+        <div className="card"><EmptyState icon={Inbox} testid="mail-empty" title={status ? 'No Mails with This Status' : 'No Mails Read Yet'}
+          text={status ? 'Pick another status to see more.' : 'Set up the mailbox above, then read it now or upload an .eml file.'} /></div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[760px]" data-testid="mail-table">
+          <table className="w-full min-w-[760px] text-sm" data-testid="mail-table">
             <thead className="table-head"><tr>
               {['Received', 'From', 'Subject', 'Channel', 'Status', 'What it made'].map((h) => <th key={h} scope="col" className="px-3 py-2.5 text-start font-medium">{h}</th>)}
             </tr></thead>
@@ -178,8 +192,8 @@ function MailLog({ entityId }) {
                 return (
                   <tr key={m.id} data-testid="mail-row">
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtWhen(m.received_at)}</td>
-                    <td className="px-3 py-2 break-all" dir="ltr">{m.sender || '—'}</td>
-                    <td className="px-3 py-2 break-words">{m.subject || '—'}</td>
+                    <td className="px-3 py-2 break-all max-w-[14rem]" dir="ltr">{m.sender || '—'}</td>
+                    <td className="px-3 py-2 max-w-xs [overflow-wrap:anywhere]">{m.subject || '—'}</td>
                     <td className="px-3 py-2">{CHANNELS[m.channel] || cap(m.channel) || '—'}</td>
                     <td className="px-3 py-2"><Badge tone={tone}>{label}</Badge></td>
                     <td className="px-3 py-2 text-xs space-y-0.5">
@@ -228,7 +242,7 @@ export default function Channels() {
       {q.isPending ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : (
         <>
           <section className="space-y-3" aria-labelledby="ch-portals">
-            <h3 id="ch-portals" className="font-semibold text-slate-900">Job portals</h3>
+            <h3 id="ch-portals" className="font-semibold text-slate-900">Job Portals</h3>
             <p className="text-sm text-slate-500">A portal's API needs your account with them (Naukri's integration add-on, Indeed partner access, LinkedIn partner, a Bayt contract). Put the base URL and key they gave you here.</p>
             <div className="grid gap-4 lg:grid-cols-2">
               {portals.map((a) => <AccountCard key={`${q.data.entity_id}-${a.channel}`} acc={a} entityId={q.data.entity_id} onSaved={refresh} />)}
@@ -237,7 +251,7 @@ export default function Channels() {
           {mail && <AccountCard key={`${q.data.entity_id}-email`} acc={mail} entityId={q.data.entity_id} onSaved={refresh} />}
           {q.data.feeds && (
             <section className="card p-4 space-y-3" aria-labelledby="ch-feeds" data-testid="channel-feeds">
-              <h3 id="ch-feeds" className="font-semibold text-slate-900 flex items-center gap-2"><Rss size={16} className="text-brand-600" aria-hidden="true" /> Feeds (no account needed)</h3>
+              <h3 id="ch-feeds" className="font-semibold text-slate-900 flex items-center gap-2"><Rss size={16} className="text-brand-600" aria-hidden="true" /> Feeds (No Account Needed)</h3>
               <div className="space-y-2 text-sm">
                 <div><p className="label">Indeed XML feed (give it to Indeed)</p><LinkBox url={q.data.feeds.indeed_xml} label="Indeed XML feed" /></div>
                 <div><p className="label">Careers page (Google for Jobs reads it)</p><LinkBox url={q.data.feeds.careers} label="Careers page" /></div>

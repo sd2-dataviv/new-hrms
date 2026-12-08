@@ -245,6 +245,10 @@ def check(db: Session, claim: ExpenseClaim, today: date | None = None) -> list[d
     others = (db.query(ExpenseLine).join(ExpenseClaim)
               .filter(ExpenseClaim.employee_id == emp.id, ExpenseClaim.id != claim.id,
                       ExpenseClaim.status.in_(ACTIVE)).all())
+    # possible duplicates are also looked for in the person's drafts
+    not_rejected = (db.query(ExpenseLine).join(ExpenseClaim)
+                    .filter(ExpenseClaim.employee_id == emp.id, ExpenseClaim.id != claim.id,
+                            ExpenseClaim.status.notin_(("rejected", "cancelled"))).all())
     for ln in lines:
         c = p["categories"].get(ln.category) or {}
         if not c.get("enabled", True):
@@ -268,17 +272,26 @@ def check(db: Session, claim: ExpenseClaim, today: date | None = None) -> list[d
                     off = False
                 if off:
                     flag("weekend", f"{ln.date:%d %b} is a weekly off.", ln)
-        for o in [*lines, *others]:
+        possible = None
+        for o in [*lines, *not_rejected]:
             if o.id == ln.id or (o in lines and o.id < ln.id) or ln.id is None:
                 continue
             same_receipt = ln.receipt_sha256 and o.receipt_sha256 == ln.receipt_sha256
-            same_bill = (o.date == ln.date and abs(o.base_amount - ln.base_amount) < 0.01 and ln.merchant
+            same_amount = o.date == ln.date and abs(o.base_amount - ln.base_amount) < 0.01
+            same_bill = (same_amount and ln.merchant
                          and (o.merchant or "").strip().lower() == ln.merchant.strip().lower())
-            if same_receipt or same_bill:
+            if (same_receipt or same_bill) and (o in lines or o in others):
                 where = "in this claim" if o in lines else f"in claim #{o.claim_id}"
                 flag("duplicate", f"{ln.date:%d %b}, {_money(cur, ln.base_amount)}: the same "
                                   f"{'receipt' if same_receipt else 'amount, date and merchant'} as a line {where}.", ln)
                 break
+            if possible is None and same_amount and o.category == ln.category:
+                possible = o
+        else:
+            if possible is not None:
+                where = "in this claim" if possible in lines else f"in claim #{possible.claim_id}"
+                flag("possible_duplicate", f"{ln.date:%d %b}, {_money(cur, ln.base_amount)}: possible duplicate, the "
+                                           f"same date, category and amount as a line {where}.", ln)
     # limits: per day (with the person's other active claims) and per claim
     for name, c in p["categories"].items():
         mine = [ln for ln in lines if ln.category == name]

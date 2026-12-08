@@ -195,7 +195,8 @@ def share(doc_id: int, payload: ShareIn, request: Request, db: Session = Depends
 
 def _policy(db: Session, user: Employee, policy_id: int) -> HRPolicy:
     p = db.get(HRPolicy, policy_id)
-    if p is None or (user.role != "admin" and (not p.is_active or not svc._audience_ok(db, p, user))):
+    if p is None or (user.role != "admin" and (not p.is_active or p.published_at is None
+                                               or not svc._audience_ok(db, p, user))):
         raise HTTPException(404, "Policy not found")
     return p
 
@@ -237,6 +238,8 @@ async def policy_upload(policy_id: int, request: Request, file: UploadFile = Fil
     f = svc.store(f"policy{p.id}", file.filename or "policy.pdf", await file.read(svc.MAX_FILE + 1), pdf_only=True)
     p.file_stored, p.file_name = f["stored"], f["name"]
     db.commit()
+    if p.published_at is not None and p.is_active:
+        svc.republish(db, current_user, p)                                   # 39 BUG-08
     log_action(db, "policy_file_added", current_user.id, {"policy": p.policy_name}, request=request,
                resource_type="hr_policy", resource_id=p.id)
     return svc.policy_view(db, p, current_user)

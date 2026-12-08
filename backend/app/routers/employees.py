@@ -102,6 +102,33 @@ def _check_division(db: Session, division_id: int | None, location_id: int | Non
         raise HTTPException(status_code=400, detail=f"{d.name} is a division of another entity than this site's")
 
 
+def check_manager(db: Session, employee_id: int | None, manager_id: int | None) -> None:
+    """37 A3: the manager exists and is active, and the line above them never comes back to this person."""
+    if not manager_id:
+        return
+    def bad(msg):
+        return HTTPException(422, [{"loc": ["body", "reporting_manager_id"], "type": "value_error", "msg": msg}])
+    if manager_id == employee_id:
+        raise bad("Someone can't be their own reporting manager")
+    q = db.query(Employee).execution_options(skip_scope=True)
+    mgr = q.filter(Employee.id == manager_id).first()
+    if mgr is None:
+        raise bad("Reporting manager not found")
+    if not mgr.is_active:
+        raise bad(f"{mgr.name} is not active: choose an active manager")
+    seen, cur = set(), mgr
+    while cur is not None and cur.reporting_manager_id and cur.id not in seen:
+        seen.add(cur.id)
+        if cur.reporting_manager_id == employee_id:
+            raise bad(f"{mgr.name} reports (directly or through others) to this person: that would make a loop")
+        cur = q.filter(Employee.id == cur.reporting_manager_id).first()
+
+
+def _audit_value(v):
+    v = getattr(v, "value", v)
+    return v.isoformat() if hasattr(v, "isoformat") else v
+
+
 def record_version(view: dict) -> str:
     """Phase 10 A: a short hash of what the employee record looks like now (an ETag)."""
     import hashlib
@@ -175,9 +202,8 @@ def _hr_access_rules(db: Session, user: Employee, employee: Employee, update_dat
                 or ("is_active" in update_data and update_data["is_active"] is not None
                     and bool(update_data["is_active"]) != bool(employee.is_active))))):
         ensure_may_manage_hr_access(user, db, reason="hr_account_change")
-    if update_data.get("reporting_manager_id") is not None and update_data["reporting_manager_id"] == employee.id:
-        raise HTTPException(422, [{"loc": ["body", "reporting_manager_id"], "type": "value_error",
-                                   "msg": "Someone can't be their own reporting manager"}])
+    if update_data.get("reporting_manager_id") and update_data["reporting_manager_id"] != employee.reporting_manager_id:
+        check_manager(db, employee.id, update_data["reporting_manager_id"])
     if "hr_role" in update_data:
         new, old = _norm_hr_role(update_data["hr_role"]), _current_hr_role(employee)
         if new == old:
@@ -364,10 +390,7 @@ def create_employee(
     if payload.role.value == "admin":                       # Stage 3: a new HR account is full Group HR's call
         ensure_may_manage_hr_access(current_user, db, request, reason="hr_account_create")
 
-    if payload.reporting_manager_id:
-        mgr = db.query(Employee).filter(Employee.id == payload.reporting_manager_id).first()
-        if not mgr:
-            raise HTTPException(status_code=400, detail="Reporting manager not found")
+    check_manager(db, None, payload.reporting_manager_id)
     location_id = payload.location_id or None
     if location_id is None:                      # an HR Head of some companies: their first site
         site = org_scope.first_site_id(db)
@@ -408,9 +431,11 @@ def create_employee(
     )
     db.add(employee)
     db.flush()
-    department_service.assign_by_name(db, employee, payload.department, commit=False)
+    _assign_department(db, employee, payload.department)
     db.commit()
     db.refresh(employee)
+    from app.services import probation
+    probation.start_for_new_hire(db, employee)                  # 39 BUG-19: like a hire from Hiring
     log_action(db, "employee_created", current_user.id,
                {"email": employee.email, "role": employee.role, "department": employee.department},
                request=request, resource_type="employee", resource_id=employee.id)
@@ -495,6 +520,13 @@ def get_employee(
     return with_entity(db, employee, current_user)
 
 
+def _assign_department(db: Session, employee: Employee, name: str | None) -> None:
+    try:
+        department_service.assign_by_name(db, employee, name, commit=False, create=False)
+    except department_service.UnknownDepartment as e:
+        raise HTTPException(422, [{"loc": ["body", "department"], "type": "value_error", "msg": str(e)}])
+
+
 @router.put("/{employee_id}", response_model=EmployeeResponse)
 def update_employee(
     employee_id: int,
@@ -502,6 +534,7 @@ def update_employee(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
     if_match: Optional[str] = Header(None, alias="If-Match"),
+    request: Request = None,
 ):
     if current_user.role != "admin" and current_user.id != employee_id:
         raise HTTPException(status_code=403, detail="Access denied")
@@ -510,7 +543,9 @@ def update_employee(
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
     # Phase 10 A: an edit made on an old copy is refused instead of silently overwriting someone else's
-    if isinstance(if_match, str) and if_match and if_match.strip('W/"') != with_entity(db, employee)["version"]:
+    # (37 A5: the version may also come in the body)
+    sent_version = if_match if isinstance(if_match, str) and if_match else (payload.version or None)
+    if sent_version and sent_version.strip('W/"') != with_entity(db, employee)["version"]:
         from app.core.errors import AppError
         raise AppError(412, f"{employee.name} was changed by someone else after you opened them. "
                             "Reload to see the latest details, then make your change again.", code="edit_conflict")
@@ -518,6 +553,13 @@ def update_employee(
     was_active = employee.is_active
     email_before = (employee.email or "").lower()
     update_data = payload.model_dump(exclude_unset=True)
+    update_data.pop("version", None)
+    new_email = update_data.pop("email", None)
+    if new_email is not None and new_email.strip().lower() != email_before:      # 37 B3: not dropped in silence
+        raise HTTPException(422, [{"loc": ["body", "email"], "type": "value_error",
+                                   "msg": "Change the sign-in email with Change email (it ends sessions and tells "
+                                          "the old address)"}])
+    old_values = {k: _audit_value(getattr(employee, k, None)) for k in update_data}
     # Self-service edits are limited to personal details. Everything that
     # places a person in the organisation — role, pay, status, department,
     # reporting line — is HR's call: an employee re-pointing their own
@@ -559,7 +601,7 @@ def update_employee(
     job_before = job_changes.snapshot(employee) if current_user.role == "admin" else None
 
     if "department" in update_data:
-        department_service.assign_by_name(db, employee, update_data.pop("department"), commit=False)
+        _assign_department(db, employee, update_data.pop("department"))
     if "location_id" in update_data:
         _check_location(db, update_data["location_id"])
     if "division_id" in update_data or "location_id" in update_data:
@@ -610,6 +652,15 @@ def update_employee(
     if hr_role_change:
         log_action(db, "hr_role_changed", current_user.id, {"from": hr_role_change[0], "to": hr_role_change[1]},
                    resource_type="employee", resource_id=employee.id)
+    changes = {k: {"from": old_values.get(k), "to": _audit_value(getattr(employee, k, None))}
+               for k in old_values if k not in ("hr_role", "hr_access_role_id")
+               and old_values.get(k) != _audit_value(getattr(employee, k, None))}
+    if changes:                                             # 37 A4: who changed what, from and to
+        log_action(db, "employee_updated", current_user.id, {"name": employee.name, "changes": changes},
+                   request=request, resource_type="employee", resource_id=employee.id)
+    if was_active and not employee.is_active:
+        log_action(db, "employee_deactivated", current_user.id, {"name": employee.name},
+                   request=request, resource_type="employee", resource_id=employee.id)
     if update_data:                                         # Phase 8 D: to the client's webhooks
         from app.services import webhooks
         if was_active and not employee.is_active:

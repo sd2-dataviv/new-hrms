@@ -11,6 +11,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtDay, fmtWhen } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { checkField, focusFirstError, confirmDiscard, isoDaysFromToday } from '../services/validate'
+import EmptyState from '../components/EmptyState'
 import EmployeePick from '../components/EmployeePick'
 import { dirOf } from '../i18n/langs'
 
@@ -18,8 +20,8 @@ import { dirOf } from '../i18n/langs'
  * rules with "what goes in the next 30 days" and legal holds, and the breach log (DPDP Act 2023).
  * Full HR changes them; other HR (and the auditor) can look. */
 
-const TABS = [['notices', 'Notices', FileText], ['report', 'Consent report', BarChart3], ['retention', 'Retention', Timer],
-  ['holds', 'Legal holds', Lock], ['breaches', 'Breach log', AlertTriangle]]
+const TABS = [['notices', 'Notices', FileText], ['report', 'Consent Report', BarChart3], ['retention', 'Retention', Timer],
+  ['holds', 'Legal Holds', Lock], ['breaches', 'Breach Log', AlertTriangle]]
 const LANGS = [['en', 'English'], ['hi', 'Hindi'], ['ar', 'Arabic']]
 const STATUS_TONE = { draft: 'bg-slate-100 text-slate-700', published: 'bg-emerald-50 text-emerald-700', archived: 'bg-amber-50 text-amber-800',
   open: 'bg-red-50 text-red-700', closed: 'bg-slate-100 text-slate-700' }
@@ -40,19 +42,44 @@ function NoticeEditor({ notice, onClose }) {
     purposes: notice.purposes.map((p) => ({ ...p, label: { ...(typeof p.label === 'string' ? { en: p.label } : p.label) } })) }))
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
+  const [first] = useState(form)
+  const dirty = JSON.stringify(form) !== JSON.stringify(first)
   const save = useMutation({
     mutationFn: () => api.put(`/api/privacy/notices/${notice.id}`, form).then((r) => r.data),
     onSuccess: () => { toast.success('Draft saved'); refresh('privacy-notices'); onClose() },
-    onError: (e) => { const r = splitErrors(e, ['title', 'body', 'purposes'], 'Could not save the draft'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, ['title', 'body', 'purposes'], 'Could not save the draft'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
-  const setText = (k, v) => setForm({ ...form, [k]: { ...form[k], [lang]: v } })
-  const setPurpose = (i, patch) => setForm({ ...form, purposes: form.purposes.map((p, j) => (j === i ? { ...p, ...patch } : p)) })
+  const setText = (k, v) => { setForm({ ...form, [k]: { ...form[k], [lang]: v } }); setErrors((x) => ({ ...x, [k]: '' })) }
+  const setPurpose = (i, patch) => { setForm({ ...form, purposes: form.purposes.map((p, j) => (j === i ? { ...p, ...patch } : p)) }); setErrors((x) => ({ ...x, purposes: '' })) }
   const dir = dirOf(lang)
+  // The server's checks (services/privacy.py): English title and text, each purpose a unique key and an English line
+  const submit = (e) => {
+    e.preventDefault()
+    setError('')
+    const errs = {}
+    if (!(form.title.en || '').trim()) errs.title = 'The English text is needed'
+    if (!(form.body.en || '').trim()) errs.body = 'The English text is needed'
+    const keys = form.purposes.map((p) => String(p.key || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, ''))
+    if (!form.purposes.length) errs.purposes = 'List at least one purpose'
+    else {
+      const i = keys.findIndex((k, j) => !k || keys.indexOf(k) !== j)
+      if (i >= 0) errs.purposes = `Purpose #${i + 1}: a short unique key, e.g. whatsapp`
+      else {
+        const n = form.purposes.findIndex((p) => !(p.label?.en || '').trim())
+        if (n >= 0) errs.purposes = `Purpose #${n + 1}: the English text is needed`
+      }
+    }
+    if ((errs.title || errs.body || errs.purposes) && lang !== 'en') setLang('en')
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   return (
-    <div className="card p-4 space-y-3" data-testid="pa-editor">
+    <form className="card p-4 space-y-3" data-testid="pa-editor" noValidate onSubmit={submit}>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold text-slate-900 flex-1">Edit draft, version {notice.version}</h3>
-        <div role="tablist" aria-label="Language" className="flex gap-1">
+        <h3 className="font-semibold text-slate-900 flex-1">Edit Draft, Version {notice.version}</h3>
+        <div role="tablist" aria-label="Language" className="flex flex-wrap gap-1">
           {LANGS.map(([k, n]) => (
             <button key={k} type="button" role="tab" aria-selected={lang === k} onClick={() => setLang(k)}
               className={`px-3 py-1 rounded-md text-sm min-h-11 sm:min-h-0 ${lang === k ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>{n}</button>
@@ -61,22 +88,22 @@ function NoticeEditor({ notice, onClose }) {
       </div>
       <div>
         <label className="label" htmlFor="pa-title">Title ({lang})</label>
-        <input id="pa-title" className="input" dir={dir} value={form.title[lang] || ''} onChange={(e) => setText('title', e.target.value)} {...errProps('pa-title', errors.title)} />
+        <input id="pa-title" className="input" maxLength={200} dir={dir} value={form.title[lang] || ''} onChange={(e) => setText('title', e.target.value)} {...errProps('pa-title', errors.title)} />
         <FieldError id="pa-title-error" text={errors.title} />
       </div>
       <div>
         <label className="label" htmlFor="pa-body">Notice text ({lang})</label>
-        <textarea id="pa-body" rows={6} className="input" dir={dir} value={form.body[lang] || ''} onChange={(e) => setText('body', e.target.value)} {...errProps('pa-body', errors.body)} />
+        <textarea id="pa-body" rows={6} className="input" maxLength={6000} dir={dir} value={form.body[lang] || ''} onChange={(e) => setText('body', e.target.value)} {...errProps('pa-body', errors.body)} />
         <FieldError id="pa-body-error" text={errors.body} />
       </div>
-      <fieldset className="space-y-2">
+      <fieldset className="space-y-2" {...errProps('pa-purposes', errors.purposes)}>
         <legend className="label">Purposes</legend>
         {form.purposes.map((p, i) => (
           <div key={i} className="rounded-lg border border-slate-200 p-3 space-y-2">
             <div className="flex flex-wrap gap-2 items-end">
               <div className="w-36">
                 <label className="label" htmlFor={`pa-pk-${i}`}>Key</label>
-                <input id={`pa-pk-${i}`} className="input font-mono" dir="ltr" value={p.key} onChange={(e) => setPurpose(i, { key: e.target.value })} />
+                <input id={`pa-pk-${i}`} className="input font-mono" dir="ltr" maxLength={40} value={p.key} onChange={(e) => setPurpose(i, { key: e.target.value })} />
               </div>
               <label className="inline-flex items-center gap-1.5 text-sm min-h-11 sm:min-h-0">
                 <input type="checkbox" checked={!!p.required} onChange={(e) => setPurpose(i, { required: e.target.checked })} /> Needed (not optional)
@@ -89,22 +116,22 @@ function NoticeEditor({ notice, onClose }) {
               </button>
             </div>
             <label className="label" htmlFor={`pa-pl-${i}`}>What and why ({lang})</label>
-            <input id={`pa-pl-${i}`} className="input" dir={dir} value={p.label[lang] || ''} onChange={(e) => setPurpose(i, { label: { ...p.label, [lang]: e.target.value } })} />
+            <input id={`pa-pl-${i}`} className="input" maxLength={300} dir={dir} value={p.label[lang] || ''} onChange={(e) => setPurpose(i, { label: { ...p.label, [lang]: e.target.value } })} />
           </div>
         ))}
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setForm({ ...form, purposes: [...form.purposes, { key: '', label: {}, required: false, withdrawable: true }] })}>
-          <Plus size={14} aria-hidden="true" /> Add a purpose
+          <Plus size={14} aria-hidden="true" /> Add a Purpose
         </button>
         <FieldError id="pa-purposes-error" text={errors.purposes} />
       </fieldset>
       <FormError text={error} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending} data-testid="pa-save">
-          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save draft
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="pa-save">
+          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Draft'}
         </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose}><X size={14} aria-hidden="true" /> Close</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}><X size={14} aria-hidden="true" /> Close</button>
       </div>
-    </div>
+    </form>
   )
 }
 
@@ -116,7 +143,7 @@ function Notices({ canEdit }) {
   const act = useMutation({
     mutationFn: ({ id, what }) => (what === 'delete' ? api.delete(`/api/privacy/notices/${id}`) : api.post(`/api/privacy/notices/${id}/${what}`)),
     onSuccess: (_, { what }) => { toast.success({ publish: 'Published: everyone is asked at their next visit', archive: 'Taken down: nobody is asked any more', delete: 'Draft deleted' }[what]); refresh('privacy-notices', 'privacy-me', 'privacy-report') },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not do that').toast),
+    onError: (e, { what }) => toast.error(splitErrors(e, [], { publish: 'Could not publish the notice', archive: 'Could not take the notice down', delete: 'Could not delete the draft' }[what]).toast),
   })
   const create = useMutation({
     mutationFn: () => api.post('/api/privacy/notices', {}).then((r) => r.data),
@@ -134,12 +161,12 @@ function Notices({ canEdit }) {
       </p>
       {canEdit && (
         <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => create.mutate()} disabled={create.isPending} data-testid="pa-new">
-          {create.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} New draft
+          {create.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} New Draft
         </button>
       )}
       {editing && <NoticeEditor key={editing.id} notice={editing} onClose={() => setEditing(null)} />}
       <ul className="card divide-y divide-slate-100">
-        {d.notices.length === 0 && <li className="p-4 text-sm text-slate-500">No notices yet.</li>}
+        {d.notices.length === 0 && <li><EmptyState compact icon={FileText} title="No Notices Yet" text={canEdit ? 'Make a draft with New Draft, check it, then publish.' : 'Full HR makes and publishes the notice.'} /></li>}
         {d.notices.map((n) => (
           <li key={n.id} className="p-4 space-y-2" data-testid={`pa-notice-${n.version}`}>
             <div className="flex flex-wrap items-center gap-2">
@@ -169,7 +196,7 @@ function Notices({ canEdit }) {
               {canEdit && n.status === 'published' && (
                 <button type="button" className="btn-secondary min-h-11 sm:min-h-0" data-testid={`pa-archive-${n.version}`}
                   onClick={() => window.confirm('Take this notice down? Nobody will be asked any more; the answers given are kept.') && act.mutate({ id: n.id, what: 'archive' })}>
-                  <Archive size={14} aria-hidden="true" /> Take down
+                  <Archive size={14} aria-hidden="true" /> Take Down
                 </button>
               )}
             </div>
@@ -182,7 +209,7 @@ function Notices({ canEdit }) {
                     <p className="whitespace-pre-line text-slate-700">{n.body[k]}</p>
                   </div>
                 ))}
-                <ul className="list-disc ps-5">{n.purposes.map((p) => <li key={p.key}>{p.label?.en} <span className="text-xs text-slate-500">({p.required ? 'needed' : 'optional'})</span></li>)}</ul>
+                <ul className="list-disc ps-5 break-words">{n.purposes.map((p) => <li key={p.key}>{p.label?.en} <span className="text-xs text-slate-500">({p.required ? 'needed' : 'optional'})</span></li>)}</ul>
               </div>
             )}
           </li>
@@ -205,7 +232,7 @@ function Report() {
     <div className="space-y-3" data-testid="pa-report">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {[['Agreed', `${d.accepted} / ${d.total}`], ['Percent', `${d.percent}%`], ['WhatsApp yes', d.optional_yes?.whatsapp || 0], ['Withdrawals', Object.values(d.withdrawn || {}).reduce((a, b) => a + b, 0)]].map(([k, v]) => (
-          <div key={k} className="card p-3"><p className="text-xs text-slate-500">{k}</p><p className="text-lg font-semibold" data-testid={`pa-stat-${k}`}>{v}</p></div>
+          <div key={k} className="card p-3 min-w-0"><p className="text-xs text-slate-500">{k}</p><p className="text-lg font-semibold" data-testid={`pa-stat-${k}`}>{v}</p></div>
         ))}
       </div>
       {!d.notice && <p className="text-sm text-slate-600">No notice is in force.</p>}
@@ -213,16 +240,17 @@ function Report() {
         <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Only people who haven't agreed yet
       </label>
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="min-w-full w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr><th className="px-3 py-2">Person</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Agreed on</th><th className="px-3 py-2">Optional</th><th className="px-3 py-2">Withdrawn</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
+            {rows.length === 0 && <tr><td colSpan={5}><EmptyState compact icon={BarChart3} title={only ? 'Everyone Has Agreed' : 'No People Yet'} text={only ? 'Nobody is waiting to answer the notice.' : 'Active staff show here with their answers.'} /></td></tr>}
             {rows.map((r) => (
               <tr key={r.employee_id}>
-                <td className="px-3 py-2">{r.name}{r.employee_code && <span className="ms-1 text-xs text-slate-500" dir="ltr">#{r.employee_code}</span>}</td>
+                <td className="px-3 py-2 min-w-[10rem] break-words">{r.name}{r.employee_code && <span className="ms-1 text-xs text-slate-500" dir="ltr">#{r.employee_code}</span>}</td>
                 <td className="px-3 py-2">{r.version ? `v${r.version}` : '—'} {r.accepted_current && <Check size={13} className="inline text-emerald-600" aria-label="current" />}</td>
-                <td className="px-3 py-2">{r.accepted_at ? fmtDay(r.accepted_at) : 'Not yet'}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{r.accepted_at ? fmtDay(r.accepted_at) : 'Not yet'}</td>
                 <td className="px-3 py-2">{r.purposes.join(', ') || '—'}</td>
                 <td className="px-3 py-2">{r.withdrawn.join(', ') || '—'}</td>
               </tr>
@@ -241,22 +269,28 @@ function HoldForm({ person, onDone }) {
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState({})
   const place = useMutation({
-    mutationFn: () => api.post('/api/privacy/holds', { employee_id: person.employee_id, reason }).then((r) => r.data),
+    mutationFn: () => api.post('/api/privacy/holds', { employee_id: person.employee_id, reason: reason.trim() }).then((r) => r.data),
     onSuccess: () => { toast.success(`${person.name} is on legal hold`); refresh('privacy-holds', 'privacy-preview'); onDone() },
-    onError: (e) => { const r = splitErrors(e, ['reason', 'employee_id'], 'Could not place the hold'); setErrors(r.fields); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, ['reason', 'employee_id'], 'Could not place the hold'); setErrors(r.fields); toast.error(r.toast); focusFirstError() },
   })
   const id = `pa-hold-${person.employee_id}`
+  const submit = (e) => {
+    e.preventDefault()
+    const m = checkField(reason, { required: true, min: 3, max: 300, requiredText: 'Why the hold (a dispute, an inspection, a court order...)' })
+    if (m) { setErrors({ reason: m.startsWith('At least') ? 'Why the hold (a dispute, an inspection, a court order...)' : m }); focusFirstError(); return }
+    place.mutate()
+  }
   return (
-    <div className="flex flex-wrap items-end gap-2 mt-2">
-      <div className="flex-1 min-w-48">
-        <label className="label" htmlFor={id}>Why the hold</label>
-        <input id={id} className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="A dispute, an inspection, a court order…" {...errProps(id, errors.reason || errors.employee_id)} />
+    <form className="flex flex-wrap items-start gap-2 mt-2" noValidate onSubmit={submit}>
+      <div className="flex-1 min-w-0 sm:min-w-48">
+        <label className="label label-req" htmlFor={id}>Why the hold</label>
+        <input id={id} className="input" maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErrors({}) }} placeholder="A dispute, an inspection, a court order…" {...errProps(id, errors.reason || errors.employee_id)} />
         <FieldError id={`${id}-error`} text={errors.reason || errors.employee_id} />
       </div>
-      <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => place.mutate()} disabled={place.isPending}>
-        {place.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />} Place hold
+      <button type="submit" className="btn-primary min-h-11 sm:min-h-0 sm:mt-6" disabled={place.isPending}>
+        {place.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />} {place.isPending ? 'Placing…' : 'Place Hold'}
       </button>
-    </div>
+    </form>
   )
 }
 
@@ -271,10 +305,10 @@ function PersonList({ title, people, canEdit, testid }) {
             <li key={p.employee_id} className="py-2">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium flex-1 min-w-0 break-words">{p.name}</span>
-                <span className="text-xs text-slate-500">left {fmtDay(p.last_working_day)} · due {fmtDay(p.due_on)}</span>
+                <span className="text-xs text-slate-500 whitespace-nowrap">left {fmtDay(p.last_working_day)} · due {fmtDay(p.due_on)}</span>
                 {p.on_hold
                   ? <span className={`${pill} bg-amber-50 text-amber-800`}><Lock size={11} className="me-1" aria-hidden="true" /> On hold</span>
-                  : canEdit && <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={() => setHolding(holding === p.employee_id ? null : p.employee_id)}><Lock size={13} aria-hidden="true" /> Legal hold</button>}
+                  : canEdit && <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={() => setHolding(holding === p.employee_id ? null : p.employee_id)}><Lock size={13} aria-hidden="true" /> Legal Hold</button>}
               </div>
               {holding === p.employee_id && <HoldForm person={p} onDone={() => setHolding(null)} />}
             </li>
@@ -294,16 +328,28 @@ function Retention({ canEdit }) {
   const save = useMutation({
     mutationFn: () => api.put('/api/privacy/retention', Object.fromEntries(Object.entries(form).map(([k, v]) => [k, k === 'enabled' ? v : Number(v)]))).then((r) => r.data),
     onSuccess: () => { toast.success('Retention rules saved'); setErrors({}); setForm(null); refresh('privacy-retention', 'privacy-preview') },
-    onError: (e) => { const r = splitErrors(e, Object.keys(form || {}), 'Could not save'); setErrors(r.fields); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, Object.keys(form || {}), 'Could not save the retention rules'); setErrors(r.fields); toast.error(r.toast); focusFirstError() },
   })
   if (s.isLoading) return <LoadingSpinner />
   if (s.isError) return <LoadError error={s.error} onRetry={s.refetch} retrying={s.isFetching} fallback="Could not load the retention rules" />
   const cur = form || s.data.settings
-  const edit = (k, v) => setForm({ ...cur, [k]: v })
+  const edit = (k, v) => { setForm({ ...cur, [k]: v }); setErrors((x) => ({ ...x, [k]: '' })) }
+  // The server's limits come with the settings
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = {}
+    for (const k of Object.keys(s.data.labels)) {
+      const [lo, hi] = s.data.limits[k]
+      const m = checkField(cur[k], { required: true, requiredText: 'Give a whole number', number: true, integer: true, minNum: lo, maxNum: hi })
+      if (m) errs[k] = m
+    }
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    save.mutate()
+  }
   return (
     <div className="space-y-4">
-      <section className="card p-4 space-y-3" aria-labelledby="pa-ret-title">
-        <h3 id="pa-ret-title" className="font-semibold text-slate-900">Rules (the daily job)</h3>
+      <form className="card p-4 space-y-3" aria-labelledby="pa-ret-title" noValidate onSubmit={submit}>
+        <h3 id="pa-ret-title" className="font-semibold text-slate-900">Rules (the Daily Job)</h3>
         <label className="inline-flex items-center gap-2 text-sm min-h-11 sm:min-h-0">
           <input type="checkbox" checked={!!cur.enabled} disabled={!canEdit} onChange={(e) => edit('enabled', e.target.checked)} /> On: remove data when its time is up
         </label>
@@ -311,27 +357,27 @@ function Retention({ canEdit }) {
           {Object.entries(s.data.labels).map(([k, label]) => (
             <div key={k}>
               <label className="label" htmlFor={`pa-r-${k}`}>{label}</label>
-              <input id={`pa-r-${k}`} type="number" inputMode="numeric" className="input" min={s.data.limits[k][0]} max={s.data.limits[k][1]}
+              <input id={`pa-r-${k}`} type="number" inputMode="numeric" step="1" className="input" min={s.data.limits[k][0]} max={s.data.limits[k][1]}
                 value={cur[k]} disabled={!canEdit} onChange={(e) => edit(k, e.target.value)} {...errProps(`pa-r-${k}`, errors[k])} />
               <FieldError id={`pa-r-${k}-error`} text={errors[k]} />
             </div>
           ))}
         </div>
         {canEdit && form && (
-          <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending} data-testid="pa-ret-save">
-            {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save rules
+          <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="pa-ret-save">
+            {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Rules'}
           </button>
         )}
-      </section>
+      </form>
       <section className="card p-4 space-y-3" aria-labelledby="pa-prev-title" data-testid="pa-preview">
-        <h3 id="pa-prev-title" className="font-semibold text-slate-900">What will be removed in the next 30 days</h3>
+        <h3 id="pa-prev-title" className="font-semibold text-slate-900">What Will Be Removed in the Next 30 Days</h3>
         {p.isLoading ? <LoadingSpinner /> : p.isError ? <LoadError error={p.error} onRetry={p.refetch} compact fallback="Could not load the preview" /> : (
           <>
             <ul className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm" data-testid="pa-preview-counts">
               {[['Rejected candidates', p.data.counts.candidates], ['Unmatched face pictures', p.data.counts.unmatched_faces], ['Punch photos', p.data.counts.punch_photos],
                 ['People anonymised', p.data.counts.anonymise], ['People: pay records', p.data.counts.pay_records_people], ['Old payslips', p.data.counts.old_payslips],
                 ['Audit log rows', p.data.counts.audit_logs], ['Skipped (on hold)', p.data.counts.on_hold]].map(([k, v]) => (
-                <li key={k} className="rounded-lg bg-slate-50 p-2"><span className="block text-xs text-slate-500">{k}</span><span className="font-semibold">{v}</span></li>
+                <li key={k} className="rounded-lg bg-slate-50 p-2 min-w-0"><span className="block text-xs text-slate-500">{k}</span><span className="font-semibold">{v}</span></li>
               ))}
             </ul>
             <PersonList title="Personal data anonymised" people={p.data.anonymise} canEdit={canEdit} testid="pa-preview-anon" />
@@ -351,7 +397,7 @@ function Holds({ canEdit }) {
   const release = useMutation({
     mutationFn: (id) => api.post(`/api/privacy/holds/${id}/release`).then((r) => r.data),
     onSuccess: () => { toast.success('Hold released'); refresh('privacy-holds', 'privacy-preview') },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not release it').toast),
+    onError: (e) => toast.error(splitErrors(e, [], 'Could not release the hold').toast),
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the holds" />
@@ -367,7 +413,7 @@ function Holds({ canEdit }) {
         </div>
       )}
       <ul className="card divide-y divide-slate-100">
-        {q.data.length === 0 && <li className="p-4 text-sm text-slate-500">No holds.</li>}
+        {q.data.length === 0 && <li><EmptyState compact icon={Lock} title="No Legal Holds" text={canEdit ? 'Choose a person above to keep their data past the retention rules.' : 'People on legal hold show here.'} /></li>}
         {q.data.map((h) => (
           <li key={h.id} className="p-4 flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium flex-1 min-w-0 break-words">{h.name || `#${h.employee_id}`}: <span className="font-normal">{h.reason}</span></span>
@@ -385,6 +431,8 @@ function Holds({ canEdit }) {
 /* ─────────────────────────────────────────────────────────────── breaches */
 
 const localInput = (iso) => (iso ? String(iso).replace('Z', '').slice(0, 16) : '')
+// The day before a YYYY-MM-DD(Thh:mm) value, as YYYY-MM-DD (the server allows a day of slack)
+const isoDayBefore = (v) => { const d = new Date(`${v.slice(0, 10)}T00:00:00`); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const BREACH_KEYS = ['found_at', 'title', 'description', 'data_affected', 'people_count', 'severity', 'kind', 'reported_to_board_at', 'people_told_at', 'actions', 'status']
 
 function BreachForm({ breach, onClose }) {
@@ -397,7 +445,36 @@ function BreachForm({ breach, onClose }) {
   }))
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const [first] = useState(form)
+  const dirty = JSON.stringify(form) !== JSON.stringify(first)
+  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((x) => ({ ...x, [k]: '' })) }
+  // The server's checks (services/privacy.py save_breach)
+  const submit = (e) => {
+    e.preventDefault()
+    setError('')
+    const tomorrow = isoDaysFromToday(1)
+    const errs = {}
+    const rules = {
+      found_at: { required: true, requiredText: 'When it was found', maxDate: tomorrow, maxDateText: 'Not in the future' },
+      title: { required: true, requiredText: 'A short title, e.g. Laptop with payslips lost', min: 3, max: 200 },
+      description: { required: true, requiredText: 'What happened (at least a sentence)', min: 10, max: 5000 },
+      people_count: { number: true, integer: true, minNum: 0 },
+      actions: { max: 5000 },
+    }
+    for (const [k, r] of Object.entries(rules)) {
+      let m = checkField(form[k], r)
+      if (m && m.startsWith('At least')) m = r.requiredText
+      if (m === '0 or more') m = 'Not negative'
+      if (m) errs[k] = m
+    }
+    for (const k of ['reported_to_board_at', 'people_told_at']) {
+      if (form[k] && form.found_at && form[k].slice(0, 10) < isoDayBefore(form.found_at)) errs[k] = 'Not before it was found'
+    }
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const save = useMutation({
     mutationFn: () => {
       const body = { ...form, people_count: form.people_count === '' ? null : Number(form.people_count),
@@ -405,20 +482,20 @@ function BreachForm({ breach, onClose }) {
       return breach ? api.put(`/api/privacy/breaches/${breach.id}`, body).then((r) => r.data) : api.post('/api/privacy/breaches', body).then((r) => r.data)
     },
     onSuccess: () => { toast.success(breach ? 'Saved' : 'Breach recorded'); refresh('privacy-breaches'); onClose() },
-    onError: (e) => { const r = splitErrors(e, BREACH_KEYS, 'Could not save it'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, BREACH_KEYS, 'Could not save the breach'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
-  const field = (k, label, input) => (
+  const field = (k, label, input, req = false) => (
     <div>
-      <label className="label" htmlFor={`pa-b-${k}`}>{label}</label>
+      <label className={`label ${req ? 'label-req' : ''}`} htmlFor={`pa-b-${k}`}>{label}</label>
       {input}
       <FieldError id={`pa-b-${k}-error`} text={errors[k]} />
     </div>
   )
   return (
-    <div className="card p-4 space-y-3" data-testid="pa-breach-form">
-      <h3 className="font-semibold text-slate-900">{breach ? 'Update the breach' : 'Record a breach'}</h3>
+    <form className="card p-4 space-y-3" data-testid="pa-breach-form" noValidate onSubmit={submit}>
+      <h3 className="font-semibold text-slate-900">{breach ? 'Update the Breach' : 'Record a Breach'}</h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {field('found_at', 'Found at *', <input id="pa-b-found_at" type="datetime-local" className="input" value={form.found_at} onChange={set('found_at')} {...errProps('pa-b-found_at', errors.found_at)} />)}
+        {field('found_at', 'Found at', <input id="pa-b-found_at" type="datetime-local" className="input" max={`${isoDaysFromToday(1)}T23:59`} value={form.found_at} onChange={set('found_at')} {...errProps('pa-b-found_at', errors.found_at)} />, true)}
         {field('severity', 'Severity', (
           <select id="pa-b-severity" className="input" value={form.severity} onChange={set('severity')}>
             <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
@@ -430,8 +507,8 @@ function BreachForm({ breach, onClose }) {
           </select>
         ))}
       </div>
-      {field('title', 'Title *', <input id="pa-b-title" className="input" value={form.title} onChange={set('title')} maxLength={200} {...errProps('pa-b-title', errors.title)} />)}
-      {field('description', 'What happened *', <textarea id="pa-b-description" rows={3} className="input" value={form.description} onChange={set('description')} {...errProps('pa-b-description', errors.description)} />)}
+      {field('title', 'Title', <input id="pa-b-title" className="input" value={form.title} onChange={set('title')} maxLength={200} {...errProps('pa-b-title', errors.title)} />, true)}
+      {field('description', 'What happened', <textarea id="pa-b-description" rows={3} className="input" maxLength={5000} value={form.description} onChange={set('description')} {...errProps('pa-b-description', errors.description)} />, true)}
       <fieldset>
         <legend className="label">Data affected</legend>
         <div className="flex flex-wrap gap-2">
@@ -445,22 +522,22 @@ function BreachForm({ breach, onClose }) {
         </div>
       </fieldset>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {field('people_count', 'People affected', <input id="pa-b-people_count" type="number" min="0" inputMode="numeric" className="input" value={form.people_count} onChange={set('people_count')} {...errProps('pa-b-people_count', errors.people_count)} />)}
+        {field('people_count', 'People affected', <input id="pa-b-people_count" type="number" min="0" step="1" inputMode="numeric" className="input" value={form.people_count} onChange={set('people_count')} {...errProps('pa-b-people_count', errors.people_count)} />)}
         {field('reported_to_board_at', 'Reported to the Board', <input id="pa-b-reported_to_board_at" type="datetime-local" className="input" value={form.reported_to_board_at} onChange={set('reported_to_board_at')} {...errProps('pa-b-reported_to_board_at', errors.reported_to_board_at)} />)}
         {field('people_told_at', 'People told', <input id="pa-b-people_told_at" type="datetime-local" className="input" value={form.people_told_at} onChange={set('people_told_at')} {...errProps('pa-b-people_told_at', errors.people_told_at)} />)}
       </div>
-      {field('actions', 'What was done', <textarea id="pa-b-actions" rows={2} className="input" value={form.actions} onChange={set('actions')} />)}
+      {field('actions', 'What was done', <textarea id="pa-b-actions" rows={2} className="input" maxLength={5000} value={form.actions} onChange={set('actions')} {...errProps('pa-b-actions', errors.actions)} />)}
       {breach && field('status', 'Status', (
         <select id="pa-b-status" className="input" value={form.status} onChange={set('status')}><option value="open">Open</option><option value="closed">Closed</option></select>
       ))}
       <FormError text={error} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending} data-testid="pa-breach-save">
-          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="pa-breach-save">
+          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose}><X size={14} aria-hidden="true" /> Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}><X size={14} aria-hidden="true" /> Cancel</button>
       </div>
-    </div>
+    </form>
   )
 }
 
@@ -474,12 +551,12 @@ function Breaches({ canEdit }) {
       <p className="text-sm text-slate-600">India's DPDP Act needs every personal-data breach reported to the Data Protection Board and to the people affected.</p>
       {canEdit && !editing && (
         <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing('new')} data-testid="pa-breach-new">
-          <Plus size={14} aria-hidden="true" /> Record a breach
+          <Plus size={14} aria-hidden="true" /> Record a Breach
         </button>
       )}
       {editing && <BreachForm key={editing === 'new' ? 'new' : editing.id} breach={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       <ul className="card divide-y divide-slate-100">
-        {q.data.length === 0 && <li className="p-4 text-sm text-slate-500">No breaches recorded.</li>}
+        {q.data.length === 0 && <li><EmptyState compact icon={AlertTriangle} title="No Breaches Recorded" text={canEdit ? 'If one happens, record it with Record a Breach.' : 'Recorded breaches show here.'} /></li>}
         {q.data.map((b) => (
           <li key={b.id} className="p-4 space-y-1" data-testid={`pa-breach-${b.id}`}>
             <div className="flex flex-wrap items-center gap-2">

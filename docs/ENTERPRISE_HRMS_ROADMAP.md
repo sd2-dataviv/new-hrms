@@ -7560,3 +7560,375 @@ Details: `docs/compliance/scans/2026-12-07/SUMMARY.md`.
 - **Where it is:** on 5195 and 5185 (2026-12-07 16:20, the user: "5185 update karo"; backup
   `hrms-20261207-161915`; file volumes chowned to 10001; migration head `b8d4f0a2c6e1`, so 28 K is on 5185 too).
 - **Tests:** unit 1766 passed; the full Playwright suite on the new images (4 failures, all fixed); 26 smoke after the scan.
+
+## 36. Contract labour (CLRA / OSH Code), plan (for approval, 2026-12-07)
+
+**Why:** the clients are factories, and many of their workers come through contractors. The principal employer
+(our client) is responsible when a contractor does not pay wages, PF or ESI.
+
+**The law today (confirm each point with an advisor):**
+- From 21 Nov 2025 the OSH Code replaces the CLRA Act 1970.
+- The OSH (Central) Rules 2026 were notified on 8 May 2026 (G.S.R. 345(E)). They cover only the central sphere:
+  mines, major ports and central PSUs.
+- Most private factories follow their **State's** OSH rules. Some states notified theirs in mid-2026; until a
+  state has its rules, its old CLRA forms are still used in practice.
+- The threshold rose from 20 to 50 contract workers (on any day in the last 12 months). A contractor licence is
+  needed from 50.
+- Registration is on the Shram Suvidha portal. Existing registrations must be updated by about 7–9 Nov 2026.
+- Contract labour is barred from core activities, except in listed cases.
+- Contract workers doing the same or similar work as regular staff get parity of hours and conditions.
+- So the app must not hard-code one set of forms. It keeps the data once and prints it in the format of each site's
+  law: "OSH Code (state)" or "CLRA 1971 (state)".
+
+**What exists already:**
+- Agencies: name, GSTIN, licence number and expiry, service charge.
+- Contract workers: employees with `agency_id`. Attendance and face punch work as for anyone.
+- The contractor statement (pay by attendance) and the agency summary in Excel.
+- Contractor PF and ESI challans each month: upload, and what is missing.
+- Contractor bills with TDS (28 H). Minimum wages by state.
+- Gate passes (§33).
+
+### A. Contractors, licences and work orders
+- **Agency gets:**
+  - its licence: number, valid from and to, the most workers allowed, the nature of work and the state;
+  - the principal employer's registration number for each site;
+  - its PF and ESI codes;
+  - a security deposit note.
+- **Work orders:** an agency × a site. Each has a start and end, the nature of work, a headcount cap, and a
+  core / non-core flag (core needs a reason from the listed cases).
+- **Watch, shown in the Inbox and on the compliance calendar:**
+  - a licence ending in 60, 30 or 7 days;
+  - more workers on a day than the licence or the work order allows;
+  - a worker who punches in after the work order has ended;
+  - the 50-worker threshold crossed on any day in the last 12 months ("a licence / registration is now needed");
+  - a core-activity work order without a reason.
+
+### B. Contract workers
+- **Fields** the register needs: father's or spouse's name, date of birth, permanent address, ID (Aadhaar stored
+  as the last 4 digits only), UAN and ESIC numbers, date joined at the site, and nature of work.
+  Bulk import from the contractor's sheet.
+- **Employment card**, in the site's format, as a PDF with QR, in Hindi or English. The worker sees it in the app.
+- **Service certificate** when the worker leaves (exit or end of the work order).
+- **Parity check:** a contract worker's hours and pay are compared with regular staff in the same designation at
+  the same site. A gap is flagged for HR, not changed.
+
+### C. Wages: the principal employer's check
+- **Each month, for each contractor:** the wage sheet is computed from our attendance (the contractor statement),
+  or uploaded by the contractor. It is then checked against:
+  - the minimum wage for the state, skill and zone;
+  - overtime at double rate;
+  - deductions within the limits;
+  - pay on time (the 7th / 10th).
+- **PF and ESI by worker:** the contractor uploads the ECR file and the ESI list. We match them by UAN and ESIC
+  number with the workers who punched that month. Missing workers and short wages are listed.
+- **Paid proof:** the bank file or signed wage register. HR's named representative certifies "wages paid"
+  (in the app, signed and time-stamped).
+- **The bill:** the contractor's bill (28 H) shows a red "compliance" line when the month's challans, ECR or
+  wage check are missing. Whether it only warns or also blocks payment is decision 3.
+
+### D. Registers and returns
+- **Per site and month, as Excel and PDF:**
+  - register of contractors;
+  - register of contract workers;
+  - muster roll;
+  - wage register (or wages-cum-muster roll);
+  - deductions, fines, advances and overtime registers;
+  - wage slips.
+- **Returns:** the contractor's half-yearly return and the principal employer's annual return, prefilled.
+- **Format packs:**
+  - "OSH Code: <state>" and "CLRA 1971: <state>", chosen per site; the columns live in data.
+  - The first packs are Central OSH 2026, CLRA 1971 central, and the states the clients use (Maharashtra,
+    Gujarat, Haryana, Tamil Nadu, Karnataka to start; HR says which).
+  - Each pack is marked "confirm with an advisor" until someone checks it against the Gazette.
+
+### E. Contractor's own login (link + code, like outside e-signers)
+- **The contractor can:**
+  - see their workers and work orders;
+  - upload challans, the ECR, the wage sheet and the paid proof;
+  - add new workers (HR approves them);
+  - download their registers.
+- **The contractor cannot** see anyone else's data or pay.
+
+### F. Site duties
+- **Gate:** a contract worker cannot get a gate pass or punch in when their contractor's licence or work order
+  has lapsed. HR can make a one-day exception, which is logged.
+- **Safety induction** before the first day (a short course in Learning, in the worker's language).
+- **Facilities checklist per site:** drinking water, rest room, canteen above the threshold, first aid and
+  latrines, with a photo. It is reviewed every year and listed in the evidence pack.
+
+### Not in this plan
+- Filing on the Shram Suvidha portal (no public API): the app prepares the data and the files only.
+- Gulf manpower-supply rules (UAE MOHRE, Saudi): the contractor records and checks A–C work there too, but no
+  Indian forms. A Gulf pack can follow later.
+
+### Decisions (my default first)
+1. **Law format:** per site, the state's OSH pack where its rules are notified, CLRA 1971 otherwise / OSH only.
+2. **Contractor login (E):** in this plan / later.
+3. **The bill when compliance is missing:** warn only, with the HR Head's override logged / block payment.
+4. **Aadhaar:** last 4 digits only / the full number, encrypted.
+5. **Order:** A+B → C+D → E+F, each with unit + smoke tests on 5195; 5185 when the user says.
+
+**Data:** one migration per batch: agency licence fields, work orders, contract worker fields, wage checks,
+paid-proof certificates, format packs, contractor link sessions, and the facilities checklist.
+
+**Size:** A+B medium, C+D large (the format packs are the bulk), E+F medium.
+
+### 36 A+B: contractors, work orders and contract workers, as built (2026-12-07, on 5195 and 5185)
+
+Decisions taken: the defaults (rules per site, contractor login later in E, warn only, Aadhaar last 4, order A+B → C+D → E+F).
+
+**Data** (migration `c2e8a4f6b0d1`):
+- Agencies: licence from, most workers, state, nature of work, contractor PF and ESIC codes, deposit note
+  (licence no. and expiry were there).
+- Sites: principal employer registration no. and the rules they follow (`osh`, the state's OSH Code rules, or `clra`, the 1971 forms).
+- New tables: `contract_work_orders` (contractor, site, number, nature of work, period, most workers, core activity
+  with the reason), `contract_workers` (register fields per person: relative, Aadhaar last 4, permanent address,
+  joined/left the site, nature of work, card and certificate numbers) and `contract_alerts`.
+
+**HR page** `/contract-labour` (area "compliance", HR only), five tabs:
+- Contractors & sites: licence state (valid / ending / lapsed / none), workers against the licence cap, today's count,
+  the most on any day in 12 months, and "licence needed" / "registration needed" at 50 or more.
+- Work orders: add and edit; running / not started / ended / closed; today's count against the cap.
+- Workers: the register with what is missing, the edit form, the Excel template and import (row errors shown,
+  good rows saved), the employment card PDF and, once the person has left, the service certificate PDF (English or Hindi).
+- Parity: contract workers paid less per day than the lowest regular person in the same job at the same site, or
+  working an hour or more longer a day (last 30 days). Nothing is changed.
+- Alerts: checked every morning at 07:10 IST and on "Check now"; licence ending (60/30/7 days), licence lapsed,
+  over the licence, over the work order, after the work order, the 50 threshold (contractor or site), no work order.
+  Licence and threshold alerts clear themselves; the three day-events stay until HR marks them seen. They also
+  reach the HR inbox, and the statutory calendar shows licences that expire in the month.
+
+**Worker:** "My documents" shows the employment card to download when the person belongs to a contractor.
+
+**Not yet:** wages check and paid proof, registers and returns (C+D); contractor login and site duties (E+F).
+The forms follow the state packs only in their headings; confirm each format with a labour law advisor.
+
+**Tests:** 11 unit tests (`backend/tests/test_contract_labour.py`); smoke `frontend/e2e/contract_labour_36.spec.js`.
+
+## 37. QA functional gap report fixes, plan (for approval, 2026-12-08)
+
+**Source:** "HRMS QA functional gap report" by the tester team, 8 Dec 2026, on 5195 (hrms-qa.instavivai.com). UI out of
+scope. Each item was checked against the code before planning.
+
+**Already fine, no code change:**
+- Audit IP 172.21.0.1: true only before 7 Dec 13:58. Since then 5195 has `TRUSTED_PROXY_HOPS=2` and records the real
+  client IP. The 131k `authorization_denied` rows on 7 Dec came from the security scan.
+- `/attendance/live` every 1-2 s: one tab polls every 10 s; the bursts were automated full page loads.
+- Exits are already left out of review cycles (status notice, or an open exit case).
+- HRA on top of "monthly salary": by design (roadmap 15: without a structure, `monthly_salary` is the basic and HRA
+  is 40 % of it). Only the label misleads.
+- Email, demo data, open sign-up and rate limits off on 5195: test-stack settings that the automated suites need.
+  5185 and production have them set properly.
+
+### A. Critical and high (report 1-6)
+- **A1 Leave cancel / withdraw.** New status `cancelled` and `PUT /leaves/{id}/cancel` with an optional reason.
+  - The employee withdraws their own pending leave at any time. They cancel their own approved leave only before it
+    starts. After that, HR cancels it while the month is open.
+  - Approved leave gives the days back: used and LOP days on the balance, and comp-off days to the same credits.
+    This needs a new column `leave_requests.comp_off_used` (JSON) filled when the leave is approved.
+  - Each cancel is audited, the approver is told, and a webhook `leave.cancelled` is sent. Attendance follows on its
+    own because it reads only approved leave. The Leaves and My leave screens get a Cancel / Withdraw button.
+- **A2 HR "Log attendance" checks** (`POST /attendance/log`, the admin path), the same rules as the day editor:
+  - check-out after check-in; lunch inside the day; a day no longer than 24 h (night shifts may end the next day);
+  - no future date or time;
+  - not before the joining date or after the last working day;
+  - active and idle minutes between 0 and the day's length;
+  - 409 on a day with approved full-day leave;
+  - re-logging a day that has times gives 409 unless `replace: true` is sent; the screen asks first;
+  - each save is audited (`attendance_updated`, before and after).
+- **A3 Reporting loops:** walk up the chain from the new manager. If it reaches the person, refuse with 422. The
+  manager must also be active. This applies to create, edit and bulk import. A one-off script lists existing loops.
+- **A4 Audit:**
+  - `employee_updated` lists each changed field with its old and new value. Pay values are masked in the audit view
+    for HR without pay access.
+  - Deactivation is logged on its own. Manual attendance (A2) and payroll compute (month, people, failures) are
+    logged.
+- **A5 Stale edits:** the edit also takes `version` in the body as well as `If-Match`, and a stale one gives 412. The
+  web form already sends it. Callers that send neither still save, for integrations.
+- **A6 Negative net pay:**
+  - PT and LWF are 0 when gross is 0 or less.
+  - A payslip whose net is below 0 gets a warning at compute, and finalise refuses it until HR fixes or holds it.
+
+### B. Medium
+- **B1 Hire-check without a code series:** the block stays, because it is deliberate. Its message links to code
+  series setup. On 5195 a series is set for Shreeji India.
+- **B2 Leave policy:**
+  - Joiners get a prorated year by the month they join, rounded to 0.5.
+  - Leave can be booked up to the end of next year.
+  - Leave that crosses a year is checked against each year's balance.
+  - Configurable leave types (maternity, paternity, bereavement): see decision 2.
+- **B3 Employee master:**
+  - Salary up to 1 crore a month.
+  - Joining date from 1950 to today + 180 days.
+  - Name, department and designation up to 100 characters (422). Any too-long text gives 422, not 500.
+  - The department must exist (any case). Unknown ones give 422 and are added under Departments.
+  - `<` and `>` are refused in person names. PDF text is escaped, and CSV cells that start with `= + - @` are
+    guarded.
+  - Email on PUT gives 422 "use Change email".
+  - The salary field label says "Monthly basic (gross = basic + 40 % HRA without a structure)".
+- **B4 Exits:**
+  - The last working day may not be before the joining date.
+  - New clearance steps "Reassign direct reports" and "Close open leave", added to existing templates by
+    migration.
+  - At approval HR picks the new manager (default: the leaver's own manager). When access ends, any reportees left
+    move there, and pending leave after the last day is cancelled (A1).
+- **B5 Performance:**
+  - A cycle setting "minimum tenure" (default 90 days before the period end); future joiners are always left out.
+  - Due dates may not be in the past or before the period start.
+  - `DELETE` for a draft cycle.
+- **B6 Expenses:** a "possible duplicate" flag for lines with the same date, category and amount, in the claim and
+  across the person's other claims.
+- **B7 Hiring:**
+  - Closing a vacancy with open applicants gives 409 with the count, or HR chooses "close and reject them" with a
+    message.
+  - A joining date before today is refused.
+- **B8 AI Assistant:**
+  - Unknown tool arguments are dropped before the call (the cause of the 8/8 and 2/2 failures).
+  - Tool error text is kept in the trace.
+  - Managers get the team-member tool instead of `get_employee`, which always gave 403.
+  - Write tools are offered and proposed only when the question asks for an action.
+  - AI Insights shows the tool failure rate next to the headline.
+  - The 214 s p95 comes from the local qwen2.5:7b on this PC: noted, no code change.
+- **B9 Speed and errors:**
+  - Security controls reads cached audit / snapshot checks (the full check stays on Verify and runs nightly). It
+    was hashing about 310k rows on every view.
+  - 5195 gets a shared volume for stored files, so files survive rebuilds and both backends see them. Missing feed
+    images show a placeholder.
+  - The live poller waits at least 10 s after a tab wake.
+
+### C. QA data on 5195 (backup first)
+- Remove inactive duplicate entities, junk departments and the tester's leftovers: leave #90, cycle 5, the draft
+  payroll and manual attendance of employee 536.
+- Find out why each January 2025 run has 1 of 3 people failing (a possible bug).
+
+**Tests:** unit tests for each item, then smoke on 5195. 5185 only when asked.
+
+### 37 A+B+C as built (2026-12-08, on 5195 only)
+- Migration d9f1b3c5e7a2 (leave cancel + per-year ledger, exit `reports_to_id`, two exit steps, cycle `min_tenure_days`).
+- Leave: `PUT /leaves/{id}/cancel`; the owner withdraws pending or not-yet-started leave, HR cancels started leave;
+  days and comp-off go back.
+- Departments must exist (employee form and bulk import): a migration from another system adds departments first.
+- 5195 now keeps stored files on volumes (hrms5195_stored / hrms5195_empdocs); the 14 old files were copied in.
+- C: 27 junk departments switched off, 3 empty ones deleted, leave #90 cancelled, cycle 5, payroll record 234 and
+  employee 536's 6 manual days deleted. Inactive test entities left as they are. Backup before:
+  C:/Users/Abhishek/hrms-backups/hrms5195_before_37_20261208_1349.dump (not encrypted).
+
+## 39. QA round 2 fixes (Ashwani Dalal, 962 scenarios), plan (for approval, 2026-12-08)
+(38 is kept for custom leave types.) BUG-11..16 are the round 1 items: fixed in 37, deployed on 5195 today,
+after the tester's run. BUG-43 is not a bug (PPE quantity 0 already gives 422).
+
+### A. Critical and high
+- **BUG-01 future salary structure (critical):** `salary_structure._dated_pay` writes the new pay on the record
+  at once and stores an *applied* change dated ahead. Payroll used dated pay, but the record, pay revisions and
+  everything else saw +40 % today.
+  - A start date after today makes an approved, scheduled change; the nightly job applies it on the date.
+  - A newer structure for the same or a later date replaces the scheduled one.
+  - The 1.4 step is worked out from the pay in force on that date.
+  - Repair: future applied structure changes whose pay is still on the record go back to scheduled, with the old
+    pay. The others (pay edited since) are listed for HR, not changed.
+- **BUG-02 report vs payroll:** payroll counts a day with active minutes and no check-in as present; the monthly
+  report counts it absent. The rule moves into `attendance_status`, so the report, dashboard, payroll and advances
+  agree. The advance's 7 = 6 days + Sunday off: correct.
+- **BUG-03 import email:** 430 of 514 people on 5195 have no employee code, so an email match updates them. An
+  email match to a person with another name becomes a row error. A matching name updates them and sets the code,
+  with a warning.
+- **BUG-04 formulas:** names (and other text) starting with = + - @, tab or CR are refused on the form and on
+  import; exports are already guarded (`excel.csv_safe`).
+- **BUG-05/06 GPS:** not stored (none on 5195): the endpoint answers 200 with `dropped: {invalid / future}`. A
+  batch where nothing is kept for those reasons gives 422; mixed batches keep 200 with counts (phones sync
+  offline).
+- **BUG-07 drafts:** staff see only published policies; HR sees all. 24 of 25 active policies on 5195 were never
+  published (made before 14 D): a migration publishes active ones as version 1 without asking for acceptance.
+- **BUG-08 version:** changing the text, name or file of a published policy makes the next version and asks
+  for acceptance again (when it needs acceptance).
+- **BUG-09 webhooks:** private networks (10/8, 172.16/12, 192.168/16, fc00::/7, CGNAT) are refused, at save and
+  send time, like loopback. A setting allows them for an on-premise ERP (off by default).
+- **BUG-10 decline:** a reason is required (3+ characters); the signing page asks for it.
+- **BUG-11 path:** `DELETE /leaves/{id}` and `POST /leaves/{id}/withdraw` also withdraw your own leave.
+
+### B. Medium and low (checked in the code)
+- Learning: quiz only after all content is seen (17); an empty quiz doesn't use an attempt (18); max attempts 0
+  and session minutes 0 refused, not defaulted (33, 36); unknown people in an assignment listed (34); sessions
+  not in the past (35).
+- Probation: the employee form starts probation like hiring (19); a probation already ended warns (20).
+- Entity PAN / TAN / GSTIN checked (21). Internships need an end date and not a permanent person (22).
+- Family register: one spouse, child age limit 25 (23, 24). E-sign template: unknown placeholders warned (25).
+- Import: joining date over 180 days ahead or before 1950 flagged (26).
+- OKR: `current_value` on a key result gives 422 "use a check-in" (27). 1:1 overlaps refused (28); 0 minutes
+  refused (29); no agenda on a completed 1:1 (30).
+- Awards: period last month to next month (31). Surveys: unknown question ids refused (32).
+- Pay grade and entity currency from the country list (37). Pay revision date within a year and not before the
+  last final payroll (38). One open job change per person (39).
+- Material pass quantity 0 refused (40). Overtime up to 31 days ahead (41). Payee: unknown fields refused,
+  GSTIN checked (42). Delegations: overlaps refused (44).
+
+### C. Business items: my defaults
+- **SAL-10 CTC:** keep CTC = gross + employer lines. The calculator warns when there are none ("CTC = gross").
+- **SAL-11 PF:** 25,000 is the configured ceiling from 17 Sep 2026 (15,000 before); entity settings can change
+  it. The calculator shows the ceiling used.
+- **SAL-12 PT:** state codes (MH, KA, ...) map to the state; an unknown state warns instead of giving PT 0.
+- **PY-16:** pending bills count towards the yearly TDS threshold (TDS is due on credit or payment).
+- **Phones:** staff see colleagues' work email, not their mobile, unless the person opts in. HR and managers
+  (for their team) still see it.
+
+### D. 5195 data
+- The BUG-01 repair above; list the two QAE2E future changes (pay edited since) for HR.
+
+**Tests:** unit tests for each item, then smoke on 5195. 5185 only when asked.
+
+### 39 progress (2026-12-08, local only, not deployed)
+- Built: BUG-01..09 (tests/test_qa39_a.py) and all of B (tests/test_qa39_b.py, 21 tests). BUG-19: the employee form
+  starts probation. BUG-22: an intern must be created with type intern first. BUG-39 blocks only a *pending* change.
+- Then (same day): BUG-10 decline reason, BUG-11 POST cancel / withdraw and DELETE, SAL-10/11/12 calculator notes
+  and state codes (also for PT lookups), migration e4a7c9d1f3b5 (BUG-01 repair; the 24 never-published active policies
+  published as version 1). Phones: already opt-in (an employee sees 1 phone on 5195): no change. Unit 1849 pass.
+
+## 40. UI/UX polish for manual testers, plan (for approval, 2026-12-08)
+Testers check the screens first. Checked: all 82 menu pages as HR at 390 px (phone) and 1366 px; a code scan.
+Landing pages are mostly clean (one sideways scroll, two text spills, two 404s); the gaps are in wording, forms
+and dialogs.
+
+### Done already (local)
+- Menu, page header titles in Title Case (32 names, English only); the employee page cards (email wraps, cards
+  fill the row).
+
+### A. Wording
+- Title Case for page titles, section and card titles, tabs, table column headers and buttons; help text,
+  messages and dialog questions stay sentences. English only; 86 headings seen on screen need it.
+- The same words for the same thing (Leave / Leaves, Organisation / Organization, Sign in / Log in).
+
+### B. Forms: input checks and errors
+- 44 form files show server errors only as a toast: each field gets its own message (red border, text under
+  it, focus on the first wrong field), like the other 109.
+- Checks before sending, matching the server: required fields marked *, max lengths, number ranges (salary up
+  to 1 crore, minutes 0-1440), dates (no future attendance, joining 1950 to +180 days), email / phone / PAN /
+  IFSC / GSTIN formats, no formula text in names.
+- The save button shows "Saving…" and can't be pressed twice; a form with unsaved changes asks before closing.
+- 5 generic error toasts ("Error", raw messages) get plain words; network down and 500 errors say what to do.
+
+### C. Responsive and layout
+- Hiring scrolls sideways on a phone (+286 px); Gate Desk header and Messaging long text spill.
+- 23 grids with 3+ fixed columns get phone breakpoints; 3 tables get a scroll box.
+- Long values (emails, names, file names, addresses) wrap or truncate with the full text on hover everywhere.
+- Dialogs fit a phone (scroll inside, buttons reachable); tabs scroll instead of wrapping into 3 rows.
+- A second pass opens the tabs and dialogs of the main pages at 390 px (the first pass saw landing pages only).
+
+### D. Friendly states
+- Feed and Billing 404s fixed; empty lists say what to do next ("No leave yet: Apply for leave"); loading
+  skeletons instead of blank cards; dates and money shown the same way everywhere.
+
+**Tests:** i18n check, Playwright smoke, the UI check again at 390 / 1366 px (no sideways scroll, no spills, no
+console errors). Then 5195. 5185 only when asked.
+
+### 39 + 40 on 5195 (2026-12-08 16:30)
+- Backup first: C:/Users/Abhishek/hrms-backups/hrms5195_before_39_40_20261208_1559.dump (not encrypted). Migration
+  e4a7c9d1f3b5 ran: 25 active policies published; future structure change 71 back to scheduled (73 left: pay edited).
+- 40 as built: shared services/validate.js (checks as the server), .input[aria-invalid] / .label-req / .field-error,
+  components/EmptyState.jsx; all 264 page/component files reviewed in 6 groups (Title Case, field errors before and
+  after sending, "Saving…", confirm before discarding, responsive tables/tabs/dialogs, empty states). Fixed on the
+  way: Hiring sideways scroll (a screen-reader span in the tab bar), Messaging / Gate Desk spills, Feed 404 (photo
+  listed only when its file exists), Billing 404 (asked only on cloud installs), Appointment Letter missing fields,
+  duplicate i18n key lv.cancel, the documents.js translations (i18n check: 0 problems).
+- E2E: specs updated for the new wording, the leave booking limit and departments that must exist
+  (fixtures.ensureDepartment). Unit 1849 pass; Playwright on 5195: 40 run, all pass after the fixes; UI check of
+  82 pages at 390 / 1366 px: no sideways scroll, spills, broken text or console errors.

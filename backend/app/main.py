@@ -176,6 +176,8 @@ from app.routers import security_controls as security_controls_router  # noqa: E
 app.include_router(security_controls_router.router, prefix="/api")
 from app.routers import hr_access_roles as hr_access_roles_router  # noqa: E402  28 K
 app.include_router(hr_access_roles_router.router, prefix="/api")
+from app.routers import contract_labour as contract_labour_router  # noqa: E402  36
+app.include_router(contract_labour_router.router, prefix="/api")
 app.include_router(payroll.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")

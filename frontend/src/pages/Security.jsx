@@ -11,6 +11,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtWhen, fmtDay } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { checkField, focusFirstError } from '../services/validate'
 import { AuthenticatorSetup, RecoveryCodes } from '../components/MfaStep'
 import { SignInRow, isPhone } from '../components/securityCommon'
 import { VerifyContact } from '../components/VerifyContact'   // roadmap 18 D
@@ -63,7 +64,7 @@ function Reauth({ title, action, danger = false, onSubmit, onCancel, testid }) {
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={run.isPending} data-testid={`${testid}-submit`}
           className={`btn min-h-11 sm:min-h-0 text-white ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-600 hover:bg-brand-700'}`}>
-          {run.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {action}
+          {run.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {run.isPending ? 'Working…' : action}
         </button>
         <button type="button" onClick={onCancel} className="btn-secondary min-h-11 sm:min-h-0">Cancel</button>
       </div>
@@ -78,7 +79,7 @@ function WayRow({ icon, title, hint, on, isDefault, testid, children }) {
       <div className="flex flex-wrap items-start gap-3">
         <span className="mt-0.5 shrink-0 text-slate-400">{icon}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-slate-900">
+          <p className="text-sm font-medium text-slate-900 break-words">
             {title}
             {isDefault && <span className="ms-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700" data-testid={`${testid}-default`}>Asked first</span>}
           </p>
@@ -123,7 +124,7 @@ function MfaCard({ mfa, methods, contacts }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="sec-mfa-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <Smartphone size={18} className="text-brand-600" aria-hidden="true" /> Two-step sign-in
+            <Smartphone size={18} className="text-brand-600" aria-hidden="true" /> Two-step Sign-in
           </h2>
           <p className="mt-1 text-sm text-slate-500">After your password, a 6-digit code: from an authenticator app on your phone, or sent to your verified email and phone.</p>
         </div>
@@ -156,11 +157,11 @@ function MfaCard({ mfa, methods, contacts }) {
         </div>
       ) : (
         <ul className="mt-2 divide-y divide-slate-100">
-          <WayRow icon={<QrCode size={18} />} title="Authenticator app" testid="sec-way-app" on={m.app} isDefault={both && m.default === 'app'}
+          <WayRow icon={<QrCode size={18} />} title="Authenticator App" testid="sec-way-app" on={m.app} isDefault={both && m.default === 'app'}
             hint="Google Authenticator, Microsoft Authenticator or similar. Works without signal.">
             {!m.app && mode !== 'setup' && (
               <button type="button" onClick={() => setMode('setup')} className="btn-primary mt-3 min-h-11 w-full sm:w-auto" data-testid="sec-mfa-setup">
-                <ShieldCheck size={16} aria-hidden="true" /> {mfa.enabled ? 'Set up the authenticator app' : 'Set up two-step sign-in'}
+                <ShieldCheck size={16} aria-hidden="true" /> {mfa.enabled ? 'Set Up the Authenticator App' : 'Set Up Two-step Sign-in'}
               </button>
             )}
             {!m.app && mode === 'setup' && (
@@ -184,18 +185,18 @@ function MfaCard({ mfa, methods, contacts }) {
               </button>
             )}
             {mode === 'app-off' && (
-              <Reauth title="Remove the authenticator app" action="Remove" danger testid="sec-appoff"
+              <Reauth title="Remove the Authenticator App" action="Remove" danger testid="sec-appoff"
                 onSubmit={(body) => api.post('/api/security/mfa/app/disable', body).then(() => { toast.success('Removed'); close(); refresh() })}
                 onCancel={close} />
             )}
           </WayRow>
-          <WayRow icon={<Mail size={18} />} title="Code by email and phone" testid="sec-way-code" on={m.code} isDefault={both && m.default === 'code'}
+          <WayRow icon={<Mail size={18} />} title="Code by Email and Phone" testid="sec-way-code" on={m.code} isDefault={both && m.default === 'code'}
             hint={m.code_ready ? `Codes go to ${m.code_to.join(' and ')}.` : 'Codes go only to a verified email or phone: verify one below first.'}>
             {m.app_only && !m.code && <p className="mt-2 text-xs text-slate-500">HR accounts must use the authenticator app.</p>}
             {!m.code && !m.app_only && (
               <button type="button" onClick={() => codeOn.mutate()} disabled={!m.code_ready || codeOn.isPending}
                 className="btn-secondary mt-2 min-h-11 sm:min-h-0" data-testid="sec-way-code-on">
-                {codeOn.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Use codes by email and phone
+                {codeOn.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Use Codes by Email and Phone
               </button>
             )}
             {m.code && (m.app || !mfa.required) && mode !== 'code-off' && (
@@ -205,7 +206,7 @@ function MfaCard({ mfa, methods, contacts }) {
               </button>
             )}
             {mode === 'code-off' && (
-              <Reauth title="Stop codes by email and phone" action="Remove" danger testid="sec-codeoff"
+              <Reauth title="Stop Codes by Email and Phone" action="Remove" danger testid="sec-codeoff"
                 onSubmit={(body) => api.post('/api/security/mfa/code/disable', body).then(() => { toast.success('Removed'); close(); refresh() })}
                 onCancel={close} />
             )}
@@ -236,17 +237,17 @@ function MfaCard({ mfa, methods, contacts }) {
             {mfa.recovery_codes_left} of 10 recovery codes left
           </p>
           {mode === 'codes' ? (
-            <Reauth title="New recovery codes (the old ones stop working)" action="Make new codes" testid="sec-newcodes"
+            <Reauth title="New Recovery Codes (the old ones stop working)" action="Make New Codes" testid="sec-newcodes"
               onSubmit={(body) => api.post('/api/security/mfa/recovery-codes', body).then((r) => { setCodes(r.data.recovery_codes); setMode('shown'); refresh() })}
               onCancel={close} />
           ) : mode === 'off' ? (
-            <Reauth title="Turn off two-step sign-in" action="Turn off" danger testid="sec-mfaoff"
+            <Reauth title="Turn Off Two-step Sign-in" action="Turn Off" danger testid="sec-mfaoff"
               onSubmit={(body) => api.post('/api/security/mfa/disable', body).then(() => { toast.success('Two-step sign-in is off'); close(); refresh() })}
               onCancel={close} />
           ) : (
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" onClick={() => setMode('codes')} className="btn-secondary min-h-11 sm:min-h-0" data-testid="sec-newcodes-open">
-                <KeyRound size={15} aria-hidden="true" /> New recovery codes
+                <KeyRound size={15} aria-hidden="true" /> New Recovery Codes
               </button>
               {mfa.required ? (
                 <p className="w-full text-xs text-slate-500">
@@ -256,7 +257,7 @@ function MfaCard({ mfa, methods, contacts }) {
                 </p>
               ) : (
                 <button type="button" onClick={() => setMode('off')} className="btn-secondary min-h-11 sm:min-h-0 text-red-700" data-testid="sec-mfaoff-open">
-                  <ShieldOff size={15} aria-hidden="true" /> Turn off
+                  <ShieldOff size={15} aria-hidden="true" /> Turn Off
                 </button>
               )}
             </div>
@@ -281,7 +282,7 @@ function ContactsCard({ contacts }) {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-contacts-title" data-testid="sec-contacts">
       <h2 id="sec-contacts-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <BadgeCheck size={18} className="text-brand-600" aria-hidden="true" /> Your email and phone
+        <BadgeCheck size={18} className="text-brand-600" aria-hidden="true" /> Your Email and Phone
       </h2>
       <p className="mt-1 text-sm text-slate-500">Codes go only to verified addresses. To change one, use My profile → Ask to change.</p>
       <ul className="mt-1 divide-y divide-slate-100">
@@ -316,7 +317,7 @@ function SessionsCard() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="sec-sessions-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <Laptop size={18} className="text-brand-600" aria-hidden="true" /> Where you're signed in
+            <Laptop size={18} className="text-brand-600" aria-hidden="true" /> Where You're Signed In
           </h2>
           <p className="mt-1 text-sm text-slate-500">Don't recognise one? Sign it out and change your password.</p>
         </div>
@@ -324,7 +325,7 @@ function SessionsCard() {
           <button type="button" onClick={() => others.mutate()} disabled={others.isPending}
             className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" data-testid="sec-signout-others">
             {others.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <LogOut size={15} className="rtl:rotate-180" aria-hidden="true" />}
-            Sign out everywhere else
+            Sign Out Everywhere Else
           </button>
         )}
       </div>
@@ -348,7 +349,7 @@ function SessionsCard() {
               </div>
               <button type="button" onClick={() => end.mutate(s)} disabled={end.isPending}
                 className="btn-secondary min-h-11 sm:min-h-0 px-3 py-1.5 text-xs" data-testid={`sec-session-signout-${s.id}`}>
-                <LogOut size={14} className="rtl:rotate-180" aria-hidden="true" /> Sign out
+                <LogOut size={14} className="rtl:rotate-180" aria-hidden="true" /> Sign Out
               </button>
             </li>
           ))}
@@ -371,7 +372,7 @@ function DevicesCard() {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-devices-title" data-testid="sec-devices">
       <h2 id="sec-devices-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <ShieldCheck size={18} className="text-brand-600" aria-hidden="true" /> Remembered devices
+        <ShieldCheck size={18} className="text-brand-600" aria-hidden="true" /> Remembered Devices
       </h2>
       <p className="mt-1 text-sm text-slate-500">These don't ask for the code for 30 days.</p>
       {q.isError ? <div className="mt-3"><LoadError error={q.error} onRetry={q.refetch} compact /></div> : (
@@ -399,23 +400,29 @@ function SignInsCard() {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-signins-title" data-testid="sec-signins">
       <h2 id="sec-signins-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <History size={18} className="text-brand-600" aria-hidden="true" /> Your last 20 sign-ins
+        <History size={18} className="text-brand-600" aria-hidden="true" /> Your Last 20 Sign-ins
       </h2>
       {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <div className="mt-3"><LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} compact /></div>
-      ) : !q.data.length ? <p className="mt-2 text-sm text-slate-500">None yet.</p> : (
+      ) : !q.data.length ? <p className="mt-2 text-sm text-slate-500">No sign-ins yet. Each one shows here, with the device and place.</p> : (
         <ul className="mt-1 divide-y divide-slate-100">{q.data.map((r) => <SignInRow key={r.id} r={r} />)}</ul>
       )}
     </section>
   )
 }
 
+// [key, label, hint, min, max]: the server's LIMITS (services/login_security.py)
 const POLICY_FIELDS = [
-  ['mfa_grace_days', 'Days HR accounts have to set it up', 'After this many days from their first sign-in under the rule, it is asked during sign-in.'],
-  ['lockout_attempts', 'Wrong tries before the account locks', 'Wrong passwords and wrong codes both count.'],
-  ['lockout_minutes', 'Minutes the account stays locked', 'The person and HR are told.'],
-  ['password_expiry_days', 'Passwords expire after (days)', '0 = never (the default). Otherwise at least 30.'],
+  ['mfa_grace_days', 'Days HR accounts have to set it up', 'After this many days from their first sign-in under the rule, it is asked during sign-in.', 0, 90],
+  ['lockout_attempts', 'Wrong tries before the account locks', 'Wrong passwords and wrong codes both count.', 3, 20],
+  ['lockout_minutes', 'Minutes the account stays locked', 'The person and HR are told.', 1, 1440],
+  ['password_expiry_days', 'Passwords expire after (days)', '0 = never (the default). Otherwise at least 30.', 0, 730],
 ]
+const policyProblem = (k, v, lo, hi) => {
+  const m = checkField(v, { required: true, requiredText: 'Give a whole number', number: true, integer: true, minNum: lo, maxNum: hi })
+  if (m) return m.endsWith('or more') || m.endsWith('or less') ? `Between ${lo} and ${hi}` : m
+  return k === 'password_expiry_days' && Number(v) > 0 && Number(v) < 30 ? '0 (never), or at least 30 days' : ''
+}
 
 function PolicyCard() {
   const qc = useQueryClient()
@@ -444,13 +451,19 @@ function PolicyCard() {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-policy-title" data-testid="sec-policy">
       <h2 id="sec-policy-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <Settings2 size={18} className="text-brand-600" aria-hidden="true" /> Sign-in policy (HR)
+        <Settings2 size={18} className="text-brand-600" aria-hidden="true" /> Sign-in Policy (HR)
       </h2>
       <p className="mt-1 text-sm text-slate-500">For everyone. New passwords need at least {q.data?.password_min_length || 10} characters and can't be a commonly leaked one.</p>
       {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <div className="mt-3"><LoadError error={q.error} onRetry={q.refetch} compact /></div>
       ) : (
-        <form className="mt-4 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <form className="mt-4 space-y-4" noValidate onSubmit={(e) => {
+          e.preventDefault()
+          setError('')
+          const errs = Object.fromEntries(POLICY_FIELDS.map(([k, , , lo, hi]) => [k, policyProblem(k, values[k], lo, hi)]).filter(([, m]) => m))
+          if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+          save.mutate()
+        }}>
           <label className="flex min-h-11 items-start gap-2.5 text-sm text-slate-800">
             <input type="checkbox" checked={!!values.mfa_required_for_hr} onChange={(e) => set('mfa_required_for_hr', e.target.checked)}
               className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300" data-testid="sec-policy-mfa" />
@@ -458,10 +471,10 @@ function PolicyCard() {
               <span className="block text-xs text-slate-500">Everyone else may turn it on; workers are never forced.</span></span>
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {POLICY_FIELDS.map(([k, label, hint]) => (
+            {POLICY_FIELDS.map(([k, label, hint, lo, hi]) => (
               <div key={k}>
-                <label htmlFor={`sec-policy-${k}`} className="label">{label}</label>
-                <input id={`sec-policy-${k}`} ref={(el) => { refs.current[k] = el }} type="number" inputMode="numeric" min="0"
+                <label htmlFor={`sec-policy-${k}`} className="label label-req">{label}</label>
+                <input id={`sec-policy-${k}`} ref={(el) => { refs.current[k] = el }} type="number" inputMode="numeric" min={lo} max={hi} step="1"
                   value={values[k] ?? ''} onChange={(e) => set(k, e.target.value)} className="input min-h-11"
                   data-testid={`sec-policy-${k}`} {...errProps(`sec-policy-${k}`, errors[k])} />
                 <FieldError id={`sec-policy-${k}-error`} text={errors[k]} />
@@ -471,7 +484,7 @@ function PolicyCard() {
           </div>
           <FormError text={error} />
           <button type="submit" disabled={save.isPending || !form} className="btn-primary min-h-11 w-full sm:w-auto" data-testid="sec-policy-save">
-            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save policy
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Policy'}
           </button>
         </form>
       )}
@@ -545,7 +558,7 @@ function CodesCard() {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-codes-title" data-testid="sec-codes">
       <h2 id="sec-codes-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <MessageSquareText size={18} className="text-brand-600" aria-hidden="true" /> Codes: sign in and forgot password (HR)
+        <MessageSquareText size={18} className="text-brand-600" aria-hidden="true" /> Codes: Sign In and Forgot Password (HR)
       </h2>
       <p className="mt-1 text-sm text-slate-500">
         A 6-digit code on WhatsApp, by SMS or by email. Employees and managers only: HR accounts always use their password and two-step sign-in.
@@ -599,7 +612,7 @@ function CodesCard() {
           </p>
           <FormError text={error} />
           <button type="submit" disabled={save.isPending || !form} className="btn-primary min-h-11 w-full sm:w-auto" data-testid="sec-codes-save">
-            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save code settings
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Code Settings'}
           </button>
 
           <div className="border-t border-slate-100 pt-4" data-testid="sec-codes-today">
@@ -610,7 +623,7 @@ function CodesCard() {
             </p>
           </div>
           <div className="space-y-2" data-testid="sec-codes-check">
-            <p className="text-sm font-medium text-slate-900">Who can't get a code on a phone</p>
+            <p className="text-sm font-medium text-slate-900">Who Can't Get a Code on a Phone</p>
             {!d.check.no_phone_total && !d.check.invalid_phone_total && !d.check.shared_phones_total && (
               <p className="text-xs text-slate-500">Everyone active has a usable phone number.</p>
             )}
@@ -665,7 +678,7 @@ function AccountsCard() {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-accounts-title" data-testid="sec-accounts">
       <h2 id="sec-accounts-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <Building2 size={18} className="text-brand-600" aria-hidden="true" /> Official accounts (HR)
+        <Building2 size={18} className="text-brand-600" aria-hidden="true" /> Official Accounts (HR)
       </h2>
       <p className="mt-1 text-sm text-slate-500">Who may sign in and register with an email, where codes go, and who still has to verify.</p>
       {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
@@ -710,10 +723,10 @@ function AccountsCard() {
           </label>
           <FormError text={error} />
           <button type="submit" disabled={save.isPending || !form} className="btn-primary min-h-11 w-full sm:w-auto" data-testid="sec-accounts-save">
-            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
           </button>
           <div className="space-y-2 border-t border-slate-100 pt-4" data-testid="sec-accounts-unverified">
-            <p className="text-sm font-medium text-slate-900">Not verified yet</p>
+            <p className="text-sm font-medium text-slate-900">Not Verified Yet</p>
             {!un.email_total && !un.phone_total && <p className="text-xs text-slate-500">Everyone active has verified their email and phone.</p>}
             <PeopleList title="Email not verified" total={un.email_total} people={un.email} testid="sec-accounts-unverified-email"
               render={(p) => <>{p.name}{p.employee_code ? ` (#${p.employee_code})` : ''} · <span dir="ltr">{p.email}</span></>} />
@@ -733,7 +746,7 @@ export default function Security() {
   return (
     <div className="space-y-4 max-w-3xl" data-testid="security-page">
       <div>
-        <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Sign-in security</h1>
+        <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Sign-in Security</h1>
         <p className="page-subtitle">
           {me.data ? `${me.data.policy.lockout_attempts} wrong tries lock the account for ${me.data.policy.lockout_minutes} minutes.` : ' '}
         </p>

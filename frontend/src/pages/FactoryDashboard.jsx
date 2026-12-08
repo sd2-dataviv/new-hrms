@@ -50,8 +50,8 @@ function PeopleList({ testId, title, rows, withTime }) {
         <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
           {rows.map((r) => (
             <li key={r.employee_id} className="flex items-center gap-3 px-4 py-2 text-sm">
-              <span className="flex-1 font-medium text-slate-900">{r.name}</span>
-              <span className="text-slate-500">{r.site || '—'}</span>
+              <span className="flex-1 min-w-0 truncate font-medium text-slate-900" title={r.name}>{r.name}</span>
+              <span className="text-slate-500 max-w-[40%] truncate" title={r.site || ''}>{r.site || '—'}</span>
               {withTime && <span className="w-14 text-end tabular-nums text-amber-700">{clock(r.login_time)}</span>}
             </li>
           ))}
@@ -86,8 +86,8 @@ export default function FactoryDashboard() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-[240px]">
-          <h1 className="page-title flex items-center gap-2"><Gauge size={22} className="text-brand-600" /> Factory dashboard</h1>
+        <div className="flex-1 basis-full sm:basis-auto min-w-0 sm:min-w-[240px]">
+          <h1 className="page-title flex items-center gap-2"><Gauge size={22} className="text-brand-600" aria-hidden="true" /> Factory Dashboard</h1>
           <p className="text-sm text-slate-500 mt-0.5">{isHR ? 'Every site today: who is in, overtime, cameras and machines, lines, production and safety.' : 'Your team today: who is in, overtime, lines, production and safety.'}</p>
         </div>
         <div><label className="label" htmlFor="fd-date">Date</label>
@@ -178,7 +178,7 @@ export default function FactoryDashboard() {
 
         <div className="grid gap-3 md:grid-cols-2">
           <section className="card p-4 space-y-2" data-testid="fd-production">
-            <h3 className="font-semibold text-slate-800 flex items-center gap-2"><Package size={16} /> Production today</h3>
+            <h3 className="font-semibold text-slate-800 flex items-center gap-2"><Package size={16} aria-hidden="true" /> Production Today</h3>
             <div className="grid grid-cols-3 gap-3 text-sm">
               <div><p className="text-xs text-slate-500">Good</p><p className="text-xl font-semibold tabular-nums text-slate-900">{prod.good ?? 0}</p></div>
               <div><p className="text-xs text-slate-500">Rejected</p><p className="text-xl font-semibold tabular-nums text-slate-900">{prod.rejected ?? 0}</p></div>
@@ -199,8 +199,8 @@ export default function FactoryDashboard() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">
-          <PeopleList testId="fd-late" title="Late today" rows={data.late_list || []} withTime />
-          <PeopleList testId="fd-absent" title="Absent today" rows={data.absent_list || []} />
+          <PeopleList testId="fd-late" title="Late Today" rows={data.late_list || []} withTime />
+          <PeopleList testId="fd-absent" title="Absent Today" rows={data.absent_list || []} />
         </div>
       </>)}
     </div>

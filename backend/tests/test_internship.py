@@ -40,6 +40,7 @@ def people(db, rules=None):
     riya = make_employee(db, "Riya", manager=mentor)
     riya.location_id, riya.phone = loc.id, "+919800000009"
     riya.join_date = datetime.combine(TODAY, time.min)
+    riya.employment_type = "intern"
     db.commit()
     return hr, mentor, ent, loc, riya
 
@@ -56,6 +57,7 @@ def test_an_internship_and_its_reviews(db):
         svc.create(db, riya, by=hr)
     assert e.value.status_code == 409
     long_ = make_employee(db, "Long")
+    long_.employment_type = "intern"
     j = svc.create(db, long_, start_date=TODAY, end_date=TODAY + timedelta(days=180), by=hr)   # longer than 90 days
     ks = [r.kind for r in db.query(InternshipReview).filter_by(internship_id=j.id, status="open")]
     assert ks.count("monthly") == 5 and ks[-1] == "final"
@@ -131,6 +133,7 @@ def test_intern_and_apprentice_leave(db):
     db.commit()
     assert leave_policy.entitled_days(db, riya.id, "casual", TODAY.year) == 6.0      # 6 months x 1
     ap = make_employee(db, "Appu")
+    ap.employment_type = "intern"
     ap.location_id = loc.id
     db.commit()
     svc.create(db, ap, track="apprentice", start_date=date(TODAY.year, 1, 1), end_date=date(TODAY.year + 1, 12, 31), by=hr)
@@ -176,6 +179,8 @@ def test_offer_a_job_keeps_the_login_and_shortens_probation(db, monkeypatch):
     hr, mentor, ent, loc, riya = people(db)
     riya.employee_code, riya.hashed_password, riya.email = "IN-7", "keep-me", "riya@acme.com"
     db.add(EmployeeCodeSeries(entity_id=ent.id, prefix="PN", with_year=True, digits=4, next_seq=1, year=TODAY.year))
+    from app.models.department import Department
+    db.add(Department(name="Planning", is_active=True))       # 37 B3
     db.commit()
     i = svc.create(db, riya, start_date=TODAY - timedelta(days=89), end_date=TODAY + timedelta(days=1), mentor_id=mentor.id,
                    stipend=10000, by=hr)

@@ -1,8 +1,8 @@
 // Roadmap 34 K: the manager's access review screen. The 7 beta languages and Hindi / Arabic to be checked by a native speaker.
 export default {
   en: {
-    'nav.access-review': 'Access review',
-    'access.title': 'Access review',
+    'nav.access-review': 'Access Review',
+    'access.title': 'Access Review',
     'access.subtitle': 'Check who in your team still needs their access to the HR app.',
     'access.none': 'No access review is open now.',
     'access.nothing_mine': 'Nobody in your team to check in this review.',

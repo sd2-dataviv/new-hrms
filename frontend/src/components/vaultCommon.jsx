@@ -223,7 +223,7 @@ export function RejectForm({ doc, reasonId, yesTestid, onDone, onCancel }) {
   const submit = (e) => {
     e.preventDefault()
     if (reason.trim().length < 3) {
-      setErrors({ reason: 'Say what is wrong, so they can fix it.' })
+      setErrors({ reason: reason.trim() ? 'At least 3 characters' : 'Say what is wrong, so they can fix it.' })
       ref.current?.focus()
       return
     }
@@ -233,7 +233,7 @@ export function RejectForm({ doc, reasonId, yesTestid, onDone, onCancel }) {
   }
   return (
     <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" onSubmit={submit} noValidate aria-label={`Reject ${doc.label}`}>
-      <label htmlFor={reasonId} className="label">What is wrong? The person sees this.</label>
+      <label htmlFor={reasonId} className="label label-req">What is wrong? The person sees this.</label>
       <textarea id={reasonId} ref={ref} rows={2} className="input" maxLength={300} value={reason} disabled={reject.isPending}
         placeholder="e.g. The photo is blurred: take it again in good light"
         onChange={(e) => { setReason(e.target.value); setErrors({}) }} {...errProps(reasonId, errors.reason)} />
@@ -244,7 +244,7 @@ export function RejectForm({ doc, reasonId, yesTestid, onDone, onCancel }) {
           <X size={15} aria-hidden="true" /> Cancel
         </button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={reject.isPending} data-testid={yesTestid}>
-          {reject.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />} Reject
+          {reject.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />} {reject.isPending ? 'Rejecting…' : 'Reject'}
         </button>
       </div>
     </form>

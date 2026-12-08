@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarRange, ChevronLeft, ChevronRight, Clock4, Loader2, Moon, Pencil, Plus, Star, Trash2, Users, X,
@@ -6,6 +6,10 @@ import {
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
+import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { FormError, splitErrors } from '../components/expenseCommon'
+import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']   // date.weekday(): Mon = 0
 // One colour per shift (by id), so the roster reads at a glance.
@@ -40,10 +44,52 @@ const EMPTY = {
 
 /* ──────────────────────────────────────────────────────── shift form */
 
+const NUM_KEYS = ['grace_minutes', 'half_day_minutes', 'overtime_after_minutes', 'overtime_multiplier', 'holiday_ot_multiplier',
+  'auto_break_minutes', 'ot_min_minutes', 'ot_round_minutes']
+const TIME_KEYS = ['start_time', 'end_time', 'lunch_start', 'lunch_end', 'checkout_from']
+const SHIFT_RULES = {
+  name: { required: true, label: 'Shift name', max: 100 },
+  start_time: { required: true, label: 'Start' },
+  end_time: { required: true, label: 'End' },
+  lunch_start: { required: true, label: 'Lunch from' },
+  lunch_end: { required: true, label: 'Lunch until' },
+  checkout_from: { required: true, label: 'Check-out from' },
+  grace_minutes: { required: true, label: 'Grace', integer: true, minNum: 0, maxNum: 240 },
+  half_day_minutes: { required: true, label: 'Half day', integer: true, minNum: 0, maxNum: 1440 },
+  overtime_after_minutes: { required: true, label: 'Overtime after', integer: true, minNum: 0, maxNum: 1440 },
+  overtime_multiplier: { required: true, label: 'Overtime pay', minNum: 1, maxNum: 5 },
+  holiday_ot_multiplier: { required: true, label: 'Holiday overtime', minNum: 1, maxNum: 5 },
+  auto_break_minutes: { required: true, label: 'Unpaid break', integer: true, minNum: 0, maxNum: 240 },
+  ot_min_minutes: { required: true, label: 'Overtime counts from', integer: true, minNum: 0, maxNum: 240 },
+  ot_round_minutes: { required: true, label: 'Overtime rounding', integer: true, minNum: 0, maxNum: 120 },
+}
+const hmToMin = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m }
+
+// The server's window checks (routers/shifts.py _check_windows): a night shift's times before its start are the next day
+function windowErrors(f) {
+  const errs = {}
+  if (TIME_KEYS.some((k) => !f[k])) return errs
+  const s = hmToMin(f.start_time)
+  const e0 = hmToMin(f.end_time)
+  if (s === e0) { errs.end_time = "Start and end can't be the same time"; return errs }
+  const night = e0 < s
+  const at = (v) => { const m = hmToMin(v); return night && m < s ? m + 1440 : m }
+  const end = night ? e0 + 1440 : e0
+  const ls = at(f.lunch_start); const le = at(f.lunch_end); const co = at(f.checkout_from)
+  if (!(s <= ls && ls < le && le <= end)) {
+    errs.lunch_start = `Lunch (${f.lunch_start}-${f.lunch_end}) must be within the shift (${f.start_time}-${f.end_time}) and end after it starts`
+  }
+  if (!(s < co && co <= end)) errs.checkout_from = `Check-out from (${f.checkout_from}) must be after the shift starts and no later than it ends (${f.end_time})`
+  const length = end - s
+  if (Number(f.half_day_minutes) > length) errs.half_day_minutes = `The half-day threshold (${f.half_day_minutes} min) is longer than the shift (${length} min)`
+  if (Number(f.auto_break_minutes) >= length) errs.auto_break_minutes = `The unpaid break (${f.auto_break_minutes} min) must be shorter than the shift (${length} min)`
+  return errs
+}
+
 function ShiftModal({ shift, onClose }) {
   const qc = useQueryClient()
   const editing = Boolean(shift?.id)
-  const [form, setForm] = useState(() => editing ? {
+  const [initial] = useState(() => editing ? {
     name: shift.name, start_time: shift.start, end_time: shift.end, grace_minutes: shift.grace_minutes,
     lunch_start: shift.lunch_start, lunch_end: shift.lunch_end, checkout_from: shift.checkout_from,
     half_day_minutes: shift.half_day_minutes, overtime_after_minutes: shift.overtime_after_minutes,
@@ -52,11 +98,24 @@ function ShiftModal({ shift, onClose }) {
     ot_min_minutes: shift.ot_min_minutes ?? 0, ot_round_minutes: shift.ot_round_minutes ?? 0,
     weekly_offs: shift.weekly_offs,
   } : EMPTY)
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'number' ? Number(e.target.value) : e.target.value })
-  const toggleOff = (d) => setForm({
-    ...form,
-    weekly_offs: form.weekly_offs.includes(d) ? form.weekly_offs.filter((x) => x !== d) : [...form.weekly_offs, d].sort(),
+  const [form, setForm] = useState(initial)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') close() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   })
+  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
+  const toggleOff = (d) => {
+    setForm({
+      ...form,
+      weekly_offs: form.weekly_offs.includes(d) ? form.weekly_offs.filter((x) => x !== d) : [...form.weekly_offs, d].sort(),
+    })
+    setErrors((er) => ({ ...er, weekly_offs: undefined }))
+  }
   const night = form.end_time && form.start_time && form.end_time <= form.start_time
 
   const save = useMutation({
@@ -69,38 +128,56 @@ function ShiftModal({ shift, onClose }) {
       toast.success(editing ? 'Shift updated' : 'Shift created')
       onClose()
     },
-    onError: (e) => toast.error(errorText(e, 'Could not save the shift')),
+    onError: (e) => {
+      const r = splitErrors(e, [...Object.keys(SHIFT_RULES), 'weekly_offs'], 'Could not save the shift')
+      setErrors(r.fields); setError(r.text); focusFirstError()
+    },
   })
+
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(form, SHIFT_RULES)
+    if (!Object.keys(errs).length) Object.assign(errs, windowErrors(form))
+    if (form.weekly_offs.length >= 7) errs.weekly_offs = 'A shift needs at least one working day'
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    const body = { ...form, name: form.name.trim() }
+    for (const k of NUM_KEYS) body[k] = Number(form[k])
+    save.mutate(body)
+  }
 
   const field = (label, key, props = {}) => (
     <div>
-      <label htmlFor={`sf-${key}`} className="label">{label}</label>
-      <input id={`sf-${key}`} value={form[key]} onChange={set(key)} className="input" required {...props} />
+      <label htmlFor={`sf-${key}`} className="label label-req">{label}</label>
+      <input id={`sf-${key}`} value={form[key]} onChange={set(key)} className="input" {...props}
+        {...(props.type === 'number' ? { inputMode: props.step ? 'decimal' : 'numeric' } : {})}
+        {...invalidProps(`sf-${key}`, errors[key])} />
+      {errors[key] && <p id={`sf-${key}-error`} className="field-error" role="alert">{errors[key]}</p>}
     </div>
   )
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={(e) => { e.preventDefault(); save.mutate(form) }}
-        className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[92vh] flex flex-col">
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">{editing ? `Edit ${shift.name}` : 'New shift'}</h2>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <form onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-labelledby="sf-title"
+        className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col">
+        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
+          <div className="min-w-0">
+            <h2 id="sf-title" className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{editing ? `Edit ${shift.name}` : 'New Shift'}</h2>
             <p className="text-sm text-slate-500 mt-0.5">
               Times are 24-hour, each office's local time. A shift whose end is before its start runs overnight.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
+          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
-        <div className="overflow-y-auto px-6 py-4 space-y-5">
+        <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
           {field('Shift name', 'name', { placeholder: 'e.g. Morning', maxLength: 100 })}
 
           <fieldset>
             <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Hours</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {field('Starts', 'start_time', { type: 'time' })}
               {field('Ends', 'end_time', { type: 'time' })}
               {field('Grace (minutes)', 'grace_minutes', { type: 'number', min: 0, max: 240 })}
@@ -113,8 +190,8 @@ function ShiftModal({ shift, onClose }) {
           </fieldset>
 
           <fieldset>
-            <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Punch windows</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Punch Windows</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {field('Lunch from', 'lunch_start', { type: 'time' })}
               {field('Lunch until', 'lunch_end', { type: 'time' })}
               {field('Check-out from', 'checkout_from', { type: 'time' })}
@@ -126,7 +203,7 @@ function ShiftModal({ shift, onClose }) {
 
           <fieldset>
             <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Policies</legend>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {field('Half day below (min)', 'half_day_minutes', { type: 'number', min: 0, max: 1440 })}
               {field('Overtime after (min)', 'overtime_after_minutes', { type: 'number', min: 0, max: 1440 })}
               {field('Overtime pay ×', 'overtime_multiplier', { type: 'number', min: 1, max: 5, step: 0.25 })}
@@ -142,8 +219,8 @@ function ShiftModal({ shift, onClose }) {
           </fieldset>
 
           <fieldset>
-            <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Weekly offs</legend>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Weekly offs">
+            <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Weekly Offs</legend>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Weekly offs" aria-describedby={errors.weekly_offs ? 'sf-offs-error' : undefined}>
               {WEEKDAYS.map((d, i) => {
                 const on = form.weekly_offs.includes(i)
                 return (
@@ -155,13 +232,15 @@ function ShiftModal({ shift, onClose }) {
                 )
               })}
             </div>
+            {errors.weekly_offs && <p id="sf-offs-error" className="field-error" role="alert">{errors.weekly_offs}</p>}
           </fieldset>
+          <FormError text={error} testid="sf-error" />
         </div>
 
-        <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-100">
-          <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
+        <div className="flex flex-wrap justify-end gap-2 px-4 sm:px-6 py-4 border-t border-slate-100">
+          <button type="button" onClick={close} className="btn-secondary">Cancel</button>
           <button type="submit" disabled={save.isPending} className="btn-primary">
-            {save.isPending && <Loader2 size={15} className="animate-spin" />} {editing ? 'Save changes' : 'Create shift'}
+            {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Create Shift'}
           </button>
         </div>
       </form>
@@ -171,7 +250,7 @@ function ShiftModal({ shift, onClose }) {
 
 /* ──────────────────────────────────────────────────────── shifts list */
 
-function ShiftList({ onEdit }) {
+function ShiftList({ onEdit, onNew }) {
   const qc = useQueryClient()
   const { data: shifts = [], isLoading } = useQuery({
     queryKey: ['shifts'],
@@ -189,7 +268,15 @@ function ShiftList({ onEdit }) {
     onError: (e) => toast.error(errorText(e, 'Could not delete the shift')),
   })
 
-  if (isLoading) return <p className="text-sm text-slate-400">Loading…</p>
+  if (isLoading) return <LoadingSpinner />
+  if (!shifts.length) {
+    return (
+      <div className="card">
+        <EmptyState icon={Clock4} title="No Shifts Yet" text="Add a shift with its hours and rules; people without a roster entry use the default one."
+          action={<button type="button" onClick={onNew} className="btn-primary"><Plus size={16} /> New Shift</button>} />
+      </div>
+    )
+  }
 
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -200,7 +287,7 @@ function ShiftList({ onEdit }) {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`inline-block w-2.5 h-2.5 rounded-full border ${colourFor(s.id)}`} />
-                <h3 className="font-semibold text-slate-900 truncate">{s.name}</h3>
+                <h3 className="font-semibold text-slate-900 truncate min-w-0" title={s.name}>{s.name}</h3>
                 {s.is_default && <span className="px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700">Default</span>}
                 {s.is_night && <span className="px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700 inline-flex items-center gap-1"><Moon size={11} />Night</span>}
                 {!s.is_active && <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
@@ -213,7 +300,7 @@ function ShiftList({ onEdit }) {
               </button>
               {s.is_active && !s.is_default && (
                 <button onClick={() => update.mutate({ id: s.id, is_default: true })}
-                  className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100" title="Make default">
+                  className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100" title="Make default" aria-label={`Make ${s.name} the default`}>
                   <Star size={15} />
                 </button>
               )}
@@ -236,7 +323,7 @@ function ShiftList({ onEdit }) {
             {(s.ot_min_minutes > 0 || s.ot_round_minutes > 0) && (<><dt className="text-slate-500">Overtime counted</dt><dd className="text-slate-900">{s.ot_min_minutes > 0 ? `from ${s.ot_min_minutes} min` : 'every minute'}{s.ot_round_minutes > 0 ? `, in ${s.ot_round_minutes}-min steps` : ''}</dd></>)}
           </dl>
 
-          <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
             <div className="flex gap-1" title="Weekly offs">
               {WEEKDAYS.map((d, i) => (
                 <span key={d} className={`w-7 text-center text-[11px] py-0.5 rounded ${s.weekly_offs.includes(i)
@@ -268,6 +355,8 @@ function Roster() {
   const [start, setStart] = useState(() => mondayOf(iso(new Date())))
   const [selected, setSelected] = useState([])
   const [form, setForm] = useState({ shift_id: '', start_date: '', end_date: '' })
+  const [errors, setErrors] = useState({})
+  const setF = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
 
   const { data, isLoading } = useQuery({
     queryKey: ['roster', start],
@@ -291,7 +380,10 @@ function Roster() {
       toast.success(`${r.assigned} ${r.assigned === 1 ? 'person' : 'people'} on ${r.shift}`)
       for (const w of r.warnings || []) toast(w, { icon: '☀', duration: 8000 })
     },
-    onError: (e) => toast.error(errorText(e, 'Could not assign the shift')),
+    onError: (e) => {
+      const r = splitErrors(e, ['shift_id', 'start_date', 'end_date'], 'Could not assign the shift')
+      setErrors(r.fields); toast.error(r.toast); focusFirstError()
+    },
   })
   const weeklyOff = useMutation({
     mutationFn: (body) => api.put('/api/shifts/roster/weekly-off', body).then((r) => r.data),
@@ -307,6 +399,14 @@ function Roster() {
   const submit = (e) => {
     e.preventDefault()
     if (!selected.length) return toast.error('Select at least one person')
+    if (selected.length > 500) return toast.error('Assign at most 500 people at a time')
+    const from = form.start_date || start
+    const errs = checkForm({ ...form, start_date: from }, {
+      shift_id: { required: true, requiredText: 'Choose a shift' },
+      start_date: { required: true, label: 'From' },
+      end_date: { minDate: from, minDateText: 'The end date is before the start date' },
+    })
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     assign.mutate({
       employee_ids: selected,
       shift_id: Number(form.shift_id),
@@ -319,49 +419,54 @@ function Roster() {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={submit} className="card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_auto] items-end">
+      <form onSubmit={submit} noValidate className="card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_auto] items-start">
         <div>
-          <label htmlFor="ro-shift" className="label">Assign shift</label>
-          <select id="ro-shift" required value={form.shift_id} onChange={(e) => setForm({ ...form, shift_id: e.target.value })} className="input">
+          <label htmlFor="ro-shift" className="label label-req">Assign shift</label>
+          <select id="ro-shift" value={form.shift_id} onChange={(e) => setF('shift_id', e.target.value)} className="input" {...invalidProps('ro-shift', errors.shift_id)}>
             <option value="">Choose a shift…</option>
             {(data?.shifts || []).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start}–{s.end})</option>)}
           </select>
+          {errors.shift_id && <p id="ro-shift-error" className="field-error" role="alert">{errors.shift_id}</p>}
         </div>
         <div>
-          <label htmlFor="ro-from" className="label">From</label>
-          <input id="ro-from" type="date" value={form.start_date || start} onChange={(e) => setForm({ ...form, start_date: e.target.value })} className="input" />
+          <label htmlFor="ro-from" className="label label-req">From</label>
+          <input id="ro-from" type="date" value={form.start_date || start} onChange={(e) => setF('start_date', e.target.value)} className="input" {...invalidProps('ro-from', errors.start_date)} />
+          {errors.start_date && <p id="ro-from-error" className="field-error" role="alert">{errors.start_date}</p>}
         </div>
         <div>
           <label htmlFor="ro-to" className="label">Until <span className="font-normal text-slate-400">(empty = ongoing)</span></label>
-          <input id="ro-to" type="date" value={form.end_date} min={form.start_date || start} onChange={(e) => setForm({ ...form, end_date: e.target.value })} className="input" />
+          <input id="ro-to" type="date" value={form.end_date} min={form.start_date || start} onChange={(e) => setF('end_date', e.target.value)} className="input" {...invalidProps('ro-to', errors.end_date)} />
+          {errors.end_date && <p id="ro-to-error" className="field-error" role="alert">{errors.end_date}</p>}
         </div>
-        <button type="submit" disabled={assign.isPending} className="btn-primary">
+        <button type="submit" disabled={assign.isPending} className="btn-primary lg:mt-6">
           {assign.isPending ? <Loader2 size={15} className="animate-spin" /> : <CalendarRange size={15} />}
           Assign to {selected.length || '…'}
         </button>
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setStart(addDays(start, -7))} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50" title="Previous week" aria-label="Previous week">
             <ChevronLeft size={16} />
           </button>
-          <span className="text-sm font-medium text-slate-700 min-w-[11rem] text-center">
+          <span className="text-sm font-medium text-slate-700 sm:min-w-[11rem] text-center">
             {fmtDay(start)} – {fmtDay(addDays(start, 6))}
           </span>
           <button onClick={() => setStart(addDays(start, 7))} className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50" title="Next week" aria-label="Next week">
             <ChevronRight size={16} />
           </button>
           {start !== mondayOf(todayIso) && (
-            <button onClick={() => setStart(mondayOf(todayIso))} className="text-sm text-brand-600 hover:text-brand-700 font-medium px-2">This week</button>
+            <button onClick={() => setStart(mondayOf(todayIso))} className="text-sm text-brand-600 hover:text-brand-700 font-medium px-2">This Week</button>
           )}
         </div>
         <p className="text-xs text-slate-500">Bold = rostered; plain = default shift. Grey = weekly off; dashed = moved for that person (hover a day to change it).</p>
       </div>
 
       <div className="card overflow-x-auto scroll-thin">
-        {isLoading ? <p className="p-4 text-sm text-slate-400">Loading…</p> : (
-          <table className="w-full text-sm min-w-[760px]">
+        {isLoading ? <LoadingSpinner /> : !rows.length ? (
+          <EmptyState icon={Users} title="No People to Roster" text="Active employees show here, a week at a time." />
+        ) : (
+          <table className="w-full min-w-full sm:min-w-[760px] text-sm">
             <thead className="table-head">
               <tr>
                 <th className="px-3 py-2 text-left w-8">
@@ -381,8 +486,8 @@ function Roster() {
                     <input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.includes(r.employee_id)} onChange={() => toggle(r.employee_id)} />
                   </td>
                   <td className="px-3 py-2">
-                    <div className="font-medium text-slate-900">{r.name}</div>
-                    <div className="text-xs text-slate-500">{r.department || r.designation || '—'}</div>
+                    <div className="font-medium text-slate-900 max-w-[12rem] truncate" title={r.name}>{r.name}</div>
+                    <div className="text-xs text-slate-500 max-w-[12rem] truncate">{r.department || r.designation || '—'}</div>
                   </td>
                   {r.cells.map((c) => (
                     <td key={c.date} className="px-1.5 py-1.5" data-testid={`cell-${r.employee_id}-${c.date}`}>
@@ -397,7 +502,7 @@ function Roster() {
                           <button onClick={() => weeklyOff.mutate({ employee_id: r.employee_id, date: c.date, is_off: !c.is_off })}
                             className="text-[10px] underline text-slate-600 hover:text-brand-700"
                             aria-label={`Make ${c.date} ${c.is_off ? 'a working day' : 'an off day'} for ${r.name}`}>
-                            {c.is_off ? 'Make working' : 'Make off'}
+                            {c.is_off ? 'Make Working' : 'Make Off'}
                           </button>
                           {c.override && (
                             <button onClick={() => weeklyOff.mutate({ employee_id: r.employee_id, date: c.date, is_off: null })}
@@ -429,7 +534,7 @@ function Roster() {
 export default function Shifts() {
   const [tab, setTab] = useState('shifts')
   const [editing, setEditing] = useState(null)     // null | {} (new) | shift
-  const tabs = useMemo(() => [['shifts', 'Shifts & policies', Clock4], ['roster', 'Roster', CalendarRange]], [])
+  const tabs = useMemo(() => [['shifts', 'Shifts & Policies', Clock4], ['roster', 'Roster', CalendarRange]], [])
 
   return (
     <div className="space-y-5">
@@ -440,20 +545,20 @@ export default function Shifts() {
             Working hours and attendance rules per shift, and who works which shift. Days without a roster entry use the default shift.
           </p>
         </div>
-        <button onClick={() => setEditing({})} className="btn-primary"><Plus size={16} /> New shift</button>
+        <button onClick={() => setEditing({})} className="btn-primary"><Plus size={16} /> New Shift</button>
       </div>
 
-      <div className="flex gap-1 border-b border-slate-200" role="tablist">
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist">
         {tabs.map(([key, label, Icon]) => (
           <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`flex items-center gap-2 px-4 py-2 -mb-px text-sm font-medium border-b-2 ${tab === key
+            className={`flex shrink-0 items-center gap-2 px-4 py-2 -mb-px text-sm font-medium border-b-2 ${tab === key
               ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
             <Icon size={15} /> {label}
           </button>
         ))}
       </div>
 
-      {tab === 'shifts' ? <ShiftList onEdit={setEditing} /> : <Roster />}
+      {tab === 'shifts' ? <ShiftList onEdit={setEditing} onNew={() => setEditing({})} /> : <Roster />}
       {editing && <ShiftModal shift={editing} onClose={() => setEditing(null)} />}
     </div>
   )

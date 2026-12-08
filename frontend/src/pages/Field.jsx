@@ -7,6 +7,7 @@ import api from '../services/api'
 import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { useI18n, LanguagePicker } from '../i18n'
 import { useGeolocation } from './Punch'
 import { FieldMap, useFieldMe, useBackgroundState } from '../components/fieldCommon'
@@ -60,7 +61,7 @@ function Consent({ me }) {
   const agree = useMutation({
     mutationFn: () => api.post('/api/field/consent', { version: me.consent_version, lang }).then((r) => r.data),
     onSuccess: () => { toast.success(t('field.consent.saved')); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save your answer')),
   })
   return (
     <section className="card p-4 sm:p-5 space-y-4" aria-labelledby="field-consent-h" data-testid="field-consent">
@@ -111,7 +112,7 @@ function Status({ me }) {
   const stop = useMutation({
     mutationFn: () => api.post('/api/field/consent/withdraw').then((r) => r.data),
     onSuccess: () => { toast.success(t('field.withdrawn')); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not stop sharing the location')),
   })
   return (
     <section className="card p-4 space-y-3" data-testid="field-status">
@@ -143,17 +144,23 @@ function Status({ me }) {
   )
 }
 
+// services/field.py: a JPG, PNG or WebP photo under 5 MB
+const photoProblem = (f) => (!f ? '' : f.size > 5 * 1024 * 1024 ? 'The photo is over 5 MB' : !/^image\/(jpeg|png|webp)$/.test(f.type) ? 'A JPG, PNG or WebP photo' : '')
+
 function PhotoPick({ file, setFile, id }) {
   const { t } = useI18n()
   const ref = useRef(null)
+  const problem = photoProblem(file)
   return (
     <div>
       <label htmlFor={id} className="label">{t('field.visit.photo')}</label>
       <input ref={ref} id={id} type="file" accept="image/*" capture="environment" className="sr-only"
         onChange={(e) => setFile(e.target.files?.[0] || null)} />
-      <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => ref.current?.click()}>
-        <Camera size={15} aria-hidden="true" /> {file ? file.name : t('field.visit.photo')}
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 max-w-full" onClick={() => ref.current?.click()}
+        aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-error` : undefined}>
+        <Camera size={15} aria-hidden="true" className="shrink-0" /> <span className="truncate" title={file?.name}>{file ? file.name : t('field.visit.photo')}</span>
       </button>
+      {problem && <p id={`${id}-error`} className="field-error" role="alert">{problem}</p>}
     </div>
   )
 }
@@ -192,14 +199,15 @@ function Visit({ me }) {
       return api.post('/api/field/visits/start', f).then((r) => r.data)
     },
     onSuccess: () => { toast.success(t('field.visit.started')); reset(); refresh() },
-    onError: (e) => toast.error(errorText(e), { duration: 6000 }),
+    onError: (e) => toast.error(errorText(e, 'Could not start the visit'), { duration: 6000 }),
   })
   const end = useMutation({
     mutationFn: () => api.post(`/api/field/visits/${me.open_visit.id}/end`, form()).then((r) => r.data),
     onSuccess: () => { toast.success(t('field.visit.ended')); reset(); refresh() },
-    onError: (e) => toast.error(errorText(e), { duration: 6000 }),
+    onError: (e) => toast.error(errorText(e, 'Could not end the visit'), { duration: 6000 }),
   })
   const busy = start.isPending || end.isPending
+  const badPhoto = !!photoProblem(photo)
   const gpsLine = geo.error || (fix ? t('field.visit.accuracy', { distance: dist(fix.accuracy) }) : t('field.visit.finding'))
 
   if (!me.open_visit && !me.on_duty) {
@@ -215,7 +223,7 @@ function Visit({ me }) {
       <h2 id="field-visit-h" className="font-semibold text-slate-900">{t('field.visit.title')}</h2>
       <p className={`text-xs ${geo.error ? 'text-red-700' : 'text-slate-500'}`} data-testid="field-gps">{gpsLine}</p>
       {me.open_visit ? (
-        <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800 font-medium" data-testid="field-open-visit">
+        <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800 font-medium [overflow-wrap:anywhere]" data-testid="field-open-visit">
           {t('field.visit.at', { place: me.open_visit.place, time: me.open_visit.start })}
         </p>
       ) : (
@@ -230,7 +238,7 @@ function Visit({ me }) {
           </div>
           {placeId === 'new' && (
             <>
-              <div><label htmlFor="fv-name" className="label">{t('field.visit.new_name')}</label>
+              <div><label htmlFor="fv-name" className="label label-req">{t('field.visit.new_name')}</label>
                 <input id="fv-name" className="input" value={name} maxLength={150} onChange={(e) => setName(e.target.value)} /></div>
               <div><label htmlFor="fv-address" className="label">{t('field.visit.address')}</label>
                 <input id="fv-address" className="input" value={address} maxLength={300} onChange={(e) => setAddress(e.target.value)} /></div>
@@ -244,12 +252,12 @@ function Visit({ me }) {
         <PhotoPick id="fv-photo" file={photo} setFile={setPhoto} />
       </div>
       {me.open_visit ? (
-        <button type="button" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={busy} onClick={() => end.mutate()} data-testid="field-end">
+        <button type="button" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={busy || badPhoto} onClick={() => end.mutate()} data-testid="field-end">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Square size={15} aria-hidden="true" />} {t('field.visit.end')}
         </button>
       ) : (
         <button type="button" className="btn-primary min-h-11 w-full sm:w-auto justify-center" data-testid="field-start"
-          disabled={busy || !fix || !placeId || (placeId === 'new' && name.trim().length < 2)}
+          disabled={busy || badPhoto || !fix || !placeId || (placeId === 'new' && name.trim().length < 2)}
           onClick={() => (placeId ? start.mutate() : toast.error(t('field.visit.need_place')))}>
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />} {t('field.visit.start')}
         </button>
@@ -273,11 +281,11 @@ function Today({ me }) {
           {visits.map((v) => (
             <li key={v.id} className="flex gap-3">
               <span className="w-24 tabular-nums text-slate-500" dir="ltr">{v.start}–{v.end || ''}</span>
-              <span className="flex-1 text-slate-800">{v.place}{v.status === 'open' && <span className="text-emerald-700"> · {t('field.today.open')}</span>}</span>
+              <span className="flex-1 min-w-0 text-slate-800 [overflow-wrap:anywhere]">{v.place}{v.status === 'open' && <span className="text-emerald-700"> · {t('field.today.open')}</span>}</span>
             </li>
           ))}
         </ol>
-      ) : <p className="text-sm text-slate-500">{t('field.today.none')}</p>}
+      ) : <EmptyState icon={MapPinned} title={t('field.today.none')} compact />}
       <p className="text-xs font-medium text-slate-600">{t('field.today.map')}</p>
       <FieldMap points={day.data?.points || []} visits={day.data?.visits || []} tileUrl={me.settings.tile_url}
         attribution={me.settings.tile_attribution} className="h-64" testId="field-my-map" />
@@ -303,16 +311,16 @@ function Mileage({ me }) {
       qc.invalidateQueries({ queryKey: ['field-mileage'] })
       qc.invalidateQueries({ queryKey: ['expense-claims'] })
     },
-    onError: (e) => toast.error(errorText(e), { duration: 6000 }),
+    onError: (e) => toast.error(errorText(e, 'Could not add the distance'), { duration: 6000 }),
   })
   if (m && m.enabled === false) return null
   return (
     <section className="card p-4 space-y-3" aria-labelledby="field-km-h" data-testid="field-mileage">
       <h2 id="field-km-h" className="font-semibold text-slate-900 flex items-center gap-2"><Receipt size={16} className="text-brand-600" aria-hidden="true" /> {t('field.km.title')}</h2>
       {m && <p className="text-sm text-slate-700">{t('field.km.text', { km: m.km, claimed: m.claimed_km })}</p>}
-      <div className="grid gap-3 sm:grid-cols-4 items-end">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
         <div><label htmlFor="fk-day" className="label">{t('field.km.day')}</label>
-          <input id="fk-day" type="date" className="input" value={day} max={me.today} onChange={(e) => { setDay(e.target.value); setKm('') }} /></div>
+          <input id="fk-day" type="date" className="input" value={day} max={me.today} aria-invalid={day > me.today ? true : undefined} onChange={(e) => { setDay(e.target.value); setKm('') }} /></div>
         <div><label htmlFor="fk-km" className="label">{t('field.km.km')}</label>
           <input id="fk-km" type="number" inputMode="decimal" min={0.1} max={5000} step="any" dir="ltr" className="input" value={kmValue} onChange={(e) => setKm(e.target.value)} /></div>
         <div><label htmlFor="fk-vehicle" className="label">{t('field.km.vehicle')}</label>

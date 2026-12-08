@@ -34,7 +34,7 @@ test.afterAll(async () => {
 
 test('a manager approves from the Inbox and the badge goes down', async ({ page, loginAs }) => {
   const w = await apiAs(worker.creds)
-  const day = new Date(Date.UTC(2032, 2, 1 + Math.floor(Math.random() * 20)))
+  const day = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 2 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 20)))   // leave is booked up to 31 Dec next year
   while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() + 1)
   const iso = day.toISOString().slice(0, 10)
   const lv = await (await w.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso, end_date: iso,
@@ -83,7 +83,7 @@ test('HR adds a custom field and it shows on the employee form', async ({ page, 
   await expect(page.getByTestId(`custom-field-${field.key}`)).toBeVisible()
 
   await page.goto('/employees')
-  await page.getByRole('button', { name: /Create user/ }).click()
+  await page.getByRole('button', { name: /Create user/i }).click()
   await expect(page.getByTestId('more-details')).toBeVisible()
   await expect(page.locator(`#cf-input-${field.key}`)).toBeVisible()
 })

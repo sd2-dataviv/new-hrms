@@ -1,5 +1,5 @@
 // 26 D smoke: salary structures (the 3 starters), the CTC calculator, and the employee page's salary card.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, ensureDepartment } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 let admin, worker, staffId
@@ -8,6 +8,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
+  await ensureDepartment(admin, `Fitting ${TAG}`)
   const s = await admin.get('/api/salary/structures?include_inactive=true')
   expect(s.ok(), await s.text()).toBeTruthy()
   staffId = (await s.json()).find((x) => /^Staff/.test(x.name))?.id

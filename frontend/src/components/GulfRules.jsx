@@ -48,9 +48,9 @@ export function gulfRulesBody(rules, country = 'AE') {
   return out
 }
 
-const Num = ({ k, label, rules, set, step = 0.25 }) => (
-  <div><label className="label text-xs" htmlFor={`gr-${k}`}>{label}</label>
-    <input id={`gr-${k}`} type="number" min="0" step={step} className="input py-1" value={rules[k] ?? ''} onChange={(e) => set(k, e.target.value)} /></div>
+const Num = ({ k, label, rules, set, step = 0.25, max }) => (
+  <div className="min-w-0"><label className="label text-xs" htmlFor={`gr-${k}`}>{label}</label>
+    <input id={`gr-${k}`} type="number" min="0" max={max} step={step} inputMode="decimal" className="input py-1" value={rules[k] ?? ''} onChange={(e) => set(k, e.target.value)} /></div>
 )
 
 /* Overtime, Ramadan, the midday ban, end-of-service, social insurance, WPS,
@@ -69,7 +69,7 @@ export default function GulfRules({ country, rules, set }) {
   const setRow = (key, list, i, k, v) => set(key, list.map((p, j) => (j === i ? { ...p, [k]: v } : p)))
   return (
     <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3" data-testid="gulf-rules">
-      <legend className="px-1 text-xs font-semibold text-slate-600">Country rules ({COUNTRY_NAMES[country] || country})</legend>
+      <legend className="px-1 text-xs font-semibold text-slate-600">Country Rules ({COUNTRY_NAMES[country] || country})</legend>
       <div>
         <p className="text-xs font-semibold text-slate-500 mb-1">Overtime</p>
         {ksa ? (
@@ -78,7 +78,7 @@ export default function GulfRules({ country, rules, set }) {
             <Num k="ot_max_yearly_hours" label="At most h a year" rules={rules} set={set} step={10} />
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <Num k="ot_multiplier" label="Normal (×)" rules={rules} set={set} />
             <Num k="ot_night_multiplier" label={`${rules.ot_night_start || '22:00'}–${rules.ot_night_end || '04:00'} (×)`} rules={rules} set={set} />
             <Num k="ot_rest_day_multiplier" label="Rest day (×)" rules={rules} set={set} />
@@ -87,9 +87,9 @@ export default function GulfRules({ country, rules, set }) {
             {tiered && (
               <div className="grid grid-cols-2 gap-1">
                 <div><label className="label text-xs" htmlFor="gr-ot_night_start">Night from</label>
-                  <input id="gr-ot_night_start" className="input py-1" value={rules.ot_night_start || ''} onChange={(e) => set('ot_night_start', e.target.value)} /></div>
+                  <input id="gr-ot_night_start" className="input py-1" maxLength={5} placeholder="22:00" value={rules.ot_night_start || ''} onChange={(e) => set('ot_night_start', e.target.value)} /></div>
                 <div><label className="label text-xs" htmlFor="gr-ot_night_end">to</label>
-                  <input id="gr-ot_night_end" className="input py-1" value={rules.ot_night_end || ''} onChange={(e) => set('ot_night_end', e.target.value)} /></div>
+                  <input id="gr-ot_night_end" className="input py-1" maxLength={5} placeholder="04:00" value={rules.ot_night_end || ''} onChange={(e) => set('ot_night_end', e.target.value)} /></div>
               </div>
             )}
           </div>
@@ -111,14 +111,14 @@ export default function GulfRules({ country, rules, set }) {
             <button type="button" className="p-1 text-slate-400" aria-label={`Remove Ramadan ${i + 1}`} onClick={() => set('ramadan_periods', periods.filter((_, j) => j !== i))}><X size={14} /></button>
           </div>
         ))}
-        <button type="button" className="btn-secondary text-xs mt-2" onClick={() => set('ramadan_periods', [...periods, { start: '', end: '' }])}><Plus size={13} /> Ramadan dates</button>
+        <button type="button" className="btn-secondary text-xs mt-2" onClick={() => set('ramadan_periods', [...periods, { start: '', end: '' }])}><Plus size={13} /> Ramadan Dates</button>
       </div>
       <div>
-        <p className="text-xs font-semibold text-slate-500 mb-1">Midday ban (outdoor work)</p>
-        <div className="grid grid-cols-4 gap-2">
+        <p className="text-xs font-semibold text-slate-500 mb-1">Midday Ban (Outdoor Work)</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[['from', 'From (MM-DD)'], ['to', 'To (MM-DD)'], ['start', 'Start'], ['end', 'End']].map(([k, l]) => (
             <div key={k}><label className="label text-xs" htmlFor={`gr-ban-${k}`}>{l}</label>
-              <input id={`gr-ban-${k}`} className="input py-1" value={ban[k]} onChange={(e) => setBan(k, e.target.value)} /></div>
+              <input id={`gr-ban-${k}`} className="input py-1" maxLength={5} value={ban[k]} onChange={(e) => setBan(k, e.target.value)} /></div>
           ))}
         </div>
         <select aria-label="Midday ban roster rule" className="input py-1 mt-2" value={rules.midday_ban_mode} onChange={(e) => set('midday_ban_mode', e.target.value)}>
@@ -128,7 +128,7 @@ export default function GulfRules({ country, rules, set }) {
 
       {tiered && (
         <div data-testid="eosb-rules">
-          <p className="text-xs font-semibold text-slate-500 mb-1">End-of-service benefit</p>
+          <p className="text-xs font-semibold text-slate-500 mb-1">End-of-service Benefit</p>
           <div className="space-y-1">
             {tiers.map((t, i) => {
               const last = i === tiers.length - 1
@@ -144,7 +144,7 @@ export default function GulfRules({ country, rules, set }) {
             })}
             <button type="button" className="btn-secondary text-xs" onClick={() => set('eosb_tiers', [...tiers.slice(0, -1), { years: '', days: '' }, ...(tiers.length ? tiers.slice(-1) : [{ years: null, days: 30 }])])}><Plus size={13} /> Tier</button>
           </div>
-          <div className="grid grid-cols-3 gap-2 mt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
             <Num k="eosb_day_divisor" label="A day = wage ÷" rules={rules} set={set} step="any" />
             <Num k="eosb_min_years" label="Needs years of service" rules={rules} set={set} step={0.5} />
             <Num k="eosb_cap_months" label="Cap (months' wage, 0 = none)" rules={rules} set={set} step={1} />
@@ -157,7 +157,7 @@ export default function GulfRules({ country, rules, set }) {
               <button type="button" className="p-1 text-slate-400" aria-label={`Remove resignation rule ${i + 1}`} onClick={() => set('eosb_resignation', resign.filter((_, j) => j !== i))}><X size={14} /></button>
             </div>
           ))}
-          <button type="button" className="btn-secondary text-xs mt-1" onClick={() => set('eosb_resignation', [...resign, { under_years: '', share: '' }])}><Plus size={13} /> Resignation rule</button>
+          <button type="button" className="btn-secondary text-xs mt-1" onClick={() => set('eosb_resignation', [...resign, { under_years: '', share: '' }])}><Plus size={13} /> Resignation Rule</button>
           <div className="space-y-1 mt-2">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!rules.eosb_includes_housing} onChange={(e) => set('eosb_includes_housing', e.target.checked)} /> On basic + housing</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!rules.eosb_nationals} onChange={(e) => set('eosb_nationals', e.target.checked)} /> {NATIONALS[country]} staff get it too (otherwise their pension covers it)</label>
@@ -168,16 +168,16 @@ export default function GulfRules({ country, rules, set }) {
 
       {tiered && (
         <div data-testid="si-rules">
-          <p className="text-xs font-semibold text-slate-500 mb-1">Social insurance (% a month)</p>
+          <p className="text-xs font-semibold text-slate-500 mb-1">Social Insurance (% a Month)</p>
           <div className="space-y-2">
             {si.map((t, i) => (
-              <div key={i} className="rounded border border-slate-100 p-2 grid grid-cols-4 gap-2">
+              <div key={i} className="rounded border border-slate-100 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <input aria-label={`Insurance ${i + 1} name`} className="input py-1 col-span-2" value={t.label || ''} onChange={(e) => setRow('si_items', si, i, 'label', e.target.value)} />
                 <select aria-label={`Insurance ${i + 1} applies to`} className="input py-1" value={t.applies || 'all'} onChange={(e) => setRow('si_items', si, i, 'applies', e.target.value)}>
                   <option value="nationals">{NATIONALS[country]} staff</option><option value="others">Expats</option><option value="all">Everyone</option></select>
                 <button type="button" className="p-1 text-slate-400 justify-self-end" aria-label={`Remove insurance ${i + 1}`} onClick={() => set('si_items', si.filter((_, j) => j !== i))}><X size={14} /></button>
-                <input aria-label={`Insurance ${i + 1} employee %`} type="number" min="0" step="any" className="input py-1" placeholder="employee %" value={t.employee_percent ?? ''} onChange={(e) => setRow('si_items', si, i, 'employee_percent', e.target.value)} />
-                <input aria-label={`Insurance ${i + 1} employer %`} type="number" min="0" step="any" className="input py-1" placeholder="employer %" value={t.employer_percent ?? ''} onChange={(e) => setRow('si_items', si, i, 'employer_percent', e.target.value)} />
+                <input aria-label={`Insurance ${i + 1} employee %`} type="number" min="0" max="100" step="any" inputMode="decimal" className="input py-1" placeholder="employee %" value={t.employee_percent ?? ''} onChange={(e) => setRow('si_items', si, i, 'employee_percent', e.target.value)} />
+                <input aria-label={`Insurance ${i + 1} employer %`} type="number" min="0" max="100" step="any" inputMode="decimal" className="input py-1" placeholder="employer %" value={t.employer_percent ?? ''} onChange={(e) => setRow('si_items', si, i, 'employer_percent', e.target.value)} />
                 <select aria-label={`Insurance ${i + 1} wage`} className="input py-1" value={t.wage || 'basic_housing'} onChange={(e) => setRow('si_items', si, i, 'wage', e.target.value)}>
                   <option value="basic_housing">on basic + housing</option><option value="basic">on basic</option></select>
                 <input aria-label={`Insurance ${i + 1} cap`} type="number" min="0" step="1" className="input py-1" placeholder="cap (0 none)" value={t.cap ?? ''} onChange={(e) => setRow('si_items', si, i, 'cap', e.target.value)} />
@@ -185,13 +185,13 @@ export default function GulfRules({ country, rules, set }) {
                 <input aria-label={`Insurance ${i + 1} to years`} type="number" min="0" step="1" className="input py-1" placeholder="before year" value={t.to_years ?? ''} onChange={(e) => setRow('si_items', si, i, 'to_years', e.target.value)} />
               </div>
             ))}
-            <button type="button" className="btn-secondary text-xs" onClick={() => set('si_items', [...si, { label: '', applies: 'nationals', employee_percent: '', employer_percent: '', wage: 'basic_housing', min: 0, cap: 0 }])}><Plus size={13} /> Insurance line</button>
+            <button type="button" className="btn-secondary text-xs" onClick={() => set('si_items', [...si, { label: '', applies: 'nationals', employee_percent: '', employer_percent: '', wage: 'basic_housing', min: 0, cap: 0 }])}><Plus size={13} /> Insurance Line</button>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        {!ksa ? <Num k="nationals_target_percent" label={uae ? 'Emiratisation target %' : `${NATIONALS[country]} staff target %`} rules={rules} set={set} step={0.5} /> : <div />}
+        {!ksa ? <Num k="nationals_target_percent" label={uae ? 'Emiratisation target %' : `${NATIONALS[country]} staff target %`} rules={rules} set={set} step={0.5} max={100} /> : <div />}
         <div><label className="label text-xs" htmlFor="gr-nationals_scope">Nationals share of</label>
           <select id="gr-nationals_scope" className="input py-1" value={rules.nationals_scope} onChange={(e) => set('nationals_scope', e.target.value)}>
             <option value="all">All staff</option><option value="skilled">Skilled staff</option></select></div>
@@ -207,7 +207,7 @@ export default function GulfRules({ country, rules, set }) {
         </div>
       )}
       {PAYER.includes(country) && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div><label className="label text-xs" htmlFor="gr-wps_payer_id">WPS: {country === 'QA' ? 'establishment id' : 'CR number'}</label>
             <input id="gr-wps_payer_id" className="input py-1 font-mono" maxLength={30} value={rules.wps_payer_id || ''} onChange={(e) => set('wps_payer_id', e.target.value)} /></div>
           <div><label className="label text-xs" htmlFor="gr-wps_payer_bank">WPS: payer bank</label>

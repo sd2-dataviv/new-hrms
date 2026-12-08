@@ -76,13 +76,19 @@ class McpToolbox:
             raise ToolError(f"{name} took longer than {timeout or settings.AI_TOOL_TIMEOUT_SECONDS} s")
         except Exception as err:            # noqa: BLE001
             raise ToolError(f"{name} failed: {type(err).__name__}: {err}")
+        is_error = bool(getattr(res, "is_error", False))
+        text = "\n".join(getattr(c, "text", "") or "" for c in (getattr(res, "content", None) or []))
         data = getattr(res, "data", None)
         if data is None:
             data = getattr(res, "structured_content", None)
         if data is None:
-            texts = [getattr(c, "text", "") for c in (getattr(res, "content", None) or [])]
-            data = {"status": "ERROR" if getattr(res, "is_error", False) else "SUCCESS", "data": "\n".join(texts)}
-        return data if isinstance(data, dict) else {"status": "SUCCESS", "data": data}
+            data = {"status": "ERROR" if is_error else "SUCCESS", "data": text}
+        data = data if isinstance(data, dict) else {"status": "SUCCESS", "data": data}
+        if is_error:                        # the error text goes to the trace, not only to data
+            status = str(data.get("status") or "ERROR")
+            data = {**data, "status": "ERROR" if status.upper() == "SUCCESS" else status,
+                    "message": data.get("message") or text or f"{name} failed"}
+        return data
 
 
 def _short(text: str | None, limit: int = 240) -> str:

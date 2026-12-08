@@ -27,7 +27,7 @@ PIPs:
   POST /performance/pips/{id}/letter             HR: the PIP letter
 HR:
   GET/POST /performance/templates, PUT /performance/templates/{id}
-  GET/POST /performance/cycles, GET/PUT /performance/cycles/{id}
+  GET/POST /performance/cycles, GET/PUT/DELETE /performance/cycles/{id}   (DELETE: drafts only)
   GET  /performance/cycles/{id}/preview          who would get a form, who is left out and why
   POST /performance/cycles/{id}/launch|release|close
   GET  /performance/cycles/{id}/calibration      the 9-box, the distribution, warnings (HR and department heads)
@@ -74,6 +74,7 @@ class CycleIn(BaseModel):
     department_ids: list[int] = []
     worker_type: str = "all"
     joined_before: Optional[date] = None
+    min_tenure_days: Optional[int] = Field(None, ge=0, le=3650)
     self_review: bool = True
     self_due: Optional[date] = None
     peer_due: Optional[date] = None
@@ -386,6 +387,12 @@ def get_cycle(cid: int, db: Session = Depends(get_db), current_user: Employee = 
 def update_cycle(cid: int, body: CycleIn, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
     c = svc.save_cycle(db, current_user, _cycle(db, cid), body.model_dump(exclude_unset=True))
     return svc.cycle_view(db, c, with_forms=True)
+
+
+@router.delete("/cycles/{cid}", status_code=204)
+def delete_cycle(cid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
+    svc.delete_cycle(db, current_user, _cycle(db, cid), request=request)
+    return Response(status_code=204)
 
 
 @router.get("/cycles/{cid}/preview")

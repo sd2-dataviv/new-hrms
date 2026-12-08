@@ -8,6 +8,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, ProgressBar } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
+import { checkForm, checkField, confirmDiscard } from '../services/validate'
 import {
   useOkrMeta, useRefresh, ObjectiveCard, LevelBadge, ConfidenceBadge, ObjectiveStatus, alignOptions, focusFirst, LEVELS,
 } from '../components/okrCommon'
@@ -26,6 +28,8 @@ function ObjectiveForm({ meta, period, onDone }) {
   const [f, setF] = useState({ title: '', description: '', level: 'personal', owner_id: '', department_id: '', parent_id: '',
     period: period || meta.current_period, draft: false })
   const [krs, setKrs] = useState([NEW_KR(), NEW_KR()])
+  const dirty = !!(f.title.trim() || f.description.trim() || krs.some((r) => r.title.trim() || r.target_value !== '' || r.unit.trim()))
+  const close = () => { if (confirmDiscard(dirty)) onDone() }
   const [errors, setErrors] = useState({})
   const [formErr, setFormErr] = useState('')
   const tree = useQuery({
@@ -52,14 +56,17 @@ function ObjectiveForm({ meta, period, onDone }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (f.title.trim().length < 3) errs.title = 'What do you want to achieve? (at least 3 letters)'
-    if (f.level === 'department' && !f.department_id) errs.department_id = 'Choose the department'
+    const errs = checkForm(f, {
+      title: { required: true, min: 3, max: 200, requiredText: 'What do you want to achieve? (at least 3 letters)' },
+      ...(f.level === 'department' ? { department_id: { required: true, requiredText: 'Choose the department' } } : {}),
+    })
     const rows = krs.filter((r) => r.title.trim() || r.target_value !== '')
     rows.forEach((r) => {
       const i = krs.indexOf(r)
-      if (r.title.trim().length < 3) errs[`key_results.${i}.title`] = 'What will you measure?'
+      const t = checkField(r.title, { required: true, min: 3, max: 200, requiredText: 'What will you measure?' })
+      if (t) errs[`key_results.${i}.title`] = t
       if (!(Number(r.target_value) > 0)) errs[`key_results.${i}.target_value`] = 'A number above 0'
+      if (r.weight !== '' && !(Number(r.weight) > 0 && Number(r.weight) <= 10)) errs[`key_results.${i}.weight`] = 'Weight: more than 0, up to 10'
     })
     if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, [...FIELD_ORDER, ...krOrder], idOf); return }
     setFormErr('')
@@ -75,13 +82,13 @@ function ObjectiveForm({ meta, period, onDone }) {
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4" data-testid="okr-new-form">
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold text-slate-900 me-auto">New objective</h2>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onDone} aria-label="Close the form">
+        <h2 className="font-semibold text-slate-900 me-auto">New Objective</h2>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} aria-label="Close the form">
           <X size={15} aria-hidden="true" /> Close
         </button>
       </div>
       <div>
-        <label htmlFor={idOf('title')} className="label">Objective: what do you want to achieve?</label>
+        <label htmlFor={idOf('title')} className="label label-req">Objective: what do you want to achieve?</label>
         <input id={idOf('title')} className="input min-h-11" value={f.title} maxLength={200} dir="auto" data-testid="okr-new-title"
           onChange={(e) => set('title', e.target.value)} placeholder="e.g. Cut rejects on line 2" {...errProps(idOf('title'), errors.title)} />
         <FieldError id={`${idOf('title')}-error`} text={errors.title} />
@@ -110,7 +117,7 @@ function ObjectiveForm({ meta, period, onDone }) {
         </div>
         {f.level === 'department' && (
           <div>
-            <label htmlFor={idOf('department_id')} className="label">Department</label>
+            <label htmlFor={idOf('department_id')} className="label label-req">Department</label>
             <select id={idOf('department_id')} className="input min-h-11" value={f.department_id}
               onChange={(e) => set('department_id', e.target.value)} {...errProps(idOf('department_id'), errors.department_id)}>
               <option value="">Choose…</option>
@@ -161,10 +168,10 @@ function ObjectiveForm({ meta, period, onDone }) {
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <div>
                 <label htmlFor={idOf(`key_results.${i}.target_value`)} className="text-xs text-slate-600">Target</label>
-                <input id={idOf(`key_results.${i}.target_value`)} className="input min-h-11" inputMode="decimal" dir="ltr" value={r.target_value}
+                <input id={idOf(`key_results.${i}.target_value`)} className="input min-h-11" type="number" min={0} step="any" inputMode="decimal" dir="ltr" value={r.target_value}
                   onChange={(e) => setKr(i, 'target_value', e.target.value)} data-testid={`okr-new-kr-target-${i}`}
                   {...errProps(idOf(`key_results.${i}.target_value`), errors[`key_results.${i}.target_value`])} />
                 <FieldError id={`${idOf(`key_results.${i}.target_value`)}-error`} text={errors[`key_results.${i}.target_value`]} />
@@ -176,7 +183,7 @@ function ObjectiveForm({ meta, period, onDone }) {
               </div>
               <div>
                 <label htmlFor={idOf(`key_results.${i}.weight`)} className="text-xs text-slate-600">Weight</label>
-                <input id={idOf(`key_results.${i}.weight`)} className="input min-h-11" inputMode="decimal" dir="ltr" value={r.weight}
+                <input id={idOf(`key_results.${i}.weight`)} className="input min-h-11" type="number" min={0} max={10} step="any" inputMode="decimal" dir="ltr" value={r.weight}
                   onChange={(e) => setKr(i, 'weight', e.target.value)}
                   {...errProps(idOf(`key_results.${i}.weight`), errors[`key_results.${i}.weight`])} />
                 <FieldError id={`${idOf(`key_results.${i}.weight`)}-error`} text={errors[`key_results.${i}.weight`]} />
@@ -186,7 +193,7 @@ function ObjectiveForm({ meta, period, onDone }) {
         ))}
         {krs.length < 10 && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setKrs((x) => [...x, NEW_KR()])} data-testid="okr-new-add-kr">
-            <Plus size={15} aria-hidden="true" /> Another key result
+            <Plus size={15} aria-hidden="true" /> Another Key Result
           </button>
         )}
       </fieldset>
@@ -197,7 +204,7 @@ function ObjectiveForm({ meta, period, onDone }) {
       <FormError text={formErr} testid="okr-new-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid="okr-new-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Save objective
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Objective'}
         </button>
       </div>
     </form>
@@ -238,14 +245,14 @@ function TreeNode({ n, depth = 0 }) {
   )
 }
 
-function ListTab({ scope, period, empty }) {
+function ListTab({ scope, period, empty, action }) {
   const q = useQuery({
     queryKey: ['okrs', scope, period],
     queryFn: () => api.get('/api/okrs', { params: { scope, period } }).then((r) => r.data),
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the objectives" testId="okr-load-error" />
-  if (!q.data.length) return <div className="card p-8 text-center text-sm text-slate-600" data-testid={`okr-empty-${scope}`}><Target size={26} className="mx-auto text-slate-300 mb-2" aria-hidden="true" />{empty}</div>
+  if (!q.data.length) return <div className="card"><EmptyState icon={Target} title={empty[0]} text={empty[1]} action={action} testid={`okr-empty-${scope}`} /></div>
   if (scope !== 'team') return <ul className="space-y-3" data-testid={`okr-list-${scope}`}>{q.data.map((o) => <ObjectiveCard key={o.id} o={o} showOwner={scope !== 'mine'} />)}</ul>
   const byOwner = {}
   for (const o of q.data) (byOwner[o.owner?.id] ||= { owner: o.owner, rows: [] }).rows.push(o)
@@ -268,7 +275,7 @@ function TreeTab({ period }) {
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the objectives" testId="okr-tree-error" />
-  if (!q.data.roots.length) return <div className="card p-8 text-center text-sm text-slate-600" data-testid="okr-tree-empty"><Network size={26} className="mx-auto text-slate-300 mb-2" aria-hidden="true" />No objectives for {period} yet.</div>
+  if (!q.data.roots.length) return <div className="card"><EmptyState icon={Network} title="No Objectives Yet" text={`No objectives for ${period} yet.`} testid="okr-tree-empty" /></div>
   return (
     <div className="card p-4 overflow-hidden">
       <p className="text-xs text-slate-500 mb-2">{q.data.count} objective{q.data.count === 1 ? '' : 's'} you can see · company → department → team → personal</p>
@@ -281,7 +288,7 @@ export default function Okrs() {
   const meta = useOkrMeta()
   const [params, setParams] = useSearchParams()
   const [adding, setAdding] = useState(params.get('new') === '1')
-  const tabs = [['mine', 'My objectives'], ...(meta.data?.is_manager || meta.data?.is_hr ? [['team', 'My team']] : []), ['company', 'Company tree']]
+  const tabs = [['mine', 'My Objectives'], ...(meta.data?.is_manager || meta.data?.is_hr ? [['team', 'My Team']] : []), ['company', 'Company Tree']]
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'mine'
   const period = params.get('period') || meta.data?.current_period
   const setParam = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }) }
@@ -296,13 +303,13 @@ export default function Okrs() {
         </div>
         {!adding && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setAdding(true)} data-testid="okr-new">
-            <Plus size={15} aria-hidden="true" /> New objective
+            <Plus size={15} aria-hidden="true" /> New Objective
           </button>
         )}
       </div>
       {adding && <ObjectiveForm meta={meta.data} period={period} onDone={() => { setAdding(false); setParam('new', null) }} />}
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex border-b border-slate-200 overflow-x-auto max-w-full me-auto" role="tablist" aria-label="OKRs">
+        <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap max-w-full me-auto" role="tablist" aria-label="OKRs">
           {tabs.map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`okr-tab-${key}`}
               onClick={() => setParam('tab', key === 'mine' ? null : key)}
@@ -319,8 +326,9 @@ export default function Okrs() {
           </select>
         </div>
       </div>
-      {tab === 'mine' && <ListTab scope="mine" period={period} empty="No objectives yet. Start with one: what do you want to get done this quarter?" />}
-      {tab === 'team' && <ListTab scope="team" period={period} empty="Your team has no objectives for this period yet." />}
+      {tab === 'mine' && <ListTab scope="mine" period={period} empty={['No Objectives Yet', 'Start with one: what do you want to get done this quarter?']}
+        action={!adding ? <button type="button" className="btn-primary" onClick={() => setAdding(true)}><Plus size={15} aria-hidden="true" /> New Objective</button> : null} />}
+      {tab === 'team' && <ListTab scope="team" period={period} empty={['No Team Objectives Yet', 'Your team has no objectives for this period yet.']} />}
       {tab === 'company' && <TreeTab period={period} />}
     </div>
   )

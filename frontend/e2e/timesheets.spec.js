@@ -107,7 +107,7 @@ test('the manager signs off last month; it is locked until HR reopens it', async
   const row = page.getByTestId(`ts-row-${worker.id}`)
   await expect(row).toContainText('Open')
   await row.getByLabel(`Select ${worker.name}`).check()
-  await page.getByRole('button', { name: /Sign off 1/ }).click()
+  await page.getByRole('button', { name: /Sign Off 1/ }).click()
   await expect(page.getByText('Signed off 1 timesheet')).toBeVisible()
   await expect(row).toContainText(`Signed by ${boss.name}`)
   await expect(page.getByRole('button', { name: /Reopen/ })).toHaveCount(0)      // managers can't reopen

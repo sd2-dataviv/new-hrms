@@ -118,6 +118,11 @@ def save_payee(db: Session, hr: Employee, data: dict, p: Payee | None = None, re
         if c not in CATEGORIES:
             raise _err(["category"], "Contract work, professional or technical fees")
         p.category = c
+    if data.get("gstin"):
+        from app.routers.agencies import GSTIN
+        data = {**data, "gstin": str(data["gstin"]).strip().upper()}
+        if not GSTIN.match(data["gstin"]):
+            raise _err(["gstin"], "GSTIN must be 15 characters, e.g. 27AAPFU0939F1ZV")
     for k in ("email", "phone", "gstin", "bank_name", "notes"):
         if k in data:
             setattr(p, k, (str(data[k] or "").strip()[:120]) or None)
@@ -177,7 +182,7 @@ def add_certificate(db: Session, hr: Employee, p: Payee, data: dict) -> dict:
 
 def _year_bills(db: Session, payee_id: int, tax_year: int, exclude_id: int | None) -> list[PayeeBill]:
     first, last = date(tax_year, 4, 1), date(tax_year + 1, 3, 31)
-    rows = (db.query(PayeeBill).filter(PayeeBill.payee_id == payee_id, PayeeBill.status.in_(LIVE),
+    rows = (db.query(PayeeBill).filter(PayeeBill.payee_id == payee_id, PayeeBill.status.in_(("draft", *LIVE)),
                                        PayeeBill.bill_date >= first, PayeeBill.bill_date <= last).all())
     return [b for b in rows if b.id != exclude_id]
 
@@ -189,7 +194,7 @@ def compute_tds(db: Session, p: Payee, category: str, amount: float, bill_date: 
     r = rate_for(db, ty, category, p.payee_type)
     earlier = _year_bills(db, p.id, ty, exclude_id)
     year_before = round(sum(b.amount for b in earlier if b.category == category), 2)
-    untaxed = round(sum(b.amount for b in earlier if b.category == category and not b.tds), 2)
+    untaxed = round(sum(b.amount for b in earlier if b.category == category and not b.tds and b.status in LIVE), 2)
     over_single = r.single_limit is not None and amount > r.single_limit
     crosses = r.yearly_limit is not None and year_before + amount > r.yearly_limit
     if not (over_single or crosses):

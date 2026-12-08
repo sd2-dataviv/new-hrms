@@ -150,10 +150,6 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     unpaid_days = 0.0
     not_yet = []
     for d, (st, log) in statuses.items():
-        if st.status in ("absent", "not_checked_in", "upcoming") and log is not None and log.active_minutes:
-            # The desktop agent reported work but no check-in time: a day present
-            st = attendance_status.DayStatus("present")
-            statuses[d] = (st, log)
         if joined and d < joined:                                       # Phase 11 D: not employed yet
             before_join.append(d)
             continue
@@ -451,6 +447,8 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         # (a year whose slabs are not confirmed yet is shown once, on the income tax settings, not per payslip)
         if basis == "stipend" and not rules.get("stipend_tds", True):
             tds = 0.0
+        if gross_salary <= 0:                     # 37 A6: nothing earned, nothing to deduct from
+            professional_tax = lwf_employee = lwf_employer = tds = 0.0
     if gulf and not contractor:
         contract = gulf_payroll.allowances_on(db, employee_id, last)
         social_employee, social_employer, social_list = gulf_payroll.social_insurance(
@@ -581,6 +579,9 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     changed = (db.query(EmployeeStatutory.bank_changed_at).filter(EmployeeStatutory.employee_id == employee_id).scalar())
     if changed is not None and first <= changed.date() <= last:
         warnings.append(f"Bank account changed on {changed:%d %b %Y} (approved by HR): check it before paying.")
+    if net_salary < 0:                           # 37 A6: finalise refuses it
+        warnings.append(f"Net pay is negative ({currency} {net_salary:,.2f}): deductions are more than the "
+                        "pay. Change the deductions or hold the salary; it can't be finalised like this.")
     if min_wage and min_wage.below:
         paid = pe.monthly_salary if basis == "monthly" else (rate if basis == "daily" else rate * 8)
         if struct is not None:

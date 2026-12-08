@@ -55,7 +55,7 @@ test('the worker punches in and agrees; points, a fake one and a background batc
   }, s)
   await setFace(creds.email)
   await page.goto('/punch')
-  await page.getByRole('button', { name: 'Punch in', exact: true }).click()
+  await page.getByRole('button', { name: 'Punch In', exact: true }).click()
   await expect(page.getByTestId('punch-state')).toHaveText(/You are punched in/)
 
   await page.goto('/field')

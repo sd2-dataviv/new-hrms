@@ -25,13 +25,13 @@ export default function CelebrationSettings() {
       const row = ROWS.find(([k]) => k in body)
       if (row) toast.success(d[row[0]] ? row[4] : row[5])
     },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not save it').toast),
+    onError: (e) => toast.error(splitErrors(e, [], 'Could not save the celebration setting').toast),
   })
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your celebration settings" compact testId="cs-error" />
   const d = q.data
   return (
     <div className="card p-4 space-y-3" data-testid="celebration-settings">
-      <h2 className="font-semibold text-slate-900">Celebrations in the feed</h2>
+      <h2 className="font-semibold text-slate-900">Celebrations in the Feed</h2>
       {ROWS.map(([key, Icon, label, hint]) => {
         const on = d ? d[key] !== false : true
         return (

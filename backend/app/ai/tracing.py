@@ -126,17 +126,22 @@ def insights(db: Session, days: int = 7) -> dict:
     apps = [r for r in rows if r.kind == "mcp"]
     per_day: dict[str, Counter] = defaultdict(Counter)
     tools, tool_ms, tool_fail, people = Counter(), defaultdict(list), Counter(), set()
+    turns_tool_failed = 0
     for r in asks:
         d = r.started_at.date().isoformat()
         per_day[d]["questions"] += 1
         per_day[d][r.outcome] += 1
         people.add(r.employee_id)
+        failed_here = False
         for s in r.steps or []:
             if s.get("kind") == "tool":
                 tools[s["name"]] += 1
                 tool_ms[s["name"]].append(int(s.get("ms") or 0))
                 if not s.get("ok"):
                     tool_fail[s["name"]] += 1
+                    failed_here = True
+        turns_tool_failed += failed_here
+    n_tools, n_tool_fail = sum(tools.values()), sum(tool_fail.values())
     n = len([r for r in asks if r.kind == "ask"])
     outcomes = Counter(r.outcome for r in asks if r.kind == "ask")
     ms = [r.ms for r in asks if r.kind == "ask" and r.outcome in ("answered", "approval")]
@@ -155,6 +160,9 @@ def insights(db: Session, days: int = 7) -> dict:
         "p50_ms": _pct(ms, 0.5), "p95_ms": _pct(ms, 0.95),
         "outcomes": dict(outcomes),
         "error_rate": round((outcomes["error"] + outcomes["timeout"]) / n, 3) if n else 0,
+        "tool_calls": n_tools, "tool_failed": n_tool_fail,
+        "tool_error_rate": round(n_tool_fail / n_tools, 3) if n_tools else 0,
+        "turns_with_tool_error": turns_tool_failed,
         "tokens": {"input": sum(r.input_tokens for r in asks), "output": sum(r.output_tokens for r in asks)},
         "per_day": [{"day": d, **c} for d, c in sorted(per_day.items())],
         "tools": [{"name": k, "calls": v, "failed": tool_fail[k], "p50_ms": _pct(tool_ms[k], 0.5)}

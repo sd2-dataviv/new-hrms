@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from app.models.attendance import AttendanceLog
 from app.models.candidate import Candidate
 from app.models.compliance import EmployeeStatutory
+from app.models.department import Department
 from app.models.employee import Employee
 from app.models.hiring import EmployeeCodeSeries
 from app.models.imports import ImportBatch
@@ -38,6 +39,7 @@ def setup(db, series=True, joining=None, **cand):
     loc = Location(name="Pune Plant", timezone="Asia/Kolkata", entity_id=ent.id, is_active=True)
     db.add(loc)
     db.flush()
+    db.add(Department(name="Fabrication", is_active=True))     # 37 B3: hiring uses the department list
     if series:
         db.add(EmployeeCodeSeries(entity_id=ent.id, prefix="PN", with_year=True, digits=4, next_seq=1, year=TODAY.year))
     c = Candidate(name="Ravi Kumar", phone="+919800000001", location_id=loc.id, designation="Welder",
@@ -201,7 +203,7 @@ def test_what_blocks_a_hire(db, monkeypatch):
     other.email, c.email, c.status = "ravi@acme.com", "ravi@acme.com", "ready"
     db.commit()
     k = hiring.check(db, c)
-    assert not k["can_hire"] and any("already used by Taken" in p for p in k["problems"])
+    assert not k["can_hire"] and any("Taken" in p for p in k["problems"])
 
 
 def test_hire_now_before_the_day_moves_it_to_today(db, monkeypatch):

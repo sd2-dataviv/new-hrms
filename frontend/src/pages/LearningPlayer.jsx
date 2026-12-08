@@ -9,6 +9,8 @@ import LoadError from '../components/LoadError'
 import { errorText } from '../services/errors'
 import { useI18n } from '../i18n'
 import { StateBadge, downloadCertificate, dueText, useDay, useItemFile } from '../components/learningCommon'
+import { FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
 
 /* Roadmap 34 J: the course player (/learning/:id, the id of my assignment). The items in order, then the quiz;
  * the server scores it (the right answers only come back after a pass or the last attempt). Phone first. */
@@ -100,7 +102,7 @@ function Quiz({ c, onDone }) {
           const got = mine[q.id] || mine[String(q.id)] || []
           return (
             <li key={q.id} className="card p-3.5 space-y-2">
-              <p className="font-medium text-slate-900" dir="auto">{n + 1}. {q.body}</p>
+              <p className="font-medium text-slate-900 [overflow-wrap:anywhere]" dir="auto">{n + 1}. {q.body}</p>
               <p className="text-xs text-slate-500">{q.q_kind === 'multi' ? t('learning.many_answers') : t('learning.one_answer')}</p>
               <div className="space-y-1" role={q.q_kind === 'multi' ? 'group' : 'radiogroup'}>
                 {q.options.map((o, k) => {
@@ -108,7 +110,7 @@ function Quiz({ c, onDone }) {
                   return (
                     <label key={k} className={`flex items-center gap-2.5 rounded-lg border px-3 min-h-11 text-sm ${right ? (ok ? 'border-emerald-300 bg-emerald-50' : got.includes(k) ? 'border-red-200 bg-red-50' : 'border-slate-200') : 'border-slate-200 hover:border-brand-300'}`}>
                       <input type={q.q_kind === 'multi' ? 'checkbox' : 'radio'} name={`q-${q.id}`} disabled={locked} checked={got.includes(k)} onChange={() => pick(q, k)} />
-                      <span className="flex-1" dir="auto">{o}</span>
+                      <span className="flex-1 min-w-0 [overflow-wrap:anywhere]" dir="auto">{o}</span>
                       {right && ok && <span className="text-xs text-emerald-700 inline-flex items-center gap-1"><CheckCircle2 size={13} aria-hidden="true" /> {t('learning.right_answer')}</span>}
                       {right && !ok && got.includes(k) && <span className="text-xs text-red-700 inline-flex items-center gap-1"><XCircle size={13} aria-hidden="true" /> {t('learning.your_answer')}</span>}
                     </label>
@@ -119,7 +121,7 @@ function Quiz({ c, onDone }) {
           )
         })}
       </ol>
-      {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
+      <FormError text={err} testid="lrn-quiz-error" />
       {!locked && (
         <button type="button" className="btn-primary min-h-11 w-full sm:w-auto" onClick={submit} disabled={send.isPending} data-testid="lrn-submit">
           {send.isPending && <Loader2 size={14} className="animate-spin" />} {t('learning.submit')}
@@ -179,7 +181,7 @@ export default function LearningPlayer() {
         {c.description && <p className="text-sm text-slate-600 whitespace-pre-wrap" dir="auto">{c.description}</p>}
         {c.languages?.length > 1 && <p className="text-xs text-slate-400">{t('learning.lang_note')}</p>}
       </div>
-      {c.status === 'cancelled' ? <p className="text-sm text-slate-500">{t('learning.removed')}</p> : (
+      {c.status === 'cancelled' ? <div className="card"><EmptyState icon={XCircle} title={t('learning.removed')} /></div> : (
         <>
           {done && c.certificate_no && (
             <div className="card p-4 flex flex-wrap items-center gap-3 border-emerald-200 bg-emerald-50/60" data-testid="lrn-done">
@@ -198,7 +200,7 @@ export default function LearningPlayer() {
             <div className="card p-4 space-y-4">
               <p className="text-xs font-semibold text-slate-500" aria-live="polite">{t('learning.step', { n: step + 1, total: steps })}</p>
               {step < content.length ? <ItemView it={it} lang={lang} /> : <Quiz c={c} onDone={refresh} />}
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                 <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={step === 0} onClick={() => setStep(step - 1)}>
                   <ChevronLeft size={14} className="rtl:rotate-180" aria-hidden="true" /> {t('learning.prev')}
                 </button>

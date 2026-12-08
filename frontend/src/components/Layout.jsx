@@ -26,16 +26,16 @@ import { isNative } from '../native'   // 34 E2
 import RoleForPage from './RoleForPage'   // 28 K
 
 const titleFor = (pathname) => {
-  if (pathname === '/employees/import') return 'Bulk import'
+  if (pathname === '/employees/import') return 'Bulk Import'
   if (pathname === '/my-exit') return 'Leaving the company'     // Phase 13: not in the menu
   if (pathname.startsWith('/employees/')) return 'Employee Profile'
-  if (pathname.startsWith('/tax/')) return 'Income tax'          // Phase 14 E: HR's pages, not "My tax"
+  if (pathname.startsWith('/tax/')) return 'Income Tax'          // Phase 14 E: HR's pages, not "My tax"
   if (pathname.startsWith('/help/')) return 'Help'               // Phase 14 B: an article or a ticket
   if (pathname.startsWith('/privacy/admin')) return 'Privacy (HR)'   // Phase 17 C
-  if (pathname === '/surveys/admin' || pathname.startsWith('/surveys/admin/')) return 'Survey admin'   // Phase 16 A
-  if (pathname === '/my-assets') return 'My assets'               // Phase 14 C
-  if (pathname === '/my-documents') return 'My documents'         // Phase 14 D
-  if (pathname === '/documents/check') return 'Check documents'   // HR (not "Documents", the letters page)
+  if (pathname === '/surveys/admin' || pathname.startsWith('/surveys/admin/')) return 'Survey Admin'   // Phase 16 A
+  if (pathname === '/my-assets') return 'My Assets'               // Phase 14 C
+  if (pathname === '/my-documents') return 'My Documents'         // Phase 14 D
+  if (pathname === '/documents/check') return 'Check Documents'   // HR (not "Documents", the letters page)
   if (pathname.startsWith('/policies/')) return 'HR Policies'     // one policy to read
   if (pathname === '/asset-register' || pathname.startsWith('/asset-register/')) return 'Assets'   // the register and one asset
   for (const g of navGroups) {

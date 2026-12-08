@@ -472,6 +472,8 @@ def _kr_objective(db: Session, user: Employee, gid: int) -> tuple[Goal, Objectiv
 
 def update_key_result(db: Session, user: Employee, gid: int, data: dict, request=None) -> Goal:
     g, o, _ = _kr_objective(db, user, gid)
+    if data.get("current_value") is not None and float(data["current_value"]) != float(g.current_value or 0):
+        raise _err("current_value", "Use a check-in to update progress")
     if data.get("title") is not None:
         g.title = _clean_text(data["title"], "title", 3, 200, "What will you measure? (at least 3 letters)")
     if "description" in data:
@@ -694,6 +696,18 @@ def _when(v, field: str = "scheduled_at") -> datetime:
         raise _err(field, "Pick the day and time") from None
 
 
+def _clash(db: Session, o_id: int | None, manager_id: int, report_id: int, at: datetime, dur: int) -> None:
+    """409 when one of the two already has a 1:1 (not cancelled) at that time."""
+    people = [manager_id, report_id]
+    rows = (db.query(OneOnOne).filter(OneOnOne.status != "cancelled",
+                                      or_(OneOnOne.manager_id.in_(people), OneOnOne.report_id.in_(people)),
+                                      OneOnOne.scheduled_at < at + timedelta(minutes=dur),
+                                      OneOnOne.scheduled_at > at - timedelta(minutes=240)))
+    for r in rows:
+        if r.id != o_id and r.scheduled_at + timedelta(minutes=r.duration_minutes or 30) > at:
+            raise HTTPException(409, f"There is already a 1:1 at {r.scheduled_at:%d %b, %H:%M}: pick another time")
+
+
 def create_one_on_one(db: Session, user: Employee, data: dict, request=None) -> OneOnOne:
     from app.core.dependencies import is_manager_of
     rid = data.get("report_id")
@@ -710,9 +724,11 @@ def create_one_on_one(db: Session, user: Employee, data: dict, request=None) -> 
     cadence = data.get("cadence") or "none"
     if cadence not in CADENCES:
         raise _err("cadence", "Once, weekly, fortnightly or monthly")
-    dur = int(data.get("duration_minutes") or 30)
+    dur = data.get("duration_minutes")
+    dur = int(dur if dur not in (None, "") else 30)
     if not 10 <= dur <= 240:
         raise _err("duration_minutes", "10 minutes to 4 hours")
+    _clash(db, None, user.id, report.id, at, dur)
     o = OneOnOne(manager_id=user.id, report_id=report.id, scheduled_at=at, duration_minutes=dur, cadence=cadence,
                  status="scheduled", created_by=user.id)
     db.add(o)
@@ -751,6 +767,8 @@ def update_one_on_one(db: Session, user: Employee, o: OneOnOne, data: dict) -> O
             if not 10 <= dur <= 240:
                 raise _err("duration_minutes", "10 minutes to 4 hours")
             o.duration_minutes = dur
+        if data.get("scheduled_at") or data.get("duration_minutes") is not None:
+            _clash(db, o.id, o.manager_id, o.report_id, o.scheduled_at, o.duration_minutes or 30)
         other = o.report_id if user.id == o.manager_id else o.manager_id
         if data.get("scheduled_at"):
             _tell(db, other, "1:1 moved", f"Now {o.scheduled_at:%d %b, %H:%M}", f"/one-on-ones/{o.id}", by=user.id)
@@ -774,8 +792,8 @@ def set_private_notes(db: Session, user: Employee, o: OneOnOne, text: str | None
 def add_item(db: Session, user: Employee, o: OneOnOne, kind: str, text: str, owner_id: int | None = None) -> OneOnOneItem:
     if kind not in ITEM_KINDS:
         raise _err("kind", "An agenda point or an action item")
-    if o.status == "cancelled":
-        raise _err("text", "This 1:1 was cancelled")
+    if o.status in ("cancelled", "completed"):
+        raise _err("text", f"This 1:1 was {o.status}")
     text = _clean_text(text, "text", 2, 300, "A few words")
     if kind == "action":
         owner_id = owner_id or user.id

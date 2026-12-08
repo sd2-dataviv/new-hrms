@@ -9,6 +9,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { errorText } from '../services/errors'
 import {
   FREQ_LABELS, RUN_FORMAT_LABELS, RunStatus, downloadRun, fmtWhenShort, useLibrary,
 } from '../components/reportBuilderCommon'
@@ -72,7 +74,7 @@ function Library() {
     mutationFn: ({ key, on }) => (on ? api.post(`/api/report-builder/favourites/${encodeURIComponent(key)}`)
       : api.delete(`/api/report-builder/favourites/${encodeURIComponent(key)}`)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['rb-library'] }),
-    onError: () => toast.error('Could not change the favourites'),
+    onError: (e) => toast.error(errorText(e, 'Could not change the favourites')),
   })
   const list = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -104,14 +106,16 @@ function Library() {
           </button>
         ))}
       </div>
-      {list.length === 0 && <p className="text-sm text-slate-500" data-testid="rb-lib-empty">No report matches.</p>}
+      {list.length === 0 && (
+        <div className="card"><EmptyState compact icon={Search} title="No Report Matches" text="Try other words, another category or all reports." testid="rb-lib-empty" /></div>
+      )}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="rb-library">
         {list.map((e) => {
           const Icon = e.allowed ? KIND_ICON[e.kind] || LayoutTemplate : Lock
           const inner = (
             <span className="min-w-0 flex-1">
-              <span className="block font-medium text-slate-900">{e.name}</span>
-              <span className="block text-xs text-slate-500 mt-0.5">{e.allowed ? e.description : e.why}</span>
+              <span className="block font-medium text-slate-900 [overflow-wrap:anywhere]">{e.name}</span>
+              <span className="block text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{e.allowed ? e.description : e.why}</span>
               <span className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                 {e.category} · {KIND_WORD[e.kind]}{e.dataset_label ? ` · ${e.dataset_label}` : ''}
                 {e.sensitive && <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2 py-0.5 font-semibold"><Lock size={11} aria-hidden="true" /> Pay: HR only</span>}
@@ -162,10 +166,10 @@ function Runs() {
   }
   if (isLoading) return <LoadingSpinner />
   if (error) return <LoadError error={error} onRetry={refetch} fallback="Could not load the runs" compact />
-  if (!data.length) return <p className="text-sm text-slate-500">No runs yet. Each export, each opened report and each scheduled send is listed here.</p>
+  if (!data.length) return <div className="card"><EmptyState compact icon={Download} title="No Runs Yet" text="Each export, each opened report and each scheduled send is listed here." /></div>
   return (
     <div className="card max-w-full overflow-x-auto scroll-thin" data-testid="rb-runs" tabIndex={0} role="region" aria-label="Latest runs">
-      <table className="w-full min-w-[40rem] text-sm">
+      <table className="w-full min-w-full sm:min-w-[40rem] text-sm">
         <thead className="table-head">
           <tr>
             <th scope="col" className="px-3 py-2 text-start">When</th>
@@ -180,7 +184,7 @@ function Runs() {
           {data.map((r) => (
             <tr key={r.id} data-testid={`rb-run-${r.id}`}>
               <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fmtWhenShort(r.created_at)}</td>
-              <td className="px-3 py-2">{r.report_id ? <Link className="text-brand-700 hover:underline" to={`/report-builder/${r.report_id}`}>{r.name}</Link> : r.name}</td>
+              <td className="px-3 py-2 max-w-[16rem] truncate" title={r.name}>{r.report_id ? <Link className="text-brand-700 hover:underline" to={`/report-builder/${r.report_id}`}>{r.name}</Link> : r.name}</td>
               <td className="px-3 py-2 whitespace-nowrap">{r.scheduled ? 'Schedule' : r.run_by?.name || '–'}</td>
               <td className="px-3 py-2 whitespace-nowrap">{RUN_FORMAT_LABELS[r.format] || r.format}</td>
               <td className="px-3 py-2 text-end tabular-nums">{r.rows.toLocaleString()}{r.capped ? ' (capped)' : ''}</td>
@@ -218,7 +222,7 @@ export default function ReportBuilder() {
     <div className="space-y-6 min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><BarChart3 size={22} className="text-brand-600" aria-hidden="true" /> Report builder</h1>
+          <h1 className="page-title flex items-center gap-2"><BarChart3 size={22} className="text-brand-600" aria-hidden="true" /> Report Builder</h1>
           <p className="page-subtitle">
             {canRun
               ? 'Pick a dataset, the fields, filters and totals; see the first rows as you go; save, share, schedule or export.'
@@ -226,7 +230,7 @@ export default function ReportBuilder() {
           </p>
         </div>
         {canRun && (
-          <Link to="/report-builder/new" className="btn-primary shrink-0" data-testid="rb-new"><Plus size={16} aria-hidden="true" /> New report</Link>
+          <Link to="/report-builder/new" className="btn-primary shrink-0" data-testid="rb-new"><Plus size={16} aria-hidden="true" /> New Report</Link>
         )}
       </div>
       {canRun && !canBuild && (
@@ -237,15 +241,18 @@ export default function ReportBuilder() {
       {runId && <RunFromLink id={runId} />}
       {canRun && (
         <section aria-labelledby="rb-templates-h" className="space-y-3">
-          <h2 id="rb-templates-h" className="section-title !mb-0 flex items-center gap-2"><LayoutTemplate size={16} aria-hidden="true" /> Reports library</h2>
+          <h2 id="rb-templates-h" className="section-title !mb-0 flex items-center gap-2"><LayoutTemplate size={16} aria-hidden="true" /> Reports Library</h2>
           <Library />
         </section>
       )}
 
       {canRun && (
         <section aria-labelledby="rb-mine-h" className="space-y-3">
-          <h2 id="rb-mine-h" className="section-title !mb-0 flex items-center gap-2"><FileSpreadsheet size={16} aria-hidden="true" /> My reports</h2>
-          {mine.length === 0 ? <p className="text-sm text-slate-500" data-testid="rb-mine-empty">No saved reports yet. Start from a template or make a new one.</p> : (
+          <h2 id="rb-mine-h" className="section-title !mb-0 flex items-center gap-2"><FileSpreadsheet size={16} aria-hidden="true" /> My Reports</h2>
+          {mine.length === 0 ? (
+            <div className="card"><EmptyState compact icon={FileSpreadsheet} title="No Saved Reports Yet" text="Start from the library above or make a new one." testid="rb-mine-empty"
+              action={<Link to="/report-builder/new" className="btn-primary"><Plus size={16} aria-hidden="true" /> New Report</Link>} /></div>
+          ) : (
             <div className="card divide-y divide-slate-100" data-testid="rb-mine">
               {mine.map((r) => <ReportRow key={r.id} r={r} testid={`rb-report-${r.id}`} />)}
             </div>
@@ -254,8 +261,10 @@ export default function ReportBuilder() {
       )}
 
       <section aria-labelledby="rb-shared-h" className="space-y-3">
-        <h2 id="rb-shared-h" className="section-title !mb-0 flex items-center gap-2"><Users size={16} aria-hidden="true" /> Shared with me</h2>
-        {shared.length === 0 ? <p className="text-sm text-slate-500" data-testid="rb-shared-empty">Nothing shared with you yet.</p> : (
+        <h2 id="rb-shared-h" className="section-title !mb-0 flex items-center gap-2"><Users size={16} aria-hidden="true" /> Shared with Me</h2>
+        {shared.length === 0 ? (
+          <div className="card"><EmptyState compact icon={Users} title="Nothing Shared with You Yet" text="Reports HR shares with you show here." testid="rb-shared-empty" /></div>
+        ) : (
           <div className="card divide-y divide-slate-100" data-testid="rb-shared">
             {shared.map((r) => <ReportRow key={r.id} r={r} testid={`rb-report-${r.id}`} />)}
           </div>
@@ -264,7 +273,7 @@ export default function ReportBuilder() {
 
       {canRun && (
         <section aria-labelledby="rb-runs-h" className="space-y-3">
-          <h2 id="rb-runs-h" className="section-title !mb-0 flex items-center gap-2"><Download size={16} aria-hidden="true" /> Latest runs</h2>
+          <h2 id="rb-runs-h" className="section-title !mb-0 flex items-center gap-2"><Download size={16} aria-hidden="true" /> Latest Runs</h2>
           <Runs />
         </section>
       )}

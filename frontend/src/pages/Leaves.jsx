@@ -7,6 +7,9 @@ import { errorText } from '../services/errors'
 import { hijri, useHijri } from '../services/hijri'
 import { useI18n } from '../i18n'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { FormError, splitErrors } from '../components/expenseCommon'
+import { checkForm, focusFirstError, invalidProps, isoDaysFromToday, todayISO } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { CompOffPanel, CompOffQueue, ExtrasCards, YearEndButton } from '../components/LeaveExtras'
 import SavedCopyNote from '../components/SavedCopyNote'
@@ -23,13 +26,14 @@ const LEAVE_COLORS = {
 }
 
 const typeLabel = (t, k) => (LEAVE_COLORS[k] ? t(`lv.type.${k}`) : k)
-const statusLabel = (t, s) => (['pending', 'pending_hr', 'approved', 'rejected'].includes(s) ? t(`lv.st.${s}`) : s)
+const statusLabel = (t, s) => (['pending', 'pending_hr', 'approved', 'rejected', 'cancelled'].includes(s) ? t(`lv.st.${s}`) : s)
 
 const STATUS_BADGE = {
   pending:  'bg-yellow-100 text-yellow-700',
   pending_hr: 'bg-orange-100 text-orange-700',
   approved: 'bg-green-100 text-green-700',
   rejected: 'bg-red-100 text-red-700',
+  cancelled: 'bg-slate-100 text-slate-600',
 }
 
 function BalanceCards({ employeeId }) {
@@ -77,9 +81,19 @@ function BalanceCards({ employeeId }) {
 const daysText = (t, r) => (r.hours ? t('lv.hours', { n: r.hours, from: (r.start_time || '').slice(0, 5), to: (r.end_time || '').slice(0, 5) })
   : r.half_day ? t(r.half_day === 'first' ? 'lv.half_first' : 'lv.half_second') : `${+r.days_requested}`)
 
+const BLANK = { leave_type: 'casual', start_date: '', end_date: '', reason: '', half_day: '', start_time: '', end_time: '' }
+const LEAVE_FIELDS = ['employee_id', 'leave_type', 'start_date', 'end_date', 'reason', 'half_day', 'start_time', 'end_time']
+const toHours = (a, b) => { const m = (v) => { const [h, mi] = v.split(':').map(Number); return h * 60 + mi }; return (m(b) - m(a)) / 60 }
+
+function FieldMsg({ id, text }) {
+  return text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null
+}
+
 function RequestForm({ onSuccess }) {
   const { t } = useI18n()          // Phase 7 C: the worker's own form in their language
-  const [form, setForm] = useState({ leave_type: 'casual', start_date: '', end_date: '', reason: '', half_day: '', start_time: '', end_time: '' })
+  const [form, setForm] = useState(BLANK)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
   const [forId, setForId] = useState('')
   const isShort = form.leave_type === 'short'
   const qc = useQueryClient()
@@ -87,6 +101,10 @@ function RequestForm({ onSuccess }) {
   // HR, or a manager for their team, can file leave for someone (e.g. sick leave after the absence)
   const canFileFor = user?.role === 'admin' || user?.role === 'manager'
   const people = usePick({ enabled: canFileFor, limit: 2 })      // 34 S: is there anyone to file for
+  const change = (patch) => {
+    setForm((f) => ({ ...f, ...patch }))
+    setErrors((er) => { const n = { ...er }; for (const k of Object.keys(patch)) delete n[k]; return n })
+  }
 
   const mutation = useMutation({
     mutationFn: (data) => api.post('/api/leaves/request', { ...data, employee_id: forId ? Number(forId) : null }),
@@ -94,52 +112,81 @@ function RequestForm({ onSuccess }) {
       qc.invalidateQueries(['leave-balance', user.id])
       qc.invalidateQueries(['leave-history', user.id])
       toast.success(t('leave.submitted'))
-      setForm({ leave_type: 'casual', start_date: '', end_date: '', reason: '', half_day: '', start_time: '', end_time: '' })
+      setForm(BLANK)
       onSuccess?.()
     },
-    onError: (e) => toast.error(e.response?.data?.detail || t('leave.failed')),
+    onError: (e) => {
+      const r = splitErrors(e, LEAVE_FIELDS, t('leave.failed'))
+      setErrors(r.fields); setError(r.text); focusFirstError()
+    },
   })
 
-  const today = new Date().toISOString().slice(0, 10)
-  const earliest = new Date(Date.now() - 31 * 86400000).toISOString().slice(0, 10)    // a past absence, up to 31 days back
+  const today = todayISO()
+  const earliest = isoDaysFromToday(-31)    // a past absence, up to 31 days back
+  const latest = `${new Date().getFullYear() + 1}-12-31`     // 37 B2: this year and next only
+
+  const check = () => {
+    const errs = {}
+    const day = { maxDate: latest }
+    if (isShort) {
+      Object.assign(errs, checkForm(form, {
+        start_date: { required: true, requiredText: t('leave.pick_day_hours'), ...day, minDate: today, minDateText: t('leave.past_day') },
+        start_time: { required: true, requiredText: t('leave.pick_day_hours') },
+        end_time: { required: true, requiredText: t('leave.pick_day_hours') },
+      }))
+      if (!errs.start_time && !errs.end_time) {
+        const h = toHours(form.start_time, form.end_time)
+        if (h < 0.5 || h > 4) errs.end_time = t('lv.x.short_hint')
+      }
+    } else if (form.half_day) {
+      Object.assign(errs, checkForm(form, {
+        start_date: { required: true, requiredText: t('leave.pick_day'), ...day, minDate: earliest, minDateText: t('leave.past_start') },
+      }))
+    } else {
+      Object.assign(errs, checkForm(form, {
+        start_date: { required: true, requiredText: t('leave.pick_dates'), minDate: earliest, minDateText: t('leave.past_start') },
+        end_date: { required: true, requiredText: t('leave.pick_dates'), ...day },
+      }))
+      if (!errs.start_date && !errs.end_date && form.end_date < form.start_date) errs.end_date = t('leave.end_before')
+    }
+    Object.assign(errs, checkForm(form, { reason: { max: 500 } }))
+    return errs
+  }
 
   const handle = (e) => {
     e.preventDefault()
+    const errs = check()
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     if (isShort) {
-      if (!form.start_date || !form.start_time || !form.end_time) return toast.error(t('leave.pick_day_hours'))
-      if (form.start_date < today) return toast.error(t('leave.past_day'))
       const { half_day, ...rest } = form
       return mutation.mutate({ ...rest, end_date: form.start_date })
     }
-    if (form.half_day) {
-      if (!form.start_date) return toast.error(t('leave.pick_day'))
-      if (form.start_date < earliest) return toast.error(t('leave.past_start'))
-      return mutation.mutate({ ...form, end_date: form.start_date, start_time: null, end_time: null })
-    }
-    if (!form.start_date || !form.end_date) return toast.error(t('leave.pick_dates'))
-    if (form.start_date < earliest) return toast.error(t('leave.past_start'))
-    if (form.end_date < form.start_date) return toast.error(t('leave.end_before'))
+    if (form.half_day) return mutation.mutate({ ...form, end_date: form.start_date, start_time: null, end_time: null })
     mutation.mutate({ ...form, half_day: null, start_time: null, end_time: null })
   }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-6 max-w-lg">
+    <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 sm:p-6 max-w-lg">
       <h3 className="section-title">{t('leave.request_title')}</h3>
-      <form onSubmit={handle} className="space-y-4">
+      <form onSubmit={handle} noValidate className="space-y-4">
         {canFileFor && (people.data || []).some((p) => p.id !== user.id) && (
           <div>
             <label className="label" htmlFor="leave-for">{t('leave.for_whom')}</label>
-            <EmployeePick id="leave-for" value={forId} onChange={(e) => setForId(e.target.value)} data-testid="leave-for"
+            <EmployeePick id="leave-for" value={forId} onChange={(e) => { setForId(e.target.value); setErrors((er) => ({ ...er, employee_id: undefined })) }} data-testid="leave-for"
               placeholder={t('leave.myself')} exclude={user.id}
-              searchLabel={t('common.search_people')} searchPlaceholder={t('common.search_people_hint')} />
+              searchLabel={t('common.search_people')} searchPlaceholder={t('common.search_people_hint')} {...invalidProps('leave-for', errors.employee_id)} />
+            <FieldMsg id="leave-for" text={errors.employee_id} />
           </div>
         )}
         <div>
-          <label className="label">{t('leave.type')}</label>
+          <label className="label label-req" htmlFor="leave-type">{t('leave.type')}</label>
           <select
+            id="leave-type"
             value={form.leave_type}
-            onChange={(e) => setForm({ ...form, leave_type: e.target.value })}
+            onChange={(e) => change({ leave_type: e.target.value })}
             className="input"
+            {...invalidProps('leave-type', errors.leave_type)}
           >
             <option value="casual">{t('leave.casual')}</option>
             <option value="sick">{t('leave.sick')}</option>
@@ -148,67 +195,82 @@ function RequestForm({ onSuccess }) {
             <option value="short">{t('leave.short')}</option>
             <option value="wfh">{t('leave.wfh')}</option>
           </select>
+          <FieldMsg id="leave-type" text={errors.leave_type} />
         </div>
 
         {!isShort && <div>
           <label className="label" htmlFor="leave-duration">{t('leave.duration')}</label>
           <select id="leave-duration" value={form.half_day}
-            onChange={(e) => setForm({ ...form, half_day: e.target.value, end_date: e.target.value ? form.start_date : form.end_date })}
-            className="input">
+            onChange={(e) => change({ half_day: e.target.value, end_date: e.target.value ? form.start_date : form.end_date })}
+            className="input" {...invalidProps('leave-duration', errors.half_day)}>
             <option value="">{t('leave.full')}</option>
             <option value="first">{t('leave.first_half')}</option>
             <option value="second">{t('leave.second_half')}</option>
           </select>
+          <FieldMsg id="leave-duration" text={errors.half_day} />
         </div>}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="label">{form.half_day || isShort ? t('leave.day') : t('leave.from')}</label>
+            <label className="label label-req" htmlFor="leave-start">{form.half_day || isShort ? t('leave.day') : t('leave.from')}</label>
             <input
+              id="leave-start"
               type="date"
               min={isShort ? today : earliest}
+              max={latest}
               value={form.start_date}
-              onChange={(e) => setForm({ ...form, start_date: e.target.value, ...(form.half_day || isShort ? { end_date: e.target.value } : {}) })}
+              onChange={(e) => change({ start_date: e.target.value, ...(form.half_day || isShort ? { end_date: e.target.value } : {}) })}
               className="input"
-              required
+              {...invalidProps('leave-start', errors.start_date)}
             />
+            <FieldMsg id="leave-start" text={errors.start_date} />
           </div>
           {isShort && <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="label" htmlFor="short-from">{t('leave.from')}</label>
-              <input id="short-from" type="time" className="input" value={form.start_time} required
-                onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
+              <label className="label label-req" htmlFor="short-from">{t('leave.from')}</label>
+              <input id="short-from" type="time" className="input" value={form.start_time}
+                onChange={(e) => change({ start_time: e.target.value })} {...invalidProps('short-from', errors.start_time)} />
+              <FieldMsg id="short-from" text={errors.start_time} />
             </div>
             <div>
-              <label className="label" htmlFor="short-to">{t('leave.to')}</label>
-              <input id="short-to" type="time" className="input" value={form.end_time} required
-                onChange={(e) => setForm({ ...form, end_time: e.target.value })} />
+              <label className="label label-req" htmlFor="short-to">{t('leave.to')}</label>
+              <input id="short-to" type="time" className="input" value={form.end_time}
+                onChange={(e) => change({ end_time: e.target.value })} {...invalidProps('short-to', errors.end_time)} />
+              <FieldMsg id="short-to" text={errors.end_time} />
             </div>
           </div>}
           {!form.half_day && !isShort && <div>
-            <label className="label">{t('leave.to')}</label>
+            <label className="label label-req" htmlFor="leave-end">{t('leave.to')}</label>
             <input
+              id="leave-end"
               type="date"
               min={form.start_date || earliest}
+              max={latest}
               value={form.end_date}
-              onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+              onChange={(e) => change({ end_date: e.target.value })}
               className="input"
-              required
+              {...invalidProps('leave-end', errors.end_date)}
             />
+            <FieldMsg id="leave-end" text={errors.end_date} />
           </div>}
         </div>
 
         <div>
-          <label className="label">{t('leave.reason')}</label>
+          <label className="label" htmlFor="leave-reason">{t('leave.reason')}</label>
           <textarea
+            id="leave-reason"
             value={form.reason}
-            onChange={(e) => setForm({ ...form, reason: e.target.value })}
+            onChange={(e) => change({ reason: e.target.value })}
             rows={3}
+            maxLength={500}
             placeholder={t('leave.reason_ph')}
             className="input resize-none"
+            {...invalidProps('leave-reason', errors.reason)}
           />
+          <FieldMsg id="leave-reason" text={errors.reason} />
         </div>
 
+        <FormError text={error} testid="leave-form-error" />
         <button
           type="submit"
           disabled={mutation.isPending}
@@ -222,22 +284,41 @@ function RequestForm({ onSuccess }) {
   )
 }
 
-function HistoryTable({ employeeId }) {
+function HistoryTable({ employeeId, onRequest }) {
   const { t } = useI18n()
+  const { user } = useAuth()
+  const qc = useQueryClient()
   const showHijri = useHijri()
   const { data: requests = [], isLoading } = useQuery({
     queryKey: ['leave-history', employeeId],
     queryFn: () => api.get(`/api/leaves/history/${employeeId}`).then((r) => r.data),
   })
+  // 37 A1: withdraw a pending leave, or cancel an approved one (yours before it starts; HR: anyone else's)
+  const cancel = useMutation({
+    mutationFn: (id) => api.put(`/api/leaves/${id}/cancel`, {}),
+    onSuccess: () => {
+      toast.success(t('lv.cancelled_ok'))
+      qc.invalidateQueries({ queryKey: ['leave-history'] })
+      qc.invalidateQueries({ queryKey: ['leave-balance'] })
+    },
+    onError: (e) => toast.error(errorText(e, t('lv.cancel_failed'))),
+  })
+  const today = new Date().toISOString().slice(0, 10)
+  const canCancel = (r) => {
+    const own = r.employee_id === user?.id
+    if (r.status === 'pending' || r.status === 'pending_hr') return own || user?.role === 'admin'
+    if (r.status === 'approved') return own ? r.start_date > today : user?.role === 'admin'
+    return false
+  }
 
   if (isLoading) return <LoadingSpinner />
 
   return (
     <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
-      <table className="w-full text-sm min-w-[640px]">
+      <table className="w-full min-w-full sm:min-w-[640px] text-sm">
         <thead className="table-head">
           <tr>
-            {['type', 'from', 'to', 'days', 'status', 'lop', 'reason'].map((h) => (
+            {['type', 'from', 'to', 'days', 'status', 'lop', 'reason', 'action'].map((h) => (
               <th key={h} className="px-4 py-3 text-start font-medium">{t(`lv.col.${h}`)}</th>
             ))}
           </tr>
@@ -267,13 +348,23 @@ function HistoryTable({ employeeId }) {
                   </span>
                 ) : <span className="text-slate-400 text-xs">—</span>}
               </td>
-              <td className="px-4 py-3 text-slate-500 max-w-[180px] truncate">{r.reason || '—'}</td>
+              <td className="px-4 py-3 text-slate-500 max-w-[180px] truncate" title={r.reason || undefined}>{r.reason || '—'}</td>
+              <td className="px-4 py-3">
+                {canCancel(r) && (
+                  <button type="button" className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                    disabled={cancel.isPending} data-testid={`leave-cancel-${r.id}`}
+                    onClick={() => { if (window.confirm(t('lv.cancel_confirm'))) cancel.mutate(r.id) }}>
+                    {r.status === 'approved' ? t('lv.cancel_leave') : t('lv.withdraw')}
+                  </button>
+                )}
+              </td>
             </tr>
           ))}
           {requests.length === 0 && (
             <tr>
-              <td colSpan={7} className="text-center py-10 text-slate-400 text-sm">
-                {t('lv.none')}
+              <td colSpan={8}>
+                <EmptyState icon={CalendarDays} title={t('lv.none')} compact
+                  action={onRequest && <button type="button" className="btn-primary" onClick={onRequest}>{t('lv.tab.request')}</button>} />
               </td>
             </tr>
           )}
@@ -302,7 +393,7 @@ function PendingApprovals({ orgWide }) {
   const approve = useMutation({
     mutationFn: (id) => api.put(`/api/leaves/${id}/approve`),
     onSuccess: () => { qc.invalidateQueries(['leaves-pending']); toast.success(t('lv.approved')) },
-    onError: (e) => toast.error(e.response?.data?.detail || t('lv.error')),
+    onError: (e) => toast.error(errorText(e, t('lv.error'))),
   })
 
   // Phase 11 D: rejecting asks for an optional reason; the employee sees it
@@ -317,13 +408,13 @@ function PendingApprovals({ orgWide }) {
   if (isLoading) return <LoadingSpinner />
 
   return (
-    <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
       {pending.length > 0 && (
         <div className="px-4 py-2 bg-yellow-50 border-b border-yellow-100 text-xs font-medium text-yellow-700">
           {pending.length === 1 ? t('lv.awaiting_one') : t('lv.awaiting', { n: pending.length })}
         </div>
       )}
-      <table className="w-full text-sm min-w-[760px]">
+      <table className="w-full min-w-full sm:min-w-[760px] text-sm">
         <thead className="table-head">
           <tr>
             {['employee', 'type', 'from', 'to', 'days', 'lop', 'reason', 'action'].map((h) => (
@@ -335,8 +426,8 @@ function PendingApprovals({ orgWide }) {
           {pending.map((r) => (
             <tr key={r.id} className="hover:bg-slate-50">
               <td className="px-4 py-3">
-                <div className="font-medium text-slate-900">{r.employee_name || t('lv.employee_n', { id: r.employee_id })}</div>
-                <div className="text-xs text-slate-500">{r.employee_email || t('lv.id', { id: r.employee_id })}</div>
+                <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={r.employee_name || undefined}>{r.employee_name || t('lv.employee_n', { id: r.employee_id })}</div>
+                <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={r.employee_email || undefined}>{r.employee_email || t('lv.id', { id: r.employee_id })}</div>
               </td>
               <td className="px-4 py-3 text-slate-700">
                 {typeLabel(t, r.leave_type)}
@@ -350,9 +441,9 @@ function PendingApprovals({ orgWide }) {
                   ? <span className="text-xs text-red-600 font-medium">{t('lv.lop_days', { n: r.lop_days })}</span>
                   : <span className="text-slate-400 text-xs">—</span>}
               </td>
-              <td className="px-4 py-3 text-slate-500 max-w-[160px] truncate">{r.reason || '—'}</td>
+              <td className="px-4 py-3 text-slate-500 max-w-[160px] truncate" title={r.reason || undefined}>{r.reason || '—'}</td>
               <td className="px-4 py-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => approve.mutate(r.id)}
                     disabled={approve.isPending}
@@ -391,9 +482,8 @@ function PendingApprovals({ orgWide }) {
           ))}
           {pending.length === 0 && (
             <tr>
-              <td colSpan={8} className="text-center py-10 text-slate-400 text-sm">
-                <CheckCircle2 size={28} className="mx-auto mb-2 opacity-30 text-green-500" />
-                {t('lv.no_pending')}
+              <td colSpan={8}>
+                <EmptyState icon={CheckCircle2} title={t('lv.no_pending')} compact />
               </td>
             </tr>
           )}
@@ -411,6 +501,7 @@ export default function Leaves() {
   const canApprove = can('team.leave.approve')
   const orgWide = can('leave.read.all')
   const [tab, setTab] = useState(canApprove ? 'pending' : 'balance')
+  const [historyOf, setHistoryOf] = useState('')   // 37 A1: HR looks at (and cancels) someone's leave
   // Permissions arrive after the first render: open the approvals for whoever can approve.
   const opened = useRef(false)
   useEffect(() => {
@@ -432,12 +523,13 @@ export default function Leaves() {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full">
+      <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap">
         {tabs.map((id) => (
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+            aria-pressed={tab === id}
+            className={`shrink-0 px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
               tab === id
                 ? 'bg-white text-brand-600 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -459,7 +551,18 @@ export default function Leaves() {
       {tab === 'compoff' && <CompOffPanel />}
       {tab === 'balance' && <BalanceCards employeeId={user?.id} />}
       {tab === 'request' && <RequestForm onSuccess={() => setTab('history')} />}
-      {tab === 'history' && <HistoryTable employeeId={user?.id} />}
+      {tab === 'history' && (
+        <div className="space-y-3">
+          {user?.role === 'admin' && (
+            <div className="max-w-xs">
+              <EmployeePick id="leave-history-of" value={historyOf} onChange={(e) => setHistoryOf(e.target.value)}
+                data-testid="leave-history-of" placeholder={t('leave.myself')} exclude={user.id}
+                searchLabel={t('common.search_people')} searchPlaceholder={t('common.search_people_hint')} />
+            </div>
+          )}
+          <HistoryTable employeeId={historyOf ? Number(historyOf) : user?.id} onRequest={historyOf ? undefined : () => setTab('request')} />
+        </div>
+      )}
     </div>
   )
 }

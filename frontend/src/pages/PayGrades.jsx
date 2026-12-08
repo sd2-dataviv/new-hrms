@@ -8,6 +8,11 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { fmtPay, useJobRefresh, focusFirst } from '../components/jobCommon'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard } from '../services/validate'
+
+// The currencies the server takes (services/job_changes.py CURRENCIES)
+const CURRENCIES = ['AED', 'BHD', 'EUR', 'GBP', 'INR', 'KWD', 'OMR', 'QAR', 'SAR', 'USD']
 
 /* Phase 15 D: pay grades (bands). A monthly minimum, mid-point and maximum in a currency, for one company
  * or all. Compa-ratio = pay / mid-point; pay outside the band is a warning on job changes and revisions. */
@@ -17,10 +22,14 @@ const gid = (f, id) => `pg-${id || 'new'}-${f}`
 
 function GradeForm({ grade, entities, onDone }) {
   const refresh = useJobRefresh()
-  const [v, setV] = useState(() => ({
+  const start = () => ({
     name: grade?.name || '', min_pay: grade?.min_pay ?? '', mid_pay: grade?.mid_pay ?? '', max_pay: grade?.max_pay ?? '',
     entity_id: grade?.entity_id ? String(grade.entity_id) : '', currency: grade?.currency || '',
-  }))
+  })
+  const [v, setV] = useState(start)
+  const [first] = useState(start)
+  const dirty = Object.keys(first).some((k) => String(first[k]) !== String(v[k]))
+  const close = () => { if (confirmDiscard(dirty)) onDone() }
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
   const id = grade?.id
@@ -47,8 +56,13 @@ function GradeForm({ grade, entities, onDone }) {
     e.preventDefault()
     const local = {}
     if (!v.name.trim()) local.name = 'A name, e.g. G3 or Operator II'
-    for (const f of ['min_pay', 'mid_pay', 'max_pay']) if (v[f] === '' || Number(v[f]) < 0) local[f] = 'A monthly amount'
-    if (!local.mid_pay && !(Number(v.min_pay) <= Number(v.mid_pay) && Number(v.mid_pay) <= Number(v.max_pay))) local.mid_pay = 'Minimum ≤ mid-point ≤ maximum'
+    if (v.currency.trim() && !CURRENCIES.includes(v.currency.trim().toUpperCase())) local.currency = `One of ${CURRENCIES.join(', ')}`
+    for (const f of ['min_pay', 'mid_pay', 'max_pay']) {
+      if (v[f] === '' || !Number.isFinite(Number(v[f]))) local[f] = 'A monthly amount'
+      else if (Number(v[f]) < 0) local[f] = '0 or more'
+    }
+    if (!local.min_pay && !local.mid_pay && !local.max_pay && !(Number(v.min_pay) <= Number(v.mid_pay) && Number(v.mid_pay) <= Number(v.max_pay))) local.mid_pay = 'Minimum ≤ mid-point ≤ maximum'
+    if (!local.mid_pay && Number(v.mid_pay) <= 0) local.mid_pay = 'The mid-point (more than 0)'
     if (Object.keys(local).length) { setErrs(local); focusFirst(local, (f) => gid(f, id)); return }
     save.mutate()
   }
@@ -57,8 +71,8 @@ function GradeForm({ grade, entities, onDone }) {
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-3" data-testid={`pg-form-${id || 'new'}`}>
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold text-slate-900 me-auto">{id ? `Edit ${grade.name}` : 'New pay grade'}</h2>
-        <button type="button" onClick={onDone} className="p-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the form">
+        <h2 className="font-semibold text-slate-900 me-auto min-w-0 [overflow-wrap:anywhere]">{id ? `Edit ${grade.name}` : 'New Pay Grade'}</h2>
+        <button type="button" onClick={close} className="p-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the form">
           <X size={18} />
         </button>
       </div>
@@ -79,7 +93,7 @@ function GradeForm({ grade, entities, onDone }) {
         </div>
         {FIELDS.map(([f, label]) => (
           <div key={f}>
-            <label htmlFor={gid(f, id)} className="label">{label}</label>
+            <label htmlFor={gid(f, id)} className="label label-req">{label}</label>
             <input id={gid(f, id)} className="input min-h-11 sm:min-h-0" value={v[f]} onChange={set(f)} disabled={busy} data-testid={`pg-${f}`}
               {...(f === 'name' ? { maxLength: 60 } : { type: 'number', inputMode: 'decimal', min: 0, step: '0.01', dir: 'ltr' })} {...errProps(gid(f, id), errs[f])} />
             <FieldError id={`${gid(f, id)}-error`} text={errs[f]} />
@@ -88,9 +102,9 @@ function GradeForm({ grade, entities, onDone }) {
       </div>
       <FormError text={formErr} testid="pg-form-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone} disabled={busy}>Back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="pg-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -128,12 +142,12 @@ export default function PayGrades() {
     <div className="space-y-4 max-w-4xl" data-testid="paygrades-page">
       <div className="flex flex-wrap items-start gap-3">
         <div className="me-auto min-w-0">
-          <h1 className="page-title flex items-center gap-2"><Layers size={22} className="text-brand-600" aria-hidden="true" /> Pay grades</h1>
+          <h1 className="page-title flex items-center gap-2"><Layers size={22} className="text-brand-600" aria-hidden="true" /> Pay Grades</h1>
           <p className="text-sm text-slate-500 mt-0.5">Bands of monthly pay. Daily rates count as 26 days, hourly as 208 hours. Outside the band is a warning, never a block.</p>
         </div>
         {editing !== 'new' && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing('new')} data-testid="pg-new">
-            <Plus size={16} aria-hidden="true" /> New grade
+            <Plus size={16} aria-hidden="true" /> New Grade
           </button>
         )}
       </div>
@@ -144,10 +158,9 @@ export default function PayGrades() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the pay grades" testId="pg-load-error" />
       ) : !q.data.length ? (
-        <div className="card p-8 text-center" data-testid="pg-empty">
-          <Layers size={28} className="mx-auto text-slate-400" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No pay grades yet</p>
-          <p className="text-sm text-slate-500">Add one for each band, e.g. Operator I to III, Supervisor.</p>
+        <div className="card">
+          <EmptyState icon={Layers} title="No pay grades yet" text="Add one for each band, e.g. Operator I to III, Supervisor." testid="pg-empty"
+            action={editing !== 'new' && <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" /> New Grade</button>} />
         </div>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2" data-testid="pg-list">
@@ -155,9 +168,9 @@ export default function PayGrades() {
             <li key={g.id} className="sm:col-span-2"><GradeForm grade={g} entities={ents} onDone={() => setEditing(null)} /></li>
           ) : (
             <li key={g.id} className={`card p-4 space-y-2 ${g.is_active ? '' : 'opacity-70'}`} data-testid={`pg-row-${g.id}`}>
-              <div className="flex items-start gap-2">
+              <div className="flex flex-wrap items-start gap-2">
                 <div className="min-w-0 me-auto">
-                  <p className="font-semibold text-slate-900 break-words">{g.name}</p>
+                  <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{g.name}</p>
                   <p className="text-xs text-slate-500">{entName(g.entity_id) || 'All companies'} · {g.currency} · {g.people ?? 0} {g.people === 1 ? 'person' : 'people'}</p>
                 </div>
                 <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setEditing(g.id)} aria-label={`Edit ${g.name}`} data-testid={`pg-edit-${g.id}`}>
@@ -165,14 +178,14 @@ export default function PayGrades() {
                 </button>
               </div>
               <Band g={g} />
-              <div className="grid grid-cols-3 text-xs">
+              <div className="grid grid-cols-3 gap-2 text-xs [&>span]:min-w-0 [&>span]:[overflow-wrap:anywhere]">
                 <span><span className="block text-slate-500">Min</span><span className="font-medium text-slate-800">{fmtPay(g.min_pay, g.currency)}</span></span>
                 <span className="text-center"><span className="block text-slate-500">Mid</span><span className="font-medium text-slate-800">{fmtPay(g.mid_pay, g.currency)}</span></span>
                 <span className="text-end"><span className="block text-slate-500">Max</span><span className="font-medium text-slate-800">{fmtPay(g.max_pay, g.currency)}</span></span>
               </div>
               <button type="button" className="text-xs text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5 min-h-11 sm:min-h-0"
                 onClick={() => toggle.mutate(g)} disabled={toggle.isPending}>
-                {g.is_active ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />} {g.is_active ? 'Stop offering it' : 'Offer it again'}
+                {g.is_active ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />} {g.is_active ? 'Stop Offering It' : 'Offer It Again'}
               </button>
             </li>
           )))}

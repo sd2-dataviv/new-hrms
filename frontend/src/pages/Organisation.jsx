@@ -7,7 +7,10 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { EXPIRY_TONE } from '../components/IdDocuments'
 import GulfRules, { GULF_COUNTRIES, NATIONALS, gulfRulesBody } from '../components/GulfRules'
-import { errorText } from '../services/errors'
+import { errorText, fieldErrors } from '../services/errors'
+import { checkForm, checkField, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
+import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import CustomFieldsAdmin from '../components/CustomFieldsAdmin'
 import CodeSeries from '../components/CodeSeries'
@@ -16,13 +19,33 @@ import InternshipRules from '../components/InternshipRules'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // Phase 6 B: the Factories Act and statutory rules of an India entity (all data; confirm with your advisor)
-const FACTORY_DEFAULTS = { factory: false, ot_multiplier_min: 2, max_daily_hours: 10, max_weekly_hours: 60,
-  spread_over_hours: 10.5, quarter_ot_cap_hours: 75, ot_requires_approval: true, bonus_percent: 8.33 }
+const FACTORY_DEFAULTS = {
+  factory: false, ot_multiplier_min: 2, max_daily_hours: 10, max_weekly_hours: 60,
+  spread_over_hours: 10.5, quarter_ot_cap_hours: 75, ot_requires_approval: true, bonus_percent: 8.33
+}
 const RULE_FIELDS = [
   ['ot_multiplier_min', 'Overtime rate at least (×)', 0.25], ['max_daily_hours', 'Hours a day, with overtime', 0.5],
   ['max_weekly_hours', 'Hours a week, with overtime', 1], ['spread_over_hours', 'Spread-over (first in to last out), h', 0.5],
   ['quarter_ot_cap_hours', 'Overtime hours a quarter', 1], ['bonus_percent', 'Statutory bonus %', 0.01],
 ]
+
+// The server's list (services/job_changes.py CURRENCIES): every country pack's currency plus these
+const EXTRA_CURRENCIES = ['USD', 'EUR', 'GBP']
+const RULE_LIMITS = { ot_multiplier_min: [1, 5], bonus_percent: [8.33, 20] }
+const REG_CODES = { pan: 'pan', tan: 'tan', gstin: 'gstin' }
+
+const parseRegistration = (text) => Object.fromEntries(text.split('\n').map((l) => l.split(':')).filter((p) => p.length >= 2)
+  .map(([k, ...v]) => [k.trim(), v.join(':').trim()]).filter(([k]) => k))
+
+// PAN / TAN / GSTIN lines are checked as the server does (routers/org.py EntityFields)
+function registrationProblem(text) {
+  for (const [k, v] of Object.entries(parseRegistration(text))) {
+    const code = REG_CODES[k.toLowerCase()]
+    const msg = code && v ? checkField(v, { pattern: code }) : ''
+    if (msg) return msg
+  }
+  return ''
+}
 
 function EntityModal({ entity, countries, onClose }) {
   const qc = useQueryClient()
@@ -32,21 +55,49 @@ function EntityModal({ entity, countries, onClose }) {
     registration: Object.entries(entity.registration || {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
     rules: { ...FACTORY_DEFAULTS, ...(entity.rules || {}) },
   } : { name: '', legal_name: '', country: 'AE', currency: '', timezone: '', weekend_days: null, address: '', registration: '', rules: null })
-  const setRule = (k, v) => setForm({ ...form, rules: { ...rules, [k]: v } })
+  const [start] = useState(form)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(form) !== JSON.stringify(start)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  const set = (k, v) => { setForm({ ...form, [k]: v }); setErrors((er) => ({ ...er, [k]: undefined })) }
+  const setRule = (k, v) => { setForm({ ...form, rules: { ...rules, [k]: v } }); setErrors((er) => ({ ...er, [`rule_${k}`]: undefined, rules: undefined })) }
   const pack = countries.find((c) => c.code === form.country)
   const rules = form.rules ?? { ...FACTORY_DEFAULTS, ...(pack?.rules || {}) }     // a new entity: its country's defaults
   const weekend = form.weekend_days ?? pack?.weekend ?? []
+  const currencies = [...new Set([...countries.map((c) => c.currency).filter(Boolean), ...EXTRA_CURRENCIES])].sort()
   const save = useMutation({
     mutationFn: (body) => (entity ? api.put(`/api/org/entities/${entity.id}`, body) : api.post('/api/org/entities', body)).then((r) => r.data),
     onSuccess: (e) => { qc.invalidateQueries({ queryKey: ['entities'] }); qc.invalidateQueries({ queryKey: ['shifts'] }); toast.success(`${e.name} saved`); onClose() },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => {
+      const r = splitErrors(e, ['name', 'legal_name', 'currency', 'timezone', 'registration', 'weekend_days'], 'Could not save the entity')
+      setErrors(r.fields); setError(r.text); focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
-    const registration = Object.fromEntries(form.registration.split('\n').map((l) => l.split(':')).filter((p) => p.length >= 2)
-      .map(([k, ...v]) => [k.trim(), v.join(':').trim()]).filter(([k]) => k))
-    const body = { name: form.name.trim(), legal_name: form.legal_name || null, address: form.address || null, registration,
-      currency: form.currency || undefined, timezone: form.timezone || undefined, weekend_days: weekend }
+    setError('')
+    const errs = checkForm(form, {
+      name: { required: true, label: 'Name', min: 2, max: 120, plain: true },
+      legal_name: { max: 200, plain: true },
+    })
+    const cur = form.currency.trim().toUpperCase()
+    if (cur && currencies.length > EXTRA_CURRENCIES.length && !currencies.includes(cur)) errs.currency = `One of ${currencies.join(', ')}`
+    const reg = registrationProblem(form.registration)
+    if (reg) errs.registration = reg
+    if (weekend.length > 3) errs.weekend_days = 'Up to 3 weekend days'
+    if (form.country === 'IN' && rules.factory) {
+      for (const [k, label] of RULE_FIELDS) {
+        const [lo, hi] = RULE_LIMITS[k] || [0, k.endsWith('_percent') ? 100 : undefined]
+        const m = checkField(rules[k], { required: true, label, number: true, minNum: lo, maxNum: hi })
+        if (m) errs[`rule_${k}`] = m
+      }
+    }
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    const body = {
+      name: form.name.trim(), legal_name: form.legal_name.trim() || null, address: form.address || null, registration: parseRegistration(form.registration),
+      currency: cur || undefined, timezone: form.timezone.trim() || undefined, weekend_days: weekend
+    }
     if (form.country === 'IN') {
       body.rules = Object.fromEntries(Object.keys(FACTORY_DEFAULTS).map((k) =>
         [k, typeof FACTORY_DEFAULTS[k] === 'boolean' ? !!rules[k] : Number(rules[k])]))
@@ -55,38 +106,45 @@ function EntityModal({ entity, countries, onClose }) {
     }
     save.mutate(entity ? body : { ...body, country: form.country })
   }
-  const toggleDay = (d) => setForm({ ...form, weekend_days: weekend.includes(d) ? weekend.filter((x) => x !== d) : [...weekend, d].sort() })
+  const toggleDay = (d) => set('weekend_days', weekend.includes(d) ? weekend.filter((x) => x !== d) : [...weekend, d].sort())
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} className="bg-white rounded-2xl shadow-pop w-full max-w-lg p-6 space-y-3 max-h-[92vh] overflow-y-auto" data-testid="entity-modal">
-        <div className="flex justify-between items-center">
-          <h2 className="text-base font-semibold">{entity ? `Edit ${entity.name}` : 'New entity'}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-slate-400"><X size={18} /></button>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <form onSubmit={submit} noValidate className="bg-white rounded-2xl shadow-pop w-full max-w-lg p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="entity-modal">
+        <div className="flex justify-between items-center gap-3">
+          <h2 className="text-base font-semibold min-w-0 [overflow-wrap:anywhere]">{entity ? `Edit ${entity.name}` : 'New Entity'}</h2>
+          <button type="button" onClick={close} aria-label="Close" className="p-1 text-slate-400"><X size={18} /></button>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className="label" htmlFor="en-name">Name</label>
-            <input id="en-name" className="input" required minLength={2} placeholder="ABC FZE" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label className="label label-req" htmlFor="en-name">Name</label>
+            <input id="en-name" className="input" maxLength={120} placeholder="ABC FZE" value={form.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('en-name', errors.name)} />
+            {errors.name && <p id="en-name-error" className="field-error" role="alert">{errors.name}</p>}</div>
           <div><label className="label" htmlFor="en-country">Country</label>
             <select id="en-country" className="input" disabled={!!entity} value={form.country}
               onChange={(e) => setForm({ ...form, country: e.target.value, currency: '', timezone: '', weekend_days: null, rules: entity ? form.rules : null })}>
               {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
             </select></div>
-          <div className="col-span-2"><label className="label" htmlFor="en-legal">Legal name</label>
-            <input id="en-legal" className="input" placeholder="ABC Industries FZE" value={form.legal_name} onChange={(e) => setForm({ ...form, legal_name: e.target.value })} /></div>
+          <div className="sm:col-span-2"><label className="label" htmlFor="en-legal">Legal name</label>
+            <input id="en-legal" className="input" maxLength={200} placeholder="ABC Industries FZE" value={form.legal_name} onChange={(e) => set('legal_name', e.target.value)} {...invalidProps('en-legal', errors.legal_name)} />
+            {errors.legal_name && <p id="en-legal-error" className="field-error" role="alert">{errors.legal_name}</p>}</div>
           <div><label className="label" htmlFor="en-currency">Currency</label>
-            <input id="en-currency" className="input uppercase" maxLength={3} placeholder={pack?.currency} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} /></div>
+            <input id="en-currency" className="input uppercase" maxLength={3} list="en-currency-list" placeholder={pack?.currency} value={form.currency}
+              onChange={(e) => set('currency', e.target.value)} {...invalidProps('en-currency', errors.currency)} />
+            <datalist id="en-currency-list">{currencies.map((c) => <option key={c} value={c} />)}</datalist>
+            {errors.currency && <p id="en-currency-error" className="field-error" role="alert">{errors.currency}</p>}</div>
           <div><label className="label" htmlFor="en-tz">Timezone</label>
-            <input id="en-tz" className="input" placeholder={pack?.timezone} value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} /></div>
+            <input id="en-tz" className="input" placeholder={pack?.timezone} value={form.timezone} onChange={(e) => set('timezone', e.target.value)} {...invalidProps('en-tz', errors.timezone)} />
+            {errors.timezone && <p id="en-tz-error" className="field-error" role="alert">{errors.timezone}</p>}</div>
         </div>
         <div>
           <span className="label">Weekend</span>
-          <div className="flex gap-1" role="group" aria-label="Weekend days">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Weekend days">
             {DAYS.map((d, i) => (
               <button type="button" key={d} aria-pressed={weekend.includes(i)} onClick={() => toggleDay(i)}
                 className={`px-2.5 py-1 rounded-md text-xs border ${weekend.includes(i) ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{d}</button>
             ))}
           </div>
-          <p className="text-xs text-slate-400 mt-1">The entity's default shift takes these as its weekly offs.</p>
+          {errors.weekend_days ? <p className="field-error" role="alert">{errors.weekend_days}</p>
+            : <p className="text-xs text-slate-400 mt-1">The entity's default shift takes these as its weekly offs.</p>}
         </div>
         {form.country === 'IN' && (
           <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="factory-rules">
@@ -95,22 +153,29 @@ function EntityModal({ entity, countries, onClose }) {
             {rules.factory && <p className="text-xs text-slate-500">The rules apply to people at sites ticked "Factory" (Sites); offices are left out.</p>}
             {rules.factory && (<>
               <label className="flex items-center gap-2 text-sm"><input id="en-ot-approval" type="checkbox" checked={!!rules.ot_requires_approval} onChange={(e) => setRule('ot_requires_approval', e.target.checked)} /> Overtime is paid only when approved before it is worked</label>
-              <div className="grid grid-cols-2 gap-2">
-                {RULE_FIELDS.map(([k, label, step]) => (
-                  <div key={k}><label className="label text-xs" htmlFor={`en-${k}`}>{label}</label>
-                    <input id={`en-${k}`} type="number" min="0" step={step} className="input py-1" value={rules[k]} onChange={(e) => setRule(k, e.target.value)} /></div>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {RULE_FIELDS.map(([k, label, step]) => {
+                  const [lo, hi] = RULE_LIMITS[k] || [0, k.endsWith('_percent') ? 100 : undefined]
+                  return (
+                    <div key={k}><label className="label text-xs" htmlFor={`en-${k}`}>{label}</label>
+                      <input id={`en-${k}`} type="number" inputMode="decimal" min={lo} max={hi} step={step} className="input py-1" value={rules[k]}
+                        onChange={(e) => setRule(k, e.target.value)} {...invalidProps(`en-${k}`, errors[`rule_${k}`])} />
+                      {errors[`rule_${k}`] && <p id={`en-${k}-error`} className="field-error" role="alert">{errors[`rule_${k}`]}</p>}</div>
+                  )
+                })}
               </div>
             </>)}
             <p className="text-xs text-slate-400">The figures are data: check them with your compliance advisor for your state.</p>
           </fieldset>
         )}
         {GULF_COUNTRIES.includes(form.country) && <GulfRules country={form.country} rules={rules} set={setRule} />}
-        <div><label className="label" htmlFor="en-reg">Registration numbers <span className="font-normal text-slate-400">(one per line, e.g. "Trade licence: 123456")</span></label>
-          <textarea id="en-reg" className="input font-mono text-xs" rows={3} value={form.registration} onChange={(e) => setForm({ ...form, registration: e.target.value })} /></div>
+        <div><label className="label" htmlFor="en-reg">Registration numbers <span className="font-normal text-slate-400">(one per line, e.g. "Trade licence: 123456", "PAN: ABCDE1234F")</span></label>
+          <textarea id="en-reg" className="input font-mono text-xs" rows={3} value={form.registration} onChange={(e) => set('registration', e.target.value)} {...invalidProps('en-reg', errors.registration)} />
+          {errors.registration && <p id="en-reg-error" className="field-error" role="alert">{errors.registration}</p>}</div>
+        <FormError text={error} testid="entity-error" />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
     </div>
@@ -121,24 +186,35 @@ function Entities({ groupHR }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)
   const [division, setDivision] = useState({})          // entity id -> new division name
+  const [divErr, setDivErr] = useState({})               // entity id -> message
   const { data: entities = [], isLoading } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
   const { data: countries = [] } = useQuery({ queryKey: ['countries'], queryFn: () => api.get('/api/org/countries').then((r) => r.data) })
   const addDivision = useMutation({
     mutationFn: ({ id, name }) => api.post(`/api/org/entities/${id}/divisions`, { name }).then((r) => r.data),
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['entities'] }); setDivision({}); toast.success(`Division ${d.name} added`) },
-    onError: (e) => toast.error(errorText(e, 'Could not add the division')),
+    onError: (e, v) => { setDivErr({ [v.id]: fieldErrors(e).name || errorText(e, 'Could not add the division') }); focusFirstError() },
   })
+  const submitDivision = (ev, id) => {
+    ev.preventDefault()
+    const m = checkField(division[id], { required: true, label: 'Division name', min: 2, max: 100, plain: true })
+    if (m) { setDivErr({ [id]: m }); focusFirstError(); return }
+    addDivision.mutate({ id, name: division[id].trim() })
+  }
   if (isLoading) return <LoadingSpinner />
   return (
     <div className="space-y-3">
-      <div className="flex justify-between items-center">
-        <p className="text-sm text-slate-500">One entity per company and country. Sites belong to an entity (Locations), and staff to an entity through their site. Divisions are business units inside an entity.</p>
-        {groupHR && <button className="btn-primary shrink-0" onClick={() => setEditing({})}><Plus size={16} /> New entity</button>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-500 min-w-0 flex-1">One entity per company and country. Sites belong to an entity (Locations), and staff to an entity through their site. Divisions are business units inside an entity.</p>
+        {groupHR && <button className="btn-primary shrink-0" onClick={() => setEditing({})}><Plus size={16} /> New Entity</button>}
       </div>
+      {entities.length === 0 && (
+        <div className="card"><EmptyState icon={Network} title="No Entities Yet" text={groupHR ? 'Add your first company and country with New Entity.' : 'Group HR adds the entities.'}
+          testid="entities-empty" /></div>
+      )}
       {entities.map((e) => (
         <div key={e.id} className={`card p-4 space-y-2 ${e.is_active ? '' : 'border-dashed bg-slate-50'}`} data-testid={`entity-${e.id}`}>
           <div className="flex flex-wrap items-center gap-3">
-            <p className="font-semibold text-slate-900 flex-1">{e.name}{e.is_default && <span className="ml-2 text-xs text-brand-600">default</span>}
+            <p className="font-semibold text-slate-900 flex-1 min-w-0 [overflow-wrap:anywhere]">{e.name}{e.is_default && <span className="ml-2 text-xs text-brand-600">default</span>}
               {!e.is_active && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">inactive</span>}
               <span className="block text-xs font-normal text-slate-500">{e.legal_name || ''} · {e.country_name} · {e.currency} · {e.timezone} · weekend {e.weekend_days.map((d) => DAYS[d]).join('–') || 'none'}</span>
               {e.factory && <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-medium" data-testid={`factory-${e.id}`}>
@@ -150,10 +226,14 @@ function Entities({ groupHR }) {
             {e.divisions.length === 0 && <span className="text-xs text-slate-400">none</span>}
             {e.divisions.map((d) => <span key={d.id} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs">{d.name}</span>)}
             {groupHR && (
-              <form className="flex gap-1" onSubmit={(ev) => { ev.preventDefault(); addDivision.mutate({ id: e.id, name: division[e.id] }) }}>
-                <input aria-label={`New division of ${e.name}`} className="input py-1 text-xs w-40" placeholder="New division" minLength={2} required
-                  value={division[e.id] || ''} onChange={(ev) => setDivision({ ...division, [e.id]: ev.target.value })} />
-                <button type="submit" className="btn-secondary text-xs">Add</button>
+              <form className="flex flex-wrap items-start gap-1" noValidate onSubmit={(ev) => submitDivision(ev, e.id)}>
+                <div className="w-40">
+                  <input aria-label={`New division of ${e.name}`} className="input py-1 text-xs" placeholder="New division" maxLength={100}
+                    value={division[e.id] || ''} onChange={(ev) => { setDivision({ ...division, [e.id]: ev.target.value }); setDivErr({}) }}
+                    {...invalidProps(`div-${e.id}`, divErr[e.id])} />
+                  {divErr[e.id] && <p id={`div-${e.id}-error`} className="field-error" role="alert">{divErr[e.id]}</p>}
+                </div>
+                <button type="submit" className="btn-secondary text-xs" disabled={addDivision.isPending}>{addDivision.isPending && addDivision.variables?.id === e.id ? 'Adding…' : 'Add'}</button>
               </form>
             )}
           </div>
@@ -173,7 +253,7 @@ function HRAccess() {
   const save = useMutation({
     mutationFn: ({ id, scopes }) => api.put(`/api/org/hr-access/${id}`, { scopes }).then((r) => r.data),
     onSuccess: (v) => { qc.invalidateQueries({ queryKey: ['hr-access'] }); setEditing(null); toast.success(v.group_hr ? `${v.name}: Group HR (all entities)` : `${v.name}: access saved`) },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => toast.error(errorText(e, 'Could not save the access')),
   })
   const toggle = (key) => setEditing((ed) => { const p = new Set(ed.picks); p.has(key) ? p.delete(key) : p.add(key); return { ...ed, picks: p } })
   const submit = () => {
@@ -189,9 +269,10 @@ function HRAccess() {
     <div className="space-y-3">
       <p className="text-sm text-slate-500">An HR Head sees everything (Group HR) unless limited here to some entities or divisions; then every screen, report, export and AI answer shows only their people.</p>
       <div className="card divide-y divide-slate-100">
+        {heads.length === 0 && <EmptyState icon={ShieldCheck} title="No HR Heads Yet" text="People with the HR Head role show here, to limit what they see." testid="hr-access-empty" />}
         {heads.map((h) => (
           <div key={h.employee_id} className="flex flex-wrap items-center gap-3 p-4" data-testid={`hr-${h.employee_id}`}>
-            <div className="flex-1"><p className="font-medium text-slate-900">{h.name}</p><p className="text-xs text-slate-500">{h.email}</p></div>
+            <div className="flex-1 min-w-0"><p className="font-medium text-slate-900 truncate" title={h.name}>{h.name}</p><p className="text-xs text-slate-500 truncate" title={h.email}>{h.email}</p></div>
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${h.group_hr ? 'bg-brand-50 text-brand-700' : 'bg-amber-100 text-amber-800'}`}>
               {h.group_hr ? 'Group HR (all entities)' : h.scopes.map((s) => s.division ? `${s.entity} › ${s.division}` : s.entity).join(', ')}
             </span>
@@ -203,9 +284,9 @@ function HRAccess() {
         ))}
       </div>
       {editing && (
-        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setEditing(null)}>
-          <div className="bg-white rounded-2xl shadow-pop w-full max-w-md p-6 space-y-3 max-h-[92vh] overflow-y-auto" data-testid="hr-access-modal">
-            <h2 className="text-base font-semibold">What {editing.name} sees</h2>
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setEditing(null)} onKeyDown={(e) => e.key === 'Escape' && setEditing(null)}>
+          <div className="bg-white rounded-2xl shadow-pop w-full max-w-md p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="hr-access-modal">
+            <h2 className="text-base font-semibold [overflow-wrap:anywhere]">What {editing.name} sees</h2>
             <p className="text-xs text-slate-500">Nothing ticked = Group HR, every entity.</p>
             {entities.filter((e) => e.is_active || editing.picks.has(`e:${e.id}`)).map((e) => (
               <div key={e.id} className="space-y-1">
@@ -219,7 +300,7 @@ function HRAccess() {
             ))}
             <div className="flex justify-end gap-2">
               <button className="btn-secondary" onClick={() => setEditing(null)}>Cancel</button>
-              <button className="btn-primary" onClick={submit} disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+              <button className="btn-primary" onClick={submit} disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
             </div>
           </div>
         </div>
@@ -231,15 +312,15 @@ function HRAccess() {
 function Nationals() {
   const { data: rows = [], isLoading } = useQuery({ queryKey: ['nationals'], queryFn: () => api.get('/api/org/nationals').then((r) => r.data) })
   if (isLoading) return <LoadingSpinner />
-  if (!rows.length) return <p className="text-sm text-slate-400">No UAE or Saudi entity yet.</p>
+  if (!rows.length) return <div className="card"><EmptyState icon={Flag} title="No Gulf Entities Yet" text="Add a UAE or Saudi entity under Entities & Divisions to track nationals here." /></div>
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Emiratisation (UAE) and Saudization (Nitaqat) per entity, from each person's nationality. The target and the bands are the entity's rules; set them for your sector and size.</p>
       <div className="grid gap-3 md:grid-cols-2">
         {rows.map((r) => (
           <div key={r.entity_id} className="card p-4 space-y-2" data-testid={`nationals-${r.entity_id}`}>
-            <div className="flex items-center justify-between">
-              <p className="font-semibold text-slate-900">{r.entity} <span className="text-xs font-normal text-slate-400">{r.country}</span></p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{r.entity} <span className="text-xs font-normal text-slate-400">{r.country}</span></p>
               <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${r.ok ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                 {r.band ? r.band : r.ok ? 'On target' : 'Below target'}</span>
             </div>
@@ -261,25 +342,25 @@ function Expiring() {
   const { data: rows = [], isLoading } = useQuery({ queryKey: ['expiring', days], queryFn: () => api.get(`/api/org/expiring?days=${days}`).then((r) => r.data) })
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-slate-500">Expired, or expiring within</span>
         <select aria-label="Days" className="input w-28 py-1" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}
         </select>
       </div>
-      {isLoading ? <LoadingSpinner /> : rows.length === 0 ? <p className="text-sm text-slate-400">Nothing expiring.</p> : (
+      {isLoading ? <LoadingSpinner /> : rows.length === 0 ? <div className="card"><EmptyState icon={IdCard} title="Nothing Expiring" text={`No staff document expires within ${days} days. Pick a longer window to look further.`} /></div> : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[640px]" data-testid="expiring-table">
+          <table className="min-w-full w-full text-sm" data-testid="expiring-table">
             <thead className="table-head"><tr>{['Employee', 'Document', 'Number', 'Expires', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((d) => {
                 const [label, tone] = EXPIRY_TONE[d.status] || ['', '']
                 return (
                   <tr key={d.id}>
-                    <td className="px-4 py-3 font-medium text-slate-900">{d.employee_name}</td>
+                    <td className="px-4 py-3 font-medium text-slate-900 max-w-[14rem] truncate" title={d.employee_name}>{d.employee_name}</td>
                     <td className="px-4 py-3">{d.label}{d.work_authorisation && <span className="ml-1 text-xs text-red-600">(work)</span>}</td>
                     <td className="px-4 py-3 font-mono text-xs">{d.number || '—'}</td>
-                    <td className="px-4 py-3">{d.expiry_date} {d.days_left >= 0 ? `(${d.days_left} days)` : ''}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{d.expiry_date} {d.days_left >= 0 ? `(${d.days_left} days)` : ''}</td>
                     <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${tone}`}>{label}</span></td>
                   </tr>
                 )
@@ -300,8 +381,8 @@ export default function Organisation() {
   const { user } = useAuth()
   const isHR = user?.role === 'admin'
   const [params, setParams] = useSearchParams()
-  const tabs = [['entities', 'Entities & divisions', Network], ...(groupHR ? [['access', 'HR access', ShieldCheck]] : []), ['expiring', 'Expiring documents', IdCard], ['nationals', 'Nationals', Flag],
-    ...(isHR ? [['custom-fields', 'Custom fields', ListPlus], ['probation', 'Probation', BadgeCheck], ['internships', 'Internships', GraduationCap]] : [])]   // Phase 10 B, Phase 12, internships
+  const tabs = [['entities', 'Entities & Divisions', Network], ...(groupHR ? [['access', 'HR Access', ShieldCheck]] : []), ['expiring', 'Expiring Documents', IdCard], ['nationals', 'Nationals', Flag],
+  ...(isHR ? [['custom-fields', 'Custom Fields', ListPlus], ['probation', 'Probation', BadgeCheck], ['internships', 'Internships', GraduationCap]] : [])]   // Phase 10 B, Phase 12, internships
   const asked = params.get('tab')
   // "access" waits for the scope to load before it is known to be allowed
   const tab = tabs.some(([k]) => k === asked) || (asked === 'access' && !scope) ? asked : 'entities'

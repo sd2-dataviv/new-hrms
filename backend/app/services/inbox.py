@@ -132,6 +132,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(learning.inbox_items(db, user))
     from app.services import access_review                   # 34 K: people to confirm
     out.extend(access_review.inbox_items(db, user))
+    from app.services import contract_labour                 # 36: licences, caps, work orders
+    out.extend(contract_labour.inbox_items(db, user))
     out.extend(_probation_items(db, user, hr, mine, team))              # Phase 12
     out.extend(_internship_items(db, user, hr))                         # internships (§11)
     out = _for_custom_role(db, user, out)
@@ -143,7 +145,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
 _KIND_AREA = {"leave": "leave", "overtime": "attendance", "correction": "attendance", "access_request": "employees",
               "probation_review": "joining", "probation_decision": "joining", "internship_review": "joining",
               "exit": "joining", "unmatched_faces": "attendance", "payroll_draft": "payroll",
-              "login_sheet": "employees", "incident": "attendance", "webhook_failing": "organisation"}
+              "login_sheet": "employees", "incident": "attendance", "webhook_failing": "organisation",
+              "contract_labour": "compliance"}
 
 
 def _for_custom_role(db: Session, user: Employee, items: list[dict]) -> list[dict]:

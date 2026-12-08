@@ -10,6 +10,7 @@ import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
 import { FieldError, errProps, fmtDay, fmtWhen } from './journeyCommon'
+import { focusFirstError } from '../services/validate'
 import SignaturePad from './SignaturePad'
 
 /* Phase 11 C: pre-boarding, HR's side (the joiner fills it in at /join/:token).
@@ -109,7 +110,7 @@ function LinkBox({ result, c }) {
           onFocus={(e) => e.target.select()} />
         <div className="flex gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 flex-1 justify-center" onClick={copy} data-testid="pb-copy" aria-label="Copy the pre-boarding link">
-            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {copied ? 'Copied' : 'Copy link'}
+            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {copied ? 'Copied' : 'Copy Link'}
           </button>
           <a href={result.link} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 flex-1 justify-center" data-testid="pb-open-link"
             aria-label="Open the pre-boarding link in a new tab">
@@ -138,7 +139,7 @@ function FilePreview({ view, onClose }) {
   const image = /^image\//.test(view.type || view.file.content_type || '')
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[92vh] flex flex-col" role="dialog" aria-modal="true"
+      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true"
         aria-labelledby="pb-file-title" data-testid="pb-file-preview">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
           <h2 id="pb-file-title" className="text-base font-semibold text-slate-900 min-w-0 break-words">{view.title}</h2>
@@ -155,7 +156,7 @@ function FilePreview({ view, onClose }) {
           )}
           <div className="flex flex-col sm:flex-row gap-2">
             <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="pb-file-open">
-              <ExternalLink size={15} aria-hidden="true" /> Open in a new tab
+              <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
             </a>
             <a href={view.url} download={view.file.name || 'file'} className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="pb-file-download">
               <Download size={15} aria-hidden="true" /> Download
@@ -297,7 +298,7 @@ function SectionPanel({ c, k, sec, form, readOnly, apply, onView }) {
   const sendBack = useMutation({
     mutationFn: (text) => api.post(`/api/candidates/${c.id}/preboarding/sections/${k}/return`, { note: text }).then((r) => r.data),
     onSuccess: (d) => { apply(d); setErr(''); setReturning(false); setNote(''); toast.success(`Sent back to ${first(c)}`) },
-    onError: (e) => { const fe = fieldErrors(e); if (fe.note) setNoteErr(fe.note); else setErr(errorText(e, 'Could not send this back')) },
+    onError: (e) => { const fe = fieldErrors(e); if (fe.note) { setNoteErr(fe.note); focusFirstError() } else setErr(errorText(e, 'Could not send this back')) },
   })
   const rows = valueRows(k, form.data?.[k], form).filter(([, v]) => v !== null && v !== undefined && v !== '')
   const canVerify = st === 'submitted' || st === 'filled'
@@ -334,20 +335,20 @@ function SectionPanel({ c, k, sec, form, readOnly, apply, onView }) {
           {canVerify && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => { setErr(''); verify.mutate() }} disabled={verify.isPending}
               data-testid={`pb-verify-${k}`}>
-              {verify.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <BadgeCheck size={15} aria-hidden="true" />} Mark as checked
+              {verify.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <BadgeCheck size={15} aria-hidden="true" />} Mark as Checked
             </button>
           )}
           {canReturn && (
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-red-700" data-testid={`pb-return-${k}`}
               onClick={() => { setErr(''); setNoteErr(''); setReturning(true) }}>
-              <Undo2 size={15} aria-hidden="true" /> Send back
+              <Undo2 size={15} aria-hidden="true" /> Send Back
             </button>
           )}
         </div>
       )}
       {returning && (
         <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" onSubmit={submitReturn} noValidate data-testid={`pb-return-form-${k}`}>
-          <label htmlFor={noteId} className="label">What should {first(c)} fix? <span className="font-normal text-slate-400">(they see this)</span></label>
+          <label htmlFor={noteId} className="label label-req">What should {first(c)} fix? <span className="font-normal text-slate-400">(they see this)</span></label>
           <textarea id={noteId} className="input min-h-[4rem]" rows={2} maxLength={300} autoFocus value={note}
             placeholder="e.g. The IFSC does not match the passbook photo"
             onChange={(e) => { setNote(e.target.value); if (noteErr) setNoteErr('') }}
@@ -358,7 +359,7 @@ function SectionPanel({ c, k, sec, form, readOnly, apply, onView }) {
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setReturning(false)}>Cancel</button>
             <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={sendBack.isPending}
               data-testid={`pb-return-confirm-${k}`}>
-              {sendBack.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send back to {first(c)}
+              {sendBack.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {sendBack.isPending ? 'Sending…' : `Send Back to ${first(c)}`}
             </button>
           </div>
         </form>
@@ -403,7 +404,7 @@ function BgvBox({ c, bgv, readOnly, apply }) {
   return (
     <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="pb-bgv" aria-labelledby="pb-bgv-title">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 id="pb-bgv-title" className="text-sm font-semibold text-slate-900 me-auto flex items-center gap-1.5"><ShieldCheck size={15} className="text-brand-600" aria-hidden="true" /> Background check</h3>
+        <h3 id="pb-bgv-title" className="text-sm font-semibold text-slate-900 me-auto flex items-center gap-1.5"><ShieldCheck size={15} className="text-brand-600" aria-hidden="true" /> Background Check</h3>
         {bgv?.at && <span className="text-xs text-slate-500">Updated {fmtWhen(bgv.at)}</span>}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -416,8 +417,8 @@ function BgvBox({ c, bgv, readOnly, apply }) {
           <FieldError id="pb-bgv-status-error" text={errors.status} />
         </div>
         <div>
-          <label htmlFor="pb-bgv-note" className="label">
-            Note {status === 'discrepancy' ? <span className="font-normal text-slate-400">(required)</span> : <span className="font-normal text-slate-400">(optional)</span>}
+          <label htmlFor="pb-bgv-note" className={`label ${status === 'discrepancy' ? 'label-req' : ''}`}>
+            Note {status === 'discrepancy' ? null : <span className="font-normal text-slate-400">(optional)</span>}
           </label>
           <input id="pb-bgv-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={note} disabled={readOnly}
             placeholder={status === 'discrepancy' ? 'e.g. The previous employer has no record of them' : 'e.g. Agency report received'}
@@ -439,7 +440,7 @@ function BgvBox({ c, bgv, readOnly, apply }) {
       <InlineError text={err} testid="pb-bgv-error" />
       {!readOnly && (
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid="pb-bgv-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Save background check
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Background Check'}
         </button>
       )}
     </form>
@@ -460,7 +461,7 @@ function AppointmentBox({ c, a, readOnly, apply, refresh }) {
       setErr('')
       refresh()
       const m = d?.terms?.link_sent
-      if (m && !messageOk(m)) toast.error('Letter ready, but the message could not be sent: use "Send the link again" to get a link to share')
+      if (m && !messageOk(m)) toast.error('Letter ready, but the message could not be sent: use "Send the Link Again" to get a link to share')
       else toast.success(`Appointment letter sent to ${first(c)}`)
     },
     onError: (e) => setErr(errorText(e, 'Could not send the appointment letter')),
@@ -517,7 +518,7 @@ function AppointmentBox({ c, a, readOnly, apply, refresh }) {
   } else status = <>The letter is {a.status}.</>
   return (
     <div className="rounded-lg border border-slate-200 p-3 space-y-2" role="group" data-testid="pb-appointment" aria-labelledby="pb-appointment-title">
-      <h3 id="pb-appointment-title" className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><FileSignature size={15} className="text-brand-600" aria-hidden="true" /> Appointment letter</h3>
+      <h3 id="pb-appointment-title" className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><FileSignature size={15} className="text-brand-600" aria-hidden="true" /> Appointment Letter</h3>
       <p className="text-sm text-slate-700" data-testid="pb-appointment-status">{status}</p>
       <InlineError text={err} testid="pb-appointment-error" />
       <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
@@ -525,12 +526,12 @@ function AppointmentBox({ c, a, readOnly, apply, refresh }) {
           <button type="button" className={`${a ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} onClick={() => send.mutate()} disabled={send.isPending}
             data-testid="pb-appointment-send">
             {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-            {a ? 'Send the appointment letter again' : 'Send appointment letter'}
+            {a ? 'Send the Appointment Letter Again' : 'Send Appointment Letter'}
           </button>
         )}
         {signed && a.signed_pdf && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={download} disabled={downloading} data-testid="pb-appointment-pdf">
-            {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download signed PDF
+            {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download Signed PDF
           </button>
         )}
         {!readOnly && signed && !a.countersigned && (
@@ -552,7 +553,7 @@ function AppointmentBox({ c, a, readOnly, apply, refresh }) {
           <div className="flex flex-col sm:flex-row gap-2">
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => countersign.mutate()} disabled={countersign.isPending}
               data-testid="pb-countersign-confirm">
-              {countersign.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileSignature size={15} aria-hidden="true" />} Countersign the letter
+              {countersign.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileSignature size={15} aria-hidden="true" />} Countersign the Letter
             </button>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setSignOpen(false)} disabled={countersign.isPending}>
               Cancel
@@ -638,7 +639,7 @@ export function PreboardingCard({ c }) {
           <div className="space-y-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" onClick={() => sendLink.mutate()} disabled={sendLink.isPending}
               data-testid="pb-send-link">
-              {sendLink.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send the link again
+              {sendLink.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send the Link Again
             </button>
             <InlineError text={linkErr} testid="pb-link-error" />
             {(linkResult || q.data?.link) && <LinkBox result={linkResult || { link: absLink(q.data.link), message: 'saved' }} c={c} />}
@@ -695,7 +696,7 @@ export function PreboardingSettings({ onClose }) {
     },
     onError: (e) => {
       const fe = fieldErrors(e)
-      if (fe.min_age) { setAgeErr(fe.min_age); return }
+      if (fe.min_age) { setAgeErr(fe.min_age); focusFirstError(); return }
       setErr(errorText(e, 'Could not save the settings'))
     },
   })
@@ -717,7 +718,7 @@ export function PreboardingSettings({ onClose }) {
     <section className="card p-4 space-y-4" id="pb-settings" data-testid="pb-settings" aria-labelledby="pb-settings-title">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="pb-settings-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Settings2 size={16} className="text-brand-600" aria-hidden="true" /> Pre-boarding settings</h2>
+          <h2 id="pb-settings-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Settings2 size={16} className="text-brand-600" aria-hidden="true" /> Pre-boarding Settings</h2>
           <p className="text-xs text-slate-500 mt-0.5">What joiners fill in on their pre-boarding link. Changes apply to every open link at once.</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close the pre-boarding settings" data-testid="pb-settings-close"
@@ -730,7 +731,7 @@ export function PreboardingSettings({ onClose }) {
       ) : (
         <form onSubmit={submit} noValidate className="space-y-4">
           <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">Parts to ask for</legend>
+            <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500">Parts to Ask For</legend>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               {allSections.map((k) => (
                 <label key={k} htmlFor={`pb-set-section-${k}`} className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0 cursor-pointer">
@@ -757,7 +758,7 @@ export function PreboardingSettings({ onClose }) {
           ))}
           {!form.sections.documents && <p className="text-xs text-slate-500">Documents are switched off, so no document is asked for.</p>}
           <div className="max-w-[12rem]">
-            <label htmlFor="pb-set-min-age" className="label">Minimum age</label>
+            <label htmlFor="pb-set-min-age" className="label label-req">Minimum age</label>
             <input id="pb-set-min-age" type="number" inputMode="numeric" min={14} max={21} step={1} dir="ltr" className="input min-h-11 sm:min-h-0 text-start"
               value={form.min_age} onChange={(e) => { setForm((f) => ({ ...f, min_age: e.target.value })); if (ageErr) setAgeErr('') }}
               aria-describedby="pb-set-min-age-hint" {...errProps('pb-set-min-age', ageErr)} />
@@ -768,7 +769,7 @@ export function PreboardingSettings({ onClose }) {
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose}>Close</button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="pb-settings-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Save settings
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Settings'}
             </button>
           </div>
         </form>

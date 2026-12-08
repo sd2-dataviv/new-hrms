@@ -88,6 +88,7 @@ def state_of(db: Session, employee: Employee) -> str | None:
 def rate_for(db: Session, kind: str, state: str | None, on: date) -> StatutoryRate | None:
     if not state:
         return None
+    state = state_name(state)[0]                      # 39 SAL-12: "MH" finds Maharashtra
     return (db.query(StatutoryRate)
             .filter(StatutoryRate.kind == kind, StatutoryRate.state.ilike(state), StatutoryRate.effective_from <= on)
             .order_by(StatutoryRate.effective_from.desc()).first())
@@ -590,3 +591,28 @@ def to_date(v) -> date | None:
     if v is None:
         return None
     return v.date() if isinstance(v, datetime) else v
+
+
+# 39 SAL-12: short state codes (ISO 3166-2:IN and the common older ones) -> the names the rate tables use
+STATE_CODES = {
+    "AN": "Andaman and Nicobar Islands", "AP": "Andhra Pradesh", "AR": "Arunachal Pradesh", "AS": "Assam",
+    "BR": "Bihar", "CH": "Chandigarh", "CG": "Chhattisgarh", "CT": "Chhattisgarh",
+    "DH": "Dadra and Nagar Haveli and Daman and Diu", "DN": "Dadra and Nagar Haveli and Daman and Diu",
+    "DD": "Dadra and Nagar Haveli and Daman and Diu", "DL": "Delhi", "GA": "Goa", "GJ": "Gujarat", "HR": "Haryana",
+    "HP": "Himachal Pradesh", "JK": "Jammu and Kashmir", "JH": "Jharkhand", "KA": "Karnataka", "KL": "Kerala",
+    "LA": "Ladakh", "LD": "Lakshadweep", "MP": "Madhya Pradesh", "MH": "Maharashtra", "MN": "Manipur",
+    "ML": "Meghalaya", "MZ": "Mizoram", "NL": "Nagaland", "OD": "Odisha", "OR": "Odisha", "PY": "Puducherry",
+    "PB": "Punjab", "RJ": "Rajasthan", "SK": "Sikkim", "TN": "Tamil Nadu", "TG": "Telangana", "TS": "Telangana",
+    "TR": "Tripura", "UP": "Uttar Pradesh", "UK": "Uttarakhand", "UT": "Uttarakhand", "WB": "West Bengal",
+}
+STATE_NAMES = {v.lower(): v for v in STATE_CODES.values()}
+
+
+def state_name(v: str | None) -> tuple[str | None, bool]:
+    """(the state's full name, known?) for a name or a 2-letter code; unknown text comes back as typed."""
+    s = " ".join(str(v or "").split())
+    if not s:
+        return None, True
+    if s.upper() in STATE_CODES:
+        return STATE_CODES[s.upper()], True
+    return STATE_NAMES.get(s.lower(), s), s.lower() in STATE_NAMES

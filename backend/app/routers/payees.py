@@ -18,7 +18,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -37,6 +37,7 @@ MAX_UPLOAD = 200 * 1024 * 1024
 
 
 class PayeeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: Optional[str] = Field(None, max_length=120)
     pan: Optional[str] = Field(None, max_length=12)
     payee_type: Optional[str] = None

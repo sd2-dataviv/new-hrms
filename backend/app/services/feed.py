@@ -407,7 +407,7 @@ def post_views(db: Session, user: Employee, posts: list[FeedPost], ctx: People |
             "id": p.id, "key": f"post-{p.id}", "source": "post", "kind": p.kind, "kind_label": KIND_LABELS.get(p.kind, p.kind),
             "title": p.title, "text": p.text, "author": _emp(p.author), "subject": _subject(p, ctx),
             "audience": p.audience, "audience_label": audience_label(db, p.audience, names),
-            "image": {"url": f"/api/feed/posts/{p.id}/image", "type": p.image_type} if p.image_stored else None,
+            "image": {"url": f"/api/feed/posts/{p.id}/image", "type": p.image_type} if p.image_stored and os.path.exists(image_path(p)) else None,   # 40 D: no 404 for a lost file
             "pinned": bool(p.pinned), "created_at": _iso(p.created_at),
             "ref": {k: v for k, v in (p.ref or {}).items() if k in ("employee_id", "years", "award_id", "period",
                                                                     "period_label", "survey_id")},
@@ -825,6 +825,10 @@ def create_award(db: Session, hr: Employee, data: dict, request=None) -> Award:
     period = str(data.get("period") or "").strip()
     if not PERIOD.match(period):
         raise _err("period", "The month, e.g. 2026-11")
+    t = date.today()
+    n = int(period[:4]) * 12 + int(period[5:7]) - (t.year * 12 + t.month)
+    if not -1 <= n <= 1:
+        raise _err("period", "Last month, this month or next month")
     if db.query(Award.id).filter(Award.location_id == loc.id, Award.period == period, Award.status != "cancelled",
                                  Award.name == name).first():
         raise HTTPException(409, f"{name} for {period_label(period)} at {loc.name} is already set up")

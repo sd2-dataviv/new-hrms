@@ -81,7 +81,7 @@ export function LearningCard() {
   if (!d?.open) return null
   return (
     <section className="card p-4 space-y-1 border-brand-200" aria-labelledby="learning-card-title" data-testid="learning-card">
-      <h2 id="learning-card-title" className="section-title mb-1 flex items-center gap-1.5">
+      <h2 id="learning-card-title" className="section-title mb-1 flex flex-wrap items-center gap-1.5">
         <GraduationCap size={15} className="text-brand-600" aria-hidden="true" />
         {d.open === 1 ? t('learning.card.one') : t('learning.card.many', { n: d.open })}
         {d.overdue > 0 && <span className="ms-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-700">{t('learning.card.overdue', { n: d.overdue })}</span>}
@@ -90,7 +90,7 @@ export function LearningCard() {
         {(d.items || []).map((a) => (
           <li key={a.id}>
             <Link to={`/learning/${a.id}`} className="flex items-center gap-2 min-h-11 text-sm text-slate-800 hover:text-brand-700" data-testid={`learning-card-${a.id}`}>
-              <span className="flex-1 min-w-0 truncate" dir="auto">{a.title}</span>
+              <span className="flex-1 min-w-0 truncate" dir="auto" title={a.title}>{a.title}</span>
               <span className={`text-xs shrink-0 ${a.state === 'overdue' ? 'text-red-700' : 'text-slate-500'}`}>{dueText(a, t, day)}</span>
               <ChevronRight size={15} className="text-slate-400 shrink-0 rtl:rotate-180" aria-hidden="true" />
             </Link>

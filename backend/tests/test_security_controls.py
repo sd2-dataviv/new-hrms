@@ -1,5 +1,6 @@
 """Roadmap 35 B: security checks, the tamper-evident audit digests and snapshots, registers, policy re-sign,
 the starter pack."""
+import json
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -189,3 +190,33 @@ def test_catch_up_runs_once_a_day(db, hr, monkeypatch):
     assert not controls.done_today(db)
     controls.nightly(db)
     assert controls.done_today(db) and calls == [1]
+
+
+def test_the_page_reads_the_last_audit_check_not_every_row(db, hr, monkeypatch):
+    """37 B9: a view hashed every sealed audit row (twice); now it reads the last Verify / nightly result."""
+    today = date.today()
+    _log(db, datetime.combine(today - timedelta(days=1), datetime.min.time()) + timedelta(hours=10))
+    controls.digest_days(db, today)
+    runs = []
+    real = controls._verify_audit
+    monkeypatch.setattr(controls, "_verify_audit", lambda db_: runs.append(1) or real(db_))
+    controls.view(db, hr)
+    controls.view(db, hr)
+    assert len(runs) == 1                                               # once, then the kept result
+    db.query(AuditLog).first().action = "changed"
+    db.commit()
+    assert controls.view(db, hr)["audit_chain"]["intact"]               # not rehashed on a view
+    assert not controls.verify_audit(db)["intact"]                      # Verify (and nightly) check in full
+    v = controls.view(db, hr)
+    assert not v["audit_chain"]["intact"] and len(runs) == 2
+    assert next(r for r in v["checks"] if r["key"] == "audit_chain")["status"] == "fail"
+    _log(db, datetime.combine(today, datetime.min.time()) + timedelta(hours=1))
+    controls.digest_days(db, today + timedelta(days=1))                 # a new sealed day: the next view checks again
+    controls.view(db, hr)
+    assert len(runs) == 3
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, controls.AUDIT_CHECK_KEY)
+    row.value = json.dumps({**json.loads(row.value), "checked_at": "2000-01-01T00:00:00Z"})
+    db.commit()
+    controls.view(db, hr)                                               # too old: checked again
+    assert len(runs) == 4

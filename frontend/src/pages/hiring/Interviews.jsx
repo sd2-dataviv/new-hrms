@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, CheckCircle2, UserX, XCircle, CalendarClock, ClipboardCheck, Clock } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CheckCircle2, UserX, XCircle, CalendarClock, CalendarDays, ClipboardCheck, Clock } from 'lucide-react'
 import api from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
 import { todayIso, addDays, fmtDay } from '../../components/journeyCommon'
-import { Badge, Empty, useVacancyList } from '../../components/hiringCommon'
+import { Badge, useVacancyList } from '../../components/hiringCommon'
 import { IvStatusBadge, IV_STATUS, ModeText, RescheduleDialog, StatusDialog, nameList, dayOf } from './interviewCommon'
 
 // Agenda / open times (HR) under the Interviews tab
@@ -16,9 +17,9 @@ export function InterviewsNav() {
   if (user?.role !== 'admin') return null
   const cls = ({ isActive }) => `px-3 min-h-9 inline-flex items-center text-sm rounded-md ${isActive ? 'bg-brand-50 text-brand-700 font-medium' : 'text-slate-600 hover:bg-slate-100'}`
   return (
-    <nav aria-label="Interviews" className="flex gap-1">
+    <nav aria-label="Interviews" className="flex gap-1 overflow-x-auto whitespace-nowrap">
       <NavLink to="/hiring/interviews" end className={cls} data-testid="interviews-nav-agenda">Agenda</NavLink>
-      <NavLink to="/hiring/interviews/slots" className={cls} data-testid="interviews-nav-slots">Open times</NavLink>
+      <NavLink to="/hiring/interviews/slots" className={cls} data-testid="interviews-nav-slots">Open Times</NavLink>
     </nav>
   )
 }
@@ -35,7 +36,7 @@ function Row({ iv, hr, onAct, my }) {
         <p className="text-sm font-semibold tabular-nums text-slate-900" dir="ltr">{iv.local.slice(11, 16)}</p>
         <p className="text-xs text-slate-500 flex items-center gap-1"><Clock size={11} aria-hidden="true" />{iv.minutes} min</p>
       </div>
-      <div className="flex-1 min-w-[14rem] space-y-0.5">
+      <div className="flex-1 min-w-[14rem] space-y-0.5 [overflow-wrap:anywhere]">
         <p className="text-sm">
           {my ? <span className="font-medium text-slate-900">{iv.applicant.name}</span>
             : <Link to={`/hiring/applicants/${iv.applicant.id}?application=${iv.application_id}`} className="font-medium text-slate-900 hover:text-brand-700">{iv.applicant.name}</Link>}
@@ -93,7 +94,7 @@ export default function Interviews({ my = false }) {
   const btn = (x) => `px-3 min-h-9 text-sm ${span === x ? 'bg-brand-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`
   return (
     <div className="space-y-4" data-testid="interviews-page">
-      {my ? <h1 className="page-title">My interviews</h1> : <InterviewsNav />}
+      {my ? <h1 className="page-title">My Interviews</h1> : <InterviewsNav />}
       <div className="card p-4 flex flex-wrap items-end gap-3">
         <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden" role="group" aria-label="Range">
           <button type="button" className={btn('day')} aria-pressed={span === 'day'} onClick={() => pickSpan('day')} data-testid="interviews-day">Day</button>
@@ -132,7 +133,8 @@ export default function Interviews({ my = false }) {
         {fmtDay(from)}{to !== from ? ` to ${fmtDay(to)}` : ''} · {rows.length} interview(s){zones.length ? ` · times are each site's local time (${zones.join(', ')})` : ''}
       </p>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : rows.length === 0 ? (
-        <Empty testid="interviews-empty">No interviews in this range{mine ? ' for you' : ''}.</Empty>
+        <div className="card"><EmptyState icon={CalendarDays} testid="interviews-empty" title="No Interviews in This Range"
+          text={`Nothing is scheduled${mine ? ' for you' : ''} on these days. Try other dates${hr ? ", or schedule one from an applicant's page" : ''}.`} /></div>
       ) : (
         <div className="space-y-3" data-testid="interviews-agenda">
           {days.map((d) => (

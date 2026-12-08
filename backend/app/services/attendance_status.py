@@ -140,6 +140,8 @@ def resolve(day: date, log: AttendanceLog | None, *, holiday: str | None, leave:
         return DayStatus(punch_status(log, p), leave=leave, leave_conflict=leave is not None and leave != WFH)
     if leave:
         return DayStatus(str(leave), leave=leave, half_leave=half)
+    if log is not None and log.active_minutes:
+        return DayStatus("present")        # work reported (desktop agent / HR) without a check-in time
     if day > now_local.date():
         return DayStatus("upcoming")
     # Until the shift's check-out time they may still come in (for a night

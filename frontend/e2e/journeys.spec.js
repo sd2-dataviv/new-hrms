@@ -84,7 +84,7 @@ test('HR starts the onboarding; a second one is refused clearly', async ({ page,
 
 test('the manager ticks their task in the Inbox; the joiner accepts; it completes', async ({ page, loginAs, browser }) => {
   await loginAs(boss.creds, '/inbox')
-  const task = page.getByRole('button', { name: new RegExp(`^Mark done Choose a buddy: ${worker.name}`) })
+  const task = page.getByRole('button', { name: new RegExp(`^Mark Done Choose a buddy: ${worker.name}`, "i") })
   await expect(task).toBeVisible()
   await task.click()
   await expect(page.getByText(/^Done: Choose a buddy/)).toBeVisible()
@@ -100,7 +100,7 @@ test('the manager ticks their task in the Inbox; the joiner accepts; it complete
   const mine = p2.locator('[data-testid^="jtask-"]').filter({ hasText: 'Safety rules' })
   await expect(mine).toBeVisible()
   await expect(mine).toContainText('I will wear my PPE')
-  await mine.getByRole('button', { name: /^I accept/ }).click()
+  await mine.getByRole('button', { name: /^I Accept/ }).click()
   await expect(p2.getByTestId('jtasks-empty')).toBeVisible()
   await ctx.close()
 

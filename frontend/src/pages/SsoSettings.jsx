@@ -10,6 +10,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, errAt, fmtWhen } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { confirmDiscard } from '../services/validate'
+import EmptyState from '../components/EmptyState'
 
 /* Phase 17 B: single sign-on (OIDC: Microsoft Entra ID, Google Workspace, Okta or any OIDC provider) and
  * SCIM provisioning. HR adds a provider (the client secret is stored encrypted and never shown again: only
@@ -45,13 +47,13 @@ function useRefresh() {
 
 function CopyField({ label, value, testid }) {
   const copy = async () => {
-    try { await navigator.clipboard.writeText(value); toast.success('Copied') } catch { toast.error('Copy it by hand') }
+    try { await navigator.clipboard.writeText(value); toast.success('Copied') } catch { toast.error('Could not copy: select it and copy by hand') }
   }
   return (
     <div className="min-w-0">
       <p className="label">{label}</p>
       <div className="flex items-stretch gap-2">
-        <code className="flex-1 min-w-0 break-all rounded-lg bg-slate-100 px-2.5 py-2 font-mono text-xs text-slate-800" dir="ltr" data-testid={testid}>{value}</code>
+        <code className="flex-1 min-w-0 [overflow-wrap:anywhere] rounded-lg bg-slate-100 px-2.5 py-2 font-mono text-xs text-slate-800" dir="ltr" data-testid={testid}>{value}</code>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 shrink-0" onClick={copy} aria-label={`Copy ${label}`}>
           <Copy size={14} aria-hidden="true" /> Copy
         </button>
@@ -68,6 +70,8 @@ function ProviderForm({ initial, onDone }) {
   } : EMPTY))
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
+  const [first] = useState(form)
+  const dirty = JSON.stringify(form) !== JSON.stringify(first)
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); setFormError('') }
   const kind = KINDS[form.kind] || KINDS.generic
 
@@ -87,6 +91,7 @@ function ProviderForm({ initial, onDone }) {
     e.preventDefault()
     const errs = {}
     if (form.name.trim().length < 2) errs.name = 'Give it a name people recognise, e.g. "Acme Microsoft"'
+    else if (/^\s*[=+\-@]/.test(form.name)) errs.name = "Can't start with = + - @"
     if (!/^https:\/\/\S+/i.test(form.issuer.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(form.issuer.trim())) errs.issuer = 'The issuer is an https:// address'
     else if (/[<{]/.test(form.issuer)) errs.issuer = 'Put your own tenant / organisation in the address'
     if (!form.client_id.trim()) errs.client_id = 'Copy the client (application) id from the provider'
@@ -111,10 +116,10 @@ function ProviderForm({ initial, onDone }) {
 
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4" data-testid="sso-form">
-      <h2 className="font-semibold text-slate-900">{editing ? `Edit ${initial.name}` : 'Add a sign-in option'}</h2>
+      <h2 className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{editing ? `Edit ${initial.name}` : 'Add a Sign-in Option'}</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor={fid('kind')} className="label">Provider</label>
+          <label htmlFor={fid('kind')} className="label label-req">Provider</label>
           <select id={fid('kind')} className="input min-h-11 sm:min-h-0" value={form.kind} disabled={save.isPending}
             onChange={(e) => { const k = e.target.value; set('kind', k); if (k === 'google' && !form.issuer) set('issuer', KINDS.google.issuer) }}
             {...errProps(fid('kind'), err('kind'))}>
@@ -123,7 +128,7 @@ function ProviderForm({ initial, onDone }) {
           <FieldError id={`${fid('kind')}-error`} text={err('kind')} />
         </div>
         <div>
-          <label htmlFor={fid('name')} className="label">Button name <span className="text-slate-400 font-normal">("Sign in with …")</span></label>
+          <label htmlFor={fid('name')} className="label label-req">Button name <span className="text-slate-400 font-normal">("Sign in with …")</span></label>
           {input('name', { maxLength: 80, placeholder: 'e.g. Microsoft', autoFocus: !editing })}
         </div>
       </div>
@@ -131,12 +136,12 @@ function ProviderForm({ initial, onDone }) {
         <Info size={14} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /> <span>{kind.help}</span>
       </p>
       <div>
-        <label htmlFor={fid('issuer')} className="label">Issuer</label>
+        <label htmlFor={fid('issuer')} className="label label-req">Issuer</label>
         {input('issuer', { maxLength: 300, placeholder: kind.issuer, dir: 'ltr', inputMode: 'url', autoCapitalize: 'none', spellCheck: false })}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor={fid('client_id')} className="label">Client id</label>
+          <label htmlFor={fid('client_id')} className="label label-req">Client ID</label>
           {input('client_id', { maxLength: 300, dir: 'ltr', autoCapitalize: 'none', spellCheck: false })}
         </div>
         <div>
@@ -163,7 +168,7 @@ function ProviderForm({ initial, onDone }) {
           <FieldError id={`${fid('allowed_domains')}-error`} text={err('allowed_domains')} />
         </div>
         <div>
-          <label htmlFor={fid('scopes')} className="label">Scopes</label>
+          <label htmlFor={fid('scopes')} className="label label-req">Scopes</label>
           {input('scopes', { maxLength: 300, dir: 'ltr', autoCapitalize: 'none', spellCheck: false })}
         </div>
       </div>
@@ -181,11 +186,11 @@ function ProviderForm({ initial, onDone }) {
       </fieldset>
       <FormError text={formError} testid="sso-form-error" />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => onDone(null)} disabled={save.isPending}>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { if (confirmDiscard(dirty)) onDone(null) }} disabled={save.isPending}>
           <X size={15} aria-hidden="true" /> Cancel
         </button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="sso-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -217,19 +222,19 @@ function ProviderCard({ p, onEdit }) {
   const test = useMutation({
     mutationFn: () => api.post(`/api/sso/admin/providers/${p.id}/test`).then((r) => r.data),
     onSuccess: (r) => { setResult(r); refresh(); (r.ok ? toast.success : toast.error)(r.ok ? `${p.name} answered` : `${p.name}: ${r.message}`) },
-    onError: (e) => { const t = splitErrors(e, [], 'Could not test it').toast; setResult({ ok: false, message: t }); toast.error(t) },
+    onError: (e) => { const t = splitErrors(e, [], 'Could not test the sign-in option').toast; setResult({ ok: false, message: t }); toast.error(t) },
   })
   const remove = useMutation({
     mutationFn: () => api.delete(`/api/sso/admin/providers/${p.id}`),
     onSuccess: () => { toast.success(`${p.name} removed`); refresh() },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not remove it').toast),
+    onError: (e) => toast.error(splitErrors(e, [], 'Could not remove the sign-in option').toast),
   })
   const shown = result || (p.last_test_at ? { ok: p.last_test_ok, message: p.last_test_message || '' } : null)
   return (
     <li className="card p-4 space-y-3" data-testid={`sso-provider-${p.id}`}>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 me-auto">
-          <p className="font-semibold text-slate-900 flex items-center gap-1.5"><KeyRound size={15} className="text-brand-600" aria-hidden="true" /> {p.name}</p>
+          <p className="font-semibold text-slate-900 flex items-center gap-1.5 [overflow-wrap:anywhere]"><KeyRound size={15} className="text-brand-600" aria-hidden="true" /> {p.name}</p>
           <p className="text-xs text-slate-500">{(KINDS[p.kind] || KINDS.generic).label}</p>
         </div>
         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${p.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
@@ -239,10 +244,10 @@ function ProviderCard({ p, onEdit }) {
       </div>
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
         <dt className="text-slate-500">Issuer</dt><dd className="font-mono text-xs break-all" dir="ltr">{p.issuer}</dd>
-        <dt className="text-slate-500">Client id</dt><dd className="font-mono text-xs break-all" dir="ltr">{p.client_id}</dd>
+        <dt className="text-slate-500">Client ID</dt><dd className="font-mono text-xs break-all" dir="ltr">{p.client_id}</dd>
         <dt className="text-slate-500">Client secret</dt>
         <dd data-testid={`sso-secret-${p.id}`} className={p.client_secret === 'set' ? 'text-emerald-700' : 'text-amber-700'}>{p.client_secret === 'set' ? 'Set' : 'Not set'}</dd>
-        <dt className="text-slate-500">Email domains</dt><dd dir="ltr">{p.allowed_domains.length ? p.allowed_domains.join(', ') : 'Any'}</dd>
+        <dt className="text-slate-500">Email domains</dt><dd className="[overflow-wrap:anywhere]" dir="ltr">{p.allowed_domains.length ? p.allowed_domains.join(', ') : 'Any'}</dd>
         {p.last_test_at && <><dt className="text-slate-500">Last test</dt><dd>{fmtWhen(p.last_test_at)}</dd></>}
       </dl>
       <TestResult r={shown} />
@@ -256,7 +261,7 @@ function ProviderCard({ p, onEdit }) {
         {confirming ? (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-red-600" onClick={() => remove.mutate()} disabled={remove.isPending}
             data-testid={`sso-delete-yes-${p.id}`}>
-            {remove.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, remove
+            {remove.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, Remove
           </button>
         ) : (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirming(true)} data-testid={`sso-delete-${p.id}`}>
@@ -285,8 +290,8 @@ function ScimPeople() {
         <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
           {blocked.map((r) => (
             <li key={r.employee_id} className="flex flex-wrap items-center gap-2 p-2.5 text-sm" data-testid={`scim-blocked-${r.employee_id}`}>
-              <Link to={`/employees/${r.employee_id}`} className="font-medium text-brand-700 hover:underline me-auto">{r.name}</Link>
-              <span className="text-xs text-slate-500" dir="ltr">{r.email}</span>
+              <Link to={`/employees/${r.employee_id}`} className="font-medium text-brand-700 hover:underline me-auto min-w-0 [overflow-wrap:anywhere]">{r.name}</Link>
+              <span className="text-xs text-slate-500 min-w-0 truncate" dir="ltr" title={r.email}>{r.email}</span>
               <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-700">Blocked {fmtWhen(r.blocked_at)}</span>
             </li>
           ))}
@@ -308,12 +313,12 @@ export default function SsoSettings() {
   return (
     <div className="space-y-5 max-w-4xl" data-testid="sso-settings-page">
       <div>
-        <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Single sign-on</h1>
+        <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Single Sign-on</h1>
         <p className="text-sm text-slate-500 mt-0.5">People sign in with their company account (Microsoft Entra ID, Google Workspace, Okta or any OIDC provider). They are matched by work email.</p>
       </div>
 
       <section className="card p-4 space-y-3" aria-labelledby="sso-addresses">
-        <h2 id="sso-addresses" className="font-semibold text-slate-900">Give these to your identity provider</h2>
+        <h2 id="sso-addresses" className="font-semibold text-slate-900">Give These to Your Identity Provider</h2>
         <CopyField label="Redirect URI (sign-in)" value={redirect} testid="sso-redirect-uri" />
         <CopyField label="SCIM base URL (provisioning)" value={scimUrl} testid="scim-base-url" />
         <p className="text-xs text-slate-500">
@@ -326,10 +331,10 @@ export default function SsoSettings() {
 
       <section className="space-y-3" aria-labelledby="sso-providers">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 id="sso-providers" className="font-semibold text-slate-900 me-auto">Sign-in options</h2>
+          <h2 id="sso-providers" className="font-semibold text-slate-900 me-auto">Sign-in Options</h2>
           {editing === null && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setEditing('new')} data-testid="sso-add">
-              <Plus size={15} aria-hidden="true" /> Add a provider
+              <Plus size={15} aria-hidden="true" /> Add a Provider
             </button>
           )}
         </div>
@@ -339,10 +344,9 @@ export default function SsoSettings() {
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the sign-in options" testId="sso-load-error" />
         ) : !providers.length ? (
-          <div className="card p-6 text-center" data-testid="sso-empty">
-            <KeyRound size={26} className="mx-auto text-slate-400" aria-hidden="true" />
-            <p className="mt-2 font-medium text-slate-900">No single sign-on yet</p>
-            <p className="text-sm text-slate-500">Everyone signs in with a password (and MFA where required).</p>
+          <div className="card">
+            <EmptyState icon={KeyRound} title="No Single Sign-on Yet" testid="sso-empty"
+              text="Everyone signs in with a password (and MFA where required). Add a provider to offer a company sign-in button." />
           </div>
         ) : (
           <ul className="space-y-3">{providers.map((p) => <ProviderCard key={p.id} p={p} onEdit={(x) => { setEditing(x); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />)}</ul>

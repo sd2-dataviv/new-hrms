@@ -57,8 +57,10 @@ export default function LivePunchAlerts() {
   useEffect(() => {
     if (!on) { last.current = null; return undefined }
     let stopped = false
+    let polledAt = 0
     const tick = async () => {
       if (document.hidden) return
+      polledAt = Date.now()
       try {
         const params = last.current == null ? {} : { after: last.current }
         const { data } = await api.get('/api/attendance/live', { params })
@@ -77,7 +79,8 @@ export default function LivePunchAlerts() {
     }
     tick()
     const timer = setInterval(tick, POLL_SECONDS * 1000)
-    const wake = () => { if (!document.hidden) tick() }
+    // a tab wake polls only when the last poll is at least POLL_SECONDS old
+    const wake = () => { if (!document.hidden && Date.now() - polledAt >= POLL_SECONDS * 1000) tick() }
     document.addEventListener('visibilitychange', wake)
     return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', wake) }
   }, [on])

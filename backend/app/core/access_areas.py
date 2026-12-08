@@ -37,8 +37,8 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                 ("/api/payroll", "/api/salary", "/api/pay-grades", "/api/pay-revisions", "/api/advances",
                  "/api/payouts", "/api/payees", "/api/tax", "/api/benchmarks", "/api/agencies")),
     "expenses": ("Expenses", "Claims and reimbursements", ("/api/expenses",)),
-    "compliance": ("Compliance", "Statutory files, dues and challans, PT and LWF, minimum wages, Gulf WPS",
-                   ("/api/compliance", "/api/gulf")),
+    "compliance": ("Compliance", "Statutory files, dues and challans, PT and LWF, minimum wages, Gulf WPS, "
+                   "contract labour", ("/api/compliance", "/api/gulf", "/api/contract-labour")),
     "benefits": ("Benefits", "Plans and enrolment", ("/api/benefits",)),
     "documents": ("Documents", "Letters, vault, e-sign and agreements",
                   ("/api/documents", "/api/vault", "/api/agreements", "/api/esign")),

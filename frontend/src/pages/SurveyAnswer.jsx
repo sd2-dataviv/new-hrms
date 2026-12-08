@@ -107,7 +107,10 @@ export default function SurveyAnswer() {
     }, 0)
   }
   const send = useMutation({
-    mutationFn: () => api.post(`/api/surveys/${id}/answer`, { answers }).then((r) => r.data),
+    // only this survey's questions, and only the ones answered
+    mutationFn: () => api.post(`/api/surveys/${id}/answer`, {
+      answers: Object.fromEntries(s.questions.filter((x) => !empty(answers[x.id])).map((x) => [x.id, answers[x.id]])),
+    }).then((r) => r.data),
     onSuccess: () => { setSent(true); refresh(); window.scrollTo?.({ top: 0, behavior: 'smooth' }) },
     onError: (e) => {
       const fe = fieldErrors(e)
@@ -146,6 +149,7 @@ export default function SurveyAnswer() {
       focusFirstError(errs)
       return
     }
+    if (!s.questions.some((x) => !empty(answers[x.id]))) { setFormError(st('answer_one')); return }
     setFormError('')
     send.mutate()
   }

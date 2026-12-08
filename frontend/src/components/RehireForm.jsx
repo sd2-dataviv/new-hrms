@@ -7,7 +7,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, UserPlus, Copy, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorCode, errorText, fieldErrors } from '../services/errors'
+import { errorCode, errorText } from '../services/errors'
+import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
+import { FieldError } from './journeyCommon'
+import { splitErrors, FormError } from './expenseCommon'
 
 const localToday = () => {
   const d = new Date()
@@ -15,14 +18,18 @@ const localToday = () => {
 }
 
 const REFRESH = [['employees'], ['exits'], ['exit'], ['inbox'], ['inbox-count']]
+// As the server (routers/exits.py RehireIn): only lengths; a blank day means today
+const RULES = { designation: { max: 100 }, employee_code: { max: 30 } }
+const SHOWN = ['join_date', 'location_id', 'designation', 'employee_code']
 
 export default function RehireForm({ employee, onDone }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [f, setF] = useState(() => ({
+  const start = () => ({
     join_date: localToday(), location_id: employee.location_id ? String(employee.location_id) : '',
     designation: employee.designation || '', probation: true, employee_code: employee.employee_code || '',
-  }))
+  })
+  const [f, setF] = useState(start)
   const [errors, setErrors] = useState({})
   const [confirmText, setConfirmText] = useState('')     // after absconding / termination
   const [done, setDone] = useState(null)
@@ -45,11 +52,20 @@ export default function RehireForm({ employee, onDone }) {
     },
     onError: (e) => {
       if (errorCode(e) === 'rehire_confirm') { setConfirmText(errorText(e, 'Confirm to rehire')); return }
-      const fe = fieldErrors(e)
-      setErrors(Object.keys(fe).length ? fe : { form: errorText(e, 'Could not rehire') })
+      const r = splitErrors(e, SHOWN, 'Could not rehire')
+      setErrors({ ...r.fields, form: r.text || undefined })
+      focusFirstError()
     },
   })
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }); setErrors((x) => ({ ...x, [k]: undefined, form: undefined })) }
+  const cancel = () => { if (confirmDiscard(JSON.stringify(f) !== JSON.stringify(start()))) { setOpen(false); setErrors({}); setConfirmText('') } }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, RULES)
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate(false)
+  }
 
   if (done) {
     const inv = done.invite
@@ -66,7 +82,7 @@ export default function RehireForm({ employee, onDone }) {
           <>
             <p className="text-amber-800">Email is not set up: share this link privately (once, 2 days).</p>
             <div className="rounded border border-slate-200 bg-white p-2 font-mono text-xs break-all select-all">{inv.url}</div>
-            <button type="button" className="btn-secondary" onClick={() => copy(inv.url)}><Copy size={14} /> Copy link</button>
+            <button type="button" className="btn-secondary" onClick={() => copy(inv.url)}><Copy size={14} /> Copy Link</button>
           </>
         )}
         {done.temp_password && (
@@ -91,31 +107,33 @@ export default function RehireForm({ employee, onDone }) {
 
   return (
     <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-3" data-testid="rehire-form" noValidate
-      onSubmit={(e) => { e.preventDefault(); save.mutate(false) }}>
+      onSubmit={submit}>
       <p className="text-sm font-medium text-slate-900">Rehire {employee.name}</p>
       <p className="text-xs text-slate-500">The same record comes back. Payroll, attendance and leave start from the new joining day; the old exit and payslips stay in the history.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="label" htmlFor="rh-joined">New joining day *</label>
-          <input id="rh-joined" type="date" className="input" required value={f.join_date} onChange={set('join_date')} />
-          {errors.join_date && <p className="text-xs text-red-600 mt-1" role="alert">{errors.join_date}</p>}
+          <label className="label" htmlFor="rh-joined">New joining day</label>
+          <input id="rh-joined" type="date" className="input" value={f.join_date} onChange={set('join_date')} aria-describedby="rh-joined-hint" {...invalidProps('rh-joined', errors.join_date)} />
+          <p id="rh-joined-hint" className="text-xs text-slate-500 mt-1">Blank: today.</p>
+          <FieldError id="rh-joined-error" text={errors.join_date} />
         </div>
         <div>
           <label className="label" htmlFor="rh-site">Site</label>
-          <select id="rh-site" className="input" value={f.location_id} onChange={set('location_id')}>
+          <select id="rh-site" className="input" value={f.location_id} onChange={set('location_id')} {...invalidProps('rh-site', errors.location_id)}>
             <option value="">The site they had</option>
             {locations.filter((l) => l.is_active).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
-          {errors.location_id && <p className="text-xs text-red-600 mt-1" role="alert">{errors.location_id}</p>}
+          <FieldError id="rh-site-error" text={errors.location_id} />
         </div>
         <div>
           <label className="label" htmlFor="rh-desig">Designation</label>
-          <input id="rh-desig" className="input" maxLength={100} value={f.designation} onChange={set('designation')} />
+          <input id="rh-desig" className="input" maxLength={100} value={f.designation} onChange={set('designation')} {...invalidProps('rh-desig', errors.designation)} />
+          <FieldError id="rh-desig-error" text={errors.designation} />
         </div>
         <div>
           <label className="label" htmlFor="rh-code">Employee code</label>
-          <input id="rh-code" className="input font-mono" maxLength={30} value={f.employee_code} onChange={set('employee_code')} />
-          {errors.employee_code && <p className="text-xs text-red-600 mt-1" role="alert">{errors.employee_code}</p>}
+          <input id="rh-code" className="input font-mono" maxLength={30} value={f.employee_code} onChange={set('employee_code')} {...invalidProps('rh-code', errors.employee_code)} />
+          <FieldError id="rh-code-error" text={errors.employee_code} />
         </div>
       </div>
       <label className="flex min-h-11 items-start gap-2.5 text-sm">
@@ -128,14 +146,14 @@ export default function RehireForm({ employee, onDone }) {
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
           <div className="space-y-2"><p>{confirmText}</p>
             <button type="button" className="btn-primary" disabled={save.isPending} onClick={() => save.mutate(true)} data-testid="rehire-confirm">
-              Rehire anyway</button></div>
+              Rehire Anyway</button></div>
         </div>
       )}
-      {errors.form && <p className="text-sm text-red-600" role="alert">{errors.form}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="submit" className="btn-primary" disabled={save.isPending || !f.join_date} data-testid="rehire-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Rehire</button>
+      <FormError text={errors.form} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary" onClick={cancel}>Cancel</button>
+        <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="rehire-save">
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Rehiring…' : 'Rehire'}</button>
       </div>
     </form>
   )

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Search, UserPlus } from 'lucide-react'
+import { Plus, Search, UserPlus, Briefcase } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
@@ -38,6 +38,7 @@ export default function Vacancies() {
   const list = useVacancyList(params)
   const sites = useSites(hr)
   const rows = list.data || []
+  const filtered = !!(status || site || words)
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -65,14 +66,16 @@ export default function Vacancies() {
           </div>
         )}
         {hr && (
-          <div className="flex gap-2">
-            <button type="button" className="btn-secondary" onClick={() => setAdding(true)} data-testid="applicant-add"><UserPlus size={16} /> Add applicant</button>
-            <Link to="/hiring/vacancies/new" className="btn-primary" data-testid="vacancy-new"><Plus size={16} /> New vacancy</Link>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setAdding(true)} data-testid="applicant-add"><UserPlus size={16} /> Add Applicant</button>
+            <Link to="/hiring/vacancies/new" className="btn-primary" data-testid="vacancy-new"><Plus size={16} /> New Vacancy</Link>
           </div>
         )}
       </div>
       {list.isLoading ? <LoadingSpinner /> : list.isError ? <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} /> : rows.length === 0 ? (
-        <Empty testid="vacancy-empty">{hr ? 'No vacancies here yet. Make one, or turn an approved requisition into one.' : 'No vacancies where you are the hiring manager.'}</Empty>
+        <Empty testid="vacancy-empty" icon={Briefcase}
+          title={filtered ? 'No Vacancies Match' : hr ? 'No Vacancies Yet' : 'No Vacancies for You'}
+          text={filtered ? 'Try another status, site or search.' : hr ? 'Make one, or turn an approved requisition into one.' : 'Vacancies where you are the hiring manager show here.'} />
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[820px]" data-testid="vacancy-table">
@@ -83,7 +86,7 @@ export default function Vacancies() {
               {rows.map((v) => (
                 <tr key={v.id} className="hover:bg-slate-50 cursor-pointer" data-testid="vacancy-row" onClick={() => navigate(`/hiring/vacancies/${v.id}`)}>
                   <td className="px-4 py-3">
-                    <Link to={`/hiring/vacancies/${v.id}`} className="font-medium text-slate-900 hover:text-brand-700" onClick={(e) => e.stopPropagation()}>{v.title}</Link>
+                    <Link to={`/hiring/vacancies/${v.id}`} className="font-medium text-slate-900 hover:text-brand-700 [overflow-wrap:anywhere]" onClick={(e) => e.stopPropagation()}>{v.title}</Link>
                     <div className="text-xs text-slate-500"><span className="font-mono" dir="ltr">{v.code}</span>{v.designation !== v.title ? ` · ${v.designation}` : ''}{!v.is_public ? ' · internal' : ''}</div>
                   </td>
                   <td className="px-4 py-3 text-slate-600">{v.location || '—'}</td>

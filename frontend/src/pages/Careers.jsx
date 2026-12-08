@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { MessageCircle, Search } from 'lucide-react'
+import { Briefcase, MessageCircle, Search } from 'lucide-react'
 import api from '../services/api'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { PUBLIC, statusOf } from '../components/linkCommon'
 import { CAREERS_API, JobFacts, Loading, Notice, Shell, isMissing, useCareersHome, useKeepQuery, useUrlLang } from '../components/careersCommon'
 import MeeraChat, { openMeera } from '../components/MeeraChat'
@@ -54,7 +55,7 @@ export default function Careers() {
   return (
     <Shell title={t('careers.title', { company: h.company })} homeTo={keep(`/careers/${entityId}`)} wide logo={h.logo} company={h.company}>
       <section className="space-y-3">
-        <h1 className="text-2xl font-semibold" dir="auto">{t('careers.title', { company: h.company })}</h1>
+        <h1 className="text-2xl font-semibold break-words" dir="auto">{t('careers.title', { company: h.company })}</h1>
         <div className="card p-4 flex flex-col sm:flex-row sm:items-center gap-3 border-brand-200 bg-brand-50/50">
           <p className="flex-1 text-base text-slate-700">{t('careers.chatHint')}</p>
           <button type="button" onClick={openMeera} className="btn-primary min-h-12 text-base justify-center" data-testid="careers-chat">
@@ -91,13 +92,13 @@ export default function Careers() {
         </h2>
         {jobs.isError && <LoadError error={jobs.error} onRetry={jobs.refetch} retrying={jobs.isFetching} fallback={t('careers.errLoad')} />}
         {!jobs.isLoading && !jobs.isError && list.length === 0 && (
-          <div className="card p-5 space-y-3" data-testid="careers-empty">
-            <p className="text-base">{q || site ? t('careers.noMatch') : t('careers.noJobs')}</p>
-            {(q || site) && (
-              <button type="button" className="btn-secondary min-h-12 text-base" onClick={() => { setWords(''); search({ q: '', site: '' }) }}>
-                {t('careers.showAll')}
-              </button>
-            )}
+          <div className="card">
+            <EmptyState icon={q || site ? Search : Briefcase} testid="careers-empty" title={q || site ? t('careers.noMatch') : t('careers.noJobs')}
+              action={(q || site) ? (
+                <button type="button" className="btn-secondary min-h-12 text-base" onClick={() => { setWords(''); search({ q: '', site: '' }) }}>
+                  {t('careers.showAll')}
+                </button>
+              ) : null} />
           </div>
         )}
         <ul className="space-y-3">
@@ -105,7 +106,7 @@ export default function Careers() {
             <li key={j.code}>
               <Link to={keep(`/careers/${entityId}/jobs/${encodeURIComponent(j.code)}`)} data-testid="careers-job-card"
                 className="card block p-4 hover:border-brand-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30">
-                <h3 className="text-lg font-semibold text-slate-900" dir="auto">{j.title}</h3>
+                <h3 className="text-lg font-semibold text-slate-900 break-words" dir="auto">{j.title}</h3>
                 {j.summary && <p className="mt-1 text-base text-slate-600 line-clamp-2" dir="auto">{j.summary}</p>}
                 <JobFacts job={j} className="mt-2" />
                 <span className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-brand-600 px-4 text-base font-medium text-white">{t('careers.view')}</span>

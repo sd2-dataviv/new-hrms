@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, Pencil, Plus, Trash2, ShieldCheck } from 'lucide-react'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { errorText } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
+import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
 import { navGroups } from '../components/Sidebar'
 
 /* Roadmap 28 K: /settings/roles. Full Group HR builds HR roles from the areas (None / View / Change) and the
@@ -35,9 +38,9 @@ function MenuPreview({ areas }) {
   const pages = navGroups.flatMap((g) => g.items).filter((i) => i.area && areas[i.area])
   return (
     <div className="rounded-lg bg-slate-50 p-3 text-sm" data-testid="role-preview">
-      <p className="font-medium text-slate-700">HR pages in their menu</p>
+      <p className="font-medium text-slate-700">HR Pages in Their Menu</p>
       {pages.length ? (
-        <p className="mt-1 text-slate-600">{pages.map((p) => p.label).join(', ')}</p>
+        <p className="mt-1 text-slate-600 [overflow-wrap:anywhere]">{pages.map((p) => p.label).join(', ')}</p>
       ) : <p className="mt-1 text-slate-500">None</p>}
       <p className="mt-1 text-xs text-slate-500">Plus everyone's own pages (attendance, leave, payslips, documents...).</p>
     </div>
@@ -50,18 +53,43 @@ function Editor({ cat, start, onClose, canEdit }) {
     name: start?.name || '', description: start?.description || '',
     areas: { ...(start?.areas || {}) }, switches: { ...(start?.switches || {}) },
   }))
+  const [first] = useState(f)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = JSON.stringify(f) !== JSON.stringify(first)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const editing = !!start?.id
   const { data: full } = useQuery({
     queryKey: ['hr-role', start?.id],
     queryFn: () => api.get(`/api/hr-access-roles/${start.id}`).then((r) => r.data),
     enabled: editing,
   })
-  const setArea = (k, v) => setF((x) => {
-    const areas = { ...x.areas }
-    if (v === 'none') delete areas[k]; else areas[k] = v
-    return { ...x, areas }
-  })
-  const setSwitch = (k, v) => setF((x) => ({ ...x, switches: { ...x.switches, [k]: v } }))
+  const setArea = (k, v) => {
+    setF((x) => {
+      const areas = { ...x.areas }
+      if (v === 'none') delete areas[k]; else areas[k] = v
+      return { ...x, areas }
+    })
+    setErrors((er) => ({ ...er, areas: undefined, switches: undefined }))
+  }
+  const setSwitch = (k, v) => { setF((x) => ({ ...x, switches: { ...x.switches, [k]: v } })); setErrors((er) => ({ ...er, switches: undefined })) }
+  const setText = (k, v) => { setF({ ...f, [k]: v }); setErrors((er) => ({ ...er, [k]: undefined })) }
+  // The server's checks (services/hr_access_roles.py _check)
+  const submit = (e) => {
+    e.preventDefault()
+    setError('')
+    const errs = checkForm(f, {
+      name: { required: true, requiredText: 'Give the role a name', max: 80, plain: true },
+      description: { max: 300 },
+    })
+    if (!Object.keys(f.areas).length) errs.areas = 'Give the role at least one area'
+    if (f.switches.approve && !['payroll', 'expenses', 'compliance'].some((k) => f.areas[k] === 'change')) {
+      errs.switches = 'Approve and pay needs Change on Payroll, Expenses or Compliance'
+    }
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => (editing ? api.put(`/api/hr-access-roles/${start.id}`, f) : api.post('/api/hr-access-roles', f)),
     onSuccess: (r) => {
@@ -70,31 +98,33 @@ function Editor({ cat, start, onClose, canEdit }) {
       qc.invalidateQueries({ queryKey: ['hr-role-options'] })
       onClose()
     },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => { const r = splitErrors(e, ['name', 'description', 'areas', 'switches'], 'Could not save the role'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
   const people = full?.people || []
   return (
-    <form className="card p-5 space-y-4" data-testid="role-editor"
-      onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="text-lg font-semibold text-slate-900">{editing ? `Edit ${start.name}` : 'New role'}</h2>
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+    <form className="card p-5 space-y-4" data-testid="role-editor" noValidate onSubmit={submit}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="text-lg font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{editing ? `Edit ${start.name}` : 'New Role'}</h2>
+        <button type="button" className="btn-secondary" onClick={close}>Close</button>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <label className="label" htmlFor="role-name">Name</label>
-          <input id="role-name" className="input" value={f.name} maxLength={80} required disabled={!canEdit}
-            onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="role-name" />
+          <label className="label label-req" htmlFor="role-name">Name</label>
+          <input id="role-name" className="input" value={f.name} maxLength={80} disabled={!canEdit}
+            onChange={(e) => setText('name', e.target.value)} data-testid="role-name" {...invalidProps('role-name', errors.name)} />
+          {errors.name && <p id="role-name-error" className="field-error" role="alert">{errors.name}</p>}
         </div>
         <div>
           <label className="label" htmlFor="role-desc">What it is for</label>
           <input id="role-desc" className="input" value={f.description} maxLength={300} disabled={!canEdit}
-            onChange={(e) => setF({ ...f, description: e.target.value })} />
+            onChange={(e) => setText('description', e.target.value)} {...invalidProps('role-desc', errors.description)} />
+          {errors.description && <p id="role-desc-error" className="field-error" role="alert">{errors.description}</p>}
         </div>
       </div>
 
+      {errors.areas && <p id="role-areas-error" className="field-error" role="alert" tabIndex={-1} aria-invalid="true">{errors.areas}</p>}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="min-w-full w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-slate-500">
               <th className="py-2 pe-3">Area</th><th className="py-2 pe-3">Covers</th><th className="py-2">Access</th>
@@ -104,7 +134,7 @@ function Editor({ cat, start, onClose, canEdit }) {
             {cat.areas.map((a) => (
               <tr key={a.key}>
                 <td className="py-2 pe-3 font-medium text-slate-800 whitespace-nowrap">{a.label}</td>
-                <td className="py-2 pe-3 text-xs text-slate-500">{a.covers}</td>
+                <td className="py-2 pe-3 text-xs text-slate-500 min-w-[12rem]">{a.covers}</td>
                 <td className="py-2"><LevelPicker area={a} value={f.areas[a.key]} onChange={(v) => setArea(a.key, v)} disabled={!canEdit} /></td>
               </tr>
             ))}
@@ -121,6 +151,7 @@ function Editor({ cat, start, onClose, canEdit }) {
             {s.label}
           </label>
         ))}
+        {errors.switches && <p className="field-error" role="alert" tabIndex={-1} aria-invalid="true">{errors.switches}</p>}
         <p className="text-xs text-slate-500">Giving HR access is never part of a role: only full Group HR does that.
           Which entities someone sees stays on the person (HR scope).</p>
       </fieldset>
@@ -129,17 +160,18 @@ function Editor({ cat, start, onClose, canEdit }) {
 
       {editing && (
         <div className="text-sm" data-testid="role-people">
-          <p className="font-medium text-slate-800">People with this role ({people.length})</p>
-          {people.length ? <p className="text-slate-600">{people.map((p) => p.name).join(', ')}</p>
+          <p className="font-medium text-slate-800">People With This Role ({people.length})</p>
+          {people.length ? <p className="text-slate-600 [overflow-wrap:anywhere]">{people.map((p) => p.name).join(', ')}</p>
             : <p className="text-slate-500">Nobody yet. Give it on the employee's page (HR access).</p>}
           {people.length > 0 && <p className="text-xs text-amber-700 mt-1">A change applies to them on their next click.</p>}
         </div>
       )}
 
+      <FormError text={error} testid="role-error" />
       {canEdit && (
         <div className="flex justify-end">
           <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="role-save">
-            {save.isPending ? 'Saving...' : editing ? 'Save' : 'Create role'}
+            {save.isPending ? 'Saving…' : editing ? 'Save' : 'Create Role'}
           </button>
         </div>
       )}
@@ -157,7 +189,7 @@ export default function HRAccessRoles() {
   const del = useMutation({
     mutationFn: (id) => api.delete(`/api/hr-access-roles/${id}`),
     onSuccess: () => { toast.success('Role deleted'); qc.invalidateQueries({ queryKey: ['hr-roles'] }) },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not delete the role')),
   })
   const copies = useMemo(() => [
     ...(cat.data?.templates || []).map((t) => ({ key: `t:${t.key}`, label: `${t.label} (built-in)`, areas: t.areas, switches: t.switches, name: `${t.label} copy` })),
@@ -170,16 +202,16 @@ export default function HRAccessRoles() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Roles and access</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Roles and Access</h1>
         <p className="text-sm text-slate-600 mt-1">Build HR roles from the areas below, or copy one. Then give a role on the
           employee's page, under HR access. The four built-in HR accesses stay as they are.</p>
       </div>
 
       {canEdit && !editing && (
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn-primary" onClick={() => setEditing({})} data-testid="role-new"><Plus className="h-4 w-4" /> New role</button>
+          <button className="btn-primary" onClick={() => setEditing({})} data-testid="role-new"><Plus className="h-4 w-4" /> New Role</button>
           <label className="sr-only" htmlFor="role-copy">Copy a role</label>
-          <select id="role-copy" className="input w-auto" value="" data-testid="role-copy"
+          <select id="role-copy" className="input w-full sm:w-auto" value="" data-testid="role-copy"
             onChange={(e) => { const c = copies.find((x) => x.key === e.target.value); if (c) setEditing({ name: c.name, description: c.description, areas: c.areas, switches: c.switches }) }}>
             <option value="">Copy from...</option>
             {copies.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -190,21 +222,22 @@ export default function HRAccessRoles() {
       {editing && <Editor key={editing.id || editing.name || 'new'} cat={cat.data} start={editing} canEdit={canEdit} onClose={() => setEditing(null)} />}
 
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm" data-testid="roles-table">
+        <table className="min-w-full w-full text-sm" data-testid="roles-table">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500">
             <tr><th className="px-4 py-2">Role</th><th className="px-4 py-2">Areas</th><th className="px-4 py-2">People</th><th className="px-4 py-2"><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {roles.data.length === 0 && (
-              <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-500">No roles yet.</td></tr>
+              <tr><td colSpan={4}><EmptyState icon={ShieldCheck} title="No Roles Yet"
+                text={canEdit ? 'Build one with New Role, or copy a built-in HR access.' : 'Full Group HR builds the roles; they show here.'} /></td></tr>
             )}
             {roles.data.map((r) => (
               <tr key={r.id}>
-                <td className="px-4 py-2">
-                  <p className="font-medium text-slate-900">{r.name}</p>
-                  {r.description && <p className="text-xs text-slate-500">{r.description}</p>}
+                <td className="px-4 py-2 min-w-[10rem]">
+                  <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{r.name}</p>
+                  {r.description && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{r.description}</p>}
                 </td>
-                <td className="px-4 py-2 text-xs text-slate-600">
+                <td className="px-4 py-2 text-xs text-slate-600 min-w-[12rem]">
                   {cat.data.areas.filter((a) => r.areas[a.key]).map((a) => `${a.label} (${r.areas[a.key] === 'change' ? 'change' : 'view'})`).join(', ')}
                 </td>
                 <td className="px-4 py-2">{r.people_count}</td>

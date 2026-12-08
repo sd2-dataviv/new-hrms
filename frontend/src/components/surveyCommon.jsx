@@ -12,8 +12,8 @@ export const FEWER = 'Fewer than 5 answers'
 
 const S = {
   en: {
-    my_title: 'My surveys', my_intro: 'Short surveys from HR. Your honest answers help make work better.',
-    to_answer: 'To answer', answered: 'Answered', missed: 'Closed before you answered', none_open: 'No surveys to answer right now.',
+    my_title: 'My Surveys', my_intro: 'Short surveys from HR. Your honest answers help make work better.',
+    to_answer: 'To Answer', answered: 'Answered', missed: 'Closed Before You Answered', none_open: 'No Surveys to Answer Right Now',
     none_open_hint: 'When HR asks for your views, the survey shows up here and in your Inbox.',
     questions: '{n} questions', question_1: '1 question', closes: 'Closes {day}', closed: 'Closed',
     anonymous: 'Anonymous', named: 'Named',
@@ -21,11 +21,11 @@ const S = {
     named_banner: 'This survey is NOT anonymous: HR will see your name with your answers.',
     required: 'Required', optional: 'Optional', answer_this: 'Please answer this question',
     fix_above: 'Some questions need an answer. They are marked in red.',
-    submit: 'Send my answers', sending: 'Sending…', thanks: 'Thank you! Your answers have been sent.',
+    submit: 'Send My Answers', sending: 'Sending…', thanks: 'Thank you! Your answers have been sent.',
     thanks_anon: 'They are anonymous: nobody can see which answers are yours.',
     already: 'You have already answered this survey. Answers can’t be changed after sending.',
     closed_note: 'This survey is closed.', not_open: 'This survey hasn’t opened yet.',
-    back: 'My surveys', open_it: 'Answer now',
+    back: 'My Surveys', open_it: 'Answer Now',
     not_likely: 'Not at all likely', very_likely: 'Extremely likely',
     choose_one: 'Choose one', choose_any: 'Choose all that apply', type_here: 'Type your answer (optional)',
     type_here_req: 'Type your answer', chars_left: '{n} characters left',
@@ -33,6 +33,7 @@ const S = {
     preview: 'Preview: you are not in this survey’s audience, so you can’t answer it.',
     card_one: 'A survey is waiting for your answers', card_many: '{n} surveys are waiting for your answers',
     could_not: 'Could not send your answers', progress: '{a} of {n} answered',
+    answer_one: 'Answer at least one question',
   },
   hi: {
     my_title: 'मेरे सर्वे', my_intro: 'HR के छोटे सर्वे। आपके सच्चे जवाब काम को बेहतर बनाने में मदद करते हैं।',

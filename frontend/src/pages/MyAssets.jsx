@@ -5,6 +5,7 @@ import { Package, CheckCircle2, Loader2, SearchX, Boxes, CalendarDays, Hash, Inf
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { fmtDay } from '../components/journeyCommon'
 import { useAssetMeta, AssetStatusBadge, useAcknowledge, LostForm, heldText } from '../components/assetCommon'
 
@@ -68,7 +69,7 @@ function AssetCard({ a, meta }) {
           <p className="text-sm text-amber-900">Did you get it? Please confirm.</p>
           <button type="button" className="btn-primary w-full sm:w-auto min-h-11 justify-center" disabled={ack.isPending}
             onClick={() => ack.mutate(a.id)} data-testid={`myasset-ack-${a.id}`}>
-            {ack.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />} I have received it
+            {ack.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />} I Have Received It
           </button>
         </div>
       )}
@@ -76,7 +77,7 @@ function AssetCard({ a, meta }) {
       {canLose && !losing && (
         <button type="button" className="btn-secondary text-red-700 w-full sm:w-auto min-h-11 sm:min-h-0 justify-center"
           onClick={() => setLosing(true)} data-testid={`myasset-lost-${a.id}`}>
-          <SearchX size={15} aria-hidden="true" /> Report it lost
+          <SearchX size={15} aria-hidden="true" /> Report It Lost
         </button>
       )}
       {losing && (
@@ -96,12 +97,12 @@ export default function MyAssets() {
     <div className="space-y-4 max-w-3xl" data-testid="myassets-page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><Package size={22} className="text-brand-600" aria-hidden="true" /> My assets</h1>
+          <h1 className="page-title flex items-center gap-2"><Package size={22} className="text-brand-600" aria-hidden="true" /> My Assets</h1>
           <p className="text-sm text-slate-500 mt-0.5">What the company has given you to use. Give it all back when you leave.</p>
         </div>
         {meta.manager && (
           <Link to="/asset-register" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" data-testid="myassets-manage">
-            <Boxes size={15} aria-hidden="true" /> Manage assets
+            <Boxes size={15} aria-hidden="true" /> Manage Assets
           </Link>
         )}
       </div>
@@ -109,11 +110,7 @@ export default function MyAssets() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your assets" testId="myassets-load-error" />
       ) : !rows.length ? (
-        <div className="card p-8 text-center" data-testid="myassets-empty">
-          <Package size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">Nothing here</p>
-          <p className="text-sm text-slate-500">When you are given a laptop, phone, tool or card, it shows here.</p>
-        </div>
+        <div className="card"><EmptyState icon={Package} title="No Assets with You" text="When you are given a laptop, phone, tool or card, it shows here." testid="myassets-empty" /></div>
       ) : (
         <>
           {waiting > 0 && (

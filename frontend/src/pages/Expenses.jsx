@@ -8,6 +8,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps, fmtDay, todayIso, addDays } from '../components/journeyCommon'
 import {
@@ -92,14 +94,8 @@ export function TripCard({ t, meta, showPerson }) {
   )
 }
 
-function Empty({ text, sub, testid }) {
-  return (
-    <div className="card p-8 text-center" data-testid={testid}>
-      <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
-      <p className="mt-2 font-medium text-slate-900">{text}</p>
-      {sub && <p className="text-sm text-slate-500">{sub}</p>}
-    </div>
-  )
+function Empty({ text, sub, testid, icon = CheckCircle2, action }) {
+  return <div className="card"><EmptyState icon={icon} title={text} text={sub} action={action} testid={testid} /></div>
 }
 
 /* ─────────────────────────────────────────────────────────────── lists */
@@ -119,12 +115,12 @@ function useTrips(scope, status) {
   })
 }
 
-function ClaimList({ scope, status, meta, showPerson, showPay, empty, testid }) {
+function ClaimList({ scope, status, meta, showPerson, showPay, empty, testid, action }) {
   const q = useClaims(scope, status)
   const rows = q.data || []
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the claims" testId={`${testid}-load-error`} />
-  if (!rows.length) return <Empty text={empty[0]} sub={empty[1]} testid={`${testid}-empty`} />
+  if (!rows.length) return <Empty text={empty[0]} sub={empty[1]} testid={`${testid}-empty`} icon={Receipt} action={action} />
   return (
     <ul className={`grid grid-cols-1 md:grid-cols-2 gap-2 ${q.isFetching ? 'opacity-70' : ''}`} data-testid={testid}>
       {rows.map((c) => <ClaimCard key={c.id} c={c} meta={meta} showPerson={showPerson} showPay={showPay} />)}
@@ -132,12 +128,12 @@ function ClaimList({ scope, status, meta, showPerson, showPay, empty, testid }) 
   )
 }
 
-function TripList({ scope, status, meta, showPerson, empty, testid }) {
+function TripList({ scope, status, meta, showPerson, empty, testid, action }) {
   const q = useTrips(scope, status)
   const rows = q.data || []
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the trips" testId={`${testid}-load-error`} />
-  if (!rows.length) return <Empty text={empty[0]} sub={empty[1]} testid={`${testid}-empty`} />
+  if (!rows.length) return <Empty text={empty[0]} sub={empty[1]} testid={`${testid}-empty`} icon={Plane} action={action} />
   return (
     <ul className={`grid grid-cols-1 md:grid-cols-2 gap-2 ${q.isFetching ? 'opacity-70' : ''}`} data-testid={testid}>
       {rows.map((t) => <TripCard key={t.id} t={t} meta={meta} showPerson={showPerson} />)}
@@ -146,6 +142,9 @@ function TripList({ scope, status, meta, showPerson, empty, testid }) {
 }
 
 /* ─────────────────────────────────────────────────────────────── new claim */
+
+// The server: a name of 2 to 150 characters
+const CLAIM_RULES = { title: { required: true, min: 2, max: 150, requiredText: 'Give the claim a name, e.g. Pune visit, November' } }
 
 function NewClaimForm({ onClose }) {
   const navigate = useNavigate()
@@ -165,18 +164,14 @@ function NewClaimForm({ onClose }) {
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
-      if (r.fields.title) document.getElementById('ec-title')?.focus()
-      else if (r.fields.trip_id) document.getElementById('ec-trip')?.focus()
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
     setError('')
-    if (title.trim().length < 2) {
-      setErrors({ title: 'Give the claim a name, e.g. Pune visit, November' })
-      document.getElementById('ec-title')?.focus()
-      return
-    }
+    const errs = checkForm({ title }, CLAIM_RULES)
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     setErrors({})
     create.mutate({ title: title.trim(), trip_id: trip ? Number(trip) : null })
   }
@@ -185,7 +180,7 @@ function NewClaimForm({ onClose }) {
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="exp-claim-form" aria-labelledby="ec-form-title">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 id="ec-form-title" className="section-title mb-0">New claim</h2>
+          <h2 id="ec-form-title" className="section-title mb-0">New Claim</h2>
           <p className="text-xs text-slate-500 mt-0.5">Give it a name, then add each expense with its bill.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
@@ -193,7 +188,7 @@ function NewClaimForm({ onClose }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="ec-title" className="label">Name of the claim</label>
+          <label htmlFor="ec-title" className="label label-req">Name of the claim</label>
           <input id="ec-title" ref={firstRef} className="input min-h-11 sm:min-h-0" maxLength={150} value={title} disabled={create.isPending}
             placeholder="e.g. Pune visit, November" data-testid="exp-claim-title"
             onChange={(e) => { setTitle(e.target.value); setErrors((er) => ({ ...er, title: undefined })) }} {...errProps('ec-title', errors.title)} />
@@ -214,7 +209,7 @@ function NewClaimForm({ onClose }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={create.isPending} data-testid="exp-claim-create">
-          {create.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Start the claim
+          {create.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} {create.isPending ? 'Saving…' : 'Start the Claim'}
         </button>
       </div>
     </form>
@@ -229,6 +224,21 @@ const TRIP_FIELDS = [
 ]
 const idOf = Object.fromEntries(TRIP_FIELDS)
 
+// The server's rules (services/expenses.py _trip_values)
+const MAX_AMOUNT = 10_000_000
+const tripRules = (f, today) => ({
+  from_place: { required: true, min: 2, max: 120, requiredText: 'Where from?' },
+  to_place: { required: true, min: 2, max: 120, requiredText: 'Where to?' },
+  start_date: { required: true, requiredText: 'Pick the first day', minDate: addDays(today, -30), minDateText: 'More than 30 days ago: claim the expenses instead' },
+  end_date: {
+    required: true, requiredText: 'Pick the last day', minDate: f.start_date || undefined, minDateText: "The last day can't be before the first day",
+    maxDate: f.start_date ? addDays(f.start_date, 180) : undefined, maxDateText: 'A trip of at most 180 days',
+  },
+  purpose: { required: true, min: 3, max: 500, requiredText: 'What is the trip for?' },
+  estimated_cost: { required: true, requiredText: 'Enter the estimated cost (0 if none)', number: true, minNum: 0, maxNum: MAX_AMOUNT },
+  advance_amount: { number: true, minNum: 0, maxNum: MAX_AMOUNT },
+})
+
 function TripForm({ meta, onClose }) {
   const navigate = useNavigate()
   const refresh = useExpenseRefresh()
@@ -241,7 +251,6 @@ function TripForm({ meta, onClose }) {
   const firstRef = useRef(null)
   useEffect(() => { firstRef.current?.focus() }, [])
   const set = (k) => (e) => { const v = e.target.value; setF((o) => ({ ...o, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
-  const focusFirst = (errs) => { const k = TRIP_FIELDS.find(([key]) => errs[key])?.[0]; if (k) document.getElementById(idOf[k])?.focus() }
   const create = useMutation({
     mutationFn: (body) => api.post('/api/expenses/travel', body).then((r) => r.data),
     onSuccess: (data) => { refresh(); toast.success('Travel request sent for approval'); if (data?.id) navigate(`/expenses/travel/${data.id}`) },
@@ -250,27 +259,18 @@ function TripForm({ meta, onClose }) {
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
-      setTimeout(() => focusFirst(r.fields), 0)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (f.from_place.trim().length < 2) errs.from_place = 'Where from?'
-    if (f.to_place.trim().length < 2) errs.to_place = 'Where to?'
-    if (!f.start_date) errs.start_date = 'Pick the first day'
-    else if (f.start_date < addDays(today, -30)) errs.start_date = 'More than 30 days ago: claim the expenses instead'
-    if (!f.end_date) errs.end_date = 'Pick the last day'
-    else if (f.start_date && f.end_date < f.start_date) errs.end_date = "The last day can't be before the first day"
-    if (f.purpose.trim().length < 3) errs.purpose = 'What is the trip for?'
-    const est = f.estimated_cost === '' ? NaN : Number(f.estimated_cost)
-    if (!Number.isFinite(est) || est < 0) errs.estimated_cost = 'Enter the estimated cost (0 if none)'
+    const errs = checkForm(f, tripRules(f, today))
+    const est = Number(f.estimated_cost)
     const adv = f.advance_amount === '' ? 0 : Number(f.advance_amount)
-    if (!Number.isFinite(adv) || adv < 0) errs.advance_amount = 'Enter an amount, or leave it empty'
-    else if (Number.isFinite(est) && adv > est + 0.004) errs.advance_amount = "The advance can't be more than the estimated cost"
+    if (!errs.advance_amount && !errs.estimated_cost && adv > est + 0.004) errs.advance_amount = "The advance can't be more than the estimated cost"
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) { focusFirst(errs); return }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     create.mutate({
       from_place: f.from_place.trim(), to_place: f.to_place.trim(), start_date: f.start_date, end_date: f.end_date,
       purpose: f.purpose.trim(), mode: f.mode, estimated_cost: est, advance_amount: adv,
@@ -278,7 +278,7 @@ function TripForm({ meta, onClose }) {
   }
   const field = (k, label, props = {}, hint = null) => (
     <div className={props.wide ? 'sm:col-span-2' : ''}>
-      <label htmlFor={idOf[k]} className="label">{label}</label>
+      <label htmlFor={idOf[k]} className={`label${props.req ? ' label-req' : ''}`}>{label}</label>
       <input id={idOf[k]} className="input min-h-11 sm:min-h-0" value={f[k]} onChange={set(k)} disabled={create.isPending}
         {...props.input} {...errProps(idOf[k], errors[k])} />
       <FieldError id={`${idOf[k]}-error`} text={errors[k]} />
@@ -289,7 +289,7 @@ function TripForm({ meta, onClose }) {
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="exp-trip-form" aria-labelledby="tr-form-title">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 id="tr-form-title" className="section-title mb-0">Request travel</h2>
+          <h2 id="tr-form-title" className="section-title mb-0">Request Travel</h2>
           <p className="text-xs text-slate-500 mt-0.5">Your manager approves it, then HR / Finance. Ask for an advance if you need cash before you go.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
@@ -297,16 +297,16 @@ function TripForm({ meta, onClose }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="tr-from" className="label">From</label>
+          <label htmlFor="tr-from" className="label label-req">From</label>
           <input id="tr-from" ref={firstRef} className="input min-h-11 sm:min-h-0" maxLength={120} value={f.from_place} onChange={set('from_place')}
             disabled={create.isPending} placeholder="e.g. Chennai" {...errProps('tr-from', errors.from_place)} />
           <FieldError id="tr-from-error" text={errors.from_place} />
         </div>
-        {field('to_place', 'To', { input: { maxLength: 120, placeholder: 'e.g. Pune' } })}
-        {field('start_date', 'First day', { input: { type: 'date', min: addDays(today, -30) } })}
-        {field('end_date', 'Last day', { input: { type: 'date', min: f.start_date || undefined } })}
+        {field('to_place', 'To', { req: true, input: { maxLength: 120, placeholder: 'e.g. Pune' } })}
+        {field('start_date', 'First day', { req: true, input: { type: 'date', min: addDays(today, -30) } })}
+        {field('end_date', 'Last day', { req: true, input: { type: 'date', min: f.start_date || undefined, max: f.start_date ? addDays(f.start_date, 180) : undefined } })}
         <div className="sm:col-span-2">
-          <label htmlFor="tr-purpose" className="label">What is it for</label>
+          <label htmlFor="tr-purpose" className="label label-req">What is it for</label>
           <textarea id="tr-purpose" rows={2} className="input" maxLength={500} value={f.purpose} onChange={set('purpose')} disabled={create.isPending}
             placeholder="e.g. Machine installation at the Pune plant" {...errProps('tr-purpose', errors.purpose)} />
           <FieldError id="tr-purpose-error" text={errors.purpose} />
@@ -318,15 +318,15 @@ function TripForm({ meta, onClose }) {
           </select>
           <FieldError id="tr-mode-error" text={errors.mode} />
         </div>
-        {field('estimated_cost', `Estimated cost (${cur})`, { input: { type: 'number', inputMode: 'decimal', min: 0, step: 'any', dir: 'ltr' } })}
-        {field('advance_amount', `Advance you need (${cur})`, { input: { type: 'number', inputMode: 'decimal', min: 0, step: 'any', dir: 'ltr', placeholder: '0' } },
+        {field('estimated_cost', `Estimated cost (${cur})`, { req: true, input: { type: 'number', inputMode: 'decimal', min: 0, max: MAX_AMOUNT, step: 'any', dir: 'ltr' } })}
+        {field('advance_amount', `Advance you need (${cur})`, { input: { type: 'number', inputMode: 'decimal', min: 0, max: MAX_AMOUNT, step: 'any', dir: 'ltr', placeholder: '0' } },
           <p className="text-xs text-slate-400 mt-1">Optional. At most the estimated cost. What your claims do not cover is taken from your salary.</p>)}
       </div>
       <FormError text={error} testid="tr-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={create.isPending} data-testid="tr-save">
-          {create.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plane size={15} aria-hidden="true" />} Send the request
+          {create.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plane size={15} aria-hidden="true" />} {create.isPending ? 'Sending…' : 'Send the Request'}
         </button>
       </div>
     </form>
@@ -361,21 +361,23 @@ function StatusSelect({ id, value, onChange, options }) {
 
 const MINE_FILTERS = [['', 'All my claims'], ['draft', 'Drafts'], ['submitted,pending_hr', 'Waiting for approval'], ['rejected', 'Sent back'], ['approved', 'Approved, to be paid'], ['paid', 'Paid'], ['cancelled', 'Cancelled']]
 
-function MyClaims({ meta }) {
+function MyClaims({ meta, onNew }) {
   const [status, setStatus] = useState('')
   return (
     <div className="space-y-3">
       <StatusSelect id="exp-mine-status" value={status} onChange={setStatus} options={MINE_FILTERS} />
       <ClaimList scope="mine" status={status} meta={meta} testid="exp-mine-list"
-        empty={status ? ['No claims match', 'Try another status.'] : ['No claims yet', 'Spent money for work? Start a claim and add the bills.']} />
+        empty={status ? ['No Claims Match', 'Try another status.'] : ['No Claims Yet', 'Spent money for work? Start a claim and add the bills.']}
+        action={!status && onNew ? <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={onNew}><Plus size={15} aria-hidden="true" /> New Claim</button> : null} />
     </div>
   )
 }
 
-function MyTrips({ meta }) {
+function MyTrips({ meta, onNew }) {
   return (
     <TripList scope="mine" meta={meta} testid="exp-trips-list"
-      empty={['No trips yet', 'Going somewhere for work? Request travel first, and an advance if you need one.']} />
+      empty={['No Trips Yet', 'Going somewhere for work? Request travel first, and an advance if you need one.']}
+      action={onNew ? <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onNew}><Plane size={15} aria-hidden="true" /> Request Travel</button> : null} />
   )
 }
 
@@ -386,7 +388,7 @@ function Decide({ scope, meta, waiting, testid }) {
   const tripOpts = [[waiting, 'Waiting for you'], ['', 'Every status'], ['pending_hr', 'With HR / Finance'], ['approved', 'Approved'], ['closed', 'Closed'], ['rejected', 'Not approved']]
   return (
     <div className="space-y-3">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
         <Segmented value={kind} onChange={(k) => { setKind(k); setStatus(waiting) }} label="Show" testid={`${testid}-kind`}
           options={[['claims', 'Claims'], ['trips', 'Trips']]} />
         <StatusSelect id={`${testid}-status`} value={status} onChange={setStatus}
@@ -394,10 +396,10 @@ function Decide({ scope, meta, waiting, testid }) {
       </div>
       {kind === 'claims' ? (
         <ClaimList scope={scope} status={status} meta={meta} showPerson testid={`${testid}-claims`}
-          empty={status === waiting ? ['Nothing waiting for you', 'New claims show up here and in your Inbox.'] : ['No claims match', 'Try another status.']} />
+          empty={status === waiting ? ['Nothing Waiting for You', 'New claims show up here and in your Inbox.'] : ['No Claims Match', 'Try another status.']} />
       ) : (
         <TripList scope={scope} status={status} meta={meta} showPerson testid={`${testid}-trips`}
-          empty={status === waiting ? ['Nothing waiting for you', 'New travel requests show up here and in your Inbox.'] : ['No trips match', 'Try another status.']} />
+          empty={status === waiting ? ['Nothing Waiting for You', 'New travel requests show up here and in your Inbox.'] : ['No Trips Match', 'Try another status.']} />
       )}
     </div>
   )
@@ -416,9 +418,9 @@ function ToPay({ meta }) {
       <p className="text-sm text-slate-600">
         Approved claims are paid with the next payroll run, outside the taxable pay, unless marked "pay now". Once a month is finalised they show as paid.
       </p>
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
         <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 self-start" role="group" aria-label="Show">
-          {[[false, 'All approved'], [true, `To pay now (${nowCount})`]].map(([k, l]) => (
+          {[[false, 'All Approved'], [true, `To Pay Now (${nowCount})`]].map(([k, l]) => (
             <button key={String(k)} type="button" aria-pressed={now === k} onClick={() => setNow(k)} data-testid={`exp-topay-filter-${k ? 'now' : 'all'}`}
               className={`px-3 py-1.5 min-h-11 sm:min-h-0 rounded-md text-sm font-medium ${now === k ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
               {l}
@@ -429,7 +431,7 @@ function ToPay({ meta }) {
         <div className="sm:text-end">
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" data-testid="exp-pay-now-batch"
             aria-describedby="exp-pay-now-hint" onClick={() => navigate('/payroll?tab=payouts&new=claims')}>
-            <Wallet size={15} aria-hidden="true" /> Pay approved claims now
+            <Wallet size={15} aria-hidden="true" /> Pay Approved Claims Now
           </button>
           <p id="exp-pay-now-hint" className="text-xs text-slate-500 mt-1">Paid in a payment batch (bank file or RazorpayX), approved by a second person.</p>
         </div>
@@ -442,8 +444,8 @@ function ToPay({ meta }) {
       )}
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the claims to pay" testId="exp-topay-load-error" />
-      ) : !rows.length ? (now ? <Empty text="Nothing to pay now" sub="Claims marked &quot;pay now&quot; show up here until a payment batch pays them." testid="exp-topay-empty" />
-        : <Empty text="Nothing to pay" sub="Approved claims show up here until their payroll month is finalised." testid="exp-topay-empty" />) : (
+      ) : !rows.length ? (now ? <Empty text="Nothing to Pay Now" sub="Claims marked &quot;pay now&quot; show up here until a payment batch pays them." testid="exp-topay-empty" icon={Wallet} />
+        : <Empty text="Nothing to Pay" sub="Approved claims show up here until their payroll month is finalised." testid="exp-topay-empty" icon={Wallet} />) : (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-2" data-testid="exp-topay-list">
           {rows.map((c) => <ClaimCard key={c.id} c={c} meta={meta} showPerson showPay />)}
         </ul>
@@ -464,10 +466,10 @@ export default function Expenses() {
   const [params, setParams] = useSearchParams()
   const [panel, setPanel] = useState(params.get('new') === 'trip' ? 'trip' : params.get('new') === 'claim' ? 'claim' : null)
   const tabs = [
-    ['mine', 'My claims', Receipt],
-    ['trips', 'My trips', Plane],
+    ['mine', 'My Claims', Receipt],
+    ['trips', 'My Trips', Plane],
     ...(isManager ? [['team', 'Team', Users]] : []),
-    ...(isHR ? [['all', 'All claims', ListChecks], ['topay', 'To pay', Wallet], ['reports', 'Reports', BarChart3], ['policy', 'Policy', Settings2]] : []),
+    ...(isHR ? [['all', 'All Claims', ListChecks], ['topay', 'To Pay', Wallet], ['reports', 'Reports', BarChart3], ['policy', 'Policy', Settings2]] : []),
   ]
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : 'mine'
@@ -486,11 +488,11 @@ export default function Expenses() {
           <ScanBill className="col-span-2 sm:col-span-1" onDone={(d) => { refresh(); if (d?.claim_id) navigate(`/expenses/claims/${d.claim_id}`) }} />
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" aria-expanded={panel === 'trip'}
             onClick={() => setPanel((p) => (p === 'trip' ? null : 'trip'))} data-testid="exp-new-trip">
-            <Plane size={15} aria-hidden="true" /> Request travel
+            <Plane size={15} aria-hidden="true" /> Request Travel
           </button>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" aria-expanded={panel === 'claim'}
             onClick={() => setPanel((p) => (p === 'claim' ? null : 'claim'))} data-testid="exp-new-claim">
-            <Plus size={15} aria-hidden="true" /> New claim
+            <Plus size={15} aria-hidden="true" /> New Claim
           </button>
         </div>
       </div>
@@ -498,7 +500,7 @@ export default function Expenses() {
       {panel === 'claim' && <NewClaimForm onClose={() => setPanel(null)} />}
       {panel === 'trip' && <TripForm meta={meta} onClose={() => setPanel(null)} />}
 
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Expenses">
+      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Expenses">
         {tabs.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`exp-tab-${key}`} onClick={() => setTab(key)}
             className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
@@ -507,8 +509,8 @@ export default function Expenses() {
         ))}
       </div>
 
-      {tab === 'mine' && <MyClaims meta={meta} />}
-      {tab === 'trips' && <MyTrips meta={meta} />}
+      {tab === 'mine' && <MyClaims meta={meta} onNew={() => setPanel('claim')} />}
+      {tab === 'trips' && <MyTrips meta={meta} onNew={() => setPanel('trip')} />}
       {tab === 'team' && isManager && <Decide scope="team" meta={meta} waiting="submitted" testid="exp-team" />}
       {tab === 'all' && isHR && <Decide scope="all" meta={meta} waiting="pending_hr" testid="exp-all" />}
       {tab === 'topay' && isHR && <ToPay meta={meta} />}

@@ -57,6 +57,7 @@ class StartIn(BaseModel):
     reason: Optional[str] = Field(None, max_length=2000)
     last_day: date
     note: Optional[str] = Field(None, max_length=500)
+    reports_to_id: Optional[int] = None
 
 
 class AckIn(BaseModel):
@@ -68,6 +69,7 @@ class ApproveIn(BaseModel):
     last_day: date
     shortfall: Literal["none", "waived", "recovered"] = "none"
     note: Optional[str] = Field(None, max_length=500)
+    reports_to_id: Optional[int] = None      # 37 B4: their reportees' new manager (default: the leaver's manager)
 
 
 class LastDayIn(BaseModel):
@@ -160,7 +162,8 @@ def start(payload: StartIn, request: Request, db: Session = Depends(get_db),
     emp = db.get(Employee, payload.employee_id)
     if emp is None:
         raise HTTPException(404, "Employee not found")
-    c = svc.start_by_hr(db, current_user, emp, payload.kind, payload.reason, payload.last_day, payload.note)
+    c = svc.start_by_hr(db, current_user, emp, payload.kind, payload.reason, payload.last_day, payload.note,
+                        payload.reports_to_id)
     log_action(db, "exit_started", current_user.id, {"employee": emp.name, "kind": c.kind,
                                                      "last_day": c.last_day.isoformat()}, request=request,
                resource_type="exit", resource_id=c.id)
@@ -210,7 +213,8 @@ def acknowledge(cid: int, payload: AckIn, request: Request, db: Session = Depend
 @router.post("/{cid}/approve")
 def approve(cid: int, payload: ApproveIn, request: Request, db: Session = Depends(get_db),
             current_user: Employee = Depends(require_admin)):
-    c = svc.approve(db, _case(db, cid, current_user), current_user, payload.last_day, payload.shortfall, payload.note)
+    c = svc.approve(db, _case(db, cid, current_user), current_user, payload.last_day, payload.shortfall, payload.note,
+                    payload.reports_to_id)
     log_action(db, "exit_approved", current_user.id, {"exit_id": c.id, "last_day": c.last_day.isoformat(),
                                                       "shortfall": c.shortfall}, request=request,
                resource_type="exit", resource_id=c.id)

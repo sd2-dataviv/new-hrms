@@ -125,6 +125,14 @@ def add_delegation(payload: DelegationIn, request: Request, db: Session = Depend
         raise HTTPException(400, f"{delegate.name} is not a manager or HR: only they can approve")
     if payload.end_date < date.today():
         raise HTTPException(400, "The dates are in the past")
+    clash = (db.query(ApprovalDelegation).filter(ApprovalDelegation.delegator_id == delegator_id,
+                                                 ApprovalDelegation.revoked_at.is_(None),
+                                                 ApprovalDelegation.end_date >= date.today(),
+                                                 ApprovalDelegation.start_date <= payload.end_date,
+                                                 ApprovalDelegation.end_date >= payload.start_date).first())
+    if clash is not None:
+        raise HTTPException(409, f"A stand-in is already set for {clash.start_date:%d %b} – {clash.end_date:%d %b}: "
+                                 "end that one first")
     d = ApprovalDelegation(delegator_id=delegator_id, delegate_id=delegate.id, start_date=payload.start_date,
                            end_date=payload.end_date, note=payload.note, created_by=current_user.id)
     db.add(d)

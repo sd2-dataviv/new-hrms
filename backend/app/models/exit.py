@@ -56,6 +56,7 @@ class ExitCase(Base):
     access_off_at      = Column(DateTime, nullable=True)
     alumni_until       = Column(Date, nullable=True)
     closed_note        = Column(String(300), nullable=True)                         # withdrawn / rejected: why
+    reports_to_id      = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)  # 37 B4: their reportees' new manager
     created_by         = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at         = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at         = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -194,7 +194,7 @@ function Fact({ label, value, testid }) {
   )
 }
 
-export function DataPanel({ data, worker, title = 'The facts of the period' }) {
+export function DataPanel({ data, worker, title = 'The Facts of the Period' }) {
   if (!data) return null
   const a = data.attendance
   return (
@@ -215,12 +215,12 @@ export function DataPanel({ data, worker, title = 'The facts of the period' }) {
       </div>
       {(data.goals || []).length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-slate-600 flex items-center gap-1"><Target size={13} aria-hidden="true" /> Goals due in the period
+          <p className="text-xs font-semibold text-slate-600 flex flex-wrap items-center gap-1"><Target size={13} aria-hidden="true" /> Goals due in the period
             {data.goals_pct != null && <span className="ms-auto font-normal text-slate-500">weighted progress {data.goals_pct}%</span>}</p>
           <ul className="mt-1 space-y-1">
             {data.goals.map((g) => (
               <li key={g.id} className="flex items-center gap-2 text-sm min-w-0">
-                <span className="truncate flex-1 min-w-0 text-slate-800" dir="auto">{g.title}</span>
+                <span className="truncate flex-1 min-w-0 text-slate-800" dir="auto" title={g.title}>{g.title}</span>
                 <span className="text-xs text-slate-500 shrink-0">×{g.weight}</span>
                 <span className="text-xs font-semibold tabular-nums shrink-0 w-12 text-end">{g.progress}%</span>
               </li>
@@ -247,7 +247,7 @@ export function DataPanel({ data, worker, title = 'The facts of the period' }) {
         </span>
         {(data.skills || []).length > 0 && (
           <span className="flex items-center gap-1.5 min-w-0"><Wrench size={14} className="text-slate-500" aria-hidden="true" />
-            <span className="break-words">{data.skills.map((s) => `${s.name} (${s.level_label})`).join(', ')}</span></span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{data.skills.map((s) => `${s.name} (${s.level_label})`).join(', ')}</span></span>
         )}
         {data.feedback && (data.feedback.praise > 0 || data.feedback.suggestions > 0) && (
           <span className="flex items-center gap-1.5" data-testid="perf-panel-feedback">

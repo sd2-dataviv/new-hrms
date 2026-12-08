@@ -3,10 +3,10 @@
 export default {
   en: {
     // The buttons
-    'punch.action.in': 'Punch in',
-    'punch.action.break_start': 'Start break',
-    'punch.action.break_end': 'End break',
-    'punch.action.out': 'Punch out',
+    'punch.action.in': 'Punch In',
+    'punch.action.break_start': 'Start Break',
+    'punch.action.break_end': 'End Break',
+    'punch.action.out': 'Punch Out',
     // Today's punches, as the server names them
     'punch.kind.in': 'Punch in',
     'punch.kind.out': 'Punch out',
@@ -45,9 +45,9 @@ export default {
     'punch.cam.failed': "Can't open the camera. Take a photo instead.",
     'punch.cam.opening': 'Opening the camera…',
     'punch.cam.yourPhoto': 'Your photo',
-    'punch.cam.takePhoto': 'Take a photo',
-    'punch.cam.retake': 'Retake photo',
-    'punch.cam.tryCamera': 'Try camera',
+    'punch.cam.takePhoto': 'Take a Photo',
+    'punch.cam.retake': 'Retake Photo',
+    'punch.cam.tryCamera': 'Try Camera',
     'punch.checking': 'Checking…',
     'punch.privacy': 'Your photo is matched to your registered face; your location is checked against your office.',
     // Toasts
@@ -56,13 +56,13 @@ export default {
     'punch.toast.savedOffline': "{action} at {time} saved on this phone. It will be sent when you're online.",
     'punch.toast.sentOne': 'Your offline punch was sent',
     'punch.toast.sentMany': '{count} offline punches were sent',
-    'punch.toast.refusedOne': 'An offline punch was refused. See "Couldn\'t send".',
-    'punch.toast.refusedMany': '{count} offline punches were refused. See "Couldn\'t send".',
+    'punch.toast.refusedOne': 'An offline punch was refused. See "Couldn\'t Send".',
+    'punch.toast.refusedMany': '{count} offline punches were refused. See "Couldn\'t Send".',
     // Offline and sending
     'punch.offline.banner': "You're offline. Punches are saved on this phone and sent when you're back online (within {hours} hours).",
     'punch.sync.one': '{count} punch waiting to send',
     'punch.sync.many': '{count} punches waiting to send',
-    'punch.sync.now': 'Send now',
+    'punch.sync.now': 'Send Now',
     'punch.refresh': 'Refresh',
     // Shift
     'punch.shift.today': 'Your shift today:',
@@ -73,16 +73,16 @@ export default {
     'punch.shift.worked': 'Worked {time}.',
     'punch.hm': '{h} h {m} m', 'punch.km': '{n} km', 'punch.m': '{n} m',
     // Timeline
-    'punch.timeline.empty': 'No punches yet today.',
+    'punch.timeline.empty': 'No Punches Yet Today',
     'punch.timeline.sentLater': 'sent later',
     'punch.timeline.flagged': 'Flagged',
     'punch.timeline.atSite': 'At site',
     'punch.timeline.where': 'Where',
     'punch.timeline.waiting': 'Waiting to send',
     // Not sent
-    'punch.failed.title': "Couldn't send",
+    'punch.failed.title': "Couldn't Send",
     'punch.failed.taken': 'taken {day} at {time}',
-    'punch.failed.correction': 'Request a correction',
+    'punch.failed.correction': 'Request a Correction',
     'punch.failed.discard': 'Discard',
   },
   hi: {

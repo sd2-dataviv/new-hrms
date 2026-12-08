@@ -8,6 +8,9 @@ import {
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { splitErrors } from '../components/expenseCommon'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { money } from '../services/money'
 import { errorText } from '../services/errors'
@@ -20,6 +23,28 @@ const KINDS = [['near_miss', 'Near miss'], ['first_aid', 'First aid'], ['medical
 const PPE_ITEMS = ['Helmet', 'Safety shoes', 'Gloves', 'Goggles', 'Ear plugs', 'Mask', 'Reflective vest']
 const num = (v) => (v === '' || v == null ? 0 : Number(v))
 const shown = (v) => (v == null ? '' : String(v))
+
+const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
+// a server 422 lands under its field; anything else is a toast
+const serverErrors = (e, fields, fallback, setErrors) => {
+  const r = splitErrors(e, fields, fallback)
+  setErrors(r.fields); toast.error(r.toast); focusFirstError()
+}
+// routers/shopfloor.py
+const RATE_RULES = {
+  code: { required: true, label: 'Code', max: 30 }, name: { required: true, label: 'Operation', min: 2, max: 120 }, unit: { max: 20 },
+  rate: { required: true, label: 'Rate', minNum: 0 }, target: { minNum: 0 }, incentive: { minNum: 0 },
+}
+const LINE_RULES = { name: { required: true, label: 'Line name', min: 2, max: 100 }, headcount: { integer: true, minNum: 0, maxNum: 1000 } }
+const SKILL_RULES = { name: { required: true, label: 'Skill', min: 2, max: 100 }, category: { max: 60 } }
+const INCIDENT_RULES = {
+  occurred_at: { required: true, label: 'When' }, description: { required: true, label: 'What happened', min: 5, max: 4000 },
+  actions: { max: 4000 }, days_lost: { minNum: 0, maxNum: 3650 },
+}
+const PPE_RULES = {
+  employee_id: { required: true, label: 'Employee', requiredText: 'Choose the employee' }, item: { required: true, label: 'Item', min: 2, max: 60 },
+  size: { max: 20 }, quantity: { integer: true, minNum: 1, maxNum: 100 }, issued_on: { required: true, label: 'Issued on' },
+}
 
 const Badge = ({ tone, children }) => <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${tone}`}>{children}</span>
 
@@ -86,10 +111,10 @@ function Production() {
         <div><label className="label" htmlFor="pr-date">Date</label><input id="pr-date" type="date" className="input" value={day} onChange={(e) => setDay(e.target.value)} /></div>
         <LineSelect id="pr-line" value={lineId} onChange={setLineId} lines={lines} />
         <button className="btn-primary" disabled={save.isPending || !people.length || !rates.length} onClick={submit}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</button>
+          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
-      {isLoading ? <LoadingSpinner /> : !rates.length ? <p className="text-sm text-slate-400">No active operations: HR adds them on the Operations tab.</p>
-        : !people.length ? <p className="text-sm text-slate-400">No one here.</p> : (
+      {isLoading ? <LoadingSpinner /> : !rates.length ? <div className="card"><EmptyState icon={Settings2} title="No Active Operations" text="HR adds them on the Operations tab." compact /></div>
+        : !people.length ? <div className="card"><EmptyState icon={Users} title="No One Here" text="Choose another line." compact /></div> : (
           <div className="card overflow-x-auto">
             <table className="w-full text-sm" data-testid="production-grid">
               <thead className="table-head">
@@ -128,11 +153,13 @@ function Operations() {
   const { data: rows = [], isLoading } = useQuery({ queryKey: ['sf-rates'], queryFn: () => api.get('/api/shopfloor/piece-rates').then((r) => r.data) })
   const blank = { code: '', name: '', unit: 'piece', rate: '', target: '', incentive: '' }
   const [form, setForm] = useState(blank)
+  const [errors, setErrors] = useState({})
+  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const refresh = () => { qc.invalidateQueries({ queryKey: ['sf-rates'] }); qc.invalidateQueries({ queryKey: ['sf-production'] }) }
   const add = useMutation({
     mutationFn: (b) => api.post('/api/shopfloor/piece-rates', b).then((r) => r.data),
-    onSuccess: (r) => { refresh(); toast.success(`Operation ${r.code} added`); setForm(blank) },
-    onError: (e) => toast.error(errorText(e, 'Could not add')),
+    onSuccess: (r) => { refresh(); toast.success(`Operation ${r.code} added`); setForm(blank); setErrors({}) },
+    onError: (e) => serverErrors(e, ['code', 'name', 'unit', 'rate'], 'Could not add the operation', setErrors),
   })
   const toggle = useMutation({
     mutationFn: ({ id, is_active }) => api.put(`/api/shopfloor/piece-rates/${id}`, { is_active }).then((r) => r.data),
@@ -142,26 +169,28 @@ function Operations() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">Each operation's rate a good piece (piece-rate workers), the day's target, and the incentive a good piece above the target (everyone else).</p>
-      <form className="card p-4 grid gap-3 md:grid-cols-[1fr_2fr_1fr_1fr_1fr_1fr_auto] items-end" data-testid="rate-form"
+      <form className="card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_2fr_1fr_1fr_1fr_1fr_auto] items-start" data-testid="rate-form" noValidate
         onSubmit={(e) => {
           e.preventDefault()
+          const errs = checkForm({ ...form, code: form.code.trim(), name: form.name.trim() }, RATE_RULES)
+          if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
           add.mutate({ code: form.code, name: form.name, unit: form.unit || 'piece', rate: num(form.rate),
             target_per_day: form.target === '' ? null : Number(form.target), incentive_rate: form.incentive === '' ? null : Number(form.incentive) })
         }}>
-        <div><label className="label" htmlFor="op-code">Code</label><input id="op-code" className="input" required maxLength={30} placeholder="WLD-01" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></div>
-        <div><label className="label" htmlFor="op-name">Operation</label><input id="op-name" className="input" required minLength={2} placeholder="e.g. Frame welding" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-        <div><label className="label" htmlFor="op-unit">Unit</label><input id="op-unit" className="input" maxLength={20} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></div>
-        <div><label className="label" htmlFor="op-rate">Rate</label><input id="op-rate" type="number" min="0" step="0.01" className="input" required value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} /></div>
-        <div><label className="label" htmlFor="op-target">Target a day</label><input id="op-target" type="number" min="0" step="any" className="input" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} /></div>
-        <div><label className="label" htmlFor="op-incentive">Incentive a piece</label><input id="op-incentive" type="number" min="0" step="0.01" className="input" value={form.incentive} onChange={(e) => setForm({ ...form, incentive: e.target.value })} /></div>
-        <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
+        <div className="min-w-0"><label className="label label-req" htmlFor="op-code">Code</label><input id="op-code" className="input" maxLength={30} placeholder="WLD-01" value={form.code} onChange={set('code')} {...invalidProps('op-code', errors.code)} /><Msg id="op-code" text={errors.code} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="op-name">Operation</label><input id="op-name" className="input" maxLength={120} placeholder="e.g. Frame welding" value={form.name} onChange={set('name')} {...invalidProps('op-name', errors.name)} /><Msg id="op-name" text={errors.name} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="op-unit">Unit</label><input id="op-unit" className="input" maxLength={20} value={form.unit} onChange={set('unit')} {...invalidProps('op-unit', errors.unit)} /><Msg id="op-unit" text={errors.unit} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="op-rate">Rate</label><input id="op-rate" type="number" min="0" step="0.01" inputMode="decimal" className="input" value={form.rate} onChange={set('rate')} {...invalidProps('op-rate', errors.rate)} /><Msg id="op-rate" text={errors.rate} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="op-target">Target a day</label><input id="op-target" type="number" min="0" step="any" inputMode="decimal" className="input" value={form.target} onChange={set('target')} {...invalidProps('op-target', errors.target)} /><Msg id="op-target" text={errors.target} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="op-incentive">Incentive a piece</label><input id="op-incentive" type="number" min="0" step="0.01" inputMode="decimal" className="input" value={form.incentive} onChange={set('incentive')} {...invalidProps('op-incentive', errors.incentive)} /><Msg id="op-incentive" text={errors.incentive} /></div>
+        <button className="btn-primary lg:mt-6 justify-center" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
       </form>
       {isLoading ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[720px]" data-testid="rates-table">
             <thead className="table-head"><tr>{['Code', 'Operation', 'Unit', 'Rate', 'Target a day', 'Incentive above target', 'Active'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-3 text-slate-400">No operations yet.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={7}><EmptyState icon={Settings2} title="No Operations Yet" text="Add one above." compact /></td></tr>}
               {rows.map((r) => (
                 <tr key={r.id} className={r.is_active ? '' : 'text-slate-400'}>
                   <td className="px-4 py-3 font-medium">{r.code}</td><td className="px-4 py-3">{r.name}</td><td className="px-4 py-3">{r.unit}</td>
@@ -239,14 +268,22 @@ function LinesAdmin() {
   const skillName = (id) => sk?.skills?.find((s) => s.id === id)?.name || '?'
   const blank = { name: '', location_id: '', headcount: '0', requirements: [] }
   const [form, setForm] = useState(blank)
+  const [errors, setErrors] = useState({})
   const setReq = (i, k, v) => setForm({ ...form, requirements: form.requirements.map((r, j) => (j === i ? { ...r, [k]: v } : r)) })
   const add = useMutation({
     mutationFn: (b) => api.post('/api/shopfloor/lines', b).then((r) => r.data),
-    onSuccess: (l) => { qc.invalidateQueries({ queryKey: ['sf-lines'] }); qc.invalidateQueries({ queryKey: ['sf-staffing'] }); toast.success(`Line ${l.name} added`); setForm(blank) },
-    onError: (e) => toast.error(errorText(e, 'Could not add')),
+    onSuccess: (l) => { qc.invalidateQueries({ queryKey: ['sf-lines'] }); qc.invalidateQueries({ queryKey: ['sf-staffing'] }); toast.success(`Line ${l.name} added`); setForm(blank); setErrors({}) },
+    onError: (e) => serverErrors(e, ['name', 'location_id', 'headcount'], 'Could not add the line', setErrors),
   })
   const submit = (e) => {
     e.preventDefault()
+    const errs = checkForm({ ...form, name: form.name.trim() }, LINE_RULES)
+    form.requirements.forEach((r, i) => {
+      if (!r.skill_id) errs[`req-${i}-skill`] = 'Choose a skill'
+      const c = Number(r.count)
+      if (r.count === '' || !Number.isInteger(c) || c < 1 || c > 200) errs[`req-${i}-count`] = '1 to 200'
+    })
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     add.mutate({ name: form.name, location_id: form.location_id ? Number(form.location_id) : null, headcount: num(form.headcount),
       requirements: form.requirements.filter((r) => r.skill_id).map((r) => ({ skill_id: Number(r.skill_id), min_level: Number(r.min_level), count: Number(r.count || 1) })) })
   }
@@ -258,7 +295,7 @@ function LinesAdmin() {
           <table className="w-full text-sm min-w-[640px]" data-testid="lines-table">
             <thead className="table-head"><tr>{['Line', 'Site', 'Headcount', 'Members', 'Needs', 'Active'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {lines.length === 0 && <tr><td colSpan={6} className="px-4 py-3 text-slate-400">No lines yet.</td></tr>}
+              {lines.length === 0 && <tr><td colSpan={6}><EmptyState icon={Users} title="No Lines Yet" text="Add a production line below." compact /></td></tr>}
               {lines.map((l) => (
                 <tr key={l.id} className={l.is_active ? '' : 'text-slate-400'}>
                   <td className="px-4 py-3 font-medium">{l.name}</td><td className="px-4 py-3">{l.location || '—'}</td>
@@ -271,30 +308,33 @@ function LinesAdmin() {
           </table>
         </div>
       )}
-      <form className="card p-4 space-y-3" onSubmit={submit} data-testid="line-form">
+      <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="line-form">
         <div className="grid gap-3 md:grid-cols-3">
-          <div><label className="label" htmlFor="ln-name">Line name</label><input id="ln-name" className="input" required minLength={2} placeholder="e.g. Assembly A" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+          <div className="min-w-0"><label className="label label-req" htmlFor="ln-name">Line name</label><input id="ln-name" className="input" maxLength={100} placeholder="e.g. Assembly A" value={form.name}
+            onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors((er) => ({ ...er, name: undefined })) }} {...invalidProps('ln-name', errors.name)} /><Msg id="ln-name" text={errors.name} /></div>
           <div><label className="label" htmlFor="ln-site">Site</label>
             <select id="ln-site" className="input" value={form.location_id} onChange={(e) => setForm({ ...form, location_id: e.target.value })}>
               <option value="">—</option>{locations.filter((l) => l.is_active !== false).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select></div>
-          <div><label className="label" htmlFor="ln-headcount">Headcount</label><input id="ln-headcount" type="number" min="0" max="1000" className="input" value={form.headcount} onChange={(e) => setForm({ ...form, headcount: e.target.value })} /></div>
+          <div className="min-w-0"><label className="label" htmlFor="ln-headcount">Headcount</label><input id="ln-headcount" type="number" min="0" max="1000" step="1" inputMode="numeric" className="input" value={form.headcount}
+            onChange={(e) => { setForm({ ...form, headcount: e.target.value }); setErrors((er) => ({ ...er, headcount: undefined })) }} {...invalidProps('ln-headcount', errors.headcount)} /><Msg id="ln-headcount" text={errors.headcount} /></div>
         </div>
         {form.requirements.map((r, i) => (
-          <div key={i} className="grid grid-cols-[2fr_1fr_1fr_auto] gap-2 items-center">
-            <select aria-label={`Requirement ${i + 1} skill`} className="input py-1" required value={r.skill_id} onChange={(e) => setReq(i, 'skill_id', e.target.value)}>
+          <div key={i} className="grid grid-cols-[2fr_1fr_1fr_auto] gap-2 items-start">
+            <div className="min-w-0"><select id={`req-${i}-skill`} aria-label={`Requirement ${i + 1} skill`} className="input py-1" value={r.skill_id} onChange={(e) => { setReq(i, 'skill_id', e.target.value); setErrors((er) => ({ ...er, [`req-${i}-skill`]: undefined })) }} {...invalidProps(`req-${i}-skill`, errors[`req-${i}-skill`])}>
               <option value="">Skill…</option>{skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </select><Msg id={`req-${i}-skill`} text={errors[`req-${i}-skill`]} /></div>
             <select aria-label={`Requirement ${i + 1} min level`} className="input py-1" value={r.min_level} onChange={(e) => setReq(i, 'min_level', e.target.value)}>
               {[1, 2, 3, 4].map((n) => <option key={n} value={n}>Level {n}+</option>)}
             </select>
-            <input aria-label={`Requirement ${i + 1} count`} type="number" min="1" max="200" className="input py-1" value={r.count} onChange={(e) => setReq(i, 'count', e.target.value)} />
+            <div className="min-w-0"><input id={`req-${i}-count`} aria-label={`Requirement ${i + 1} count`} type="number" min="1" max="200" step="1" inputMode="numeric" className="input py-1" value={r.count}
+              onChange={(e) => { setReq(i, 'count', e.target.value); setErrors((er) => ({ ...er, [`req-${i}-count`]: undefined })) }} {...invalidProps(`req-${i}-count`, errors[`req-${i}-count`])} /><Msg id={`req-${i}-count`} text={errors[`req-${i}-count`]} /></div>
             <button type="button" className="p-1 text-slate-400 hover:text-red-600" aria-label={`Remove requirement ${i + 1}`} onClick={() => setForm({ ...form, requirements: form.requirements.filter((_, j) => j !== i) })}><X size={14} /></button>
           </div>
         ))}
-        <div className="flex gap-2 justify-end">
-          <button type="button" className="btn-secondary text-xs" onClick={() => setForm({ ...form, requirements: [...form.requirements, { skill_id: '', min_level: '2', count: '1' }] })}><Plus size={13} /> Requirement</button>
-          <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add line</button>
+        <div className="flex flex-wrap gap-2 justify-end">
+          <button type="button" className="btn-secondary text-xs" onClick={() => setForm({ ...form, requirements: [...form.requirements, { skill_id: '', min_level: '2', count: '1' }] })}><Plus size={13} /> Add Requirement</button>
+          <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add Line</button>
         </div>
       </form>
     </section>
@@ -342,10 +382,11 @@ function Skills({ isHR }) {
   })
   const expiring = useQuery({ queryKey: ['sf-expiring'], queryFn: () => api.get('/api/shopfloor/skills/expiring').then((r) => r.data) })
   const [form, setForm] = useState({ name: '', category: '', needs_certificate: false })
+  const [errors, setErrors] = useState({})
   const addSkill = useMutation({
     mutationFn: (b) => api.post('/api/shopfloor/skills', b).then((r) => r.data),
-    onSuccess: (s) => { qc.invalidateQueries({ queryKey: ['sf-skills'] }); toast.success(`Skill ${s.name} added`); setForm({ name: '', category: '', needs_certificate: false }) },
-    onError: (e) => toast.error(errorText(e, 'Could not add')),
+    onSuccess: (s) => { qc.invalidateQueries({ queryKey: ['sf-skills'] }); toast.success(`Skill ${s.name} added`); setForm({ name: '', category: '', needs_certificate: false }); setErrors({}) },
+    onError: (e) => serverErrors(e, ['name', 'category'], 'Could not add the skill', setErrors),
   })
   const setCell = useMutation({
     mutationFn: (b) => api.put('/api/shopfloor/skills/matrix', b).then((r) => r.data),
@@ -363,22 +404,28 @@ function Skills({ isHR }) {
     <div className="space-y-6">
       <p className="text-sm text-slate-500">Levels: {Object.entries(levels).map(([k, v]) => `${k} ${v}`).join(' · ')}. A skill that needs a certificate also needs its valid-until date; once it lapses the skill no longer counts for staffing.</p>
       {isHR && (
-        <form className="card p-4 grid gap-3 md:grid-cols-[2fr_2fr_auto_auto] items-end" data-testid="skill-form"
-          onSubmit={(e) => { e.preventDefault(); addSkill.mutate({ name: form.name, category: form.category || null, needs_certificate: form.needs_certificate }) }}>
-          <div><label className="label" htmlFor="sk-name">Skill</label><input id="sk-name" className="input" required minLength={2} placeholder="e.g. Welding" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-          <div><label className="label" htmlFor="sk-category">Category</label><input id="sk-category" className="input" placeholder="e.g. Fabrication" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></div>
-          <label className="flex items-center gap-2 text-sm pb-2" htmlFor="sk-cert">
+        <form className="card p-4 grid gap-3 md:grid-cols-[2fr_2fr_auto_auto] items-start" data-testid="skill-form" noValidate
+          onSubmit={(e) => {
+            e.preventDefault()
+            const errs = checkForm({ ...form, name: form.name.trim() }, SKILL_RULES)
+            if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+            addSkill.mutate({ name: form.name, category: form.category || null, needs_certificate: form.needs_certificate }) }}>
+          <div className="min-w-0"><label className="label label-req" htmlFor="sk-name">Skill</label><input id="sk-name" className="input" maxLength={100} placeholder="e.g. Welding" value={form.name}
+            onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors((er) => ({ ...er, name: undefined })) }} {...invalidProps('sk-name', errors.name)} /><Msg id="sk-name" text={errors.name} /></div>
+          <div className="min-w-0"><label className="label" htmlFor="sk-category">Category</label><input id="sk-category" className="input" maxLength={60} placeholder="e.g. Fabrication" value={form.category}
+            onChange={(e) => { setForm({ ...form, category: e.target.value }); setErrors((er) => ({ ...er, category: undefined })) }} {...invalidProps('sk-category', errors.category)} /><Msg id="sk-category" text={errors.category} /></div>
+          <label className="flex items-center gap-2 text-sm md:mt-7" htmlFor="sk-cert">
             <input id="sk-cert" type="checkbox" checked={form.needs_certificate} onChange={(e) => setForm({ ...form, needs_certificate: e.target.checked })} /> Needs a certificate</label>
-          <button className="btn-primary" disabled={addSkill.isPending}>{addSkill.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add skill</button>
+          <button className="btn-primary" disabled={addSkill.isPending}>{addSkill.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add Skill</button>
         </form>
       )}
       <section className="space-y-2">
         <div className="flex flex-wrap items-end gap-3">
-          <h3 className="font-semibold text-slate-800 flex-1">Skills matrix</h3>
+          <h3 className="font-semibold text-slate-800 flex-1">Skills Matrix</h3>
           <LineSelect id="sk-line" value={lineId} onChange={setLineId} lines={lines} />
         </div>
-        {skLoading || matrix.isLoading ? <LoadingSpinner /> : !skills.length ? <p className="text-sm text-slate-400">No skills yet{isHR ? ': add one above' : ''}.</p>
-          : !matrix.data?.people?.length ? <p className="text-sm text-slate-400">No one here.</p> : (
+        {skLoading || matrix.isLoading ? <LoadingSpinner /> : !skills.length ? <div className="card"><EmptyState icon={GraduationCap} title="No Skills Yet" text={isHR ? 'Add one above.' : 'HR adds the skills.'} compact /></div>
+          : !matrix.data?.people?.length ? <div className="card"><EmptyState icon={Users} title="No One Here" text="Choose another line." compact /></div> : (
             <div className="card overflow-x-auto">
               <table className="w-full text-sm" data-testid="skills-matrix">
                 <thead className="table-head"><tr>
@@ -403,7 +450,7 @@ function Skills({ isHR }) {
           )}
       </section>
       <section className="space-y-2">
-        <h3 className="font-semibold text-slate-800">Certificates expiring in 30 days</h3>
+        <h3 className="font-semibold text-slate-800">Certificates Expiring in 30 Days</h3>
         {expiring.isLoading ? <LoadingSpinner /> : !expiring.data?.length ? <p className="text-sm text-slate-400">None.</p> : (
           <div className="card divide-y divide-slate-100" data-testid="expiring-list">
             {expiring.data.map((x) => (
@@ -460,15 +507,15 @@ function Canteen() {
         <div><label className="label" htmlFor="canteen-price">Price a meal</label><input id="canteen-price" type="number" min="0" step="0.01" className="input" required value={price} onChange={(e) => setPrice(e.target.value)} /></div>
         <button className="btn-primary" disabled={save.isPending || isLoading}
           onClick={() => save.mutate({ date: day, meal, price: num(price), employee_ids: [...ticked] })}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</button>
+          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
             <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input aria-label="Search employees" className="input ps-8 py-1.5" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <button type="button" className="btn-secondary text-xs" onClick={selectAll}>{allTicked ? <X size={13} /> : <Check size={13} />} {allTicked ? 'Clear all' : 'Select all'}</button>
+          <button type="button" className="btn-secondary text-xs" onClick={selectAll}>{allTicked ? <X size={13} /> : <Check size={13} />} {allTicked ? 'Clear All' : 'Select All'}</button>
           <span className="text-sm text-slate-500" data-testid="canteen-count">{ticked.size} ticked</span>
         </div>
         {peopleLoading || isLoading ? <LoadingSpinner /> : (
@@ -484,7 +531,7 @@ function Canteen() {
       </section>
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-slate-800">Month summary</h3>
+          <h3 className="font-semibold text-slate-800">Month Summary</h3>
           <div className="flex gap-2">
             <select aria-label="Month" className="input w-36 py-1.5" value={ym.month} onChange={(e) => setYm({ ...ym, month: Number(e.target.value) })}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
@@ -538,22 +585,26 @@ function IncidentForm({ isHR, people, lines }) {
   const { data: locations = [] } = useLocations(isHR)
   const blank = { occurred_at: nowLocal(), kind: 'near_miss', location_id: '', line_id: '', description: '', actions: '', people: [], days_lost: '0' }
   const [form, setForm] = useState(blank)
+  const [errors, setErrors] = useState({})
+  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const report = useMutation({
     mutationFn: (b) => api.post('/api/shopfloor/incidents', b).then((r) => r.data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sf-incidents'] }); qc.invalidateQueries({ queryKey: ['sf-safety'] }); toast.success('Incident reported'); setForm({ ...blank, occurred_at: nowLocal() }) },
-    onError: (e) => toast.error(errorText(e, 'Could not report')),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sf-incidents'] }); qc.invalidateQueries({ queryKey: ['sf-safety'] }); toast.success('Incident reported'); setForm({ ...blank, occurred_at: nowLocal() }); setErrors({}) },
+    onError: (e) => serverErrors(e, ['occurred_at', 'description', 'actions', 'days_lost'], 'Could not report the incident', setErrors),
   })
   const submit = (e) => {
     e.preventDefault()
+    const errs = checkForm({ ...form, description: form.description.trim() }, INCIDENT_RULES)
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     report.mutate({ occurred_at: form.occurred_at, kind: form.kind, location_id: form.location_id ? Number(form.location_id) : null,
       line_id: form.line_id ? Number(form.line_id) : null, description: form.description, actions: form.actions || null,
       people: form.people.map(Number), days_lost: num(form.days_lost) })
   }
   return (
-    <form className="card p-4 space-y-3" onSubmit={submit} data-testid="incident-form">
-      <h3 className="font-semibold text-slate-800 flex items-center gap-2"><ShieldAlert size={16} /> Report an incident</h3>
-      <div className="grid gap-3 md:grid-cols-4">
-        <div><label className="label" htmlFor="inc-when">When</label><input id="inc-when" type="datetime-local" className="input" required value={form.occurred_at} onChange={(e) => setForm({ ...form, occurred_at: e.target.value })} /></div>
+    <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="incident-form">
+      <h3 className="font-semibold text-slate-800 flex items-center gap-2"><ShieldAlert size={16} /> Report an Incident</h3>
+      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
+        <div className="min-w-0"><label className="label label-req" htmlFor="inc-when">When</label><input id="inc-when" type="datetime-local" className="input" value={form.occurred_at} onChange={set('occurred_at')} {...invalidProps('inc-when', errors.occurred_at)} /><Msg id="inc-when" text={errors.occurred_at} /></div>
         <div><label className="label" htmlFor="inc-kind">Kind</label>
           <select id="inc-kind" className="input" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
         {isHR && (
@@ -568,15 +619,15 @@ function IncidentForm({ isHR, people, lines }) {
           </select></div>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <div><label className="label" htmlFor="inc-desc">What happened</label><textarea id="inc-desc" className="input" rows={3} required minLength={5} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
-        <div><label className="label" htmlFor="inc-actions">Actions taken</label><textarea id="inc-actions" className="input" rows={3} value={form.actions} onChange={(e) => setForm({ ...form, actions: e.target.value })} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="inc-desc">What happened</label><textarea id="inc-desc" className="input" rows={3} maxLength={4000} value={form.description} onChange={set('description')} {...invalidProps('inc-desc', errors.description)} /><Msg id="inc-desc" text={errors.description} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="inc-actions">Actions taken</label><textarea id="inc-actions" className="input" rows={3} maxLength={4000} value={form.actions} onChange={set('actions')} {...invalidProps('inc-actions', errors.actions)} /><Msg id="inc-actions" text={errors.actions} /></div>
       </div>
-      <div className="grid gap-3 md:grid-cols-[3fr_1fr] items-end">
+      <div className="grid gap-3 md:grid-cols-[3fr_1fr] items-start">
         <div><label className="label" htmlFor="inc-people">People involved</label>
           <select id="inc-people" multiple className="input h-28" value={form.people} onChange={(e) => setForm({ ...form, people: [...e.target.selectedOptions].map((o) => o.value) })}>
             {people.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
           </select></div>
-        <div><label className="label" htmlFor="inc-days">Days lost</label><input id="inc-days" type="number" min="0" step="0.5" className="input" value={form.days_lost} onChange={(e) => setForm({ ...form, days_lost: e.target.value })} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="inc-days">Days lost</label><input id="inc-days" type="number" min="0" max="3650" step="0.5" inputMode="decimal" className="input" value={form.days_lost} onChange={set('days_lost')} {...invalidProps('inc-days', errors.days_lost)} /><Msg id="inc-days" text={errors.days_lost} /></div>
       </div>
       <div className="flex justify-end"><button className="btn-primary" disabled={report.isPending}>{report.isPending ? <Loader2 size={15} className="animate-spin" /> : <ShieldAlert size={15} />} Report</button></div>
     </form>
@@ -587,28 +638,34 @@ function PPEForm({ people }) {
   const qc = useQueryClient()
   const blank = { employee_id: '', item: '', size: '', quantity: '1', issued_on: iso(new Date()), replace_by: '' }
   const [form, setForm] = useState(blank)
+  const [errors, setErrors] = useState({})
+  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const issue = useMutation({
     mutationFn: (b) => api.post('/api/shopfloor/ppe', b).then((r) => r.data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sf-safety'] }); qc.invalidateQueries({ queryKey: ['sf-ppe'] }); toast.success('PPE issued'); setForm({ ...blank, employee_id: form.employee_id }) },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sf-safety'] }); qc.invalidateQueries({ queryKey: ['sf-ppe'] }); toast.success('PPE issued'); setForm({ ...blank, employee_id: form.employee_id }); setErrors({}) },
+    onError: (e) => serverErrors(e, ['employee_id', 'item', 'size', 'quantity', 'issued_on', 'replace_by'], 'Could not issue the PPE', setErrors),
   })
   return (
-    <form className="card p-4 space-y-3" data-testid="ppe-form"
-      onSubmit={(e) => { e.preventDefault(); issue.mutate({ employee_id: Number(form.employee_id), item: form.item, size: form.size || null, quantity: Number(form.quantity || 1), issued_on: form.issued_on, replace_by: form.replace_by || null }) }}>
+    <form className="card p-4 space-y-3" data-testid="ppe-form" noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        const errs = checkForm({ ...form, item: form.item.trim() }, PPE_RULES)
+        if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+        issue.mutate({ employee_id: Number(form.employee_id), item: form.item, size: form.size || null, quantity: Number(form.quantity || 1), issued_on: form.issued_on, replace_by: form.replace_by || null }) }}>
       <h3 className="font-semibold text-slate-800 flex items-center gap-2"><HardHat size={16} /> Issue PPE</h3>
-      <div className="grid gap-3 md:grid-cols-[2fr_2fr_1fr_1fr_1.3fr_1.3fr_auto] items-end">
-        <div><label className="label" htmlFor="ppe-emp">Employee</label>
-          <select id="ppe-emp" className="input" required value={form.employee_id} onChange={(e) => setForm({ ...form, employee_id: e.target.value })}>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_2fr_1fr_1fr_1.3fr_1.3fr_auto] items-start">
+        <div className="min-w-0"><label className="label label-req" htmlFor="ppe-emp">Employee</label>
+          <select id="ppe-emp" className="input" value={form.employee_id} onChange={set('employee_id')} {...invalidProps('ppe-emp', errors.employee_id)}>
             <option value="">Select…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select></div>
-        <div><label className="label" htmlFor="ppe-item">Item</label>
-          <input id="ppe-item" className="input" list="ppe-items" required minLength={2} value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
-          <datalist id="ppe-items">{PPE_ITEMS.map((i) => <option key={i} value={i} />)}</datalist></div>
-        <div><label className="label" htmlFor="ppe-size">Size</label><input id="ppe-size" className="input" maxLength={20} value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })} /></div>
-        <div><label className="label" htmlFor="ppe-qty">Quantity</label><input id="ppe-qty" type="number" min="1" max="100" className="input" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></div>
-        <div><label className="label" htmlFor="ppe-issued">Issued on</label><input id="ppe-issued" type="date" className="input" required value={form.issued_on} onChange={(e) => setForm({ ...form, issued_on: e.target.value })} /></div>
-        <div><label className="label" htmlFor="ppe-replace">Replace by</label><input id="ppe-replace" type="date" className="input" value={form.replace_by} onChange={(e) => setForm({ ...form, replace_by: e.target.value })} /></div>
-        <button className="btn-primary" disabled={issue.isPending}>{issue.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Issue</button>
+          </select><Msg id="ppe-emp" text={errors.employee_id} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="ppe-item">Item</label>
+          <input id="ppe-item" className="input" list="ppe-items" maxLength={60} value={form.item} onChange={set('item')} {...invalidProps('ppe-item', errors.item)} />
+          <datalist id="ppe-items">{PPE_ITEMS.map((i) => <option key={i} value={i} />)}</datalist><Msg id="ppe-item" text={errors.item} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="ppe-size">Size</label><input id="ppe-size" className="input" maxLength={20} value={form.size} onChange={set('size')} {...invalidProps('ppe-size', errors.size)} /><Msg id="ppe-size" text={errors.size} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="ppe-qty">Quantity</label><input id="ppe-qty" type="number" min="1" max="100" step="1" inputMode="numeric" className="input" value={form.quantity} onChange={set('quantity')} {...invalidProps('ppe-qty', errors.quantity)} /><Msg id="ppe-qty" text={errors.quantity} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="ppe-issued">Issued on</label><input id="ppe-issued" type="date" className="input" value={form.issued_on} onChange={set('issued_on')} {...invalidProps('ppe-issued', errors.issued_on)} /><Msg id="ppe-issued" text={errors.issued_on} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="ppe-replace">Replace by</label><input id="ppe-replace" type="date" className="input" min={form.issued_on || undefined} value={form.replace_by} onChange={set('replace_by')} {...invalidProps('ppe-replace', errors.replace_by)} /><Msg id="ppe-replace" text={errors.replace_by} /></div>
+        <button className="btn-primary lg:mt-6 justify-center" disabled={issue.isPending}>{issue.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Issue</button>
       </div>
     </form>
   )
@@ -630,12 +687,12 @@ function Safety({ isHR }) {
       {summary.isLoading ? <LoadingSpinner /> : !summary.data ? null : (<>
         <SafetySummary data={summary.data} />
         <section className="space-y-2">
-          <h3 className="font-semibold text-slate-800">PPE due for replacement (next 14 days)</h3>
+          <h3 className="font-semibold text-slate-800">PPE Due for Replacement (Next 14 Days)</h3>
           {!summary.data.ppe_due.length ? <p className="text-sm text-slate-400">Nothing due.</p> : (
             <div className="card divide-y divide-slate-100" data-testid="ppe-due">
               {summary.data.ppe_due.map((p) => (
                 <div key={p.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
-                  <span className="flex-1"><span className="font-medium">{p.name}</span> · {p.item}</span>
+                  <span className="flex-1 min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{p.name}</span> · {p.item}</span>
                   <span className="text-slate-600">{p.replace_by}</span>
                   {p.overdue ? <Badge tone="bg-red-100 text-red-700">overdue</Badge> : <Badge tone="bg-amber-100 text-amber-800">due</Badge>}
                 </div>
@@ -647,7 +704,7 @@ function Safety({ isHR }) {
       <IncidentForm isHR={isHR} people={people} lines={lines} />
       <section className="space-y-2">
         <h3 className="font-semibold text-slate-800">Incidents</h3>
-        {incidents.isLoading ? <LoadingSpinner /> : !incidents.data?.length ? <p className="text-sm text-slate-400">No incidents reported.</p> : (
+        {incidents.isLoading ? <LoadingSpinner /> : !incidents.data?.length ? <div className="card"><EmptyState icon={ShieldAlert} title="No Incidents Reported" text="Report one with the form above." compact /></div> : (
           <div className="card divide-y divide-slate-100" data-testid="incidents-list">
             {incidents.data.map((i) => (
               <div key={i.id} className="p-3 text-sm space-y-1" data-testid={`incident-${i.id}`}>
@@ -660,7 +717,7 @@ function Safety({ isHR }) {
                     <button className="btn-secondary text-xs" aria-label={`Close incident ${i.id}`} disabled={close.isPending} onClick={() => close.mutate(i.id)}><Check size={13} /> Close</button>
                   )}
                 </div>
-                <p className="text-slate-700">{i.description}</p>
+                <p className="text-slate-700 [overflow-wrap:anywhere] whitespace-pre-line">{i.description}</p>
                 {i.actions && <p className="text-xs text-slate-500">Actions: {i.actions}</p>}
                 {i.people.length > 0 && <p className="text-xs text-slate-500">People: {i.people.map((p) => p.name).join(', ')}</p>}
               </div>
@@ -681,7 +738,7 @@ export default function ShopFloor() {
   const tabs = [
     ['production', 'Production', ClipboardList],
     ...(isHR ? [['operations', 'Operations', Settings2]] : []),
-    ['lines', isHR ? 'Lines & staffing' : 'Staffing', Users],
+    ['lines', isHR ? 'Lines & Staffing' : 'Staffing', Users],
     ['skills', 'Skills', GraduationCap],
     ...(isHR ? [['canteen', 'Canteen', UtensilsCrossed]] : []),
     ['safety', 'Safety', ShieldAlert],
@@ -690,13 +747,13 @@ export default function ShopFloor() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="page-title flex items-center gap-2"><Factory size={22} className="text-brand-600" /> Shop floor</h1>
+        <h1 className="page-title flex items-center gap-2"><Factory size={22} className="text-brand-600" aria-hidden="true" /> Shop Floor</h1>
         <p className="text-sm text-slate-500 mt-0.5">Daily production and piece-rate pay, line staffing against skills, the skills matrix, canteen meals and safety.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
+      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Shop floor">
         {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
+            className={`flex shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
             <Icon size={15} /> {label}
           </button>
         ))}

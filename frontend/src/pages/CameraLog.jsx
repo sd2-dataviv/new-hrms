@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, ChevronRight, Download, Flag, ScanFace } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 
 /* 2026-11-24: who was seen where on a day. Per person: how often each camera / machine / kiosk / the
@@ -78,8 +79,8 @@ export default function CameraLog() {
         <Link to="/attendance" className="p-2 -ms-2 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Back to Attendance">
           <ArrowLeft size={18} className="rtl:rotate-180" />
         </Link>
-        <div className="me-auto">
-          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2"><ScanFace size={20} /> Camera log</h1>
+        <div className="me-auto min-w-0 flex-1">
+          <h1 className="text-xl font-semibold text-slate-900 flex items-center gap-2"><ScanFace size={20} aria-hidden="true" /> Camera Log</h1>
           <p className="text-sm text-slate-500">Who was seen where: each camera, machine, kiosk and the Punch page, for one day.</p>
         </div>
       </div>
@@ -96,12 +97,12 @@ export default function CameraLog() {
             {(data?.devices || []).map((d) => <option key={d.key} value={d.key}>{d.name}</option>)}
           </select>
         </div>
-        <div className="flex-1 min-w-[10rem]">
+        <div className="flex-1 basis-full sm:basis-auto min-w-0 sm:min-w-[10rem]">
           <label className="label" htmlFor="cl-q">Person</label>
           <input id="cl-q" className="input" placeholder="Name or email" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <button type="button" className="btn-secondary" disabled={!rows.length} onClick={() => csv(rows, date)}>
-          <Download size={15} /> Export CSV
+          <Download size={15} aria-hidden="true" /> Export CSV
         </button>
       </div>
 
@@ -115,10 +116,10 @@ export default function CameraLog() {
             {date === todayISO() && <span className="text-slate-400"> · updates every 30 s</span>}
           </p>
           {rows.length === 0 ? (
-            <div className="card p-8 text-center text-sm text-slate-500">Nobody was seen on this day{device ? ' at this device' : ''}.</div>
+            <div className="card"><EmptyState icon={ScanFace} title="Nobody Seen" text={`Nobody was seen on this day${device ? ' at this device' : ''}. Try another day or device.`} /></div>
           ) : (
             <div className="card overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-full text-sm">
                 <thead className="text-left text-xs text-slate-500 border-b border-slate-200">
                   <tr>
                     <th className="px-3 py-2 w-6" />
@@ -139,7 +140,7 @@ export default function CameraLog() {
                         <tr className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer" data-testid={`camera-log-row-${r.employee_id}`}
                           onClick={() => setOpen((o) => ({ ...o, [r.employee_id]: !o[r.employee_id] }))}>
                           <td className="px-3 py-2 text-slate-400">{isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} className="rtl:rotate-180" />}</td>
-                          <td className="px-3 py-2"><p className="font-medium text-slate-900">{r.name}</p><p className="text-xs text-slate-500">{r.email}</p></td>
+                          <td className="px-3 py-2 max-w-[14rem]"><p className="font-medium text-slate-900 truncate" title={r.name}>{r.name}</p><p className="text-xs text-slate-500 truncate" title={r.email}>{r.email}</p></td>
                           <td className="px-3 py-2 font-semibold tabular-nums">{r.total}×</td>
                           <td className="px-3 py-2">
                             <div className="flex flex-wrap gap-1">
@@ -163,7 +164,7 @@ export default function CameraLog() {
                                   <li key={s.id} className="flex flex-wrap items-center gap-3 py-2">
                                     {s.has_photo ? <Photo id={s.id} /> : <span className="h-10 w-10" />}
                                     <span className="tabular-nums w-16">{s.time}</span>
-                                    <span className="w-36 truncate text-slate-700">{s.device?.name}</span>
+                                    <span className="w-36 max-w-full truncate text-slate-700" title={s.device?.name}>{s.device?.name}</span>
                                     <Outcome value={s.outcome} label={s.label} />
                                     {s.face_score != null && <span className="text-xs text-slate-500">match {Math.round(s.face_score * 100)}%</span>}
                                     {s.flagged && <span className="text-xs text-rose-700 flex items-center gap-1" title={s.flag_reason || ''}><Flag size={12} /> {s.flag_reason || 'Flagged'}</span>}

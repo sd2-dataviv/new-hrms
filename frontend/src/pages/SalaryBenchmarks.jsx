@@ -9,15 +9,17 @@ import api from '../services/api'
 import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError } from '../services/validate'
 import { FieldError, errProps, fmtDay, todayIso } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError } from '../components/expenseCommon'
-import { fmtCompa, focusFirst } from '../components/jobCommon'
+import { fmtCompa } from '../components/jobCommon'
 import { Modal } from '../components/salaryCommon'
 import { PositionBadge, basisText, fmtMoney } from '../components/benchmarkCommon'
 
 // Roadmap 28 Q: our pay against the company's own survey files (pay HR)
 
-const TABS = [['roles', 'By role'], ['market', 'Market data'], ['equity', 'Pay equity'], ['attrition', 'Attrition'], ['settings', 'Settings']]
+const TABS = [['roles', 'By Role'], ['market', 'Market Data'], ['equity', 'Pay Equity'], ['attrition', 'Attrition'], ['settings', 'Settings']]
 const BM = ['benchmarks']
 const MAX_FILE = 5 * 1024 * 1024
 const get = (url, params) => api.get(url, { params }).then((r) => r.data)
@@ -79,9 +81,9 @@ function RolePanel({ row, by, cur, onClose }) {
           <h3 id="bm-people-title" className="text-sm font-semibold text-slate-900">People</h3>
           {people.isLoading ? <LoadingSpinner /> : people.isError ? (
             <LoadError compact error={people.error} onRetry={people.refetch} retrying={people.isFetching} fallback="Could not load the people" testId="bm-people-error" />
-          ) : !people.data.length ? <p className="text-sm text-slate-500">No one in this group now.</p> : (
+          ) : !people.data.length ? <EmptyState compact icon={BarChart3} title="No One in This Group" text="No one in this group now." /> : (
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-sm min-w-[44rem]" data-testid="bm-people">
+              <table className="w-full min-w-full text-sm sm:min-w-[44rem]" data-testid="bm-people">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>{['Person', 'Site', 'Grade', 'Pay', 'Compa', 'Against the market', 'Years here', 'Last rise'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
                 </thead>
@@ -89,7 +91,7 @@ function RolePanel({ row, by, cur, onClose }) {
                   {people.data.map((p) => (
                     <tr key={p.employee_id} className="border-t border-slate-100" data-testid={`bm-person-${p.employee_id}`}>
                       <td className={td}>
-                        <p className="font-medium text-slate-900">{p.name}</p>
+                        <p className="font-medium text-slate-900 truncate max-w-[14rem]" title={p.name}>{p.name}</p>
                         {p.code && <p className="text-xs text-slate-500" dir="ltr">#{p.code}</p>}
                       </td>
                       <td className={td}>{p.site || '—'}</td>
@@ -110,12 +112,12 @@ function RolePanel({ row, by, cur, onClose }) {
           )}
         </section>
         <section aria-labelledby="bm-sites-title" className="space-y-2">
-          <h3 id="bm-sites-title" className="text-sm font-semibold text-slate-900">Sites side by side</h3>
+          <h3 id="bm-sites-title" className="text-sm font-semibold text-slate-900">Sites Side by Side</h3>
           {sites.isLoading ? <LoadingSpinner /> : sites.isError ? (
             <LoadError compact error={sites.error} onRetry={sites.refetch} retrying={sites.isFetching} fallback="Could not load the sites" testId="bm-sites-error" />
           ) : (
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-sm min-w-[32rem]" data-testid="bm-sites">
+              <table className="w-full min-w-full text-sm sm:min-w-[32rem]" data-testid="bm-sites">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>{['Site', 'People', 'Our median', 'Market P50', 'Ours vs market'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
                 </thead>
@@ -173,11 +175,11 @@ function ByRole({ goMarket }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
-        <Segmented label="Group by" value={by} onChange={setBy} options={[['site', 'By site'], ['grade', 'By grade']]} testid="bm-by" />
+        <Segmented label="Group by" value={by} onChange={setBy} options={[['site', 'By Site'], ['grade', 'By Grade']]} testid="bm-by" />
         {ents.length > 1 && (
           <div>
             <label htmlFor="bm-entity" className="sr-only">Company</label>
-            <select id="bm-entity" className="input min-h-11 sm:min-h-8" value={entityId} onChange={(e) => setEntityId(e.target.value)}>
+            <select id="bm-entity" className="input min-h-11 sm:min-h-8 max-w-full" value={entityId} onChange={(e) => setEntityId(e.target.value)}>
               <option value="">Every company</option>
               {ents.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.currency})</option>)}
             </select>
@@ -190,10 +192,10 @@ function ByRole({ goMarket }) {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the roles" testId="bm-roles-error" />
       ) : !q.data.length ? (
-        <div className="card p-8 text-center text-sm text-slate-500" data-testid="bm-roles-empty">No one with a designation on the payroll yet.</div>
+        <div className="card"><EmptyState icon={BarChart3} testid="bm-roles-empty" title="No Roles to Compare Yet" text="No one with a designation on the payroll yet. Give people a designation and they show here." /></div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[72rem]" data-testid="bm-roles">
+          <table className="w-full min-w-full text-sm lg:min-w-[72rem]" data-testid="bm-roles">
             <caption className="sr-only">Our pay against the market, by role and {by}. Choose a role to see its people.</caption>
             <thead className="bg-slate-50 text-xs text-slate-500">
               <tr>
@@ -250,7 +252,7 @@ function ByRole({ goMarket }) {
                       <td colSpan={3} className={td}>
                         <button type="button" className="text-sm text-slate-500 hover:text-brand-700 underline decoration-dotted text-start min-h-11 sm:min-h-0"
                           onClick={(e) => { e.stopPropagation(); goMarket() }} data-testid={`bm-nomarket-${i}`}>
-                          No market data — map a survey job
+                          No Market Data — Map a Survey Job
                         </button>
                       </td>
                     )}
@@ -310,27 +312,28 @@ function UploadForm({ onDone }) {
       setErrs(x.fields)
       setFormErr(x.text)
       toast.error(x.toast)
-      focusFirst(x.fields, uid)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
+    const local = checkForm(v, {
+      name: { required: true, requiredText: 'The source, e.g. "Aon 2026, manufacturing, West India"', min: 3, max: 150 },
+      as_of: { required: true, requiredText: 'The date the survey figures are for', maxDate: todayIso(), maxDateText: 'Not a future date' },
+      ageing_pct: { number: true, minNum: 0, maxNum: 50 },
+    })
+    if (local.ageing_pct) local.ageing_pct = '0 to 50 % a year'
     if (!file) local.file = 'Choose the survey file (.xlsx or .csv)'
     else if (!/\.(xlsx|csv)$/i.test(file.name || '')) local.file = 'An .xlsx or .csv file, please'
     else if (file.size > MAX_FILE) local.file = 'The file is over 5 MB'
-    if (v.name.trim().length < 3) local.name = 'The source, e.g. "Aon 2026, manufacturing, West India"'
-    if (!v.as_of) local.as_of = 'The date the survey figures are for'
-    else if (v.as_of > todayIso()) local.as_of = 'Not a future date'
     if (!/^[A-Za-z]{3}$/.test(v.currency.trim())) local.currency = 'Three letters, e.g. INR or AED'
-    if (v.ageing_pct !== '' && !(Number(v.ageing_pct) >= 0 && Number(v.ageing_pct) <= 50)) local.ageing_pct = '0 to 50 % a year'
-    if (Object.keys(local).length) { setErrs(local); focusFirst(local, uid); return }
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
-  const field = (f, label, input, hint) => (
+  const field = (f, label, input, hint, req = false) => (
     <div>
-      <label htmlFor={uid(f)} className="label">{label}</label>
+      <label htmlFor={uid(f)} className={`label${req ? ' label-req' : ''}`}>{label}</label>
       {input}
       {hint && <p id={`${uid(f)}-hint`} className="text-xs text-slate-400 mt-1">{hint}</p>}
       <FieldError id={`${uid(f)}-error`} text={errs[f]} />
@@ -338,24 +341,24 @@ function UploadForm({ onDone }) {
   )
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-3" aria-labelledby="bm-up-title" data-testid="bm-upload">
-      <h2 id="bm-up-title" className="font-semibold text-slate-900 flex items-center gap-2"><Upload size={16} className="text-brand-600" aria-hidden="true" /> Upload a survey file</h2>
+      <h2 id="bm-up-title" className="font-semibold text-slate-900 flex items-center gap-2"><Upload size={16} className="text-brand-600" aria-hidden="true" /> Upload a Survey File</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {field('file', 'File (.xlsx or .csv, up to 5 MB)',
           <input key={fileKey} id={uid('file')} type="file" accept=".xlsx,.csv" className="input min-h-11 sm:min-h-0" disabled={busy}
             onChange={(e) => { setFile(e.target.files?.[0] || null); setErrs((x) => ({ ...x, file: '' })); setFormErr('') }}
             aria-describedby={errs.file ? `${uid('file')}-error ${uid('file')}-hint` : `${uid('file')}-hint`} aria-invalid={errs.file ? true : undefined} data-testid="bm-up-file" />,
-          'A header row with the job title or code and the median (P50). P10, P25, P75, P90, level and region are optional.')}
+          'A header row with the job title or code and the median (P50). P10, P25, P75, P90, level and region are optional.', true)}
         <div className="sm:col-span-1 lg:col-span-2">
           {field('name', 'Name of the source',
             <input id={uid('name')} className="input min-h-11 sm:min-h-0" maxLength={150} value={v.name} onChange={set('name')} disabled={busy}
-              placeholder="e.g. Aon 2026, manufacturing, West India" data-testid="bm-up-name" {...errProps(uid('name'), errs.name)} />)}
+              placeholder="e.g. Aon 2026, manufacturing, West India" data-testid="bm-up-name" {...errProps(uid('name'), errs.name)} />, null, true)}
         </div>
         {field('as_of', 'Figures as of',
           <input id={uid('as_of')} type="date" max={todayIso()} className="input min-h-11 sm:min-h-0" value={v.as_of} onChange={set('as_of')} disabled={busy}
-            data-testid="bm-up-as_of" {...errProps(uid('as_of'), errs.as_of)} />)}
+            data-testid="bm-up-as_of" {...errProps(uid('as_of'), errs.as_of)} />, null, true)}
         {field('currency', 'Currency',
           <input id={uid('currency')} className="input min-h-11 sm:min-h-0 uppercase" dir="ltr" maxLength={3} value={v.currency} onChange={set('currency')} disabled={busy}
-            data-testid="bm-up-currency" {...errProps(uid('currency'), errs.currency)} />)}
+            data-testid="bm-up-currency" {...errProps(uid('currency'), errs.currency)} />, null, true)}
         {field('basis', 'The figures are',
           <select id={uid('basis')} className="input min-h-11 sm:min-h-0" value={v.basis} onChange={set('basis')} disabled={busy} data-testid="bm-up-basis" {...errProps(uid('basis'), errs.basis)}>
             <option value="monthly">Monthly fixed pay</option>
@@ -369,7 +372,7 @@ function UploadForm({ onDone }) {
       <FormError text={formErr} testid="bm-up-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="bm-up-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} Upload
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} {busy ? 'Uploading…' : 'Upload'}
         </button>
       </div>
     </form>
@@ -399,7 +402,7 @@ function Rates({ id, currency }) {
   if (q.isError) return <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the rates" />
   return (
     <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-96">
-      <table className="w-full text-sm min-w-[40rem]" data-testid={`bm-rates-${id}`}>
+      <table className="w-full min-w-full text-sm sm:min-w-[40rem]" data-testid={`bm-rates-${id}`}>
         <thead className="bg-slate-50 text-xs text-slate-500 sticky top-0">
           <tr>{['Survey job', 'Code', 'Level', 'Region', 'P10', 'P25', 'P50', 'P75', 'P90'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
         </thead>
@@ -437,13 +440,13 @@ function SourceItem({ s, ageing }) {
   const busy = toggle.isPending || del.isPending
   return (
     <li className={`card p-4 space-y-2 ${s.is_active ? '' : 'opacity-80'}`} data-testid={`bm-source-${s.id}`}>
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 me-auto">
-          <p className="font-semibold text-slate-900 break-words flex flex-wrap items-center gap-2">
+          <p className="font-semibold text-slate-900 [overflow-wrap:anywhere] flex flex-wrap items-center gap-2">
             {s.name}
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${s.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{s.is_active ? 'In use' : 'Not used'}</span>
           </p>
-          <p className="text-xs text-slate-500 break-words">
+          <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
             As of {fmtDay(s.as_of)} · {s.currency} · {s.basis === 'ctc_year' ? 'CTC a year' : 'monthly fixed pay'} · ageing {s.ageing_pct != null ? `${s.ageing_pct} %` : `${ageing ?? '—'} % (the company setting)`} a year
             · {plural(s.rows, 'row', 'rows')}{s.file_name ? ` · ${s.file_name}` : ''}{s.uploaded_at ? ` · uploaded ${fmtDay(s.uploaded_at)}` : ''}
           </p>
@@ -454,7 +457,7 @@ function SourceItem({ s, ageing }) {
           </button>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => toggle.mutate()} disabled={busy} aria-pressed={s.is_active}
             aria-label={s.is_active ? `Stop using ${s.name}` : `Use ${s.name} again`} data-testid={`bm-source-toggle-${s.id}`}>
-            {s.is_active ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />} {s.is_active ? 'Stop using' : 'Use again'}
+            {s.is_active ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />} {s.is_active ? 'Stop Using' : 'Use Again'}
           </button>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" onClick={() => setConfirming(true)} disabled={busy}
             aria-label={`Delete ${s.name}`} data-testid={`bm-source-delete-${s.id}`}>
@@ -533,25 +536,25 @@ function MapEditor({ suggested }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="bm-maps-title" data-testid="bm-maps">
       <div>
-        <h2 id="bm-maps-title" className="font-semibold text-slate-900">Survey jobs → our designations</h2>
+        <h2 id="bm-maps-title" className="font-semibold text-slate-900">Survey Jobs → Our Designations</h2>
         <p className="text-xs text-slate-500">Each survey job maps to one or more of our designations (from the people on the payroll), and optionally to one pay grade. Blank: not mapped.</p>
       </div>
       {maps.isLoading ? <LoadingSpinner /> : maps.isError ? (
         <LoadError compact error={maps.error} onRetry={maps.refetch} retrying={maps.isFetching} fallback="Could not load the maps" testId="bm-maps-error" />
-      ) : !jobs.length ? <p className="text-sm text-slate-500" data-testid="bm-maps-empty">Upload a survey file first: its jobs are listed here.</p> : (
+      ) : !jobs.length ? <EmptyState compact icon={Table2} testid="bm-maps-empty" title="No Survey Jobs Yet" text="Upload a survey file first: its jobs are listed here." /> : (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <label htmlFor="bm-map-find" className="sr-only">Find a survey job</label>
               <Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input id="bm-map-find" type="search" className="input ps-8 min-h-11 sm:min-h-0 w-64" placeholder="Find a survey job" value={find} onChange={(e) => setFind(e.target.value)} />
+              <input id="bm-map-find" type="search" className="input ps-8 min-h-11 sm:min-h-0 w-full sm:w-64" placeholder="Find a survey job" value={find} onChange={(e) => setFind(e.target.value)} />
             </div>
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 min-h-11 sm:min-h-0">
               <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Only the ones not mapped
             </label>
           </div>
           <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[32rem]">
-            <table className="w-full text-sm min-w-[40rem]" data-testid="bm-map-table">
+            <table className="w-full min-w-full text-sm sm:min-w-[40rem]" data-testid="bm-map-table">
               <thead className="bg-slate-50 text-xs text-slate-500 sticky top-0">
                 <tr>{['Survey job', 'Our designation', 'Pay grade'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
               </thead>
@@ -589,7 +592,7 @@ function MapEditor({ suggested }) {
                           {list[0] && (
                             <button type="button" className="text-xs font-medium text-brand-700 hover:underline" disabled={save.isPending}
                               onClick={() => setRow(j.job_key, { designations: [...list, ''] })} data-testid={`bm-map-${i}-add`}>
-                              + Add a designation
+                              + Add a Designation
                             </button>
                           )}
                         </div>
@@ -605,14 +608,14 @@ function MapEditor({ suggested }) {
                     </tr>
                   )
                 })}
-                {!shown.length && <tr><td colSpan={3} className="px-3 py-4 text-slate-500">No survey job matches.</td></tr>}
+                {!shown.length && <tr><td colSpan={3}><EmptyState compact icon={Search} title="No Survey Job Matches" text="Try another word, or show all the jobs." /></td></tr>}
               </tbody>
             </table>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
             <p className="text-xs text-slate-500" aria-live="polite">{changed.length ? `${plural(changed.length, 'change', 'changes')} not saved` : 'All saved'}</p>
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending || !changed.length} data-testid="bm-maps-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save the maps
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save the Maps'}
             </button>
           </div>
         </>
@@ -653,13 +656,13 @@ function RegionEditor() {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="bm-regions-title" data-testid="bm-regions">
       <div>
-        <h2 id="bm-regions-title" className="font-semibold text-slate-900">Survey regions → our sites</h2>
+        <h2 id="bm-regions-title" className="font-semibold text-slate-900">Survey Regions → Our Sites</h2>
         <p className="text-xs text-slate-500">A site uses the rows of its region; a site in no region uses the rows without a region.</p>
       </div>
       {maps.isLoading || locations.isLoading ? <LoadingSpinner /> : maps.isError ? (
         <LoadError compact error={maps.error} onRetry={maps.refetch} retrying={maps.isFetching} fallback="Could not load the regions" />
       ) : !regions.length ? (
-        <p className="text-sm text-slate-500" data-testid="bm-regions-empty">No survey file has a region column: every site uses the same rows.</p>
+        <EmptyState compact icon={Info} testid="bm-regions-empty" title="No Survey Regions" text="No survey file has a region column: every site uses the same rows." />
       ) : (
         <>
           {regions.map((r, i) => (
@@ -681,7 +684,7 @@ function RegionEditor() {
           ))}
           <div className="flex justify-end">
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending || !dirty} data-testid="bm-regions-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save the regions
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save the Regions'}
             </button>
           </div>
         </>
@@ -709,7 +712,7 @@ function MarketData() {
         {sources.isLoading ? <LoadingSpinner /> : sources.isError ? (
           <LoadError error={sources.error} onRetry={sources.refetch} retrying={sources.isFetching} fallback="Could not load the sources" testId="bm-sources-error" />
         ) : !sources.data.length ? (
-          <div className="card p-6 text-center text-sm text-slate-500" data-testid="bm-sources-empty">No survey files yet.</div>
+          <div className="card"><EmptyState compact icon={Upload} testid="bm-sources-empty" title="No Survey Files Yet" text="Upload a survey file above and it shows here." /></div>
         ) : (
           <ul className="space-y-3" data-testid="bm-sources">
             {sources.data.map((s) => <SourceItem key={s.id} s={s} ageing={settings.data?.ageing_pct} />)}
@@ -740,7 +743,7 @@ function Equity() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Segmented label="Compare by" value={by} onChange={setBy} options={[['role', 'By role'], ['site', 'By site'], ['employment_type', 'By employment type']]} testid="bm-eq-by" />
+        <Segmented label="Compare by" value={by} onChange={setBy} options={[['role', 'By Role'], ['site', 'By Site'], ['employment_type', 'By Employment Type']]} testid="bm-eq-by" />
       </div>
       <p className="text-xs text-slate-500">
         The median monthly pay of women and of men. {by === 'role' ? 'Like for like: the same role and pay grade.' : ''} No names: only groups.
@@ -750,7 +753,7 @@ function Equity() {
       ) : (
         <>
           <div className="card p-4" data-testid="bm-equity-overall">
-            <h2 className="text-sm font-semibold text-slate-900">Overall (raw) gap</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Overall (Raw) Gap</h2>
             {d.overall ? (
               <p className="text-sm text-slate-700 mt-1">
                 <b className={d.overall.gap_pct > 0 ? 'text-red-700' : 'text-slate-900'}>{gapText(d.overall.gap_pct)}</b>
@@ -762,7 +765,7 @@ function Equity() {
           </div>
           {d.rows.length ? (
             <div className="card overflow-x-auto">
-              <table className="w-full text-sm min-w-[40rem]" data-testid="bm-equity">
+              <table className="w-full min-w-full text-sm sm:min-w-[40rem]" data-testid="bm-equity">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>{[by === 'role' ? 'Role · grade' : by === 'site' ? 'Site' : 'Employment type', 'Women', 'Men', "Women's median", "Men's median", 'Gap'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
                 </thead>
@@ -780,7 +783,7 @@ function Equity() {
                 </tbody>
               </table>
             </div>
-          ) : <div className="card p-6 text-center text-sm text-slate-500">No group is big enough to show.</div>}
+          ) : <div className="card"><EmptyState compact icon={BarChart3} title="No Group Big Enough" text="No group is big enough to show." /></div>}
           {d.hidden_groups > 0 && (
             <p className="text-sm text-slate-600" data-testid="bm-equity-hidden">
               {plural(d.hidden_groups, 'group', 'groups')} smaller than {d.min_group} {d.hidden_groups === 1 ? 'is' : 'are'} hidden so no one's pay can be worked out.
@@ -815,7 +818,7 @@ function AttritionTab() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the attrition" testId="bm-attrition-error" />
       ) : !rows.length ? (
-        <div className="card p-6 text-center text-sm text-slate-500" data-testid="bm-attrition-empty">No one left in this time.</div>
+        <div className="card"><EmptyState compact icon={BarChart3} testid="bm-attrition-empty" title="No Leavers" text="No one left in this time. Try a longer time." /></div>
       ) : (
         <>
           {known > 0 && (
@@ -824,7 +827,7 @@ function AttritionTab() {
             </p>
           )}
           <div className="card overflow-x-auto">
-            <table className="w-full text-sm min-w-[44rem]" data-testid="bm-attrition">
+            <table className="w-full min-w-full text-sm sm:min-w-[44rem]" data-testid="bm-attrition">
               <thead className="bg-slate-50 text-xs text-slate-500">
                 <tr>{['Role', 'Left', ...POS_COLS.map(([, l]) => l)].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
               </thead>
@@ -873,22 +876,25 @@ function SettingsForm({ s }) {
       setErrs(x.fields)
       setFormErr(x.text)
       toast.error(x.toast)
-      focusFirst(x.fields, sid)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
-    if (v.ageing_pct === '' || !(Number(v.ageing_pct) >= 0 && Number(v.ageing_pct) <= 50)) local.ageing_pct = '0 to 50 % a year'
-    if (!Number.isInteger(Number(v.min_group)) || v.min_group === '' || Number(v.min_group) < 3 || Number(v.min_group) > 50) local.min_group = '3 to 50 people'
-    if (Object.keys(local).length) { setErrs(local); focusFirst(local, sid); return }
+    const local = checkForm(v, {
+      ageing_pct: { required: true, number: true, minNum: 0, maxNum: 50 },
+      min_group: { required: true, number: true, integer: true, minNum: 3, maxNum: 50 },
+    })
+    if (local.ageing_pct) local.ageing_pct = '0 to 50 % a year'
+    if (local.min_group) local.min_group = '3 to 50 people'
+    if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4 max-w-2xl" data-testid="bm-settings">
       <div>
-        <label htmlFor={sid('ageing_pct')} className="label">Ageing % a year</label>
+        <label htmlFor={sid('ageing_pct')} className="label label-req">Ageing % a year</label>
         <input id={sid('ageing_pct')} type="number" min={0} max={50} step="0.5" inputMode="decimal" dir="ltr" className="input w-32 min-h-11 sm:min-h-0" value={v.ageing_pct}
           onChange={set('ageing_pct')} disabled={busy} aria-describedby={`${sid('ageing_pct')}-hint${errs.ageing_pct ? ` ${sid('ageing_pct')}-error` : ''}`} aria-invalid={errs.ageing_pct ? true : undefined}
           data-testid="bm-set-ageing" />
@@ -896,7 +902,7 @@ function SettingsForm({ s }) {
         <FieldError id={`${sid('ageing_pct')}-error`} text={errs.ageing_pct} />
       </div>
       <div>
-        <label htmlFor={sid('min_group')} className="label">Smallest group shown in pay equity</label>
+        <label htmlFor={sid('min_group')} className="label label-req">Smallest group shown in pay equity</label>
         <input id={sid('min_group')} type="number" min={3} max={50} step="1" inputMode="numeric" dir="ltr" className="input w-32 min-h-11 sm:min-h-0" value={v.min_group}
           onChange={set('min_group')} disabled={busy} aria-describedby={`${sid('min_group')}-hint${errs.min_group ? ` ${sid('min_group')}-error` : ''}`} aria-invalid={errs.min_group ? true : undefined}
           data-testid="bm-set-min" />
@@ -917,7 +923,7 @@ function SettingsForm({ s }) {
       <FormError text={formErr} testid="bm-set-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="bm-set-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -940,10 +946,10 @@ export default function SalaryBenchmarks() {
   return (
     <div className="space-y-4 max-w-7xl" data-testid="benchmarks-page">
       <div>
-        <h1 className="page-title flex items-center gap-2"><BarChart3 size={20} className="text-brand-600" aria-hidden="true" /> Salary benchmarks</h1>
+        <h1 className="page-title flex items-center gap-2"><BarChart3 size={20} className="text-brand-600" aria-hidden="true" /> Salary Benchmarks</h1>
         <p className="text-sm text-slate-600">Our pay against the market for each role and site, from the company's own salary surveys.</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto -mx-1 px-1" role="tablist" aria-label="Salary benchmarks">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Salary benchmarks">
         {TABS.map(([k, label]) => (
           <button key={k} id={`bm-tab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls={`bm-panel-${k}`} tabIndex={tab === k ? 0 : -1}
             className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}

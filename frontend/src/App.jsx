@@ -31,6 +31,7 @@ import Shifts from './pages/Shifts'
 import Punch from './pages/Punch'
 import Kiosk from './pages/Kiosk'
 import Agencies from './pages/Agencies'
+import ContractLabour from './pages/ContractLabour'
 import Reports from './pages/Reports'
 import Organisation from './pages/Organisation'
 import Compliance from './pages/Compliance'
@@ -153,7 +154,7 @@ const HRAccessRoles = lazy(() => import('./pages/HRAccessRoles'))   // 28 K
 const SecurityRegisters = lazy(() => import('./pages/SecurityRegisters'))
 const CertificateCheck = lazy(() => import('./pages/CertificateCheck'))
 const AgencyLink = lazy(() => import('./pages/AgencyLink'))
-const later =(el) => <Suspense fallback={<LoadingSpinner />}>{el}</Suspense>
+const later = (el) => <Suspense fallback={<LoadingSpinner />}>{el}</Suspense>
 
 /**
  * /dashboard is one route with two faces: admins get the organisation view,
@@ -213,168 +214,169 @@ export default function App() {
 
           {/* Self-service — an employee sees only their own records here,
               enforced server-side on every request. */}
-          <Route path="punch"       element={<Punch />} />
-          <Route path="attendance"  element={<Attendance />} />
-          <Route path="camera-log"  element={<CameraLog />} />
-          <Route path="payroll"     element={<Payroll />} />
-          <Route path="documents"   element={<Documents />} />
-          <Route path="leaves"      element={<Leaves />} />
+          <Route path="punch" element={<Punch />} />
+          <Route path="attendance" element={<Attendance />} />
+          <Route path="camera-log" element={<CameraLog />} />
+          <Route path="payroll" element={<Payroll />} />
+          <Route path="documents" element={<Documents />} />
+          <Route path="leaves" element={<Leaves />} />
           <Route path="hr-policies" element={<HRPolicies />} />
 
           {/* Organisation-wide — admin only. */}
-          <Route path="employees"     element={<ProtectedRoute adminOnly><Employees /></ProtectedRoute>} />
+          <Route path="employees" element={<ProtectedRoute adminOnly><Employees /></ProtectedRoute>} />
           <Route path="employees/import" element={<ProtectedRoute adminOnly><BulkImport /></ProtectedRoute>} />
           <Route path="employees/:id" element={<ProtectedRoute adminOnly><EmployeeDetail /></ProtectedRoute>} />
-          <Route path="analytics"     element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
-          <Route path="llm-query"     element={<ProtectedRoute adminOnly><LLMQuery /></ProtectedRoute>} />
-          <Route path="ai-insights"   element={<ProtectedRoute adminOnly><AiInsights /></ProtectedRoute>} />
-          <Route path="attrition"     element={<ProtectedRoute adminOnly><Attrition /></ProtectedRoute>} />
-          <Route path="audit-logs"    element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
-          <Route path="billing"       element={<ProtectedRoute adminOnly>{later(<Billing />)}</ProtectedRoute>} />{/* 34 D */}
-          <Route path="reviews"       element={<ProtectedRoute adminOnly><Reviews /></ProtectedRoute>} />
+          <Route path="analytics" element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
+          <Route path="llm-query" element={<ProtectedRoute adminOnly><LLMQuery /></ProtectedRoute>} />
+          <Route path="ai-insights" element={<ProtectedRoute adminOnly><AiInsights /></ProtectedRoute>} />
+          <Route path="attrition" element={<ProtectedRoute adminOnly><Attrition /></ProtectedRoute>} />
+          <Route path="audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
+          <Route path="billing" element={<ProtectedRoute adminOnly>{later(<Billing />)}</ProtectedRoute>} />{/* 34 D */}
+          <Route path="reviews" element={<ProtectedRoute adminOnly><Reviews /></ProtectedRoute>} />
           <Route path="face-attendance" element={<ProtectedRoute adminOnly><FaceAttendance /></ProtectedRoute>} />
-          <Route path="shifts"        element={<ProtectedRoute adminOnly><Shifts /></ProtectedRoute>} />
-          <Route path="agencies"      element={<ProtectedRoute adminOnly><Agencies /></ProtectedRoute>} />
-          <Route path="reports"       element={<ProtectedRoute adminOnly><Reports /></ProtectedRoute>} />
-          <Route path="organisation"  element={<ProtectedRoute adminOnly><Organisation /></ProtectedRoute>} />
-          <Route path="devices"       element={<ProtectedRoute adminOnly><Devices /></ProtectedRoute>} />
-          <Route path="messaging"     element={<ProtectedRoute adminOnly><Messaging /></ProtectedRoute>} />
-          <Route path="integrations"  element={<ProtectedRoute adminOnly><Integrations /></ProtectedRoute>} />
+          <Route path="shifts" element={<ProtectedRoute adminOnly><Shifts /></ProtectedRoute>} />
+          <Route path="agencies" element={<ProtectedRoute adminOnly><Agencies /></ProtectedRoute>} />
+          <Route path="contract-labour" element={<ProtectedRoute adminOnly><ContractLabour /></ProtectedRoute>} />
+          <Route path="reports" element={<ProtectedRoute adminOnly><Reports /></ProtectedRoute>} />
+          <Route path="organisation" element={<ProtectedRoute adminOnly><Organisation /></ProtectedRoute>} />
+          <Route path="devices" element={<ProtectedRoute adminOnly><Devices /></ProtectedRoute>} />
+          <Route path="messaging" element={<ProtectedRoute adminOnly><Messaging /></ProtectedRoute>} />
+          <Route path="integrations" element={<ProtectedRoute adminOnly><Integrations /></ProtectedRoute>} />
           <Route path="report-builder/new" element={<ProtectedRoute adminOnly><ReportEditor /></ProtectedRoute>} />
           <Route path="report-builder/check/:key" element={<ProtectedRoute adminOnly><ReportCheck /></ProtectedRoute>} />
-          <Route path="report-builder"     element={<ProtectedRoute roles={['admin', 'manager']}><ReportBuilder /></ProtectedRoute>} />
+          <Route path="report-builder" element={<ProtectedRoute roles={['admin', 'manager']}><ReportBuilder /></ProtectedRoute>} />
           <Route path="report-builder/:id" element={<ProtectedRoute roles={['admin', 'manager']}><ReportEditor /></ProtectedRoute>} />
-          <Route path="security"          element={<Security />} />
+          <Route path="security" element={<Security />} />
           <Route path="security/controls" element={<ProtectedRoute adminOnly>{later(<SecurityControls />)}</ProtectedRoute>} />{/* 35 B */}
           <Route path="security/registers" element={<ProtectedRoute adminOnly>{later(<SecurityRegisters />)}</ProtectedRoute>} />
           <Route path="settings/roles" element={<ProtectedRoute adminOnly>{later(<HRAccessRoles />)}</ProtectedRoute>} />{/* 28 K */}
-          <Route path="privacy/admin"     element={<ProtectedRoute adminOnly><PrivacyAdmin /></ProtectedRoute>} />
-          <Route path="privacy"           element={<Privacy />} />
-          <Route path="sso-settings"  element={<ProtectedRoute adminOnly><SsoSettings /></ProtectedRoute>} />
+          <Route path="privacy/admin" element={<ProtectedRoute adminOnly><PrivacyAdmin /></ProtectedRoute>} />
+          <Route path="privacy" element={<Privacy />} />
+          <Route path="sso-settings" element={<ProtectedRoute adminOnly><SsoSettings /></ProtectedRoute>} />
           {/* Managers (their direct reports) and HR. */}
-          <Route path="timesheets"    element={<ProtectedRoute roles={['admin', 'manager']}><Timesheets /></ProtectedRoute>} />
-          <Route path="compliance"    element={<ProtectedRoute roles={['admin', 'manager']}><Compliance /></ProtectedRoute>} />
-          <Route path="shop-floor"    element={<ProtectedRoute roles={['admin', 'manager']}><ShopFloor /></ProtectedRoute>} />
-          <Route path="factory"       element={<ProtectedRoute roles={['admin', 'manager']}><FactoryDashboard /></ProtectedRoute>} />
+          <Route path="timesheets" element={<ProtectedRoute roles={['admin', 'manager']}><Timesheets /></ProtectedRoute>} />
+          <Route path="compliance" element={<ProtectedRoute roles={['admin', 'manager']}><Compliance /></ProtectedRoute>} />
+          <Route path="shop-floor" element={<ProtectedRoute roles={['admin', 'manager']}><ShopFloor /></ProtectedRoute>} />
+          <Route path="factory" element={<ProtectedRoute roles={['admin', 'manager']}><FactoryDashboard /></ProtectedRoute>} />
           {/* Phase 10 C: stand-ins (managers + HR); reminders and automations (HR) */}
-          <Route path="workflow"      element={<ProtectedRoute roles={['admin', 'manager']}><Workflow /></ProtectedRoute>} />
+          <Route path="workflow" element={<ProtectedRoute roles={['admin', 'manager']}><Workflow /></ProtectedRoute>} />
           {/* Phase 11 A: journeys. Everyone signed in (my tasks); people / templates / owners by role, checked server-side */}
-          <Route path="journeys"      element={<Journeys />} />
-          <Route path="journeys/:id"  element={<JourneyDetail />} />
+          <Route path="journeys" element={<Journeys />} />
+          <Route path="journeys/:id" element={<JourneyDetail />} />
           {/* Phase 12: probation. HR and managers (an employee sees their own status), checked server-side */}
-          <Route path="probation"     element={<Probation />} />
-          <Route path="probation/reviews/:id"   element={<ProbationReview />} />
+          <Route path="probation" element={<Probation />} />
+          <Route path="probation/reviews/:id" element={<ProbationReview />} />
           <Route path="probation/employees/:id" element={<ProbationPerson />} />
           {/* Internships and apprenticeships: HR, managers and mentors (an intern sees their own), checked server-side */}
-          <Route path="interns"     element={<Interns />} />
+          <Route path="interns" element={<Interns />} />
           <Route path="interns/:id" element={<InternDetail />} />
           {/* Phase 11 B: joiners (selected candidates) and their offers: HR only */}
-          <Route path="joiners"       element={<ProtectedRoute adminOnly><Joiners /></ProtectedRoute>} />
-          <Route path="joiners/:id"   element={<ProtectedRoute adminOnly><JoinerDetail /></ProtectedRoute>} />
+          <Route path="joiners" element={<ProtectedRoute adminOnly><Joiners /></ProtectedRoute>} />
+          <Route path="joiners/:id" element={<ProtectedRoute adminOnly><JoinerDetail /></ProtectedRoute>} />
           {/* Phase 13: exits. HR and managers (their team's); one exit is also reachable by the person
               leaving (it forwards them to /my-exit), checked server-side */}
-          <Route path="exits"         element={<ProtectedRoute roles={['admin', 'manager']}><Exits /></ProtectedRoute>} />
-          <Route path="exits/:id"     element={<ExitDetail />} />
-          <Route path="my-exit"       element={<MyExit />} />
+          <Route path="exits" element={<ProtectedRoute roles={['admin', 'manager']}><Exits /></ProtectedRoute>} />
+          <Route path="exits/:id" element={<ExitDetail />} />
+          <Route path="my-exit" element={<MyExit />} />
           {/* Phase 14 A: expenses and travel. Everyone (their own); managers decide their team's first step,
               HR / Finance the second, checked server-side */}
-          <Route path="expenses"            element={<Expenses />} />
+          <Route path="expenses" element={<Expenses />} />
           <Route path="expenses/claims/:id" element={<ExpenseClaim />} />
           <Route path="expenses/travel/:id" element={<ExpenseTrip />} />
           {/* Phase 14 E: income tax (India). Everyone: their own; HR: declarations, proofs, rules, year end */}
-          <Route path="tax"                  element={<MyTax />} />
-          <Route path="benefits"             element={<MyBenefits />} />
-          <Route path="tax/admin"            element={<ProtectedRoute roles={['admin']}><TaxAdmin /></ProtectedRoute>} />
+          <Route path="tax" element={<MyTax />} />
+          <Route path="benefits" element={<MyBenefits />} />
+          <Route path="tax/admin" element={<ProtectedRoute roles={['admin']}><TaxAdmin /></ProtectedRoute>} />
           <Route path="tax/declarations/:id" element={<ProtectedRoute roles={['admin']}><TaxDeclarationPage /></ProtectedRoute>} />
           {/* Phase 14 B: helpdesk. Everyone: articles, raise a ticket, their own tickets. One ticket for the person
               and its handlers (owners, HR, the committee for a grievance); the team's queue (the page checks), all
               checked server-side */}
-          <Route path="help"              element={<Help />} />
+          <Route path="help" element={<Help />} />
           <Route path="help/articles/:id" element={<HelpArticlePage />} />
-          <Route path="help/tickets/:id"  element={<HelpTicket />} />
-          <Route path="helpdesk"          element={<Helpdesk />} />
+          <Route path="help/tickets/:id" element={<HelpTicket />} />
+          <Route path="helpdesk" element={<Helpdesk />} />
           {/* Phase 14 C: assets. Everyone: what they hold; the register for HR and each category's owners
               (the page checks GET /api/assets/meta); one asset for its managers and its holder, checked server-side */}
-          <Route path="my-assets"   element={<MyAssets />} />
-          <Route path="gate"        element={<Gate />} />{/* Roadmap 33 */}
-          <Route path="gate/desk"   element={<GateDesk />} />
-          <Route path="asset-register"      element={<Assets />} />
-          <Route path="asset-register/:id"  element={<AssetDetail />} />
+          <Route path="my-assets" element={<MyAssets />} />
+          <Route path="gate" element={<Gate />} />{/* Roadmap 33 */}
+          <Route path="gate/desk" element={<GateDesk />} />
+          <Route path="asset-register" element={<Assets />} />
+          <Route path="asset-register/:id" element={<AssetDetail />} />
           {/* Phase 14 D: the document vault. Everyone: their documents, policies to accept, HR's letters (and, for a
               manager, what HR shared with them); one policy for those it is published to (HR: any); HR checks
               the documents people add, checked server-side */}
-          <Route path="my-documents"     element={<MyDocuments />} />
+          <Route path="my-documents" element={<MyDocuments />} />
           {/* Roadmap 29 F: every employee: open jobs, refer someone, my referrals */}
-          <Route path="jobs"             element={later(<JobsReferrals />)} />
-          <Route path="policies/:id"     element={<PolicyRead />} />
-          <Route path="documents/check"  element={<ProtectedRoute adminOnly><DocumentsCheck /></ProtectedRoute>} />
+          <Route path="jobs" element={later(<JobsReferrals />)} />
+          <Route path="policies/:id" element={<PolicyRead />} />
+          <Route path="documents/check" element={<ProtectedRoute adminOnly><DocumentsCheck /></ProtectedRoute>} />
           {/* Roadmap 28 R: agreements and e-sign (HR); a draft opens in the wizard */}
-          <Route path="agreements"       element={<ProtectedRoute adminOnly>{later(<Agreements />)}</ProtectedRoute>} />
-          <Route path="agreements/new"   element={<ProtectedRoute adminOnly>{later(<AgreementWizard />)}</ProtectedRoute>} />
-          <Route path="agreements/:id"   element={<ProtectedRoute adminOnly>{later(<AgreementPage />)}</ProtectedRoute>} />
-          <Route path="my-profile"       element={<MyProfile />} />
-          <Route path="install-app"      element={<InstallApp />} />
-          <Route path="profile-changes"  element={<ProtectedRoute adminOnly><ProfileChanges /></ProtectedRoute>} />
-          <Route path="directory"        element={<Directory />} />
-          <Route path="org-chart"        element={<OrgChart />} />
-          <Route path="performance"            element={<Performance />} />
+          <Route path="agreements" element={<ProtectedRoute adminOnly>{later(<Agreements />)}</ProtectedRoute>} />
+          <Route path="agreements/new" element={<ProtectedRoute adminOnly>{later(<AgreementWizard />)}</ProtectedRoute>} />
+          <Route path="agreements/:id" element={<ProtectedRoute adminOnly>{later(<AgreementPage />)}</ProtectedRoute>} />
+          <Route path="my-profile" element={<MyProfile />} />
+          <Route path="install-app" element={<InstallApp />} />
+          <Route path="profile-changes" element={<ProtectedRoute adminOnly><ProfileChanges /></ProtectedRoute>} />
+          <Route path="directory" element={<Directory />} />
+          <Route path="org-chart" element={<OrgChart />} />
+          <Route path="performance" element={<Performance />} />
           <Route path="performance/cycles/:id" element={<ReviewCycle />} />
-          <Route path="performance/forms/:id"  element={<ReviewForm />} />
-          <Route path="performance/pips/:id"   element={<PipPage />} />
-          <Route path="job-changes"       element={<ProtectedRoute roles={['admin', 'manager']}><JobChanges /></ProtectedRoute>} />
-          <Route path="pay-grades"        element={<ProtectedRoute adminOnly><PayGrades /></ProtectedRoute>} />
+          <Route path="performance/forms/:id" element={<ReviewForm />} />
+          <Route path="performance/pips/:id" element={<PipPage />} />
+          <Route path="job-changes" element={<ProtectedRoute roles={['admin', 'manager']}><JobChanges /></ProtectedRoute>} />
+          <Route path="pay-grades" element={<ProtectedRoute adminOnly><PayGrades /></ProtectedRoute>} />
           <Route path="salary-structures" element={<ProtectedRoute adminOnly><SalaryStructures /></ProtectedRoute>} />
-          <Route path="pay-revisions"     element={<ProtectedRoute roles={['admin', 'manager']}><PayRevisions /></ProtectedRoute>} />
+          <Route path="pay-revisions" element={<ProtectedRoute roles={['admin', 'manager']}><PayRevisions /></ProtectedRoute>} />
           <Route path="pay-revisions/:id" element={<ProtectedRoute roles={['admin', 'manager']}><PayRevision /></ProtectedRoute>} />
           <Route path="salary-benchmarks" element={<ProtectedRoute adminOnly><SalaryBenchmarks /></ProtectedRoute>} />
           {/* 34 B: HR; managers who approve a plan open it from the Inbox */}
-          <Route path="manpower"          element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Manpower />)}</ProtectedRoute>} />
-          <Route path="surveys/admin"     element={<ProtectedRoute adminOnly><SurveysAdmin /></ProtectedRoute>} />
+          <Route path="manpower" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Manpower />)}</ProtectedRoute>} />
+          <Route path="surveys/admin" element={<ProtectedRoute adminOnly><SurveysAdmin /></ProtectedRoute>} />
           <Route path="surveys/admin/:id" element={<ProtectedRoute adminOnly><SurveyResults /></ProtectedRoute>} />
-          <Route path="surveys"           element={<Surveys />} />
-          <Route path="surveys/:id"       element={<SurveyAnswer />} />
-          <Route path="learning"          element={later(<Learning />)} />{/* 34 J */}
-          <Route path="learning/admin"    element={<ProtectedRoute adminOnly>{later(<LearningAdmin />)}</ProtectedRoute>} />
+          <Route path="surveys" element={<Surveys />} />
+          <Route path="surveys/:id" element={<SurveyAnswer />} />
+          <Route path="learning" element={later(<Learning />)} />{/* 34 J */}
+          <Route path="learning/admin" element={<ProtectedRoute adminOnly>{later(<LearningAdmin />)}</ProtectedRoute>} />
           <Route path="learning/admin/courses/:id" element={<ProtectedRoute adminOnly>{later(<LearningCourseEditor />)}</ProtectedRoute>} />
-          <Route path="learning/:id"      element={later(<LearningPlayer />)} />
-          <Route path="access-review"     element={<ProtectedRoute roles={['admin', 'manager']}>{later(<AccessReview />)}</ProtectedRoute>} />{/* 34 K */}
-          <Route path="field"             element={later(<Field />)} />{/* 34 I1 */}
-          <Route path="field/team"        element={<ProtectedRoute roles={['admin', 'manager']}>{later(<FieldTeam />)}</ProtectedRoute>} />
-          <Route path="feed"             element={<Feed />} />
-          <Route path="awards"           element={<Awards />} />
-          <Route path="okrs"             element={<Okrs />} />
-          <Route path="okrs/:id"         element={<OkrDetail />} />
-          <Route path="feedback"         element={<Feedback />} />
-          <Route path="one-on-ones"      element={<OneOnOnes />} />
-          <Route path="one-on-ones/:id"  element={<OneOnOne />} />
+          <Route path="learning/:id" element={later(<LearningPlayer />)} />
+          <Route path="access-review" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<AccessReview />)}</ProtectedRoute>} />{/* 34 K */}
+          <Route path="field" element={later(<Field />)} />{/* 34 I1 */}
+          <Route path="field/team" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<FieldTeam />)}</ProtectedRoute>} />
+          <Route path="feed" element={<Feed />} />
+          <Route path="awards" element={<Awards />} />
+          <Route path="okrs" element={<Okrs />} />
+          <Route path="okrs/:id" element={<OkrDetail />} />
+          <Route path="feedback" element={<Feedback />} />
+          <Route path="one-on-ones" element={<OneOnOnes />} />
+          <Route path="one-on-ones/:id" element={<OneOnOne />} />
           {/* Roadmap 29 E: any interviewer's own interviews and scorecards */}
-          <Route path="my-interviews"     element={later(<HiringInterviews my />)} />
+          <Route path="my-interviews" element={later(<HiringInterviews my />)} />
           <Route path="my-interviews/:id" element={later(<HiringScorecard my />)} />
           {/* Roadmap 29: Hiring. HR, and managers (their requisitions, vacancies where they are hiring manager), checked server-side */}
           <Route path="hiring" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<HiringLayout />)}</ProtectedRoute>}>
             <Route index element={<Navigate to="vacancies" replace />} />
-            <Route path="vacancies"          element={later(<HiringVacancies />)} />
-            <Route path="vacancies/new"      element={<ProtectedRoute adminOnly>{later(<HiringVacancyForm />)}</ProtectedRoute>} />
-            <Route path="vacancies/:id"      element={later(<HiringVacancyPage />)} />
+            <Route path="vacancies" element={later(<HiringVacancies />)} />
+            <Route path="vacancies/new" element={<ProtectedRoute adminOnly>{later(<HiringVacancyForm />)}</ProtectedRoute>} />
+            <Route path="vacancies/:id" element={later(<HiringVacancyPage />)} />
             <Route path="vacancies/:id/edit" element={<ProtectedRoute adminOnly>{later(<HiringVacancyForm />)}</ProtectedRoute>} />
-            <Route path="applicants/:id"     element={later(<HiringApplicant />)} />
-            <Route path="applications/:id"   element={later(<HiringApplication />)} />
-            <Route path="requisitions"       element={later(<HiringRequisitions />)} />
-            <Route path="interviews"         element={later(<HiringInterviews />)} />
-            <Route path="interviews/slots"   element={<ProtectedRoute adminOnly>{later(<HiringSlots />)}</ProtectedRoute>} />
-            <Route path="interviews/:id"     element={later(<HiringScorecard />)} />
-            <Route path="drives"             element={<ProtectedRoute adminOnly>{later(<HiringDrives />)}</ProtectedRoute>} />
-            <Route path="drives/:id"         element={<ProtectedRoute adminOnly>{later(<HiringDrivePage />)}</ProtectedRoute>} />
-            <Route path="templates"          element={<ProtectedRoute adminOnly>{later(<HiringTemplates />)}</ProtectedRoute>} />
-            <Route path="pool"               element={<ProtectedRoute adminOnly>{later(<HiringPool />)}</ProtectedRoute>} />
-            <Route path="conversations"      element={<ProtectedRoute adminOnly>{later(<HiringConversations />)}</ProtectedRoute>} />
-            <Route path="channels"           element={<ProtectedRoute adminOnly>{later(<HiringChannels />)}</ProtectedRoute>} />
-            <Route path="referrals"          element={<ProtectedRoute adminOnly>{later(<HiringReferrals />)}</ProtectedRoute>} />
-            <Route path="reports"            element={<ProtectedRoute adminOnly>{later(<HiringReports />)}</ProtectedRoute>} />
-            <Route path="settings"           element={<ProtectedRoute adminOnly>{later(<HiringSettings />)}</ProtectedRoute>} />
+            <Route path="applicants/:id" element={later(<HiringApplicant />)} />
+            <Route path="applications/:id" element={later(<HiringApplication />)} />
+            <Route path="requisitions" element={later(<HiringRequisitions />)} />
+            <Route path="interviews" element={later(<HiringInterviews />)} />
+            <Route path="interviews/slots" element={<ProtectedRoute adminOnly>{later(<HiringSlots />)}</ProtectedRoute>} />
+            <Route path="interviews/:id" element={later(<HiringScorecard />)} />
+            <Route path="drives" element={<ProtectedRoute adminOnly>{later(<HiringDrives />)}</ProtectedRoute>} />
+            <Route path="drives/:id" element={<ProtectedRoute adminOnly>{later(<HiringDrivePage />)}</ProtectedRoute>} />
+            <Route path="templates" element={<ProtectedRoute adminOnly>{later(<HiringTemplates />)}</ProtectedRoute>} />
+            <Route path="pool" element={<ProtectedRoute adminOnly>{later(<HiringPool />)}</ProtectedRoute>} />
+            <Route path="conversations" element={<ProtectedRoute adminOnly>{later(<HiringConversations />)}</ProtectedRoute>} />
+            <Route path="channels" element={<ProtectedRoute adminOnly>{later(<HiringChannels />)}</ProtectedRoute>} />
+            <Route path="referrals" element={<ProtectedRoute adminOnly>{later(<HiringReferrals />)}</ProtectedRoute>} />
+            <Route path="reports" element={<ProtectedRoute adminOnly>{later(<HiringReports />)}</ProtectedRoute>} />
+            <Route path="settings" element={<ProtectedRoute adminOnly>{later(<HiringSettings />)}</ProtectedRoute>} />
           </Route>
           {/* A former employee's read-only home (Layout sends alumni here, and everyone else away) */}
-          <Route path="alumni"        element={<Alumni />} />
+          <Route path="alumni" element={<Alumni />} />
 
           {/* Anything unmatched inside the app shell. Without this an unknown
               path renders the layout with an empty body, which reads as a

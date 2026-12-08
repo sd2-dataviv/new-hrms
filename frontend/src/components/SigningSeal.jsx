@@ -6,6 +6,7 @@ import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
+import { focusFirstError } from '../services/validate'
 import { FieldError, errProps, fmtDay, fmtWhen } from './journeyCommon'
 
 // 28 O: the company's seal on signed letters, and checking a signed PDF that comes back
@@ -44,7 +45,7 @@ function SealUpload({ entity, onSaved }) {
     },
     onError: (e) => {
       const fe = fieldErrors(e)
-      if (fe.file || fe.password) { setErrors({ file: fe.file, password: fe.password }); setErr(''); return }
+      if (fe.file || fe.password) { setErrors({ file: fe.file, password: fe.password }); setErr(''); focusFirstError(); return }
       setErr(errorText(e, 'Could not save the certificate'))
     },
   })
@@ -57,11 +58,11 @@ function SealUpload({ entity, onSaved }) {
   }
   return (
     <form className="space-y-3" onSubmit={submit} noValidate data-testid="seal-upload">
-      <h3 className="text-sm font-semibold text-slate-900">Use your own certificate</h3>
+      <h3 className="text-sm font-semibold text-slate-900">Use Your Own Certificate</h3>
       <p className="text-xs text-slate-500">A document-signing certificate from a trusted provider (.pfx / .p12, up to 200 KB). Letters signed from now on carry it.</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="seal-file" className="label">Certificate file</label>
+          <label htmlFor="seal-file" className="label label-req">Certificate file</label>
           <input id="seal-file" ref={fileRef} type="file" accept=".pfx,.p12,application/x-pkcs12" className="block w-full text-sm min-h-11 sm:min-h-0"
             onChange={(e) => { setFile(e.target.files?.[0] || null); if (errors.file) setErrors((x) => ({ ...x, file: undefined })) }}
             {...errProps('seal-file', errors.file)} />
@@ -77,7 +78,7 @@ function SealUpload({ entity, onSaved }) {
       </div>
       <Problem text={err} testid="seal-upload-error" />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid="seal-upload-save">
-        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} Upload certificate
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} Upload Certificate
       </button>
     </form>
   )
@@ -112,7 +113,7 @@ export function CheckPdf({ url = '/api/hiring/check-pdf', hint = 'Someone sent b
   }
   return (
     <div className="space-y-3" data-testid="check-pdf">
-      <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><FileSearch size={15} className="text-brand-600" aria-hidden="true" /> Check a signed PDF</h3>
+      <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><FileSearch size={15} className="text-brand-600" aria-hidden="true" /> Check a Signed PDF</h3>
       <p className="text-xs text-slate-500">{hint}</p>
       <div>
         <label htmlFor="check-pdf-file" className="label">PDF file</label>
@@ -131,7 +132,7 @@ export function CheckPdf({ url = '/api/hiring/check-pdf', hint = 'Someone sent b
           {(r.seals || []).length > 0 && (
             <ul className="space-y-1.5">
               {r.seals.map((s, i) => (
-                <li key={`${s.field}-${i}`} className="rounded-md bg-slate-50 px-2 py-1.5">
+                <li key={`${s.field}-${i}`} className="rounded-md bg-slate-50 px-2 py-1.5 [overflow-wrap:anywhere]">
                   <span className={s.intact ? 'text-emerald-700' : 'text-red-700'}>{s.intact ? 'Intact' : 'Changed'}</span>
                   {' · '}{s.signer || 'Unknown signer'}{s.signed_at && <> · {fmtWhen(s.signed_at)}</>}
                   {s.ours && <span className="ms-1 text-emerald-700">(our seal)</span>}
@@ -158,10 +159,10 @@ export default function SigningSeal({ onClose }) {
   })
   const s = seal.data
   return (
-    <section className="card p-4 space-y-4" id="signing-seal" data-testid="signing-seal" aria-labelledby="signing-seal-title">
+    <section className="card p-4 space-y-4 min-w-0" id="signing-seal" data-testid="signing-seal" aria-labelledby="signing-seal-title">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="signing-seal-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><ShieldCheck size={16} className="text-brand-600" aria-hidden="true" /> Signing & seal</h2>
+          <h2 id="signing-seal-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><ShieldCheck size={16} className="text-brand-600" aria-hidden="true" /> Signing & Seal</h2>
           <p className="text-xs text-slate-500 mt-0.5">Every signed offer and appointment letter is sealed with the company's certificate, so any change to the PDF shows.</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close signing and seal" data-testid="signing-seal-close"

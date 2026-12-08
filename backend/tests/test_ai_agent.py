@@ -22,8 +22,7 @@ from test_punches import db, make_employee  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
-TOOLS = [{"name": n, "description": f"{n} tool", "parameters": {"type": "object", "properties": {"employee_id": {"type": "integer"}}},
-          "policy": policy_of(n)}
+TOOLS = [{"name": n, "description": f"{n} tool", "parameters": {"type": "object"}, "policy": policy_of(n)}
          for n in ("get_daily_punches", "get_today_attendance", "get_my_attendance", "get_my_summary", "search_hr_policies",
                    "get_employee", "list_employees", "create_employee", "approve_leave", "request_leave", "get_leave_balance",
                    "delete_employee", "get_team_attendance", "generate_document", "compute_payroll")]
@@ -390,3 +389,95 @@ def test_assistant_runs_at_once_are_capped(monkeypatch):
     assert llm._RUNS == {2: 1}
     llm._end_run(2)
     assert llm._RUNS == {}
+
+
+# ─────────────────────────────────────────────────────────────── 37 B8: QA gap fixes
+
+def _tool(name, props=None):
+    return {"name": name, "description": f"{name} tool", "policy": policy_of(name),
+            "parameters": {"type": "object", "properties": props or {}}}
+
+
+SCHEMA_TOOLS = [_tool("get_my_salary_structure"), _tool("get_team_summary"), _tool("get_team_members"),
+                _tool("get_team_member_detail", {"employee_id": {"type": "integer"}}),
+                _tool("get_employee", {"employee_id": {"type": "integer"}}),
+                _tool("list_employees", {"search": {"type": "string"}}),
+                _tool("get_employee_salary_structure", {"employee_id": {"type": "integer"}}),
+                _tool("compute_payroll", {"month": {"type": "integer"}, "year": {"type": "integer"}}),
+                _tool("approve_leave", {"leave_id": {"type": "integer"}}),
+                _tool("get_my_summary"), _tool("search_hr_policies", {"query": {"type": "string"}})]
+
+
+class SchemaBox(FakeBox):
+    def tools(self):
+        return SCHEMA_TOOLS
+
+
+def test_unknown_arguments_are_dropped_before_the_call(db, hr):  # noqa: F811
+    box = SchemaBox()
+    model = ScriptedModel([{"calls": [("get_my_salary_structure", {"employee_id": 7}),
+                                      ("get_employee_salary_structure", {"employee_id": 7, "month": 11})]},
+                           {"text": "ok"}])
+    events(agent.stream("meri salary structure", db, hr, [], "tok", toolbox=box, llm=model))
+    assert box.calls == [("get_my_salary_structure", {}), ("get_employee_salary_structure", {"employee_id": 7})]
+    assert agent.known_args(None, {"a": 1}) == {"a": 1} and agent.known_args(SCHEMA_TOOLS[0], ["x"]) == {}
+
+
+def test_a_failed_tools_error_text_reaches_the_trace(db, hr):  # noqa: F811
+    from app.models.ai_trace import AiTrace
+    box = SchemaBox({"get_my_salary_structure": {"status": "ERROR", "data": "unexpected keyword employee_id"}})
+    model = ScriptedModel([{"calls": [("get_my_salary_structure", {})]}, {"text": "sorry"}])
+    evs = events(agent.stream("meri salary structure", db, hr, [], "tok", toolbox=box, llm=model), with_trace=True)
+    step = [s for s in db.get(AiTrace, evs[0]["id"]).steps if s["kind"] == "tool"][0]
+    assert step["ok"] is False and "unexpected keyword" in step["message"]
+
+
+def test_the_mcp_error_text_is_the_message(monkeypatch):
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def call_tool(self, name, args, raise_on_error=False):
+            return NS(data=None, structured_content=None, is_error=True,
+                      content=[NS(text="1 validation error: employee_id unexpected keyword argument")])
+    box = toolbox.McpToolbox("not-a-jwt", url="http://x/mcp")
+    monkeypatch.setattr(box, "_client", lambda: Client())
+    got = box.call("get_team_summary", {"month": 1})
+    assert got["status"] == "ERROR" and "unexpected keyword" in got["message"]
+
+
+def test_managers_get_the_team_member_tool_not_get_employee(db, hr):  # noqa: F811
+    mgr = make_employee(db, "Mona", role="manager")
+    names = [t["name"] for t in agent.select_tools(SCHEMA_TOOLS, mgr, "who is Ravi, his details")]
+    assert "get_team_member_detail" in names and "get_team_members" in names and "get_employee" not in names
+    assert not agent.allowed_for(mgr, _tool("get_employee"))
+    assert "get_team_members" in agent.system_prompt(mgr)
+    assert "get_employee" in [t["name"] for t in agent.select_tools(SCHEMA_TOOLS, hr, "who is Ravi")]
+
+
+def test_write_tools_only_when_the_question_asks_for_a_change(hr):
+    names = lambda q, h=None: [t["name"] for t in agent.select_tools(SCHEMA_TOOLS, hr, q, h)]  # noqa: E731
+    assert "compute_payroll" not in names("What is Aditya Rao's monthly salary and payroll this month?")
+    assert "compute_payroll" in names("Run payroll for November")
+    assert "approve_leave" in names("Ravi ki leave manzoor kar do")
+    for q in ("Ravi ki chhutti approve karo", "payroll chalao", "offer letter bhejo", "naya employee banao",
+              "Please approve leave 5", "وافق على الإجازة"):
+        assert agent.wants_action(q), q
+    for q in ("What is Aditya Rao's monthly salary?", "kitne log aaj aaye", "show approved leaves", "Ravi ki salary kitni hai"):
+        assert not agent.wants_action(q), q
+    assert agent.wants_action("haan", [{"role": "user", "content": "leave approve karo"},
+                                        {"role": "assistant", "content": "Kaunsi leave?"}])
+
+
+def test_a_write_call_without_intent_is_refused_to_the_model(db, hr):  # noqa: F811
+    box = SchemaBox()
+    tool = _tool("compute_payroll", {"month": {"type": "integer"}})
+    turn = agent._Turn(db, hr, box, [tool], intent=False)
+    model = ScriptedModel([{"calls": [("compute_payroll", {"month": 11})]}, {"text": "Salary is 50,000."}])
+    evs = events(agent._loop(turn, [{"role": "user", "content": "Aditya ki salary?"}], llm=model))
+    assert "confirm" not in kinds(evs) and box.calls == []
+    assert "only asks for information" in model.seen[1]["messages"][-1]["content"]
+    assert db.query(AiPendingAction).count() == 0

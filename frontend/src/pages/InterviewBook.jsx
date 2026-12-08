@@ -5,6 +5,7 @@ import { CalendarCheck2, CheckCircle2, Clock, Loader2, MapPin } from 'lucide-rea
 import api from '../services/api'
 import { fieldErrors } from '../services/errors'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { PUBLIC, Problem, isGone, sayError, statusOf } from '../components/linkCommon'
 import { INTERVIEW_API, Loading, Notice, PlaceText, Shell, modeText, useServerLang, useUrlLang } from '../components/careersCommon'
 import { useI18n } from '../i18n'
@@ -67,7 +68,7 @@ function Slots({ data, onPick, picking, pickingId }) {
     if (last && last.date === s.date) last.slots.push(s)
     else days.push({ date: s.date, slots: [s] })
   }
-  if (!days.length) return <p className="card p-5 text-base" data-testid="book-none">{t('careers.noSlots')}</p>
+  if (!days.length) return <div className="card"><EmptyState icon={Clock} compact title={t('careers.noSlots')} testid="book-none" /></div>
   return (
     <div className="space-y-4">
       {data.timezone && <p className="text-sm text-slate-600">{t('careers.tzNote', { tz: data.timezone })}</p>}
@@ -164,7 +165,7 @@ export default function InterviewBook() {
           <section className="card p-5 space-y-4" aria-labelledby="book-title">
             <div className="space-y-1">
               <h1 id="book-title" className="text-xl font-semibold flex items-center gap-2"><CalendarCheck2 size={22} className="text-brand-600" aria-hidden="true" /> {t('careers.bookTitle')}</h1>
-              <p className="text-base" dir="auto">{t('careers.bookHello', { name: d.name || '', job: d.job })}</p>
+              <p className="text-base break-words" dir="auto">{t('careers.bookHello', { name: d.name || '', job: d.job })}</p>
               <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
                 {r.name && <li dir="auto">{t('careers.round', { round: r.name })}</li>}
                 {r.mode && <li className="inline-flex items-center gap-1"><MapPin size={14} aria-hidden="true" />{modeText(t, r.mode)}</li>}
@@ -178,7 +179,7 @@ export default function InterviewBook() {
               <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" onClick={() => setChanging(false)}>{t('careers.keepTime')}</button>
             )}
           </section>
-        ) : !cur && <p className="card p-5 text-base" data-testid="book-no-round">{t('careers.noRound')}</p>)}
+        ) : !cur && <div className="card"><EmptyState icon={CalendarCheck2} compact title={t('careers.noRound')} testid="book-no-round" /></div>)}
         {!changing && cur && <Problem text={err} testid="book-error" />}
       </div>
     )

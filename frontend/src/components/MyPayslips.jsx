@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Download } from 'lucide-react'
+import { ChevronDown, Download, FileText } from 'lucide-react'
+import toast from 'react-hot-toast'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
@@ -11,6 +12,8 @@ import LoadError from './LoadError'
 import SavedCopyNote from './SavedCopyNote'
 import { isLang } from '../i18n/langs'
 import { withSavedCopy } from '../services/savedCopy'
+import { errorText } from '../services/errors'
+import EmptyState from './EmptyState'
 
 /* The employee's own payslips (finalised by HR), in their language (Phase 7 C). */
 // Phase 9: the payslip as a PDF in the employee's language (Hindi / Arabic shaped properly)
@@ -39,7 +42,7 @@ export default function MyPayslips() {
   const rows = got?.data || []
   if (isLoading) return <LoadingSpinner />
   if (isError) return <LoadError compact error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load your payslips" testId="my-payslips-load-error" />
-  if (!rows.length) return <p className="text-sm text-slate-500" data-testid="my-payslips-empty">{t('payslip.none')}</p>
+  if (!rows.length) return <div className="card"><EmptyState icon={FileText} compact title={t('payslip.none')} testid="my-payslips-empty" /></div>
   const lineLabel = (i) => { const k = `payslip.line.${i.code}`; const x = t(k); return x === k ? i.label : x }
   const month = (r) => new Date(r.year, r.month - 1, 15).toLocaleDateString(locale, { month: 'long', year: 'numeric' })
   const payDate = (r) => (r.pay_date ? new Date(`${r.pay_date}T00:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
@@ -77,10 +80,10 @@ export default function MyPayslips() {
         return (
           <div key={r.id} className="card" data-testid={off ? `payslip-offcycle-${r.id}` : `payslip-${r.year}-${r.month}`}>
             <button type="button" className="w-full flex items-center gap-3 p-4 text-start" onClick={() => setOpen(isOpen ? null : r.id)} aria-expanded={isOpen}>
-              <div className="flex-1">
+              <div className="flex-1 min-w-0">
                 {off ? (
                   <>
-                    <p className="font-semibold text-slate-900">{[r.label, payDate(r)].filter(Boolean).join(' · ') || month(r)}</p>
+                    <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{[r.label, payDate(r)].filter(Boolean).join(' · ') || month(r)}</p>
                     <p className="text-xs text-slate-500">
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-700">{t('payslip.off_cycle')}</span>
                       <span className="ms-2">{month(r)}</span>
@@ -103,11 +106,11 @@ export default function MyPayslips() {
                   </p>
                 )}
               </div>
-              <div className="text-end">
+              <div className="text-end shrink-0">
                 <p className="text-xs text-slate-500">{t('payslip.net')}</p>
                 <p className="text-lg font-bold text-brand-700" dir="ltr">{fmt(r.net_salary)}</p>
               </div>
-              <ChevronDown size={16} className={`text-slate-400 ${isOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown size={16} className={`shrink-0 text-slate-400 ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
             {isOpen && (
               <div className="border-t border-slate-100 p-4 grid gap-4 sm:grid-cols-2 text-sm">
@@ -116,8 +119,8 @@ export default function MyPayslips() {
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">{title}</p>
                     {lines.length === 0 && <p className="text-slate-400">—</p>}
                     {lines.map(([label, amount], i) => (
-                      <div key={`${label}-${i}`} className="flex justify-between border-b border-slate-50 py-1">
-                        <span className="text-slate-600">{label}</span><span className={`font-medium ${tone}`} dir="ltr">{fmt(amount)}</span>
+                      <div key={`${label}-${i}`} className="flex justify-between gap-3 border-b border-slate-50 py-1">
+                        <span className="text-slate-600 min-w-0 break-words">{label}</span><span className={`font-medium shrink-0 ${tone}`} dir="ltr">{fmt(amount)}</span>
                       </div>
                     ))}
                   </div>
@@ -155,8 +158,8 @@ export default function MyPayslips() {
                 </div>
                 <div className="sm:col-span-2 flex justify-end">
                   <button type="button" className="btn-secondary text-xs" data-testid={`payslip-pdf-${r.id}`}
-                    onClick={() => downloadPdf(r.id, isLang(lang) ? lang : 'en').catch(() => {})}>
-                    <Download size={14} /> {t('payslip.pdf')}</button>
+                    onClick={() => downloadPdf(r.id, isLang(lang) ? lang : 'en').catch((e) => toast.error(errorText(e, 'Could not download the payslip')))}>
+                    <Download size={14} aria-hidden="true" /> {t('payslip.pdf')}</button>
                 </div>
               </div>
             )}

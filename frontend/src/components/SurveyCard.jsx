@@ -26,7 +26,7 @@ export default function SurveyCard() {
           <li key={s.id}>
             <Link to={`/surveys/${s.id}`} className="flex items-center gap-2 min-h-11 text-sm text-slate-800 hover:text-brand-700" data-testid={`survey-card-${s.id}`}>
               {s.anonymous && <Lock size={13} className="text-emerald-600 shrink-0" aria-label={st('anonymous')} />}
-              <span className="flex-1 min-w-0 truncate" dir="auto">{s.title}</span>
+              <span className="flex-1 min-w-0 truncate" dir="auto" title={s.title}>{s.title}</span>
               <span className="text-xs text-slate-500 shrink-0">{st('closes', { day: dayText(s.closes_on, locale) })}</span>
               <ChevronRight size={15} className="text-slate-400 shrink-0 rtl:rotate-180" aria-hidden="true" />
             </Link>

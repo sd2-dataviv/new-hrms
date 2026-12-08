@@ -115,6 +115,23 @@ def _currency_of_entity(db: Session, entity_id: int | None) -> str:
     return (ent.currency if ent else "INR") or "INR"
 
 
+def _check_eff(db: Session, eff: date, ent_id) -> None:
+    """Within a year of today, and not in a month whose payroll is final."""
+    from app.models.location import Location
+    from app.models.payroll import PayrollRecord
+    t = jobs.today()
+    if abs((eff - t).days) > 366:
+        raise _err("effective_date", "Within a year of today")
+    q = (db.query(PayrollRecord.id).execution_options(skip_scope=True)
+         .filter(PayrollRecord.year == eff.year, PayrollRecord.month == eff.month, PayrollRecord.status == "final",
+                 PayrollRecord.run_kind == "regular"))
+    if ent_id:
+        q = (q.join(Employee, Employee.id == PayrollRecord.employee_id)
+             .join(Location, Location.id == Employee.location_id).filter(Location.entity_id == ent_id))
+    if q.first() is not None:
+        raise _err("effective_date", f"Payroll for {eff:%b %Y} is final: pick a later month")
+
+
 def _clean(db: Session, data: dict, rev: PayRevision | None) -> dict:
     from app.models.org import LegalEntity
     out = {}
@@ -134,6 +151,8 @@ def _clean(db: Session, data: dict, rev: PayRevision | None) -> dict:
             eff = None
     if not isinstance(eff, date):
         raise _err("effective_date", "From which day the new pay applies")
+    if rev is None or "effective_date" in data and eff != rev.effective_date:
+        _check_eff(db, eff, ent_id)
     out["effective_date"] = eff
     kind = data.get("budget_kind", rev.budget_kind if rev else "percent")
     if kind not in ("percent", "amount"):

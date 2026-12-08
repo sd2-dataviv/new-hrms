@@ -4,6 +4,9 @@ import { CheckCircle2, XCircle, Loader2, Gift, Timer, CalendarClock, RotateCw } 
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
+import EmptyState from './EmptyState'
+import LoadingSpinner from './LoadingSpinner'
+import { checkField, invalidProps } from '../services/validate'
 import { useI18n } from '../i18n'
 
 const DAY = { weekday: 'short', day: 'numeric', month: 'short' }
@@ -81,8 +84,8 @@ export function CompOffPanel() {
         <p className="text-sm text-slate-500 mb-3">
           {t('lv.c.hint')}
         </p>
-        {isLoading ? <p className="text-sm text-slate-400">{t('lv.c.loading')}</p> : eligible.length === 0 ? (
-          <p className="text-sm text-slate-400" data-testid="comp-off-none">{t('lv.c.nothing')}</p>
+        {isLoading ? <LoadingSpinner size="sm" /> : eligible.length === 0 ? (
+          <EmptyState icon={CalendarClock} title={t('lv.c.nothing')} testid="comp-off-none" compact />
         ) : (
           <ul className="divide-y divide-slate-100" data-testid="comp-off-eligible">
             {eligible.map((e) => (
@@ -100,7 +103,7 @@ export function CompOffPanel() {
       </div>
       <div className="card p-5">
         <h3 className="section-title">{t('lv.c.mine')}</h3>
-        {mine.length === 0 ? <p className="text-sm text-slate-400">{t('lv.c.none')}</p> : (
+        {mine.length === 0 ? <EmptyState icon={Gift} title={t('lv.c.none')} compact /> : (
           <ul className="divide-y divide-slate-100" data-testid="comp-off-mine">
             {mine.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
@@ -146,15 +149,15 @@ export function CompOffQueue() {
       <ul className="divide-y divide-slate-100">
         {claims.map((c) => (
           <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-            <span className="font-medium text-slate-900 w-44 truncate">{c.employee_name}</span>
+            <span className="font-medium text-slate-900 w-44 max-w-full truncate" title={c.employee_name}>{c.employee_name}</span>
             <span className="text-slate-600 flex-1">{t('lv.q.worked', { date: fmt(c.worked_date), reason: reasonText(t, c.reason), n: c.days })}</span>
             <button onClick={() => decide.mutate({ id: c.id, ok: true })} disabled={decide.isPending}
-              className="flex items-center gap-1 text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2.5 py-1.5 rounded-lg font-medium"
+              className="flex items-center gap-1 text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
               aria-label={t('lv.q.approve_for', { name: c.employee_name })}>
               <CheckCircle2 size={13} /> {t('lv.approve')}
             </button>
             <button onClick={() => decide.mutate({ id: c.id, ok: false })} disabled={decide.isPending}
-              className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1.5 rounded-lg font-medium"
+              className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
               aria-label={t('lv.q.reject_for', { name: c.employee_name })}>
               <XCircle size={13} /> {t('lv.reject')}
             </button>
@@ -169,6 +172,7 @@ export function CompOffQueue() {
 export function YearEndButton() {
   const { t } = useI18n()
   const [year, setYear] = useState(new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0))
+  const [err, setErr] = useState('')
   const run = useMutation({
     mutationFn: () => api.post('/api/leaves/year-end', { year: Number(year) }).then((r) => r.data),
     onSuccess: (r) => toast.success(t('lv.y.done', { days: r.days_carried, from: r.from_year, year: r.year, n: r.employees_changed }),
@@ -176,18 +180,26 @@ export function YearEndButton() {
     onError: (e) => toast.error(errorText(e, t('lv.y.failed'))),
   })
   return (
-    <div className="card p-4 flex flex-wrap items-end gap-3" data-testid="year-end">
-      <div className="flex-1 min-w-[16rem]">
+    <form className="card p-4 flex flex-wrap items-end gap-3" data-testid="year-end" noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        const m = checkField(year, { required: true, label: t('lv.y.into'), integer: true, number: true })
+        setErr(m)
+        if (!m) run.mutate()
+      }}>
+      <div className="flex-1 min-w-0 sm:min-w-[16rem]">
         <p className="text-sm font-semibold text-slate-800">{t('lv.y.title')}</p>
         <p className="text-xs text-slate-500">{t('lv.y.hint')}</p>
       </div>
       <div>
-        <label className="label" htmlFor="ye-year">{t('lv.y.into')}</label>
-        <input id="ye-year" type="number" className="input w-24" value={year} onChange={(e) => setYear(e.target.value)} />
+        <label className="label label-req" htmlFor="ye-year">{t('lv.y.into')}</label>
+        <input id="ye-year" type="number" inputMode="numeric" step={1} className="input w-24" value={year}
+          onChange={(e) => { setYear(e.target.value); setErr('') }} {...invalidProps('ye-year', err)} />
+        {err && <p id="ye-year-error" className="field-error" role="alert">{err}</p>}
       </div>
-      <button className="btn-secondary" onClick={() => run.mutate()} disabled={run.isPending}>
+      <button type="submit" className="btn-secondary" disabled={run.isPending}>
         {run.isPending ? <Loader2 size={15} className="animate-spin" /> : <RotateCw size={15} />} {t('lv.y.run')}
       </button>
-    </div>
+    </form>
   )
 }

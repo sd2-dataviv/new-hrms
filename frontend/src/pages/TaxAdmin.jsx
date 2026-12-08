@@ -8,6 +8,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { focusFirstError } from '../services/validate'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError, ReceiptViewer } from '../components/expenseCommon'
@@ -20,7 +22,7 @@ import TaxCertificates from '../components/TaxCertificates'
 /* Phase 14 E, HR: /tax/admin (declarations, settings, tax rules, year end, certificates) and
  * /tax/declarations/:id (one person's declaration: check proofs, unlock the regime, the statement). */
 
-const TABS = [['list', 'Declarations'], ['settings', 'Settings'], ['rules', 'Tax rules'], ['yearend', 'Year end'], ['certs', 'Certificates']]
+const TABS = [['list', 'Declarations'], ['settings', 'Settings'], ['rules', 'Tax Rules'], ['yearend', 'Year End'], ['certs', 'Certificates']]
 
 function FyPicker({ fy, setFy, current, id = 'tax-admin-fy' }) {
   const options = current ? [current, fyBefore(current)].filter(Boolean) : []
@@ -66,8 +68,10 @@ function List({ fy, setFy }) {
         regime locked from {dateText(d.dates?.lock)} · proofs until {dateText(d.dates?.proof_end)}
       </p>
       {rows.length === 0 ? (
-        <div className="card p-6 text-center text-sm text-slate-500" data-testid="taxadmin-empty">
-          {q ? 'No one matches.' : 'No one has declared for this year yet.'}
+        <div className="card">
+          <EmptyState icon={q ? Search : Landmark} testid="taxadmin-empty"
+            title={q ? 'No One Matches' : 'No Declarations Yet'}
+            text={q ? 'Try another name or employee code.' : 'No one has declared for this year yet. Declarations show here once people save them on My Income Tax.'} />
         </div>
       ) : (
         <ul className="space-y-2" data-testid="taxadmin-list">
@@ -76,7 +80,7 @@ function List({ fy, setFy }) {
               <Link to={`/tax/declarations/${r.id}`} className="card p-3 flex flex-wrap items-center gap-x-4 gap-y-1 hover:border-brand-300"
                 data-testid={`taxadmin-row-${r.id}`}>
                 <span className="min-w-0 flex-1">
-                  <span className="block font-semibold text-slate-900 break-words">{r.employee.name}</span>
+                  <span className="block font-semibold text-slate-900 [overflow-wrap:anywhere]">{r.employee.name}</span>
                   <span className="block text-xs text-slate-500">{[r.employee.employee_code, r.employee.department].filter(Boolean).join(' · ')}</span>
                 </span>
                 <span className="text-xs text-slate-700">{REGIME_NAMES[r.regime]}{r.regime_unlocked ? ' · unlocked' : ''}</span>
@@ -99,6 +103,22 @@ function List({ fy, setFy }) {
 /* ─────────────────────────────────────────────────────────────── settings */
 
 const MMDD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
+// The server's checks (services/tax_declarations.py save_settings): a real day, lock in Apr–Dec, proofs in Jan–Mar
+const realDay = (s) => { const [m, d] = s.split('-').map(Number); return d <= new Date(2027, m, 0).getDate() }
+function checkSettings(v) {
+  const errs = {}
+  for (const k of ['lock', 'proof_start', 'proof_end']) {
+    const x = String(v[k] || '').trim()
+    if (!MMDD.test(x)) errs[k] = 'As MM-DD, e.g. 04-30'
+    else if (!realDay(x)) errs[k] = 'Not a real date'
+  }
+  if (!errs.lock && !(Number(v.lock.slice(0, 2)) >= 4)) errs.lock = 'The regime locks between April and December'
+  if (!errs.proof_start && !errs.proof_end) {
+    const ps = v.proof_start.trim(); const pe = v.proof_end.trim()
+    if (!(Number(ps.slice(0, 2)) <= 3 && Number(pe.slice(0, 2)) <= 3 && pe > ps)) errs.proof_end = 'The proof window is in January to March, and ends after it starts'
+  }
+  return errs
+}
 
 function Settings() {
   const qc = useQueryClient()
@@ -110,7 +130,7 @@ function Settings() {
   const save = useMutation({
     mutationFn: (body) => api.put('/api/tax/settings', body).then((r) => r.data),
     onSuccess: (data) => { setF(data); setErrors({}); setError(''); qc.setQueryData(['tax-settings'], data); qc.invalidateQueries({ queryKey: ['tax-declarations'] }); toast.success('Saved') },
-    onError: (e) => { const r = splitErrors(e, ['lock', 'proof_start', 'proof_end'], 'Could not save'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, ['lock', 'proof_start', 'proof_end'], 'Could not save the settings'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
   if (s.isLoading || !f) return s.isError ? <LoadError error={s.error} onRetry={s.refetch} fallback="Could not load the settings" /> : <LoadingSpinner />
   const fields = [['lock', 'ts-lock', 'The regime locks on (MM-DD)', 'April to December; after it a change needs your unlock.'],
@@ -118,18 +138,18 @@ function Settings() {
     ['proof_end', 'ts-proof-end', 'Proof window closes (MM-DD)', 'After it only accepted proofs count, from the next payroll.']]
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    for (const [k] of fields) if (!MMDD.test(String(f[k] || '').trim())) errs[k] = 'As MM-DD, e.g. 04-30'
+    const errs = checkSettings(f)
     setErrors(errs)
-    if (Object.keys(errs).length) { document.getElementById(fields.find(([k]) => errs[k])[1])?.focus(); return }
+    setError('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({ lock: f.lock.trim(), proof_start: f.proof_start.trim(), proof_end: f.proof_end.trim() })
   }
   return (
     <form className="card p-4 space-y-3 max-w-xl" onSubmit={submit} noValidate data-testid="taxadmin-settings">
       {fields.map(([k, id, label, hint]) => (
         <div key={k}>
-          <label htmlFor={id} className="label">{label}</label>
-          <input id={id} className="input min-h-11 sm:min-h-0 w-36" inputMode="numeric" value={f[k] || ''} placeholder="MM-DD"
+          <label htmlFor={id} className="label label-req">{label}</label>
+          <input id={id} className="input min-h-11 sm:min-h-0 w-36" inputMode="numeric" maxLength={5} value={f[k] || ''} placeholder="MM-DD"
             onChange={(e) => { setF({ ...f, [k]: e.target.value }); setErrors((x) => ({ ...x, [k]: undefined })) }} {...errProps(id, errors[k])} />
           <FieldError id={`${id}-error`} text={errors[k]} />
           <p className="text-xs text-slate-500 mt-1">{hint}</p>
@@ -137,7 +157,7 @@ function Settings() {
       ))}
       <FormError text={error} />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" disabled={save.isPending} data-testid="ts-save">
-        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
       </button>
     </form>
   )
@@ -163,14 +183,16 @@ function RegimeRules({ name, f, set, errors }) {
   return (
     <fieldset className="card p-3 space-y-2" data-testid={`tr-${name}`}>
       <legend className="px-1 text-sm font-semibold text-slate-900">{REGIME_NAMES[name]}</legend>
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto">
+      <table className="min-w-full text-sm">
         <thead><tr className="text-xs text-slate-500"><th className="text-start font-medium">Income up to (₹)</th><th className="text-start font-medium">Rate %</th><th><span className="sr-only">Remove</span></th></tr></thead>
         <tbody>
           {f.slabs.map((s, i) => (
             <tr key={i}>
               <td className="pe-2 py-1">
                 <input className="input min-h-11 sm:min-h-0" inputMode="numeric" value={s.limit} aria-label={`${REGIME_NAMES[name]} slab ${i + 1}: income up to`}
-                  placeholder={i === f.slabs.length - 1 ? 'and above' : ''} onChange={(e) => slab(i, { limit: e.target.value })} id={`tr-${name}-limit-${i}`} />
+                  placeholder={i === f.slabs.length - 1 ? 'and above' : ''} onChange={(e) => slab(i, { limit: e.target.value })} id={`tr-${name}-limit-${i}`}
+                  {...errProps(`tr-${name}-slabs`, errors[`${name}.slabs`] && i === 0 ? errors[`${name}.slabs`] : '')} />
               </td>
               <td className="pe-2 py-1">
                 <input className="input min-h-11 sm:min-h-0 w-24" inputMode="decimal" value={s.rate} aria-label={`${REGIME_NAMES[name]} slab ${i + 1}: rate %`}
@@ -186,15 +208,16 @@ function RegimeRules({ name, f, set, errors }) {
           ))}
         </tbody>
       </table>
+      </div>
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => upd({ slabs: [...f.slabs.slice(0, -1), { limit: '', rate: '' }, f.slabs[f.slabs.length - 1]] })}>
-        <Plus size={14} aria-hidden="true" /> Add a slab
+        <Plus size={14} aria-hidden="true" /> Add a Slab
       </button>
       <FieldError id={`tr-${name}-slabs-error`} text={errors[`${name}.slabs`] || errors[name]} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {[['standard_deduction', 'Standard deduction (₹)'], ['rebate_limit', '87A: taxable up to (₹)'], ['rebate_max', '87A: rebate up to (₹)'], ['cess', 'Cess %']].map(([k, label]) => (
           <div key={k}>
             <label htmlFor={`tr-${name}-${k}`} className="label">{label}</label>
-            <input id={`tr-${name}-${k}`} className="input min-h-11 sm:min-h-0" inputMode="decimal" value={f[k]} onChange={(e) => upd({ [k]: e.target.value })}
+            <input id={`tr-${name}-${k}`} className="input min-h-11 sm:min-h-0" inputMode="decimal" maxLength={20} value={f[k]} onChange={(e) => upd({ [k]: e.target.value })}
               {...errProps(`tr-${name}-${k}`, errors[`${name}.${k}`])} />
             <FieldError id={`tr-${name}-${k}-error`} text={errors[`${name}.${k}`]} />
           </div>
@@ -225,7 +248,7 @@ function Rules({ fy, setFy }) {
   const save = useMutation({
     mutationFn: (body) => api.put('/api/tax/rules', body, { params: { fy: rules.data.fy } }).then((r) => r.data),
     onSuccess: (data) => { qc.setQueryData(['tax-rules', fy], data); qc.invalidateQueries({ queryKey: ['tax-me'] }); toast.success(`${fyText(data.fy)} saved and confirmed`) },
-    onError: (e) => { const r = splitErrors(e, (k) => k.startsWith('new') || k.startsWith('old') || k.startsWith('limits'), 'Could not save'); setErrors(r.fields); setError(r.text); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, (k) => k.startsWith('new') || k.startsWith('old') || k.startsWith('limits'), 'Could not save the tax rules'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
   if (rules.isLoading || !f) return rules.isError ? <LoadError error={rules.error} onRetry={rules.refetch} fallback="Could not load the tax rules" /> : <LoadingSpinner />
   const regimeBody = (name) => {
@@ -234,6 +257,7 @@ function Rules({ fy, setFy }) {
     return { slabs, standard_deduction: Number(r.standard_deduction), rebate_limit: Number(r.rebate_limit), rebate_max: Number(r.rebate_max),
       cess: Number(r.cess) / 100, marginal_relief: r.marginal_relief, surcharge: r.surcharge }
   }
+  const clearErr = (pre) => setErrors((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith(pre))))
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
@@ -241,12 +265,15 @@ function Rules({ fy, setFy }) {
       const r = f[name]
       const bad = r.slabs.some((s, i) => !(i === r.slabs.length - 1 && String(s.limit).trim() === '') && !(Number(s.limit) > 0))
         || r.slabs.some((s) => String(s.rate).trim() === '' || Number.isNaN(Number(s.rate)) || Number(s.rate) < 0 || Number(s.rate) > 100)
+      const lims = r.slabs.map((s, i) => (i === r.slabs.length - 1 && String(s.limit).trim() === '' ? Infinity : Number(s.limit)))
       if (bad) errs[`${name}.slabs`] = 'Each slab needs an income limit (the last may be empty: and above) and a rate from 0 to 100'
+      else if (lims.some((x, i) => i > 0 && x < lims[i - 1])) errs[`${name}.slabs`] = 'The income limits must rise from slab to slab'
       for (const k of ['standard_deduction', 'rebate_limit', 'rebate_max', 'cess']) if (String(r[k]).trim() === '' || Number.isNaN(Number(r[k])) || Number(r[k]) < 0) errs[`${name}.${k}`] = 'A number, 0 or more'
+      if (!errs[`${name}.cess`] && Number(r.cess) > 20) errs[`${name}.cess`] = 'At most 20 %'
     }
     for (const [k] of [...LIMIT_FIELDS, ...PCT_FIELDS]) if (String(f.limits[k]).trim() === '' || Number.isNaN(Number(f.limits[k])) || Number(f.limits[k]) < 0) errs[`limits.${k}`] = 'A number, 0 or more'
     setErrors(errs)
-    if (Object.keys(errs).length) { setError('Check the highlighted fields.'); return }
+    if (Object.keys(errs).length) { setError('Check the highlighted fields.'); focusFirstError(); return }
     setError('')
     const limits = Object.fromEntries([...LIMIT_FIELDS.map(([k]) => [k, Number(f.limits[k])]), ...PCT_FIELDS.map(([k]) => [k, Number(f.limits[k]) / 100])])
     save.mutate({ new: regimeBody('new'), old: regimeBody('old'), limits })
@@ -263,17 +290,17 @@ function Rules({ fy, setFy }) {
         </p>
       ) : <p className="text-xs text-slate-500">{fyText(rules.data.fy)} values are confirmed.</p>}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <RegimeRules name="new" f={f.new} set={(x) => setF({ ...f, new: x })} errors={errors} />
-        <RegimeRules name="old" f={f.old} set={(x) => setF({ ...f, old: x })} errors={errors} />
+        <RegimeRules name="new" f={f.new} set={(x) => { setF({ ...f, new: x }); clearErr('new') }} errors={errors} />
+        <RegimeRules name="old" f={f.old} set={(x) => { setF({ ...f, old: x }); clearErr('old') }} errors={errors} />
       </div>
       <fieldset className="card p-3" data-testid="tr-limits">
-        <legend className="px-1 text-sm font-semibold text-slate-900">Old regime limits</legend>
+        <legend className="px-1 text-sm font-semibold text-slate-900">Old Regime Limits</legend>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {[...LIMIT_FIELDS.map(([k, l]) => [k, `${l} (₹)`]), ...PCT_FIELDS.map(([k, l]) => [k, l])].map(([k, label]) => (
             <div key={k}>
               <label htmlFor={`tr-limit-${k}`} className="label">{label}</label>
-              <input id={`tr-limit-${k}`} className="input min-h-11 sm:min-h-0" inputMode="decimal" value={f.limits[k]}
-                onChange={(e) => setF({ ...f, limits: { ...f.limits, [k]: e.target.value } })} {...errProps(`tr-limit-${k}`, errors[`limits.${k}`])} />
+              <input id={`tr-limit-${k}`} className="input min-h-11 sm:min-h-0" inputMode="decimal" maxLength={20} value={f.limits[k]}
+                onChange={(e) => { setF({ ...f, limits: { ...f.limits, [k]: e.target.value } }); clearErr(`limits.${k}`) }} {...errProps(`tr-limit-${k}`, errors[`limits.${k}`])} />
               <FieldError id={`tr-limit-${k}-error`} text={errors[`limits.${k}`]} />
             </div>
           ))}
@@ -281,7 +308,7 @@ function Rules({ fy, setFy }) {
       </fieldset>
       <FormError text={error} />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" disabled={save.isPending} data-testid="tr-save">
-        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save {fyText(rules.data.fy)} rules
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : `Save ${fyText(rules.data.fy)} Rules`}
       </button>
     </form>
   )
@@ -325,12 +352,14 @@ function YearEnd({ fy, setFy }) {
         </div>
       </div>
       <FormError text={error} />
+      <div className="flex flex-wrap gap-2">
       <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={download} disabled={busy || !current} data-testid="ye-download">
-        {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download salary TDS (CSV)
+        {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download Salary TDS (CSV)
       </button>
-      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto sm:ms-2" onClick={download16} disabled={busy16 || !current} data-testid="ye-cleartax-form16">
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={download16} disabled={busy16 || !current} data-testid="ye-cleartax-form16">
         {busy16 ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Form 16 Part B for ClearTax (Excel)
       </button>
+      </div>
       <p className="text-xs text-slate-500">The Form 16 Part B file has the year's salary, exemptions, deductions and tax per person in the official Part B fields (ClearTax's own template is not public): map the columns on ClearTax's import screen.</p>
     </div>
   )
@@ -345,10 +374,10 @@ export default function TaxAdmin() {
   return (
     <div className="space-y-4" data-testid="taxadmin-page">
       <div>
-        <h1 className="page-title flex items-center gap-2"><Landmark size={20} className="text-brand-600" aria-hidden="true" /> Income tax</h1>
+        <h1 className="page-title flex items-center gap-2"><Landmark size={20} className="text-brand-600" aria-hidden="true" /> Income Tax</h1>
         <p className="text-sm text-slate-600">Employees’ declarations and proofs (India), the lock and proof dates, this year’s tax rules, and the year-end files.</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto -mx-1 px-1" role="tablist" aria-label="Income tax">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Income tax">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k}
             className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}
@@ -398,6 +427,7 @@ function ProofReview({ p, declId, onView }) {
     const part = mode === 'accept' && amt < Number(p.amount) - 0.004
     if ((mode === 'reject' || part) && note.trim().length < 3) errs.note = mode === 'reject' ? 'Say why, so they can send a better proof' : 'Say why only part is accepted'
     setErrors(errs)
+    setError('')
     if (Object.keys(errs).length) { document.getElementById(errs.accepted_amount ? `rv-amount-${p.id}` : `rv-note-${p.id}`)?.focus(); return }
     review.mutate(mode === 'accept' ? { status: 'accepted', accepted_amount: amt, note: note.trim() || null } : { status: 'rejected', note: note.trim() })
   }
@@ -421,9 +451,9 @@ function ProofReview({ p, declId, onView }) {
         {!mode && (
           <>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm text-emerald-800" onClick={() => { setMode('accept'); setAmount(String(p.accepted_amount ?? p.amount)) }}
-              data-testid={`proof-accept-${p.id}`}><CheckCircle2 size={14} aria-hidden="true" /> {p.status === 'pending' ? 'Accept' : 'Change: accept'}</button>
+              data-testid={`proof-accept-${p.id}`}><CheckCircle2 size={14} aria-hidden="true" /> {p.status === 'pending' ? 'Accept' : 'Change: Accept'}</button>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm text-red-700" onClick={() => setMode('reject')}
-              data-testid={`proof-reject-${p.id}`}><XCircle size={14} aria-hidden="true" /> {p.status === 'pending' ? 'Reject' : 'Change: reject'}</button>
+              data-testid={`proof-reject-${p.id}`}><XCircle size={14} aria-hidden="true" /> {p.status === 'pending' ? 'Reject' : 'Change: Reject'}</button>
           </>
         )}
       </div>
@@ -432,14 +462,14 @@ function ProofReview({ p, declId, onView }) {
           {mode === 'accept' && (
             <div>
               <label htmlFor={`rv-amount-${p.id}`} className="label">Amount accepted (₹)</label>
-              <input id={`rv-amount-${p.id}`} className="input min-h-11 sm:min-h-0 w-40" inputMode="decimal" value={amount}
+              <input id={`rv-amount-${p.id}`} className="input min-h-11 sm:min-h-0 w-40 max-w-full" inputMode="decimal" maxLength={15} value={amount}
                 onChange={(e) => { setAmount(e.target.value); setErrors((x) => ({ ...x, accepted_amount: undefined })) }} {...errProps(`rv-amount-${p.id}`, errors.accepted_amount)} />
               <FieldError id={`rv-amount-${p.id}-error`} text={errors.accepted_amount} />
             </div>
           )}
           <div>
-            <label htmlFor={`rv-note-${p.id}`} className="label">{mode === 'reject' ? 'Why (they see this)' : 'Note (needed when you accept only part)'}</label>
-            <textarea id={`rv-note-${p.id}`} className="input min-h-11" rows={2} value={note}
+            <label htmlFor={`rv-note-${p.id}`} className={`label ${mode === 'reject' ? 'label-req' : ''}`}>{mode === 'reject' ? 'Why (they see this)' : 'Note (needed when you accept only part)'}</label>
+            <textarea id={`rv-note-${p.id}`} className="input min-h-11" rows={2} maxLength={300} value={note}
               onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: undefined })) }} {...errProps(`rv-note-${p.id}`, errors.note)} />
             <FieldError id={`rv-note-${p.id}-error`} text={errors.note} />
           </div>
@@ -448,7 +478,7 @@ function ProofReview({ p, declId, onView }) {
             <button type="button" className={`btn-primary ${mode === 'accept' ? '' : 'bg-red-600 hover:bg-red-700 border-red-600'} min-h-11 sm:min-h-0 text-sm`} onClick={submit} disabled={review.isPending}
               data-testid={`proof-review-save-${p.id}`}>
               {review.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : mode === 'accept' ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />}
-              {mode === 'accept' ? ' Accept' : ' Reject'}
+              {review.isPending ? ' Saving…' : mode === 'accept' ? ' Accept' : ' Reject'}
             </button>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => { setMode(null); setErrors({}); setError('') }}>Cancel</button>
           </div>
@@ -483,10 +513,10 @@ export function TaxDeclarationPage() {
   }
   return (
     <div className="space-y-4" data-testid="taxdecl-page">
-      <Link to="/tax/admin" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0"><ArrowLeft size={14} aria-hidden="true" /> Income tax</Link>
+      <Link to="/tax/admin" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0"><ArrowLeft size={14} aria-hidden="true" /> Income Tax</Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title break-words">{e.name}</h1>
+          <h1 className="page-title [overflow-wrap:anywhere]">{e.name}</h1>
           <p className="text-sm text-slate-600">{[e.employee_code, e.designation, e.department].filter(Boolean).join(' · ')} · {fyText(d.fy)}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <DeclStatusChip status={d.status} testid="taxdecl-status" />
@@ -496,11 +526,11 @@ export function TaxDeclarationPage() {
         </div>
         <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm justify-center flex-1 sm:flex-none" onClick={statement} disabled={busy} data-testid="taxdecl-statement">
-            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />} Tax statement (PDF)
+            {busy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />} Tax Statement (PDF)
           </button>
           {d.regime_locked && !d.regime_unlocked && !unlocking && (
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm justify-center flex-1 sm:flex-none" onClick={() => setUnlocking(true)} data-testid="taxdecl-unlock">
-              <Unlock size={14} aria-hidden="true" /> Unlock the regime
+              <Unlock size={14} aria-hidden="true" /> Unlock the Regime
             </button>
           )}
         </div>
@@ -509,26 +539,26 @@ export function TaxDeclarationPage() {
         <div className="card p-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Unlock the regime?">
           <span>The choice was locked on {dateText(d.dates?.lock)}. Let {e.name} change it once?</span>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 text-sm" onClick={() => unlock.mutate()} disabled={unlock.isPending} data-testid="taxdecl-unlock-yes">
-            {unlock.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Unlock size={14} aria-hidden="true" />} Yes, unlock
+            {unlock.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Unlock size={14} aria-hidden="true" />} Yes, Unlock
           </button>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setUnlocking(false)}>Cancel</button>
         </div>
       )}
       {d.computation && (
         <section className="card p-4 space-y-3" aria-labelledby="taxdecl-figures">
-          <h2 id="taxdecl-figures" className="section-title mb-0">The year under both regimes</h2>
+          <h2 id="taxdecl-figures" className="section-title mb-0">The Year Under Both Regimes</h2>
           <RegimeCards comp={d.computation} value={d.regime} readOnly />
           <Breakdown comp={d.computation} regime={d.regime} />
         </section>
       )}
       <section className="card p-4" aria-labelledby="taxdecl-choices-title">
-        <h2 id="taxdecl-choices-title" className="section-title">What they declared</h2>
+        <h2 id="taxdecl-choices-title" className="section-title">What They Declared</h2>
         <ChoicesSummary d={d} />
       </section>
       <section className="card p-4" aria-labelledby="taxdecl-proofs-title" data-testid="taxdecl-proofs">
         <h2 id="taxdecl-proofs-title" className="section-title mb-0">Proofs</h2>
         <p className="text-xs text-slate-500 mt-0.5">Proof window {dateText(d.dates?.proof_start)} – {dateText(d.dates?.proof_end)}. After it only the amounts you accept count.</p>
-        {byItem.length === 0 ? <p className="text-sm text-slate-500 mt-2">No proofs yet.</p> : (
+        {byItem.length === 0 ? <EmptyState compact icon={Eye} title="No Proofs Yet" text="Proofs they add in the proof window show here for you to check." testid="taxdecl-no-proofs" /> : (
           <div className="space-y-3 mt-2">
             {byItem.map(([k, list]) => (
               <div key={k}>

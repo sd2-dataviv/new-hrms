@@ -57,15 +57,15 @@ test('punch in at the site, take a break, punch out', async ({ page }) => {
   await expect(page.getByTestId('site-status')).toContainText(`You are at QA Site ${tag}`)
   await expect(page.getByTestId('punch-state')).toHaveText('You are punched out')
 
-  await button(page, 'Punch in').click()
+  await button(page, 'Punch In').click()
   await expect(page.getByText(/^Punch in at \d\d:\d\d$/)).toBeVisible()
   await expect(page.getByTestId('punch-state')).toContainText('You are punched in since')
 
-  await button(page, 'Start break').click()
+  await button(page, 'Start Break').click()
   await expect(page.getByTestId('punch-state')).toContainText('You are on a break')
-  await button(page, 'End break').click()
+  await button(page, 'End Break').click()
   await expect(page.getByTestId('punch-state')).toContainText('You are punched in')
-  await button(page, 'Punch out').click()
+  await button(page, 'Punch Out').click()
   await expect(page.getByTestId('punch-state')).toHaveText('You are punched out')
 
   const timeline = page.getByTestId('punch-timeline').getByRole('listitem')
@@ -78,7 +78,7 @@ test('outside a strict site the punch is refused', async ({ page }) => {
   await openPunch(page, FAR)
   await expect(page.getByTestId('site-status')).toContainText('1.4 km from')
   await expect(page.getByTestId('site-status')).toContainText('will be refused')
-  await button(page, 'Punch in').click()
+  await button(page, 'Punch In').click()
   await expect(page.getByText(/1\.4 km from QA Site .*; punches must be made within 200 m/)).toBeVisible()
   await expect(page.getByTestId('punch-state')).toHaveText('You are punched out')
 })
@@ -87,7 +87,7 @@ test('lenient site: the outside punch is flagged and HR sees it', async ({ page,
   expect((await admin.put(`/api/locations/${site.id}`, { data: { geofence_mode: 'lenient' } })).ok()).toBeTruthy()
   await openPunch(page, FAR)
   await expect(page.getByTestId('site-status')).toContainText('flagged to your manager')
-  await button(page, 'Punch in').click()
+  await button(page, 'Punch In').click()
   await expect(page.getByText(/recorded, but flagged/)).toBeVisible()
   await expect(page.getByTestId('punch-timeline')).toContainText('Flagged')
 

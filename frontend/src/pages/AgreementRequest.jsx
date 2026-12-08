@@ -6,7 +6,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import { fmtDay, fmtWhen } from '../components/journeyCommon'
-import { FormError } from '../components/expenseCommon'
+import { FormError, splitErrors } from '../components/expenseCommon'
+import { confirmDiscard, focusFirstError } from '../services/validate'
 import { CheckPdf } from '../components/SigningSeal'
 import {
   EVENT_LABEL, PARTY_LABEL, ROLE_LABEL, SignerBadge, SignerFields, StatusBadge, VERIFIED, downloadPdf, emptySigner, signedText,
@@ -33,17 +34,24 @@ function ReplaceSigner({ r, s, onDone }) {
   const [row, setRow] = useState(() => emptySigner({ role: s.role, party: s.role === 'company' ? 'employee' : s.party }))
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
+  const dirty = !!(row.employee_id || row.candidate_id || row.payee_id || row.name.trim() || row.phone.trim() || row.email.trim())
   const go = useMutation({
     mutationFn: () => api.post(`/api/agreements/${r.id}/signers/${s.id}/replace`, signerBody(row)).then((res) => res.data),
     onSuccess: (d) => { refresh(d); toast.success(`${s.name} replaced`); onDone() },
-    onError: (e) => setErr(errorText(e, 'Could not replace the signer')),
+    onError: (e) => {
+      const x = splitErrors(e, ['name', 'phone', 'email'], 'Could not replace the signer')
+      setErrs(x.fields)
+      setErr(x.text)
+      focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
     const p = signerProblems(row)
     setErrs(p)
     setErr('')
-    if (!Object.keys(p).length) go.mutate()
+    if (Object.keys(p).length) { focusFirstError(); return }
+    go.mutate()
   }
   return (
     <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" onSubmit={submit} noValidate data-testid={`ag-replace-form-${s.id}`}>
@@ -52,9 +60,9 @@ function ReplaceSigner({ r, s, onDone }) {
       <FormError text={err} testid={`ag-replace-error-${s.id}`} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={go.isPending} data-testid={`ag-replace-save-${s.id}`}>
-          {go.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserRoundCog size={15} aria-hidden="true" />} Replace and tell them
+          {go.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserRoundCog size={15} aria-hidden="true" />} Replace and Tell Them
         </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onDone} disabled={go.isPending}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => { if (confirmDiscard(dirty)) onDone() }} disabled={go.isPending}>Cancel</button>
       </div>
     </form>
   )
@@ -90,7 +98,7 @@ function SignerCard({ r, s }) {
         <div className="flex flex-wrap gap-2">
           {s.status === 'waiting' && (
             <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => resend.mutate()} disabled={resend.isPending} data-testid={`ag-resend-${s.id}`}>
-              {resend.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />} {s.party === 'employee' ? 'Remind again' : 'Send a new link'}
+              {resend.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />} {s.party === 'employee' ? 'Remind Again' : 'Send a New Link'}
             </button>
           )}
           <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setReplacing(true)} data-testid={`ag-replace-${s.id}`}>
@@ -116,7 +124,7 @@ function CancelRequest({ r }) {
   if (!open) {
     return (
       <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" onClick={() => setOpen(true)} data-testid="ag-cancel">
-        <Ban size={15} aria-hidden="true" /> Cancel the request
+        <Ban size={15} aria-hidden="true" /> Cancel the Request
       </button>
     )
   }
@@ -128,9 +136,9 @@ function CancelRequest({ r }) {
       <FormError text={err} testid="ag-cancel-error" />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" disabled={go.isPending} data-testid="ag-cancel-yes">
-          {go.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Yes, cancel it
+          {go.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Yes, Cancel It
         </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(false)} disabled={go.isPending}><X size={15} aria-hidden="true" /> No, keep it</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => { if (confirmDiscard(!!reason.trim())) { setOpen(false); setReason('') } }} disabled={go.isPending}><X size={15} aria-hidden="true" /> No, Keep It</button>
       </div>
     </form>
   )
@@ -182,15 +190,15 @@ export default function AgreementRequest({ r }) {
         <div className="flex flex-wrap gap-2">
           {open && (
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => remind.mutate()} disabled={remind.isPending} data-testid="ag-remind">
-              {remind.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <BellRing size={15} aria-hidden="true" />} Remind who must sign now
+              {remind.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <BellRing size={15} aria-hidden="true" />} Remind Who Must Sign Now
             </button>
           )}
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => get('document')} disabled={!!busy} data-testid="ag-doc">
-            {busy === 'document' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} The document as sent
+            {busy === 'document' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} The Document as Sent
           </button>
           {r.status === 'completed' && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => get('final')} disabled={!!busy} data-testid="ag-final">
-              {busy === 'final' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} The signed PDF
+              {busy === 'final' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} The Signed PDF
             </button>
           )}
           {open && <CancelRequest r={r} />}
@@ -199,12 +207,12 @@ export default function AgreementRequest({ r }) {
       </div>
 
       <section className="space-y-2" aria-labelledby="ag-signers-title">
-        <h2 id="ag-signers-title" className="section-title mb-0">Who signs</h2>
+        <h2 id="ag-signers-title" className="section-title mb-0">Who Signs</h2>
         <ol className="space-y-2">{signers.map((s) => <SignerCard key={s.id} r={r} s={s} />)}</ol>
       </section>
 
       <section className="card p-4" aria-labelledby="ag-timeline-title">
-        <h2 id="ag-timeline-title" className="section-title">The record</h2>
+        <h2 id="ag-timeline-title" className="section-title">The Record</h2>
         <ol className="relative border-s-2 border-slate-100 ms-2" data-testid="ag-timeline">
           {(r.events || []).map((ev, i) => (
             <li key={i} className="relative ps-6 pb-3 last:pb-0" data-testid={`ag-event-${ev.kind}`}>

@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { XCircle } from 'lucide-react'
+import { UserPlus, XCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
 import { fmtDay } from '../../components/journeyCommon'
-import { Badge, ConfirmDialog, Empty, cap, money, useVacancyList } from '../../components/hiringCommon'
+import { Badge, ConfirmDialog, cap, money, useVacancyList } from '../../components/hiringCommon'
 
 /* Roadmap 29 F: employees' referrals (HR). GET /api/recruit/channels/referrals?status&vacancy_id   POST /referrals/{id}/close */
 
@@ -42,7 +43,7 @@ export default function Referrals() {
             {Object.entries(REF_STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </div>
-        <div className="min-w-[14rem]">
+        <div className="min-w-0 w-full sm:w-auto sm:min-w-[14rem]">
           <label className="label" htmlFor="ref-vacancy">Vacancy</label>
           <select id="ref-vacancy" className="input" value={vacancy} onChange={(e) => setVacancy(e.target.value)} data-testid="ref-vacancy-filter">
             <option value="">All vacancies</option>
@@ -52,10 +53,12 @@ export default function Referrals() {
         <p className="text-xs text-slate-500 flex-1 min-w-[14rem]">The bonus is added to the referrer's payroll once the joiner has stayed the waiting days (Hiring → Settings). Closing a referral takes back a bonus not yet paid.</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : rows.length === 0 ? (
-        <Empty testid="ref-empty">{status || vacancy ? 'No referrals match.' : 'No referrals yet. Employees refer people from Jobs & referrals.'}</Empty>
+        <div className="card">{status || vacancy
+          ? <EmptyState icon={UserPlus} testid="ref-empty" title="No Referrals Match" text="Try another status or vacancy." />
+          : <EmptyState icon={UserPlus} testid="ref-empty" title="No Referrals Yet" text="Employees refer people from Jobs & Referrals; their referrals show here." />}</div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[860px]" data-testid="ref-table">
+          <table className="w-full min-w-[860px] text-sm" data-testid="ref-table">
             <thead className="table-head"><tr>
               {['Person', 'Job', 'Referred by', 'Where they are', 'Status', 'Bonus', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-3 text-start font-medium">{h}</th>)}
             </tr></thead>
@@ -64,12 +67,12 @@ export default function Referrals() {
                 const [label, tone] = REF_STATUS[r.status] || [cap(r.status), 'slate']
                 return (
                   <tr key={r.id} data-testid="ref-row" className="align-top">
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 max-w-[16rem] [overflow-wrap:anywhere]">
                       {r.applicant_id ? <Link className="font-medium text-slate-900 hover:text-brand-700" to={`/hiring/applicants/${r.applicant_id}${r.application_id ? `?application=${r.application_id}` : ''}`}>{r.name || '—'}</Link> : r.name}
                       <span className="block text-xs text-slate-500">{fmtDay(r.created_at)}</span>
                       {r.note && <span className="block text-xs text-slate-600 break-words max-w-xs">“{r.note}”</span>}
                     </td>
-                    <td className="px-4 py-3"><Link className="hover:text-brand-700" to={`/hiring/vacancies/${r.vacancy_id}`}><span className="font-mono text-xs" dir="ltr">{r.code}</span> {r.job}</Link></td>
+                    <td className="px-4 py-3 max-w-[14rem] [overflow-wrap:anywhere]"><Link className="hover:text-brand-700" to={`/hiring/vacancies/${r.vacancy_id}`}><span className="font-mono text-xs" dir="ltr">{r.code}</span> {r.job}</Link></td>
                     <td className="px-4 py-3">{r.referrer || '—'}</td>
                     <td className="px-4 py-3">{r.where}</td>
                     <td className="px-4 py-3"><Badge tone={tone}>{label}</Badge></td>
@@ -90,7 +93,7 @@ export default function Referrals() {
         </div>
       )}
       {closing && (
-        <ConfirmDialog title={`Close the referral of ${closing.name}?`} confirmLabel="Close it" danger busy={close.isPending}
+        <ConfirmDialog title={`Close the referral of ${closing.name}?`} confirmLabel="Close It" danger busy={close.isPending}
           onConfirm={() => close.mutate(closing)} onClose={() => setClosing(null)} testid="ref-close-confirm">
           <p>No bonus is paid for it.{closing.status === 'bonus_due' ? ' The bonus already added to payroll is taken back (if that month is not final).' : ''} The application itself stays in the pipeline.</p>
         </ConfirmDialog>

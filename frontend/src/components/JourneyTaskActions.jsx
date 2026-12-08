@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
+import { focusFirstError } from '../services/validate'
 import { CustomFieldInputs, useCustomFields } from './CustomFields'
 import LoadError from './LoadError'
 import { timeAgo } from '../pages/Inbox'
@@ -24,8 +25,8 @@ import { assetMetaQuery } from './assetCommon'
 const FILE_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
 const MAX_FILE = 10 * 1024 * 1024
 const DONE_LABEL = {
-  checklist: 'Mark done', acknowledge: 'I accept', issue_ppe: 'Issue PPE', issue_asset: 'Issue', upload: 'Mark done',
-  form: 'Save and mark done', letter: 'Mark done', webhook: 'Run now', whatsapp: 'Run now', assign_course: 'Run now',
+  checklist: 'Mark Done', acknowledge: 'I Accept', issue_ppe: 'Issue PPE', issue_asset: 'Issue', upload: 'Mark Done',
+  form: 'Save and Mark Done', letter: 'Mark Done', webhook: 'Run Now', whatsapp: 'Run Now', assign_course: 'Run Now',
 }
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there'
 
@@ -118,6 +119,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
     const text = errorText(e, fallback)
     setError(Object.keys(mapped).length && !hidden.length ? '' : text)
     toast.error(text)
+    focusFirstError()
   }
   const clear = () => { setErrors({}); setError('') }
 
@@ -212,18 +214,18 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
     }
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     done.mutate({ note: note.trim() || null, values: vals })
   }
   const submitSkip = (e) => {
     e.preventDefault()
-    if (!skipNote.trim()) { setErrors({ skip: 'Say why it is skipped.' }); return }
+    if (!skipNote.trim()) { setErrors({ skip: 'Say why it is skipped.' }); focusFirstError(); return }
     clear()
     skip.mutate(skipNote.trim())
   }
   const submitAssign = (e) => {
     e.preventDefault()
-    if (!assignee) { setErrors({ assignee_id: 'Choose who should do it.' }); return }
+    if (!assignee) { setErrors({ assignee_id: 'Choose who should do it.' }); focusFirstError(); return }
     clear()
     reassign.mutate(Number(assignee))
   }
@@ -233,7 +235,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
   const hrReopen = isHR && (t.status === 'done' || t.status === 'skipped')
   const hrAssign = isHR && isOpen
   if (!mayDo && !hrReopen && !hrAssign) return null
-  const doneLabel = DONE_LABEL[t.type] || 'Mark done'
+  const doneLabel = DONE_LABEL[t.type] || 'Mark Done'
   const skipErr = errors.skip || (panel === 'skip' ? errors.note : '')
   const noteErr = panel === 'skip' ? '' : errors.note
 
@@ -268,7 +270,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
               <ul className="space-y-2">
                 {items.map((it, k) => (
                   <li key={`${it.item}-${k}`} className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-slate-800 min-w-[9rem] flex-1">{it.item}{Number(it.quantity) > 1 ? ` × ${it.quantity}` : ''}</span>
+                    <span className="text-sm text-slate-800 min-w-0 basis-36 flex-1 [overflow-wrap:anywhere]">{it.item}{Number(it.quantity) > 1 ? ` × ${it.quantity}` : ''}</span>
                     <label htmlFor={`jt-size-${id}-${k}`} className="sr-only">Size for {it.item}</label>
                     <input id={`jt-size-${id}-${k}`} className="input w-32 min-h-11 sm:min-h-0" maxLength={20} placeholder="Size" value={sizes[k] || ''}
                       onChange={(e) => setSizes((s) => { const n = [...s]; n[k] = e.target.value; return n })} />
@@ -308,7 +310,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
                     {!inRegister && <Laptop size={13} aria-hidden="true" />} {inRegister ? 'Not in the register? Type the tag' : 'Asset tag or serial number'}
                   </label>
                   <input id={`jt-asset-${id}`} className="input min-h-11 sm:min-h-0" maxLength={60} dir="ltr" placeholder="e.g. LAP-0142"
-                    value={asset} onChange={(e) => setAsset(e.target.value)} {...errProps(`jt-asset-${id}`, errors['values.asset_tag'])} />
+                    value={asset} onChange={(e) => { setAsset(e.target.value); setErrors((er) => ({ ...er, 'values.asset_tag': undefined, 'values.asset_id': undefined })) }} {...errProps(`jt-asset-${id}`, errors['values.asset_tag'])} />
                   <FieldError id={`jt-asset-${id}-error`} text={errors['values.asset_tag']} />
                 </div>
               )}
@@ -344,7 +346,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
               <p className="text-xs text-slate-500">Make the letter under <Link to="/documents" className="text-brand-700 hover:underline">Documents</Link>, then (optionally) enter its number here.</p>
               <label htmlFor={`jt-doc-${id}`} className="label mt-2">Document number <span className="font-normal text-slate-400">(optional)</span></label>
               <input id={`jt-doc-${id}`} className="input w-40 min-h-11 sm:min-h-0" inputMode="numeric" dir="ltr" value={docId}
-                onChange={(e) => setDocId(e.target.value)} {...errProps(`jt-doc-${id}`, errors['values.document_id'])} />
+                onChange={(e) => { setDocId(e.target.value); setErrors((er) => ({ ...er, 'values.document_id': undefined })) }} {...errProps(`jt-doc-${id}`, errors['values.document_id'])} />
               <FieldError id={`jt-doc-${id}-error`} text={errors['values.document_id']} />
             </div>
           )}
@@ -388,7 +390,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
 
           <div>
             <label htmlFor={`jt-note-${id}`} className="label">Note <span className="font-normal text-slate-400">(optional)</span></label>
-            <input id={`jt-note-${id}`} className="input min-h-11 sm:min-h-0" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)}
+            <input id={`jt-note-${id}`} className="input min-h-11 sm:min-h-0" maxLength={1000} value={note} onChange={(e) => { setNote(e.target.value); setErrors((er) => ({ ...er, note: undefined })) }}
               placeholder={t.type === 'checklist' ? 'e.g. Card number 1042' : ''} {...errProps(`jt-note-${id}`, noteErr)} />
             <FieldError id={`jt-note-${id}-error`} text={noteErr} />
           </div>
@@ -402,7 +404,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
             {canRetry && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={busy} data-testid={`jt-retry-${id}`}
                 aria-label={`Retry ${t.title}`} onClick={() => { clear(); retry.mutate() }}>
-                {retry.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Retry now
+                {retry.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Retry Now
               </button>
             )}
             {canSkip && (
@@ -440,18 +442,18 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
 
       {panel === 'skip' && canSkip && (
         <form onSubmit={submitSkip} className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" noValidate data-testid={`jt-skip-form-${id}`}>
-          <label htmlFor={`jt-skip-${id}`} className="label">
-            Why skip it? <span className="font-normal text-slate-400">(required{t.required ? '; this is a required step' : ''})</span>
+          <label htmlFor={`jt-skip-${id}`} className="label label-req">
+            Why skip it?{t.required && <span className="font-normal text-slate-400"> (this is a required step)</span>}
           </label>
           <input id={`jt-skip-${id}`} className="input min-h-11 sm:min-h-0" maxLength={1000} autoFocus value={skipNote}
             placeholder="e.g. Already has safety shoes from the agency"
-            onChange={(e) => setSkipNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setPanel(null) }}
+            onChange={(e) => { setSkipNote(e.target.value); setErrors((er) => ({ ...er, skip: undefined, note: undefined })) }} onKeyDown={(e) => { if (e.key === 'Escape') setPanel(null) }}
             {...errProps(`jt-skip-${id}`, skipErr)} />
           <FieldError id={`jt-skip-${id}-error`} text={skipErr} />
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setPanel(null)}>Cancel</button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} aria-label={`Confirm skip ${t.title}`}>
-              {skip.isPending ? <Loader2 size={15} className="animate-spin" /> : <SkipForward size={15} />} Skip step
+              {skip.isPending ? <Loader2 size={15} className="animate-spin" /> : <SkipForward size={15} />} Skip Step
             </button>
           </div>
         </form>
@@ -459,9 +461,9 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
 
       {panel === 'assign' && hrAssign && (
         <form onSubmit={submitAssign} className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" noValidate data-testid={`jt-assign-form-${id}`}>
-          <label htmlFor={`jt-assign-${id}`} className="label">Who should do it</label>
+          <label htmlFor={`jt-assign-${id}`} className="label label-req">Who should do it</label>
           <select id={`jt-assign-${id}`} className="input min-h-11 sm:min-h-0" value={assignee} disabled={people.isLoading}
-            onChange={(e) => setAssignee(e.target.value)} {...errProps(`jt-assign-${id}`, errors.assignee_id)}>
+            onChange={(e) => { setAssignee(e.target.value); setErrors((er) => ({ ...er, assignee_id: undefined })) }} {...errProps(`jt-assign-${id}`, errors.assignee_id)}>
             <option value="">{people.isLoading ? 'Loading people…' : 'Choose a person'}</option>
             {(people.data || []).filter((p) => p.id !== t.assignee?.id).map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}</option>)}
           </select>
@@ -479,7 +481,7 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
 
       {error && (
         <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid={`jt-error-${id}`}>
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {error}
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" /> <span className="min-w-0 break-words">{error}</span>
         </p>
       )}
     </div>
@@ -548,7 +550,7 @@ export function TaskEvidence({ task, fieldLabels = {} }) {
         <div>
           <button type="button" onClick={download} disabled={downloading} aria-label={`Download ${ev.file.name}`} data-testid={`jt-file-link-${t.id}`}
             className="inline-flex items-center gap-1.5 font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0 disabled:opacity-60">
-            {downloading ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {ev.file.name}
+            {downloading ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} <span className="min-w-0 [overflow-wrap:anywhere]">{ev.file.name}</span>
           </button>
           {dlError && <p className="text-red-700" role="alert">{dlError}</p>}
         </div>

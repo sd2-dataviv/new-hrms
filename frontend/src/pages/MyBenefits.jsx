@@ -7,11 +7,13 @@ import { money } from '../services/money'
 import { errorText, fieldErrors } from '../services/errors'
 import LoadError from '../components/LoadError'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { checkForm, focusFirstError, confirmDiscard, invalidProps } from '../services/validate'
 import { FieldError, errProps, safeUrl, todayIso } from '../components/journeyCommon'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { dateText, downloadFile } from '../components/taxCommon'
 import { useAuth } from '../context/AuthContext'
-import { Chip, ChangeChip, PremiumTable, ACTIONS, EVENTS, membersText, reasonText, periodText, sumInsuredText } from '../components/Benefits'
+import { Chip, ChangeChip, PremiumTable, ACTIONS, EVENTS, membersText, reasonText, periodText, sumInsuredText, depsProblem } from '../components/Benefits'
 
 /* Roadmap 28 M: my group insurance (/benefits): who is covered, what it costs, the e-card, joining and changes, my family. */
 
@@ -38,7 +40,7 @@ export default function MyBenefits() {
   return (
     <div className="space-y-4 max-w-4xl" data-testid="benefits-page">
       <div className="min-w-0">
-        <h1 className="page-title flex items-center gap-2"><HeartPulse size={22} className="text-brand-600" aria-hidden="true" /> My benefits</h1>
+        <h1 className="page-title flex items-center gap-2"><HeartPulse size={22} className="text-brand-600" aria-hidden="true" /> My Benefits</h1>
         <p className="text-sm text-slate-500 mt-0.5">Your group insurance: who is covered, what it costs, your e-card and how to claim.</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError || !d ? (
@@ -46,7 +48,7 @@ export default function MyBenefits() {
       ) : (
         <>
           {!d.plans?.length ? (
-            <p className="card p-4 text-sm text-slate-500" data-testid="my-benefits-none">No insurance plan covers you yet. Add your family below so they are ready when one does.</p>
+            <div className="card"><EmptyState icon={HeartPulse} title="No Insurance Plan Yet" text="No insurance plan covers you yet. Add your family below so they are ready when one does." testid="my-benefits-none" /></div>
           ) : d.plans.map((p) => <PlanCard key={p.id} p={p} d={d} cur={cur} />)}
           <MyFamily deps={d.dependants || []} relations={d.relations || {}} />
           {d.changes?.length > 0 && <MyRequests rows={d.changes} />}
@@ -79,7 +81,7 @@ function PlanCard({ p, d, cur }) {
   const claim = safeUrl(p.claim_url)
   const tid = `my-plan-${p.id}`
   return (
-    <section className="card p-5 space-y-4" data-testid={tid} aria-labelledby={`${tid}-title`}>
+    <section className="card p-4 sm:p-5 space-y-4" data-testid={tid} aria-labelledby={`${tid}-title`}>
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip tone="bg-brand-50 text-brand-700">{p.kind_label}</Chip>
@@ -87,8 +89,8 @@ function PlanCard({ p, d, cur }) {
           <Chip>{p.mandatory ? 'Company plan' : 'Optional'}</Chip>
           {p.window_open && <Chip tone="bg-amber-50 text-amber-800">Window open until {dateText(p.window_to)}</Chip>}
         </div>
-        <h2 id={`${tid}-title`} className="font-semibold text-slate-900">{p.name}</h2>
-        <p className="text-xs text-slate-500">{[p.insurer, p.policy_no && `Policy ${p.policy_no}`].filter(Boolean).join(' · ')}</p>
+        <h2 id={`${tid}-title`} className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{p.name}</h2>
+        <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{[p.insurer, p.policy_no && `Policy ${p.policy_no}`].filter(Boolean).join(' · ')}</p>
       </div>
 
       <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2 text-sm">
@@ -136,13 +138,13 @@ function PlanCard({ p, d, cur }) {
             <p className="text-amber-900">{membersText(pending.preview.members)} · you pay <span dir="ltr">{fmt(pending.preview.employee)}</span> a year</p>
           )}
           <button type="button" className="btn-secondary text-xs" disabled={cancel.isPending} onClick={() => cancel.mutate()} data-testid={`${tid}-cancel`}>
-            {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Cancel the request</button>
+            {cancel.isPending ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Cancel the Request</button>
         </div>
       ) : open ? (
         <ChangePanel p={p} deps={d.dependants || []} events={d.events || Object.keys(EVENTS)} cur={cur} onDone={() => setOpen(false)} />
       ) : (
         <button type="button" className="btn-primary" onClick={() => setOpen(true)} data-testid={`${tid}-open`}>
-          <Users size={15} aria-hidden="true" /> {e ? 'Change / life event' : 'Enrol / change'}
+          <Users size={15} aria-hidden="true" /> {e ? 'Change / Life Event' : 'Enrol / Change'}
         </button>
       )}
     </section>
@@ -161,6 +163,8 @@ function ChangePanel({ p, deps, events, cur, onDone }) {
   }))
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const [leaving, setLeaving] = useState(false)
+  const [start] = useState(() => JSON.stringify(f))
+  const close = () => { if (confirmDiscard(JSON.stringify(f) !== start)) onDone() }
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const ids = [...f.dependant_ids].sort((a, b) => a - b)
   const [pk, setPk] = useState({ ids: ids.join(','), top: f.top_up })
@@ -185,10 +189,16 @@ function ChangePanel({ p, deps, events, cur, onDone }) {
       toast.success(c.status === 'approved' ? 'Done' : c.action === 'leave' ? 'Sent: HR will take you off the plan' : 'Sent to HR to approve')
       onDone()
     },
-    onError: (err) => setErrs(splitErrors(err, ['reason', 'event', 'event_date', 'dependant_ids', 'top_up', 'note'], 'Could not send the request')),
+    onError: (err) => { setErrs(splitErrors(err, ['reason', 'event', 'event_date', 'dependant_ids', 'top_up', 'note'], 'Could not send the request')); focusFirstError() },
   })
   const send = (action) => {
-    if (f.reason === 'life_event' && !f.event_date) { setErrs({ fields: { event_date: 'The date of the event' }, text: '' }); document.getElementById(`mb-date-${p.id}`)?.focus(); return }
+    const bad = checkForm(f, {
+      event_date: f.reason === 'life_event' ? { required: true, requiredText: 'The date of the event', notFuture: true } : {},
+      note: { max: 300 },
+    })
+    const depBad = action !== 'leave' && depsProblem(p.dependants, active.filter((x) => f.dependant_ids.includes(x.id)))
+    if (depBad) bad.dependant_ids = depBad
+    if (Object.keys(bad).length) { setErrs({ fields: bad, text: '' }); focusFirstError(); return }
     setErrs({ fields: {}, text: '' })
     ask.mutate(action)
   }
@@ -202,7 +212,7 @@ function ChangePanel({ p, deps, events, cur, onDone }) {
     life_event: `A life event (within ${p.life_event_days} days)`,
   }
   return (
-    <form className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-4" noValidate aria-label={`Enrol or change: ${p.name}`}
+    <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-4" noValidate aria-label={`Enrol or change: ${p.name}`}
       onSubmit={(x) => { x.preventDefault(); send(e ? 'change' : 'enrol') }} data-testid={`my-plan-form-${p.id}`}>
       <fieldset>
         <legend className="label">Why now</legend>
@@ -225,7 +235,7 @@ function ChangePanel({ p, deps, events, cur, onDone }) {
             <FieldError id={`${id('event')}-error`} text={fe.event} />
           </div>
           <div>
-            <label className="label" htmlFor={id('date')}>On</label>
+            <label className="label label-req" htmlFor={id('date')}>On</label>
             <input id={id('date')} type="date" className="input" max={todayIso()} value={f.event_date} onChange={(x) => set('event_date', x.target.value)} disabled={busy} {...errProps(id('date'), fe.event_date)} />
             <FieldError id={`${id('date')}-error`} text={fe.event_date} />
           </div>
@@ -238,8 +248,8 @@ function ChangePanel({ p, deps, events, cur, onDone }) {
           <div className="flex flex-wrap gap-x-5 gap-y-1">
             {active.map((x) => (
               <label key={x.id} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={f.dependant_ids.includes(x.id)} onChange={() => toggle(x.id)} disabled={busy} data-testid={`mb-dep-${p.id}-${x.id}`} />
-                {x.name} <span className="text-xs text-slate-500">{x.relation_label}{x.age != null ? ` · ${x.age} y` : ''}</span>
+                <input type="checkbox" checked={f.dependant_ids.includes(x.id)} onChange={() => toggle(x.id)} disabled={busy} data-testid={`mb-dep-${p.id}-${x.id}`} {...invalidProps(id('deps'), fe.dependant_ids)} />
+                <span className="[overflow-wrap:anywhere]">{x.name}</span> <span className="text-xs text-slate-500">{x.relation_label}{x.age != null ? ` · ${x.age} y` : ''}</span>
               </label>
             ))}
           </div>
@@ -269,18 +279,18 @@ function ChangePanel({ p, deps, events, cur, onDone }) {
       <FormError text={errs.text} testid={`my-plan-error-${p.id}`} />
       <div className="flex flex-wrap gap-2 justify-end">
         {e && !p.mandatory && (leaving ? (
-          <span className="flex items-center gap-2 text-sm me-auto">Leave {p.name}?
+          <span className="flex flex-wrap items-center gap-2 text-sm me-auto">Leave {p.name}?
             <button type="button" className="btn-primary text-xs bg-red-600 hover:bg-red-700" disabled={busy} onClick={() => send('leave')} data-testid={`my-plan-leave-yes-${p.id}`}>
-              {busy && ask.variables === 'leave' ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Yes, leave</button>
+              {busy && ask.variables === 'leave' ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Yes, Leave</button>
             <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => setLeaving(false)}>No</button>
           </span>
         ) : (
           <button type="button" className="btn-secondary text-red-700 me-auto" disabled={busy} onClick={() => setLeaving(true)} data-testid={`my-plan-leave-${p.id}`}>
-            <LogOut size={15} aria-hidden="true" /> Leave this plan</button>
+            <LogOut size={15} aria-hidden="true" /> Leave This Plan</button>
         ))}
-        <button type="button" className="btn-secondary" onClick={onDone} disabled={busy}><X size={15} aria-hidden="true" /> Close</button>
+        <button type="button" className="btn-secondary" onClick={close} disabled={busy}><X size={15} aria-hidden="true" /> Close</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid={`my-plan-send-${p.id}`}>
-          {busy && ask.variables !== 'leave' ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} Send to HR
+          {busy && ask.variables !== 'leave' ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} {busy && ask.variables !== 'leave' ? 'Sending…' : 'Send to HR'}
         </button>
       </div>
     </form>
@@ -300,29 +310,29 @@ function MyFamily({ deps, relations }) {
     onError: (err) => toast.error(errorText(err, 'Could not remove them')),
   })
   return (
-    <section className="card p-5 space-y-3" data-testid="my-family" aria-labelledby="my-family-title">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="me-auto">
-          <h2 id="my-family-title" className="font-semibold text-slate-900 flex items-center gap-2"><Users size={17} className="text-brand-600" aria-hidden="true" /> My family</h2>
+    <section className="card p-4 sm:p-5 space-y-3" data-testid="my-family" aria-labelledby="my-family-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="my-family-title" className="font-semibold text-slate-900 flex items-center gap-2"><Users size={17} className="text-brand-600" aria-hidden="true" /> My Family</h2>
           <p className="text-xs text-slate-500">The people you can cover. Removing someone here does not take them off a plan: ask for a change.</p>
         </div>
         {!edit && (
           <button type="button" className="btn-secondary text-sm" onClick={() => setEdit('new')} data-testid="my-family-add">
-            <Plus size={14} aria-hidden="true" /> Add someone</button>
+            <Plus size={14} aria-hidden="true" /> Add Someone</button>
         )}
       </div>
-      {edit === 'new' && <DependantForm relations={relations} onDone={() => setEdit(null)} />}
-      {!active.length ? (edit !== 'new' && <p className="text-sm text-slate-400" data-testid="my-family-empty">Nobody added yet.</p>) : (
+      {edit === 'new' && <DependantForm relations={relations} others={active} onDone={() => setEdit(null)} />}
+      {!active.length ? (edit !== 'new' && <EmptyState compact icon={Users} title="No Family Added Yet" text="Add your spouse, children or parents with Add Someone so a plan can cover them." testid="my-family-empty" />) : (
         <ul className="divide-y divide-slate-100" data-testid="my-family-list">
           {active.map((x) => (
             <li key={x.id} className="py-2" data-testid={`my-family-${x.id}`}>
-              {edit?.id === x.id ? <DependantForm dep={x} relations={relations} onDone={() => setEdit(null)} /> : (
+              {edit?.id === x.id ? <DependantForm dep={x} relations={relations} others={active} onDone={() => setEdit(null)} /> : (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span className="font-medium text-slate-900">{x.name}</span>
+                  <span className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{x.name}</span>
                   <span className="text-slate-600">{x.relation_label}</span>
                   <span className="text-xs text-slate-500 flex-1 min-w-[8rem]">{x.date_of_birth ? `Born ${dateText(x.date_of_birth)}${x.age != null ? ` · ${x.age} years` : ''}` : 'No date of birth'}</span>
                   {removing === x.id ? (
-                    <span className="flex items-center gap-2">Remove {x.name}?
+                    <span className="flex flex-wrap items-center gap-2">Remove {x.name}?
                       <button type="button" className="btn-primary text-xs bg-red-600 hover:bg-red-700" disabled={remove.isPending} onClick={() => remove.mutate(x)} data-testid={`my-family-remove-yes-${x.id}`}>
                         {remove.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Yes</button>
                       <button type="button" className="btn-secondary text-xs" disabled={remove.isPending} onClick={() => setRemoving(null)}>No</button>
@@ -343,7 +353,16 @@ function MyFamily({ deps, relations }) {
   )
 }
 
-function DependantForm({ dep, relations, onDone }) {
+// A child is covered up to 25 (services/benefits.py DEFAULT_DEPENDANTS): born after this day
+const CHILD_AGE = 25
+function childDobMin() {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - CHILD_AGE - 1)
+  d.setDate(d.getDate() + 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function DependantForm({ dep, relations, others = [], onDone }) {
   const qc = useQueryClient()
   const rels = Object.entries(relations)
   const [f, setF] = useState(() => ({ name: dep?.name || '', relation: dep?.relation || rels[0]?.[0] || 'spouse', date_of_birth: dep?.date_of_birth || '', gender: dep?.gender || '' }))
@@ -355,12 +374,21 @@ function DependantForm({ dep, relations, onDone }) {
       return (dep ? api.put(`/api/benefits/me/dependants/${dep.id}`, body) : api.post('/api/benefits/me/dependants', body)).then((r) => r.data)
     },
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: KEY }); toast.success(`${x.name} saved`); onDone() },
-    onError: (err) => setErrs(splitErrors(err, ['name', 'relation', 'date_of_birth', 'gender'], 'Could not save')),
+    onError: (err) => { setErrs(splitErrors(err, ['name', 'relation', 'date_of_birth', 'gender'], 'Could not save them')); focusFirstError() },
   })
   const pre = `fam-${dep?.id || 'new'}`
+  const [start] = useState(() => JSON.stringify(f))
+  const cancel = () => { if (confirmDiscard(JSON.stringify(f) !== start)) onDone() }
+  const minChild = childDobMin()
   const submit = (e) => {
     e.preventDefault()
-    if (f.name.trim().length < 2) { setErrs({ fields: { name: 'Their name' }, text: '' }); document.getElementById(`${pre}-name`)?.focus(); return }
+    const bad = checkForm(f, {
+      name: { required: true, requiredText: 'Their name', min: 2, max: 120 },
+      relation: { required: true, label: 'The relation' },
+      date_of_birth: { notFuture: true, ...(f.relation === 'child' ? { minDate: minChild, minDateText: `Children up to ${CHILD_AGE} years` } : {}) },
+    })
+    if (!bad.relation && f.relation === 'spouse' && others.some((x) => x.relation === 'spouse' && x.id !== dep?.id)) bad.relation = 'You have a spouse listed already'
+    if (Object.keys(bad).length) { setErrs({ fields: bad, text: '' }); focusFirstError(); return }
     setErrs({ fields: {}, text: '' })
     save.mutate()
   }
@@ -368,14 +396,14 @@ function DependantForm({ dep, relations, onDone }) {
   const busy = save.isPending
   return (
     <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" noValidate onSubmit={submit} aria-label={dep ? `Edit ${dep.name}` : 'Add a family member'} data-testid="my-family-form">
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <label className="label" htmlFor={`${pre}-name`}>Name</label>
+          <label className="label label-req" htmlFor={`${pre}-name`}>Name</label>
           <input id={`${pre}-name`} className="input" maxLength={120} value={f.name} onChange={(e) => set('name', e.target.value)} disabled={busy} {...errProps(`${pre}-name`, fe.name)} data-testid="my-family-name" />
           <FieldError id={`${pre}-name-error`} text={fe.name} />
         </div>
         <div>
-          <label className="label" htmlFor={`${pre}-relation`}>Relation</label>
+          <label className="label label-req" htmlFor={`${pre}-relation`}>Relation</label>
           <select id={`${pre}-relation`} className="input" value={f.relation} onChange={(e) => set('relation', e.target.value)} disabled={busy} {...errProps(`${pre}-relation`, fe.relation)} data-testid="my-family-relation">
             {rels.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
@@ -383,7 +411,7 @@ function DependantForm({ dep, relations, onDone }) {
         </div>
         <div>
           <label className="label" htmlFor={`${pre}-dob`}>Date of birth</label>
-          <input id={`${pre}-dob`} type="date" className="input" max={todayIso()} value={f.date_of_birth} onChange={(e) => set('date_of_birth', e.target.value)} disabled={busy} {...errProps(`${pre}-dob`, fe.date_of_birth)} data-testid="my-family-dob" />
+          <input id={`${pre}-dob`} type="date" className="input" max={todayIso()} min={f.relation === 'child' ? minChild : undefined} value={f.date_of_birth} onChange={(e) => set('date_of_birth', e.target.value)} disabled={busy} {...errProps(`${pre}-dob`, fe.date_of_birth)} data-testid="my-family-dob" />
           <FieldError id={`${pre}-dob-error`} text={fe.date_of_birth} />
         </div>
         <div>
@@ -399,9 +427,9 @@ function DependantForm({ dep, relations, onDone }) {
       </div>
       <FormError text={errs.text} testid="my-family-error" />
       <div className="flex gap-2 justify-end">
-        <button type="button" className="btn-secondary text-sm" onClick={onDone} disabled={busy}><X size={14} aria-hidden="true" /> Cancel</button>
+        <button type="button" className="btn-secondary text-sm" onClick={cancel} disabled={busy}><X size={14} aria-hidden="true" /> Cancel</button>
         <button type="submit" className="btn-primary text-sm" disabled={busy} data-testid="my-family-save">
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} aria-hidden="true" />} Save</button>
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   )
@@ -411,13 +439,13 @@ function DependantForm({ dep, relations, onDone }) {
 
 function MyRequests({ rows }) {
   return (
-    <section className="card p-5 space-y-2" data-testid="my-benefit-requests" aria-labelledby="my-benefit-requests-title">
-      <h2 id="my-benefit-requests-title" className="font-semibold text-slate-900">My requests</h2>
+    <section className="card p-4 sm:p-5 space-y-2" data-testid="my-benefit-requests" aria-labelledby="my-benefit-requests-title">
+      <h2 id="my-benefit-requests-title" className="font-semibold text-slate-900">My Requests</h2>
       <ul className="divide-y divide-slate-100">
         {rows.map((c) => (
           <li key={c.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2 text-sm" data-testid={`my-benefit-request-${c.id}`}>
             <span className="text-slate-500 whitespace-nowrap">{dateText(c.created_at)}</span>
-            <span className="font-medium text-slate-900">{c.plan}</span>
+            <span className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{c.plan}</span>
             <span className="text-slate-700">{ACTIONS[c.action] || c.action}</span>
             <ChangeChip status={c.status} testid={`my-benefit-request-status-${c.id}`} />
             <span className="flex-1 min-w-[10rem] text-xs text-slate-500 space-y-0.5">

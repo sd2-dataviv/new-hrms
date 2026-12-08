@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from app.models.department import Department
 from app.models.payroll import PayrollRecord
 from fastapi import HTTPException
 
@@ -261,6 +262,7 @@ def oct_pay(db, emp):
 
 def test_no_change_pays_exactly_as_before(db, no_letters):
     hr, boss, ravi, other = team(db)
+    db.add(Department(name="Paint", is_active=True))           # 37 B3
     twin = make_employee(db, "Twin")
     twin.monthly_salary = 31_000.0
     db.commit()

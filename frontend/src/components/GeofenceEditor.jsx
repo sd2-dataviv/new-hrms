@@ -3,6 +3,9 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { LocateFixed, Pentagon, Trash2, Loader2 } from 'lucide-react'
 import { fmtDistance } from '../services/geo'
+import { focusFirstError, invalidProps } from '../services/validate'
+
+const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
 
 const INDIA = [20.59, 78.96]
 const MODES = [
@@ -29,6 +32,7 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
   }))
   const [drawing, setDrawing] = useState(false)
   const [locating, setLocating] = useState(false)
+  const [errors, setErrors] = useState({})
   const mapEl = useRef(null)
   const map = useRef(null)
   const layers = useRef(null)
@@ -115,19 +119,32 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
       latitude = round7(polygon.reduce((s, p) => s + p[0], 0) / polygon.length)
       longitude = round7(polygon.reduce((s, p) => s + p[1], 0) / polygon.length)
     }
+    // routers/locations.py GeofenceFields: both or neither, -90..90 / -180..180, 20 m to 50 km, 3-100 corners
+    const errs = {}
+    const lat = num(latitude)
+    const lng = num(longitude)
+    const r = num(f.radius_m)
+    if ((lat == null) !== (lng == null)) errs[lat == null ? 'latitude' : 'longitude'] = 'Set both latitude and longitude, or neither'
+    if (lat != null && (lat < -90 || lat > 90)) errs.latitude = 'From -90 to 90'
+    if (lng != null && (lng < -180 || lng > 180)) errs.longitude = 'From -180 to 180'
+    if (f.radius_m !== '' && (r == null || !Number.isInteger(r) || r < 20 || r > 50000)) errs.radius_m = 'A whole number of metres, 20 to 50,000'
+    if (f.polygon.length > 100) errs.polygon = 'A site area needs 3 to 100 corner points'
+    if (f.geofence_mode !== 'off' && lat == null && !polygon.length) errs.latitude = errs.latitude || "Set the site's position on the map before turning the geofence on"
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     onSave({
       latitude: num(latitude), longitude: num(longitude), radius_m: num(f.radius_m) ?? 200,
       polygon, geofence_mode: f.geofence_mode, geofence_applies_to: f.geofence_applies_to,
     })
   }
 
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors({}) }
   const area = f.polygon.length >= 3
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 p-4" data-testid="geofence-editor">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-800">Geofence: {location.name}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-800 min-w-0 [overflow-wrap:anywhere]">Geofence: {location.name}</h3>
         <p className="text-xs text-slate-500">
           {drawing ? 'Click the map to add corners of the site area.' : 'Click the map (or drag the dot) to set the site centre.'}
         </p>
@@ -136,38 +153,42 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
 
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={useMyLocation} className="btn-secondary text-xs">
-          {locating ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />} Use my location
+          {locating ? <Loader2 size={14} className="animate-spin" /> : <LocateFixed size={14} />} Use My Location
         </button>
         <button type="button" onClick={() => setDrawing((d) => !d)}
           className={`btn-secondary text-xs ${drawing ? 'ring-2 ring-brand-500' : ''}`} aria-pressed={drawing}>
-          <Pentagon size={14} /> {drawing ? 'Done drawing' : 'Draw site area'}
+          <Pentagon size={14} /> {drawing ? 'Done Drawing' : 'Draw Site Area'}
         </button>
         {f.polygon.length > 0 && (
           <button type="button" onClick={() => setF((x) => ({ ...x, polygon: [] }))} className="btn-secondary text-xs">
-            <Trash2 size={14} /> Clear area ({f.polygon.length} points)
+            <Trash2 size={14} /> Clear Area ({f.polygon.length} points)
           </button>
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
+      {errors.polygon && <p id="gf-area-error" className="field-error" role="alert">{errors.polygon}</p>}
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
         <div>
           <label className="label" htmlFor="gf-lat">Latitude</label>
           <input id="gf-lat" type="number" step="any" min={-90} max={90} value={f.latitude} onChange={set('latitude')}
             onBlur={() => num(f.latitude) != null && num(f.longitude) != null && recentre(num(f.latitude), num(f.longitude))}
-            className="input" placeholder="17.4474" />
+            className="input" placeholder="17.4474" inputMode="decimal" {...invalidProps('gf-lat', errors.latitude)} />
+          <Msg id="gf-lat" text={errors.latitude} />
         </div>
         <div>
           <label className="label" htmlFor="gf-lng">Longitude</label>
           <input id="gf-lng" type="number" step="any" min={-180} max={180} value={f.longitude} onChange={set('longitude')}
             onBlur={() => num(f.latitude) != null && num(f.longitude) != null && recentre(num(f.latitude), num(f.longitude))}
-            className="input" placeholder="78.3762" />
+            className="input" placeholder="78.3762" inputMode="decimal" {...invalidProps('gf-lng', errors.longitude)} />
+          <Msg id="gf-lng" text={errors.longitude} />
         </div>
         <div>
           <label className="label" htmlFor="gf-radius">Radius (m){area && ' (area used)'}</label>
-          <input id="gf-radius" type="number" min={20} max={50000} value={f.radius_m} onChange={set('radius_m')}
-            className="input" disabled={area} />
+          <input id="gf-radius" type="number" min={20} max={50000} step={1} inputMode="numeric" value={f.radius_m} onChange={set('radius_m')}
+            className="input" disabled={area} {...invalidProps('gf-radius', errors.radius_m)} />
+          <Msg id="gf-radius" text={errors.radius_m} />
         </div>
-        <div className="col-span-2 sm:col-span-2">
+        <div className="min-[420px]:col-span-2 sm:col-span-2">
           <label className="label" htmlFor="gf-mode">Enforcement</label>
           <select id="gf-mode" value={f.geofence_mode} onChange={set('geofence_mode')} className="input">
             {MODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -186,10 +207,10 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
         A phone location less precise than ±150 m counts as no location. Breaks are never checked.
       </p>
 
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} className="btn-secondary">Cancel</button>
         <button type="button" onClick={save} disabled={saving} className="btn-primary">
-          {saving && <Loader2 size={15} className="animate-spin" />} Save geofence
+          {saving && <Loader2 size={15} className="animate-spin" />} {saving ? 'Saving…' : 'Save Geofence'}
         </button>
       </div>
     </div>

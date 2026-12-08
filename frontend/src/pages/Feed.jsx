@@ -10,6 +10,8 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { PostCard, useFeedRefresh, imageProblem } from '../components/feedCommon'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard } from '../services/validate'
 
 /* Phase 16 B: the company feed. Posts for my site and department (HR: all of theirs), pinned on top, then the
  * newest; 15 C's public praise appears in the same stream (read-only here). HR writes announcements: who sees
@@ -17,7 +19,7 @@ import { PostCard, useFeedRefresh, imageProblem } from '../components/feedCommon
  * /feed?post=12 opens one post with all its comments; /feed?compose=1 opens HR's composer. */
 
 const FILTERS = [['', 'All'], ['announcement', 'Announcements'], ['birthday', 'Birthdays'], ['anniversary', 'Anniversaries'],
-  ['welcome', 'New joiners'], ['award', 'Awards'], ['praise', 'Praise']]
+  ['welcome', 'New Joiners'], ['award', 'Awards'], ['praise', 'Praise']]
 const AUDIENCE_LISTS = [['location_ids', 'Sites', 'locations'], ['department_ids', 'Departments', 'departments'], ['entity_ids', 'Companies', 'entities']]
 const ORDER = ['title', 'text', 'audience.location_ids', 'audience.department_ids', 'audience.entity_ids', 'audience', 'image']
 const idOf = (k) => `feed-${k.replace(/\./g, '-')}`
@@ -68,7 +70,8 @@ function Composer({ onClose }) {
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
-    if (text.trim().length < 3) errs.text = 'Write the announcement'
+    if (!text.trim()) errs.text = 'Write the announcement'
+    else if (text.trim().length < 3) errs.text = 'At least 3 characters'
     const bad = imageProblem(file)
     if (bad) errs.image = bad
     if (who === 'choose' && !Object.values(aud).some((l) => l.length)) errs['audience.location_ids'] = 'Tick at least one site, department or company, or choose Everyone'
@@ -79,20 +82,22 @@ function Composer({ onClose }) {
   }
   const toggle = (key, id) => setAud((a) => ({ ...a, [key]: a[key].includes(id) ? a[key].filter((x) => x !== id) : [...a[key], id] }))
   const m = meta.data || {}
+  const dirty = !!(title.trim() || text.trim() || file || pinned || whatsapp || who !== 'everyone')
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   return (
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate data-testid="feed-composer" aria-label="Write an announcement">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold text-slate-900 flex items-center gap-2"><Megaphone size={16} className="text-brand-600" aria-hidden="true" /> New announcement</h2>
-        <button type="button" className="btn-secondary min-h-11 min-w-11 justify-center sm:min-h-0" onClick={onClose} aria-label="Close the composer"><X size={15} aria-hidden="true" /></button>
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2"><Megaphone size={16} className="text-brand-600" aria-hidden="true" /> New Announcement</h2>
+        <button type="button" className="btn-secondary min-h-11 min-w-11 justify-center sm:min-h-0" onClick={close} aria-label="Close the composer"><X size={15} aria-hidden="true" /></button>
       </div>
       <div>
         <label htmlFor={idOf('title')} className="label">Headline <span className="text-slate-400 font-normal">(optional)</span></label>
-        <input id={idOf('title')} className="input min-h-11" maxLength={160} dir="auto" value={title} onChange={(e) => setTitle(e.target.value)}
+        <input id={idOf('title')} className="input min-h-11" maxLength={160} dir="auto" value={title} onChange={(e) => { setTitle(e.target.value); setErrors((x) => ({ ...x, title: undefined })) }}
           placeholder="e.g. Plant closed on Friday" data-testid="feed-title" {...errProps(idOf('title'), errors.title)} />
         <FieldError id={`${idOf('title')}-error`} text={errors.title} />
       </div>
       <div>
-        <label htmlFor={idOf('text')} className="label">Message</label>
+        <label htmlFor={idOf('text')} className="label label-req">Message</label>
         <textarea id={idOf('text')} className="input" rows={4} maxLength={4000} dir="auto" value={text}
           onChange={(e) => { setText(e.target.value); setErrors((x) => ({ ...x, text: undefined })) }} data-testid="feed-text" {...errProps(idOf('text'), errors.text)} />
         <FieldError id={`${idOf('text')}-error`} text={errors.text} />
@@ -102,7 +107,7 @@ function Composer({ onClose }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {[['everyone', Globe, 'Everyone'], ['choose', Users, 'Some sites or departments']].map(([k, Icon, label]) => (
             <label key={k} className={`flex items-center gap-2 rounded-lg border-2 px-3 min-h-11 cursor-pointer text-sm font-medium ${who === k ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-200 text-slate-700'}`}>
-              <input type="radio" name="feed-who" className="sr-only" checked={who === k} onChange={() => setWho(k)} data-testid={`feed-who-${k}`} />
+              <input type="radio" name="feed-who" className="sr-only" checked={who === k} onChange={() => { setWho(k); setErrors((x) => ({ ...x, 'audience.location_ids': undefined })) }} data-testid={`feed-who-${k}`} />
               <Icon size={16} aria-hidden="true" /> {label}
             </label>
           ))}
@@ -122,7 +127,7 @@ function Composer({ onClose }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 pb-3" id={idOf(`audience.${key}`)} tabIndex={-1} {...errProps(idOf(`audience.${key}`), err)}>
                     {rows.map((r) => (
                       <label key={r.id} className="flex items-center gap-2 text-sm min-h-11 sm:min-h-9">
-                        <input type="checkbox" checked={aud[key].includes(r.id)} onChange={() => toggle(key, r.id)}
+                        <input type="checkbox" checked={aud[key].includes(r.id)} onChange={() => { toggle(key, r.id); setErrors((x) => ({ ...x, [`audience.${key}`]: undefined })) }}
                           data-testid={`feed-aud-${key}-${r.id}`} className="rounded border-slate-300 text-brand-600" />
                         <span className="break-words min-w-0">{r.name}</span>
                       </label>
@@ -143,11 +148,11 @@ function Composer({ onClose }) {
           data-testid="feed-image-input" {...errProps(idOf('image'), errors.image)} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => fileRef.current?.click()}>
-            <ImagePlus size={15} aria-hidden="true" /> {file ? 'Change the photo' : 'Add a photo'}
+            <ImagePlus size={15} aria-hidden="true" /> {file ? 'Change the Photo' : 'Add a Photo'}
           </button>
           {file && (
             <span className="inline-flex items-center gap-1 text-sm text-slate-700 min-w-0">
-              <span className="truncate max-w-[12rem]">{file.name}</span>
+              <span className="truncate max-w-[12rem]" title={file.name}>{file.name}</span>
               <button type="button" className="min-h-11 min-w-11 inline-flex items-center justify-center text-slate-500" aria-label="Remove the photo"
                 onClick={() => { setFile(null); if (fileRef.current) fileRef.current.value = ''; setErrors((x) => ({ ...x, image: undefined })) }}><X size={14} aria-hidden="true" /></button>
             </span>
@@ -168,9 +173,9 @@ function Composer({ onClose }) {
       </div>
       <FormError text={formErr} />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={send.isPending}><X size={15} aria-hidden="true" /> Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={send.isPending}><X size={15} aria-hidden="true" /> Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={send.isPending} data-testid="feed-post">
-          {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Post
+          {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {send.isPending ? 'Posting…' : 'Post'}
         </button>
       </div>
     </form>
@@ -182,7 +187,7 @@ function OnePost({ id, hr, onBack }) {
   return (
     <div className="space-y-3" data-testid="feed-one">
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onBack} data-testid="feed-back">
-        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> Back to the feed
+        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> Back to the Feed
       </button>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not open the post" testId="feed-one-error" />
@@ -222,7 +227,7 @@ export default function Feed() {
           <Link to="/awards" className="btn-secondary min-h-11 sm:min-h-0"><Trophy size={15} aria-hidden="true" /> Awards</Link>
           {hr && !composing && !postId && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setComposing(true)} data-testid="feed-compose">
-              <Megaphone size={15} aria-hidden="true" /> New announcement
+              <Megaphone size={15} aria-hidden="true" /> New Announcement
             </button>
           )}
         </div>
@@ -243,7 +248,9 @@ export default function Feed() {
           {q.isLoading ? <LoadingSpinner /> : q.isError ? (
             <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the feed" testId="feed-error" />
           ) : !items.length ? (
-            <div className="card p-6 text-center text-sm text-slate-600" data-testid="feed-empty">Nothing here yet.</div>
+            <div className="card"><EmptyState icon={Newspaper} testid="feed-empty" title="Nothing Here Yet"
+              text={kind ? 'No posts of this kind yet. Choose All to see everything.' : 'News, celebrations and praise for your site show here.'}
+              action={hr && !composing ? <button type="button" className="btn-primary" onClick={() => setComposing(true)}><Megaphone size={15} aria-hidden="true" /> New Announcement</button> : null} /></div>
           ) : (
             <ul className="space-y-3" data-testid="feed-list">
               {items.map((it) => <PostCard key={it.key} item={it} hr={hr} />)}
@@ -251,7 +258,7 @@ export default function Feed() {
           )}
           {q.hasNextPage && (
             <button type="button" className="btn-secondary w-full min-h-11 justify-center" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage} data-testid="feed-more">
-              {q.isFetchingNextPage ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />} Show older posts
+              {q.isFetchingNextPage ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />} Show Older Posts
             </button>
           )}
         </>

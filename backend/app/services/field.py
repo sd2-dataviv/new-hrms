@@ -332,6 +332,8 @@ def add_points(db: Session, emp: Employee, items: list[dict], source: str = "tra
         if cu:
             seen.add(cu)
         kept += 1
+    if source == "trail" and not kept and dropped and set(dropped) <= {"invalid", "future"}:
+        raise _err("points", "Latitude -90 to 90, longitude -180 to 180, and a time not in the future")  # 39 BUG-05/06
     db.commit()
     if new:
         from app.services import field_live

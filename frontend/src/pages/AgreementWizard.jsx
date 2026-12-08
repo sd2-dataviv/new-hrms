@@ -11,7 +11,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import LetterPages, { usePageImage } from '../components/LetterPages'
 import { FieldError, errProps } from '../components/journeyCommon'
-import { FormError } from '../components/expenseCommon'
+import { FormError, splitErrors } from '../components/expenseCommon'
+import { focusFirstError } from '../services/validate'
 import {
   LegalNotes, ROLE_LABEL, SignerFields, emptySigner, fieldLabel, nameOf, signerBody, signerProblems, signerRow, useEsignMeta, useSignerLookups,
 } from '../components/esignCommon'
@@ -61,7 +62,7 @@ function Confirm({ text, yes, onYes, onNo, busy, testid }) {
         <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" onClick={onYes} disabled={busy} data-testid={`${testid}-yes`}>
           {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {yes}
         </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onNo} disabled={busy}>No, keep it</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onNo} disabled={busy}>No, Keep It</button>
       </div>
     </div>
   )
@@ -81,10 +82,10 @@ function DeleteDraft({ r }) {
     },
     onError: (e) => { toast.error(errorText(e, 'Could not delete the draft')); setSure(false) },
   })
-  if (sure) return <Confirm text={`Delete the draft ${r.number}? This can't be undone.`} yes="Yes, delete it" onYes={() => del.mutate()} onNo={() => setSure(false)} busy={del.isPending} testid="ag-delete-confirm" />
+  if (sure) return <Confirm text={`Delete the draft ${r.number}? This can't be undone.`} yes="Yes, Delete It" onYes={() => del.mutate()} onNo={() => setSure(false)} busy={del.isPending} testid="ag-delete-confirm" />
   return (
     <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" onClick={() => setSure(true)} data-testid="ag-delete">
-      <Trash2 size={15} aria-hidden="true" /> Delete draft
+      <Trash2 size={15} aria-hidden="true" /> Delete Draft
     </button>
   )
 }
@@ -115,7 +116,11 @@ function NewDocument({ meta, onMade }) {
       }).then((r) => r.data)
     },
     onSuccess: (d) => { toast.success(`Draft ${d.number} made`); onMade(d) },
-    onError: (e) => setErrs({ form: errorText(e, 'Could not make the draft') }),
+    onError: (e) => {
+      const x = splitErrors(e, ['title', 'file'], 'Could not make the draft')
+      setErrs({ ...x.fields, form: x.text })
+      focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
@@ -124,7 +129,7 @@ function NewDocument({ meta, onMade }) {
     if (src === 'template' && !tid) x.template = 'Choose a template'
     if (src === 'pdf') { const p = pdfProblem(file); if (p) x.file = p }
     setErrs(x)
-    if (Object.keys(x).length) { document.getElementById(x.starter ? 'ag-starter' : x.template ? 'ag-template' : 'ag-file')?.focus(); return }
+    if (Object.keys(x).length) { focusFirstError(); return }
     made.mutate()
   }
   const busy = made.isPending
@@ -145,7 +150,7 @@ function NewDocument({ meta, onMade }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {src === 'starter' && (
           <div className="sm:col-span-2">
-            <label className="label" htmlFor="ag-starter">Starter template</label>
+            <label className="label label-req" htmlFor="ag-starter">Starter template</label>
             <select id="ag-starter" className={sel} value={starter} onChange={(e) => { setStarter(e.target.value); setErrs({}) }} disabled={busy} {...errProps('ag-starter', errs.starter)} data-testid="ag-starter">
               <option value="">Choose…</option>
               {meta.starters.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
@@ -157,7 +162,7 @@ function NewDocument({ meta, onMade }) {
         )}
         {src === 'template' && (
           <div className="sm:col-span-2">
-            <label className="label" htmlFor="ag-template">Template</label>
+            <label className="label label-req" htmlFor="ag-template">Template</label>
             <select id="ag-template" className={sel} value={tid} onChange={(e) => { setTid(e.target.value); setErrs({}) }} disabled={busy || templates.isLoading} {...errProps('ag-template', errs.template)} data-testid="ag-template">
               <option value="">{templates.isLoading ? 'Loading…' : (templates.data || []).length ? 'Choose…' : 'No saved templates yet (make one in Templates)'}</option>
               {(templates.data || []).map((t) => <option key={t.id} value={String(t.id)}>{t.name} (version {t.version})</option>)}
@@ -168,7 +173,7 @@ function NewDocument({ meta, onMade }) {
         )}
         {src === 'pdf' && (
           <div className="sm:col-span-2">
-            <label className="label" htmlFor="ag-file">PDF (up to 20 MB and 50 pages)</label>
+            <label className="label label-req" htmlFor="ag-file">PDF (up to 20 MB and 50 pages)</label>
             <input id="ag-file" ref={fileRef} type="file" accept="application/pdf,.pdf" className="block w-full text-sm min-h-11 sm:min-h-0" disabled={busy}
               onChange={(e) => { const f = e.target.files?.[0] || null; setFile(f); setErrs({ file: f ? pdfProblem(f) : '' }); if (f && !title) setTitle(f.name.replace(/\.pdf$/i, '')) }}
               {...errProps('ag-file', errs.file)} data-testid="ag-file" />
@@ -178,7 +183,8 @@ function NewDocument({ meta, onMade }) {
         )}
         <div>
           <label className="label" htmlFor="ag-title">Title<span className="font-normal text-slate-400"> (optional)</span></label>
-          <input id="ag-title" className={sel} maxLength={200} value={title} placeholder={tpl?.name || st?.name || ''} onChange={(e) => setTitle(e.target.value)} disabled={busy} data-testid="ag-title" />
+          <input id="ag-title" className={sel} maxLength={200} value={title} placeholder={tpl?.name || st?.name || ''} onChange={(e) => { setTitle(e.target.value); setErrs((x) => ({ ...x, title: '' })) }} disabled={busy} {...errProps('ag-title', errs.title)} data-testid="ag-title" />
+          <FieldError id="ag-title-error" text={errs.title} />
         </div>
         <div>
           <label className="label" htmlFor="ag-kind-new">Kind</label>
@@ -218,8 +224,10 @@ function DocumentSummary({ r, meta, onSaved, onNext }) {
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="label" htmlFor="ag-title">Title</label>
-          <input id="ag-title" className={sel} maxLength={200} value={title} onChange={(e) => { setTitle(e.target.value); setErr('') }} data-testid="ag-title" />
+          <label className="label label-req" htmlFor="ag-title">Title</label>
+          <input id="ag-title" className={sel} maxLength={200} value={title} onChange={(e) => { setTitle(e.target.value); setErr('') }}
+            {...errProps('ag-title', title.trim().length < 2 ? 'At least 2 characters' : '')} data-testid="ag-title" />
+          <FieldError id="ag-title-error" text={title.trim().length < 2 ? 'At least 2 characters' : ''} />
         </div>
         <div>
           <label className="label" htmlFor="ag-kind-edit">Kind</label>
@@ -251,20 +259,19 @@ function FieldsStep({ r, meta, onSaved, onNext }) {
   const save = useMutation({
     mutationFn: () => api.put(`/api/agreements/${r.id}`, { fields: Object.fromEntries(Object.entries(vals).filter(([, v]) => String(v).trim())) }).then((res) => res.data),
     onSuccess: (d) => { onSaved(d); onNext() },
-    onError: (e) => setErrs({ form: errorText(e, 'Could not save the fields') }),
+    onError: (e) => { setErrs({ form: errorText(e, 'Could not save the fields') }) },
   })
   const submit = (e) => {
     e.preventDefault()
     const x = {}
     for (const k of typed) if (!String(vals[k] || '').trim()) x[k] = `Fill in ${fieldLabel(meta, k).toLowerCase()}`
     setErrs(x)
-    const first = typed.find((k) => x[k])
-    if (first) { document.getElementById(`ag-f-${first}`)?.focus(); return }
+    if (typed.some((k) => x[k])) { focusFirstError(); return }
     save.mutate()
   }
   const input = (k, placeholder) => (
     <div key={k}>
-      <label className="label" htmlFor={`ag-f-${k}`}>{fieldLabel(meta, k)}</label>
+      <label className={`label${meta.auto_fields[k] ? '' : ' label-req'}`} htmlFor={`ag-f-${k}`}>{fieldLabel(meta, k)}</label>
       <input id={`ag-f-${k}`} className={sel} maxLength={2000} value={vals[k] || ''} placeholder={placeholder}
         onChange={(e) => { setVals((v) => ({ ...v, [k]: e.target.value })); setErrs((x) => ({ ...x, [k]: '' })) }} disabled={save.isPending}
         {...errProps(`ag-f-${k}`, errs[k])} data-testid={`ag-f-${k}`} />
@@ -276,13 +283,13 @@ function FieldsStep({ r, meta, onSaved, onNext }) {
       {!names.length && <p className="text-sm text-slate-500">This document has no fields to fill in.</p>}
       {typed.length > 0 && (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-slate-900">To type in</legend>
+          <legend className="text-sm font-semibold text-slate-900">To Type In</legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{typed.map((k) => input(k, ''))}</div>
         </fieldset>
       )}
       {auto.length > 0 && (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-slate-900">Filled in automatically</legend>
+          <legend className="text-sm font-semibold text-slate-900">Filled in Automatically</legend>
           <p className="text-xs text-slate-500">From the first signer, the company and today's date when the document is sent. Type here only to change one.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{auto.map((k) => input(k, 'Automatic'))}</div>
         </fieldset>
@@ -290,7 +297,7 @@ function FieldsStep({ r, meta, onSaved, onNext }) {
       <FormError text={errs.form} testid="ag-fields-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="ag-fields-next">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save and continue
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save and Continue'}
         </button>
       </div>
     </form>
@@ -313,7 +320,11 @@ function SignersStep({ r, rows, setRows, lookups, onSaved, onNext }) {
       signers: rows.map(signerBody), order, expires_in_days: Number(days), message: message.trim() || null, signer_download: download,
     }).then((res) => res.data),
     onSuccess: (d) => { onSaved(d, true); onNext() },
-    onError: (e) => setErrs({ form: errorText(e, 'Could not save the signers') }),
+    onError: (e) => {
+      const x = splitErrors(e, ['expires_in_days'], 'Could not save the signers')
+      setErrs({ days: x.fields.expires_in_days, form: x.text })
+      focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
@@ -324,7 +335,7 @@ function SignersStep({ r, rows, setRows, lookups, onSaved, onNext }) {
     if (!x.form && bad.length) x.form = `The document has a signature spot for signer ${bad.join(', ')}: person ${bad.join(', ')} on the list must sign (not get a copy).`
     if (!(Number(days) >= 1 && Number(days) <= 90)) x.days = '1 to 90 days'
     setErrs(x)
-    if (Object.keys(x).length) return
+    if (Object.keys(x).length) { focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
@@ -353,10 +364,10 @@ function SignersStep({ r, rows, setRows, lookups, onSaved, onNext }) {
       </ol>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setRows((x) => [...x, emptySigner()])} disabled={busy || rows.length >= 20} data-testid="ag-add-signer">
-          <Plus size={15} aria-hidden="true" /> Add a person
+          <Plus size={15} aria-hidden="true" /> Add a Person
         </button>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setRows((x) => [...x, emptySigner({ role: 'company' })])} disabled={busy || rows.length >= 20} data-testid="ag-add-company">
-          <Plus size={15} aria-hidden="true" /> Add who signs for the company
+          <Plus size={15} aria-hidden="true" /> Add Who Signs for the Company
         </button>
       </div>
       <div className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -370,8 +381,8 @@ function SignersStep({ r, rows, setRows, lookups, onSaved, onNext }) {
         </fieldset>
         <div className="space-y-3">
           <div>
-            <label className="label" htmlFor="ag-days">Days to sign</label>
-            <input id="ag-days" type="number" min={1} max={90} dir="ltr" className={`${sel} w-32`} value={days} onChange={(e) => setDays(e.target.value)} disabled={busy} {...errProps('ag-days', errs.days)} data-testid="ag-days" />
+            <label className="label label-req" htmlFor="ag-days">Days to sign</label>
+            <input id="ag-days" type="number" min={1} max={90} step={1} inputMode="numeric" dir="ltr" className={`${sel} w-32`} value={days} onChange={(e) => setDays(e.target.value)} disabled={busy} {...errProps('ag-days', errs.days)} data-testid="ag-days" />
             <FieldError id="ag-days-error" text={errs.days} />
           </div>
           <label className="flex items-start gap-2 text-sm min-h-11 sm:min-h-0" htmlFor="ag-download">
@@ -387,7 +398,7 @@ function SignersStep({ r, rows, setRows, lookups, onSaved, onNext }) {
       <FormError text={errs.form} testid="ag-signers-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="ag-signers-next">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save and continue
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save and Continue'}
         </button>
       </div>
     </form>
@@ -441,7 +452,7 @@ function PageBoxes({ rid, i, total, stampPages, bump, rows, active, names, busy,
       </div>
       {active != null && (
         <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={busy || !url} onClick={() => onAdd({ page: i, x: 0.55, y: 0.82, w: 0.3, h: 0.07 })} data-testid={`ag-page-${i}-add`}>
-          <Plus size={13} aria-hidden="true" /> Add {names[active]}'s box at the bottom of page {i + 1}
+          <Plus size={13} aria-hidden="true" /> Add {names[active]}'s Box at the Bottom of Page {i + 1}
         </button>
       )}
     </figure>
@@ -525,16 +536,16 @@ function EStamp({ r, onSaved }) {
   const busy = up.isPending || del.isPending
   return (
     <section className="card p-4 space-y-2" aria-labelledby="ag-estamp-title" data-testid="ag-estamp">
-      <h2 id="ag-estamp-title" className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><Stamp size={15} className="text-brand-600" aria-hidden="true" /> E-stamp certificate</h2>
+      <h2 id="ag-estamp-title" className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><Stamp size={15} className="text-brand-600" aria-hidden="true" /> E-stamp Certificate</h2>
       <p className="text-xs text-slate-500">E-signing does not pay stamp duty. Where the agreement needs it, add the e-stamp certificate (a PDF): it goes in front of the document{r.source === 'pdf' ? ', and the signature boxes move with their pages' : ''}.</p>
       <div className="flex flex-wrap items-center gap-2">
         <input id="ag-estamp-file" ref={ref} type="file" accept="application/pdf,.pdf" className="sr-only" onChange={pick} disabled={busy} data-testid="ag-estamp-file" />
         <label htmlFor="ag-estamp-file" className={`btn-secondary min-h-11 sm:min-h-0 cursor-pointer ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-          {up.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} {r.has_estamp ? 'Replace the e-stamp PDF' : 'Add an e-stamp PDF'}
+          {up.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} {r.has_estamp ? 'Replace the E-stamp PDF' : 'Add an E-stamp PDF'}
         </label>
         {r.has_estamp && (
           <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" onClick={() => del.mutate()} disabled={busy} data-testid="ag-estamp-remove">
-            {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Remove it
+            {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Remove It
           </button>
         )}
         {r.has_estamp && <span className="text-xs text-emerald-700" data-testid="ag-estamp-on">In front of the document</span>}
@@ -565,10 +576,10 @@ function PreviewStep({ r, rows, lookups, meta, onSaved }) {
     <div className="space-y-4" data-testid="ag-step-preview">
       <EStamp r={r} onSaved={(d) => { onSaved(d, true); setBump((b) => b + 1) }} />
       <section className="card p-4 space-y-2" aria-labelledby="ag-who-title">
-        <h2 id="ag-who-title" className="text-sm font-semibold text-slate-900">Who gets it</h2>
+        <h2 id="ag-who-title" className="text-sm font-semibold text-slate-900">Who Gets It</h2>
         <ol className="text-sm space-y-1" data-testid="ag-preview-signers">
           {rows.map((row, i) => (
-            <li key={i}><span className="text-slate-500">{i + 1}.</span> <b>{nameOf(lookups, row)}</b> · {ROLE_LABEL[row.role]}{row.role !== 'copy' && (row.boxes || []).length ? ` · ${(row.boxes || []).length} ${(row.boxes || []).length === 1 ? 'box' : 'boxes'}` : ''}</li>
+            <li key={i} className="[overflow-wrap:anywhere]"><span className="text-slate-500">{i + 1}.</span> <b>{nameOf(lookups, row)}</b> · {ROLE_LABEL[row.role]}{row.role !== 'copy' && (row.boxes || []).length ? ` · ${(row.boxes || []).length} ${(row.boxes || []).length === 1 ? 'box' : 'boxes'}` : ''}</li>
           ))}
         </ol>
         <p className="text-xs text-slate-500">
@@ -592,7 +603,7 @@ function PreviewStep({ r, rows, lookups, meta, onSaved }) {
       <div className="flex flex-wrap justify-between gap-2">
         <DeleteDraft r={r} />
         <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => { setErr(''); send.mutate() }} disabled={send.isPending} data-testid="ag-send">
-          {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {send.isPending ? 'Sending…' : 'Send to sign'}
+          {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {send.isPending ? 'Sending…' : 'Send to Sign'}
         </button>
       </div>
     </div>
@@ -617,8 +628,8 @@ export default function AgreementWizard({ initial = null }) {
   const [r, setR] = useState(initial)
   const [rows, setRows] = useState(() => rowsFrom(initial, prefill))
   const steps = !r ? [['document', 'Document']]
-    : r.source === 'pdf' ? [['document', 'Document'], ['signers', 'Signers'], ['boxes', 'Signature boxes'], ['preview', 'Preview and send']]
-      : [['document', 'Document'], ['fields', 'Fields'], ['signers', 'Signers'], ['preview', 'Preview and send']]
+    : r.source === 'pdf' ? [['document', 'Document'], ['signers', 'Signers'], ['boxes', 'Signature Boxes'], ['preview', 'Preview and Send']]
+      : [['document', 'Document'], ['fields', 'Fields'], ['signers', 'Signers'], ['preview', 'Preview and Send']]
   const [step, setStep] = useState(() => location.state?.step || (initial ? (initial.source === 'pdf' ? 'signers' : 'fields') : 'document'))
   const at = Math.max(0, steps.findIndex(([k]) => k === step))
   const next = () => { setStep(steps[Math.min(at + 1, steps.length - 1)][0]); window.scrollTo?.({ top: 0, behavior: 'smooth' }) }
@@ -641,7 +652,7 @@ export default function AgreementWizard({ initial = null }) {
       <div>
         <h1 className="page-title flex items-center gap-2 flex-wrap">
           <FileSignature size={20} className="text-brand-600" aria-hidden="true" />
-          {r ? <><span className="font-mono text-base text-slate-500" dir="ltr">{r.number}</span> <span className="break-words min-w-0">{r.title}</span></> : 'New request to sign'}
+          {r ? <><span className="font-mono text-base text-slate-500" dir="ltr">{r.number}</span> <span className="break-words min-w-0">{r.title}</span></> : 'New Request to Sign'}
         </h1>
         {r && <p className="text-sm text-slate-500">Draft · {r.kind_label}</p>}
       </div>

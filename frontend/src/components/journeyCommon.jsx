@@ -149,7 +149,7 @@ export function dueText(iso, status) {
 
 export function FieldError({ id, text }) {
   if (!text) return null
-  return <p id={id} className="text-xs text-red-600 mt-1" role="alert">{text}</p>
+  return <p id={id} className="field-error" role="alert">{text}</p>
 }
 export const errProps = (id, text) => (text ? { 'aria-invalid': true, 'aria-describedby': `${id}-error` } : {})
 // errors['steps.2.config.fields'] for 'steps.2.config'

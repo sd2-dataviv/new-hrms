@@ -180,10 +180,20 @@ def summary(run: PayrollRun) -> str:
             + (f", {run.locked} already final" if run.locked else "") + f" (of {run.total}).")
 
 
+class NegativeNet(ValueError):
+    """37 A6: a payslip whose deductions are more than its pay."""
+
+
 def finalise(db: Session, record_ids: list[int], user: Employee) -> list[PayrollRecord]:
     now = datetime.utcnow()
     done = []
-    for r in db.query(PayrollRecord).filter(PayrollRecord.id.in_(record_ids or [-1])).all():
+    rows = db.query(PayrollRecord).filter(PayrollRecord.id.in_(record_ids or [-1])).all()
+    negative = [r for r in rows if r.status != "final" and (r.net_salary or 0) < 0]
+    if negative:
+        names = ", ".join(f"{r.employee.name if r.employee else r.employee_id} ({r.net_salary:,.2f})" for r in negative[:5])
+        raise NegativeNet(f"Net pay is negative for {len(negative)} payslip(s): {names}. "
+                          "Fix the deductions or hold the salary, then finalise.")
+    for r in rows:
         if r.status != "final":
             r.status, r.finalized_at, r.finalized_by = "final", now, user.id
             done.append(r)

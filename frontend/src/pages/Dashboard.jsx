@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
-import { Users, UserCheck, TrendingUp, Award } from 'lucide-react'
+import { Users, UserCheck, TrendingUp, Award, LineChart as LineIcon, Trophy } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 import { ProbationEndingCard } from '../components/ProbationCard'
 import { InternsEndingCard } from '../components/InternshipCard'
 import { DueSoonCard } from '../components/StatutoryDues'
@@ -22,10 +23,10 @@ function StatCard({ icon: Icon, label, value, tone = 'brand' }) {
     <div className="card p-5 flex items-start justify-between gap-4">
       <div className="min-w-0">
         <p className="text-sm text-slate-500">{label}</p>
-        <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 truncate">{value ?? '—'}</p>
+        <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 truncate" title={typeof value === 'string' ? value : undefined}>{value ?? '—'}</p>
       </div>
       <div className={`p-2.5 rounded-lg shrink-0 ${tones[tone]}`}>
-        <Icon size={20} />
+        <Icon size={20} aria-hidden="true" />
       </div>
     </div>
   )
@@ -92,7 +93,7 @@ export default function Dashboard() {
         <div className="card p-6">
           <h2 className="section-title">My Attendance — {monthLabel}</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <MiniStat label="Present days" value={myMonth.present_days} tone="text-green-700" />
+            <MiniStat label="Present Days" value={myMonth.present_days} tone="text-green-700" />
             <MiniStat label="Absent" value={myMonth.absent_days} tone="text-slate-600" />
             <MiniStat label="Late" value={myMonth.late_count} tone="text-amber-700" />
             <MiniStat label="Half-days" value={myMonth.half_days} tone="text-orange-700" />
@@ -118,7 +119,7 @@ export default function Dashboard() {
               </LineChart>
             </ResponsiveContainer>
           ) : (
-            <p className="text-sm text-slate-400 text-center py-16">No attendance data yet</p>
+            <EmptyState compact icon={LineIcon} title="No Attendance Data Yet" text="Active and idle hours show here once people start checking in." />
           )}
         </div>
 
@@ -127,27 +128,27 @@ export default function Dashboard() {
           {data?.top_performers?.length > 0 ? (
             <ul className="space-y-3">
               {data.top_performers.map((p, i) => (
-                <li key={i} className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-2">
-                    <span className="w-6 h-6 bg-brand-100 text-brand-700 rounded-full flex items-center justify-center text-xs font-bold">
+                <li key={i} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 shrink-0 bg-brand-100 text-brand-700 rounded-full flex items-center justify-center text-xs font-bold">
                       {i + 1}
                     </span>
-                    {p.employee}
+                    <span className="truncate" title={p.employee}>{p.employee}</span>
                   </span>
-                  <span className="text-slate-500">{Math.round(p.active_minutes / 60)}h</span>
+                  <span className="text-slate-500 shrink-0">{Math.round(p.active_minutes / 60)}h</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-400">No data yet</p>
+            <EmptyState compact icon={Trophy} title="No Data Yet" text="The most active people show here once hours are tracked." />
           )}
 
           <div className="mt-6">
             <h3 className="text-sm font-medium text-slate-700 mb-3">Departments</h3>
             {data?.department_distribution && Object.entries(data.department_distribution).map(([dept, count]) => (
-              <div key={dept} className="flex justify-between text-sm py-1 border-b border-slate-50">
-                <span className="text-slate-600">{dept}</span>
-                <span className="font-medium text-slate-900">{count}</span>
+              <div key={dept} className="flex justify-between gap-2 text-sm py-1 border-b border-slate-50">
+                <span className="text-slate-600 truncate min-w-0" title={dept}>{dept}</span>
+                <span className="font-medium text-slate-900 shrink-0">{count}</span>
               </div>
             ))}
           </div>

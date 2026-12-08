@@ -228,6 +228,8 @@ def test_back_to_todays_rule(db):
     svc.assign(db, hr, ravi, s.id, 2026, 11)
     assert ravi.monthly_salary == 43_400
     svc.assign(db, hr, ravi, None, 2026, 12)
+    assert ravi.monthly_salary == 43_400                         # December is ahead: scheduled (39 BUG-01)
+    job_changes.run_daily(db, today=date(2026, 12, 1))
     assert ravi.monthly_salary == 31_000
     assert svc.assignment_for(db, ravi.id, 2026, 12).structure_id is None
     assert [h["from"] for h in svc.employee_view(db, ravi)["history"]] == ["2026-12", "2026-11"]

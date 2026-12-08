@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
 
 /* AI-3: outside AI apps (Claude, ChatGPT, Cursor ...) connected to this HRMS's /mcp with OAuth. */
 
@@ -34,7 +35,7 @@ export function CopyUrl({ url, testid }) {
 function SureButton({ onConfirm, busy, label, sure = 'Sure?', testid, className = 'btn-secondary' }) {
   const [ask, setAsk] = useState(false)
   return ask ? (
-    <span className="inline-flex gap-1">
+    <span className="inline-flex flex-wrap gap-1">
       <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 !py-1 min-h-11 sm:min-h-0" disabled={busy} data-testid={`${testid}-yes`}
         onClick={() => { setAsk(false); onConfirm() }}>{busy ? <Loader2 size={14} className="animate-spin" /> : sure}</button>
       <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={() => setAsk(false)}>Cancel</button>
@@ -58,7 +59,7 @@ export function ConnectedApps() {
   if (!may && !apps.length) return null
   return (
     <div className="card p-4 space-y-3" data-testid="connected-apps">
-      <h2 className="font-medium text-slate-900 flex items-center gap-1.5"><Bot size={16} className="text-brand-600" aria-hidden="true" /> Connected AI apps</h2>
+      <h2 className="font-medium text-slate-900 flex items-center gap-1.5"><Bot size={16} className="text-brand-600" aria-hidden="true" /> Connected AI Apps</h2>
       {may && (
         <div className="text-sm text-slate-600 space-y-1">
           <p>To use the HRMS from Claude, ChatGPT or Cursor, add this address as an MCP server (a "connector") in the app. You sign in here and choose Allow; the app then sees only what you can see.</p>
@@ -104,7 +105,7 @@ export function AiAppsAdmin() {
         <p className="text-sm text-slate-600">Outside AI apps reach the HRMS at this address. Each person signs in and allows the app; it then works with that person's permissions. Apps may only read unless you allow changes; deleting is never possible from an app.</p>
         <CopyUrl url={url} testid="aiapps-url" />
         <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
+          <label className="flex flex-wrap items-center gap-2">
             Who can connect
             <select className="input !w-auto" value={s.who_can_connect} data-testid="aiapps-who"
               onChange={(e) => settings.mutate({ who_can_connect: e.target.value })}>
@@ -120,16 +121,16 @@ export function AiAppsAdmin() {
         </div>
       </div>
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[760px]" data-testid="aiapps-table">
+        <table className="w-full min-w-full sm:min-w-[760px] text-sm" data-testid="aiapps-table">
           <thead className="table-head"><tr>{['App', 'Returns to', 'Status', 'Changes', 'People', 'Last used', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
-            {apps.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-500">No app has registered yet.</td></tr>}
+            {apps.length === 0 && <tr><td colSpan={7}><EmptyState compact icon={Bot} title="No App Has Registered Yet" text="An AI app shows here once someone adds the address above to it." /></td></tr>}
             {apps.map((a) => {
               const [label, cls] = STATUS[a.status] || [a.status, 'bg-slate-100']
               return (
                 <tr key={a.id} data-testid={`aiapp-${a.id}`}>
-                  <td className="px-4 py-2 font-medium break-words">{a.name}<div className="text-xs text-slate-500 font-mono" dir="ltr">{a.id.slice(0, 8)}…</div></td>
-                  <td className="px-4 py-2 text-xs" dir="ltr">{a.redirect_hosts.join(', ')}</td>
+                  <td className="px-4 py-2 font-medium [overflow-wrap:anywhere]">{a.name}<div className="text-xs text-slate-500 font-mono" dir="ltr">{a.id.slice(0, 8)}…</div></td>
+                  <td className="px-4 py-2 text-xs max-w-[14rem] truncate" dir="ltr" title={a.redirect_hosts.join(', ')}>{a.redirect_hosts.join(', ')}</td>
                   <td className="px-4 py-2"><span className={`px-2 py-0.5 rounded-full text-xs ${cls}`}>{label}</span></td>
                   <td className="px-4 py-2">
                     <label className="flex items-center gap-1.5 min-h-11 sm:min-h-0">
@@ -157,9 +158,9 @@ export function AiAppsAdmin() {
       </div>
       <div className="card p-4 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-medium text-slate-900">Connected people ({connections.length})</h3>
+          <h3 className="font-medium text-slate-900">Connected People ({connections.length})</h3>
           {connections.length > 0 && (
-            <span className="ms-auto"><SureButton label="Disconnect everyone" sure="Disconnect all" testid="aiapps-disconnect-all"
+            <span className="ms-auto"><SureButton label="Disconnect Everyone" sure="Disconnect All" testid="aiapps-disconnect-all"
               busy={all.isPending} onConfirm={() => all.mutate()} /></span>
           )}
         </div>
@@ -167,8 +168,8 @@ export function AiAppsAdmin() {
           <ul className="divide-y divide-slate-100">
             {connections.map((g) => (
               <li key={g.id} className="py-2 flex flex-wrap items-center gap-2 text-sm" data-testid={`aiconn-${g.id}`}>
-                <span className="font-medium">{g.employee.name}</span>
-                <span className="text-slate-500">via {g.app.name}</span>
+                <span className="font-medium min-w-0 [overflow-wrap:anywhere]">{g.employee.name}</span>
+                <span className="text-slate-500 min-w-0 [overflow-wrap:anywhere]">via {g.app.name}</span>
                 <ScopeChips scopes={g.scopes} />
                 <span className="text-xs text-slate-500">Last used {when(g.last_used_at)}</span>
                 <span className="ms-auto"><SureButton label={<><Unplug size={14} aria-hidden="true" /> Disconnect</>} testid={`aiconn-drop-${g.id}`}

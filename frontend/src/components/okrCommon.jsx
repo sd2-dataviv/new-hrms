@@ -99,7 +99,7 @@ export function focusFirst(errors, order, idOf) {
 }
 
 /* Pick a colleague by name or code (GET /api/feedback/people). Big rows for a thumb. */
-export function PersonPicker({ id, value, onChange, error, label = 'Who', placeholder = 'Type a name or code', testid = 'person' }) {
+export function PersonPicker({ id, value, onChange, error, label = 'Who', placeholder = 'Type a name or code', testid = 'person', required = false }) {
   const [q, setQ] = useState('')
   const [debounced, setDebounced] = useState('')
   const listId = useId()
@@ -113,7 +113,7 @@ export function PersonPicker({ id, value, onChange, error, label = 'Who', placeh
   if (value) {
     return (
       <div>
-        <span className="label">{label}</span>
+        <span className={`label${required ? ' label-req' : ''}`}>{label}</span>
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 min-h-11" data-testid={`${testid}-chosen`}>
           <User size={15} className="text-slate-500 shrink-0" aria-hidden="true" />
           <span className="flex-1 min-w-0 truncate text-sm font-medium text-slate-900">{value.name}
@@ -123,21 +123,21 @@ export function PersonPicker({ id, value, onChange, error, label = 'Who', placeh
             <X size={14} aria-hidden="true" /> Change
           </button>
         </div>
-        {error && <p id={`${id}-error`} className="text-xs text-red-600 mt-1" role="alert">{error}</p>}
+        {error && <p id={`${id}-error`} className="field-error" role="alert">{error}</p>}
       </div>
     )
   }
   const rows = people.data || []
   return (
     <div>
-      <label htmlFor={id} className="label">{label}</label>
+      <label htmlFor={id} className={`label${required ? ' label-req' : ''}`}>{label}</label>
       <div className="relative">
         <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
         <input id={id} className="input ps-9 min-h-11" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder}
           autoComplete="off" aria-controls={listId} data-testid={`${testid}-q`}
           {...(error ? { 'aria-invalid': true, 'aria-describedby': `${id}-error` } : {})} />
       </div>
-      {error && <p id={`${id}-error`} className="text-xs text-red-600 mt-1" role="alert">{error}</p>}
+      {error && <p id={`${id}-error`} className="field-error" role="alert">{error}</p>}
       <ul id={listId} className="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-100 empty:hidden" aria-label="People found">
         {people.isFetching && <li className="p-3 text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Looking…</li>}
         {!people.isFetching && debounced.length >= 2 && !rows.length && <li className="p-3 text-sm text-slate-500">Nobody found</li>}

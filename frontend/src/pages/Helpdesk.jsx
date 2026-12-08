@@ -9,6 +9,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { FieldError, errProps, fmtDay, usePeople, personText, todayIso } from '../components/journeyCommon'
@@ -25,14 +27,8 @@ import {
 
 const focusSoon = (id) => setTimeout(() => document.getElementById(id)?.focus(), 30)
 
-function Empty({ text, sub, testid }) {
-  return (
-    <div className="card p-8 text-center" data-testid={testid}>
-      <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
-      <p className="mt-2 font-medium text-slate-900">{text}</p>
-      {sub && <p className="text-sm text-slate-500">{sub}</p>}
-    </div>
-  )
+function Empty({ text, sub, testid, icon = CheckCircle2 }) {
+  return <div className="card"><EmptyState icon={icon} title={text} text={sub} testid={testid} /></div>
 }
 
 /* ─────────────────────────────────────────────────────────────── queue */
@@ -90,7 +86,7 @@ function Queue({ cats }) {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the queue" testId="hd-queue-error" />
       ) : !rows.length ? (
-        <Empty text={filtered ? 'No tickets match' : 'Nothing waiting'} sub={filtered ? 'Try other filters.' : 'New tickets show up here and in your Inbox.'} testid="hd-queue-empty" />
+        <Empty text={filtered ? 'No Tickets Match' : 'Nothing Waiting'} sub={filtered ? 'Try other filters.' : 'New tickets show up here and in your Inbox.'} testid="hd-queue-empty" />
       ) : (
         <>
           <p className="text-sm text-slate-600" data-testid="hd-queue-summary">
@@ -132,8 +128,7 @@ function ArticleForm({ article, cats, onClose }) {
     onError: (e) => {
       const r = splitErrors(e, ['title', 'body', 'status', 'category_id'], 'Could not save the article')
       setErrors(r.fields); setError(r.text); toast.error(r.toast)
-      const k = ['title', 'body', 'category_id', 'status'].find((x) => r.fields[x])
-      if (k) document.getElementById({ title: 'ar-title', body: 'ar-body', category_id: 'ar-category', status: 'ar-status' }[k])?.focus()
+      focusFirstError()
     },
   })
   if (article && !f) {
@@ -146,25 +141,27 @@ function ArticleForm({ article, cats, onClose }) {
     if (f.title.trim().length < 3) errs.title = 'A clear title, like a question people ask'
     if (f.body.trim().length < 10) errs.body = 'The answer, in a few lines at least'
     setErrors(errs); setError('')
-    if (errs.title) { document.getElementById('ar-title')?.focus(); return }
-    if (errs.body) { document.getElementById('ar-body')?.focus(); return }
+    if (errs.title || errs.body) { focusFirstError(); return }
     save.mutate({ title: f.title.trim(), body: f.body.trim(), category_id: f.category_id ? Number(f.category_id) : null, status: f.status })
   }
   const busy = save.isPending
+  const was = full.data || { title: '', body: '', category_id: null, status: 'draft' }
+  const dirty = f.title !== was.title || f.body !== (was.body || '') || f.status !== was.status || f.category_id !== (was.category_id ? String(was.category_id) : '')
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate aria-labelledby="ar-form-title" data-testid="ar-form">
       <div className="flex items-start justify-between gap-2">
-        <h2 id="ar-form-title" className="section-title mb-0">{article ? 'Edit the article' : 'New article'}</h2>
-        <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the article form" onClick={onClose}><X size={16} /></button>
+        <h2 id="ar-form-title" className="section-title mb-0">{article ? 'Edit the Article' : 'New Article'}</h2>
+        <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the article form" onClick={close}><X size={16} /></button>
       </div>
       <div>
-        <label htmlFor="ar-title" className="label">Title</label>
+        <label htmlFor="ar-title" className="label label-req">Title</label>
         <input id="ar-title" className="input min-h-11 sm:min-h-0" maxLength={150} value={f.title} onChange={set('title')} disabled={busy}
           placeholder="e.g. How do I download my payslip?" {...errProps('ar-title', errors.title)} />
         <FieldError id="ar-title-error" text={errors.title} />
       </div>
       <div>
-        <label htmlFor="ar-body" className="label">The answer</label>
+        <label htmlFor="ar-body" className="label label-req">The answer</label>
         <textarea id="ar-body" rows={9} className="input" maxLength={20000} value={f.body} onChange={set('body')} disabled={busy}
           aria-describedby={errors.body ? 'ar-body-error' : 'ar-body-hint'} aria-invalid={errors.body ? true : undefined} />
         <FieldError id="ar-body-error" text={errors.body} />
@@ -190,9 +187,9 @@ function ArticleForm({ article, cats, onClose }) {
       </div>
       <FormError text={error} testid="ar-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="ar-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -239,10 +236,10 @@ function ArticleRow({ a, cats, onEdit }) {
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="alertdialog" aria-labelledby={`ar-del-q-${a.id}`}>
           <p id={`ar-del-q-${a.id}`} className="text-sm text-red-800">Delete “{a.title}”? People can't find it after this. A draft hides it without deleting.</p>
           <div className="flex flex-col-reverse sm:flex-row gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirm(false)} disabled={del.isPending}>Keep it</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirm(false)} disabled={del.isPending}>Keep It</button>
             <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 border-red-600 min-h-11 sm:min-h-0 justify-center" onClick={() => del.mutate()}
               disabled={del.isPending} data-testid="ar-delete-yes">
-              {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Yes, delete
+              {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Yes, Delete
             </button>
           </div>
         </div>
@@ -261,14 +258,14 @@ function Articles({ cats }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 max-w-2xl">Answers people find when they search, and see while they type a ticket. A good article saves a ticket.</p>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={() => open(null)} data-testid="ar-new">
-          <Plus size={15} aria-hidden="true" /> New article
+          <Plus size={15} aria-hidden="true" /> New Article
         </button>
       </div>
       {editor && <ArticleForm key={`${editor.article?.id || 'new'}-${editor.seq}`} article={editor.article} cats={cats} onClose={() => setEditor(null)} />}
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the articles" testId="ar-load-error" />
       ) : !rows.length ? (
-        <Empty text="No articles yet" sub="Write the answers to the questions people ask most." testid="ar-empty" />
+        <Empty icon={BookOpen} text="No Articles Yet" sub="Write the answers to the questions people ask most." testid="ar-empty" />
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="ar-list">
           {rows.map((a) => <ArticleRow key={a.id} a={a} cats={cats} onEdit={open} />)}
@@ -329,7 +326,7 @@ function OwnersEditor({ rows, setRows, people, sites, error, disabled }) {
       ))}
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" disabled={disabled}
         onClick={() => setRows([...rows, { site: nextSite, ids: [] }])} data-testid="cf-owner-add-row">
-        <Plus size={14} aria-hidden="true" /> {rows.length ? 'Owners for another site' : 'Add owners'}
+        <Plus size={14} aria-hidden="true" /> {rows.length ? 'Owners for Another Site' : 'Add Owners'}
       </button>
       <FieldError id="cf-owners-error" text={error} />
     </fieldset>
@@ -340,14 +337,17 @@ const CAT_IDS = { name: 'cf-name', description: 'cf-description', response_hours
 
 function CategoryForm({ cat, people, sites, onClose }) {
   const qc = useQueryClient()
-  const [f, setF] = useState(() => ({
+  const [init] = useState(() => ({
     name: cat?.name || '', description: cat?.description || '', icon: cat?.icon || 'help',
     response_hours: String(cat?.response_hours ?? 8), resolution_hours: String(cat?.resolution_hours ?? 27),
     is_active: cat ? cat.is_active : true, confidential: cat ? cat.confidential : false,
     hi_name: cat?.i18n?.hi?.name || '', hi_description: cat?.i18n?.hi?.description || '',
     ar_name: cat?.i18n?.ar?.name || '', ar_description: cat?.i18n?.ar?.description || '',
   }))
+  const [f, setF] = useState(init)
   const [rows, setRows] = useState(() => toRows(cat?.owners))
+  const dirty = JSON.stringify(f) !== JSON.stringify(init) || JSON.stringify(rows) !== JSON.stringify(toRows(cat?.owners))
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   useEffect(() => { focusSoon('cf-name') }, [])
@@ -360,8 +360,7 @@ function CategoryForm({ cat, people, sites, onClose }) {
     onError: (e) => {
       const r = splitErrors(e, Object.keys(CAT_IDS), 'Could not save the category')
       setErrors(r.fields); setError(r.text); toast.error(r.toast)
-      const k = Object.keys(CAT_IDS).find((x) => r.fields[x])
-      if (k) document.getElementById(CAT_IDS[k])?.focus()
+      if (Object.keys(CAT_IDS).some((x) => r.fields[x])) focusFirstError()
     },
   })
   const set = (k) => (e) => { const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setF((o) => ({ ...o, [k]: v })); setErrors((x) => ({ ...x, [k]: undefined })) }
@@ -375,8 +374,7 @@ function CategoryForm({ cat, people, sites, onClose }) {
     if (f.resolution_hours === '' || !Number.isFinite(reso) || reso < 0.5 || reso > 2000) errs.resolution_hours = 'Between 0.5 and 2,000 working hours'
     else if (!errs.response_hours && reso < resp) errs.resolution_hours = "The solution can't be due before the first reply"
     setErrors(errs); setError('')
-    const k = Object.keys(CAT_IDS).find((x) => errs[x])
-    if (k) { document.getElementById(CAT_IDS[k])?.focus(); return }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({
       name: f.name.trim(), description: f.description.trim(), icon: f.icon, response_hours: resp, resolution_hours: reso,
       is_active: !!f.is_active, ...(cat ? {} : { confidential: !!f.confidential }), ...(f.confidential ? {} : { owners: toOwners(rows) }),
@@ -387,12 +385,12 @@ function CategoryForm({ cat, people, sites, onClose }) {
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate aria-labelledby="cf-title" data-testid="cf-form">
       <div className="flex items-start justify-between gap-2">
-        <h2 id="cf-title" className="section-title mb-0">{cat ? `Edit: ${cat.name}` : 'Add a category'}</h2>
-        <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the category form" onClick={onClose}><X size={16} /></button>
+        <h2 id="cf-title" className="section-title mb-0">{cat ? `Edit: ${cat.name}` : 'Add a Category'}</h2>
+        <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center" aria-label="Close the category form" onClick={close}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="cf-name" className="label">Name</label>
+          <label htmlFor="cf-name" className="label label-req">Name</label>
           <input id="cf-name" className="input min-h-11 sm:min-h-0" maxLength={60} value={f.name} onChange={set('name')} disabled={busy} {...errProps('cf-name', errors.name)} />
           <FieldError id="cf-name-error" text={errors.name} />
         </div>
@@ -425,13 +423,13 @@ function CategoryForm({ cat, people, sites, onClose }) {
           </Fragment>
         ))}
         <div>
-          <label htmlFor="cf-response" className="label">First reply within (working hours)</label>
+          <label htmlFor="cf-response" className="label label-req">First reply within (working hours)</label>
           <input id="cf-response" className="input min-h-11 sm:min-h-0" type="number" inputMode="decimal" min={0.5} max={2000} step="any" dir="ltr"
             value={f.response_hours} onChange={set('response_hours')} disabled={busy} {...errProps('cf-response', errors.response_hours)} />
           <FieldError id="cf-response-error" text={errors.response_hours} />
         </div>
         <div>
-          <label htmlFor="cf-resolution" className="label">Solved within (working hours)</label>
+          <label htmlFor="cf-resolution" className="label label-req">Solved within (working hours)</label>
           <input id="cf-resolution" className="input min-h-11 sm:min-h-0" type="number" inputMode="decimal" min={0.5} max={2000} step="any" dir="ltr"
             value={f.resolution_hours} onChange={set('resolution_hours')} disabled={busy} {...errProps('cf-resolution', errors.resolution_hours)} />
           <FieldError id="cf-resolution-error" text={errors.resolution_hours} />
@@ -456,9 +454,9 @@ function CategoryForm({ cat, people, sites, onClose }) {
       )}
       <FormError text={error} testid="cf-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="cf-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -483,7 +481,7 @@ function Categories() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 max-w-2xl">What people can ask about, who answers it at each site, and the time limits for the first reply and the solution.</p>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={() => open(null)} data-testid="cat-new">
-          <Plus size={15} aria-hidden="true" /> Add a category
+          <Plus size={15} aria-hidden="true" /> Add a Category
         </button>
       </div>
       {editor && <CategoryForm key={`${editor.cat?.id || 'new'}-${editor.seq}`} cat={editor.cat} people={people} sites={sites} onClose={() => setEditor(null)} />}
@@ -538,8 +536,7 @@ function Settings() {
     onError: (e) => {
       const r = splitErrors(e, ['days', 'start', 'end', 'close_after_days'], 'Could not save')
       setErrors(r.fields); setError(r.text); toast.error(r.toast)
-      const k = ['days', 'start', 'end', 'close_after_days'].find((x) => r.fields[x])
-      if (k) document.getElementById({ days: 'hs-day-0', start: 'hs-start', end: 'hs-end', close_after_days: 'hs-close' }[k])?.focus()
+      if (['days', 'start', 'end', 'close_after_days'].some((x) => r.fields[x])) focusFirstError()
     },
   })
   if (s.isLoading || !f) return s.isError ? <LoadError error={s.error} onRetry={s.refetch} fallback="Could not load the settings" testId="hs-load-error" /> : <LoadingSpinner />
@@ -555,14 +552,13 @@ function Settings() {
     const n = Number(f.close_after_days)
     if (!Number.isInteger(n) || n < 1 || n > 60) errs.close_after_days = '1 to 60 days'
     setErrors(errs); setError('')
-    const k = ['days', 'start', 'end', 'close_after_days'].find((x) => errs[x])
-    if (k) { document.getElementById({ days: 'hs-day-0', start: 'hs-start', end: 'hs-end', close_after_days: 'hs-close' }[k])?.focus(); return }
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({ days: f.days, start: f.start, end: f.end, close_after_days: n })
   }
   return (
     <form className="card p-4 space-y-4 max-w-xl" onSubmit={submit} noValidate data-testid="hs-form">
       <fieldset aria-describedby={errors.days ? 'hs-days-error' : 'hs-days-hint'}>
-        <legend className="label">Working days</legend>
+        <legend className="label label-req">Working days</legend>
         <p id="hs-days-hint" className="text-xs text-slate-500 mb-1.5">Time limits count only these days and hours.</p>
         <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
           {DAY_NAMES.map((name, d) => (
@@ -577,26 +573,26 @@ function Settings() {
       </fieldset>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label htmlFor="hs-start" className="label">Day starts</label>
+          <label htmlFor="hs-start" className="label label-req">Day starts</label>
           <input id="hs-start" type="time" className="input min-h-11 sm:min-h-0" value={f.start} onChange={set('start')} dir="ltr" {...errProps('hs-start', errors.start)} />
           <FieldError id="hs-start-error" text={errors.start} />
         </div>
         <div>
-          <label htmlFor="hs-end" className="label">Day ends</label>
+          <label htmlFor="hs-end" className="label label-req">Day ends</label>
           <input id="hs-end" type="time" className="input min-h-11 sm:min-h-0" value={f.end} onChange={set('end')} dir="ltr" {...errProps('hs-end', errors.end)} />
           <FieldError id="hs-end-error" text={errors.end} />
         </div>
       </div>
       <div>
-        <label htmlFor="hs-close" className="label">A solved ticket closes by itself after (days)</label>
-        <input id="hs-close" type="number" inputMode="numeric" min={1} max={60} className="input min-h-11 sm:min-h-0 w-28" value={f.close_after_days} onChange={set('close_after_days')} dir="ltr"
+        <label htmlFor="hs-close" className="label label-req">A solved ticket closes by itself after (days)</label>
+        <input id="hs-close" type="number" inputMode="numeric" min={1} max={60} step={1} className="input min-h-11 sm:min-h-0 w-28" value={f.close_after_days} onChange={set('close_after_days')} dir="ltr"
           {...errProps('hs-close', errors.close_after_days)} />
         <FieldError id="hs-close-error" text={errors.close_after_days} />
         <p className="text-xs text-slate-500 mt-1">Until then the person can reopen it or rate it.</p>
       </div>
       <FormError text={error} testid="hs-error" />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" disabled={save.isPending} data-testid="hs-save">
-        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
       </button>
     </form>
   )
@@ -615,7 +611,7 @@ function Committee() {
   const add = useMutation({
     mutationFn: (id) => api.post('/api/help/committee', { member_id: id }).then((r) => r.data),
     onSuccess: (data) => { done(); setWho(''); setErr(''); toast.success(`${data?.member?.name || 'They'} added to the committee`) },
-    onError: (e) => { const r = splitErrors(e, ['member_id'], 'Could not add them'); setErr(r.fields.member_id || r.toast); toast.error(r.toast); document.getElementById('hc-person')?.focus() },
+    onError: (e) => { const r = splitErrors(e, ['member_id'], 'Could not add them'); setErr(r.fields.member_id || r.toast); toast.error(r.toast); focusFirstError() },
   })
   const remove = useMutation({
     mutationFn: (id) => api.delete(`/api/help/committee/${id}`),
@@ -627,7 +623,7 @@ function Committee() {
   const people = (peopleQ.data || []).filter((p) => p.is_active !== false && !onIt.has(p.id))
   const submit = (e) => {
     e.preventDefault()
-    if (!who) { setErr('Choose a person'); document.getElementById('hc-person')?.focus(); return }
+    if (!who) { setErr('Choose a person'); focusFirstError(); return }
     add.mutate(Number(who))
   }
   return (
@@ -638,7 +634,7 @@ function Committee() {
       </p>
       <form className="card p-3 flex flex-col sm:flex-row sm:items-end gap-2" onSubmit={submit} noValidate>
         <div className="flex-1 min-w-0">
-          <label htmlFor="hc-person" className="label">Add a member</label>
+          <label htmlFor="hc-person" className="label label-req">Add a member</label>
           <select id="hc-person" className="input min-h-11 sm:min-h-0" value={who} disabled={add.isPending || peopleQ.isLoading}
             onChange={(e) => { setWho(e.target.value); setErr('') }} {...errProps('hc-person', err)}>
             <option value="">{peopleQ.isLoading ? 'Loading people…' : 'Choose a person'}</option>
@@ -653,8 +649,9 @@ function Committee() {
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the committee" testId="hc-load-error" />
       ) : !rows.length ? (
-        <div className="card p-6 text-center text-sm text-slate-600" data-testid="hc-empty">
-          No members yet. Until you add some, grievances wait unseen. Add at least two people, ideally with a woman as the lead (the POSH Act asks for it).
+        <div className="card">
+          <EmptyState icon={ShieldCheck} testid="hc-empty" title="No Members Yet"
+            text="Until you add some, grievances wait unseen. Add at least two people, ideally with a woman as the lead (the POSH Act asks for it)." />
         </div>
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="hc-list">
@@ -669,7 +666,7 @@ function Committee() {
                   <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => setRemoving(null)} disabled={remove.isPending}>Keep</button>
                   <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 border-red-600 min-h-11 sm:min-h-0 justify-center text-sm"
                     onClick={() => remove.mutate(r.member.id)} disabled={remove.isPending} data-testid={`hc-remove-yes-${r.member?.id}`}>
-                    {remove.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <UserMinus size={14} aria-hidden="true" />} Yes, remove
+                    {remove.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <UserMinus size={14} aria-hidden="true" />} Yes, Remove
                   </button>
                 </div>
               ) : (
@@ -730,10 +727,10 @@ function Reports() {
             ))}
           </div>
           {!(d.rows || []).length ? (
-            <Empty text="No tickets in these days" testid="hd-report-empty" />
+            <Empty icon={BarChart3} text="No Tickets in These Days" sub="Pick other days to see the numbers." testid="hd-report-empty" />
           ) : (
             <div className="card overflow-x-auto" data-allow-scroll>
-              <table className="w-full text-sm" data-testid="hd-report-table">
+              <table className="w-full min-w-full text-sm" data-testid="hd-report-table">
                 <caption className="sr-only">Tickets by kind, {fmtDay(range.start)} to {fmtDay(range.end)}</caption>
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
@@ -793,11 +790,9 @@ export default function Helpdesk() {
     if (probe.isLoading) return <LoadingSpinner />
     if (!(probe.data || []).length) {
       return (
-        <div className="card p-8 text-center max-w-lg mx-auto" data-testid="helpdesk-denied">
-          <Headset size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">Only the helpdesk team</p>
-          <p className="text-sm text-slate-500">This page is for the people who answer tickets. Need help yourself?</p>
-          <Link to="/help" className="btn-primary min-h-11 sm:min-h-0 justify-center mt-3"><LifeBuoy size={15} aria-hidden="true" /> Go to Help</Link>
+        <div className="card max-w-lg mx-auto">
+          <EmptyState icon={Headset} testid="helpdesk-denied" title="Only the Helpdesk Team" text="This page is for the people who answer tickets. Need help yourself?"
+            action={<Link to="/help" className="btn-primary min-h-11 sm:min-h-0 justify-center"><LifeBuoy size={15} aria-hidden="true" /> Go to Help</Link>} />
         </div>
       )
     }
@@ -810,10 +805,10 @@ export default function Helpdesk() {
           <h1 className="page-title flex items-center gap-2"><Headset size={22} className="text-brand-600" aria-hidden="true" /> Helpdesk</h1>
           <p className="text-sm text-slate-500 mt-0.5">Tickets you can answer, the late ones first.{isHR ? ' Grievances are only for the committee.' : ''}</p>
         </div>
-        <Link to="/help" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto"><LifeBuoy size={15} aria-hidden="true" /> My own help</Link>
+        <Link to="/help" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto"><LifeBuoy size={15} aria-hidden="true" /> My Own Help</Link>
       </div>
       {tabs.length > 1 && (
-        <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Helpdesk">
+        <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Helpdesk">
           {tabs.map(([key, label, Icon]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`hd-tab-${key}`} onClick={() => setTab(key)}
               className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>

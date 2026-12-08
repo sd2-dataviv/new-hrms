@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, CheckCircle2, Loader2, Trash2 } from 'lucide-react'
+import { Briefcase, CalendarClock, CheckCircle2, Loader2, Trash2 } from 'lucide-react'
 import api from '../services/api'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { PUBLIC, Problem, isGone, sayError, statusOf, useLongDate } from '../components/linkCommon'
 import { CAREERS_API, Loading, Notice, PlaceText, Shell, modeText, useServerLang, useUrlLang, useWhen } from '../components/careersCommon'
 import { useI18n } from '../i18n'
@@ -36,7 +37,7 @@ function Application({ a }) {
   return (
     <li className="card p-4 space-y-2" data-testid="status-application">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="text-lg font-semibold min-w-0" dir="auto">{a.title}</h3>
+        <h3 className="text-lg font-semibold min-w-0 break-words" dir="auto">{a.title}</h3>
         <span className={`rounded-full px-3 py-1 text-sm font-medium ${STAGE_TONE[a.stage] || 'bg-slate-100 text-slate-800'}`} data-testid="status-stage">
           {label.startsWith('careers.') ? a.stage_text : label}
         </span>
@@ -55,7 +56,7 @@ function Application({ a }) {
           {(a.interview.place || a.interview.mode === 'phone') && <p className="text-sm text-slate-700"><PlaceText place={a.interview.place} mode={a.interview.mode} /></p>}
         </div>
       )}
-      <p className="text-sm text-slate-500">{t('careers.appliedOn', { date: longDate(a.applied_at) })} · {a.code}</p>
+      <p className="text-sm text-slate-500 break-words">{t('careers.appliedOn', { date: longDate(a.applied_at) })} · {a.code}</p>
     </li>
   )
 }
@@ -121,10 +122,10 @@ export default function CareersStatus() {
     body = (
       <div className="space-y-4" data-testid="status-page">
         <section className="space-y-1">
-          <h1 className="text-2xl font-semibold" dir="auto">{t('careers.hello', { name: (d.name || '').split(' ')[0] })}</h1>
+          <h1 className="text-2xl font-semibold break-words" dir="auto">{t('careers.hello', { name: (d.name || '').split(' ')[0] })}</h1>
           <p className="text-base text-slate-600" dir="auto">{t('careers.statusCompany', { company: d.company })}</p>
         </section>
-        {apps.length === 0 ? <p className="card p-5 text-base">{t('careers.noApps')}</p> : (
+        {apps.length === 0 ? <div className="card"><EmptyState icon={Briefcase} compact title={t('careers.noApps')} /></div> : (
           <ul className="space-y-3">{apps.map((a) => <Application key={`${a.code}-${a.applied_at}`} a={a} />)}</ul>
         )}
         {d.entity_id && (

@@ -232,6 +232,19 @@ def _check_refs(db: Session, data: dict) -> None:
                 raise HTTPException(422, [{"loc": ["body", key], "msg": f"That {label} was not found", "type": "value_error"}])
 
 
+def _check_joining(db: Session, location_id: Optional[int], day: Optional[date]) -> None:
+    """37 B7: a joining date is today or later, at the site's time."""
+    from app.models.location import Location
+    from app.services import location_service
+    if day is None:
+        return
+    site = db.get(Location, location_id) if location_id else None
+    today = location_service.now_in(site.timezone if site is not None and site.timezone
+                                    else location_service.FALLBACK_TIMEZONE).date()
+    if day < today:
+        raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "Choose today or a later day", "type": "value_error"}])
+
+
 def _refuse_duplicates(db: Session, phone: str, email: Optional[str], exclude_id: Optional[int] = None,
                        same_person_id: Optional[int] = None) -> dict:
     d = svc.duplicates(db, phone, email, exclude_id, same_person_id=same_person_id)
@@ -293,6 +306,7 @@ def add_candidate(payload: CandidateIn, request: Request, db: Session = Depends(
     _check_pay(payload.pay_basis, data["monthly_salary"], payload.pay_rate, payload.employment_type)
     _check_intern(payload.employment_type, payload.joining_date, payload.internship_end, payload.internship_track)
     _check_refs(db, data)
+    _check_joining(db, payload.location_id, payload.joining_date)
     data.update(_intern_fields(data, payload.employment_type))
     data["phone"] = svc.phone_e164(db, payload.location_id, payload.phone)
     data["email"] = str(payload.email).lower() if payload.email else None
@@ -333,6 +347,8 @@ def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
                        code="edit_conflict")
     data = payload.model_dump(exclude_unset=True)
     _check_refs(db, data)
+    if data.get("joining_date") is not None and data["joining_date"] != c.joining_date:
+        _check_joining(db, data.get("location_id", c.location_id), data["joining_date"])
     if "phone" in data or "location_id" in data:
         data["phone"] = svc.phone_e164(db, data.get("location_id", c.location_id), data.get("phone", c.phone))
     if "email" in data:

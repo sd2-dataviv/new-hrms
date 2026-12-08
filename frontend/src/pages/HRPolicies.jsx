@@ -13,6 +13,9 @@ import { useAuth } from '../context/AuthContext'
 import { fmtDay, fmtWhen } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { useVaultRefresh, FileButton, PolicyVersion, isPdf } from '../components/vaultCommon'
+import EmptyState from '../components/EmptyState'
+import { errorText } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 
 const CATEGORIES = ['all', 'leave', 'salary', 'conduct', 'benefits', 'security', 'general']
 const CATEGORY_LABEL = { security: 'Information security' }
@@ -28,14 +31,24 @@ const CATEGORY_COLORS = {
 
 const EMPTY_FORM = { policy_name: '', category: 'general', description: '', effective_date: '', is_active: true, resign_months: '' }
 
+const POLICY_RULES = {
+  policy_name: { required: true, label: 'Policy name', max: 200 },
+  description: { required: true, label: 'Description' },
+  resign_months: { integer: true, minNum: 1, maxNum: 36 },
+}
+const POLICY_FIELDS = ['policy_name', 'category', 'description', 'effective_date', 'resign_months']
+
 function PolicyModal({ policy, onClose }) {
   const qc = useQueryClient()
   const isEdit = !!policy
-  const [form, setForm] = useState(
-    isEdit
-      ? { ...policy, effective_date: policy.effective_date || '', resign_months: policy.resign_months ?? '' }
-      : EMPTY_FORM
-  )
+  const [start] = useState(() => (isEdit
+    ? { ...policy, effective_date: policy.effective_date || '', resign_months: policy.resign_months ?? '' }
+    : EMPTY_FORM))
+  const [form, setForm] = useState(start)
+  const [errors, setErrors] = useState({})
+  const [formErr, setFormErr] = useState('')
+  const dirty = POLICY_FIELDS.concat('is_active').some((k) => String(form[k] ?? '') !== String(start[k] ?? ''))
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((x) => ({ ...x, [k]: undefined })) }
 
   const mutation = useMutation({
     mutationFn: (data) =>
@@ -44,85 +57,113 @@ function PolicyModal({ policy, onClose }) {
         : api.post('/api/hr-policies', data),
     onSuccess: () => {
       qc.invalidateQueries(['hr-policies'])
-      toast.success(isEdit ? 'Policy updated!' : 'Policy created!')
+      toast.success(isEdit ? 'Policy updated' : 'Policy created')
       onClose()
     },
-    onError: (e) => toast.error(e.response?.data?.detail || 'Failed'),
+    onError: (e) => {
+      const r = splitErrors(e, POLICY_FIELDS, isEdit ? 'Could not save the policy' : 'Could not create the policy')
+      setErrors(r.fields)
+      setFormErr(r.text)
+      focusFirstError()
+    },
+  })
+
+  const close = () => { if (!mutation.isPending && confirmDiscard(dirty)) onClose() }
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') close() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
   })
 
   const handle = (e) => {
     e.preventDefault()
-    const payload = { ...form }
+    const errs = checkForm(form, POLICY_RULES)
+    if (Object.keys(errs).length) { setErrors(errs); setFormErr(''); focusFirstError(); return }
+    setFormErr('')
+    const payload = { ...form, policy_name: form.policy_name.trim() }
     if (!payload.effective_date) delete payload.effective_date
     payload.resign_months = payload.resign_months === '' ? null : Number(payload.resign_months)
     mutation.mutate(payload)
   }
 
   return (
-    <div className="modal-backdrop">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90dvh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="pol-modal-title">
         <div className="flex justify-between items-center mb-5">
-          <h2 className="text-lg font-semibold">{isEdit ? 'Edit Policy' : 'Add Policy'}</h2>
-          <button onClick={onClose}><X size={18} className="text-slate-400" /></button>
+          <h2 id="pol-modal-title" className="text-lg font-semibold">{isEdit ? 'Edit Policy' : 'Add Policy'}</h2>
+          <button type="button" onClick={close} aria-label="Close" className="p-2 -me-2 rounded-md hover:bg-slate-100"><X size={18} className="text-slate-400" aria-hidden="true" /></button>
         </div>
 
-        <form onSubmit={handle} className="space-y-4 text-sm">
+        <form onSubmit={handle} noValidate className="space-y-4 text-sm">
           <div>
-            <label className="label">Policy Name *</label>
+            <label className="label label-req" htmlFor="pol-name">Policy Name</label>
             <input
+              id="pol-name"
               value={form.policy_name}
-              onChange={(e) => setForm({ ...form, policy_name: e.target.value })}
+              onChange={(e) => set('policy_name', e.target.value)}
               placeholder="e.g. Annual Leave Entitlement"
               className="input"
-              required
+              maxLength={200}
+              {...invalidProps('pol-name', errors.policy_name)}
             />
+            {errors.policy_name && <p id="pol-name-error" className="field-error" role="alert">{errors.policy_name}</p>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="label">Category *</label>
+              <label className="label label-req" htmlFor="pol-category">Category</label>
               <select
+                id="pol-category"
                 value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
+                onChange={(e) => set('category', e.target.value)}
                 className="input"
+                {...invalidProps('pol-category', errors.category)}
               >
                 {CATEGORIES.filter(c => c !== 'all').map(c => (
                   <option key={c} value={c} className="capitalize">{CATEGORY_LABEL[c] || c.charAt(0).toUpperCase() + c.slice(1)}</option>
                 ))}
               </select>
+              {errors.category && <p id="pol-category-error" className="field-error" role="alert">{errors.category}</p>}
             </div>
             <div>
-              <label className="label">Effective Date</label>
+              <label className="label" htmlFor="pol-date">Effective Date</label>
               <input
+                id="pol-date"
                 type="date"
                 value={form.effective_date}
-                onChange={(e) => setForm({ ...form, effective_date: e.target.value })}
+                onChange={(e) => set('effective_date', e.target.value)}
                 className="input"
+                {...invalidProps('pol-date', errors.effective_date)}
               />
+              {errors.effective_date && <p id="pol-date-error" className="field-error" role="alert">{errors.effective_date}</p>}
             </div>
           </div>
 
           <div>
             <label className="label" htmlFor="pol-resign">Accept again every (months)</label>
-            <input id="pol-resign" type="number" min={1} max={36} className="input" value={form.resign_months}
-              onChange={(e) => setForm({ ...form, resign_months: e.target.value })} placeholder="Empty: once per version (security policies: 12)" />
+            <input id="pol-resign" type="number" min={1} max={36} step={1} inputMode="numeric" className="input" value={form.resign_months}
+              onChange={(e) => set('resign_months', e.target.value)} placeholder="Empty: once per version (security policies: 12)"
+              {...invalidProps('pol-resign', errors.resign_months)} />
+            {errors.resign_months && <p id="pol-resign-error" className="field-error" role="alert">{errors.resign_months}</p>}
           </div>
 
           <div>
-            <label className="label">Description *</label>
+            <label className="label label-req" htmlFor="pol-desc">Description</label>
             <textarea
+              id="pol-desc"
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              onChange={(e) => set('description', e.target.value)}
               rows={5}
               placeholder="Describe the policy in detail..."
               className="input resize-none"
-              required
+              {...invalidProps('pol-desc', errors.description)}
             />
+            {errors.description && <p id="pol-desc-error" className="field-error" role="alert">{errors.description}</p>}
           </div>
 
           {isEdit && policy.published_at && (
             <p className="text-xs text-slate-600 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-              Version {policy.version} is published. Changed the text? Save, then use "Publish again" so staff accept the new version.
+              Version {policy.version} is published. Saving a change to the name, text or date makes version {(policy.version || 0) + 1}{policy.require_ack ? ' and staff accept it again' : ''}.
             </p>
           )}
 
@@ -131,11 +172,13 @@ function PolicyModal({ policy, onClose }) {
               type="checkbox"
               id="is_active"
               checked={form.is_active}
-              onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
+              onChange={(e) => set('is_active', e.target.checked)}
               className="rounded border-slate-300 text-brand-600"
             />
             <label htmlFor="is_active" className="text-xs text-slate-700">Active (visible to employees)</label>
           </div>
+
+          <FormError text={formErr} />
 
           <div className="flex gap-3 pt-1">
             <button
@@ -144,9 +187,9 @@ function PolicyModal({ policy, onClose }) {
               className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
-              {isEdit ? 'Save Changes' : 'Create Policy'}
+              {mutation.isPending ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Policy'}
             </button>
-            <button type="button" onClick={onClose}
+            <button type="button" onClick={close} disabled={mutation.isPending}
               className="px-4 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-600 hover:bg-slate-50">
               Cancel
             </button>
@@ -255,7 +298,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
         aria-labelledby="pp-title" onSubmit={submit} noValidate data-testid="pol-publish-dialog">
         <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-100">
           <div className="min-w-0">
-            <h2 id="pp-title" className="text-base font-semibold text-slate-900">Publish the policy</h2>
+            <h2 id="pp-title" className="text-base font-semibold text-slate-900">Publish the Policy</h2>
             <p className="text-xs text-slate-500 break-words">{policy.policy_name}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" disabled={busy}
@@ -299,7 +342,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
                 </div>
               )
             )}
-            {errors.audience && <p id="pp-audience-error" className="text-xs text-red-600" role="alert">{errors.audience}</p>}
+            {errors.audience && <p id="pp-audience-error" className="field-error" role="alert">{errors.audience}</p>}
           </fieldset>
           <FormError text={error} testid="pp-error" />
         </div>
@@ -307,7 +350,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="pp-save">
             {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-            {published ? `Publish version ${next}` : 'Publish'}
+            {busy ? 'Publishing…' : published ? `Publish Version ${next}` : 'Publish'}
           </button>
         </div>
       </form>
@@ -390,7 +433,7 @@ function AckPanel({ policy }) {
         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => remind.mutate()} disabled={remind.isPending}
             data-testid={`pol-remind-${policy.id}`}>
-            {remind.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <BellRing size={15} aria-hidden="true" />} Send a reminder
+            {remind.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <BellRing size={15} aria-hidden="true" />} Send a Reminder
           </button>
           <p className="text-xs text-slate-500">
             {s.last_reminded_at ? `Last reminder ${fmtWhen(s.last_reminded_at)}. ` : ''}In the app, and on WhatsApp for those who agreed. Once a day at most.
@@ -400,7 +443,7 @@ function AckPanel({ policy }) {
       {remindErr && <FormError text={remindErr} testid={`pol-remind-error-${policy.id}`} />}
       <details className="group" open={pending.length > 0 && pending.length <= 10}>
         <summary className="cursor-pointer list-none flex items-center gap-1.5 text-sm font-medium text-slate-700 min-h-11 sm:min-h-0">
-          <Clock size={14} aria-hidden="true" /> Not yet ({pending.length})
+          <Clock size={14} aria-hidden="true" /> Not Yet ({pending.length})
           <ChevronDown size={14} className="transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
         {pending.length ? (
@@ -444,7 +487,8 @@ function PolicyAdmin({ p }) {
     <div className="mt-3 pt-3 border-t border-slate-100 space-y-3">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <PolicyVersion p={p} testid={`pol-version-${p.id}`} />
-        {published && <span className="text-slate-600">Published {fmtDay(p.published_at)}</span>}
+        {published ? <span className="text-slate-600">Published {fmtDay(p.published_at)}</span>
+          : <span className="px-2 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-800" data-testid={`pol-draft-${p.id}`}>Draft: staff don't see it yet</span>}
         {published && (
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${p.require_ack ? 'bg-violet-50 text-violet-800' : 'bg-slate-100 text-slate-600'}`}>
             {p.require_ack ? <><CheckCircle2 size={12} aria-hidden="true" /> Must accept</> : 'To read only'}
@@ -462,7 +506,7 @@ function PolicyAdmin({ p }) {
       <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => setPublishing(true)}
           disabled={!p.is_active} title={p.is_active ? undefined : 'Make it active first'} data-testid={`pol-publish-${p.id}`}>
-          <Send size={15} aria-hidden="true" /> {published ? 'Publish again…' : 'Publish…'}
+          <Send size={15} aria-hidden="true" /> {published ? 'Publish Again…' : 'Publish…'}
         </button>
         <PdfUpload policy={p} />
         {p.file_name && (
@@ -476,7 +520,7 @@ function PolicyAdmin({ p }) {
         )}
         {published && (
           <Link to={`/policies/${p.id}`} className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm">
-            <ScrollText size={15} aria-hidden="true" /> As staff see it
+            <ScrollText size={15} aria-hidden="true" /> As Staff See It
           </Link>
         )}
       </div>
@@ -509,7 +553,7 @@ export default function HRPolicies() {
   const deleteMutation = useMutation({
     mutationFn: (id) => api.delete(`/api/hr-policies/${id}`),
     onSuccess: () => { qc.invalidateQueries(['hr-policies']); toast.success('Policy deleted') },
-    onError:   (e) => toast.error(e.response?.data?.detail || 'Delete failed'),
+    onError:   (e) => toast.error(errorText(e, 'Could not delete the policy')),
   })
 
   const confirmDelete = (p) => {
@@ -533,6 +577,7 @@ export default function HRPolicies() {
         </div>
         {isAdmin && (
           <button
+            type="button"
             onClick={() => setModal('create')}
             className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-lg"
           >
@@ -553,12 +598,14 @@ export default function HRPolicies() {
             aria-label="Search policies"
           />
         </div>
-        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl max-w-full overflow-x-auto">
+        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl max-w-full overflow-x-auto whitespace-nowrap" role="group" aria-label="Category">
           {CATEGORIES.map((c) => (
             <button
               key={c}
+              type="button"
+              aria-pressed={activeCategory === c}
               onClick={() => setActiveCategory(c)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors ${
+              className={`shrink-0 px-3 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors ${
                 activeCategory === c ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -575,7 +622,7 @@ export default function HRPolicies() {
             <div className="flex items-start justify-between gap-3">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  <h3 className="font-semibold text-slate-900 text-sm">{p.policy_name}</h3>
+                  <h3 className="font-semibold text-slate-900 text-sm min-w-0 [overflow-wrap:anywhere]">{p.policy_name}</h3>
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${CATEGORY_COLORS[p.category] || CATEGORY_COLORS.general}`}>
                     {CATEGORY_LABEL[p.category] || p.category}
                   </span>
@@ -590,25 +637,30 @@ export default function HRPolicies() {
                 {isAdmin && <PolicyAdmin p={p} />}
                 {!isAdmin && p.published_at && (
                   <Link to={`/policies/${p.id}`} className="mt-2 inline-flex items-center gap-1.5 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
-                    <ScrollText size={14} aria-hidden="true" /> Open (version {p.version})
+                    <ScrollText size={14} aria-hidden="true" /> Open (Version {p.version})
                   </Link>
                 )}
               </div>
               {isAdmin && (
                 <div className="flex gap-1 shrink-0">
                   <button
+                    type="button"
                     onClick={() => setModal(p)}
                     className="p-1.5 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
                     title="Edit"
+                    aria-label={`Edit ${p.policy_name}`}
                   >
-                    <Pencil size={15} />
+                    <Pencil size={15} aria-hidden="true" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => confirmDelete(p)}
+                    disabled={deleteMutation.isPending}
                     className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                     title="Delete"
+                    aria-label={`Delete ${p.policy_name}`}
                   >
-                    <Trash2 size={15} />
+                    <Trash2 size={15} aria-hidden="true" />
                   </button>
                 </div>
               )}
@@ -617,15 +669,10 @@ export default function HRPolicies() {
         ))}
 
         {policies.length === 0 && (
-          <div className="text-center py-16 text-slate-400">
-            <BookOpen size={36} className="mx-auto mb-3 opacity-30" />
-            <p className="text-sm">No policies found</p>
-            {isAdmin && (
-              <button onClick={() => setModal('create')}
-                className="mt-3 text-brand-600 text-sm hover:underline">
-                Add your first policy
-              </button>
-            )}
+          <div className="card">
+            <EmptyState icon={BookOpen} title={search.trim() || activeCategory !== 'all' ? 'No Policies Match' : 'No Policies Yet'}
+              text={search.trim() || activeCategory !== 'all' ? 'Try another search or category.' : isAdmin ? 'Add a policy, then publish it so staff read and accept it.' : 'When HR publishes a policy, it shows here.'}
+              action={isAdmin ? <button type="button" className="btn-primary" onClick={() => setModal('create')}><Plus size={16} aria-hidden="true" /> Add Your First Policy</button> : null} />
           </div>
         )}
       </div>

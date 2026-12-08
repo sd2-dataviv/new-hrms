@@ -3,9 +3,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, Legend,
 } from 'recharts'
-import { AlertTriangle, TrendingDown, UserX } from 'lucide-react'
+import { AlertTriangle, TrendingDown, UserX, BarChart3, LineChart as LineIcon } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 
 export default function Analytics() {
   const { data: dashboard, isLoading: dashLoading } = useQuery({
@@ -55,7 +56,7 @@ export default function Analytics() {
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <p className="text-sm text-slate-400 text-center py-16">No data</p>
+            <EmptyState compact icon={BarChart3} title="No Departments Yet" text="Add employees to departments and the split shows here." />
           )}
         </div>
 
@@ -74,27 +75,27 @@ export default function Analytics() {
               </LineChart>
             </ResponsiveContainer>
           ) : (
-            <p className="text-sm text-slate-400 text-center py-16">No data</p>
+            <EmptyState compact icon={LineIcon} title="No Productivity Data Yet" text="Scores show here once working hours are tracked." />
           )}
         </div>
       </div>
 
       <div className="card p-6">
         <h2 className="section-title flex items-center gap-2">
-          <AlertTriangle size={18} className="text-amber-500" /> Anomaly Report
+          <AlertTriangle size={18} className="text-amber-500" aria-hidden="true" /> Anomaly Report
         </h2>
         {anomLoading ? <LoadingSpinner size="sm" /> : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
               <h3 className="text-sm font-medium text-slate-700 mb-3 flex items-center gap-2">
-                <UserX size={15} className="text-red-500" /> Absent Today ({anomalies?.absent_today?.length || 0})
+                <UserX size={15} className="text-red-500" aria-hidden="true" /> Absent Today ({anomalies?.absent_today?.length || 0})
               </h3>
               {anomalies?.absent_today?.length > 0 ? (
                 <ul className="space-y-2">
                   {anomalies.absent_today.map((e) => (
-                    <li key={e.id} className="flex items-center justify-between text-sm bg-red-50 border border-red-100 rounded-lg px-3 py-2">
-                      <span className="font-medium text-red-800">{e.name}</span>
-                      <span className="text-red-500 text-xs">{e.department}</span>
+                    <li key={e.id} className="flex items-center justify-between gap-2 text-sm bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                      <span className="font-medium text-red-800 truncate min-w-0" title={e.name}>{e.name}</span>
+                      <span className="text-red-500 text-xs truncate max-w-[45%]" title={e.department}>{e.department}</span>
                     </li>
                   ))}
                 </ul>
@@ -107,14 +108,14 @@ export default function Analytics() {
 
             <div>
               <h3 className="text-sm font-medium text-slate-700 mb-3 flex items-center gap-2">
-                <TrendingDown size={15} className="text-amber-500" /> Low Productivity ({anomalies?.low_productivity_this_month?.length || 0})
+                <TrendingDown size={15} className="text-amber-500" aria-hidden="true" /> Low Productivity ({anomalies?.low_productivity_this_month?.length || 0})
               </h3>
               {anomalies?.low_productivity_this_month?.length > 0 ? (
                 <ul className="space-y-2">
                   {anomalies.low_productivity_this_month.map((e) => (
-                    <li key={e.id} className="flex items-center justify-between text-sm bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-                      <span className="font-medium text-amber-800">{e.name}</span>
-                      <span className="text-amber-600 text-xs font-semibold">{e.productivity_score}%</span>
+                    <li key={e.id} className="flex items-center justify-between gap-2 text-sm bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+                      <span className="font-medium text-amber-800 truncate min-w-0" title={e.name}>{e.name}</span>
+                      <span className="text-amber-600 text-xs font-semibold shrink-0">{e.productivity_score}%</span>
                     </li>
                   ))}
                 </ul>
@@ -132,7 +133,7 @@ export default function Analytics() {
         <div className="card p-6">
           <h2 className="section-title">Detailed Productivity Table</h2>
           <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[640px]">
+          <table className="min-w-full w-full text-sm whitespace-nowrap">
             <thead className="table-head">
               <tr>
                 {['Employee', 'Department', 'Days Present', 'Active Hrs', 'Idle Hrs', 'Score'].map((h) => (
@@ -143,8 +144,8 @@ export default function Analytics() {
             <tbody className="divide-y divide-slate-50">
               {(productivity?.data || []).map((e) => (
                 <tr key={e.employee_id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-medium text-slate-900">{e.name}</td>
-                  <td className="px-4 py-3 text-slate-500">{e.department || '—'}</td>
+                  <td className="px-4 py-3 font-medium text-slate-900 max-w-[14rem] truncate" title={e.name}>{e.name}</td>
+                  <td className="px-4 py-3 text-slate-500 max-w-[12rem] truncate" title={e.department || undefined}>{e.department || '—'}</td>
                   <td className="px-4 py-3 text-slate-700">{e.days_present}</td>
                   <td className="px-4 py-3 text-green-700">{(e.active_minutes / 60).toFixed(1)}h</td>
                   <td className="px-4 py-3 text-amber-600">{(e.idle_minutes / 60).toFixed(1)}h</td>

@@ -12,6 +12,8 @@ import { splitErrors, FormError } from '../components/expenseCommon'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
 import EmployeePick from '../components/EmployeePick'
+import EmptyState from '../components/EmptyState'
+import { checkForm, checkField, focusFirstError } from '../services/validate'
 
 /* Roadmap 33: the gate for everyone. /gate
  *   My gate passes (ask: what for, the times; personal time shares the short-leave hours), My visitors (invite:
@@ -27,6 +29,10 @@ const TONE = {
   in: 'bg-blue-100 text-blue-800', part_back: 'bg-amber-100 text-amber-800',
 }
 const today = () => new Date().toLocaleDateString('en-CA')
+const plusDays = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA') }
+const toMin = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m }
+// a phone is optional; given, it has at least 7 digits (services/gate.py)
+const phoneProblem = (v) => (v && v.replace(/\D/g, '').length < 7 ? 'A phone number, or leave it empty' : '')
 
 export function Pill({ status, label, testid }) {
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${TONE[status] || 'bg-slate-100 text-slate-700'}`} data-testid={testid}>{label}</span>
@@ -43,7 +49,7 @@ function useAct() {
   return useMutation({
     mutationFn: ({ path, body }) => api.post(path, body || {}).then((r) => r.data),
     onSuccess: (_, v) => { toast.success(v.done || t('gate.done')); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save it')),
   })
 }
 
@@ -55,24 +61,41 @@ function PassForm({ me }) {
   const [f, setF] = useState({ kind: 'personal', day: me.today, out_time: '', back_time: '', reason: '' })
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const send = useMutation({
     mutationFn: () => api.post('/api/gate/passes', f).then((r) => r.data),
     onSuccess: () => { toast.success(t('gate.sent')); setF((x) => ({ ...x, out_time: '', back_time: '', reason: '' })); setErrors({}); setFormError(''); refresh() },
     onError: (e) => {
-      const r = splitErrors(e, ['kind', 'day', 'out_time', 'back_time', 'reason'])
-      setErrors(r.fields); setFormError(r.text); toast.error(r.toast)
+      const r = splitErrors(e, ['kind', 'day', 'out_time', 'back_time', 'reason'], 'Could not send the gate pass')
+      setErrors(r.fields); setFormError(r.text); toast.error(r.toast); focusFirstError()
     },
   })
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, {
+      day: { required: true, label: t('gate.day'), minDate: me.today, maxDate: plusDays(me.today, 30), minDateText: 'Today or a day in the next 30 days', maxDateText: 'Today or a day in the next 30 days' },
+      out_time: { required: true, label: t('gate.out') },
+      back_time: { required: true, label: t('gate.back') },
+      reason: { max: 300 },
+    })
+    if (!errs.out_time && !errs.back_time) {
+      let mins = toMin(f.back_time) - toMin(f.out_time)
+      if (mins <= 0) mins += 1440
+      if (mins < 10 || mins > 8 * 60) errs.back_time = 'Between 10 minutes and 8 hours out'
+    }
+    setFormError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    send.mutate()
+  }
   const field = (k, label, input) => (
     <div>
-      <label htmlFor={`gp-${k}`} className="label">{label}</label>
+      <label htmlFor={`gp-${k}`} className={`label ${k === 'reason' ? '' : 'label-req'}`}>{label}</label>
       {input}
       <FieldError id={`gp-${k}-error`} text={errors[k]} />
     </div>
   )
   return (
-    <form className="card p-4 space-y-3" onSubmit={(e) => { e.preventDefault(); send.mutate() }} data-testid="gate-pass-form" noValidate>
+    <form className="card p-4 space-y-3" onSubmit={submit} data-testid="gate-pass-form" noValidate>
       <h2 className="font-semibold text-slate-900">{t('gate.new')}</h2>
       <fieldset>
         <legend className="label">{t('gate.kind')}</legend>
@@ -85,11 +108,11 @@ function PassForm({ me }) {
         </div>
       </fieldset>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {field('day', t('gate.day'), <input id="gp-day" type="date" className="input min-h-11 sm:min-h-0" min={me.today} value={f.day} onChange={set('day')} {...errProps('gp-day', errors.day)} data-testid="gate-day" />)}
-        {field('out_time', t('gate.out'), <input id="gp-out_time" type="time" className="input min-h-11 sm:min-h-0" value={f.out_time} onChange={set('out_time')} required {...errProps('gp-out_time', errors.out_time)} data-testid="gate-out" />)}
-        {field('back_time', t('gate.back'), <input id="gp-back_time" type="time" className="input min-h-11 sm:min-h-0" value={f.back_time} onChange={set('back_time')} required {...errProps('gp-back_time', errors.back_time)} data-testid="gate-back" />)}
+        {field('day', t('gate.day'), <input id="gp-day" type="date" className="input min-h-11 sm:min-h-0" min={me.today} max={plusDays(me.today, 30)} value={f.day} onChange={set('day')} {...errProps('gp-day', errors.day)} data-testid="gate-day" />)}
+        {field('out_time', t('gate.out'), <input id="gp-out_time" type="time" className="input min-h-11 sm:min-h-0" value={f.out_time} onChange={set('out_time')} {...errProps('gp-out_time', errors.out_time)} data-testid="gate-out" />)}
+        {field('back_time', t('gate.back'), <input id="gp-back_time" type="time" className="input min-h-11 sm:min-h-0" value={f.back_time} onChange={set('back_time')} {...errProps('gp-back_time', errors.back_time)} data-testid="gate-back" />)}
       </div>
-      {field('reason', t('gate.reason'), <input id="gp-reason" className="input min-h-11 sm:min-h-0" maxLength={300} placeholder={t('gate.reason_ph')} value={f.reason} onChange={set('reason')} data-testid="gate-reason" />)}
+      {field('reason', t('gate.reason'), <input id="gp-reason" className="input min-h-11 sm:min-h-0" maxLength={300} placeholder={t('gate.reason_ph')} value={f.reason} onChange={set('reason')} {...errProps('gp-reason', errors.reason)} data-testid="gate-reason" />)}
       {f.kind === 'personal' && <p className="text-xs text-slate-600">{t('gate.personal_note')}</p>}
       <FormError text={formError} testid="gate-pass-error" />
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending || !f.out_time || !f.back_time} data-testid="gate-send">
@@ -104,7 +127,7 @@ export function PassRow({ p, actions, showName = false }) {
   return (
     <li className="py-3 flex flex-wrap items-start gap-x-3 gap-y-1" data-testid={`gate-pass-${p.id}`}>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-slate-900">
+        <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
           {showName && p.employee ? `${p.employee.name} · ` : ''}{t(`gate.kind.${p.kind}`)} · {p.day} · {p.out_time}–{p.back_time}
         </p>
         <p className="text-xs text-slate-600 break-words">
@@ -131,7 +154,7 @@ function MyPasses({ me }) {
       <PassForm me={me} />
       <section className="card p-4" aria-labelledby="gate-mine-h">
         <h2 id="gate-mine-h" className="font-semibold text-slate-900">{t('gate.tab.mine')}</h2>
-        {!me.passes.length ? <p className="text-sm text-slate-500 mt-2">{t('gate.none')}</p> : (
+        {!me.passes.length ? <EmptyState icon={DoorOpen} title={t('gate.none')} compact /> : (
           <ul className="divide-y divide-slate-100" data-testid="gate-my-passes">
             {me.passes.map((p) => (
               <PassRow key={p.id} p={p} actions={['pending', 'approved'].includes(p.status) && (
@@ -155,7 +178,7 @@ export function VisitorRow({ v, actions }) {
   return (
     <li className="py-3 flex flex-wrap items-start gap-x-3 gap-y-1" data-testid={`gate-visitor-${v.id}`}>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-slate-900">{v.name}{v.company ? ` · ${v.company}` : ''}{v.people > 1 ? ` · ${v.people}` : ''}</p>
+        <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{v.name}{v.company ? ` · ${v.company}` : ''}{v.people > 1 ? ` · ${v.people}` : ''}</p>
         <p className="text-xs text-slate-600 break-words">
           {[v.purpose, v.host && t('gate.v.host', { name: v.host.name }), v.expected_on, v.badge && `#${v.badge}`,
             v.in_at && `→ ${v.in_at}`, v.out_at && `← ${v.out_at}`, v.host_note].filter(Boolean).join(' · ')}
@@ -172,7 +195,7 @@ export function HostAnswer({ v }) {
   const act = useAct()
   if (v.status !== 'waiting') return null
   return (
-    <span className="flex gap-2">
+    <span className="flex flex-wrap gap-2">
       <button type="button" className="btn-primary min-h-11 sm:min-h-0 text-xs" disabled={act.isPending} data-testid={`gate-allow-${v.id}`}
         onClick={() => act.mutate({ path: `/api/gate/visitors/${v.id}/allow`, done: t('gate.v.answered') })}>{t('gate.v.allow')}</button>
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-xs" disabled={act.isPending} data-testid={`gate-decline-${v.id}`}
@@ -188,28 +211,40 @@ function InviteForm({ me }) {
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
   const [code, setCode] = useState(null)
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const send = useMutation({
     mutationFn: () => api.post('/api/gate/visitors/invite', { ...f, location_id: Number(f.location_id) || null, people: Number(f.people) || 1 }).then((r) => r.data),
     onSuccess: (v) => { setCode({ code: v.code, name: v.name }); setF(blank); setErrors({}); refresh() },
-    onError: (e) => { const r = splitErrors(e, Object.keys(blank)); setErrors(r.fields); toast.error(r.toast) },
+    onError: (e) => { const r = splitErrors(e, Object.keys(blank), 'Could not invite the visitor'); setErrors(r.fields); toast.error(r.toast); focusFirstError() },
   })
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, {
+      name: { required: true, label: t('gate.v.name'), min: 2, max: 100 },
+      company: { max: 120 }, purpose: { max: 200 }, vehicle: { max: 20 }, phone: { max: 20 },
+      people: { label: t('gate.v.people'), integer: true, minNum: 1, maxNum: 50 },
+      expected_on: { required: true, label: t('gate.v.date'), minDate: me.today, maxDate: plusDays(me.today, 60), minDateText: 'Today or a day in the next 60 days', maxDateText: 'Today or a day in the next 60 days' },
+    })
+    if (!errs.phone && phoneProblem(f.phone)) errs.phone = phoneProblem(f.phone)
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    send.mutate()
+  }
   const input = (k, label, props = {}) => (
     <div>
-      <label htmlFor={`gi-${k}`} className="label">{label}</label>
+      <label htmlFor={`gi-${k}`} className={`label ${props.required ? 'label-req' : ''}`}>{label}</label>
       <input id={`gi-${k}`} className="input min-h-11 sm:min-h-0" value={f[k]} onChange={set(k)} {...errProps(`gi-${k}`, errors[k])} data-testid={`gate-invite-${k}`} {...props} />
       <FieldError id={`gi-${k}-error`} text={errors[k]} />
     </div>
   )
   return (
-    <form className="card p-4 space-y-3" onSubmit={(e) => { e.preventDefault(); send.mutate() }} data-testid="gate-invite-form" noValidate>
+    <form className="card p-4 space-y-3" onSubmit={submit} data-testid="gate-invite-form" noValidate>
       <h2 className="font-semibold text-slate-900">{t('gate.v.invite')}</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {input('name', t('gate.v.name'), { maxLength: 100, required: true })}
         {input('phone', t('gate.v.phone'), { maxLength: 20, inputMode: 'tel' })}
         {input('company', t('gate.v.company'), { maxLength: 120 })}
         {input('purpose', t('gate.v.purpose'), { maxLength: 200 })}
-        {input('people', t('gate.v.people'), { type: 'number', min: 1, max: 50 })}
+        {input('people', t('gate.v.people'), { type: 'number', min: 1, max: 50, step: 1, inputMode: 'numeric' })}
         {input('vehicle', t('gate.v.vehicle'), { maxLength: 20 })}
         <div>
           <label htmlFor="gi-site" className="label">{t('gate.v.site')}</label>
@@ -217,7 +252,7 @@ function InviteForm({ me }) {
             {me.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
-        {input('expected_on', t('gate.v.date'), { type: 'date', min: me.today })}
+        {input('expected_on', t('gate.v.date'), { type: 'date', min: me.today, max: plusDays(me.today, 60), required: true })}
       </div>
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending || f.name.trim().length < 2} data-testid="gate-invite-send">
         {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} {t('gate.v.send')}
@@ -239,7 +274,7 @@ function MyVisitors({ me }) {
     <div className="space-y-4">
       <section className="card p-4" aria-labelledby="gate-myv-h">
         <h2 id="gate-myv-h" className="font-semibold text-slate-900">{t('gate.tab.visitors')}</h2>
-        {!me.visitors.length ? <p className="text-sm text-slate-500 mt-2">{t('gate.v.none')}</p> : (
+        {!me.visitors.length ? <EmptyState icon={Users} title={t('gate.v.none')} compact /> : (
           <ul className="divide-y divide-slate-100" data-testid="gate-my-visitors">
             {me.visitors.map((v) => (
               <VisitorRow key={v.id} v={v} actions={v.status === 'waiting' ? <HostAnswer v={v} /> : ['expected', 'allowed'].includes(v.status) && (
@@ -265,7 +300,7 @@ export function MaterialRow({ m, actions }) {
     <li className="py-3 space-y-1" data-testid={`gate-material-${m.id}`}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-slate-900">{m.number} · {t(`gate.m.kind.${m.kind}`)} · {m.purpose}</p>
+          <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{m.number} · {t(`gate.m.kind.${m.kind}`)} · {m.purpose}</p>
           <p className="text-xs text-slate-600 break-words">
             {[m.requested_by?.name, m.party, m.carrier, m.vehicle, m.expected_back && `${t('gate.m.back_by')}: ${m.expected_back}`, m.note].filter(Boolean).join(' · ')}
           </p>
@@ -274,7 +309,7 @@ export function MaterialRow({ m, actions }) {
         <Pill status={m.status} label={t(`gate.m.status.${m.status}`)} testid={`gate-mstatus-${m.id}`} />
         {actions}
       </div>
-      <ul className="text-xs text-slate-700 ps-3 list-disc">
+      <ul className="text-xs text-slate-700 ps-3 list-disc [overflow-wrap:anywhere]">
         {m.items.map((it) => (
           <li key={it.id}>{it.description}: {it.qty} {t(`gate.unit.${it.unit}`)}{m.kind === 'returnable' && m.status !== 'approved' && m.status !== 'pending' ? ` · ${t('gate.m.back_of', { back: it.back_qty, qty: it.qty })}` : ''}</li>
         ))}
@@ -290,8 +325,11 @@ function MaterialForm({ me }) {
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
-  const setItem = (i, k) => (e) => setF((x) => ({ ...x, items: x.items.map((it, j) => (j === i ? { ...it, [k]: e.target.value } : it)) }))
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
+  const setItem = (i, k) => (e) => {
+    setF((x) => ({ ...x, items: x.items.map((it, j) => (j === i ? { ...it, [k]: e.target.value } : it)) }))
+    setErrors((er) => ({ ...er, [`items.${i}.${k}`]: undefined }))
+  }
   const send = useMutation({
     mutationFn: () => api.post('/api/gate/material', {
       ...f, location_id: Number(f.location_id) || null, expected_back: f.kind === 'returnable' ? f.expected_back || null : null,
@@ -299,12 +337,29 @@ function MaterialForm({ me }) {
     }).then((r) => r.data),
     onSuccess: (m) => { toast.success(m.number); setF(blank); setErrors({}); setFormError(''); refresh() },
     onError: (e) => {
-      const r = splitErrors(e, (k) => !k.startsWith('items') && Object.keys(blank).includes(k))
-      setErrors(r.fields); setFormError(r.text); toast.error(r.toast)
+      const r = splitErrors(e, (k) => /^items\.\d+\.(description|qty)$/.test(k) || (!k.startsWith('items') && Object.keys(blank).includes(k)), 'Could not send the material pass')
+      setErrors(r.fields); setFormError(r.text); toast.error(r.toast); focusFirstError()
     },
   })
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(f, {
+      purpose: { required: true, label: t('gate.m.purpose'), min: 3, max: 300 },
+      party: { max: 150 }, carrier: { max: 100 }, vehicle: { max: 20 },
+      ...(f.kind === 'returnable' ? { expected_back: { required: true, label: t('gate.m.back_by'), minDate: me.today, minDateText: 'Not in the past' } } : {}),
+    })
+    f.items.forEach((it, i) => {
+      const d = checkField(it.description, { required: true, label: t('gate.m.item'), max: 200 })
+      if (d) errs[`items.${i}.description`] = d
+      const q = checkField(it.qty, { required: true, label: t('gate.m.qty'), number: true, maxNum: 1_000_000 }) || (Number(it.qty) <= 0 ? 'More than 0' : '')
+      if (q) errs[`items.${i}.qty`] = q
+    })
+    setFormError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    send.mutate()
+  }
   return (
-    <form className="card p-4 space-y-3" onSubmit={(e) => { e.preventDefault(); send.mutate() }} data-testid="gate-material-form" noValidate>
+    <form className="card p-4 space-y-3" onSubmit={submit} data-testid="gate-material-form" noValidate>
       <h2 className="font-semibold text-slate-900">{t('gate.m.new')}</h2>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('gate.m.new')}>
         {['returnable', 'non_returnable'].map((k) => (
@@ -316,14 +371,14 @@ function MaterialForm({ me }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {[['purpose', 300], ['party', 150], ['carrier', 100], ['vehicle', 20]].map(([k, n]) => (
           <div key={k}>
-            <label htmlFor={`gm-${k}`} className="label">{t(`gate.m.${k}`)}</label>
+            <label htmlFor={`gm-${k}`} className={`label ${k === 'purpose' ? 'label-req' : ''}`}>{t(`gate.m.${k}`)}</label>
             <input id={`gm-${k}`} className="input min-h-11 sm:min-h-0" maxLength={n} value={f[k]} onChange={set(k)} {...errProps(`gm-${k}`, errors[k])} data-testid={`gate-m-${k}`} />
             <FieldError id={`gm-${k}-error`} text={errors[k]} />
           </div>
         ))}
         {f.kind === 'returnable' && (
           <div>
-            <label htmlFor="gm-back" className="label">{t('gate.m.back_by')}</label>
+            <label htmlFor="gm-back" className="label label-req">{t('gate.m.back_by')}</label>
             <input id="gm-back" type="date" className="input min-h-11 sm:min-h-0" min={me.today} value={f.expected_back} onChange={set('expected_back')} {...errProps('gm-back', errors.expected_back)} data-testid="gate-m-back" />
             <FieldError id="gm-back-error" text={errors.expected_back} />
           </div>
@@ -338,14 +393,16 @@ function MaterialForm({ me }) {
       <fieldset className="space-y-2">
         <legend className="label">{t('gate.m.items')}</legend>
         {f.items.map((it, i) => (
-          <div key={i} className="flex flex-wrap items-end gap-2" data-testid={`gate-m-item-${i}`}>
+          <div key={i} className="flex flex-wrap items-start gap-2" data-testid={`gate-m-item-${i}`}>
             <div className="flex-1 min-w-[10rem]">
               <label htmlFor={`gm-d-${i}`} className="sr-only">{t('gate.m.item')} {i + 1}</label>
-              <input id={`gm-d-${i}`} className="input min-h-11 sm:min-h-0" placeholder={t('gate.m.item')} maxLength={200} value={it.description} onChange={setItem(i, 'description')} />
+              <input id={`gm-d-${i}`} className="input min-h-11 sm:min-h-0" placeholder={t('gate.m.item')} maxLength={200} value={it.description} onChange={setItem(i, 'description')} {...errProps(`gm-d-${i}`, errors[`items.${i}.description`])} />
+              <FieldError id={`gm-d-${i}-error`} text={errors[`items.${i}.description`]} />
             </div>
             <div className="w-24">
               <label htmlFor={`gm-q-${i}`} className="sr-only">{t('gate.m.qty')}</label>
-              <input id={`gm-q-${i}`} type="number" min="0" step="any" className="input min-h-11 sm:min-h-0" value={it.qty} onChange={setItem(i, 'qty')} />
+              <input id={`gm-q-${i}`} type="number" min="0" max="1000000" step="any" inputMode="decimal" className="input min-h-11 sm:min-h-0" value={it.qty} onChange={setItem(i, 'qty')} {...errProps(`gm-q-${i}`, errors[`items.${i}.qty`])} />
+              <FieldError id={`gm-q-${i}-error`} text={errors[`items.${i}.qty`]} />
             </div>
             <div className="w-28">
               <label htmlFor={`gm-u-${i}`} className="sr-only">{t('gate.m.unit')}</label>
@@ -382,7 +439,7 @@ function MyMaterial({ me }) {
       <MaterialForm me={me} />
       <section className="card p-4">
         <h2 className="font-semibold text-slate-900">{t('gate.tab.material')}</h2>
-        {!me.material.length ? <p className="text-sm text-slate-500 mt-2">{t('gate.m.none')}</p> : (
+        {!me.material.length ? <EmptyState icon={Package} title={t('gate.m.none')} compact /> : (
           <ul className="divide-y divide-slate-100" data-testid="gate-my-material">
             {me.material.map((m) => (
               <MaterialRow key={m.id} m={m} actions={['pending', 'approved'].includes(m.status) && (
@@ -406,7 +463,7 @@ function Decide({ path, id }) {
   return (
     <span className="flex flex-wrap items-center gap-2">
       <label htmlFor={`gd-note-${id}`} className="sr-only">Note</label>
-      <input id={`gd-note-${id}`} className="input min-h-11 sm:min-h-0 w-40 text-xs" placeholder="Note (optional)" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+      <input id={`gd-note-${id}`} className="input min-h-11 sm:min-h-0 w-full sm:w-40 text-xs" placeholder="Note (optional)" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       <button type="button" className="btn-primary min-h-11 sm:min-h-0 text-xs" disabled={act.isPending} data-testid={`${id}-approve`}
         onClick={() => act.mutate({ path: `${path}/approve`, body: { note: note || null } })}>{t('gate.approve')}</button>
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-xs" disabled={act.isPending} data-testid={`${id}-reject`}
@@ -421,7 +478,7 @@ function Approve() {
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} />
   const { passes, material, visitors } = q.data
-  if (!passes.length && !material.length && !visitors.length) return <p className="card p-4 text-sm text-slate-500" data-testid="gate-approve-empty">{t('gate.nothing')}</p>
+  if (!passes.length && !material.length && !visitors.length) return <div className="card"><EmptyState icon={CheckCheck} title={t('gate.nothing')} testid="gate-approve-empty" /></div>
   return (
     <section className="card p-4" data-testid="gate-approve">
       <ul className="divide-y divide-slate-100">
@@ -465,7 +522,7 @@ function Records({ me }) {
           {f.kind === 'material' ? 'Late only' : 'Past short-leave hours only'}</label>
       </div>
       <section className="card p-4">
-        {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : !q.data.length ? <p className="text-sm text-slate-500">Nothing in this period.</p> : (
+        {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : !q.data.length ? <EmptyState icon={ClipboardList} title="Nothing in This Period" text="Change the dates or the site to see more." compact /> : (
           <ul className="divide-y divide-slate-100">
             {f.kind === 'passes' && q.data.map((p) => <PassRow key={p.id} p={p} showName />)}
             {f.kind === 'visitors' && q.data.map((v) => <VisitorRow key={v.id} v={v} />)}
@@ -476,9 +533,9 @@ function Records({ me }) {
       {isHR && f.kind === 'passes' && (
         <section className="card p-4 space-y-3" aria-labelledby="gr-rep-h">
           <div className="flex flex-wrap items-end gap-3">
-            <h2 id="gr-rep-h" className="font-semibold text-slate-900 flex-1">Month report</h2>
+            <h2 id="gr-rep-h" className="font-semibold text-slate-900 flex-1">Month Report</h2>
             <label htmlFor="gr-month" className="sr-only">Month</label>
-            <input id="gr-month" type="month" className="input w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="gate-report-month" />
+            <input id="gr-month" type="month" className="input w-full sm:w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="gate-report-month" />
           </div>
           {rep.isLoading ? <LoadingSpinner size="sm" /> : !rep.data?.length ? <p className="text-sm text-slate-500">No gate passes used this month.</p> : (
             <div className="overflow-x-auto">
@@ -489,7 +546,7 @@ function Records({ me }) {
                 <tbody className="divide-y divide-slate-100">
                   {rep.data.map((r) => (
                     <tr key={r.employee.id}>
-                      <td className="px-2 py-1.5">{r.employee.name}{r.employee.code ? ` (${r.employee.code})` : ''}</td>
+                      <td className="px-2 py-1.5 max-w-[14rem] truncate" title={r.employee.name}>{r.employee.name}{r.employee.code ? ` (${r.employee.code})` : ''}</td>
                       <td className="px-2 py-1.5">{r.passes}</td><td className="px-2 py-1.5">{r.personal_minutes}</td>
                       <td className="px-2 py-1.5">{r.official_minutes}</td><td className="px-2 py-1.5">{r.medical_minutes}</td>
                       <td className="px-2 py-1.5">{r.not_back}</td>
@@ -514,7 +571,7 @@ function Staff() {
   const save = useMutation({
     mutationFn: ({ id, location_id }) => api.put(`/api/gate/staff/${id}`, { location_id }).then((r) => r.data),
     onSuccess: (d) => { qc.setQueryData(['gate-staff'], d); setWho(''); toast.success('Saved') },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save the gate duty')),
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} />
@@ -522,28 +579,28 @@ function Staff() {
   return (
     <section className="card p-4 space-y-3" data-testid="gate-staff">
       <div>
-        <h2 className="font-semibold text-slate-900">Gate staff</h2>
+        <h2 className="font-semibold text-slate-900">Gate Staff</h2>
         <p className="text-sm text-slate-600">People who keep a site's gate. They get the <Link to="/gate/desk" className="text-brand-700 underline">Gate desk</Link> for that site; HR sees every site.</p>
       </div>
-      {!q.data.staff.length ? <p className="text-sm text-slate-500">No gate staff yet.</p> : (
+      {!q.data.staff.length ? <EmptyState icon={ShieldCheck} title="No Gate Staff Yet" text="Give someone gate duty below and they get the Gate Desk for that site." compact /> : (
         <ul className="divide-y divide-slate-100">
           {q.data.staff.map((s) => (
-            <li key={s.id} className="py-2 flex items-center gap-3" data-testid={`gate-staff-${s.id}`}>
-              <span className="flex-1 text-sm">{s.name}{s.code ? ` (${s.code})` : ''} · {s.site}</span>
+            <li key={s.id} className="py-2 flex flex-wrap items-center gap-3" data-testid={`gate-staff-${s.id}`}>
+              <span className="flex-1 min-w-0 text-sm [overflow-wrap:anywhere]">{s.name}{s.code ? ` (${s.code})` : ''} · {s.site}</span>
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-xs" disabled={save.isPending} onClick={() => save.mutate({ id: s.id, location_id: null })}>Remove</button>
             </li>
           ))}
         </ul>
       )}
       <div className="flex flex-wrap items-end gap-2">
-        <div className="flex-1 min-w-[12rem]"><label htmlFor="gs-who" className="label">Employee</label>
+        <div className="flex-1 min-w-0 sm:min-w-[12rem]"><label htmlFor="gs-who" className="label">Employee</label>
           <EmployeePick id="gs-who" value={who} onChange={(e) => setWho(e.target.value)} data-testid="gate-staff-who" placeholder="Choose…" /></div>
         <div className="min-w-[10rem]"><label htmlFor="gs-site" className="label">Site</label>
           <select id="gs-site" className="input" value={site} onChange={(e) => setSite(e.target.value)} data-testid="gate-staff-site">
             <option value="">Choose…</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select></div>
         <button type="button" className="btn-primary" disabled={!who || !site || save.isPending} onClick={() => save.mutate({ id: Number(who), location_id: Number(site) })} data-testid="gate-staff-add">
-          <ShieldCheck size={14} aria-hidden="true" /> Give gate duty
+          <ShieldCheck size={14} aria-hidden="true" /> Give Gate Duty
         </button>
       </div>
     </section>
@@ -566,15 +623,15 @@ export default function Gate() {
     ['mine', t('gate.tab.mine'), DoorOpen], ['visitors', t('gate.tab.visitors'), Users], ['material', t('gate.tab.material'), Package],
     ...(manager || waiting ? [['approve', `${t('gate.tab.approve')}${waiting ? ` (${waiting})` : ''}`, CheckCheck]] : []),
     ...(manager ? [['records', 'Records', ClipboardList]] : []),
-    ...(me.is_hr ? [['staff', 'Gate staff', ShieldCheck]] : []),
+    ...(me.is_hr ? [['staff', 'Gate Staff', ShieldCheck]] : []),
   ]
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'mine'
   return (
     <div className="space-y-4 max-w-4xl">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900">{t('gate.title')}</h1>
-          <p className="text-sm text-slate-600">{t('gate.subtitle')}</p>
+        <div className="flex-1 min-w-[min(100%,14rem)]">
+          <h1 className="text-2xl font-bold text-slate-900 [overflow-wrap:anywhere]">{t('gate.title')}</h1>
+          <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{t('gate.subtitle')}</p>
         </div>
         {me.desk_sites.length > 0 && <Link to="/gate/desk" className="btn-secondary min-h-11 sm:min-h-0" data-testid="gate-open-desk"><ShieldCheck size={15} aria-hidden="true" /> {t('gate.desk.title')}</Link>}
       </div>

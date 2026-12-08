@@ -14,6 +14,19 @@ import { money } from '../services/money'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { FormError, splitErrors } from '../components/expenseCommon'
+import { checkForm, focusFirstError } from '../services/validate'
+import EmptyState from '../components/EmptyState'
+
+// The address checks the server makes first (services/webhooks.py check_url); private networks are its call
+function urlProblem(v) {
+  const s = (v || '').trim()
+  if (!s) return 'Paste the address'
+  let u
+  try { u = new URL(s) } catch { return 'Give the full address, starting with https://' }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname) return 'Give the full address, starting with https://'
+  if (u.username || u.password) return "Don't put a user name or password in the address"
+  return ''
+}
 
 async function saveBlob(path) {
   try {
@@ -24,7 +37,7 @@ async function saveBlob(path) {
     a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'file'
     a.click()
     URL.revokeObjectURL(url)
-  } catch { toast.error('Could not download') }
+  } catch (e) { toast.error(errorText(e, 'Could not download the file')) }
 }
 
 // The server sends UTC times without a zone (as on the Messaging log)
@@ -81,7 +94,7 @@ function LedgerForm() {
   const save = useMutation({
     mutationFn: (b) => api.put('/api/integrations/accounting', b).then((r) => r.data),
     onSuccess: (d) => { qc.setQueryData(['int-accounting'], d); qc.invalidateQueries({ queryKey: ['int-journal'] }); toast.success('Ledger names saved') },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => toast.error(errorText(e, 'Could not save the ledger names')),
   })
   if (isLoading || !ledgers) return <LoadingSpinner />
   const keys = Object.keys({ ...(data.defaults || {}), ...(data.ledgers || {}) })
@@ -89,12 +102,12 @@ function LedgerForm() {
   const body = () => ({ ledgers: Object.fromEntries(keys.map((k) => [k, (ledgers[k] || '').trim() || data.defaults?.[k] || ''])),
     tally_cost_centres: opts.tally_cost_centres, cost_category: (opts.cost_category || '').trim() || 'Primary Cost Category' })
   return (
-    <form className="card p-4 space-y-3" data-testid="ledger-form" onSubmit={(e) => { e.preventDefault(); save.mutate(body()) }}>
+    <form className="card p-4 space-y-3" noValidate data-testid="ledger-form" onSubmit={(e) => { e.preventDefault(); save.mutate(body()) }}>
       <div>
-        <h3 className="font-semibold text-slate-800">Ledger names</h3>
+        <h3 className="font-semibold text-slate-800">Ledger Names</h3>
         <p className="text-xs text-slate-500">Type each name exactly as it is in Tally or your accounting system. Leave one empty to use the standard name shown in grey.</p>
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
         {keys.map((k) => (
           <div key={k}>
             <label className="label" htmlFor={`ledger-${k}`}>{data.labels?.[k] || k}</label>
@@ -110,13 +123,13 @@ function LedgerForm() {
         {opts.tally_cost_centres && (
           <div className="grid gap-2 sm:grid-cols-2 items-end">
             <div><label className="label" htmlFor="tally-category">Cost category in Tally</label>
-              <input id="tally-category" className="input" value={opts.cost_category} onChange={(e) => setOpts({ ...opts, cost_category: e.target.value })} /></div>
+              <input id="tally-category" className="input" maxLength={100} value={opts.cost_category} onChange={(e) => setOpts({ ...opts, cost_category: e.target.value })} /></div>
             <p className="text-xs text-amber-700">Create this cost category and a cost centre for each department in Tally first, with the same names, or the import stops.</p>
           </div>
         )}
       </div>
       <div className="flex justify-end">
-        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</button>
+        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   )
@@ -138,32 +151,32 @@ function Journal() {
   return (
     <section className="space-y-3">
       <div>
-        <h3 className="font-semibold text-slate-800">Payroll journal</h3>
+        <h3 className="font-semibold text-slate-800">Payroll Journal</h3>
         <p className="text-xs text-slate-500">One entry per entity and month, from the final payroll, split by cost centre (department). Import the Tally XML in Tally (Gateway → Import → Vouchers) or give the GL CSV to your accounts team.</p>
       </div>
       <div className="card p-4 flex flex-wrap items-end gap-3">
-        <div className="min-w-[200px]"><label className="label" htmlFor="jr-entity">Entity</label>
+        <div className="w-full sm:w-auto sm:min-w-[200px]"><label className="label" htmlFor="jr-entity">Entity</label>
           <select id="jr-entity" className="input" value={entityId} onChange={(e) => setEntityId(e.target.value)}>
             {!active.length && <option value="">No entities</option>}
             {active.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.currency})</option>)}
           </select></div>
         <div><label className="label" htmlFor="jr-month">Month</label>
           <input id="jr-month" type="month" className="input" value={month} onChange={(e) => setMonth(e.target.value)} /></div>
-        <span className="flex-1" />
+        <span className="hidden sm:block flex-1" />
         <button type="button" className="btn-secondary" disabled={!data} onClick={() => saveBlob(`/api/integrations/journal.xml?${q}`)}><Download size={15} /> Tally XML</button>
         <button type="button" className="btn-secondary" disabled={!data} onClick={() => saveBlob(`/api/integrations/journal.csv?${q}`)}><Download size={15} /> GL CSV</button>
       </div>
-      {!ready ? <p className="text-sm text-slate-400">Pick an entity and a month.</p>
+      {!ready ? <div className="card"><EmptyState compact icon={BookOpenCheck} title="Pick an Entity and a Month" text="The journal for that month shows here." /></div>
         : isLoading ? <LoadingSpinner />
           : error ? <p className="text-sm text-slate-500" data-testid="journal-empty">{errorText(error, 'Could not build the journal')}</p>
             : data && (<>
-              <p className="text-sm text-slate-600">{data.entity} · dated {data.date} · {data.records} payroll record(s)</p>
+              <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{data.entity} · dated {data.date} · {data.records} payroll record(s)</p>
               {data.drafts > 0 && (
                 <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800 flex gap-1"><AlertTriangle size={14} className="mt-0.5 shrink-0" />
                   {data.drafts} payroll record(s) for this month are still drafts and are not in this journal. Finalise them on Payroll → Run payroll.</p>
               )}
               <div className="card overflow-x-auto">
-                <table className="w-full text-sm min-w-[640px]" data-testid="journal">
+                <table className="min-w-full w-full text-sm" data-testid="journal">
                   <thead className="table-head"><tr>
                     {['Ledger', 'Cost centre'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}
                     {['Debit', 'Credit'].map((h) => <th key={h} className="px-4 py-3 text-end font-medium">{h}</th>)}
@@ -220,31 +233,39 @@ function ApiKeys() {
   const [form, setForm] = useState({ name: '', scopes: [] })
   const [created, setCreated] = useState(null)
   const [confirming, setConfirming] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
   const add = useMutation({
     mutationFn: (b) => api.post('/api/integrations/api-keys', b).then((r) => r.data),
     onSuccess: (k) => { qc.invalidateQueries({ queryKey: ['int-api-keys'] }); setCreated(k); setForm({ name: '', scopes: [] }); toast.success(`Key ${k.name} created`) },
-    onError: (e) => toast.error(errorText(e, 'Could not create the key')),
+    onError: (e) => { const r = splitErrors(e, ['name', 'scopes'], 'Could not create the key'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
   const revoke = useMutation({
     mutationFn: (id) => api.delete(`/api/integrations/api-keys/${id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['int-api-keys'] }); setConfirming(null); toast.success('Key revoked') },
-    onError: (e) => toast.error(errorText(e, 'Could not revoke')),
+    onError: (e) => toast.error(errorText(e, 'Could not revoke the key')),
   })
-  const toggleScope = (s) => setForm((f) => ({ ...f, scopes: f.scopes.includes(s) ? f.scopes.filter((x) => x !== s) : [...f.scopes, s] }))
+  const toggleScope = (s) => { setForm((f) => ({ ...f, scopes: f.scopes.includes(s) ? f.scopes.filter((x) => x !== s) : [...f.scopes, s] })); setErrors((x) => ({ ...x, scopes: '' })) }
   const submit = (e) => {
     e.preventDefault()
-    if (!form.scopes.length) { toast.error('Tick at least one thing the key may read'); return }
+    setError('')
+    const errs = checkForm(form, { name: { required: true, label: 'Key name', min: 2, max: 100, plain: true } })
+    if (!form.scopes.length) errs.scopes = 'Tick at least one thing the key may read'
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     add.mutate({ name: form.name.trim(), scopes: form.scopes })
   }
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">A key lets your ERP or another system read HRMS data. Each key reads only what you tick, nothing can be changed with it, and you can revoke it at any time.</p>
-      <form className="card p-4 space-y-3" data-testid="api-key-form" onSubmit={submit}>
+      <form className="card p-4 space-y-3" noValidate data-testid="api-key-form" onSubmit={submit}>
         <div className="grid gap-3 md:grid-cols-[2fr_3fr_auto] items-end">
-          <div><label className="label" htmlFor="ak-name">Key name</label>
-            <input id="ak-name" className="input" required minLength={2} maxLength={100} placeholder="e.g. SAP ERP" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-          <fieldset>
-            <legend className="label">It may read</legend>
+          <div><label className="label label-req" htmlFor="ak-name">Key name</label>
+            <input id="ak-name" className="input" maxLength={100} placeholder="e.g. SAP ERP" value={form.name}
+              onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors((x) => ({ ...x, name: '' })) }} {...errProps('ak-name', errors.name)} />
+            <FieldError id="ak-name-error" text={errors.name} /></div>
+          <fieldset {...errProps('ak-scopes', errors.scopes)}>
+            <legend className="label label-req">It may read</legend>
             <div className="flex flex-wrap gap-x-4 gap-y-1 pb-2">
               {SCOPES.map(([s, l]) => (
                 <label key={s} htmlFor={`ak-scope-${s}`} className="flex items-center gap-1.5 text-sm">
@@ -252,9 +273,11 @@ function ApiKeys() {
                 </label>
               ))}
             </div>
+            <FieldError id="ak-scopes-error" text={errors.scopes} />
           </fieldset>
-          <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Create key</button>
+          <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {add.isPending ? 'Creating…' : 'Create Key'}</button>
         </div>
+        <FormError text={error} testid="api-key-error" />
       </form>
       {created?.key && (
         <OneTimeSecret testId="new-api-key" label={`New key for ${created.name}`} value={created.key} onDone={() => setCreated(null)} />
@@ -264,10 +287,10 @@ function ApiKeys() {
           <table className="w-full text-sm min-w-[760px]" data-testid="api-keys">
             <thead className="table-head"><tr>{['Name', 'Key', 'Reads', 'Created', 'Last used', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {keys.length === 0 && <tr><td colSpan={6} className="px-4 py-3 text-slate-400">No keys yet.</td></tr>}
+              {keys.length === 0 && <tr><td colSpan={6}><EmptyState compact icon={KeyRound} title="No API Keys Yet" text="Create a key above for your ERP; it shows here." /></td></tr>}
               {keys.map((k) => (
                 <tr key={k.id} data-testid={`api-key-${k.id}`} className={k.revoked_at ? 'text-slate-400' : ''}>
-                  <td className="px-4 py-3 font-medium">{k.name}</td>
+                  <td className="px-4 py-3 font-medium max-w-[12rem] truncate" title={k.name}>{k.name}</td>
                   <td className="px-4 py-3 font-mono text-xs" dir="ltr">{k.prefix}…</td>
                   <td className="px-4 py-3">{k.scopes.map(scopeLabel).join(', ')}</td>
                   <td className="px-4 py-3 text-xs">{when(k.created_at)}{k.created_by ? <span className="block text-slate-400">by {k.created_by}</span> : null}</td>
@@ -278,7 +301,7 @@ function ApiKeys() {
                         <span className="inline-flex items-center gap-2">
                           <span className="text-xs text-slate-600">Revoke this key? The ERP stops working with it.</span>
                           <button type="button" className="btn-secondary text-xs text-red-600" disabled={revoke.isPending} onClick={() => revoke.mutate(k.id)}>
-                            {revoke.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, revoke</button>
+                            {revoke.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, Revoke</button>
                           <button type="button" className="btn-secondary text-xs" onClick={() => setConfirming(null)}>Cancel</button>
                         </span>
                       ) : (
@@ -292,7 +315,7 @@ function ApiKeys() {
         </div>
       )}
       <div className="card p-4 space-y-2 text-sm" data-testid="api-howto">
-        <h3 className="font-semibold text-slate-800">How the ERP calls it</h3>
+        <h3 className="font-semibold text-slate-800">How the ERP Calls It</h3>
         <p className="text-slate-600">Send the key in the header <code className="rounded bg-slate-100 px-1 font-mono text-xs" dir="ltr">X-API-Key: &lt;key&gt;</code> with each request:</p>
         <ul className="space-y-1 font-mono text-xs text-slate-700" dir="ltr">
           <li>GET /api/v1/employees</li>
@@ -302,7 +325,7 @@ function ApiKeys() {
         </ul>
         <p className="text-xs text-slate-500">Each list takes <code className="font-mono">limit</code> (up to 500) and <code className="font-mono">offset</code> to page through. A key reads only what was ticked when it was made.</p>
         <p className="text-slate-600 pt-1">With the write permissions:</p>
-        <ul className="space-y-1 font-mono text-xs text-slate-700" dir="ltr">
+        <ul className="space-y-1 font-mono text-xs text-slate-700 [overflow-wrap:anywhere]" dir="ltr">
           <li>PUT  /api/v1/employees/&#123;code&#125;   {'{"name", "site", "department", "manager_code", "shift", ..., "is_active"}'}</li>
           <li>POST /api/v1/punches   {'{"employee_code", "time", "direction": "in"|"out", "device", "client_uuid"}'}</li>
           <li>POST /api/v1/leaves    {'{"employee_code", "leave_type", "start_date", "end_date", "reason"}'}</li>
@@ -333,7 +356,7 @@ function Deliveries({ hook }) {
               <td className="px-3 py-2">{d.ok ? <span className="font-medium text-green-700">Delivered</span> : <span className="font-medium text-red-600">Failed</span>}</td>
               <td className="px-3 py-2">{d.status_code ?? '—'}</td>
               <td className="px-3 py-2">{d.attempts}</td>
-              <td className="px-3 py-2 text-red-600">{d.error || ''}</td>
+              <td className="px-3 py-2 text-red-600 [overflow-wrap:anywhere]">{d.error || ''}</td>
             </tr>
           ))}
         </tbody>
@@ -350,7 +373,7 @@ function WebhookRow({ hook, eventLabel }) {
   const toggle = useMutation({
     mutationFn: (is_active) => api.put(`/api/integrations/webhooks/${hook.id}`, { is_active }).then((r) => r.data),
     onSuccess: (h) => { refresh(); toast.success(`${h.name} ${h.is_active ? 'switched on' : 'switched off'}`) },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => toast.error(errorText(e, 'Could not switch the webhook')),
   })
   const test = useMutation({
     mutationFn: () => api.post(`/api/integrations/webhooks/${hook.id}/test`).then((r) => r.data),
@@ -364,26 +387,26 @@ function WebhookRow({ hook, eventLabel }) {
   const del = useMutation({
     mutationFn: () => api.delete(`/api/integrations/webhooks/${hook.id}`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['int-webhooks'] }); toast.success(`Webhook ${hook.name} deleted`) },
-    onError: (e) => toast.error(errorText(e, 'Could not delete')),
+    onError: (e) => toast.error(errorText(e, 'Could not delete the webhook')),
   })
   return (
     <div className="p-4 space-y-2 text-sm" data-testid={`webhook-${hook.id}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[220px]">
-          <p className={`font-medium ${hook.is_active ? 'text-slate-900' : 'text-slate-400'}`}>{hook.name}</p>
-          <p className="font-mono text-xs text-slate-500 break-all" dir="ltr">{hook.url}</p>
+        <div className="flex-1 min-w-0 sm:min-w-[220px]">
+          <p className={`font-medium [overflow-wrap:anywhere] ${hook.is_active ? 'text-slate-900' : 'text-slate-400'}`}>{hook.name}</p>
+          <p className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]" dir="ltr">{hook.url}</p>
         </div>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" aria-label={`Active ${hook.name}`} checked={hook.is_active} disabled={toggle.isPending} onChange={(e) => toggle.mutate(e.target.checked)} /> Active
         </label>
         <button type="button" className="btn-secondary text-xs" aria-label={`Send test to ${hook.name}`} disabled={test.isPending} onClick={() => test.mutate()}>
-          {test.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send test</button>
+          {test.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send Test</button>
         <button type="button" className="btn-secondary text-xs" aria-expanded={showDeliveries} onClick={() => setShowDeliveries((v) => !v)}><History size={13} /> Deliveries</button>
         {confirming ? (
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-600">Delete this webhook?</span>
             <button type="button" className="btn-secondary text-xs text-red-600" disabled={del.isPending} onClick={() => del.mutate()}>
-              {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, delete</button>
+              {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, Delete</button>
             <button type="button" className="btn-secondary text-xs" onClick={() => setConfirming(false)}>Cancel</button>
           </span>
         ) : (
@@ -406,30 +429,43 @@ function Webhooks() {
   const { data: hooks = [], isLoading } = useQuery({ queryKey: ['int-webhooks'], queryFn: () => api.get('/api/integrations/webhooks').then((r) => r.data) })
   const [form, setForm] = useState({ name: '', url: '', events: [] })
   const [created, setCreated] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
   const eventLabel = (ev) => events.find((x) => x.event === ev)?.label || ev
   const add = useMutation({
     mutationFn: (b) => api.post('/api/integrations/webhooks', b).then((r) => r.data),
     onSuccess: (h) => { qc.invalidateQueries({ queryKey: ['int-webhooks'] }); setCreated(h); setForm({ name: '', url: '', events: [] }); toast.success(`Webhook ${h.name} added`) },
-    onError: (e) => toast.error(errorText(e, 'Could not add the webhook')),
+    // A private-network or unknown address: the server's reason goes under the URL field
+    onError: (e) => { const r = splitErrors(e, ['name', 'url', 'events'], 'Could not add the webhook'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
-  const toggleEvent = (ev) => setForm((f) => ({ ...f, events: f.events.includes(ev) ? f.events.filter((x) => x !== ev) : [...f.events, ev] }))
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((x) => ({ ...x, [k]: '' })) }
+  const toggleEvent = (ev) => set('events', form.events.includes(ev) ? form.events.filter((x) => x !== ev) : [...form.events, ev])
   const submit = (e) => {
     e.preventDefault()
-    if (!form.events.length) { toast.error('Tick at least one event'); return }
+    setError('')
+    const errs = checkForm(form, { name: { required: true, label: 'Name', min: 2, max: 100, plain: true }, url: { max: 500 } })
+    const u = urlProblem(form.url)
+    if (u && !errs.url) errs.url = u
+    if (!form.events.length) errs.events = 'Tick at least one event'
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     add.mutate({ name: form.name.trim(), url: form.url.trim(), events: form.events })
   }
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">A webhook posts a short JSON message to another system's address the moment something happens in HRMS, so it does not have to keep asking. Failed deliveries are retried.</p>
-      <form className="card p-4 space-y-3" data-testid="webhook-form" onSubmit={submit}>
+      <form className="card p-4 space-y-3" noValidate data-testid="webhook-form" onSubmit={submit}>
         <div className="grid gap-3 md:grid-cols-[1fr_2fr]">
-          <div><label className="label" htmlFor="wh-name">Name</label>
-            <input id="wh-name" className="input" required minLength={2} maxLength={100} placeholder="e.g. ERP payroll sync" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-          <div><label className="label" htmlFor="wh-url">Address (URL)</label>
-            <input id="wh-url" type="url" className="input font-mono" dir="ltr" required placeholder="https://erp.example.com/hrms-hook" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></div>
+          <div><label className="label label-req" htmlFor="wh-name">Name</label>
+            <input id="wh-name" className="input" maxLength={100} placeholder="e.g. ERP payroll sync" value={form.name} onChange={(e) => set('name', e.target.value)} {...errProps('wh-name', errors.name)} />
+            <FieldError id="wh-name-error" text={errors.name} /></div>
+          <div className="min-w-0"><label className="label label-req" htmlFor="wh-url">Address (URL)</label>
+            <input id="wh-url" type="url" inputMode="url" className="input font-mono" dir="ltr" maxLength={500} placeholder="https://erp.example.com/hrms-hook" value={form.url} onChange={(e) => set('url', e.target.value)} {...errProps('wh-url', errors.url)} />
+            <FieldError id="wh-url-error" text={errors.url} />
+            {!errors.url && <p className="text-xs text-slate-400 mt-1">A public address. This machine and private network addresses are refused.</p>}</div>
         </div>
-        <fieldset>
-          <legend className="label">Send when</legend>
+        <fieldset {...errProps('wh-events', errors.events)}>
+          <legend className="label label-req">Send when</legend>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {events.length === 0 && <span className="text-sm text-slate-400">Loading events…</span>}
             {events.map((ev) => (
@@ -438,9 +474,11 @@ function Webhooks() {
               </label>
             ))}
           </div>
+          <FieldError id="wh-events-error" text={errors.events} />
         </fieldset>
+        <FormError text={error} testid="webhook-error" />
         <div className="flex justify-end">
-          <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add webhook</button>
+          <button className="btn-primary" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {add.isPending ? 'Adding…' : 'Add Webhook'}</button>
         </div>
       </form>
       {created?.secret && (
@@ -450,7 +488,7 @@ function Webhooks() {
       )}
       {isLoading ? <LoadingSpinner /> : (
         <div className="card divide-y divide-slate-100" data-testid="webhooks">
-          {hooks.length === 0 && <p className="p-4 text-sm text-slate-400">No webhooks yet.</p>}
+          {hooks.length === 0 && <EmptyState compact icon={Webhook} title="No Webhooks Yet" text="Add one above to tell another system when something happens." />}
           {hooks.map((h) => <WebhookRow key={h.id} hook={h} eventLabel={eventLabel} />)}
         </div>
       )}
@@ -487,6 +525,7 @@ function ChannelForm({ channel, events, onDone }) {
       const r = splitErrors(e, ['kind', 'name', 'url', 'events'], 'Could not save the channel')
       setErrors(r.fields)
       setError(r.text)
+      focusFirstError()
     },
   })
   const toggleEvent = (ev) => set('events', form.events.includes(ev) ? form.events.filter((x) => x !== ev) : [...form.events, ev])
@@ -495,10 +534,11 @@ function ChannelForm({ channel, events, onDone }) {
     const errs = {}
     if (form.name.trim().length < 2) errs.name = 'A name, e.g. #hr-alerts'
     if (!editing && !form.url.trim()) errs.url = 'Paste the channel address'
+    else if (form.url.trim() && !/^https:\/\//i.test(form.url.trim())) errs.url = "The channel's address starts with https://"
     if (!form.events.length) errs.events = 'Tick at least one event'
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     const b = { name: form.name.trim(), events: form.events }
     if (editing) b.is_active = form.is_active
     else b.kind = form.kind
@@ -517,19 +557,19 @@ function ChannelForm({ channel, events, onDone }) {
             </select>
           )}
           <FieldError id={`${p}-kind-error`} text={errors.kind} /></div>
-        <div><label className="label" htmlFor={`${p}-name`}>Name</label>
+        <div><label className="label label-req" htmlFor={`${p}-name`}>Name</label>
           <input id={`${p}-name`} className="input" maxLength={100} placeholder="e.g. #hr-alerts" value={form.name} disabled={busy}
             onChange={(e) => set('name', e.target.value)} {...errProps(`${p}-name`, errors.name)} />
           <FieldError id={`${p}-name-error`} text={errors.name} /></div>
-        <div><label className="label" htmlFor={`${p}-url`}>{editing ? 'New address (leave empty to keep it)' : 'Address'}</label>
-          <input id={`${p}-url`} type="url" className="input font-mono" dir="ltr" maxLength={600} disabled={busy} value={form.url}
+        <div className="min-w-0"><label className={`label ${editing ? '' : 'label-req'}`} htmlFor={`${p}-url`}>{editing ? 'New address (leave empty to keep it)' : 'Address'}</label>
+          <input id={`${p}-url`} type="url" inputMode="url" className="input font-mono" dir="ltr" maxLength={600} disabled={busy} value={form.url}
             placeholder={form.kind === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://…'}
             onChange={(e) => set('url', e.target.value)} {...errProps(`${p}-url`, errors.url)} />
           <FieldError id={`${p}-url-error`} text={errors.url} /></div>
       </div>
       <p className="text-xs text-slate-500" data-testid={`${p}-help`}>{CHAT_HELP[form.kind]}</p>
       <fieldset {...errProps(`${p}-events`, errors.events)}>
-        <legend className="label">Post when</legend>
+        <legend className="label label-req">Post when</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {events.length === 0 && <span className="text-sm text-slate-400">Loading events…</span>}
           {events.map((ev) => (
@@ -549,7 +589,7 @@ function ChannelForm({ channel, events, onDone }) {
       <div className="flex justify-end gap-2">
         {editing && <button type="button" className="btn-secondary" disabled={busy} onClick={onDone}><X size={15} /> Cancel</button>}
         <button className="btn-primary" disabled={busy}>
-          {busy ? <Loader2 size={15} className="animate-spin" /> : editing ? <Save size={15} /> : <Plus size={15} />} {editing ? 'Save' : 'Add channel'}
+          {busy ? <Loader2 size={15} className="animate-spin" /> : editing ? <Save size={15} /> : <Plus size={15} />} {busy ? 'Saving…' : editing ? 'Save' : 'Add Channel'}
         </button>
       </div>
     </form>
@@ -565,7 +605,7 @@ function ChannelRow({ channel, events, eventLabel }) {
   const toggle = useMutation({
     mutationFn: (is_active) => api.put(`/api/integrations/chat-channels/${channel.id}`, { is_active }).then((r) => r.data),
     onSuccess: (c) => { setError(''); refresh(); toast.success(`${c.name} ${c.is_active ? 'switched on' : 'switched off'}`) },
-    onError: (e) => setError(errorText(e, 'Could not save')),
+    onError: (e) => setError(errorText(e, 'Could not switch the channel')),
   })
   const test = useMutation({
     mutationFn: () => api.post(`/api/integrations/chat-channels/${channel.id}/test`).then((r) => r.data),
@@ -579,31 +619,31 @@ function ChannelRow({ channel, events, eventLabel }) {
   const del = useMutation({
     mutationFn: () => api.delete(`/api/integrations/chat-channels/${channel.id}`),
     onSuccess: () => { refresh(); toast.success(`Channel ${channel.name} deleted`) },
-    onError: (e) => { setConfirming(false); setError(errorText(e, 'Could not delete')) },
+    onError: (e) => { setConfirming(false); setError(errorText(e, 'Could not delete the channel')) },
   })
   return (
     <div className="p-4 space-y-2 text-sm" data-testid={`chat-${channel.id}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[220px]">
-          <p className={`font-medium flex items-center gap-1.5 ${channel.is_active ? 'text-slate-900' : 'text-slate-400'}`}>
+        <div className="flex-1 min-w-0 sm:min-w-[220px]">
+          <p className={`font-medium flex items-center gap-1.5 [overflow-wrap:anywhere] ${channel.is_active ? 'text-slate-900' : 'text-slate-400'}`}>
             <MessageSquare size={14} className="shrink-0 text-brand-600" aria-hidden="true" />
             <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600">{chatKindLabel(channel.kind)}</span>
             {channel.name}
           </p>
-          <p className="font-mono text-xs text-slate-500 break-all" dir="ltr">{channel.url}</p>
+          <p className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]" dir="ltr">{channel.url}</p>
         </div>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" aria-label={`Active ${channel.name}`} checked={channel.is_active} disabled={toggle.isPending} onChange={(e) => toggle.mutate(e.target.checked)} /> Active
         </label>
         <button type="button" className="btn-secondary text-xs" aria-label={`Send a test to ${channel.name}`} disabled={test.isPending} onClick={() => test.mutate()}>
-          {test.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send a test</button>
+          {test.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send a Test</button>
         <button type="button" className="btn-secondary text-xs" aria-expanded={editing} aria-label={`Edit ${channel.name}`} onClick={() => setEditing((v) => !v)}>
           <Pencil size={13} /> Edit</button>
         {confirming ? (
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-600">Delete this channel?</span>
             <button type="button" className="btn-secondary text-xs text-red-600" disabled={del.isPending} onClick={() => del.mutate()}>
-              {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, delete</button>
+              {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, Delete</button>
             <button type="button" className="btn-secondary text-xs" onClick={() => setConfirming(false)}>Cancel</button>
           </span>
         ) : (
@@ -633,7 +673,7 @@ function ChatChannels() {
       <ChannelForm events={events} />
       {isLoading ? <LoadingSpinner /> : error ? <FormError text={errorText(error, 'Could not load the channels')} testid="chat-load-error" /> : (
         <div className="card divide-y divide-slate-100" data-testid="chat-list">
-          {channels.length === 0 && <p className="p-4 text-sm text-slate-400">No channels yet.</p>}
+          {channels.length === 0 && <EmptyState compact icon={MessageSquare} title="No Channels Yet" text="Add a Slack or Teams channel above; it shows here." />}
           {channels.map((c) => <ChannelRow key={c.id} channel={c} events={events} eventLabel={eventLabel} />)}
         </div>
       )}
@@ -671,7 +711,7 @@ function RedirectNote({ app }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid={`app-redirect-${app.id}`}>
       <span>Redirect address to register in {appKindLabel(app.kind)}:</span>
-      <code className="rounded bg-white px-2 py-1 font-mono border border-slate-200 break-all" dir="ltr">{data.redirect_uri}</code>
+      <code className="rounded bg-white px-2 py-1 font-mono border border-slate-200 min-w-0 [overflow-wrap:anywhere]" dir="ltr">{data.redirect_uri}</code>
       <button type="button" className="btn-secondary text-xs" onClick={() => copyText(data.redirect_uri)}><Copy size={13} /> Copy</button>
     </div>
   )
@@ -702,6 +742,7 @@ function AppForm({ app, entities, onDone, onAdded }) {
       const r = splitErrors(e, APP_FIELDS, 'Could not save the app')
       setErrors(r.fields)
       setError(r.text)
+      focusFirstError()
     },
   })
   const k = form.kind
@@ -717,7 +758,7 @@ function AppForm({ app, entities, onDone, onAdded }) {
     }
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     const b = { name: form.name.trim() || undefined, entity_id: form.entity_id ? Number(form.entity_id) : null }
     if (!editing) b.kind = k
     if (k === 'tally') Object.assign(b, { tally_url: form.tally_url.trim(), tally_company: form.tally_company.trim() })
@@ -739,8 +780,8 @@ function AppForm({ app, entities, onDone, onAdded }) {
   return (
     <form className={editing ? 'rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3' : 'card p-4 space-y-3'} noValidate onSubmit={submit}
       data-testid={editing ? `app-edit-${app.id}` : 'app-form'} aria-label={editing ? `Edit ${app.name}` : 'Add an accounting app'}>
-      {!editing && <h3 className="font-semibold text-slate-800">Add an app</h3>}
-      <div className="grid gap-3 md:grid-cols-3">
+      {!editing && <h3 className="font-semibold text-slate-800">Add an App</h3>}
+      <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
         <div><label className="label" htmlFor={`${p}-kind`}>App</label>
           {editing ? <p id={`${p}-kind`} className="py-2 text-sm">{appKindLabel(k)}</p> : (
             <select id={`${p}-kind`} className="input" value={k} disabled={busy} onChange={(e) => set('kind', e.target.value)} {...errProps(`${p}-kind`, errors.kind)}>
@@ -761,10 +802,10 @@ function AppForm({ app, entities, onDone, onAdded }) {
               {DATA_CENTRES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
             <FieldError id={`${p}-data_centre-error`} text={errors.data_centre} /></div>
-          {field('organization_id', 'Organization id', { inputMode: 'numeric', maxLength: 30, dir: 'ltr', placeholder: 'Zoho Books → Settings → Organization profile' })}
+          {field('organization_id', 'Organization ID', { inputMode: 'numeric', maxLength: 30, dir: 'ltr', placeholder: 'Zoho Books → Settings → Organization profile' })}
         </>)}
         {k !== 'tally' && (<>
-          {field('client_id', 'Client id', { maxLength: 200, dir: 'ltr', autoComplete: 'off', className: 'input font-mono' })}
+          {field('client_id', 'Client ID', { maxLength: 200, dir: 'ltr', autoComplete: 'off', className: 'input font-mono' })}
           {field('client_secret', editing && app.has_secret ? 'New client secret (leave empty to keep it)' : 'Client secret',
             { type: 'password', maxLength: 300, dir: 'ltr', autoComplete: 'new-password', className: 'input font-mono' })}
         </>)}
@@ -791,7 +832,7 @@ function AppForm({ app, entities, onDone, onAdded }) {
       <div className="flex justify-end gap-2">
         {editing && <button type="button" className="btn-secondary" disabled={busy} onClick={onDone}><X size={15} /> Cancel</button>}
         <button className="btn-primary" disabled={busy}>
-          {busy ? <Loader2 size={15} className="animate-spin" /> : editing ? <Save size={15} /> : <Plus size={15} />} {editing ? 'Save' : 'Add app'}
+          {busy ? <Loader2 size={15} className="animate-spin" /> : editing ? <Save size={15} /> : <Plus size={15} />} {busy ? 'Saving…' : editing ? 'Save' : 'Add App'}
         </button>
       </div>
     </form>
@@ -834,7 +875,7 @@ function MapPanel({ app }) {
     <form className="rounded-lg border border-slate-200 p-3 space-y-3" data-testid={`app-map-${app.id}`} onSubmit={submit}>
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[220px]">
-          <h4 className="font-medium text-slate-800">Map accounts</h4>
+          <h4 className="font-medium text-slate-800">Map Accounts</h4>
           <p className="text-xs text-slate-500">Pick the account in {appKindLabel(app.kind)} for each of our ledgers. {unmapped > 0 ? `${unmapped} not mapped yet.` : 'All mapped.'}</p>
         </div>
         <div><label className="label" htmlFor={`app-${app.id}-find`}>Find an account</label>
@@ -867,7 +908,7 @@ function MapPanel({ app }) {
       </div>
       <FormError text={saveError} testid={`app-map-save-error-${app.id}`} />
       <div className="flex justify-end">
-        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save</button>
+        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   )
@@ -905,18 +946,18 @@ function PostPanel({ app, entities }) {
   return (
     <div className="rounded-lg border border-slate-200 p-3 space-y-3" data-testid={`app-post-${app.id}`}>
       <div>
-        <h4 className="font-medium text-slate-800">Post a month</h4>
+        <h4 className="font-medium text-slate-800">Post a Month</h4>
         <p className="text-xs text-slate-500">Sends the month's payroll journal (from the final payroll) to {appKindLabel(app.kind)}. Posting a month again replaces the earlier entry{app.kind === 'tally' ? ' once you have deleted it in Tally' : ''}.</p>
       </div>
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (ready) post.mutate(false) }}>
-        <div className="min-w-[200px]"><label className="label" htmlFor={`app-${app.id}-entity`}>Company</label>
+        <div className="w-full sm:w-auto sm:min-w-[200px]"><label className="label" htmlFor={`app-${app.id}-entity`}>Company</label>
           <select id={`app-${app.id}-entity`} className="input" value={entityId} disabled={busy} onChange={(e) => { setEntityId(e.target.value); setError(''); setCanAgain(false) }}>
             {!companies.length && <option value="">No companies</option>}
             {companies.map((en) => <option key={en.id} value={en.id}>{en.name}{en.currency ? ` (${en.currency})` : ''}</option>)}
           </select></div>
         <div><label className="label" htmlFor={`app-${app.id}-month`}>Month</label>
           <input id={`app-${app.id}-month`} type="month" className="input" value={month} disabled={busy} onChange={(e) => { setMonth(e.target.value); setError(''); setCanAgain(false) }} /></div>
-        <button className="btn-primary" disabled={busy || !ready}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Post the journal</button>
+        <button className="btn-primary" disabled={busy || !ready}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} {busy ? 'Posting…' : 'Post the Journal'}</button>
       </form>
       {app.kind === 'xero' && <ClaimBills app={app} entityId={entityId} month={month} ready={ready} currency={currencyOf(Number(entityId))} onDone={refresh} />}
       {result && (
@@ -930,7 +971,7 @@ function PostPanel({ app, entities }) {
           <FormError text={error} testid={`app-post-error-${app.id}`} />
           {canAgain && (
             <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => post.mutate(true)}>
-              {busy ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} Post again</button>
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} Post Again</button>
           )}
         </div>
       )}
@@ -952,7 +993,7 @@ function PostPanel({ app, entities }) {
                 <td className="px-3 py-2 font-mono" dir="ltr">{r.their_ref || '—'}</td>
                 <td className="px-3 py-2 text-end tabular-nums">{r.totals ? money(r.totals.debit || 0, currencyOf(r.entity_id)) : ''}</td>
                 <td className="px-3 py-2 text-end tabular-nums">{r.totals ? money(r.totals.credit || 0, currencyOf(r.entity_id)) : ''}</td>
-                <td className="px-3 py-2 text-red-600">{r.error || ''}</td>
+                <td className="px-3 py-2 text-red-600 [overflow-wrap:anywhere]">{r.error || ''}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{when(r.created_at)}</td>
               </tr>
             ))}
@@ -988,7 +1029,7 @@ function ClaimBills({ app, entityId, month, ready, currency, onDone }) {
       {msg && <p className="text-xs text-green-700" role="status">{msg}</p>}
       <FormError text={error} testid={`app-claims-error-${app.id}`} />
       <button type="button" className="btn-secondary text-xs" disabled={!ready || send.isPending || !claims.length} onClick={() => send.mutate()}>
-        {send.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send claims as bills</button>
+        {send.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send Claims as Bills</button>
     </div>
   )
 }
@@ -1008,12 +1049,12 @@ function AppRow({ app, entities }) {
   const disconnect = useMutation({
     mutationFn: () => api.post(`/api/integrations/apps/${app.id}/disconnect`).then((r) => r.data),
     onSuccess: (a) => { setError(''); setPanel(null); refresh(); toast.success(`${a.name} disconnected`) },
-    onError: (e) => setError(errorText(e, 'Could not disconnect')),
+    onError: (e) => setError(errorText(e, 'Could not disconnect the app')),
   })
   const del = useMutation({
     mutationFn: () => api.delete(`/api/integrations/apps/${app.id}`),
     onSuccess: () => { refresh(); toast.success(`${app.name} deleted`) },
-    onError: (e) => { setConfirming(false); setError(errorText(e, 'Could not delete')) },
+    onError: (e) => { setConfirming(false); setError(errorText(e, 'Could not delete the app')) },
   })
   const company = app.entity_id ? entities.find((en) => en.id === app.entity_id)?.name || `Company ${app.entity_id}` : 'Any company'
   const oauth = signsIn(app.kind)
@@ -1021,8 +1062,8 @@ function AppRow({ app, entities }) {
   return (
     <div className="p-4 space-y-2 text-sm" data-testid={`app-${app.id}`}>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[220px]">
-          <p className="font-medium flex flex-wrap items-center gap-1.5 text-slate-900">
+        <div className="flex-1 min-w-0 sm:min-w-[220px]">
+          <p className="font-medium flex flex-wrap items-center gap-1.5 text-slate-900 [overflow-wrap:anywhere]">
             <Landmark size={14} className="shrink-0 text-brand-600" aria-hidden="true" />
             <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600">{app.kind_label || appKindLabel(app.kind)}</span>
             {app.name}
@@ -1030,7 +1071,7 @@ function AppRow({ app, entities }) {
               ? <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700" data-testid={`app-state-${app.id}`}>Connected</span>
               : <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800" data-testid={`app-state-${app.id}`}>Not connected</span>}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
             {company}
             {app.kind === 'tally' && app.settings?.tally_url ? <> · <span className="font-mono" dir="ltr">{app.settings.tally_url}</span> · {app.settings.tally_company}</> : null}
             {app.kind === 'xero' && app.settings?.tenant_name ? <> · <span data-testid={`app-tenant-${app.id}`}>{app.settings.tenant_name}</span></> : null}
@@ -1045,24 +1086,24 @@ function AppRow({ app, entities }) {
             {connect.isPending ? <Loader2 size={13} className="animate-spin" /> : <LogIn size={13} />} {signInLabel(app.kind)}</button>
         ))}
         {oauth && app.connected && (
-          <button type="button" className="btn-secondary text-xs" aria-expanded={panel === 'map'} onClick={() => toggle('map')}><BookOpenCheck size={13} /> Map accounts</button>
+          <button type="button" className="btn-secondary text-xs" aria-expanded={panel === 'map'} onClick={() => toggle('map')}><BookOpenCheck size={13} /> Map Accounts</button>
         )}
         {app.connected && (
-          <button type="button" className="btn-secondary text-xs" aria-expanded={panel === 'post'} onClick={() => toggle('post')}><Send size={13} /> Post a month</button>
+          <button type="button" className="btn-secondary text-xs" aria-expanded={panel === 'post'} onClick={() => toggle('post')}><Send size={13} /> Post a Month</button>
         )}
         <button type="button" className="btn-secondary text-xs" aria-expanded={editing} aria-label={`Edit ${app.name}`} onClick={() => setEditing((v) => !v)}><Pencil size={13} /> Edit</button>
         {confirming ? (
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-600">Delete this app? Its account map and history go too.</span>
             <button type="button" className="btn-secondary text-xs text-red-600" disabled={del.isPending} onClick={() => del.mutate()}>
-              {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, delete</button>
+              {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Yes, Delete</button>
             <button type="button" className="btn-secondary text-xs" onClick={() => setConfirming(false)}>Cancel</button>
           </span>
         ) : (
           <button type="button" className="btn-secondary text-xs" aria-label={`Delete ${app.name}`} onClick={() => setConfirming(true)}><Trash2 size={13} /> Delete</button>
         )}
       </div>
-      {app.last_error && <p className="text-xs text-red-600" data-testid={`app-last-error-${app.id}`}>{app.last_error}</p>}
+      {app.last_error && <p className="text-xs text-red-600 [overflow-wrap:anywhere]" data-testid={`app-last-error-${app.id}`}>{app.last_error}</p>}
       {app.kind === 'tally' && <p className="text-xs text-slate-500">Tally needs no account map: it uses the ledger names on the Accounting tab, so create those ledgers in Tally with the same names.</p>}
       <FormError text={error} testid={`app-error-${app.id}`} />
       {editing && <AppForm app={app} entities={entities} onDone={() => setEditing(false)} />}
@@ -1100,7 +1141,7 @@ function AccountingApps() {
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 space-y-2" data-testid="app-added">
           <p className="text-sm font-medium text-blue-900">{added.name} is saved. Add this redirect address to the app you registered, then sign in.</p>
           <RedirectNote app={added} />
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <SignInButton app={added} />
             <button type="button" className="btn-secondary text-xs" onClick={() => setAdded(null)}><X size={13} /> Later</button>
           </div>
@@ -1108,7 +1149,7 @@ function AccountingApps() {
       )}
       {isLoading ? <LoadingSpinner /> : error ? <FormError text={errorText(error, 'Could not load the apps')} testid="apps-load-error" /> : (
         <div className="card divide-y divide-slate-100" data-testid="apps-list">
-          {apps.length === 0 && <p className="p-4 text-sm text-slate-400">No apps yet.</p>}
+          {apps.length === 0 && <EmptyState compact icon={Landmark} title="No Apps Yet" text="Add Zoho Books, QuickBooks, Xero or Tally above to post the journal straight in." />}
           {apps.map((a) => <AppRow key={a.id} app={a} entities={entities} />)}
         </div>
       )}
@@ -1138,9 +1179,9 @@ export default function Integrations() {
   // webhooks and chat channels carry every entity's events: Group HR only
   const { data: scope } = useQuery({ queryKey: ['org-scope'], queryFn: () => api.get('/api/org/scope').then((r) => r.data) })
   const group = scope?.group_hr !== false
-  const tabs = [['accounting', 'Accounting', BookOpenCheck], ['apps', 'Accounting apps', Landmark], ['api-keys', 'API keys', KeyRound],
+  const tabs = [['accounting', 'Accounting', BookOpenCheck], ['apps', 'Accounting Apps', Landmark], ['api-keys', 'API Keys', KeyRound],
     ...(group ? [['webhooks', 'Webhooks', Webhook], ['chat', 'Slack and Teams', MessageSquare]] : []),
-    ['ai-apps', 'AI apps', Bot], ['health', 'System health', Activity]]
+    ['ai-apps', 'AI Apps', Bot], ['health', 'System Health', Activity]]
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'accounting'
   return (
     <div className="space-y-5">

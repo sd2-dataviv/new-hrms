@@ -9,6 +9,8 @@ import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
+import { confirmDiscard, focusFirstError } from '../services/validate'
+import EmptyState from './EmptyState'
 import { useCustomFields } from './CustomFields'
 import {
   CHOICES, choiceLabel, letterLabel, FieldError, errProps, errAt, KindBadge, usePeople, personText, offsetText, dLabel,
@@ -213,7 +215,7 @@ function PersonPreview({ templateId }) {
   const person = (people.data || []).find((p) => String(p.id) === pid)
   return (
     <div className="rounded-lg border border-slate-200 p-3 space-y-3" data-testid="tpl-preview-box">
-      <p className="text-sm font-medium text-slate-800 flex items-center gap-1.5"><Eye size={15} className="text-brand-600" aria-hidden="true" /> Preview for a person</p>
+      <p className="text-sm font-medium text-slate-800 flex items-center gap-1.5"><Eye size={15} className="text-brand-600" aria-hidden="true" /> Preview for a Person</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label htmlFor="tpl-preview-person" className="label">Person</label>
@@ -240,7 +242,7 @@ function PersonPreview({ templateId }) {
             {(q.data.steps || []).map((s, i) => (
               <li key={s.id || i} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-sm" data-testid={`tpl-preview-step-${i}`}>
                 <span className="w-20 shrink-0 text-xs font-medium text-slate-500">{fmtDay(s.due_date)}</span>
-                <span className="flex-1 min-w-[10rem] text-slate-800">{s.title}</span>
+                <span className="flex-1 min-w-0 basis-40 text-slate-800 [overflow-wrap:anywhere]">{s.title}</span>
                 <span className={`text-xs ${s.assignee ? 'text-slate-600' : 'text-amber-700'}`}>{s.assignee?.name || 'HR queue'}</span>
               </li>
             ))}
@@ -299,7 +301,7 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="sm:col-span-2">
-          <label className="label" htmlFor={`st-title-${i}`}>What to do</label>
+          <label className="label label-req" htmlFor={`st-title-${i}`}>What to do</label>
           <input id={`st-title-${i}`} className="input min-h-11 sm:min-h-0" maxLength={200} placeholder="e.g. ID card and locker"
             value={s.title} onChange={(e) => set({ title: e.target.value })} {...errProps(`st-title-${i}`, err('title'))} />
           <FieldError id={`st-title-${i}-error`} text={err('title')} />
@@ -315,7 +317,7 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
           <FieldError id={`st-owner-${i}-error`} text={err('owner')} />
         </div>
         <div>
-          <label className="label" htmlFor={`st-offset-${i}`}>When (days from the start day)</label>
+          <label className="label label-req" htmlFor={`st-offset-${i}`}>When (days from the start day)</label>
           <div className="flex items-center gap-2">
             <input id={`st-offset-${i}`} type="number" inputMode="numeric" min={-365} max={365} step={1} className="input w-24 min-h-11 sm:min-h-0" dir="ltr"
               value={s.offset_days} onChange={(e) => set({ offset_days: e.target.value })}
@@ -354,7 +356,7 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
             const qErr = errors[`steps.${i}.config.items.${k}.quantity`]
             return (
               <div key={k} className="flex flex-wrap items-start gap-2">
-                <div className="flex-1 min-w-[10rem]">
+                <div className="flex-1 min-w-0 basis-40">
                   <label htmlFor={`st-ppe-item-${i}-${k}`} className="sr-only">Step {i + 1}: item {k + 1}</label>
                   <input id={`st-ppe-item-${i}-${k}`} className="input min-h-11 sm:min-h-0" maxLength={60} placeholder="e.g. Safety shoes"
                     value={x.item} onChange={(e) => setItem(k, { item: e.target.value })} />
@@ -374,7 +376,7 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
           })}
           <button type="button" className="btn-secondary px-3 py-1.5 text-xs min-h-11 sm:min-h-0" disabled={s.items.length >= 30}
             data-testid={`st-ppe-add-${i}`} onClick={() => set({ items: [...s.items, blankItem()] })}>
-            <Plus size={14} /> Add item
+            <Plus size={14} /> Add Item
           </button>
           <p className="text-xs text-slate-400">Sizes are entered when the kit is handed over.</p>
         </fieldset>
@@ -462,6 +464,9 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
   const isNew = mode === 'new'
   const { labels, kinds, owners, types, letters } = meta
   const [form, setForm] = useState(() => (isNew ? blankTemplate() : toForm(template)))
+  const [startForm] = useState(form)
+  const dirty = JSON.stringify(form) !== JSON.stringify(startForm)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
   const customFields = useCustomFields()
@@ -486,6 +491,7 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
       const hidden = Object.keys(fe).filter((k) => !SHOWN.test(k))
       setFormError(Object.keys(fe).length && !hidden.length ? '' : hidden.length ? hidden.map((k) => `${k.replace(/[._]/g, ' ')}: ${fe[k]}`).join('; ') : text)
       toast.error(text)
+      focusFirstError()
     },
   })
 
@@ -525,10 +531,10 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
   return (
     <form ref={ref} onSubmit={submit} className="card p-4 space-y-5 scroll-mt-4" data-testid="template-form" noValidate>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-          <ListChecks size={16} className="text-brand-600" /> {isNew ? 'New template' : `Edit ${template.name}`}
+        <p className="text-sm font-semibold text-slate-900 flex items-center gap-2 min-w-0 [overflow-wrap:anywhere]">
+          <ListChecks size={16} className="text-brand-600 shrink-0" /> {isNew ? 'New Template' : `Edit ${template.name}`}
         </p>
-        <button type="button" onClick={onClose} aria-label="Close the template editor" className="p-2 text-slate-400 hover:text-slate-600"><X size={18} /></button>
+        <button type="button" onClick={close} aria-label="Close the template editor" className="p-2 text-slate-400 hover:text-slate-600"><X size={18} /></button>
       </div>
       {!isNew && template.active_journeys > 0 && (
         <p className="text-xs rounded-lg bg-sky-50 px-3 py-2 text-sky-800">
@@ -538,9 +544,9 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="label" htmlFor="tpl-name">Name</label>
+          <label className="label label-req" htmlFor="tpl-name">Name</label>
           <input id="tpl-name" className="input min-h-11 sm:min-h-0" maxLength={120} placeholder="e.g. India factory worker"
-            value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} {...errProps('tpl-name', errors.name)} />
+            value={form.name} onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors((x) => ({ ...x, name: undefined })) }} {...errProps('tpl-name', errors.name)} />
           <FieldError id="tpl-name-error" text={errors.name} />
         </div>
         <div>
@@ -561,9 +567,9 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
       </div>
 
       <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3" data-testid="tpl-conditions">
-        <legend className="px-1 text-sm font-medium text-slate-800">Who it fits</legend>
+        <legend className="px-1 text-sm font-medium text-slate-800">Who It Fits</legend>
         <p className="text-xs text-slate-500">Leave everything empty and it fits everyone. When several templates fit a person, the one with the most conditions is picked.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {meta.conditions.includes('entity_id') && (
             <div>
               <label className="label" htmlFor="tpl-cond-entity_id">{labels.conditions.entity_id}</label>
@@ -608,7 +614,7 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
           ))}
         </ol>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" data-testid="tpl-add-step" disabled={form.steps.length >= 60} onClick={addStep}>
-          <Plus size={15} /> Add step
+          <Plus size={15} /> Add Step
         </button>
         {errors.steps && <p className="text-xs text-red-600" role="alert">{errors.steps}</p>}
       </fieldset>
@@ -630,9 +636,9 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="tpl-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} Save template
+          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save Template'}
         </button>
       </div>
     </form>
@@ -674,10 +680,10 @@ function TemplateRow({ t, labels, sites, entities, onEdit, onDeleted }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <KindBadge kind={t.kind} labels={labels} />
-            <p className="font-medium text-slate-900">{t.name}</p>
+            <p className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{t.name}</p>
             {!t.is_active && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">Off</span>}
           </div>
-          {t.description && <p className="text-xs text-slate-500 mt-0.5">{t.description}</p>}
+          {t.description && <p className="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{t.description}</p>}
           <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid={`template-conditions-${t.id}`}>
             {chips.length ? chips.map(([k, text]) => (
               <span key={k} className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700">{text}</span>
@@ -748,7 +754,7 @@ export default function JourneyTemplates({ meta }) {
           The steps of each journey, who does each one and when. Running journeys keep their own copy, so editing a template only changes journeys started after.
         </p>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0" data-testid="tpl-new" onClick={() => open('new', null)}>
-          <Plus size={15} /> New template
+          <Plus size={15} /> New Template
         </button>
       </div>
 
@@ -771,10 +777,9 @@ export default function JourneyTemplates({ meta }) {
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the templates" testId="templates-load-error" />
       ) : rows.length === 0 ? (
-        <div className="card p-8 text-center" data-testid="templates-empty">
-          <ListChecks size={26} className="mx-auto text-slate-300" />
-          <p className="mt-2 font-medium text-slate-900">No templates yet</p>
-          <p className="text-sm text-slate-500">Make one with New template.</p>
+        <div className="card">
+          <EmptyState icon={ListChecks} testid="templates-empty" title="No Templates Yet"
+            text="Make one with New Template: the steps of a journey, who does each one and when." />
         </div>
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="templates">

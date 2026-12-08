@@ -6,11 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GraduationCap, Hammer, Info, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorText, fieldErrors } from '../services/errors'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { choiceLabel } from './journeyCommon'
 import { pill } from './ProbationCard'
+import EmptyState from './EmptyState'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { splitErrors, FormError } from './expenseCommon'
 
 const TOGGLES = [
   ['stipend_pf', 'PF on the stipend'],
@@ -43,10 +45,10 @@ function RulesForm({ entity, rules }) {
       toast.success(`Internship rules saved for ${entity.name}`)
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      const text = errorText(e, 'Could not save the rules')
-      setErrors(Object.keys(f).length ? f : { form: text })
-      toast.error(text)
+      const r = splitErrors(e, ['intern_casual_days_per_month', ...TOGGLES.map(([k]) => k)], 'Could not save the rules')
+      setErrors({ ...r.fields, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const set = (k) => (e) => {
@@ -56,12 +58,10 @@ function RulesForm({ entity, rules }) {
   }
   const submit = (e) => {
     e.preventDefault()
-    const s = String(form.intern_casual_days_per_month).trim()
-    const n = Number(s)
-    if (s === '' || !Number.isFinite(n) || n < 0 || n > 5) {
-      setErrors({ intern_casual_days_per_month: 'A number of days from 0 to 5.' })
-      return
-    }
+    // RulesIn: casual days 0 to 5
+    const bad = checkForm(form, { intern_casual_days_per_month: { required: true, number: true, minNum: 0, maxNum: 5 } }).intern_casual_days_per_month
+    if (bad) { setErrors({ intern_casual_days_per_month: 'A number of days from 0 to 5.' }); focusFirstError(); return }
+    const n = Number(String(form.intern_casual_days_per_month).trim())
     setErrors({})
     save.mutate({
       stipend_pf: form.stipend_pf, stipend_esi: form.stipend_esi, stipend_tds: form.stipend_tds, stipend_pt: form.stipend_pt,
@@ -87,17 +87,17 @@ function RulesForm({ entity, rules }) {
         </p>
       )}
       <div className="max-w-xs">
-        <label htmlFor={`${id}-casual`} className="label">Intern casual leave (days a month)</label>
+        <label htmlFor={`${id}-casual`} className="label label-req">Intern casual leave (days a month)</label>
         <input id={`${id}-casual`} type="number" inputMode="decimal" min={0} max={5} step={0.5} className="input min-h-11 sm:min-h-0"
           value={form.intern_casual_days_per_month} onChange={set('intern_casual_days_per_month')} data-testid={`${id}-casual`}
           aria-invalid={cErr ? true : undefined} aria-describedby={cErr ? `${id}-casual-error` : `${id}-casual-hint`} />
         <p id={`${id}-casual-hint`} className="text-xs text-slate-500 mt-1">0 to 5. 0 means interns get no paid casual leave.</p>
-        {cErr && <p id={`${id}-casual-error`} className="text-xs text-red-600 mt-1">{cErr}</p>}
+        {cErr && <p id={`${id}-casual-error`} className="field-error" role="alert">{cErr}</p>}
       </div>
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid={`${id}-error`}>{errors.form}</p>}
+      <FormError text={errors.form} testid={`${id}-error`} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid={`${id}-save`}>
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -140,10 +140,10 @@ function SeatCard({ s }) {
       toast.success(`Apprentice seats saved for ${s.site}`)
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      const text = errorText(e, 'Could not save the seats')
-      setErrors(Object.keys(f).length ? f : { form: text })
-      toast.error(text)
+      const r = splitErrors(e, (k) => k === 'quota_percent' || k.startsWith('stipend_floors'), 'Could not save the seats')
+      setErrors({ ...r.fields, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const set = (k) => (e) => {
@@ -152,24 +152,27 @@ function SeatCard({ s }) {
   }
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    // SeatsIn: quota 2.5 to 15; each floor more than 0, up to 10 lakh
+    const errs = checkForm(form, {
+      quota_percent: { required: true, requiredText: 'From 2.5 to 15 (%).', number: true, minNum: 2.5, maxNum: 15 },
+      ...Object.fromEntries(YEARS.map((y) => [`floor_${y}`, { number: true, minNum: 0, maxNum: 1_000_000 }])),
+    })
+    if (errs.quota_percent) errs.quota_percent = 'From 2.5 to 15 (%).'
     const q = Number(String(form.quota_percent).trim())
-    if (String(form.quota_percent).trim() === '' || !Number.isFinite(q) || q < 2.5 || q > 15) errs.quota_percent = 'From 2.5 to 15 (%).'
     const floors = {}
     for (const y of YEARS) {
       const t = String(form[`floor_${y}`]).trim()
-      if (t === '') continue
-      const n = Number(t)
-      if (!Number.isFinite(n) || n <= 0) errs[`floor_${y}`] = 'More than 0, or leave it empty.'
-      else floors[y] = n
+      if (t === '' || errs[`floor_${y}`]) { if (errs[`floor_${y}`] && !errs[`floor_${y}`].includes('or less')) errs[`floor_${y}`] = 'More than 0, or leave it empty.'; continue }
+      if (Number(t) <= 0) errs[`floor_${y}`] = 'More than 0, or leave it empty.'
+      else floors[y] = Number(t)
     }
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate({ quota_percent: q, stipend_floors: floors })
   }
   const [chip, tone] = SEAT_TONE[s.status] || [s.status, 'bg-slate-100 text-slate-600']
-  const ep = (k) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `${id}-${k}-error` } : {})
-  const msg = (k) => errors[k] && <p id={`${id}-${k}-error`} className="text-xs text-red-600 mt-1">{errors[k]}</p>
+  const ep = (k) => invalidProps(`${id}-${k}`, errors[k])
+  const msg = (k) => errors[k] && <p id={`${id}-${k}-error`} className="field-error" role="alert">{errors[k]}</p>
   const floorErr = Object.entries(errors).find(([k]) => k.startsWith('stipend_floors'))?.[1]
 
   return (
@@ -178,7 +181,7 @@ function SeatCard({ s }) {
         <p className="text-sm font-semibold text-slate-900 break-words min-w-0">{s.site}</p>
         <span className={`${pill} ${tone}`} data-testid={`${id}-status`}>{chip}</span>
       </div>
-      <dl className="grid grid-cols-3 gap-2 text-center">
+      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
         {[['Workforce', s.workforce], ['Apprentices', s.apprentices], ['Allowed', s.minimum ? `${s.minimum}–${s.allowed}` : `up to ${s.allowed}`]].map(([k, v]) => (
           <div key={k} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 min-w-0 flex flex-col-reverse">
             <dt className="text-[11px] text-slate-500">{k}</dt>
@@ -190,7 +193,7 @@ function SeatCard({ s }) {
       {s.status === 'above' && <p className="text-xs text-red-700">More apprentices than the quota allows ({s.allowed}).</p>}
       <form onSubmit={submit} noValidate className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" data-testid={`${id}-form`}>
         <div className="max-w-[10rem]">
-          <label htmlFor={`${id}-quota_percent`} className="label">Quota (% of workforce)</label>
+          <label htmlFor={`${id}-quota_percent`} className="label label-req">Quota (% of workforce)</label>
           <input id={`${id}-quota_percent`} type="number" inputMode="decimal" min={2.5} max={15} step={0.5} className="input min-h-11 sm:min-h-0"
             value={form.quota_percent} onChange={set('quota_percent')} data-testid={`${id}-quota`} {...ep('quota_percent')} />
           {msg('quota_percent')}
@@ -201,19 +204,19 @@ function SeatCard({ s }) {
             {YEARS.map((y) => (
               <div key={y} className="min-w-0">
                 <label htmlFor={`${id}-floor_${y}`} className="text-xs text-slate-500">Year {y}</label>
-                <input id={`${id}-floor_${y}`} type="number" inputMode="decimal" min={0} step="any" className="input min-h-11 sm:min-h-0"
+                <input id={`${id}-floor_${y}`} type="number" inputMode="decimal" min={0} max={1000000} step="any" className="input min-h-11 sm:min-h-0"
                   value={form[`floor_${y}`]} onChange={set(`floor_${y}`)} data-testid={`${id}-floor-${y}`} {...ep(`floor_${y}`)} />
                 {msg(`floor_${y}`)}
               </div>
             ))}
           </div>
-          {floorErr && <p className="text-xs text-red-600 mt-1">{floorErr}</p>}
+          {floorErr && <p className="field-error" role="alert">{floorErr}</p>}
           <p className="text-xs text-slate-500 mt-1">An apprentice paid below their year&apos;s floor is flagged on the Interns page.</p>
         </fieldset>
-        {errors.form && <p className="text-sm text-red-700" role="alert" data-testid={`${id}-error`}>{errors.form}</p>}
+        <FormError text={errors.form} testid={`${id}-error`} />
         <div className="flex flex-col-reverse sm:flex-row gap-2">
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid={`${id}-save`}>
-            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
           </button>
         </div>
       </form>
@@ -226,13 +229,13 @@ function ApprenticeSeats() {
   return (
     <div className="space-y-3" data-testid="apprentice-seats">
       <div>
-        <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Hammer size={16} className="text-brand-600" aria-hidden="true" /> Apprentice seats</h2>
+        <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Hammer size={16} className="text-brand-600" aria-hidden="true" /> Apprentice Seats</h2>
         <p className="text-sm text-slate-500 mt-0.5">Per site: how many apprentices the workforce allows. The minimum applies from 30 workers.</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the apprentice seats" testId="apprentice-seats-error" />
       ) : !q.data?.length ? (
-        <div className="card p-8 text-center text-sm text-slate-500" data-testid="apprentice-seats-empty">No active site yet. Add one under Locations first.</div>
+        <div className="card"><EmptyState icon={Hammer} title="No Active Site Yet" text="Add one under Locations first, then set its apprentice seats here." testid="apprentice-seats-empty" /></div>
       ) : (
         <ul className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           {q.data.map((s) => <SeatCard key={`${s.location_id}-${s.quota_percent}-${JSON.stringify(s.stipend_floors)}`} s={s} />)}
@@ -248,7 +251,7 @@ export default function InternshipRules() {
     <div className="space-y-6" data-testid="internship-rules">
       <div className="space-y-4">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><GraduationCap size={16} className="text-brand-600" aria-hidden="true" /> Stipend rules</h2>
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><GraduationCap size={16} className="text-brand-600" aria-hidden="true" /> Stipend Rules</h2>
           <p className="text-sm text-slate-500 mt-0.5">Per company: what is taken from an intern&apos;s or apprentice&apos;s stipend, and their casual leave.</p>
         </div>
         <p className="flex gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" role="note">
@@ -257,7 +260,7 @@ export default function InternshipRules() {
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the companies" testId="internship-rules-error" />
         ) : !q.data?.length ? (
-          <div className="card p-8 text-center text-sm text-slate-500" data-testid="internship-rules-empty">No company yet. Add one under Entities &amp; divisions first.</div>
+          <div className="card"><EmptyState icon={GraduationCap} title="No Company Yet" text="Add one under Entities & divisions first, then set its stipend rules here." testid="internship-rules-empty" /></div>
         ) : (
           <ul className="grid grid-cols-1 xl:grid-cols-2 gap-3">
             {q.data.map((e) => <RulesCard key={e.id} entity={e} />)}

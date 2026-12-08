@@ -28,7 +28,7 @@ function Confirmable({ icon, label, confirmText, onConfirm, busy, disabled, test
       <button type="button" disabled={busy} data-testid={`${testid}-yes`}
         onClick={() => { onConfirm(); setAsking(false) }}
         className="btn min-h-11 sm:min-h-0 bg-red-600 px-3 py-1.5 text-xs text-white hover:bg-red-700">
-        {busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Yes, {label.toLowerCase()}
+        {busy && <Loader2 size={13} className="animate-spin" aria-hidden="true" />} Yes, {label}
       </button>
       <button type="button" onClick={() => setAsking(false)} className="btn-secondary min-h-11 sm:min-h-0 px-3 py-1.5 text-xs">Cancel</button>
     </div>
@@ -43,7 +43,7 @@ export default function EmployeeSecurityCard({ employeeId }) {
   const act = useMutation({
     mutationFn: ({ path }) => api.post(`/api/security/employees/${employeeId}/${path}`).then((r) => r.data),
     onSuccess: (_d, { done }) => { toast.success(done); qc.invalidateQueries({ queryKey: key }) },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not do that').toast),
+    onError: (e) => toast.error(splitErrors(e, [], 'Could not change their sign-in security').toast),
   })
 
   if (q.isLoading) return <div className="card p-4 text-sm text-slate-500" data-testid="emp-security">Loading sign-in security…</div>
@@ -54,17 +54,17 @@ export default function EmployeeSecurityCard({ employeeId }) {
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="emp-security-title" data-testid="emp-security">
       <h2 id="emp-security-title" className="flex items-center gap-2 text-base font-semibold text-slate-900">
-        <ShieldCheck size={18} className="text-brand-600" aria-hidden="true" /> Sign-in security
+        <ShieldCheck size={18} className="text-brand-600" aria-hidden="true" /> Sign-in Security
       </h2>
       <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <dt className="text-slate-500">Two-step sign-in:</dt>
           <dd className="inline-flex items-center gap-1 font-medium text-slate-900" data-testid="emp-security-mfa">
             {d.mfa.enabled ? <ShieldCheck size={14} className="text-emerald-600" aria-hidden="true" /> : <ShieldOff size={14} className="text-slate-400" aria-hidden="true" />}
             {d.mfa.enabled ? 'On' : d.mfa.required ? 'Off (required)' : 'Off'}
           </dd>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <dt className="text-slate-500">Signed in on:</dt>
           <dd className="font-medium text-slate-900" data-testid="emp-security-sessions">
             {d.sessions} device{d.sessions === 1 ? '' : 's'}{d.devices ? ` (${d.devices} remembered)` : ''}
@@ -81,11 +81,11 @@ export default function EmployeeSecurityCard({ employeeId }) {
         <p className="mt-3 text-xs text-slate-500">This is you: use your own Sign-in security page. Another HR person can reset or sign you out.</p>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Confirmable testid="emp-security-signout" icon={<LogOut size={14} className="rtl:rotate-180" aria-hidden="true" />} label="Sign out everywhere"
+          <Confirmable testid="emp-security-signout" icon={<LogOut size={14} className="rtl:rotate-180" aria-hidden="true" />} label="Sign Out Everywhere"
             confirmText={`${d.name} is signed out on every device and remembered devices are forgotten.`} danger
             busy={act.isPending} onConfirm={() => act.mutate({ path: 'sign-out-everywhere', done: `${d.name} is signed out everywhere` })} />
           {d.mfa.enabled && (
-            <Confirmable testid="emp-security-resetmfa" icon={<RotateCcw size={14} aria-hidden="true" />} label="Reset two-step sign-in"
+            <Confirmable testid="emp-security-resetmfa" icon={<RotateCcw size={14} aria-hidden="true" />} label="Reset Two-step Sign-in"
               confirmText={d.mfa.required ? 'They set it up again at their next sign-in.' : 'It is turned off; they can set it up again.'} danger
               busy={act.isPending} onConfirm={() => act.mutate({ path: 'reset-mfa', done: 'Two-step sign-in was reset' })} />
           )}
@@ -99,13 +99,13 @@ export default function EmployeeSecurityCard({ employeeId }) {
         </div>
       )}
 
-      <h3 className="mt-4 text-sm font-semibold text-slate-900">Last sign-ins</h3>
-      {!d.sign_ins.length ? <p className="mt-1 text-sm text-slate-500">None yet.</p> : (
+      <h3 className="mt-4 text-sm font-semibold text-slate-900">Last Sign-ins</h3>
+      {!d.sign_ins.length ? <p className="mt-1 text-sm text-slate-500">No sign-ins yet.</p> : (
         <>
           <ul className="divide-y divide-slate-100" data-testid="emp-security-signins">{signIns.map((r) => <SignInRow key={r.id} r={r} />)}</ul>
           {d.sign_ins.length > 5 && (
             <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-1 min-h-11 text-sm font-medium text-brand-600 hover:text-brand-700">
-              {showAll ? 'Show fewer' : `Show all ${d.sign_ins.length}`}
+              {showAll ? 'Show Fewer' : `Show All ${d.sign_ins.length}`}
             </button>
           )}
         </>

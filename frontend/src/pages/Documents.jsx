@@ -6,6 +6,9 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { errorText } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { splitErrors, FormError, blobError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
 import { fmtWhen } from '../components/journeyCommon'
 import { useAuth } from '../context/AuthContext'
 import EmployeePick from '../components/EmployeePick'
@@ -110,7 +113,7 @@ export default function Documents() {
       qc.invalidateQueries({ queryKey: ['documents'] })
       toast.success(action === 'publish' ? 'Released to the employee' : `Document ${action}d`)
     },
-    onError: (e) => toast.error(e.response?.data?.detail || 'Action failed'),
+    onError: (e, { action }) => toast.error(errorText(e, action === 'publish' ? 'Could not publish the document' : 'Could not revoke the document')),
   })
 
   const signDoc = useMutation({
@@ -128,8 +131,14 @@ export default function Documents() {
     onError: (e, id) => setChecks((x) => ({ ...x, [id]: { error: errorText(e, 'Could not check the document') } })),
   })
 
-  const f = (key) => ({ value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) })
+  const [errors, setErrors] = useState({})
+  const [formErr, setFormErr] = useState('')
+  const set = (key, v) => { setForm((x) => ({ ...x, [key]: v })); setErrors((x) => ({ ...x, [key]: undefined })) }
+  const f = (key) => ({ value: form[key], onChange: (e) => set(key, e.target.value) })
   const inputCls = 'input'
+  // One field: its id, red border when wrong, and the message under it
+  const fp = (key) => ({ id: `doc-${key}`, ...f(key), ...invalidProps(`doc-${key}`, errors[key]) })
+  const Err = ({ k }) => (errors[k] ? <p id={`doc-${k}-error`} className="field-error" role="alert">{errors[k]}</p> : null)
 
   const docLabel = (t) => DOC_TYPES.find((d) => d.value === t)?.label || t
 
@@ -142,12 +151,12 @@ export default function Documents() {
       a.download = filename
       a.click()
       URL.revokeObjectURL(url)
-    } catch {
-      toast.error('Download failed')
+    } catch (e) {
+      toast.error(await blobError(e, 'Could not download the document'))
     }
   }
 
-  // Fields that must be filled before a given document type can be generated.
+  // Fields that must be filled before a given document type can be generated (the server checks the same).
   const REQUIRED_FIELDS = {
     offer_letter:       [['position', 'Position'], ['start_date', 'Joining date']],
     appointment_letter: [['position', 'Position'], ['start_date', 'Joining date']],
@@ -156,17 +165,20 @@ export default function Documents() {
     relieving_letter:   [['last_working_day', 'Last working day']],
     warning_letter:     [['message', 'Message']],
   }
+  const rulesFor = (type) => {
+    const r = { employee_id: { required: true, requiredText: 'Choose the employee' } }
+    for (const [key, label] of REQUIRED_FIELDS[type] || []) r[key] = { required: true, label }
+    if (type === 'appraisal_letter') r.revised_salary = { ...r.revised_salary, number: true, minNum: 1 }
+    if (type === 'payslip') r.year = { required: true, label: 'Year', integer: true, minNum: 1 }
+    return r
+  }
 
-  const handleGenerate = async () => {
-    if (!form.employee_id) { toast.error('Select an employee'); return }
-
-    const missing = (REQUIRED_FIELDS[form.document_type] || [])
-      .filter(([key]) => !String(form[key] || '').trim())
-      .map(([, label]) => label)
-    if (missing.length) {
-      toast.error(`${missing.join(' and ')} required`)
-      return
-    }
+  const handleGenerate = async (e) => {
+    e?.preventDefault()
+    const errs = checkForm(form, rulesFor(form.document_type))
+    if (Object.keys(errs).length) { setErrors(errs); setFormErr(''); focusFirstError(); return }
+    setErrors({})
+    setFormErr('')
 
     setLoading(true)
     try {
@@ -174,8 +186,8 @@ export default function Documents() {
         employee_id:   parseInt(form.employee_id),
         document_type: form.document_type,
       }
-      if (form.document_type === 'offer_letter') {
-        body.position   = form.position
+      if (form.document_type === 'offer_letter' || form.document_type === 'appointment_letter') {
+        body.position   = form.position.trim()
         body.start_date = form.start_date
       }
       if (form.document_type === 'payslip') {
@@ -185,7 +197,7 @@ export default function Documents() {
       if (form.document_type === 'warning_letter') body.message = form.message
       if (form.document_type === 'experience_letter') body.note = form.note
       if (form.document_type === 'promotion_letter') {
-        body.new_position   = form.new_position
+        body.new_position   = form.new_position.trim()
         body.effective_date = form.effective_date
         body.note           = form.note
       }
@@ -206,10 +218,14 @@ export default function Documents() {
       a.download = `${form.document_type}_${form.employee_id}.pdf`
       a.click()
       URL.revokeObjectURL(url)
-      toast.success('PDF downloaded!')
+      toast.success('PDF downloaded')
       qc.invalidateQueries({ queryKey: ['documents', String(form.employee_id)] })
-    } catch (e) {
-      toast.error(e.response?.data?.detail || 'Error generating document')
+    } catch (err) {
+      const text = await blobError(err, 'Could not generate the document')
+      const r = splitErrors(err, Object.keys(form), text)
+      setErrors(r.fields)
+      setFormErr(r.text)
+      focusFirstError()
     } finally {
       setLoading(false)
     }
@@ -235,21 +251,23 @@ export default function Documents() {
           Gated on the PERMISSION, not on role === 'admin', so it follows the
           same rule the backend enforces. */}
       {canGenerate && (
-      <div className="card p-6 space-y-4">
+      <form className="card p-4 sm:p-6 space-y-4" noValidate onSubmit={handleGenerate}>
         <h2 className="text-base font-semibold text-slate-800">Generate Document</h2>
 
         <div>
-          <label className="label">Employee</label>
-          <EmployeePick {...f('employee_id')} className={inputCls} placeholder="Select employee..." optionLabel={(e) => e.name}
+          <label className="label label-req" htmlFor="doc-employee_id">Employee</label>
+          <EmployeePick {...fp('employee_id')} className={inputCls} placeholder="Select employee..." optionLabel={(e) => e.name}
             searchClassName={`${inputCls} mt-1`} enabled={user?.role === 'admin'} />
+          <Err k="employee_id" />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-2">Document Type</label>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <p className="block text-xs font-medium text-slate-700 mb-2" id="doc-type-label">Document Type</p>
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-3 gap-2" role="group" aria-labelledby="doc-type-label">
             {DOC_TYPES.map(({ value, label }) => (
               <button key={value} type="button"
-                onClick={() => setForm({ ...form, document_type: value })}
+                aria-pressed={form.document_type === value}
+                onClick={() => { setForm({ ...form, document_type: value }); setErrors({}); setFormErr('') }}
                 className={`border rounded-lg px-3 py-2 text-sm font-medium transition-colors text-left ${
                   form.document_type === value
                     ? 'border-brand-500 bg-brand-50 text-brand-700'
@@ -262,15 +280,17 @@ export default function Documents() {
         </div>
 
         {/* Offer Letter fields */}
-        {form.document_type === 'offer_letter' && (
+        {(form.document_type === 'offer_letter' || form.document_type === 'appointment_letter') && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="label">Position *</label>
-              <input type="text" {...f('position')} placeholder="Software Engineer" className={inputCls} required />
+              <label className="label label-req" htmlFor="doc-position">Position</label>
+              <input type="text" {...fp('position')} placeholder="Software Engineer" className={inputCls} />
+              <Err k="position" />
             </div>
             <div>
-              <label className="label">Joining Date *</label>
-              <input type="date" {...f('start_date')} className={inputCls} required />
+              <label className="label label-req" htmlFor="doc-start_date">Joining Date</label>
+              <input type="date" {...fp('start_date')} className={inputCls} />
+              <Err k="start_date" />
             </div>
           </div>
         )}
@@ -279,16 +299,17 @@ export default function Documents() {
         {form.document_type === 'payslip' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="label">Month</label>
-              <select {...f('month')} className={inputCls}>
+              <label className="label label-req" htmlFor="doc-month">Month</label>
+              <select {...fp('month')} className={inputCls}>
                 {Array.from({ length: 12 }, (_, i) => (
                   <option key={i + 1} value={i + 1}>{new Date(0, i).toLocaleString('default', { month: 'long' })}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="label">Year</label>
-              <input type="number" {...f('year')} className={inputCls} />
+              <label className="label label-req" htmlFor="doc-year">Year</label>
+              <input type="number" {...fp('year')} className={inputCls} step={1} min={1} inputMode="numeric" />
+              <Err k="year" />
             </div>
           </div>
         )}
@@ -296,17 +317,18 @@ export default function Documents() {
         {/* Warning Letter fields */}
         {form.document_type === 'warning_letter' && (
           <div>
-            <label className="label">Warning Message *</label>
-            <textarea {...f('message')} rows={4} placeholder="Describe the reason for the warning..."
+            <label className="label label-req" htmlFor="doc-message">Warning Message</label>
+            <textarea {...fp('message')} rows={4} placeholder="Describe the reason for the warning..."
               className={`${inputCls} resize-none`} />
+            <Err k="message" />
           </div>
         )}
 
         {/* Experience Letter fields */}
         {form.document_type === 'experience_letter' && (
           <div>
-            <label className="label">Additional Note (optional)</label>
-            <textarea {...f('note')} rows={2} placeholder="Any specific note to add..."
+            <label className="label" htmlFor="doc-note">Additional Note (optional)</label>
+            <textarea {...fp('note')} rows={2} placeholder="Any specific note to add..."
               className={`${inputCls} resize-none`} />
           </div>
         )}
@@ -316,8 +338,9 @@ export default function Documents() {
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="label">New Position *</label>
-                <input type="text" {...f('new_position')} placeholder="Senior Engineer" className={inputCls} required />
+                <label className="label label-req" htmlFor="doc-new_position">New Position</label>
+                <input type="text" {...fp('new_position')} placeholder="Senior Engineer" className={inputCls} />
+                <Err k="new_position" />
               </div>
               <div>
                 <label className="label">Effective Date *</label>
@@ -337,8 +360,9 @@ export default function Documents() {
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="label">Revised Monthly Salary (₹) *</label>
-                <input type="number" {...f('revised_salary')} placeholder="85000" className={inputCls} min="1" required />
+                <label className="label label-req" htmlFor="doc-revised_salary">Revised Monthly Salary (₹)</label>
+                <input type="number" {...fp('revised_salary')} placeholder="85000" className={inputCls} min="1" step="any" inputMode="decimal" />
+                <Err k="revised_salary" />
               </div>
               <div>
                 <label className="label">Effective Date *</label>
@@ -357,8 +381,9 @@ export default function Documents() {
         {form.document_type === 'relieving_letter' && (
           <div className="space-y-3">
             <div>
-              <label className="label">Last Working Day *</label>
-              <input type="date" {...f('last_working_day')} className={inputCls} required />
+              <label className="label label-req" htmlFor="doc-last_working_day">Last Working Day</label>
+              <input type="date" {...fp('last_working_day')} className={inputCls} />
+              <Err k="last_working_day" />
             </div>
             <div>
               <label className="label">Note (optional)</label>
@@ -368,28 +393,30 @@ export default function Documents() {
           </div>
         )}
 
-        <button onClick={handleGenerate} disabled={loading}
+        <FormError text={formErr} />
+
+        <button type="submit" disabled={loading}
           className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-medium px-6 py-2.5 rounded-lg text-sm">
           {loading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-          {loading ? 'Generating...' : 'Generate & Download PDF'}
+          {loading ? 'Generating…' : 'Generate & Download PDF'}
         </button>
-      </div>
+      </form>
       )}
 
       {/* Past documents for the selected employee */}
       {targetId && (
         <div className="card p-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-base font-semibold text-slate-800">Past Documents</h2>
             {docsLoading && <Loader2 size={15} className="animate-spin text-slate-400" />}
           </div>
 
           {pastDocs.length === 0 && !docsLoading ? (
-            <p className="text-sm text-slate-400 py-6 text-center">No documents generated yet for this employee.</p>
+            <EmptyState compact icon={FileText} title="No Documents Yet" text={canGenerate ? 'No documents generated yet for this employee. Generate one above.' : 'Documents HR issues to you show here.'} />
           ) : (
             <ul className="divide-y divide-slate-50">
               {pastDocs.map((d) => (
-                <li key={d.id} className="flex items-center justify-between py-3 gap-3">
+                <li key={d.id} className="flex flex-wrap items-center justify-between py-3 gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <FileText size={18} className="text-brand-500 shrink-0" />
                     <div className="min-w-0">
@@ -416,7 +443,7 @@ export default function Documents() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-3 shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-3 ms-auto">
                     {canManage && d.status !== 'revoked' && !d.is_signed && (
                       <button type="button" onClick={() => signDoc.mutate(d.id)} disabled={signDoc.isPending}
                         className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:text-brand-800 min-h-11 sm:min-h-0"
@@ -434,23 +461,23 @@ export default function Documents() {
                     {/* Lifecycle controls are admin-only. Employees get download
                         alone — and only published documents reach them at all. */}
                     {user?.role === 'admin' && d.status === 'draft' && (
-                      <button onClick={() => lifecycle.mutate({ id: d.id, action: 'publish' })}
+                      <button type="button" onClick={() => lifecycle.mutate({ id: d.id, action: 'publish' })}
                         disabled={lifecycle.isPending}
-                        className="text-xs font-medium text-green-700 hover:text-green-800">
+                        className="text-xs font-medium text-green-700 hover:text-green-800 min-h-11 sm:min-h-0">
                         Publish
                       </button>
                     )}
                     {user?.role === 'admin' && d.status === 'published' && (
-                      <button onClick={() => lifecycle.mutate({ id: d.id, action: 'revoke' })}
+                      <button type="button" onClick={() => lifecycle.mutate({ id: d.id, action: 'revoke' })}
                         disabled={lifecycle.isPending}
-                        className="text-xs font-medium text-rose-600 hover:text-rose-700">
+                        className="text-xs font-medium text-rose-600 hover:text-rose-700 min-h-11 sm:min-h-0">
                         Revoke
                       </button>
                     )}
                     {(user?.role === 'admin' || d.status === 'published') && (
-                      <button onClick={() => handleDownload(d.filename)}
-                        className="flex items-center gap-1.5 text-brand-600 hover:text-brand-800 text-sm font-medium">
-                        <Download size={15} /> Download
+                      <button type="button" onClick={() => handleDownload(d.filename)}
+                        className="flex items-center gap-1.5 text-brand-600 hover:text-brand-800 text-sm font-medium min-h-11 sm:min-h-0">
+                        <Download size={15} aria-hidden="true" /> Download
                       </button>
                     )}
                   </div>

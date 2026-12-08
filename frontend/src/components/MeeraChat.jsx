@@ -303,11 +303,11 @@ export default function MeeraChat({ entityId, name = 'Meera' }) {
             </label>
           </>
         )}
-        <form onSubmit={submit} className="flex items-center gap-2">
+        <form onSubmit={submit} noValidate className="flex items-center gap-2">
           <label htmlFor="meera-input" className="sr-only">{t('careers.chatPlaceholder')}</label>
           <input id="meera-input" ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
             placeholder={t('careers.chatPlaceholder')} autoComplete="off" dir="auto" data-testid="meera-input"
-            className="input min-h-12 flex-1 text-base" />
+            className="input min-h-12 min-w-0 flex-1 text-base" />
           <button type="submit" disabled={busy || !text.trim()} data-testid="meera-send"
             className="btn-primary min-h-12 min-w-12 justify-center" aria-label={t('careers.chatSend')}>
             <Send size={20} className="rtl:-scale-x-100" aria-hidden="true" />

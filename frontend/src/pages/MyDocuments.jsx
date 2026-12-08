@@ -3,14 +3,16 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   FolderLock, Plus, Loader2, Camera, Upload, X, Info, History, ScrollText, CheckCircle2, FileText, Users2, ChevronRight,
-  AlertTriangle, RotateCcw, FileSignature,
+  AlertTriangle, RotateCcw, FileSignature, IdCard, Download,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, todayIso, letterLabel } from '../components/journeyCommon'
-import { splitErrors, FormError } from '../components/expenseCommon'
+import { splitErrors, FormError, blobError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard } from '../services/validate'
 import {
   useVaultMeta, useVaultRefresh, myPoliciesQuery, EXPIRY_NEEDED, ExpiryBadge, CheckBadge, DocFacts, FileButton, fileProblem,
   sourceText, useDay,
@@ -101,11 +103,13 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
     setErrors((x) => { const n = { ...x }; if (bad) n.file = bad; else delete n.file; return n })
   }
   const busy = save.isPending
+  const dirty = !!file || Object.keys(EMPTY).some((k) => k !== 'kind' && form[k] !== EMPTY[k]) || form.kind !== (preset || '')
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const same = form.kind ? docs.find((d) => d.kind === form.kind) : null
 
-  const field = (k, label, input, hint) => (
+  const field = (k, label, input, hint, req = false) => (
     <div className="min-w-0">
-      <label htmlFor={IDS[k]} className="label">{label}</label>
+      <label htmlFor={IDS[k]} className={`label${req ? ' label-req' : ''}`}>{label}</label>
       {input}
       {hint && !errors[k] && <p className="text-xs text-slate-500 mt-1">{hint}</p>}
       <FieldError id={`${IDS[k]}-error`} text={errors[k]} />
@@ -119,7 +123,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
           <h2 id="dv-title" className="section-title mb-0">{t('doc.add')}</h2>
           <p className="text-xs text-slate-500 mt-0.5">{t('doc.add_hint')}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label={t('doc.close_form')} disabled={busy}
+        <button type="button" onClick={close} aria-label={t('doc.close_form')} disabled={busy}
           className="p-2 -me-2 -mt-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
           <X size={18} aria-hidden="true" />
         </button>
@@ -137,7 +141,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
                 </optgroup>
               ))}
             </select>
-          ))}
+          ), '', true)}
           {same && (
             <p className="text-xs text-sky-800 mt-1 flex items-start gap-1.5" data-testid="dv-replaces">
               <History size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -160,7 +164,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
         {field('expiry_date', EXPIRY_NEEDED.includes(form.kind) ? t('doc.f.expires_needed') : t('doc.f.expires'), (
           <input id="dv-expiry" ref={reg('expiry_date')} type="date" className="input min-h-11 sm:min-h-0" min={form.issue_date || undefined}
             value={form.expiry_date} onChange={set('expiry_date')} disabled={busy} {...errProps('dv-expiry', errors.expiry_date)} />
-        ), EXPIRY_NEEDED.includes(form.kind) ? '' : t('doc.f.expires_hint'))}
+        ), EXPIRY_NEEDED.includes(form.kind) ? '' : t('doc.f.expires_hint'), EXPIRY_NEEDED.includes(form.kind))}
         <div className="sm:col-span-2">
           {field('notes', t('doc.f.notes'), (
             <textarea id="dv-notes" ref={reg('notes')} rows={2} className="input" maxLength={300} value={form.notes}
@@ -170,7 +174,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
       </div>
 
       <fieldset className="space-y-2">
-        <legend className="label">{t('doc.f.file')}</legend>
+        <legend className="label label-req">{t('doc.f.file')}</legend>
         <div className="flex flex-col sm:flex-row gap-2">
           <input id="dv-camera" type="file" accept="image/*" capture="environment" className="sr-only peer/cam" onChange={pick} disabled={busy}
             data-testid="dv-camera" aria-label={t('doc.f.camera_label')} />
@@ -188,7 +192,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
         {file && (
           <p className="text-sm text-slate-700 flex items-center gap-1.5 min-w-0" data-testid="dv-file-name">
             <FileText size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
-            <span className="truncate min-w-0">{file.name}</span>
+            <span className="truncate min-w-0" title={file.name}>{file.name}</span>
             <span className="text-xs text-slate-500 shrink-0" dir="ltr">({mb(file.size)})</span>
           </p>
         )}
@@ -198,7 +202,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
 
       <FormError text={error} testid="dv-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>{t('doc.cancel')}</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>{t('doc.cancel')}</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="dv-save">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} {busy ? t('doc.saving') : t('doc.save')}
         </button>
@@ -277,10 +281,8 @@ function DocsTab({ data, meta }) {
         </p>
       )}
       {!docs.length ? (
-        <div className="card p-8 text-center" data-testid="md-empty">
-          <FolderLock size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">{t('doc.empty')}</p>
-          <p className="text-sm text-slate-500">{t('doc.empty_hint')}</p>
+        <div className="card">
+          <EmptyState icon={FolderLock} testid="md-empty" title={t('doc.empty')} text={t('doc.empty_hint')} />
         </div>
       ) : groups.map((g) => (
         <section key={g.id} className="space-y-2" aria-labelledby={`md-cat-${g.id}`}>
@@ -312,10 +314,8 @@ function PoliciesTab() {
   const read = q.data?.read || []
   if (!toRead.length && !read.length) {
     return (
-      <div className="card p-8 text-center" data-testid="md-policies-empty">
-        <ScrollText size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-        <p className="mt-2 font-medium text-slate-900">{t('doc.pol.empty')}</p>
-        <p className="text-sm text-slate-500">{t('doc.pol.empty_hint')}</p>
+      <div className="card">
+        <EmptyState icon={ScrollText} testid="md-policies-empty" title={t('doc.pol.empty')} text={t('doc.pol.empty_hint')} />
       </div>
     )
   }
@@ -375,10 +375,8 @@ function FromHrTab({ data }) {
   const pre = data.preboarding || []
   if (!letters.length && !pre.length) {
     return (
-      <div className="card p-8 text-center" data-testid="md-hr-empty">
-        <FileText size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-        <p className="mt-2 font-medium text-slate-900">{t('doc.hr.empty')}</p>
-        <p className="text-sm text-slate-500">{t('doc.hr.empty_hint')}</p>
+      <div className="card">
+        <EmptyState icon={FileText} testid="md-hr-empty" title={t('doc.hr.empty')} text={t('doc.hr.empty_hint')} />
       </div>
     )
   }
@@ -428,7 +426,7 @@ function SharedTab({ rows, meta }) {
       <p className="text-xs text-slate-500">{t('doc.shared.note')}</p>
       {people.map((p) => (
         <section key={p.key} className="space-y-2" aria-label={p.employee?.name || t('doc.shared.employee')}>
-          <h2 className="section-title mb-0">
+          <h2 className="section-title mb-0 [overflow-wrap:anywhere]">
             {p.employee?.name || t('doc.shared.employee')}{p.employee?.employee_code && <span className="ms-1.5 font-mono text-xs text-slate-500" dir="ltr">#{p.employee.employee_code}</span>}
           </h2>
           <ul className="space-y-3">
@@ -446,6 +444,41 @@ function SharedTab({ rows, meta }) {
           </ul>
         </section>
       ))}
+    </div>
+  )
+}
+
+function MyCard() {
+  const { t, lang } = useI18n()
+  const me = useQuery({ queryKey: ['contract-me'], queryFn: () => api.get('/api/contract-labour/me').then((r) => r.data), staleTime: 300_000 })
+  const [busy, setBusy] = useState(false)
+  if (!me.data?.contract_worker) return null
+  const get = async () => {
+    setBusy(true)
+    try {
+      const r = await api.get('/api/contract-labour/me/card.pdf', { params: { lang: lang === 'hi' ? 'hi' : 'en' }, responseType: 'blob' })
+      const href = URL.createObjectURL(r.data)
+      const a = document.createElement('a')
+      a.href = href
+      a.download = 'employment-card.pdf'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(href), 30_000)
+    } catch (e) {
+      toast.error(await blobError(e, t('doc.load_error')))
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="card p-4 flex flex-wrap items-center gap-3" data-testid="my-contract-card">
+      <IdCard size={20} className="text-brand-600 shrink-0" aria-hidden="true" />
+      <div className="flex-1 min-w-0">
+        <p className="text-sm font-semibold text-slate-900">{t('doc.card_title')}</p>
+        <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{t('doc.card_hint', { agency: me.data.agency || '' })}</p>
+      </div>
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={get} disabled={busy}>
+        {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} {t('doc.card_get')}
+      </button>
     </div>
   )
 }
@@ -484,7 +517,7 @@ export default function MyDocuments() {
         <p className="text-sm text-slate-500 mt-0.5">{t('doc.intro')}</p>
       </div>
 
-      <div className="flex border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label={t('doc.title')}>
+      <div className="flex border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label={t('doc.title')}>
         {tabs.map(([key, label, Icon, n]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`md-tab-${key}`} onClick={() => setTab(key)}
             className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
@@ -500,6 +533,7 @@ export default function MyDocuments() {
       {tab === 'policies' && <PoliciesTab />}
       {tab === 'sign' && <MyToSign />}
       {tab === 'shared' && <SharedTab rows={sharedRows} meta={meta} />}
+      {tab === 'docs' && <MyCard />}
       {tab === 'docs' && q.data && (
         <p className="text-xs text-slate-500">{t('doc.private')}</p>
       )}

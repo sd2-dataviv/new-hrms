@@ -105,7 +105,8 @@ def test_dependants_rules(db):
     with pytest.raises(HTTPException) as x:
         svc.check_dependants(p, [c1, c2, c3], FY[0])
     assert "2 children" in x.value.detail[0]["msg"]
-    old = svc.save_dependant(db, e, {"name": "Big", "relation": "child", "date_of_birth": date(1995, 1, 1)})
+    old = svc.save_dependant(db, e, {"name": "Big", "relation": "child", "date_of_birth": date(2005, 1, 1)})
+    old.date_of_birth = date(1995, 1, 1)                     # saving one this old is refused; a plan checks too
     with pytest.raises(HTTPException) as x:
         svc.check_dependants(p, [old], FY[0])
     assert "up to 25" in x.value.detail[0]["msg"]

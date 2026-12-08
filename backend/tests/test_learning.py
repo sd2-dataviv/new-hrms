@@ -118,10 +118,13 @@ def test_quiz_scoring_and_attempts_answers_stay_on_the_server(db, hr):
         learning.player(db, boss, a)                                # not theirs
     q1, q2 = qid(c, 0), qid(c, 1)
     assert learning.score_answers(c, {str(q1): [0], str(q2): [0]})[0] == 50      # multi: all the right ones
+    learning.mark_seen(db, e, a, c.items[0].id)                     # the lessons before the quiz
     r = learning.submit_quiz(db, e, a, {str(q1): [0], str(q2): [0]})
     assert (r["score"], r["passed"], r["attempts_left"]) == (50, False, 2) and "correct" not in r
     learning.submit_quiz(db, e, a, {str(q1): [1]})
-    r = learning.submit_quiz(db, e, a, {})
+    with pytest.raises(HTTPException):
+        learning.submit_quiz(db, e, a, {})                          # nothing answered: no attempt used
+    r = learning.submit_quiz(db, e, a, {str(q2): [2]})
     assert r["attempts_left"] == 0 and a.status == "failed" and r["correct"] == {str(q1): [0], str(q2): [0, 1]}
     assert all("answer" in it for it in learning.player(db, e, a)["items"] if it["kind"] == "question")
     with pytest.raises(HTTPException):
@@ -153,6 +156,7 @@ def test_a_pass_sets_the_skill_and_its_expiry(db, hr):
     db.commit()
     learning.assign(db, hr, c, [e.id])
     a = db.query(CourseAssignment).one()
+    learning.mark_seen(db, e, a, c.items[0].id)
     learning.submit_quiz(db, e, a, {str(qid(c, 0)): [0], str(qid(c, 1)): [0, 1]})
     s = db.query(EmployeeSkill).filter_by(employee_id=e.id).one()
     assert a.valid_until == learning.add_months(TODAY, 12) and s.certified_until == a.valid_until
@@ -274,7 +278,8 @@ def test_classroom_session_marks_a_pass(db, hr):
     trainer = emp(db, "Trainer")
     w1, w2, other = emp(db, "Worker One"), emp(db, "Worker Two"), emp(db, "Other")
     learning.assign(db, hr, c, [w1.id])
-    s = learning.save_session(db, hr, None, {"course_id": c.id, "trainer_id": trainer.id, "starts_at": f"{TODAY}T09:00",
+    s = learning.save_session(db, hr, None, {"course_id": c.id, "trainer_id": trainer.id,
+                                             "starts_at": f"{TODAY + timedelta(days=1)}T09:00",
                                              "minutes": 90, "employee_ids": [w1.id, w2.id]})
     assert len(s.attendees) == 2
     with pytest.raises(HTTPException):

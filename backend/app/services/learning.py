@@ -477,10 +477,12 @@ def save_course(db: Session, hr: Employee, c: Course | None, d: dict, request=No
     cat = d.get("category", c.category) or "other"
     if cat not in CATEGORIES:
         raise _err("category", f"One of {', '.join(CATEGORIES)}")
-    pm = int(d.get("pass_mark", c.pass_mark if c.pass_mark is not None else 70) or 70)
+    pm = d.get("pass_mark")
+    pm = int(pm if pm not in (None, "") else c.pass_mark if c.pass_mark is not None else 70)
     if not 1 <= pm <= 100:
         raise _err("pass_mark", "1 to 100 %")
-    ma = int(d.get("max_attempts", c.max_attempts if c.max_attempts is not None else 3) or 3)
+    ma = d.get("max_attempts")
+    ma = int(ma if ma not in (None, "") else c.max_attempts if c.max_attempts is not None else 3)
     if not 1 <= ma <= 10:
         raise _err("max_attempts", "1 to 10 attempts")
     vm = d.get("validity_months", c.validity_months)
@@ -925,6 +927,10 @@ def assign(db: Session, actor: Employee, c: Course, employee_ids: list, due_on=N
         team = set(team_member_ids(actor, db))
         if not team or not set(ids) <= team:
             raise HTTPException(403, "You can assign courses to your own team only")
+    found = {i for (i,) in db.query(Employee.id).filter(Employee.id.in_(ids), Employee.is_active == True)}  # noqa: E712
+    bad = sorted(set(ids) - found)
+    if bad:
+        raise _err("employee_ids", f"Not active employees: {', '.join(map(str, bad[:50]))}")
     due = _date(due_on) or date.today() + timedelta(days=MANUAL_DUE_DAYS)
     if due < date.today():
         raise _err("due_on", "The due date can't be in the past")
@@ -1156,7 +1162,12 @@ def submit_quiz(db: Session, user: Employee, a: CourseAssignment, answers: dict)
         raise HTTPException(409, "This course has no quiz")
     if attempts_left(c, a) <= 0:
         raise HTTPException(409, "No attempts left. Ask your manager or HR for another one.")
+    content = {it.id for it in c.items if it.kind != "question"}
+    if not content <= {int(x) for x in (a.seen or [])}:
+        raise HTTPException(409, "Go through all the lessons before the quiz")
     answers = {str(k): v for k, v in (answers or {}).items()}
+    if not any(answers.get(str(it.id)) not in (None, "", []) for it in c.items if it.kind == "question"):
+        raise HTTPException(422, "Answer at least one question")
     score, right = score_answers(c, answers)
     _start(a)
     a.attempts = (a.attempts or 0) + 1
@@ -1406,12 +1417,20 @@ def save_session(db: Session, hr: Employee, s: TrainingSession | None, d: dict, 
         raise _err("trainer_id", "Pick the trainer, or type an outside trainer's name")
     if tid is not None and db.get(Employee, tid) is None:
         raise _err("trainer_id", "Not an employee")
-    mins = int(d.get("minutes", s.minutes or 60) or 60)
+    mins = d.get("minutes")
+    mins = int(mins if mins not in (None, "") else s.minutes or 60)
     if not 5 <= mins <= 1440:
         raise _err("minutes", "5 to 1440 minutes")
-    s.starts_at, s.trainer_id, s.trainer_name, s.minutes = st, tid, tname, mins
     loc = d.get("location_id", s.location_id)
-    s.location_id = int(loc) if loc not in (None, "") else None
+    loc = int(loc) if loc not in (None, "") else None
+    if new or st != s.starts_at:
+        from app.models.location import Location
+        from app.services.location_service import now_in
+        place = db.get(Location, loc) if loc else None
+        if st < now_in(place.timezone if place is not None and place.timezone else "Asia/Kolkata"):
+            raise _err("starts_at", "A day and time that hasn't passed yet")
+    s.starts_at, s.trainer_id, s.trainer_name, s.minutes = st, tid, tname, mins
+    s.location_id = loc
     s.venue = (str(d.get("venue", s.venue) or "").strip()[:160]) or None
     s.notes = (str(d.get("notes", s.notes) or "").strip()[:500]) or None
     if new:

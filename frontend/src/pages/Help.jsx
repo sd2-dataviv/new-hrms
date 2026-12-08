@@ -7,8 +7,11 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
@@ -41,9 +44,7 @@ function ArticleList({ q }) {
   if (list.isError) return <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback={t('help.articles_error')} compact testId="help-articles-error" />
   if (!rows.length) {
     return (
-      <p className="text-sm text-slate-500" data-testid="help-articles-empty">
-        {dq ? t('help.no_article_match') : t('help.no_articles')}
-      </p>
+      <EmptyState compact icon={BookOpen} title={dq ? t('help.no_article_match') : t('help.no_articles')} testid="help-articles-empty" />
     )
   }
   return (
@@ -177,8 +178,7 @@ function RaiseTicket({ categories, preCat, onCancel, onAnswered }) {
     if (subject.trim().length < 3) errs.subject = t('help.err_subject')
     if (description.trim().length < 5) errs.description = t('help.err_description')
     setErrors(errs)
-    if (errs.subject) { document.getElementById('hp-subject')?.focus(); return false }
-    if (errs.description) { document.getElementById('hp-description')?.focus(); return false }
+    if (errs.subject || errs.description) { focusFirstError(); return false }
     return true
   }
   const toDetails = ({ q, ids } = {}) => {
@@ -239,7 +239,7 @@ function RaiseTicket({ categories, preCat, onCancel, onAnswered }) {
           <h2 id="hp-step-title" ref={headRef} tabIndex={-1} className="section-title mb-0 focus:outline-none">{t(`help.step.${step}`)}</h2>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0"
-          aria-label={t('help.close_raise')} onClick={onCancel} data-testid="help-raise-cancel"><X size={16} /></button>
+          aria-label={t('help.close_raise')} onClick={() => { if (confirmDiscard(!!(subject.trim() || description.trim() || files.length))) onCancel() }} data-testid="help-raise-cancel"><X size={16} /></button>
       </div>
       <div className="flex gap-1" aria-hidden="true">
         {[1, 2, 3].map((k) => <span key={k} className={`h-1 flex-1 rounded-full ${k <= n ? 'bg-brand-600' : 'bg-slate-200'}`} />)}
@@ -283,14 +283,14 @@ function RaiseTicket({ categories, preCat, onCancel, onAnswered }) {
             </p>
           )}
           <div>
-            <label htmlFor="hp-subject" className="label">{t('help.subject_label')}</label>
+            <label htmlFor="hp-subject" className="label label-req">{t('help.subject_label')}</label>
             <input id="hp-subject" className="input min-h-11 sm:min-h-0" maxLength={150} value={subject} disabled={busy}
               placeholder={cat.confidential ? t('help.subject_ph_grievance') : t('help.subject_ph')}
               onChange={(e) => { setSubject(e.target.value); setErrors((x) => ({ ...x, subject: undefined })) }} {...errProps('hp-subject', errors.subject)} />
             <FieldError id="hp-subject-error" text={errors.subject} />
           </div>
           <div>
-            <label htmlFor="hp-description" className="label">{t('help.desc_label')}</label>
+            <label htmlFor="hp-description" className="label label-req">{t('help.desc_label')}</label>
             <textarea id="hp-description" rows={4} className="input" maxLength={5000} value={description} disabled={busy}
               placeholder={t('help.desc_ph')}
               onChange={(e) => { setDescription(e.target.value); setErrors((x) => ({ ...x, description: undefined })) }} {...errProps('hp-description', errors.description)} />
@@ -383,10 +383,8 @@ function MyTickets() {
       {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('help.mine_error')} testId="help-mine-error" />
       ) : !rows.length ? (
-        <div className="card p-6 text-center" data-testid="help-mine-empty">
-          <InboxIcon size={24} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">{t('help.mine_empty')}</p>
-          <p className="text-sm text-slate-500">{t('help.mine_empty_hint')}</p>
+        <div className="card">
+          <EmptyState compact icon={InboxIcon} title={t('help.mine_empty')} text={t('help.mine_empty_hint')} testid="help-mine-empty" />
         </div>
       ) : (
         <>
@@ -429,7 +427,7 @@ export default function Help() {
         <div className="grid grid-cols-1 sm:flex gap-2 w-full sm:w-auto">
           {team && (
             <Link to="/helpdesk" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="help-queue-link">
-              <Headset size={15} aria-hidden="true" /> Helpdesk queue
+              <Headset size={15} aria-hidden="true" /> Helpdesk Queue
             </Link>
           )}
           {!raising && (
@@ -491,7 +489,7 @@ export function HelpArticlePage() {
   const send = useMutation({
     mutationFn: (helped) => api.post(`/api/help/articles/${id}/feedback`, { helpful: helped }),
     onSuccess: (_, helped) => setVote(helped ? 'yes' : 'no'),
-    onError: () => toast.error(t('help.save_failed')),
+    onError: (e) => toast.error(errorText(e, t('help.save_failed'))),
   })
   const back = (
     <Link to="/help" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11">

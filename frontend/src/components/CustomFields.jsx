@@ -86,15 +86,14 @@ export function CustomFieldInputs({ fields, values, onChange, errors = {}, disab
         return (
           <div key={f.key} className={f.type === 'boolean' ? 'sm:pt-6' : ''}>
             {f.type === 'boolean' ? (
-              <label htmlFor={id} className="flex items-center gap-2 text-sm text-slate-700">
+              <label htmlFor={id} className="flex items-center gap-2 text-sm text-slate-700 min-h-11 sm:min-h-0">
                 <input type="checkbox" {...common} checked={v === true} onChange={(e) => set(f.key, e.target.checked)} />
-                {f.label}{f.required && <span className="text-red-600" aria-hidden="true"> *</span>}
+                <span className={`min-w-0 [overflow-wrap:anywhere]${f.required ? ' label-req' : ''}`}>{f.label}</span>
               </label>
             ) : (
               <>
-                <label className="label" htmlFor={id}>
-                  {f.label}{f.required && <span className="text-red-600" aria-hidden="true"> *</span>}
-                  {f.required && <span className="sr-only"> (required)</span>}
+                <label className={`label [overflow-wrap:anywhere]${f.required ? ' label-req' : ''}`} htmlFor={id}>
+                  {f.label}{f.required && <span className="sr-only"> (required)</span>}
                 </label>
                 {f.type === 'select' ? (
                   <select {...common} className="input" required={f.required} value={v ?? ''} onChange={(e) => set(f.key, e.target.value)}>
@@ -111,7 +110,7 @@ export function CustomFieldInputs({ fields, values, onChange, errors = {}, disab
               </>
             )}
             {f.help && <p id={`${id}-help`} className="text-xs text-slate-400 mt-1">{f.help}</p>}
-            {err && <p id={`${id}-error`} className="text-xs text-red-600 mt-1" data-testid={idPrefix === 'cf-input' ? `cf-error-${f.key}` : `${idPrefix}-error-${f.key}`}>{err}</p>}
+            {err && <p id={`${id}-error`} className="field-error" data-testid={idPrefix === 'cf-input' ? `cf-error-${f.key}` : `${idPrefix}-error-${f.key}`}>{err}</p>}
           </div>
         )
       })}

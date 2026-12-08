@@ -10,6 +10,8 @@ import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { splitErrors } from '../components/expenseCommon'
 import { FileButton } from '../components/vaultCommon'
 import { valueText, RequestStatus, useProfileRefresh } from '../components/profileCommon'
+import EmptyState from '../components/EmptyState'
+import { checkField, focusFirstError, confirmDiscard } from '../services/validate'
 
 /* Phase 14 F: HR approves the changes people asked for (name, phone, address, emergency contact, bank).
  * Before → after side by side, the proof one tap away. Approving applies it at once; rejecting needs a
@@ -26,26 +28,27 @@ function Reject({ r, onDone }) {
     onError: (e) => {
       const x = splitErrors(e, ['reason'], 'Could not reject it')
       setErr(x.fields.reason || x.text)
-      toast.error(x.toast)
-      setTimeout(() => document.getElementById(id)?.focus(), 0)
+      if (!x.fields.reason) toast.error(x.toast)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (reason.trim().length < 3) { setErr('Say why, so they can ask again correctly'); document.getElementById(id)?.focus(); return }
+    const msg = checkField(reason, { required: true, min: 3, max: 300, requiredText: 'Say why, so they can ask again correctly' })
+    if (msg) { setErr(msg); focusFirstError(); return }
     save.mutate()
   }
   return (
     <form onSubmit={submit} noValidate className="space-y-2" data-testid={`pc-reject-form-${r.id}`}>
-      <label htmlFor={id} className="label">Why not? They see this</label>
+      <label htmlFor={id} className="label label-req">Why not? They see this</label>
       <input id={id} className="input min-h-11 sm:min-h-0" value={reason} maxLength={300} disabled={save.isPending} autoFocus
         onChange={(e) => { setReason(e.target.value); setErr('') }} placeholder="e.g. The cheque photo is blurred" {...errProps(id, err)} />
       <FieldError id={`${id}-error`} text={err} />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone} disabled={save.isPending}>Back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => confirmDiscard(!!reason.trim()) && onDone()} disabled={save.isPending}>Back</button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={save.isPending}
           data-testid={`pc-reject-yes-${r.id}`}>
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Reject
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Rejecting…' : 'Reject'}
         </button>
       </div>
     </form>
@@ -67,7 +70,7 @@ function Row({ r, decided }) {
         <div className="min-w-0 me-auto">
           <p className="font-semibold text-slate-900 flex items-center gap-1.5">{r.label}{r.group === 'bank' && <Lock size={13} aria-label="private" />}</p>
           <p className="text-sm text-slate-700 break-words">
-            <Link to={`/employees/${e.id}`} className="text-brand-700 hover:underline">{e.name}</Link>
+            <Link to={`/employees/${e.id}`} className="text-brand-700 hover:underline [overflow-wrap:anywhere]">{e.name}</Link>
             {e.employee_code && <span className="ms-1.5 font-mono text-xs text-slate-500" dir="ltr">#{e.employee_code}</span>}
             {e.department && <span className="text-slate-500"> · {e.department}</span>}
           </p>
@@ -89,7 +92,7 @@ function Row({ r, decided }) {
       {r.note && <p className="text-xs text-slate-600 break-words">Their note: {r.note}</p>}
       {r.reject_reason && <p className="text-xs text-red-700 break-words">Reason: {r.reject_reason}</p>}
       {r.proof ? (
-        <FileButton url={r.proof.url} name={r.proof.name} title={`${r.label}: ${e.name || ''}`} label="Look at the proof" testid={`pc-proof-${r.id}`} />
+        <FileButton url={r.proof.url} name={r.proof.name} title={`${r.label}: ${e.name || ''}`} label="Look at the Proof" testid={`pc-proof-${r.id}`} />
       ) : ['name', 'bank'].includes(r.group) ? (
         <p className="text-xs text-amber-800 flex items-center gap-1.5"><ShieldAlert size={13} aria-hidden="true" /> No proof attached</p>
       ) : null}
@@ -120,14 +123,14 @@ export default function ProfileChanges() {
   return (
     <div className="space-y-4 max-w-4xl" data-testid="profilechanges-page">
       <div>
-        <h1 className="page-title flex items-center gap-2"><UserCheck size={22} className="text-brand-600" aria-hidden="true" /> Profile changes</h1>
+        <h1 className="page-title flex items-center gap-2"><UserCheck size={22} className="text-brand-600" aria-hidden="true" /> Profile Changes</h1>
         <p className="text-sm text-slate-500 mt-0.5">Check the proof, then approve: the change applies at once. A new bank account is flagged on that month's payroll.</p>
       </div>
-      <div className="flex border-b border-slate-200" role="tablist" aria-label="Profile changes">
-        {[['pending', 'To approve'], ['decided', 'Decided']].map(([key, label]) => (
+      <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap scroll-thin" role="tablist" aria-label="Profile changes">
+        {[['pending', 'To Approve'], ['decided', 'Decided']].map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`pc-tab-${key}`}
             onClick={() => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
-            className={`px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
+            className={`shrink-0 px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
             {label}
           </button>
         ))}
@@ -135,10 +138,9 @@ export default function ProfileChanges() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the requests" testId="pc-load-error" />
       ) : !rows.length ? (
-        <div className="card p-8 text-center" data-testid="pc-empty">
-          <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">{tab === 'pending' ? 'Nothing to approve' : 'No decided requests yet'}</p>
-          <p className="text-sm text-slate-500">People ask from My profile → Ask to change.</p>
+        <div className="card">
+          <EmptyState icon={CheckCircle2} testid="pc-empty" title={tab === 'pending' ? 'Nothing to Approve' : 'No Decided Requests Yet'}
+            text="People ask from My profile → Ask to change. Their requests show here." />
         </div>
       ) : (
         <ul className="space-y-3" data-testid="pc-list">{rows.map((r) => <Row key={r.id} r={r} decided={tab === 'decided'} />)}</ul>

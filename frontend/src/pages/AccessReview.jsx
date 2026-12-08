@@ -8,6 +8,9 @@ import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { blobError } from '../components/expenseCommon'
+import { FieldError } from '../components/journeyCommon'
+import EmptyState from '../components/EmptyState'
+import { checkField, focusFirstError, invalidProps, isoDaysFromToday, todayISO } from '../services/validate'
 import { useI18n } from '../i18n'
 
 /* Roadmap 34 K: /access-review. Managers confirm or remove their team's access (in their language); Group HR
@@ -37,7 +40,7 @@ function PersonRow({ item, hr = false, onDone }) {
   const decide = useMutation({
     mutationFn: (body) => api.post(`/api/access-reviews/items/${item.id}/decide`, body).then((r) => r.data),
     onSuccess: () => { toast.success(hr ? 'Saved' : t('access.saved')); setRemoving(false); onDone() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not save the decision')),
   })
   const label = (c) => (hr ? { deactivate: 'Turn off sign-in (deactivate)', role_employee: 'Make an employee', role_manager: 'Make a manager (no HR access)', hr_assistant: 'HR assistant only', hr_payroll: 'Payroll officer only', hr_auditor: 'Auditor (read only)' }[c] : t(`access.change.${c}`))
   const role = hr ? `${item.role_label}${item.hr_role_label ? ` · ${item.hr_role_label}` : ''}` : t(`access.role.${item.role}`)
@@ -49,7 +52,7 @@ function PersonRow({ item, hr = false, onDone }) {
           <p className="font-medium text-slate-900 break-words" dir="auto">{item.name}</p>
           <p className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-1 mt-0.5">
             <span>{role}</span>
-            {hr && item.email && <span dir="ltr">{item.email}</span>}
+            {hr && item.email && <span dir="ltr" className="min-w-0 [overflow-wrap:anywhere]">{item.email}</span>}
             {hr && item.scope && <span>{item.scope}</span>}
             <span className={item.two_step ? 'text-emerald-700' : 'text-amber-700'}>
               {hr ? (item.two_step ? 'Two-step on' : 'Two-step off') : t(item.two_step ? 'access.two_step_on' : 'access.two_step_off')}
@@ -65,7 +68,7 @@ function PersonRow({ item, hr = false, onDone }) {
               : (hr ? `Removed: ${label(item.change)}` : t('access.removed', { change: label(item.change) }))}
           </span>
         ) : !removing && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={decide.isPending}
               onClick={() => decide.mutate({ decision: 'keep' })} data-testid={`ar-keep-${item.id}`}>
               <CheckCircle2 size={14} aria-hidden="true" /> {hr ? 'Keep' : t('access.keep')}
@@ -89,13 +92,13 @@ function PersonRow({ item, hr = false, onDone }) {
           </label>
           <label className="block text-xs font-medium text-slate-700">
             {hr ? 'Note (optional)' : t('access.note')}
-            <input className="input mt-1" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
+            <input className="input mt-1 min-h-11 sm:min-h-0" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} dir="auto" />
           </label>
           <p className="text-sm text-red-800">{hr ? 'Remove this access now? It is changed at once and recorded.' : t('access.confirm_remove')}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" className="btn bg-red-600 text-white hover:bg-red-700 text-sm" disabled={decide.isPending || !change}
               onClick={() => decide.mutate({ decision: 'remove', change, note: note || null })} data-testid={`ar-confirm-${item.id}`}>
-              {hr ? 'Yes, remove' : t('access.confirm')}
+              {hr ? (decide.isPending ? 'Saving…' : 'Yes, Remove') : t('access.confirm')}
             </button>
             <button type="button" className="btn-secondary text-sm" onClick={() => setRemoving(false)}>{hr ? 'Cancel' : t('access.cancel')}</button>
           </div>
@@ -112,7 +115,7 @@ function MyTeam() {
   if (q.isLoading) return <LoadingSpinner />
   if (q.error) return <LoadError error={q.error} fallback={t('access.error')} onRetry={q.refetch} />
   const { review, items } = q.data
-  if (!review) return <p className="text-sm text-slate-500" data-testid="ar-none">{t('access.none')}</p>
+  if (!review) return <div className="card"><EmptyState icon={ShieldCheck} title={t('access.none')} testid="ar-none" compact /></div>
   const day = fmtDate(review.due_on, { day: 'numeric', month: 'short', year: 'numeric' })
   const done = items.filter((i) => i.decision).length
   return (
@@ -126,7 +129,7 @@ function MyTeam() {
       </div>
       {items.length ? (
         <ul className="space-y-2">{items.map((i) => <PersonRow key={i.id} item={i} onDone={() => { refreshAll(qc); qc.invalidateQueries({ queryKey: ['inbox'] }) }} />)}</ul>
-      ) : <p className="text-sm text-slate-500">{t('access.nothing_mine')}</p>}
+      ) : <div className="card"><EmptyState icon={CheckCircle2} title={t('access.nothing_mine')} testid="ar-mine-empty" compact /></div>}
       <p className="text-xs text-slate-500">{t('access.hr_note')}</p>
     </section>
   )
@@ -146,12 +149,12 @@ function ReviewDetail({ id, mayManage, onChanged }) {
   const close = useMutation({
     mutationFn: () => api.post(`/api/access-reviews/${id}/close`, { force }).then((r) => r.data),
     onSuccess: () => { toast.success('Signed off'); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not sign it off')),
   })
   const cancel = useMutation({
     mutationFn: () => api.post(`/api/access-reviews/${id}/cancel`).then((r) => r.data),
     onSuccess: () => { toast.success('Cancelled'); refresh() },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not cancel the review')),
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.error) return <LoadError error={q.error} fallback="Could not load the review" onRetry={q.refetch} />
@@ -161,7 +164,7 @@ function ReviewDetail({ id, mayManage, onChanged }) {
     <div className="space-y-3" data-testid="ar-detail">
       <div className="card p-4 space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h3 className="font-semibold text-slate-900">{r.name}</h3>
+          <h3 className="font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]" dir="auto">{r.name}</h3>
           <span className="text-sm text-slate-600">Started by {r.started_by} · due {r.due_on}{r.overdue ? ' (late)' : ''}</span>
           <span className="text-sm text-slate-600">{c.decided} of {c.total} decided · kept {c.kept} · removed {c.removed} · waiting: managers {c.pending_managers}, HR {c.pending_hr}</span>
         </div>
@@ -181,9 +184,9 @@ function ReviewDetail({ id, mayManage, onChanged }) {
               <label className="flex items-center gap-1.5 text-sm text-slate-700">
                 <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> sign off with undecided people as "not decided"
               </label>
-              <button type="button" className="btn-primary text-sm" disabled={close.isPending} onClick={() => close.mutate()} data-testid="ar-close">Sign off the review</button>
+              <button type="button" className="btn-primary text-sm" disabled={close.isPending} onClick={() => close.mutate()} data-testid="ar-close">{close.isPending ? 'Signing off…' : 'Sign Off the Review'}</button>
               <button type="button" className="btn-secondary text-sm" disabled={cancel.isPending}
-                onClick={() => { if (window.confirm('Cancel this review? Decisions made so far stay in the audit log.')) cancel.mutate() }}>Cancel the review</button>
+                onClick={() => { if (window.confirm('Cancel this review? Decisions made so far stay in the audit log.')) cancel.mutate() }}>Cancel the Review</button>
             </>
           )}
         </div>
@@ -195,7 +198,7 @@ function ReviewDetail({ id, mayManage, onChanged }) {
           </select>
         </label>
         <label className="text-xs font-medium text-slate-700">Search
-          <input className="input mt-1" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" />
+          <input type="search" className="input mt-1" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" />
         </label>
         <label className="flex items-center gap-1.5 text-sm text-slate-700 pb-2">
           <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> Waiting only
@@ -206,7 +209,7 @@ function ReviewDetail({ id, mayManage, onChanged }) {
           ? <PersonRow key={i.id} item={i} hr onDone={refresh} />
           : <PersonRow key={i.id} item={{ ...i, changes: [] }} hr onDone={refresh} />))}
       </ul>
-      {!items.length && <p className="text-sm text-slate-500">Nobody matches.</p>}
+      {!items.length && <div className="card"><EmptyState icon={UserX} title="Nobody matches" text="Try another name, or show everyone." testid="ar-detail-empty" compact /></div>}
     </div>
   )
 }
@@ -217,20 +220,27 @@ function EvidencePack() {
   const [start, setStart] = useState(ago)
   const [end, setEnd] = useState(today)
   const [busy, setBusy] = useState(false)
-  const go = async () => { setBusy(true); await saveBlob('/api/evidence-pack', 'evidence-pack.zip', { start, end }); setBusy(false) }
+  const [err, setErr] = useState('')
+  const go = async () => {
+    const m = !start || !end ? 'Pick both days' : end < start ? 'The end is on or after the start' : ''
+    setErr(m)
+    if (m) { focusFirstError(); return }
+    setBusy(true); await saveBlob('/api/evidence-pack', 'evidence-pack.zip', { start, end }); setBusy(false)
+  }
   return (
     <section aria-labelledby="ar-evidence" className="card p-4 space-y-2" data-testid="ar-evidence">
-      <h2 id="ar-evidence" className="section-title flex items-center gap-2"><FileArchive size={16} aria-hidden="true" /> Evidence pack for the auditor</h2>
+      <h2 id="ar-evidence" className="section-title flex items-center gap-2"><FileArchive size={16} aria-hidden="true" /> Evidence Pack for the Auditor</h2>
       <p className="text-sm text-slate-600">One ZIP: people and roles, two-step sign-in, HR accounts and last sign-in, the access reviews,
         the audit log and security events of the period, sign-ins, backups and restore checks, encryption status, the password and session
         policy, retention runs, API keys, SSO set-up and the breach log. No passwords, keys or secrets. The download is recorded in the audit log.</p>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs font-medium text-slate-700">From<input type="date" className="input mt-1" value={start} max={end} onChange={(e) => setStart(e.target.value)} /></label>
-        <label className="text-xs font-medium text-slate-700">To<input type="date" className="input mt-1" value={end} min={start} max={today} onChange={(e) => setEnd(e.target.value)} /></label>
-        <button type="button" className="btn-primary text-sm" disabled={busy || !start || !end} onClick={go} data-testid="ar-evidence-download">
-          <Download size={14} aria-hidden="true" /> {busy ? 'Preparing…' : 'Download the evidence pack'}
+        <label className="text-xs font-medium text-slate-700">From<input type="date" className="input mt-1" value={start} max={end} onChange={(e) => { setStart(e.target.value); setErr('') }} {...invalidProps('ar-ev', err)} /></label>
+        <label className="text-xs font-medium text-slate-700">To<input type="date" className="input mt-1" value={end} min={start} max={today} onChange={(e) => { setEnd(e.target.value); setErr('') }} /></label>
+        <button type="button" className="btn-primary text-sm" disabled={busy} onClick={go} data-testid="ar-evidence-download">
+          <Download size={14} aria-hidden="true" /> {busy ? 'Preparing…' : 'Download the Evidence Pack'}
         </button>
       </div>
+      <FieldError id="ar-ev-error" text={err} />
       <p className="text-xs text-slate-500">The policies, the risk register and the Statement of Applicability are in docs/compliance in the HRMS folder.</p>
     </section>
   )
@@ -241,13 +251,14 @@ function HrConsole() {
   const [open, setOpen] = useState(null)
   const [name, setName] = useState('')
   const [due, setDue] = useState('')
+  const [dueErr, setDueErr] = useState('')
   const scope = useQuery({ queryKey: ['org-scope'], queryFn: () => api.get('/api/org/scope').then((r) => r.data) })
   const group = scope.data?.group_hr === true
   const q = useQuery({ queryKey: ['access-reviews'], queryFn: () => api.get('/api/access-reviews').then((r) => r.data), retry: false, enabled: group })
   const start = useMutation({
     mutationFn: () => api.post('/api/access-reviews', { name: name || null, due_on: due || null }).then((r) => r.data),
     onSuccess: (r) => { toast.success('Review started: managers and HR are told'); setOpen(r.id); refreshAll(qc) },
-    onError: (e) => toast.error(errorText(e)),
+    onError: (e) => toast.error(errorText(e, 'Could not start the review')),
   })
   if (scope.isLoading) return <LoadingSpinner />
   if (scope.error) return <LoadError error={scope.error} onRetry={scope.refetch} />
@@ -258,20 +269,31 @@ function HrConsole() {
   if (!q.data) return <LoadingSpinner />
   const { reviews, may_manage: mayManage } = q.data
   const anyOpen = reviews.some((r) => r.status === 'open')
+  const begin = (e) => {
+    e.preventDefault()
+    const m = due ? checkField(due, { minDate: todayISO(), minDateText: 'A due day from today to 90 days ahead', maxDate: isoDaysFromToday(90), maxDateText: 'A due day from today to 90 days ahead' }) : ''
+    setDueErr(m || '')
+    if (m) { focusFirstError(); return }
+    start.mutate()
+  }
   const shown = open ?? reviews[0]?.id
   return (
     <div className="space-y-5">
       <section aria-labelledby="ar-hr" className="space-y-3">
-        <h2 id="ar-hr" className="section-title">Access reviews (HR)</h2>
+        <h2 id="ar-hr" className="section-title">Access Reviews (HR)</h2>
         <p className="text-sm text-slate-600">Every quarter: each manager confirms or removes their direct reports' access; HR confirms HR accounts
           and people without a manager. A removal changes the person's account at once (the same as editing them) and is audit-logged.
           The signed-off result is kept with its SHA-256.</p>
         {mayManage && !anyOpen && (
-          <div className="card p-4 flex flex-wrap items-end gap-3" data-testid="ar-start">
+          <form className="card p-4 flex flex-wrap items-end gap-3" noValidate onSubmit={begin} data-testid="ar-start">
             <label className="text-xs font-medium text-slate-700">Name<input className="input mt-1" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Access review 2026 Q4" /></label>
-            <label className="text-xs font-medium text-slate-700">Due on<input type="date" className="input mt-1" value={due} onChange={(e) => setDue(e.target.value)} /></label>
-            <button type="button" className="btn-primary text-sm" disabled={start.isPending} onClick={() => start.mutate()} data-testid="ar-start-btn">Start a review</button>
-          </div>
+            <div>
+              <label className="text-xs font-medium text-slate-700">Due on<input type="date" className="input mt-1" value={due} min={todayISO()} max={isoDaysFromToday(90)}
+                onChange={(e) => { setDue(e.target.value); setDueErr('') }} {...invalidProps('ar-due', dueErr)} /></label>
+              <FieldError id="ar-due-error" text={dueErr} />
+            </div>
+            <button type="submit" className="btn-primary text-sm" disabled={start.isPending} data-testid="ar-start-btn">{start.isPending ? 'Starting…' : 'Start a Review'}</button>
+          </form>
         )}
         {reviews.length > 0 && (
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Reviews">
@@ -285,7 +307,7 @@ function HrConsole() {
           </div>
         )}
         {shown ? <ReviewDetail id={shown} mayManage={mayManage} onChanged={() => qc.invalidateQueries({ queryKey: ['access-reviews'] })} />
-          : <p className="text-sm text-slate-500">No access review yet.</p>}
+          : <div className="card"><EmptyState icon={ShieldCheck} title="No access review yet" text={mayManage ? 'Start one above: managers and HR are told.' : undefined} testid="ar-hr-none" compact /></div>}
       </section>
       <EvidencePack />
     </div>

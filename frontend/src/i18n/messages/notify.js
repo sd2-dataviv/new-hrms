@@ -2,7 +2,7 @@
 export default {
   en: {
     'bell.title': 'Notifications', 'bell.aria': 'Notifications', 'bell.aria_unread': 'Notifications, {n} unread',
-    'bell.mark_all': 'Mark all read', 'bell.empty': "You're all caught up.",
+    'bell.mark_all': 'Mark All Read', 'bell.empty': "You're all caught up.",
     'bell.just_now': 'just now', 'bell.min_ago': '{n}m ago', 'bell.hr_ago': '{n}h ago', 'bell.day_ago': '{n}d ago',
   },
   hi: {

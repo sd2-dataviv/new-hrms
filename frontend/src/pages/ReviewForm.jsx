@@ -11,6 +11,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtDay, fmtWhen, dueText } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { confirmDiscard } from '../services/validate'
 import {
   BackLink, FormStatus, RatingBadge, RatingPicker, ChoicePicker, DataPanel, POTENTIAL_LABEL, labelOf, scoreOf, firstName,
   usePerfRefresh, focusFirst,
@@ -87,10 +88,10 @@ function PeerForm({ d }) {
       <FormError text={errors._} testid="peer-error" />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => decline.mutate()} disabled={send.isPending || decline.isPending} data-testid="peer-decline">
-          <X size={15} aria-hidden="true" /> I can't say
+          <X size={15} aria-hidden="true" /> I Can't Say
         </button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending} data-testid="peer-send">
-          {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send
+          {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {send.isPending ? 'Sending…' : 'Send'}
         </button>
       </div>
     </form>
@@ -129,7 +130,7 @@ function SelfForm({ d }) {
   return (
     <form className="space-y-3" onSubmit={send} noValidate data-testid="self-form" aria-labelledby="self-title">
       <div>
-        <h2 id="self-title" className="section-title mb-0 flex items-center gap-1.5"><ClipboardList size={15} className="text-brand-600" aria-hidden="true" /> Your self review</h2>
+        <h2 id="self-title" className="section-title mb-0 flex items-center gap-1.5"><ClipboardList size={15} className="text-brand-600" aria-hidden="true" /> Your Self Review</h2>
         <p className="text-xs text-slate-500">Rate yourself honestly. Your manager reads this before writing theirs. {d.cycle.self_due ? `Due ${fmtDay(d.cycle.self_due)} (${dueText(d.cycle.self_due)}).` : ''}</p>
       </div>
       {t.competencies.map((c) => (
@@ -142,7 +143,7 @@ function SelfForm({ d }) {
       ))}
       {!d.worker && goals.length > 0 && (
         <div className="card p-3 space-y-3">
-          <p className="font-medium text-slate-900 flex items-center gap-1.5"><Target size={15} className="text-brand-600" aria-hidden="true" /> Your goals (optional)</p>
+          <p className="font-medium text-slate-900 flex items-center gap-1.5"><Target size={15} className="text-brand-600" aria-hidden="true" /> Your Goals (optional)</p>
           {goals.map((g) => (
             <div key={g.id} className="space-y-1.5">
               <p className="text-sm text-slate-800" dir="auto">{g.title} <span className="text-xs text-slate-500">· {g.progress}% done</span></p>
@@ -162,10 +163,10 @@ function SelfForm({ d }) {
       <FormError text={errors._} testid="self-error" />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => save.mutate(false)} disabled={busy} data-testid="self-save">
-          <Save size={15} aria-hidden="true" /> Save draft
+          <Save size={15} aria-hidden="true" /> {busy && save.variables === false ? 'Saving…' : 'Save Draft'}
         </button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="self-send">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send to manager
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {busy && save.variables ? 'Sending…' : 'Send to Manager'}
         </button>
       </div>
     </form>
@@ -190,7 +191,7 @@ function Answers({ title, testid, template, part, goals }) {
       {goals && Object.keys(part.goal_ratings || {}).length > 0 && (
         <ul className="text-sm space-y-1">
           {goals.filter((g) => part.goal_ratings[String(g.id)]).map((g) => (
-            <li key={g.id} className="flex flex-wrap gap-2"><span className="me-auto" dir="auto">{g.title}</span><RatingBadge value={part.goal_ratings[String(g.id)]} scale={template.scale} /></li>
+            <li key={g.id} className="flex flex-wrap gap-2"><span className="me-auto min-w-0 [overflow-wrap:anywhere]" dir="auto">{g.title}</span><RatingBadge value={part.goal_ratings[String(g.id)]} scale={template.scale} /></li>
           ))}
         </ul>
       )}
@@ -236,7 +237,7 @@ function Nominate({ d }) {
               <button type="button" className="w-full text-start px-3 min-h-11 text-sm hover:bg-slate-50 flex items-center gap-2"
                 onClick={() => chosen.length < left && setChosen((o) => [...o, p])} disabled={chosen.length >= left} data-testid={`nom-add-${p.id}`}>
                 <UserPlus size={14} className="text-brand-600 shrink-0" aria-hidden="true" />
-                <span className="truncate">{p.name}</span><span className="text-xs text-slate-500 truncate">{p.designation || p.department || ''}</span>
+                <span className="truncate" title={p.name}>{p.name}</span><span className="text-xs text-slate-500 truncate">{p.designation || p.department || ''}</span>
               </button>
             </li>
           ))}
@@ -246,7 +247,7 @@ function Nominate({ d }) {
       {chosen.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {chosen.map((p) => (
-            <span key={p.id} className="inline-flex items-center gap-1 rounded-full bg-brand-50 text-brand-800 ps-3 text-sm">
+            <span key={p.id} className="inline-flex items-center gap-1 rounded-full bg-brand-50 text-brand-800 ps-3 text-sm min-w-0 [overflow-wrap:anywhere]">
               {p.name}
               <button type="button" className="min-h-9 min-w-9 inline-flex items-center justify-center" aria-label={`Remove ${p.name}`}
                 onClick={() => setChosen((o) => o.filter((x) => x.id !== p.id))}><X size={13} aria-hidden="true" /></button>
@@ -286,7 +287,7 @@ function Peers({ d }) {
   const comps = d.template.competencies
   return (
     <section className="card p-4 space-y-3" aria-labelledby="peers-title" data-testid="peers">
-      <h2 id="peers-title" className="section-title mb-0 flex items-center gap-1.5"><MessageSquare size={15} className="text-brand-600" aria-hidden="true" /> Peer feedback</h2>
+      <h2 id="peers-title" className="section-title mb-0 flex items-center gap-1.5"><MessageSquare size={15} className="text-brand-600" aria-hidden="true" /> Peer Feedback</h2>
       {(p.nominated || []).length > 0 && (
         <ul className="space-y-1.5 text-sm">
           {p.nominated.map((n) => (
@@ -373,7 +374,7 @@ function ManagerForm({ d }) {
   const clear = (k) => setErrors((x) => ({ ...x, [k]: undefined }))
   return (
     <form className="space-y-3" onSubmit={send} noValidate data-testid="mgr-form" aria-labelledby="mgr-title">
-      <h2 id="mgr-title" className="section-title mb-0">Your review of {firstName(d.employee?.name)}</h2>
+      <h2 id="mgr-title" className="section-title mb-0">Your Review of {firstName(d.employee?.name)}</h2>
       {t.competencies.map((c) => (
         <div key={c.key} className="card p-3 space-y-2">
           <div className="flex flex-wrap items-baseline gap-2">
@@ -387,9 +388,9 @@ function ManagerForm({ d }) {
       ))}
       <div className="card p-3 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="mgr-comment" className="label mb-0 me-auto text-sm text-slate-800">Comments (they read these after the release)</label>
+          <label htmlFor="mgr-comment" className="label label-req mb-0 me-auto text-sm text-slate-800">Comments (they read these after the release)</label>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => ai.mutate()} disabled={ai.isPending || busy} data-testid="mgr-ai">
-            {ai.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />} AI first draft
+            {ai.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />} {ai.isPending ? 'Drafting…' : 'AI First Draft'}
           </button>
         </div>
         <textarea id="mgr-comment" rows={6} className="input" maxLength={5000} value={comment} disabled={busy}
@@ -403,13 +404,13 @@ function ManagerForm({ d }) {
             {proposed !== live.suggested && <button type="button" className="ms-2 text-brand-700 underline min-h-11 sm:min-h-0" onClick={() => { setProposed(live.suggested); clear('proposed_rating') }} data-testid="mgr-use-suggested">use it</button>}</>}
         </p>
         <div>
-          <p className="label">The rating you propose</p>
+          <p className="label label-req">The rating you propose</p>
           <RatingPicker id="mgr-proposed" name="Proposed rating" scale={t.scale} value={proposed} disabled={busy}
             onChange={(v) => { setProposed(v); clear('proposed_rating') }} error={errors.proposed_rating} />
           <FieldError id="mgr-proposed-error" text={errors.proposed_rating} />
         </div>
         <div>
-          <p className="label">Potential (for the 9-box: how far they could grow)</p>
+          <p className="label label-req">Potential (for the 9-box: how far they could grow)</p>
           <ChoicePicker id="mgr-potential" name="Potential" value={potential} disabled={busy} error={errors.potential}
             options={Object.entries(POTENTIAL_LABEL)} onChange={(v) => { setPotential(v); clear('potential') }} />
           <FieldError id="mgr-potential-error" text={errors.potential} />
@@ -418,9 +419,9 @@ function ManagerForm({ d }) {
       <FormError text={errors._} testid="mgr-error" />
       {d.status === 'self' && <p className="text-xs text-amber-800 flex items-center gap-1"><Info size={13} aria-hidden="true" /> Their self review isn't in yet. You can send yours once it is due ({fmtDay(d.cycle.self_due)}).</p>}
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => save.mutate(false)} disabled={busy} data-testid="mgr-save"><Save size={15} aria-hidden="true" /> Save draft</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => save.mutate(false)} disabled={busy} data-testid="mgr-save"><Save size={15} aria-hidden="true" /> {busy && save.variables === false ? 'Saving…' : 'Save Draft'}</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="mgr-send">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send review
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {busy && save.variables ? 'Sending…' : 'Send Review'}
         </button>
       </div>
     </form>
@@ -432,7 +433,7 @@ function ManagerView({ d }) {
   if (!m || !m.submitted_at) return <p className="card p-4 text-sm text-slate-500" data-testid="mgr-pending">The manager's review isn't in yet{d.cycle.manager_due ? ` (due ${fmtDay(d.cycle.manager_due)})` : ''}.</p>
   return (
     <section className="card p-4 space-y-2" data-testid="mgr-view" aria-labelledby="mgrv-title">
-      <h2 id="mgrv-title" className="section-title mb-0">The manager's review <span className="ms-1 text-xs font-normal text-slate-500">sent {fmtWhen(m.submitted_at)}</span></h2>
+      <h2 id="mgrv-title" className="section-title mb-0">The Manager's Review <span className="ms-1 text-xs font-normal text-slate-500">sent {fmtWhen(m.submitted_at)}</span></h2>
       <ul className="divide-y divide-slate-100">
         {d.template.competencies.map((c) => (
           <li key={c.key} className="py-1.5 flex flex-wrap items-center gap-2 text-sm"><span className="me-auto">{c.name}</span><RatingBadge value={m.ratings?.[c.key]} scale={d.template.scale} /></li>
@@ -472,7 +473,7 @@ function Result({ d }) {
   return (
     <div className="space-y-3">
       <section className="card p-4 space-y-2 border-brand-200" data-testid="result" aria-labelledby="result-title">
-        <h2 id="result-title" className="section-title mb-0">Your final rating</h2>
+        <h2 id="result-title" className="section-title mb-0">Your Final Rating</h2>
         <RatingBadge value={d.final_rating} scale={d.template.scale} size="lg" testid="result-rating" />
         {m.comment && (<><p className="text-xs font-semibold text-slate-500 pt-2">Your manager's comments</p>
           <p className="text-sm whitespace-pre-wrap break-words" dir="auto" data-testid="result-comment">{m.comment}</p></>)}
@@ -487,10 +488,10 @@ function Result({ d }) {
           <FieldError id="ack-comment-error" text={err} />
           <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" onClick={disagree} disabled={ack.isPending} data-testid="ack-disagree">
-              <ThumbsDown size={15} aria-hidden="true" /> I disagree
+              <ThumbsDown size={15} aria-hidden="true" /> I Disagree
             </button>
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => ack.mutate(false)} disabled={ack.isPending} data-testid="ack-yes">
-              {ack.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ThumbsUp size={15} aria-hidden="true" />} Acknowledge
+              {ack.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ThumbsUp size={15} aria-hidden="true" />} {ack.isPending ? 'Sending…' : 'Acknowledge'}
             </button>
           </div>
         </section>
@@ -505,7 +506,7 @@ function AckView({ ack }) {
       <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" /> Acknowledged {fmtWhen(ack.at)}
       {ack.disagreed && <span className="text-red-700">· disagrees</span>}
       {ack.comment && <span className="w-full text-slate-600 break-words" dir="auto">“{ack.comment}”</span>}
-      {ack.ticket_id && <Link to={`/help/tickets/${ack.ticket_id}`} className="text-brand-700 hover:underline inline-flex items-center gap-1 min-h-11 sm:min-h-0"><LifeBuoy size={13} aria-hidden="true" /> The ticket to HR</Link>}
+      {ack.ticket_id && <Link to={`/help/tickets/${ack.ticket_id}`} className="text-brand-700 hover:underline inline-flex items-center gap-1 min-h-11 sm:min-h-0"><LifeBuoy size={13} aria-hidden="true" /> The Ticket to HR</Link>}
     </p>
   )
 }
@@ -539,21 +540,23 @@ function StartPip({ d, onCancel }) {
     const errs = {}
     if (f.reason.trim().length < 10) errs.reason = 'Why the plan is needed: they will read this'
     if (!goals.length) errs.goals = 'At least one goal to reach'
+    else if (goals.length > 10) errs.goals = 'At most 10 goals'
+    else if (goals.some((g) => g.length < 5)) errs.goals = 'Each goal: say what they need to reach (5 characters or more)'
     setErrors(errs)
     if (Object.keys(errs).length) { focusFirst(Object.keys(ids).filter((k) => errs[k]).map((k) => ids[k])); return }
     save.mutate()
   }
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="pip-start" aria-labelledby="pip-start-title">
-      <h2 id="pip-start-title" className="section-title mb-0">Start an improvement plan for {firstName(d.employee?.name)}</h2>
+      <h2 id="pip-start-title" className="section-title mb-0">Start an Improvement Plan for {firstName(d.employee?.name)}</h2>
       <p className="text-xs text-slate-500">HR approves it before it starts. You meet them every 2 weeks; the outcome is yours, approved by HR.</p>
       <div>
-        <label htmlFor="pip-reason" className="label">Why</label>
+        <label htmlFor="pip-reason" className="label label-req">Why</label>
         <textarea id="pip-reason" rows={3} className="input" maxLength={3000} value={f.reason} onChange={set('reason')} disabled={save.isPending} {...errProps('pip-reason', errors.reason)} />
         <FieldError id="pip-reason-error" text={errors.reason} />
       </div>
       <div>
-        <label htmlFor="pip-goals" className="label">Goals to reach (one per line)</label>
+        <label htmlFor="pip-goals" className="label label-req">Goals to reach (one per line, up to 10)</label>
         <textarea id="pip-goals" rows={3} className="input" value={f.goals} onChange={set('goals')} disabled={save.isPending}
           placeholder={'Rejects under 2% for 4 weeks\nOn time every shift'} {...errProps('pip-goals', errors.goals)} />
         <FieldError id="pip-goals-error" text={errors.goals} />
@@ -563,15 +566,15 @@ function StartPip({ d, onCancel }) {
         <input id="pip-support" className="input min-h-11 sm:min-h-0" maxLength={2000} value={f.support} onChange={set('support')} disabled={save.isPending} placeholder="e.g. A buddy on the line, training on machine 4" />
       </div>
       <div>
-        <p className="label">Length</p>
+        <p className="label label-req">Length</p>
         <ChoicePicker id="pip-length" name="Length" value={Number(f.length_days)} onChange={set('length_days')} options={[[30, '30 days'], [60, '60 days'], [90, '90 days']]} error={errors.length_days} />
         <FieldError id="pip-length-error" text={errors.length_days} />
       </div>
       <FormError text={errors._} testid="pip-start-error" />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onCancel} disabled={save.isPending}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => { if (confirmDiscard(!!(f.reason.trim() || f.goals.trim() || f.support.trim()))) onCancel() }} disabled={save.isPending}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="pip-start-send">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send to HR
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {save.isPending ? 'Sending…' : 'Send to HR'}
         </button>
       </div>
     </form>
@@ -608,17 +611,17 @@ export default function ReviewForm() {
             <>
               {!done && <p className="card p-3 text-sm text-slate-700 flex items-center gap-2" data-testid="rf-waiting"><Hourglass size={15} className="text-brand-600" aria-hidden="true" />
                 {d.status === 'manager' ? 'Sent. Your manager reviews it next.' : 'Your manager has written their review. You see your rating once HR releases it.'}</p>}
-              <Answers title="Your self review" testid="rf-self" template={d.template} part={d.self} goals={d.data?.goals} />
+              <Answers title="Your Self Review" testid="rf-self" template={d.template} part={d.self} goals={d.data?.goals} />
             </>
           )}
           <Peers d={d} />
-          <DataPanel data={d.data} worker={d.worker} title="Your facts for the period" />
+          <DataPanel data={d.data} worker={d.worker} title="Your Facts for the Period" />
         </>
       ) : (
         <>
           {d.my_peer_request && d.my_peer_request.can_answer && <PeerForm d={d} />}
           <DataPanel data={d.data} worker={d.worker} />
-          {d.self ? <Answers title={`${firstName(d.employee?.name)}'s self review`} testid="rf-self" template={d.template} part={d.self} goals={d.data?.goals} />
+          {d.self ? <Answers title={`${firstName(d.employee?.name)}'s Self Review`} testid="rf-self" template={d.template} part={d.self} goals={d.data?.goals} />
             : <p className="card p-3 text-sm text-slate-500" data-testid="rf-self-pending">The self review isn't in yet{d.cycle.self_due ? ` (due ${fmtDay(d.cycle.self_due)})` : ''}.</p>}
           <Peers d={d} />
           {d.can.manager_edit ? <ManagerForm d={d} /> : <ManagerView d={d} />}
@@ -626,7 +629,7 @@ export default function ReviewForm() {
           {d.ack && <AckView ack={d.ack} />}
           {d.can.calibrate && (
             <Link to={`/performance/cycles/${d.cycle.id}?tab=calibration`} className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" data-testid="rf-calibrate">
-              <Grid3x3 size={15} aria-hidden="true" /> Calibrate in the cycle
+              <Grid3x3 size={15} aria-hidden="true" /> Calibrate in the Cycle
             </Link>
           )}
           {d.pip ? (
@@ -636,7 +639,7 @@ export default function ReviewForm() {
             <div className="card p-3 flex flex-wrap items-center gap-2">
               <p className="text-sm text-slate-700 me-auto flex items-center gap-1.5"><ShieldAlert size={15} className="text-amber-600" aria-hidden="true" />
                 {d.can.pip_suggested ? 'A rating of 1 or 2: an improvement plan is suggested.' : 'Need a structured plan to help them improve?'}</p>
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setPipOpen(true)} data-testid="rf-pip-open">Start an improvement plan</button>
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setPipOpen(true)} data-testid="rf-pip-open">Start an Improvement Plan</button>
             </div>
           ))}
         </>

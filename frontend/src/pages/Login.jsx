@@ -13,7 +13,8 @@ import { useI18n, LanguagePicker } from '../i18n'
 import SsoButtons from '../components/SsoButtons'   // Phase 17 B: "Sign in with <company>" (nothing when none)
 import MfaStep, { CodeInput } from '../components/MfaStep'   // Phase 17 A: the code (or set-up) after the password
 import api from '../services/api'
-import { fieldErrors } from '../services/errors'
+import { fieldErrors, say } from '../services/errors'
+import { focusFirstError } from '../services/validate'
 import { FieldError, errProps } from '../components/journeyCommon'
 import CodeSignIn from '../components/CodeSignIn'   // roadmap 17: "Code on my phone" (only when HR turned it on)
 
@@ -35,7 +36,7 @@ function fillIn(text, name, node) {
   return <>{before}{node}{after}</>
 }
 
-function PasswordInput({ id, value, onChange, autoComplete, placeholder = '••••••••', minLength }) {
+function PasswordInput({ id, value, onChange, autoComplete, placeholder = '••••••••', minLength, error }) {
   const { t } = useI18n()
   const [show, setShow] = useState(false)
   return (
@@ -50,6 +51,7 @@ function PasswordInput({ id, value, onChange, autoComplete, placeholder = '•�
         onChange={onChange}
         placeholder={placeholder}
         className="input py-2.5 pe-10"
+        {...errProps(id, error)}
       />
       <button
         type="button"
@@ -87,7 +89,7 @@ function TestAccounts({ onUse, hrOnly }) {
           <li key={a.email} className="flex items-center gap-3 px-4 py-2.5">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="text-sm font-medium text-slate-900">{a.name}</span>
+                <span className="text-sm font-medium text-slate-900 min-w-0 break-words">{a.name}</span>
                 <RoleBadge role={a.role} />
               </div>
               <p className="mt-0.5 truncate text-xs text-slate-500">{a.detail}</p>
@@ -147,12 +149,19 @@ function SignInForm({ hrOnly, demoMode }) {
   const { t } = useI18n()
   const { login, finishLogin } = useAuth()
   const [form, setForm] = useState({ email: '', password: '' })
+  const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
   // Phase 17 A: the password was right and a second step is needed
   const [challenge, setChallenge] = useState(null)
+  const setField = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((x) => ({ ...x, [k]: '' })) }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    const errs = {}
+    if (!form.email.trim()) errs.email = say('err.required', 'This is needed')
+    if (!form.password) errs.password = say('err.required', 'This is needed')
+    setErrors(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     setLoading(true)
     try {
       const { mfa } = await login(form.email.trim(), form.password)
@@ -176,10 +185,10 @@ function SignInForm({ hrOnly, demoMode }) {
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <div>
           {/* Phase 8 A: workers added by bulk import may have no email: they sign in with their employee code */}
-          <label htmlFor="email" className="label">{t('login.emailOrCode')}</label>
+          <label htmlFor="email" className="label label-req">{t('login.emailOrCode')}</label>
           <input
             id="email"
             type="text"
@@ -189,19 +198,24 @@ function SignInForm({ hrOnly, demoMode }) {
             spellCheck={false}
             dir="ltr"
             value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            maxLength={254}
+            onChange={(e) => setField('email', e.target.value)}
             placeholder="you@company.com"
             className="input py-2.5"
+            {...errProps('email', errors.email)}
           />
+          <FieldError id="email-error" text={errors.email} />
         </div>
         <div>
-          <label htmlFor="password" className="label">{t('login.password')}</label>
+          <label htmlFor="password" className="label label-req">{t('login.password')}</label>
           <PasswordInput
             id="password"
             autoComplete="current-password"
             value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            onChange={(e) => setField('password', e.target.value)}
+            error={errors.password}
           />
+          <FieldError id="password-error" text={errors.password} />
         </div>
         <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
           {loading && <Loader2 size={16} className="animate-spin" />}
@@ -211,7 +225,7 @@ function SignInForm({ hrOnly, demoMode }) {
 
       {/* Only when the backend runs DEMO_MODE: a real deployment must not
           advertise passwords on its sign-in page. */}
-      {demoMode && <TestAccounts hrOnly={hrOnly} onUse={(a) => setForm({ email: a.email, password: a.password })} />}
+      {demoMode && <TestAccounts hrOnly={hrOnly} onUse={(a) => { setForm({ email: a.email, password: a.password }); setErrors({}) }} />}
     </>
   )
 }
@@ -248,10 +262,11 @@ function CreateAccountForm({ hrOnly, onDone, domains = [] }) {
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState('')
   const [emailError, setEmailError] = useState('')
+  const [errors, setErrors] = useState({})
   const [left, setLeft] = useState(0)
   const codeRef = useRef(null)
   const emailRef = useRef(null)
-  const set = (key) => (e) => { setForm({ ...form, [key]: e.target.value }); if (key === 'email') setEmailError('') }
+  const set = (key) => (e) => { setForm({ ...form, [key]: e.target.value }); setErrors((x) => ({ ...x, [key]: '' })); if (key === 'email') setEmailError('') }
   const mismatch = form.confirm && form.password !== form.confirm
   const email = form.email.trim().toLowerCase()
   useEffect(() => {
@@ -285,10 +300,17 @@ function CreateAccountForm({ hrOnly, onDone, domains = [] }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (form.password !== form.confirm) {
-      toast.error(t('login.passwordsMismatch'))
-      return
-    }
+    const need = say('err.required', 'This is needed')
+    const errs = {}
+    if (!form.name.trim()) errs.name = need
+    if (!form.email.trim()) errs.email = need
+    if (!form.password) errs.password = need
+    else if (form.password.length < 10) errs.password = t('login.passwordShort')
+    if (!form.confirm) errs.confirm = need
+    else if (form.password !== form.confirm) errs.confirm = t('login.passwordsMismatch')
+    setErrors(errs)
+    if (errs.email) setEmailError(errs.email)
+    if (Object.keys(errs).length) { focusFirstError(); return }
     setLoading(true)
     try {
       if (await sendCode()) {
@@ -362,15 +384,16 @@ function CreateAccountForm({ hrOnly, onDone, domains = [] }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" data-testid="signup-form">
+    <form onSubmit={handleSubmit} className="space-y-4" noValidate data-testid="signup-form">
       <div>
-        <label htmlFor="su-name" className="label">{t('login.fullName')} *</label>
-        <input id="su-name" required autoComplete="name" value={form.name} onChange={set('name')}
-          className="input py-2.5" placeholder={t('login.namePlaceholder')} />
+        <label htmlFor="su-name" className="label label-req">{t('login.fullName')}</label>
+        <input id="su-name" required autoComplete="name" maxLength={100} value={form.name} onChange={set('name')}
+          className="input py-2.5" placeholder={t('login.namePlaceholder')} {...errProps('su-name', errors.name)} />
+        <FieldError id="su-name-error" text={errors.name} />
       </div>
       <div>
-        <label htmlFor="su-email" className="label">{t('login.workEmail')} *</label>
-        <input id="su-email" ref={emailRef} type="email" required autoComplete="email" value={form.email} onChange={set('email')}
+        <label htmlFor="su-email" className="label label-req">{t('login.workEmail')}</label>
+        <input id="su-email" ref={emailRef} type="email" inputMode="email" required autoComplete="email" maxLength={100} value={form.email} onChange={set('email')}
           className="input py-2.5" placeholder={domains[0] ? `you@${domains[0]}` : 'you@company.com'} dir="ltr"
           data-testid="signup-email" {...errProps('su-email', emailError)} />
         <FieldError id="su-email-error" text={emailError} />
@@ -382,28 +405,30 @@ function CreateAccountForm({ hrOnly, onDone, domains = [] }) {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label htmlFor="su-password" className="label">{t('login.password')} * <span className="font-normal text-slate-400">{t('login.minChars')}</span></label>
-          <PasswordInput id="su-password" minLength={10} autoComplete="new-password" value={form.password} onChange={set('password')} />
+          <label htmlFor="su-password" className="label label-req">{t('login.password')} <span className="font-normal text-slate-400">{t('login.minChars')}</span></label>
+          <PasswordInput id="su-password" minLength={10} autoComplete="new-password" value={form.password} onChange={set('password')} error={errors.password} />
+          <FieldError id="su-password-error" text={errors.password} />
         </div>
         <div>
-          <label htmlFor="su-confirm" className="label">{t('login.confirmPassword')} *</label>
-          <PasswordInput id="su-confirm" minLength={10} autoComplete="new-password" value={form.confirm} onChange={set('confirm')} />
-          {mismatch && <p className="mt-1 text-xs text-rose-600">{t('login.passwordsMismatch')}</p>}
+          <label htmlFor="su-confirm" className="label label-req">{t('login.confirmPassword')}</label>
+          <PasswordInput id="su-confirm" minLength={10} autoComplete="new-password" value={form.confirm} onChange={set('confirm')} error={errors.confirm} />
+          {errors.confirm ? <FieldError id="su-confirm-error" text={errors.confirm} />
+            : mismatch && <p className="mt-1 text-xs text-rose-600">{t('login.passwordsMismatch')}</p>}
         </div>
       </div>
       <div>
         <label htmlFor="su-phone" className="label">{t('login.phone')}</label>
-        <input id="su-phone" type="tel" autoComplete="tel" value={form.phone} onChange={set('phone')}
+        <input id="su-phone" type="tel" inputMode="tel" maxLength={20} autoComplete="tel" value={form.phone} onChange={set('phone')}
           className="input py-2.5" placeholder="+91 98765 43210" dir="ltr" />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label htmlFor="su-dept" className="label">{t('login.department')}</label>
-          <input id="su-dept" value={form.department} onChange={set('department')} className="input py-2.5" placeholder={t('login.deptPlaceholder')} />
+          <input id="su-dept" maxLength={100} value={form.department} onChange={set('department')} className="input py-2.5" placeholder={t('login.deptPlaceholder')} />
         </div>
         <div>
           <label htmlFor="su-desig" className="label">{t('login.designation')}</label>
-          <input id="su-desig" value={form.designation} onChange={set('designation')} className="input py-2.5" placeholder={t('login.desigPlaceholder')} />
+          <input id="su-desig" maxLength={100} value={form.designation} onChange={set('designation')} className="input py-2.5" placeholder={t('login.desigPlaceholder')} />
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { Award, ThumbsDown, CheckCircle2, ChevronRight } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
 import { fmtDay } from './journeyCommon'
 import { RatingBadge, POTENTIAL_LABEL, DEFAULT_SCALE } from './performanceCommon'
 
@@ -18,11 +19,11 @@ export default function PastRatings({ employeeId }) {
   })
   return (
     <section className="card p-4 space-y-2" aria-labelledby="past-ratings-title" data-testid="past-ratings">
-      <h2 id="past-ratings-title" className="section-title mb-0 flex items-center gap-1.5"><Award size={15} className="text-brand-600" aria-hidden="true" /> Performance ratings</h2>
+      <h2 id="past-ratings-title" className="section-title mb-0 flex items-center gap-1.5"><Award size={15} className="text-brand-600" aria-hidden="true" /> Performance Ratings</h2>
       {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} compact fallback="Could not load the ratings" testId="past-ratings-error" />
       ) : !q.data.length ? (
-        <p className="text-sm text-slate-500" data-testid="past-ratings-empty">No released reviews yet.</p>
+        <EmptyState icon={Award} title="No released reviews yet" text="Ratings show here once a review cycle is released." testid="past-ratings-empty" compact />
       ) : (
         <ul className="divide-y divide-slate-100" data-testid="past-ratings-list">
           {q.data.map((r) => {
@@ -31,7 +32,7 @@ export default function PastRatings({ employeeId }) {
               <li key={r.form_id}>
                 <Link to={`/performance/forms/${r.form_id}`} className="py-2 flex items-center gap-2 min-h-11 hover:bg-slate-50 rounded" data-testid={`past-rating-${r.form_id}`}>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-slate-900 truncate">{r.cycle.name} <span className="text-xs font-normal text-slate-500">· {fmtDay(r.cycle.period_end)}</span></p>
+                    <p className="text-sm font-medium text-slate-900 truncate" title={r.cycle.name}>{r.cycle.name} <span className="text-xs font-normal text-slate-500">· {fmtDay(r.cycle.period_end)}</span></p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                       <RatingBadge value={r.final_rating} scale={scale} />
                       {r.potential && <span className="text-xs text-slate-600">{POTENTIAL_LABEL[r.potential]} potential</span>}
@@ -74,7 +75,7 @@ export function PerformanceCard() {
         {lines.map((l) => (
           <li key={l.testid}>
             <Link to={l.to} className="flex items-center gap-2 min-h-11 text-sm text-slate-800 hover:text-brand-700" data-testid={l.testid}>
-              <span className="flex-1 min-w-0 truncate">{l.text}</span>
+              <span className="flex-1 min-w-0 truncate" title={l.text}>{l.text}</span>
               <ChevronRight size={15} className="text-slate-400 shrink-0 rtl:rotate-180" aria-hidden="true" />
             </Link>
           </li>

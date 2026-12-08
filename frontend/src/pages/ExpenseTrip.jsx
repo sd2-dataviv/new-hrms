@@ -6,6 +6,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { money } from '../services/money'
@@ -40,8 +42,7 @@ function Decision({ t }) {
     setErrors(r.fields)
     setError(r.text)
     toast.error(r.toast)
-    if (r.fields.note) document.getElementById('td-note')?.focus()
-    else if (r.fields.advance) document.getElementById('td-advance')?.focus()
+    focusFirstError()
   }
   const approve = useMutation({
     mutationFn: (body) => api.post(`/api/expenses/travel/${t.id}/${step}/approve`, body).then((r) => r.data),
@@ -61,7 +62,7 @@ function Decision({ t }) {
       const a = Number(advance)
       if (String(advance).trim() === '' || !Number.isFinite(a) || a < 0 || a > t.advance_amount + 0.004) {
         setErrors({ advance: `0 to ${money(t.advance_amount, t.currency)} (what they asked for)` })
-        document.getElementById('td-advance')?.focus()
+        focusFirstError()
         return
       }
       body.advance = a
@@ -71,19 +72,19 @@ function Decision({ t }) {
   }
   const doReject = () => {
     setError('')
-    if (note.trim().length < 3) { setErrors({ note: 'Say why, so they know' }); document.getElementById('td-note')?.focus(); return }
+    if (note.trim().length < 3) { setErrors({ note: 'Say why, so they know' }); focusFirstError(); return }
     setErrors({})
     reject.mutate({ note: note.trim() })
   }
   return (
     <section className="card p-4 space-y-3 border-brand-200" data-testid="trip-decision" aria-labelledby="td-title">
       <div>
-        <h2 id="td-title" className="section-title mb-0">{hr ? 'Approve (HR / Finance)' : 'Your decision'}</h2>
+        <h2 id="td-title" className="section-title mb-0">{hr ? 'Approve (HR / Finance)' : 'Your Decision'}</h2>
         <p className="text-xs text-slate-500 mt-0.5">{hr ? 'You can approve a smaller advance than they asked for.' : `${t.employee?.name || 'They'} reports to you. HR / Finance check it after you.`}</p>
       </div>
       {hr && t.advance_amount > 0 && (
         <div className="max-w-xs">
-          <label htmlFor="td-advance" className="label">Advance to pay ({t.currency})</label>
+          <label htmlFor="td-advance" className="label label-req">Advance to pay ({t.currency})</label>
           <input id="td-advance" type="number" inputMode="decimal" min={0} max={t.advance_amount} step="any" dir="ltr" className="input min-h-11 sm:min-h-0"
             value={advance} disabled={busy} onChange={(e) => { setAdvance(e.target.value); setErrors((er) => ({ ...er, advance: undefined })) }} {...errProps('td-advance', errors.advance)} />
           <FieldError id="td-advance-error" text={errors.advance} />
@@ -101,9 +102,9 @@ function Decision({ t }) {
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="group" aria-label="Not approve the trip?">
           <p className="text-sm text-red-800">Not approve this trip? {t.employee?.name || 'They'} will be told why.</p>
           <div className="flex flex-col-reverse sm:flex-row gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setMode('idle'); setErrors({}) }} disabled={busy}>Go back</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setMode('idle'); setErrors({}) }} disabled={busy}>Go Back</button>
             <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" onClick={doReject} disabled={busy} data-testid="trip-reject-yes">
-              {reject.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Yes, don't approve
+              {reject.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Yes, Don't Approve
             </button>
           </div>
         </div>
@@ -111,7 +112,7 @@ function Decision({ t }) {
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="trip-reject"
             onClick={() => { setMode('reject'); setError(''); setTimeout(() => document.getElementById('td-note')?.focus(), 0) }}>
-            <Undo2 size={15} aria-hidden="true" /> Don't approve…
+            <Undo2 size={15} aria-hidden="true" /> Don't Approve…
           </button>
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={doApprove} data-testid="trip-approve">
             {approve.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Approve
@@ -143,7 +144,7 @@ function AmountAction({ t, path, open, onOpen, onClose, label, icon: Icon, testi
   const submit = (e) => {
     e.preventDefault()
     const a = Number(amount)
-    if (!(a > 0) || a > max + 0.004) { setErr(`More than 0, at most ${money(max, t.currency)}`); document.getElementById(inputId)?.focus(); return }
+    if (!(a > 0) || a > max + 0.004) { setErr(`More than 0, at most ${money(max, t.currency)}`); focusFirstError(); return }
     setErr('')
     setError('')
     run.mutate({ amount: a })
@@ -152,16 +153,16 @@ function AmountAction({ t, path, open, onOpen, onClose, label, icon: Icon, testi
     <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-2 w-full" onSubmit={submit} noValidate data-testid={`${testid}-form`}>
       <p className="text-sm text-slate-800">{confirmText}</p>
       <div className="max-w-xs">
-        <label htmlFor={inputId} className="label">Amount ({t.currency})</label>
-        <input id={inputId} type="number" inputMode="decimal" min={0} max={max} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" autoFocus
+        <label htmlFor={inputId} className="label label-req">Amount ({t.currency})</label>
+        <input id={inputId} type="number" inputMode="decimal" min={0.01} max={max} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" autoFocus
           value={amount} disabled={run.isPending} onChange={(e) => { setAmount(e.target.value); setErr('') }} {...errProps(inputId, err)} />
         <FieldError id={`${inputId}-error`} text={err} />
       </div>
       <FormError text={error} testid={`${testid}-error`} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={run.isPending}>Go back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={run.isPending}>Go Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={run.isPending} data-testid={`${testid}-yes`}>
-          {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Yes, {label.toLowerCase()}
+          {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {run.isPending ? 'Saving…' : `Yes, ${label}`}
         </button>
       </div>
     </form>
@@ -187,10 +188,10 @@ function ConfirmAction({ t, path, open, onOpen, onClose, label, icon: Icon, test
     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2 w-full" role="group" aria-label={label}>
       <p className="text-sm text-amber-900">{text}</p>
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={run.isPending}>Go back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={run.isPending}>Go Back</button>
         <button type="button" className={`btn-primary min-h-11 sm:min-h-0 justify-center ${danger ? 'bg-red-600 hover:bg-red-700' : ''}`} onClick={() => run.mutate()}
           disabled={run.isPending} data-testid={`${testid}-yes`} autoFocus>
-          {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Yes, {label.toLowerCase()}
+          {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Yes, {label}
         </button>
       </div>
     </div>
@@ -207,7 +208,7 @@ function NewClaimButton({ t }) {
   })
   return (
     <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => create.mutate()} disabled={create.isPending} data-testid="trip-new-claim">
-      {create.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} New claim for this trip
+      {create.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} New Claim for This Trip
     </button>
   )
 }
@@ -313,21 +314,21 @@ export default function ExpenseTrip() {
       {(can.manager_decide || can.hr_decide) && <Decision t={t} />}
 
       <section className="card p-4 space-y-3" aria-labelledby="trip-adv-title" data-testid="trip-advance">
-        <h2 id="trip-adv-title" className="section-title mb-0 flex items-center gap-2"><Wallet size={16} className="text-brand-600" aria-hidden="true" /> Travel advance</h2>
+        <h2 id="trip-adv-title" className="section-title mb-0 flex items-center gap-2"><Wallet size={16} className="text-brand-600" aria-hidden="true" /> Travel Advance</h2>
         <Advance t={t} />
         {hrActions && (
           <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
             {can.pay_advance && (
-              <AmountAction t={t} path="advance-paid" open={panel === 'pay'} onOpen={() => setPanel('pay')} onClose={close} label="Advance paid" icon={Banknote}
+              <AmountAction t={t} path="advance-paid" open={panel === 'pay'} onOpen={() => setPanel('pay')} onClose={close} label="Advance Paid" icon={Banknote}
                 testid="trip-pay-advance" inputId="tr-pay-amount" initial={t.advance_amount} max={t.advance_amount}
                 confirmText={`Record that ${t.employee?.name || 'they'} got the advance in cash or by bank transfer.`} done="Advance marked as paid" />
             )}
             {can.settle && (
               <>
-                <AmountAction t={t} path="advance-returned" open={panel === 'returned'} onOpen={() => setPanel('returned')} onClose={close} label="Cash returned" icon={Undo2}
+                <AmountAction t={t} path="advance-returned" open={panel === 'returned'} onOpen={() => setPanel('returned')} onClose={close} label="Cash Returned" icon={Undo2}
                   testid="trip-returned" inputId="tr-returned-amount" initial={t.advance_open} max={t.advance_open}
                   confirmText="Record cash given back from the advance." done="Cash returned recorded" />
-                <ConfirmAction t={t} path="recover" open={panel === 'recover'} onOpen={() => setPanel('recover')} onClose={close} label="Recover from salary now" icon={Wallet}
+                <ConfirmAction t={t} path="recover" open={panel === 'recover'} onOpen={() => setPanel('recover')} onClose={close} label="Recover from Salary Now" icon={Wallet}
                   testid="trip-recover" done="It will be taken from the next salary"
                   text={`${money(t.advance_open, t.currency)} of the advance is not covered by claims. Take it from ${t.employee?.name ? `${t.employee.name}'s` : 'their'} next salary now? The trip is then closed.`} />
               </>
@@ -338,13 +339,12 @@ export default function ExpenseTrip() {
 
       <section className="card p-4 space-y-2" aria-labelledby="trip-claims-title">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="trip-claims-title" className="section-title mb-0 flex items-center gap-2"><Receipt size={16} className="text-brand-600" aria-hidden="true" /> Claims for this trip</h2>
+          <h2 id="trip-claims-title" className="section-title mb-0 flex items-center gap-2"><Receipt size={16} className="text-brand-600" aria-hidden="true" /> Claims for This Trip</h2>
           {can.claim && <NewClaimButton t={t} />}
         </div>
         {!(t.claims || []).length ? (
-          <p className="text-sm text-slate-500" data-testid="trip-claims-empty">
-            {can.claim ? 'No claims yet. After the trip, claim the tickets, hotel and food with their bills.' : 'No claims yet.'}
-          </p>
+          <EmptyState icon={Receipt} compact title="No Claims Yet" testid="trip-claims-empty"
+            text={can.claim ? 'After the trip, claim the tickets, hotel and food with their bills.' : 'Claims for this trip show here.'} />
         ) : (
           <ul className="divide-y divide-slate-100" data-testid="trip-claims">
             {t.claims.map((c) => (
@@ -363,13 +363,13 @@ export default function ExpenseTrip() {
 
       {can.cancel && (
         <section className="card p-4" aria-label="Cancel the trip">
-          <ConfirmAction t={t} path="cancel" open={panel === 'cancel'} onOpen={() => setPanel('cancel')} onClose={close} label="Cancel the trip" icon={Ban}
+          <ConfirmAction t={t} path="cancel" open={panel === 'cancel'} onOpen={() => setPanel('cancel')} onClose={close} label="Cancel the Trip" icon={Ban}
             testid="trip-cancel" done="Trip cancelled" danger text="Cancel this trip? The approvers are not asked any more." />
         </section>
       )}
 
       <section className="card p-4" aria-labelledby="trip-history-title" data-testid="trip-history">
-        <h2 id="trip-history-title" className="section-title">What happened</h2>
+        <h2 id="trip-history-title" className="section-title">What Happened</h2>
         <ol className="relative border-s-2 border-slate-100 ms-2">
           {steps.map((s) => (
             <li key={s.k} className="relative ps-6 pb-4 last:pb-0">

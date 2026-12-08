@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, LayoutGrid, Table2, MessageSquare, ArrowRightLeft, Star } from 'lucide-react'
+import { Loader2, LayoutGrid, Table2, MessageSquare, ArrowRightLeft, Star, Users } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { confirmDiscard } from '../../services/validate'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import { Modal } from '../../components/salaryCommon'
@@ -28,11 +29,12 @@ export function MoveDialog({ app, onClose }) {
       toast.success(`${app.name}: ${STAGE_LABEL[out.stage] || out.stage}${out.told ? ', and told' : ''}`)
       onClose()
     },
-    onError: (e) => { const x = splitErrors(e, [], 'Could not move'); setErr(x.toast); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, [], 'Could not move the application'); setErr(x.toast); toast.error(x.toast) },
   })
+  const close = () => confirmDiscard(!!reason.trim() || tell) && onClose()
   return (
-    <Modal title={`Move ${app.name}`} titleId="move-title" onClose={onClose} testid="move-dialog">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); move.mutate() }}>
+    <Modal title={`Move ${app.name}`} titleId="move-title" onClose={close} testid="move-dialog">
+      <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); move.mutate() }}>
         <p className="text-sm text-slate-600">Now: <StatusBadge status={app.stage} /></p>
         <fieldset>
           <legend className="label">Move to</legend>
@@ -54,9 +56,9 @@ export function MoveDialog({ app, onClose }) {
           <span>Tell the candidate (WhatsApp / SMS in their language){canTell ? '' : ': there is no message for this stage'}</span>
         </label>
         <FormError text={err} />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={move.isPending || !stage} data-testid="move-save">{move.isPending && <Loader2 size={15} className="animate-spin" />} Move</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={move.isPending || !stage} data-testid="move-save">{move.isPending && <Loader2 size={15} className="animate-spin" />} {move.isPending ? 'Moving…' : 'Move'}</button>
         </div>
       </form>
     </Modal>
@@ -142,7 +144,9 @@ export default function PipelineBoard({ vacancyId, hr }) {
             ))}
           </div>
         </div>
-      ) : all.length === 0 ? <Empty>No applications yet.</Empty> : (
+      ) : all.length === 0 ? (
+        <Empty icon={Users} title="No Applications Yet" text="Applications from the careers page, Meera, job portals and HR show here." />
+      ) : (
         <div className="card overflow-x-auto" data-testid="pipeline-table">
           <table className="w-full text-sm min-w-[900px]">
             <thead className="table-head"><tr>
@@ -151,7 +155,7 @@ export default function PipelineBoard({ vacancyId, hr }) {
             <tbody className="divide-y divide-slate-100">
               {all.map((c) => (
                 <tr key={c.id} data-testid="app-card">
-                  <td className="px-3 py-2"><Link to={appLink(c)} className="font-medium text-slate-900 hover:text-brand-700">{c.name}</Link>
+                  <td className="px-3 py-2 max-w-[16rem]"><Link to={appLink(c)} className="font-medium text-slate-900 hover:text-brand-700 [overflow-wrap:anywhere]">{c.name}</Link>
                     {c.city && <div className="text-xs text-slate-500">{c.city}</div>}</td>
                   <td className="px-3 py-2"><StatusBadge status={c.stage} /></td>
                   <td className="px-3 py-2"><Score value={c.score} /></td>
@@ -160,7 +164,7 @@ export default function PipelineBoard({ vacancyId, hr }) {
                   <td className="px-3 py-2 text-slate-600">{CHANNELS[c.source] || c.source || '—'}</td>
                   <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{fmtDay(c.applied_at)}</td>
                   <td className="px-3 py-2 text-xs text-slate-500 max-w-[16rem] truncate" title={c.last_message?.body || ''}>{c.last_message ? `${fmtWhen(c.last_message.at)} · ${c.last_message.body}` : '—'}</td>
-                  <td className="px-3 py-2 text-end">{hr && <span className="inline-flex gap-1"><button type="button" className="btn-secondary text-xs py-1" onClick={() => setMoving(c)} aria-label={`Move ${c.name}`}>Move…</button><BoardInterviewActions c={c} vacancyId={vacancyId} /></span>}</td>
+                  <td className="px-3 py-2 text-end">{hr && <span className="inline-flex flex-wrap justify-end gap-1"><button type="button" className="btn-secondary text-xs py-1" onClick={() => setMoving(c)} aria-label={`Move ${c.name}`}>Move…</button><BoardInterviewActions c={c} vacancyId={vacancyId} /></span>}</td>
                 </tr>
               ))}
             </tbody>

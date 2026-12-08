@@ -7,10 +7,12 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
   body {
     @apply bg-slate-50 text-slate-800;
     font-feature-settings: 'cv11', 'ss01';
   }
+
   ::selection {
     @apply bg-brand-100 text-brand-900;
   }
@@ -26,9 +28,11 @@
   .page-title {
     @apply text-xl sm:text-2xl font-semibold tracking-tight text-slate-900;
   }
+
   .page-subtitle {
     @apply text-sm text-slate-500 mt-1;
   }
+
   .section-title {
     @apply text-sm font-semibold text-slate-900 mb-4;
   }
@@ -36,20 +40,33 @@
   .label {
     @apply block text-xs font-medium text-slate-600 mb-1.5;
   }
+
   .input {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900
-      placeholder:text-slate-400 shadow-sm transition
-      focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15
-      disabled:bg-slate-50 disabled:text-slate-500;
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-50 disabled:text-slate-500;
+  }
+
+  /* 40 B: a field with a problem, and the * of a required one */
+  .input[aria-invalid="true"] {
+    @apply border-red-500 focus:border-red-500 focus:ring-red-500/15;
+  }
+
+  .label-req::after {
+    content: " *" / "";        /* seen, not read out (not part of the label's name) */
+    @apply text-red-600;
+  }
+
+  .field-error {
+    @apply mt-1 text-xs text-red-600;
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium
-      transition focus:outline-none focus-visible:ring-4 disabled:opacity-60 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-4 disabled:opacity-60 disabled:cursor-not-allowed;
   }
+
   .btn-primary {
     @apply btn bg-brand-600 text-white shadow-sm hover:bg-brand-700 focus-visible:ring-brand-500/30;
   }
+
   .btn-secondary {
     @apply btn bg-white text-slate-700 border border-slate-300 shadow-sm hover:bg-slate-50 focus-visible:ring-slate-400/30;
   }
@@ -75,23 +92,79 @@
 .prose-chat {
   @apply text-sm leading-relaxed text-slate-800;
 }
-.prose-chat > * + * { @apply mt-3; }
-.prose-chat h1, .prose-chat h2, .prose-chat h3 { @apply font-semibold text-slate-900; }
-.prose-chat h1 { @apply text-base; }
-.prose-chat h2, .prose-chat h3 { @apply text-sm; }
-.prose-chat ul { @apply list-disc pl-5 space-y-1; }
-.prose-chat ol { @apply list-decimal pl-5 space-y-1; }
-.prose-chat strong { @apply font-semibold text-slate-900; }
-.prose-chat a { @apply text-brand-600 underline underline-offset-2; }
-.prose-chat code { @apply rounded bg-slate-100 px-1 py-0.5 text-[0.8em] font-mono; }
-.prose-chat pre { @apply overflow-x-auto rounded-lg bg-ink-900 p-3 text-slate-100; }
-.prose-chat pre code { @apply bg-transparent p-0; }
-.prose-chat .table-wrap { @apply overflow-x-auto rounded-lg border border-slate-200; }
-.prose-chat table { @apply w-full text-xs; }
-.prose-chat thead { @apply bg-slate-50; }
-.prose-chat th { @apply px-3 py-2 text-left font-semibold text-slate-600 whitespace-nowrap; }
-.prose-chat td { @apply px-3 py-2 border-t border-slate-100 align-top; }
+
+.prose-chat>*+* {
+  @apply mt-3;
+}
+
+.prose-chat h1,
+.prose-chat h2,
+.prose-chat h3 {
+  @apply font-semibold text-slate-900;
+}
+
+.prose-chat h1 {
+  @apply text-base;
+}
+
+.prose-chat h2,
+.prose-chat h3 {
+  @apply text-sm;
+}
+
+.prose-chat ul {
+  @apply list-disc pl-5 space-y-1;
+}
+
+.prose-chat ol {
+  @apply list-decimal pl-5 space-y-1;
+}
+
+.prose-chat strong {
+  @apply font-semibold text-slate-900;
+}
+
+.prose-chat a {
+  @apply text-brand-600 underline underline-offset-2;
+}
+
+.prose-chat code {
+  @apply rounded bg-slate-100 px-1 py-0.5 text-[0.8em] font-mono;
+}
+
+.prose-chat pre {
+  @apply overflow-x-auto rounded-lg bg-ink-900 p-3 text-slate-100;
+}
+
+.prose-chat pre code {
+  @apply bg-transparent p-0;
+}
+
+.prose-chat .table-wrap {
+  @apply overflow-x-auto rounded-lg border border-slate-200;
+}
+
+.prose-chat table {
+  @apply w-full text-xs;
+}
+
+.prose-chat thead {
+  @apply bg-slate-50;
+}
+
+.prose-chat th {
+  @apply px-3 py-2 text-left font-semibold text-slate-600 whitespace-nowrap;
+}
+
+.prose-chat td {
+  @apply px-3 py-2 border-t border-slate-100 align-top;
+}
 
 /* Letter-spacing breaks the joined letters of Arabic: none in right-to-left text */
-[dir="rtl"] .tracking-wide, [dir="rtl"] .tracking-wider, [dir="rtl"] .tracking-widest, [dir="rtl"] .table-head,
-[dir="rtl"] .tracking-tight { letter-spacing: normal; }
+[dir="rtl"] .tracking-wide,
+[dir="rtl"] .tracking-wider,
+[dir="rtl"] .tracking-widest,
+[dir="rtl"] .table-head,
+[dir="rtl"] .tracking-tight {
+  letter-spacing: normal;
+}

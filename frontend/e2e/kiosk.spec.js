@@ -82,8 +82,8 @@ test('HR pairs a tablet; staff look at it and tap Punch in', async ({ page, logi
   await setFace(staff.email)
   const person = page.getByTestId('kiosk-person')
   await expect(person).toContainText(`Hello, ${staff.name}`, { timeout: 15_000 })
-  await person.getByRole('button', { name: 'Punch in' }).click()
-  await expect(page.getByTestId('kiosk-result')).toContainText(`${staff.name}: Punch in at`)
+  await person.getByRole('button', { name: 'Punch In' }).click()
+  await expect(page.getByTestId('kiosk-result')).toContainText(`${staff.name}: Punch In at`)
   await setFace(null)
 
   const [p] = await serverPunches(staff)

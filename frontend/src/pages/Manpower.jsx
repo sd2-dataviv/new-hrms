@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
-import { UsersRound, Plus, Trash2, Save, Send, Check, X, Undo2, GitBranch, Download, Upload, Loader2, Settings } from 'lucide-react'
+import { UsersRound, Plus, Trash2, Save, Send, Check, X, Undo2, GitBranch, Download, Upload, Loader2, Settings, Building2, ListPlus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -10,9 +10,12 @@ import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { Modal } from '../components/salaryCommon'
-import { FormError, blobError } from '../components/expenseCommon'
+import { FormError, blobError, splitErrors } from '../components/expenseCommon'
+import { checkField, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
+import { FieldError } from '../components/journeyCommon'
 import { fmtDay } from '../components/journeyCommon'
 import { Badge, Empty, money } from '../components/hiringCommon'
+import EmptyState from '../components/EmptyState'
 
 /* 34 B: manpower planning. A plan per company and financial year (department x site x designation, heads per
  * month or quarter, monthly cost per head), approved through the company's levels and then locked; a change is a
@@ -40,8 +43,9 @@ function PlanGrid({ plan, look, onSaved }) {
   const editable = plan.status === 'draft' && look
   const [rows, setRows] = useState(() => toEdit(plan.lines))
   const [formErr, setFormErr] = useState('')
+  const [bad, setBad] = useState({})
   const fileRef = useRef(null)
-  useEffect(() => { setRows(toEdit(plan.lines)); setFormErr('') }, [plan.id, plan.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows(toEdit(plan.lines)); setFormErr(''); setBad({}) }, [plan.id, plan.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
   const periods = plan.periods.length
   const sites = (look?.sites || []).filter((s) => s.entity_id === plan.entity_id)
   const save = useMutation({
@@ -50,7 +54,7 @@ function PlanGrid({ plan, look, onSaved }) {
       designation: r.designation.trim() || null, headcount: r.headcount.map((x) => Number(x) || 0), ctc_monthly: Number(r.ctc_monthly) || 0,
       note: r.note.trim() || null,
     })) }).then((r) => r.data),
-    onSuccess: () => { toast.success('Plan saved'); setFormErr(''); onSaved() },
+    onSuccess: () => { toast.success('Plan saved'); setFormErr(''); setBad({}); onSaved() },
     onError: (e) => { const t = errorText(e, 'Could not save the plan'); setFormErr(t); toast.error(t) },
   })
   const upload = useMutation({
@@ -68,8 +72,28 @@ function PlanGrid({ plan, look, onSaved }) {
       setTimeout(() => URL.revokeObjectURL(href), 1000)
     } catch (e) { toast.error(await blobError(e, 'Could not download the sheet')) }
   }
-  const set = (i, k, v) => setRows((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
-  const setHc = (i, p, v) => setRows((x) => x.map((r, j) => (j === i ? { ...r, headcount: r.headcount.map((h, q) => (q === p ? v : h)) } : r)))
+  const clear = (key) => setBad((b) => (b[key] ? { ...b, [key]: undefined } : b))
+  const set = (i, k, v) => { clear(`${i}-${k}`); setRows((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r))) }
+  const setHc = (i, p, v) => { clear(`${i}-h${p}`); setRows((x) => x.map((r, j) => (j === i ? { ...r, headcount: r.headcount.map((h, q) => (q === p ? v : h)) } : r))) }
+  // Same limits as the server: whole heads, cost 0 to 10 crore a month
+  const trySave = () => {
+    const errs = {}
+    rows.forEach((r, i) => {
+      r.headcount.forEach((h, p) => { const m = checkField(h, { minNum: 0, maxNum: 1_000_000, integer: true, number: true }); if (m) errs[`${i}-h${p}`] = m })
+      const m = checkField(r.ctc_monthly, { minNum: 0, maxNum: 100_000_000, number: true }); if (m) errs[`${i}-ctc_monthly`] = m
+      const d = checkField(r.designation, { max: 100 }); if (d) errs[`${i}-designation`] = d
+    })
+    const keys = Object.keys(errs)
+    setBad(errs)
+    if (keys.length) {
+      const [i] = keys[0].split('-')
+      setFormErr(`Line ${Number(i) + 1}: ${errs[keys[0]]}${keys.length > 1 ? ` (and ${keys.length - 1} more)` : ''}`)
+      focusFirstError()
+      return
+    }
+    setFormErr('')
+    save.mutate()
+  }
   const fillRight = (i) => setRows((x) => x.map((r, j) => (j === i ? { ...r, headcount: r.headcount.map(() => r.headcount[0]) } : r)))
   const annual = (r) => r.headcount.reduce((s, h) => s + (Number(h) || 0), 0) * (periods === 4 ? 3 : 1) * (Number(r.ctc_monthly) || 0)
   const total = rows.reduce((s, r) => s + annual(r), 0)
@@ -79,7 +103,7 @@ function PlanGrid({ plan, look, onSaved }) {
   return (
     <div className="card overflow-hidden" data-testid="mp-grid">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100">
-        <h2 className="font-semibold text-slate-900 me-auto">Plan lines <span className="text-sm font-normal text-slate-500">· budget {money(total, plan.currency)} a year</span></h2>
+        <h2 className="font-semibold text-slate-900 me-auto">Plan Lines <span className="text-sm font-normal text-slate-500">· budget {money(total, plan.currency)} a year</span></h2>
         <button type="button" className="btn-secondary text-sm" onClick={download} data-testid="mp-export"><Download size={15} /> Excel</button>
         {editable && <>
           <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="Excel file to import"
@@ -87,16 +111,16 @@ function PlanGrid({ plan, look, onSaved }) {
           <button type="button" className="btn-secondary text-sm" disabled={upload.isPending} onClick={() => fileRef.current?.click()} data-testid="mp-import">
             {upload.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Import Excel
           </button>
-          <button type="button" className="btn-secondary text-sm" onClick={() => setRows((x) => [...x, blankLine(periods)])} data-testid="mp-add-line"><Plus size={15} /> Add line</button>
-          <button type="button" className="btn-primary text-sm" disabled={save.isPending} onClick={() => save.mutate()} data-testid="mp-save">
-            {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save
+          <button type="button" className="btn-secondary text-sm" onClick={() => setRows((x) => [...x, blankLine(periods)])} data-testid="mp-add-line"><Plus size={15} /> Add Line</button>
+          <button type="button" className="btn-primary text-sm" disabled={save.isPending} onClick={trySave} data-testid="mp-save">
+            {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}
           </button>
         </>}
       </div>
       <FormError text={formErr} />
-      {rows.length === 0 ? <p className="p-6 text-sm text-slate-500 text-center">No lines yet. {editable ? 'Add a line, or import the Excel sheet.' : ''}</p> : (
+      {rows.length === 0 ? <EmptyState icon={ListPlus} title="No Plan Lines Yet" compact text={editable ? 'Add a line, or import the Excel sheet.' : 'This version has no lines.'} /> : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-full text-sm">
             <thead className="table-head"><tr>
               {['Department', 'Site', 'Designation', ...plan.periods, 'CTC a month per head', 'A year', ''].map((h, i) => <th key={i} scope="col" className={`${cell} text-start font-medium whitespace-nowrap`}>{h}</th>)}
             </tr></thead>
@@ -108,14 +132,17 @@ function PlanGrid({ plan, look, onSaved }) {
                       <option value="">Any</option>{look.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></td>
                     <td className={cell}><select className="input min-w-32" aria-label={`Site, line ${i + 1}`} value={r.location_id} onChange={(e) => set(i, 'location_id', e.target.value)}>
                       <option value="">Any</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
-                    <td className={cell}><input className="input min-w-32" aria-label={`Designation, line ${i + 1}`} placeholder="Any" value={r.designation} maxLength={100} onChange={(e) => set(i, 'designation', e.target.value)} /></td>
+                    <td className={cell}><input className="input min-w-32" aria-label={`Designation, line ${i + 1}`} placeholder="Any" value={r.designation} maxLength={100} onChange={(e) => set(i, 'designation', e.target.value)}
+                      aria-invalid={bad[`${i}-designation`] ? true : undefined} title={bad[`${i}-designation`]} /></td>
                     {r.headcount.map((h, p) => (
-                      <td key={p} className={cell}><input className="input w-16 tabular-nums" type="number" min="0" aria-label={`${plan.periods[p]}, line ${i + 1}`} value={h}
-                        onChange={(e) => setHc(i, p, e.target.value)} onDoubleClick={p === 0 ? () => fillRight(i) : undefined} title={p === 0 ? 'Double-click: the same for every period' : undefined} /></td>
+                      <td key={p} className={cell}><input className="input w-16 tabular-nums" type="number" min="0" step="1" inputMode="numeric" aria-label={`${plan.periods[p]}, line ${i + 1}`} value={h}
+                        aria-invalid={bad[`${i}-h${p}`] ? true : undefined} title={bad[`${i}-h${p}`] || (p === 0 ? 'Double-click: the same for every period' : undefined)}
+                        onChange={(e) => setHc(i, p, e.target.value)} onDoubleClick={p === 0 ? () => fillRight(i) : undefined} /></td>
                     ))}
-                    <td className={cell}><input className="input w-28 tabular-nums" type="number" min="0" aria-label={`Monthly cost per head, line ${i + 1}`} value={r.ctc_monthly} onChange={(e) => set(i, 'ctc_monthly', e.target.value)} /></td>
+                    <td className={cell}><input className="input w-28 tabular-nums" type="number" min="0" max="100000000" step="any" inputMode="decimal" aria-label={`Monthly cost per head, line ${i + 1}`} value={r.ctc_monthly}
+                      onChange={(e) => set(i, 'ctc_monthly', e.target.value)} aria-invalid={bad[`${i}-ctc_monthly`] ? true : undefined} title={bad[`${i}-ctc_monthly`]} /></td>
                     <td className={`${cell} tabular-nums whitespace-nowrap`}>{money(annual(r), plan.currency)}</td>
-                    <td className={cell}><button type="button" className="p-2 rounded text-red-600 hover:bg-red-50" aria-label={`Remove line ${i + 1}`} onClick={() => setRows((x) => x.filter((_, j) => j !== i))}><Trash2 size={15} /></button></td>
+                    <td className={cell}><button type="button" className="p-2 rounded text-red-600 hover:bg-red-50" aria-label={`Remove line ${i + 1}`} onClick={() => { setBad({}); setRows((x) => x.filter((_, j) => j !== i)) }}><Trash2 size={15} /></button></td>
                   </> : <>
                     <td className={cell}>{deptName(r.department_id) || plan.lines[i]?.department || 'Any'}</td>
                     <td className={cell}>{siteName(r.location_id) || plan.lines[i]?.location || 'Any'}</td>
@@ -140,23 +167,27 @@ function PlanGrid({ plan, look, onSaved }) {
 
 function DecideDialog({ plan, approve, onClose, onDone }) {
   const [note, setNote] = useState('')
+  const [noteErr, setNoteErr] = useState('')
   const [err, setErr] = useState('')
+  const close = () => { if (confirmDiscard(!!note.trim())) onClose() }
   const go = useMutation({
     mutationFn: () => api.post(`/api/manpower/plans/${plan.id}/${approve ? 'approve' : 'reject'}`, { note: note.trim() || null }).then((r) => r.data),
     onSuccess: (p) => { toast.success(p.status === 'approved' ? 'Approved and locked' : approve ? `Approved: now ${p.waiting_for}` : 'Sent back as a draft'); onDone(); onClose() },
-    onError: (e) => { const t = errorText(e, 'Could not do that'); setErr(t); toast.error(t) },
+    onError: (e) => { const r = splitErrors(e, ['note'], 'Could not do that'); setNoteErr(r.fields.note || ''); setErr(r.text); toast.error(r.toast); focusFirstError() },
   })
   return (
-    <Modal title={`${approve ? 'Approve' : 'Reject'}: FY ${plan.fy_label} v${plan.version}`} titleId="mp-decide-title" onClose={onClose} testid="mp-decide">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!approve && !note.trim()) { setErr('Say why it is not approved'); return } go.mutate() }}>
+    <Modal title={`${approve ? 'Approve' : 'Reject'}: FY ${plan.fy_label} v${plan.version}`} titleId="mp-decide-title" onClose={close} testid="mp-decide">
+      <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!approve && !note.trim()) { setNoteErr('Say why it is not approved'); focusFirstError(); return } go.mutate() }}>
         <p className="text-sm text-slate-600">Step: {plan.waiting_for}.</p>
         <div>
-          <label className="label" htmlFor="mp-note">Note {approve ? <span className="font-normal text-slate-400">(optional)</span> : '*'}</label>
-          <textarea id="mp-note" className="input" rows={2} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr('') }} data-testid="mp-note" />
+          <label className={`label ${approve ? '' : 'label-req'}`} htmlFor="mp-note">Note {approve && <span className="font-normal text-slate-400">(optional)</span>}</label>
+          <textarea id="mp-note" className="input" rows={2} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr(''); setNoteErr('') }} data-testid="mp-note"
+            {...invalidProps('mp-note', noteErr)} />
+          <FieldError id="mp-note-error" text={noteErr} />
         </div>
         <FormError text={err} />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Back</button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={close}>Back</button>
           <button type="submit" className={approve ? 'btn-primary' : 'btn bg-red-600 text-white hover:bg-red-700'} disabled={go.isPending} data-testid="mp-decide-ok">
             {go.isPending && <Loader2 size={15} className="animate-spin" />} {approve ? 'Approve' : 'Reject'}
           </button>
@@ -183,14 +214,14 @@ function ApprovalPanel({ plan, hr, onChanged, onVersion }) {
         <StatusBadge status={plan.status} />
         {plan.waiting_for && <span className="text-sm text-slate-600">waiting for <b>{plan.waiting_for}</b></span>}
         <span className="me-auto" />
-        {hr && plan.status === 'draft' && <button type="button" className="btn-primary text-sm" disabled={busy || !plan.lines?.length} onClick={() => act.mutate('submit')} data-testid="mp-submit"><Send size={15} /> Send for approval</button>}
+        {hr && plan.status === 'draft' && <button type="button" className="btn-primary text-sm" disabled={busy || !plan.lines?.length} onClick={() => act.mutate('submit')} data-testid="mp-submit"><Send size={15} /> Send for Approval</button>}
         {hr && plan.status === 'draft' && <button type="button" className="btn-secondary text-sm text-red-700" disabled={busy} onClick={() => { if (window.confirm('Delete this draft?')) act.mutate('delete') }} aria-label="Delete the draft"><Trash2 size={15} /></button>}
-        {hr && plan.status === 'submitted' && <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={() => act.mutate('recall')} data-testid="mp-recall"><Undo2 size={15} /> Take back</button>}
+        {hr && plan.status === 'submitted' && <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={() => act.mutate('recall')} data-testid="mp-recall"><Undo2 size={15} /> Take Back</button>}
         {plan.can_decide && <>
           <button type="button" className="btn-primary text-sm" onClick={() => setDeciding('approve')} data-testid="mp-approve"><Check size={15} /> Approve</button>
           <button type="button" className="btn-secondary text-sm text-red-700" onClick={() => setDeciding('reject')} data-testid="mp-reject"><X size={15} /> Reject</button>
         </>}
-        {hr && plan.status === 'approved' && <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={() => act.mutate('revise')} data-testid="mp-revise"><GitBranch size={15} /> Change (new version)</button>}
+        {hr && plan.status === 'approved' && <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={() => act.mutate('revise')} data-testid="mp-revise"><GitBranch size={15} /> Change (New Version)</button>}
       </div>
       {plan.levels?.length > 0 && (
         <ol className="flex flex-wrap gap-2 text-xs" aria-label="Approval levels">
@@ -245,7 +276,7 @@ function VsActual({ plan }) {
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="card p-4">
-              <h3 className="section-title">Heads: planned and paid</h3>
+              <h3 className="section-title">Heads: Planned and Paid</h3>
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={d.series}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -258,7 +289,7 @@ function VsActual({ plan }) {
             </div>
             {!d.cost_hidden && (
               <div className="card p-4">
-                <h3 className="section-title">Cost: budget and payroll ({cur})</h3>
+                <h3 className="section-title">Cost: Budget and Payroll ({cur})</h3>
                 <ResponsiveContainer width="100%" height={240}>
                   <LineChart data={d.series}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -305,14 +336,16 @@ function VsActual({ plan }) {
 
 /* ─────────────────────────────────────────────── approval levels (Group HR) */
 
-function LevelRow({ v, onChange, look, testid, onRemove }) {
+function LevelRow({ v, onChange, look, testid, onRemove, id, error }) {
   return (
     <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1.5fr_auto] items-end" data-testid={testid}>
-      <div><label className="label">Name</label><input className="input" value={v.name} maxLength={40} onChange={(e) => onChange({ ...v, name: e.target.value })} /></div>
-      <div><label className="label">Who approves</label>
-        <select className="input" value={v.who} onChange={(e) => onChange({ ...v, who: e.target.value })}>{look.who.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}</select></div>
-      <div><label className="label">Also these people</label>
-        <select className="input" multiple size={3} value={(v.people || []).map(String)} onChange={(e) => onChange({ ...v, people: [...e.target.selectedOptions].map((o) => Number(o.value)) })}>
+      <div><label className="label label-req" htmlFor={`${id}-name`}>Name</label><input id={`${id}-name`} className="input" value={v.name} maxLength={40} onChange={(e) => onChange({ ...v, name: e.target.value })}
+        {...invalidProps(`${id}-name`, error)} />
+        <FieldError id={`${id}-name-error`} text={error} /></div>
+      <div><label className="label" htmlFor={`${id}-who`}>Who approves</label>
+        <select id={`${id}-who`} className="input" value={v.who} onChange={(e) => onChange({ ...v, who: e.target.value })}>{look.who.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}</select></div>
+      <div><label className="label" htmlFor={`${id}-people`}>Also these people</label>
+        <select id={`${id}-people`} className="input" multiple size={3} value={(v.people || []).map(String)} onChange={(e) => onChange({ ...v, people: [...e.target.selectedOptions].map((o) => Number(o.value)) })}>
           {look.approvers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
       {onRemove ? <button type="button" className="btn-secondary text-red-700 mb-0.5" onClick={onRemove} aria-label="Remove the level"><Trash2 size={15} /></button> : <span />}
     </div>
@@ -323,29 +356,44 @@ function SettingsDialog({ look, onClose }) {
   const q = useQuery({ queryKey: ['manpower', 'settings'], queryFn: () => api.get('/api/manpower/settings').then((r) => r.data) })
   const [v, setV] = useState(null)
   const [err, setErr] = useState('')
+  const [names, setNames] = useState({})
   useEffect(() => { if (q.data && !v) setV(q.data) }, [q.data, v])
+  const dirty = !!v && !!q.data && JSON.stringify(v) !== JSON.stringify(q.data)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const save = useMutation({
     mutationFn: () => api.put('/api/manpower/settings', v).then((r) => r.data),
     onSuccess: () => { toast.success('Approval levels saved'); onClose() },
-    onError: (e) => { const t = errorText(e, 'Could not save'); setErr(t); toast.error(t) },
+    onError: (e) => { const t = errorText(e, 'Could not save the approval levels'); setErr(t); toast.error(t) },
   })
+  const nameRule = { required: true, label: 'Name', min: 2, max: 40 }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = {}
+    v.levels.forEach((l, i) => { const m = checkField(l.name, nameRule); if (m) errs[i] = m })
+    const m = checkField(v.over_plan?.name, nameRule); if (m) errs.over = m
+    setNames(errs)
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    setErr('')
+    save.mutate()
+  }
+  const setLevel = (i, x) => { setNames((n) => ({ ...n, [i]: undefined })); setV({ ...v, levels: v.levels.map((y, j) => (j === i ? x : y)) }) }
   return (
-    <Modal title="Approval levels" titleId="mp-settings-title" onClose={onClose} testid="mp-settings" wide>
-      {!v ? <LoadingSpinner /> : (
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+    <Modal title="Approval Levels" titleId="mp-settings-title" onClose={close} testid="mp-settings" wide>
+      {q.isError && !v ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the approval levels" /> : !v ? <LoadingSpinner /> : (
+        <form className="space-y-4" noValidate onSubmit={submit}>
           <p className="text-sm text-slate-600">A plan goes through these levels in order, then it is locked. A department head is the head of a department on the plan (HR if none).</p>
-          {v.levels.map((l, i) => <LevelRow key={i} v={l} look={look} testid="mp-level" onChange={(x) => setV({ ...v, levels: v.levels.map((y, j) => (j === i ? x : y)) })}
-            onRemove={v.levels.length > 1 ? () => setV({ ...v, levels: v.levels.filter((_, j) => j !== i) }) : null} />)}
-          {v.levels.length < 5 && <button type="button" className="btn-secondary text-sm" onClick={() => setV({ ...v, levels: [...v.levels, { name: 'Finance', who: 'finance', people: [] }] })}><Plus size={15} /> Add a level</button>}
+          {v.levels.map((l, i) => <LevelRow key={i} id={`mp-level-${i}`} error={names[i]} v={l} look={look} testid="mp-level" onChange={(x) => setLevel(i, x)}
+            onRemove={v.levels.length > 1 ? () => { setNames({}); setV({ ...v, levels: v.levels.filter((_, j) => j !== i) }) } : null} />)}
+          {v.levels.length < 5 && <button type="button" className="btn-secondary text-sm" onClick={() => setV({ ...v, levels: [...v.levels, { name: 'Finance', who: 'finance', people: [] }] })}><Plus size={15} /> Add a Level</button>}
           <div className="border-t border-slate-100 pt-3">
-            <h3 className="font-medium text-slate-900">Requisitions over the plan</h3>
+            <h3 className="font-medium text-slate-900">Requisitions Over the Plan</h3>
             <p className="text-sm text-slate-600 mb-2">A new-position requisition beyond the approved plan needs this one extra level after HR's approval.</p>
-            <LevelRow v={v.over_plan} look={look} testid="mp-over-level" onChange={(x) => setV({ ...v, over_plan: x })} />
+            <LevelRow id="mp-over-level" error={names.over} v={v.over_plan} look={look} testid="mp-over-level" onChange={(x) => { setNames((n) => ({ ...n, over: undefined })); setV({ ...v, over_plan: x }) }} />
           </div>
           <FormError text={err} />
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="mp-settings-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="mp-settings-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
       )}
@@ -369,8 +417,8 @@ function PlanView({ planId, look, hr, onChanged, onVersion }) {
         {plan.parent_id ? ' · changed from an earlier version' : ''}{plan.approved_at ? ` · approved ${fmtDay(plan.approved_at)} by ${plan.approved_by_name}` : ''}</div>
       <ApprovalPanel plan={plan} hr={hr} onChanged={refresh} onVersion={(id) => { qc.invalidateQueries({ queryKey: ['manpower'] }); onVersion?.(id) }} />
       {hr && (
-        <div role="tablist" className="flex gap-1 border-b border-slate-200">
-          {[['plan', 'Plan'], ['vs', 'Plan vs actual']].map(([k, l]) => (
+        <div role="tablist" className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap">
+          {[['plan', 'Plan'], ['vs', 'Plan vs Actual']].map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`mp-tab-${k}`}
               className={`px-3 py-2 text-sm -mb-px border-b-2 ${tab === k ? 'border-brand-600 text-brand-700 font-medium' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>
           ))}
@@ -397,7 +445,7 @@ function NewPlan({ entity, fy, onMade }) {
       <div className="flex flex-wrap justify-center items-center gap-2">
         <label className="text-sm" htmlFor="mp-gran">Heads by</label>
         <select id="mp-gran" className="input w-auto" value={gran} onChange={(e) => setGran(e.target.value)}><option value="month">month</option><option value="quarter">quarter</option></select>
-        <button type="button" className="btn-primary" disabled={make.isPending} onClick={() => make.mutate()} data-testid="mp-create"><Plus size={16} /> Make the plan</button>
+        <button type="button" className="btn-primary" disabled={make.isPending} onClick={() => make.mutate()} data-testid="mp-create"><Plus size={16} /> Make the Plan</button>
       </div>
     </Empty>
   )
@@ -427,8 +475,8 @@ export default function Manpower() {
   if (!hr) {
     return (
       <div className="space-y-4 max-w-6xl" data-testid="manpower-page">
-        <h1 className="page-title flex items-center gap-2"><UsersRound size={22} className="text-brand-600" aria-hidden="true" /> Manpower plan</h1>
-        {linked ? <PlanView planId={linked} look={null} hr={false} /> : <Empty>Open a plan from your Inbox to approve it.</Empty>}
+        <h1 className="page-title flex items-center gap-2"><UsersRound size={22} className="text-brand-600" aria-hidden="true" /> Manpower Plan</h1>
+        {linked ? <PlanView planId={linked} look={null} hr={false} /> : <Empty title="No Plan Open" icon={UsersRound}>Open a plan from your Inbox to approve it.</Empty>}
       </div>
     )
   }
@@ -436,18 +484,18 @@ export default function Manpower() {
     <div className="space-y-4 max-w-7xl" data-testid="manpower-page">
       <div className="flex flex-wrap items-start gap-3">
         <div className="me-auto min-w-0">
-          <h1 className="page-title flex items-center gap-2"><UsersRound size={22} className="text-brand-600" aria-hidden="true" /> Manpower plan</h1>
+          <h1 className="page-title flex items-center gap-2"><UsersRound size={22} className="text-brand-600" aria-hidden="true" /> Manpower Plan</h1>
           <p className="text-sm text-slate-500 mt-0.5">The headcount and its budget per company and financial year. Requisitions beyond the approved plan need one extra approval; replacements don't use the plan.</p>
         </div>
-        <button type="button" className="btn-secondary" onClick={() => setSettings(true)} disabled={!look.data} data-testid="mp-settings-btn"><Settings size={16} /> Approval levels</button>
+        <button type="button" className="btn-secondary" onClick={() => setSettings(true)} disabled={!look.data} data-testid="mp-settings-btn"><Settings size={16} /> Approval Levels</button>
       </div>
       {linked ? (
         <div className="space-y-3">
-          <button type="button" className="btn-secondary text-sm" onClick={() => { setPicked(null); setParams({}, { replace: true }) }}>All plans</button>
+          <button type="button" className="btn-secondary text-sm" onClick={() => { setPicked(null); setParams({}, { replace: true }) }}>All Plans</button>
           <PlanView planId={linked} look={look.data} hr={!!look.data} onVersion={(id) => setParams({ plan: String(id) }, { replace: true })} />
         </div>
       ) : look.isLoading ? <LoadingSpinner /> : look.isError ? <LoadError error={look.error} onRetry={look.refetch} retrying={look.isFetching} /> : entities.length === 0 ? (
-        <Empty>No company to plan for yet.</Empty>
+        <Empty title="No Company Yet" icon={Building2}>Add a company under Organisation, then plan its headcount here.</Empty>
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-3">

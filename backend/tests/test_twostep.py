@@ -17,6 +17,7 @@ import app.models.security  # noqa: F401
 from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.core.security import hash_password
+from app.models.department import Department
 from app.models.audit_log import AuditLog
 from app.models.employee import NO_EMAIL_DOMAIN, Employee
 from app.models.login_code import LoginCode
@@ -378,6 +379,8 @@ def test_hr_creating_someone_outside_the_domains_is_warned(db, client):  # noqa:
     person(db, "Boss", role="admin", email="boss@dataviv.in")
     h = hr_tokens(client, db)
     login_security.save_policy(db, {"allowed_domains": ["dataviv.in"]})
+    db.add(Department(name="Ops", is_active=True))             # 37 B3
+    db.commit()
     r = client.post("/api/employees", headers=bearer(h), json={"name": "New Hire", "email": "new.hire@gmail.com",
                                                                "password": "Welcome-2026x", "department": "Ops"})
     assert r.status_code == 201, r.text

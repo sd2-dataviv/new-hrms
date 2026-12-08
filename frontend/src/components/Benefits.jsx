@@ -1,13 +1,15 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Save, Check, X, Ban, Plus, Pencil, RefreshCw, Users, Download, Upload, Send, Trash2, UserPlus, FileText } from 'lucide-react'
+import { Loader2, Save, Check, X, Ban, Plus, Pencil, RefreshCw, Users, Download, Upload, Send, Trash2, UserPlus, FileText, HeartPulse, ClipboardList, BarChart3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money, currencySymbol } from '../services/money'
 import { errorText } from '../services/errors'
 import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
+import EmptyState from './EmptyState'
+import { focusFirstError, confirmDiscard, invalidProps } from '../services/validate'
 import { FieldError, errProps, usePeople, personText, todayIso, addDays } from './journeyCommon'
 import { FormError, splitErrors } from './expenseCommon'
 import { dateText, downloadFile } from './taxCommon'
@@ -49,6 +51,24 @@ export const membersText = (list) => (list || []).map((m) => `${m.name} (${relTe
 export const reasonText = (c) => [REASONS[c.reason] || c.reason,
   c.event && `${EVENTS[c.event] || c.event}${c.event_date ? ` ${dateText(c.event_date)}` : ''}`].filter(Boolean).join(' · ')
 export const periodText = (a, b) => `${dateText(a)} – ${dateText(b)}`
+
+// The plan's family rules (services/benefits.py check_dependants); ages as of today, so never stricter than the server
+export function depsProblem(rule, chosen) {
+  const r = { spouse: true, children: 2, child_age: 25, parents: 'either', ...(rule || {}) }
+  const of = (...rels) => chosen.filter((d) => rels.includes(d.relation))
+  const spouse = of('spouse'); const children = of('child'); const parents = of('father', 'mother'); const inLaws = of('father_in_law', 'mother_in_law')
+  if (spouse.length && !r.spouse) return 'This plan does not cover a spouse'
+  if (spouse.length > 1) return 'One spouse'
+  if (children.length > Number(r.children)) return `At most ${r.children} children`
+  for (const c of children) {
+    if (!c.date_of_birth) return `${c.name}: the date of birth is needed`
+    if (c.age != null && c.age > Number(r.child_age)) return `${c.name}: children up to ${r.child_age} years`
+  }
+  if ((parents.length || inLaws.length) && r.parents === 'none') return 'This plan does not cover parents'
+  if (parents.length && inLaws.length && r.parents === 'either') return 'Parents or parents-in-law, not both'
+  if (parents.length > 2 || inLaws.length > 2) return 'Two parents (or parents-in-law) at most'
+  return ''
+}
 export function sumInsuredText(p, si, cur) {
   if (si != null) return money(Number(si) || 0, cur)
   if (p?.cover_type === 'ctc_multiple' && p.ctc_multiple) return `${Number(p.ctc_multiple)}× the yearly CTC`
@@ -131,12 +151,12 @@ function PlanSelect({ id, plans, value, onChange }) {
 function NoPlans({ plans }) {
   if (plans.isLoading) return <LoadingSpinner />
   if (plans.isError) return <LoadError compact error={plans.error} onRetry={plans.refetch} retrying={plans.isFetching} fallback="Could not load the plans" />
-  return <p className="card p-4 text-sm text-slate-400">No plans yet: add one under Plans.</p>
+  return <div className="card"><EmptyState icon={HeartPulse} title="No Plans Yet" text="Add a plan under Plans first." /></div>
 }
 
 /* ─────────────────────────────────────────────────────────────── the tab */
 
-const VIEWS = [['plans', 'Plans'], ['changes', 'Changes'], ['members', 'Members'], ['files', 'Insurer files'], ['report', 'Report']]
+const VIEWS = [['plans', 'Plans'], ['changes', 'Changes'], ['members', 'Members'], ['files', 'Insurer Files'], ['report', 'Report']]
 
 export default function Benefits() {
   const [params, setParams] = useSearchParams()
@@ -145,10 +165,10 @@ export default function Benefits() {
   const go = (k) => setParams(k === 'plans' ? { tab: 'benefits' } : { tab: 'benefits', view: k })
   return (
     <div className="space-y-5" data-testid="benefits">
-      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Benefits">
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Benefits">
         {VIEWS.map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k)} data-testid={`benefits-view-${k}`}
-            className={`px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
+            className={`shrink-0 px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
         ))}
       </div>
       {view === 'plans' && <Plans />}
@@ -188,7 +208,7 @@ function Plans() {
         <p className="flex-1 min-w-0 text-xs text-slate-500">Group health, accident and life cover. People join, change and leave in the windows set here; the premium share is recovered from the salary.</p>
         {!edit && (
           <button type="button" className="btn-primary" onClick={() => { setEdit('new'); setRenewing(null) }} data-testid="benefit-plan-new">
-            <Plus size={15} aria-hidden="true" /> New plan
+            <Plus size={15} aria-hidden="true" /> New Plan
           </button>
         )}
       </div>
@@ -200,7 +220,7 @@ function Plans() {
         {plans.isLoading ? <LoadingSpinner /> : plans.isError ? (
           <div className="p-4"><LoadError compact error={plans.error} onRetry={plans.refetch} retrying={plans.isFetching} fallback="Could not load the plans" /></div>
         ) : !plans.data?.length ? (
-          <p className="p-4 text-sm text-slate-400" data-testid="benefit-plans-empty">No plans yet.</p>
+          <EmptyState icon={HeartPulse} title="No Plans Yet" text="Add a group health, accident or life plan with New Plan and it shows here." testid="benefit-plans-empty" />
         ) : (
           <table className="w-full text-sm min-w-[960px]" data-testid="benefit-plans-table">
             <thead className="table-head"><tr>
@@ -217,7 +237,7 @@ function Plans() {
                 <Fragment key={p.id}>
                   <tr data-testid={`benefit-plan-${p.id}`}>
                     <td className={td}>
-                      <span className="font-medium text-slate-900">{p.name}</span>
+                      <span className="font-medium text-slate-900 [overflow-wrap:anywhere]">{p.name}</span>
                       <span className="block text-xs text-slate-500">{[p.kind_label, p.insurer, p.policy_no && `Policy ${p.policy_no}`].filter(Boolean).join(' · ')}</span>
                     </td>
                     {companies.length > 1 && <td className={`${td} text-xs`}>{entName(p.entity_id)}</td>}
@@ -238,7 +258,7 @@ function Plans() {
                         <RefreshCw size={13} /> Renew</button>
                       {p.mandatory && (
                         <button type="button" className="btn-secondary text-xs" disabled={enrolAll.isPending} onClick={() => enrolAll.mutate(p)} aria-label={`Enrol everyone eligible in ${p.name}`} data-testid={`benefit-plan-enrol-all-${p.id}`}>
-                          {enrolAll.isPending && enrolAll.variables?.id === p.id ? <Loader2 size={13} className="animate-spin" /> : <Users size={13} />} Enrol everyone eligible</button>
+                          {enrolAll.isPending && enrolAll.variables?.id === p.id ? <Loader2 size={13} className="animate-spin" /> : <Users size={13} />} Enrol Everyone Eligible</button>
                       )}
                       <button type="button" className="btn-secondary text-xs" onClick={() => download(p)} aria-label={`Download the members of ${p.name}`}>
                         <Download size={13} /> Members</button>
@@ -278,22 +298,31 @@ function RenewForm({ plan, onDone }) {
       return api.post(`/api/benefits/plans/${plan.id}/renew`, body).then((r) => r.data)
     },
     onSuccess: (p) => { refreshAll(qc); toast.success(`Renewed: ${p.name} ${periodText(p.valid_from, p.valid_to)}, ${p.members} carried over`); onDone() },
-    onError: (e) => setErrs(splitErrors(e, ['name', 'valid_from', 'valid_to', 'window_from', 'window_to'], 'Could not renew the plan')),
+    onError: (e) => { setErrs(splitErrors(e, ['name', 'valid_from', 'valid_to', 'window_from', 'window_to'], 'Could not renew the plan')); focusFirstError() },
   })
   const busy = renew.isPending
   const fe = errs.fields
+  const submit = (e) => {
+    e.preventDefault()
+    const bad = periodErrors(f)
+    if (f.name.trim() && f.name.trim().length < 2) bad.name = "The plan's name"
+    setErrs({ fields: bad, text: '' })
+    if (Object.keys(bad).length) { focusFirstError(); return }
+    renew.mutate()
+  }
   const input = (k, label, type = 'date') => (
     <div>
       <label className="label" htmlFor={`br-${k}-${plan.id}`}>{label}</label>
-      <input id={`br-${k}-${plan.id}`} type={type} className="input" value={f[k]} onChange={(e) => set(k, e.target.value)} disabled={busy} {...errProps(`br-${k}-${plan.id}`, fe[k])} />
+      <input id={`br-${k}-${plan.id}`} type={type} className="input" value={f[k]} onChange={(e) => set(k, e.target.value)} disabled={busy}
+        {...(type === 'text' ? { maxLength: 120 } : {})} {...errProps(`br-${k}-${plan.id}`, fe[k])} />
       <FieldError id={`br-${k}-${plan.id}-error`} text={fe[k]} />
     </div>
   )
   return (
     <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" noValidate aria-label={`Renew ${plan.name}`}
-      onSubmit={(e) => { e.preventDefault(); setErrs({ fields: {}, text: '' }); renew.mutate() }}>
+      onSubmit={submit}>
       <p className="text-xs text-slate-500">A copy of the plan for the next period. Everyone covered on the last day is carried over; children past the age limit drop off. Change the premium afterwards with Edit.</p>
-      <div className="grid gap-3 sm:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {input('name', 'Name', 'text')}
         {input('valid_from', 'Valid from')}
         {input('valid_to', 'Valid to')}
@@ -304,7 +333,7 @@ function RenewForm({ plan, onDone }) {
       <div className="flex gap-2 justify-end">
         <button type="button" className="btn-secondary text-xs" onClick={onDone} disabled={busy}><X size={13} /> Close</button>
         <button type="submit" className="btn-primary text-xs" disabled={busy} data-testid={`benefit-renew-yes-${plan.id}`}>
-          {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Renew</button>
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} {busy ? 'Saving…' : 'Renew'}</button>
       </div>
     </form>
   )
@@ -313,6 +342,40 @@ function RenewForm({ plan, onDone }) {
 /* ─────────────────────────────────────────────────────────────── the plan form */
 
 const MTYPES = [['self', 'Employee'], ['spouse', 'Spouse'], ['child', 'Child'], ['parent', 'Parent']]
+
+// valid_to on or after valid_from; the window both or neither, its end on or after its start (services/benefits.py save_plan)
+function periodErrors(f) {
+  const e = {}
+  if (f.valid_from && f.valid_to && f.valid_to < f.valid_from) e.valid_to = 'On or after the start'
+  if (!!f.window_from !== !!f.window_to || (f.window_from && f.window_to < f.window_from)) e.window_to = "The window's start and end (or neither)"
+  return e
+}
+const bad0 = (v, hi) => String(v ?? '').trim() !== '' && !(Number.isFinite(Number(v)) && Number(v) >= 0 && (hi == null || Number(v) <= hi))
+
+// The plan form's checks, keyed like the server's fields
+function planErrors(f) {
+  const e = periodErrors(f)
+  if (f.name.trim().length < 2) e.name = "The plan's name"
+  if (!f.valid_from) e.valid_from = 'A date'
+  if (!f.valid_to) e.valid_to = 'A date'
+  const lens = { insurer: 120, policy_no: 60, tpa_name: 120, tpa_helpline: 60, claim_url: 300 }
+  for (const [k, max] of Object.entries(lens)) if (f[k].trim().length > max) e[k] = `Keep it to ${max} characters (now ${f[k].trim().length})`
+  if (!e.claim_url && f.claim_url.trim() && !/^https?:\/\//.test(f.claim_url.trim())) e.claim_url = 'A web address starting with https://'
+  if (bad0(f.sum_insured)) e.sum_insured = '0 or more'
+  if (bad0(f.ctc_multiple)) e.ctc_multiple = '0 or more'
+  if (bad0(f.gst, 50)) e.gst = 'GST %, e.g. 18'
+  if (f.mode === 'per_thousand' && bad0(f.rate)) e.rate = '0 or more'
+  if (f.mode === 'flat') for (const [k] of MTYPES) if (bad0(f.flat[k])) e[`flat.${k}`] = '0 or more'
+  for (const [k] of MTYPES) if (bad0(f.employer[k], 100)) e[`employer.${k}`] = 'A % from 0 to 100'
+  if (f.mode === 'age_band' && (f.bands.filter((b) => String(b.age_upto).trim() === '').length !== 1 || f.bands.some((b) => bad0(b.amount))))
+    e['premium.bands'] = 'Age bands, the last with no upper age'
+  if (f.top_ups.some((t) => t.label.trim() && !t.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, ''))) e.top_ups = 'Each top-up needs a code'
+  for (const k of ['join_days', 'life_event_days']) {
+    const v = String(f[k] ?? '').trim()
+    if (v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 365)) e[k] = '0 to 365 days'
+  }
+  return e
+}
 const EMPLOYMENT = ['full_time', 'part_time', 'contract', 'intern', 'apprentice']
 const s = (v) => (v == null ? '' : String(v))
 const n = (v) => (String(v ?? '').trim() === '' ? null : Number(v))
@@ -354,9 +417,11 @@ const SHOWN = new Set(Object.values(FE).flat())
 
 function PlanForm({ plan, companies, currency, onDone }) {
   const qc = useQueryClient()
+  const start = useMemo(() => JSON.stringify(toForm(plan)), [plan])
   const [f, setF] = useState(() => toForm(plan))
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const [tag, setTag] = useState('')
+  const cancel = () => { if (confirmDiscard(JSON.stringify(f) !== start)) onDone() }
   const clear = () => setErrs((x) => (x.text || Object.keys(x.fields).length ? { fields: {}, text: '' } : x))
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); clear() }
   const setIn = (k, sub, v) => { setF((x) => ({ ...x, [k]: { ...x[k], [sub]: v } })); clear() }
@@ -383,23 +448,20 @@ function PlanForm({ plan, companies, currency, onDone }) {
       return (plan ? api.put(`/api/benefits/plans/${plan.id}`, body) : api.post('/api/benefits/plans', body)).then((r) => r.data)
     },
     onSuccess: (p) => { refreshAll(qc); toast.success(`${p.name} saved`); onDone() },
-    onError: (e) => setErrs(splitErrors(e, (k) => SHOWN.has(k), 'Could not save the plan')),
+    onError: (e) => { setErrs(splitErrors(e, (k) => SHOWN.has(k), 'Could not save the plan')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    const bad = {}
-    if (f.name.trim().length < 2) bad.name = "The plan's name"
-    if (!f.valid_from) bad.valid_from = 'A date'
-    if (!f.valid_to) bad.valid_to = 'A date'
-    if (Object.keys(bad).length) { setErrs({ fields: bad, text: '' }); document.getElementById(`bp-${Object.keys(bad)[0]}`)?.focus(); return }
+    const bad = planErrors(f)
+    if (Object.keys(bad).length) { setErrs({ fields: bad, text: '' }); focusFirstError(); return }
     setErrs({ fields: {}, text: '' })
     save.mutate()
   }
   const busy = save.isPending
   const sym = currencySymbol(currency)
-  const field = (k, label, extra = {}) => (
+  const field = (k, label, extra = {}, req = false) => (
     <div>
-      <label className="label" htmlFor={`bp-${k}`}>{label}</label>
+      <label className={`label ${req ? 'label-req' : ''}`} htmlFor={`bp-${k}`}>{label}</label>
       <input id={`bp-${k}`} className="input" value={f[k]} onChange={(e) => set(k, e.target.value)} disabled={busy} {...extra} {...errProps(`bp-${k}`, err(k))} />
       <FieldError id={`bp-${k}-error`} text={err(k)} />
     </div>
@@ -429,11 +491,11 @@ function PlanForm({ plan, companies, currency, onDone }) {
   }
   const legend = 'text-sm font-semibold text-slate-900 mb-2'
   return (
-    <form className="card p-5 space-y-5" noValidate onSubmit={submit} aria-label={plan ? `Edit ${plan.name}` : 'New plan'} data-testid="benefit-plan-form">
-      <h3 className="font-semibold text-slate-900">{plan ? `Edit ${plan.name}` : 'New plan'}</h3>
+    <form className="card p-4 sm:p-5 space-y-5" noValidate onSubmit={submit} aria-label={plan ? `Edit ${plan.name}` : 'New plan'} data-testid="benefit-plan-form">
+      <h3 className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{plan ? `Edit ${plan.name}` : 'New Plan'}</h3>
 
       <fieldset>
-        <legend className={legend}>The policy</legend>
+        <legend className={legend}>The Policy</legend>
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="label" htmlFor="bp-kind">Kind</label>
@@ -447,7 +509,7 @@ function PlanForm({ plan, companies, currency, onDone }) {
             </select>
             <FieldError id="bp-kind-error" text={err('kind')} />
           </div>
-          {field('name', 'Name', { maxLength: 120, 'data-testid': 'bp-name' })}
+          {field('name', 'Name', { maxLength: 120, 'data-testid': 'bp-name' }, true)}
           {companies.length > 1 ? (
             <div>
               <label className="label" htmlFor="bp-entity_id">Company</label>
@@ -461,8 +523,8 @@ function PlanForm({ plan, companies, currency, onDone }) {
           {field('insurer', 'Insurer', { maxLength: 120 })}
           {field('policy_no', 'Policy number', { maxLength: 60 })}
           <span className="hidden sm:block" />
-          {field('valid_from', 'Valid from', { type: 'date', 'data-testid': 'bp-valid-from' })}
-          {field('valid_to', 'Valid to', { type: 'date', 'data-testid': 'bp-valid-to' })}
+          {field('valid_from', 'Valid from', { type: 'date', 'data-testid': 'bp-valid-from' }, true)}
+          {field('valid_to', 'Valid to', { type: 'date', min: f.valid_from || undefined, 'data-testid': 'bp-valid-to' }, true)}
           <span className="hidden sm:block" />
           <div>
             <label className="label" htmlFor="bp-cover_type">Cover</label>
@@ -482,7 +544,7 @@ function PlanForm({ plan, companies, currency, onDone }) {
       </fieldset>
 
       <fieldset>
-        <legend className={legend}>Who is covered</legend>
+        <legend className={legend}>Who Is Covered</legend>
         <div className="space-y-3">
           <div>
             <label className="label" htmlFor="bp-tag">Employment types <span className="font-normal text-slate-400">(none = everyone)</span></label>
@@ -493,7 +555,7 @@ function PlanForm({ plan, companies, currency, onDone }) {
                   <button type="button" onClick={() => set('types', f.types.filter((x) => x !== t))} disabled={busy} aria-label={`Remove ${t.replace(/_/g, ' ')}`}><X size={12} /></button>
                 </span>
               ))}
-              <input id="bp-tag" className="input max-w-[12rem]" list="bp-tag-list" value={tag} disabled={busy} placeholder="e.g. full_time"
+              <input id="bp-tag" className="input max-w-[12rem]" maxLength={40} list="bp-tag-list" value={tag} disabled={busy} placeholder="e.g. full_time"
                 onChange={(e) => setTag(e.target.value)} onBlur={addTag}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag() } }} />
               <datalist id="bp-tag-list">{EMPLOYMENT.map((t) => <option key={t} value={t} />)}</datalist>
@@ -521,7 +583,7 @@ function PlanForm({ plan, companies, currency, onDone }) {
       </fieldset>
 
       <fieldset>
-        <legend className={legend}>Premium (a year, before GST)</legend>
+        <legend className={legend}>Premium (a Year, Before GST)</legend>
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
@@ -543,21 +605,23 @@ function PlanForm({ plan, companies, currency, onDone }) {
           )}
           {f.mode === 'age_band' && (
             <div className="space-y-2">
+              <div className="overflow-x-auto">
               <table className="text-sm">
                 <thead className="text-xs text-slate-500"><tr><th className="pe-2 text-start font-medium">Up to age</th><th className="pe-2 text-start font-medium">Amount ({sym})</th><th><span className="sr-only">Remove</span></th></tr></thead>
                 <tbody>
                   {f.bands.map((b, i) => (
                     <tr key={i}>
-                      <td className="pe-2 py-1"><input className="input w-28" type="number" min="0" step="1" aria-label={`Band ${i + 1}: up to age`} placeholder="and older" value={b.age_upto} onChange={(e) => setRow('bands', i, 'age_upto', e.target.value)} disabled={busy} /></td>
+                      <td className="pe-2 py-1"><input className="input w-28" type="number" min="0" max="120" step="1" aria-label={`Band ${i + 1}: up to age`} placeholder="and older" value={b.age_upto} onChange={(e) => setRow('bands', i, 'age_upto', e.target.value)} disabled={busy} {...(i === 0 ? invalidProps('bp-bands', err('bands')) : {})} /></td>
                       <td className="pe-2 py-1"><input className="input w-36" type="number" min="0" step="any" aria-label={`Band ${i + 1}: amount`} value={b.amount} onChange={(e) => setRow('bands', i, 'amount', e.target.value)} disabled={busy} /></td>
                       <td className="py-1"><button type="button" className="btn-secondary text-xs" disabled={busy || f.bands.length < 2} onClick={() => set('bands', f.bands.filter((_, j) => j !== i))} aria-label={`Remove band ${i + 1}`}><Trash2 size={13} /></button></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </div>
               <p className="text-xs text-slate-500">Leave the last band's age blank: it covers everyone older.</p>
               <FieldError id="bp-bands-error" text={err('bands')} />
-              <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => set('bands', [...f.bands, { age_upto: '', amount: '' }])}><Plus size={13} /> Add a band</button>
+              <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => set('bands', [...f.bands, { age_upto: '', amount: '' }])}><Plus size={13} /> Add a Band</button>
             </div>
           )}
           <div>
@@ -578,6 +642,7 @@ function PlanForm({ plan, companies, currency, onDone }) {
                 <div key={k}>
                   <label className="label" htmlFor={`bp-top-${i}-${k}`}>{l}</label>
                   <input id={`bp-top-${i}-${k}`} className="input" value={t[k]} disabled={busy} onChange={(e) => setRow('top_ups', i, k, e.target.value)}
+                    {...(k === 'code' ? invalidProps('bp-top_ups', t.label.trim() && !t.code.trim() ? err('top_ups') : '') : {})}
                     {...(['sum_insured', 'premium'].includes(k) ? { type: 'number', min: 0, step: 'any' } : { maxLength: k === 'code' ? 20 : 80 })} />
                 </div>
               ))}
@@ -585,12 +650,12 @@ function PlanForm({ plan, companies, currency, onDone }) {
             </div>
           ))}
           <FieldError id="bp-top_ups-error" text={err('top_ups')} />
-          <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => set('top_ups', [...f.top_ups, { code: '', label: '', sum_insured: '', premium: '' }])}><Plus size={13} /> Add a top-up</button>
+          <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => set('top_ups', [...f.top_ups, { code: '', label: '', sum_insured: '', premium: '' }])}><Plus size={13} /> Add a Top-up</button>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend className={legend}>Joining, changes and recovery</legend>
+        <legend className={legend}>Joining, Changes and Recovery</legend>
         <div className="grid gap-3 sm:grid-cols-3">
           {field('join_days', 'Days to join after joining the company', { type: 'number', min: 0, max: 365, step: '1' })}
           {field('window_from', 'Yearly window from', { type: 'date' })}
@@ -619,9 +684,9 @@ function PlanForm({ plan, companies, currency, onDone }) {
 
       <FormError text={errs.text} testid="benefit-plan-error" />
       <div className="flex gap-2 justify-end">
-        <button type="button" className="btn-secondary" onClick={onDone} disabled={busy}><X size={15} aria-hidden="true" /> Cancel</button>
+        <button type="button" className="btn-secondary" onClick={cancel} disabled={busy}><X size={15} aria-hidden="true" /> Cancel</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid="benefit-plan-save">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} Save plan
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save Plan'}
         </button>
       </div>
     </form>
@@ -653,7 +718,8 @@ function Changes() {
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <div className="p-4"><LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the changes" /></div>
         ) : !q.data?.length ? (
-          <p className="p-4 text-sm text-slate-400" data-testid="benefit-changes-empty">No changes{status ? ' with this status' : ''}.</p>
+          <EmptyState icon={ClipboardList} testid="benefit-changes-empty" title={status ? 'No Changes With This Status' : 'No Changes Yet'}
+            text={status === 'requested' ? 'Nothing waits for you: requests people send from My Benefits show here.' : 'Pick another status to see more.'} />
         ) : (
           <table className="w-full text-sm min-w-[1100px]" data-testid="benefit-changes-table">
             <thead className="table-head"><tr>
@@ -697,7 +763,7 @@ function ChangeRow({ c, cur }) {
   return (
     <>
       <tr data-testid={`benefit-change-${c.id}`}>
-        <td className={td}><span className="font-medium text-slate-900">{c.name}</span><span className="block text-xs text-slate-500">{dateText(c.created_at)}</span></td>
+        <td className={td}><span className="font-medium text-slate-900 [overflow-wrap:anywhere]">{c.name}</span><span className="block text-xs text-slate-500">{dateText(c.created_at)}</span></td>
         <td className={td}>{c.plan}</td>
         <td className={td}>{ACTIONS[c.action] || c.action}<span className="block text-xs text-slate-500">{reasonText(c)}</span>
           {c.note && <span className="block text-xs text-slate-500 break-words">{c.note}</span>}</td>
@@ -725,15 +791,15 @@ function ChangeRow({ c, cur }) {
             <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" noValidate aria-label={`Reject the change of ${c.name}`}
               onSubmit={(e) => {
                 e.preventDefault()
-                if (text.trim().length < 3) { setFieldErr('At least 3 characters'); return }
+                if (text.trim().length < 3) { setFieldErr('Why it is not approved (at least 3 characters)'); focusFirstError(); return }
                 setFieldErr('')
                 reject.mutate()
               }}>
-              <label className="label" htmlFor={fid}>Why reject {c.name}'s change?</label>
-              <input id={fid} className="input max-w-md" value={text} maxLength={300} disabled={busy} onChange={(e) => { setText(e.target.value); setFieldErr('') }} {...errProps(fid, fieldErr)} />
+              <label className="label label-req" htmlFor={fid}>Why reject {c.name}'s change?</label>
+              <input id={fid} className="input w-full max-w-md" value={text} maxLength={300} disabled={busy} onChange={(e) => { setText(e.target.value); setFieldErr('') }} {...errProps(fid, fieldErr)} />
               <FieldError id={`${fid}-error`} text={fieldErr} />
               <div className="flex gap-2 justify-end">
-                <button type="button" className="btn-secondary text-xs" onClick={() => setOpen(false)} disabled={busy}><X size={13} /> Close</button>
+                <button type="button" className="btn-secondary text-xs" onClick={() => { if (confirmDiscard(!!text.trim())) { setOpen(false); setText('') } }} disabled={busy}><X size={13} /> Close</button>
                 <button type="submit" className="btn-primary text-xs bg-red-600 hover:bg-red-700" disabled={busy} data-testid={`benefit-change-reject-yes-${c.id}`}>
                   {reject.isPending ? <Loader2 size={13} className="animate-spin" /> : <Ban size={13} />} Reject</button>
               </div>
@@ -765,7 +831,7 @@ function Members() {
         <span className="flex-1" />
         {!enrolling && (
           <button type="button" className="btn-primary" onClick={() => setEnrolling(true)} data-testid="benefit-enrol-open">
-            <UserPlus size={15} aria-hidden="true" /> Enrol someone
+            <UserPlus size={15} aria-hidden="true" /> Enrol Someone
           </button>
         )}
       </div>
@@ -774,7 +840,7 @@ function Members() {
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <div className="p-4"><LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the members" /></div>
         ) : !q.data?.length ? (
-          <p className="p-4 text-sm text-slate-400" data-testid="benefit-members-empty">Nobody is enrolled in this plan.</p>
+          <EmptyState icon={Users} testid="benefit-members-empty" title="No Members Yet" text="Nobody is enrolled in this plan. Use Enrol Someone, or people join from My Benefits." />
         ) : (
           <table className="w-full text-sm min-w-[1000px]" data-testid="benefit-members-table">
             <thead className="table-head"><tr>
@@ -786,7 +852,7 @@ function Members() {
               {q.data.map((e) => (
                 <tr key={e.id} data-testid={`benefit-member-${e.id}`}>
                   <td className={td}>
-                    <span className="font-medium text-slate-900">{e.name}</span>
+                    <span className="font-medium text-slate-900 [overflow-wrap:anywhere]">{e.name}</span>
                     <span className="block text-xs text-slate-500">{[e.code && `#${e.code}`, e.department].filter(Boolean).join(' · ') || '—'}</span>
                     {e.status !== 'active' && <Chip>{e.status}</Chip>}
                   </td>
@@ -828,6 +894,7 @@ function EnrolForm({ plans, planId, onDone }) {
   const qc = useQueryClient()
   const people = usePeople(true)
   const [f, setF] = useState({ employee_id: '', plan_id: planId, action: 'enrol', dependant_ids: [], top_up: '', effective: '', note: '' })
+  const dirty = !!(f.employee_id || f.effective || f.note.trim() || f.dependant_ids.length)
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const deps = useQuery({
@@ -846,11 +913,15 @@ function EnrolForm({ plans, planId, onDone }) {
       toast.success(c.status === 'approved' ? `${c.name}: done, from ${dateText(c.effective)}` : `${c.name}: sent to another pay HR person to approve`)
       onDone()
     },
-    onError: (e) => setErrs(splitErrors(e, ['employee_id', 'plan_id', 'action', 'dependant_ids', 'top_up', 'effective', 'note'], 'Could not enrol them')),
+    onError: (e) => { setErrs(splitErrors(e, ['employee_id', 'plan_id', 'action', 'dependant_ids', 'top_up', 'effective', 'note'], 'Could not enrol them')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (!f.employee_id) { setErrs({ fields: { employee_id: 'Pick the person' }, text: '' }); document.getElementById('be-employee')?.focus(); return }
+    const bad = {}
+    if (!f.employee_id) bad.employee_id = 'Pick the person'
+    const depBad = f.action !== 'leave' && depsProblem(plan?.dependants, (deps.data || []).filter((d) => f.dependant_ids.includes(d.id)))
+    if (depBad) bad.dependant_ids = depBad
+    if (Object.keys(bad).length) { setErrs({ fields: bad, text: '' }); focusFirstError(); return }
     setErrs({ fields: {}, text: '' })
     enrol.mutate()
   }
@@ -859,12 +930,12 @@ function EnrolForm({ plans, planId, onDone }) {
   const toggle = (id) => set('dependant_ids', f.dependant_ids.includes(id) ? f.dependant_ids.filter((x) => x !== id) : [...f.dependant_ids, id])
   const active = (deps.data || []).filter((d) => d.is_active)
   return (
-    <form className="card p-5 space-y-3" noValidate onSubmit={submit} aria-label="Enrol someone" data-testid="benefit-enrol-form">
-      <h3 className="font-semibold text-slate-900">Enrol someone</h3>
+    <form className="card p-4 sm:p-5 space-y-3" noValidate onSubmit={submit} aria-label="Enrol someone" data-testid="benefit-enrol-form">
+      <h3 className="font-semibold text-slate-900">Enrol Someone</h3>
       <p className="text-xs text-slate-500">On a person's behalf: done at once (your own is approved by another pay HR person).</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="label" htmlFor="be-employee">Person</label>
+          <label className="label label-req" htmlFor="be-employee">Person</label>
           <select id="be-employee" className="input" value={f.employee_id} disabled={busy || people.isLoading}
             onChange={(e) => { setF((x) => ({ ...x, employee_id: e.target.value, dependant_ids: [] })); setErrs({ fields: {}, text: '' }) }} {...errProps('be-employee', fe.employee_id)}>
             <option value="">{people.isLoading ? 'Loading…' : 'Pick the person'}</option>
@@ -899,7 +970,7 @@ function EnrolForm({ plans, planId, onDone }) {
             <div className="flex flex-wrap gap-x-5 gap-y-1">
               {active.map((d) => (
                 <label key={d.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={f.dependant_ids.includes(d.id)} onChange={() => toggle(d.id)} disabled={busy} />
+                  <input type="checkbox" checked={f.dependant_ids.includes(d.id)} onChange={() => toggle(d.id)} disabled={busy} {...invalidProps('be-deps', fe.dependant_ids)} />
                   {d.name} <span className="text-xs text-slate-500">{d.relation_label}{d.age != null ? ` · ${d.age} y` : ''}</span>
                 </label>
               ))}
@@ -932,9 +1003,9 @@ function EnrolForm({ plans, planId, onDone }) {
       </div>
       <FormError text={errs.text} testid="benefit-enrol-error" />
       <div className="flex gap-2 justify-end">
-        <button type="button" className="btn-secondary" onClick={onDone} disabled={busy}><X size={15} aria-hidden="true" /> Close</button>
+        <button type="button" className="btn-secondary" onClick={() => { if (confirmDiscard(dirty)) onDone() }} disabled={busy}><X size={15} aria-hidden="true" /> Close</button>
         <button type="submit" className="btn-primary" disabled={busy} data-testid="benefit-enrol-save">
-          {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -989,7 +1060,7 @@ function Files() {
           <button type="button" className="btn-secondary text-sm" disabled={!y || downloading} onClick={download} data-testid="benefit-endorse-download">
             {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} aria-hidden="true" />} Download Excel</button>
           <button type="button" className="btn-primary text-sm" disabled={!y || sent.isPending || !q.data} onClick={() => sent.mutate()} data-testid="benefit-endorse-sent">
-            {sent.isPending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} aria-hidden="true" />} Mark sent</button>
+            {sent.isPending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} aria-hidden="true" />} Mark Sent</button>
         </div>
         {q.isLoading ? <LoadingSpinner /> : q.isError ? (
           <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the endorsements" />
@@ -999,7 +1070,7 @@ function Files() {
               {d.additions} {d.additions === 1 ? 'addition' : 'additions'} · {d.deletions} {d.deletions === 1 ? 'deletion' : 'deletions'} · premium <span dir="ltr">{money(Number(d.premium) || 0, c)}</span>
               {d.sent_at ? <span className="ms-2 text-emerald-700">Sent on {dateText(d.sent_at)}</span> : <span className="ms-2 text-slate-500">Not sent yet</span>}
             </p>
-            {!rows.length ? <p className="text-sm text-slate-400">No additions or deletions this month.</p> : (
+            {!rows.length ? <EmptyState compact icon={FileText} title="No Additions or Deletions" text="Nobody joined or left this plan in this month. Pick another month to see more." /> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[960px]" data-testid="benefit-endorse-table">
                   <thead className="table-head"><tr>
@@ -1042,6 +1113,7 @@ function Cards({ planId }) {
   const [fileKey, setFileKey] = useState(0)
   const [result, setResult] = useState(null)
   const [uploadError, setUploadError] = useState('')
+  const [fileError, setFileError] = useState('')
   const list = useQuery({
     queryKey: ['benefit-cards', planId], enabled: !!planId,
     queryFn: () => api.get('/api/benefits/cards', { params: { plan_id: Number(planId) } }).then((r) => r.data),
@@ -1067,7 +1139,9 @@ function Cards({ planId }) {
         <div className="min-w-0">
           <label htmlFor="bf-file" className="label">Zip or PDF</label>
           <input key={fileKey} id="bf-file" type="file" accept=".zip,.pdf,application/zip,application/pdf" className="input text-sm"
-            onChange={(e) => { setFile(e.target.files?.[0] || null); setUploadError(''); setResult(null) }} data-testid="benefit-cards-file" />
+            onChange={(e) => { const x = e.target.files?.[0] || null; const bad = cardFileProblem(x); setFileError(bad); setFile(bad ? null : x); setUploadError(''); setResult(null) }}
+            data-testid="benefit-cards-file" {...invalidProps('bf-file', fileError)} />
+          {fileError && <p id="bf-file-error" className="field-error" role="alert">{fileError}</p>}
         </div>
         <button type="button" className="btn-primary justify-center" disabled={!file || !planId || upload.isPending} onClick={() => upload.mutate()} data-testid="benefit-cards-upload">
           {upload.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} Upload
@@ -1082,7 +1156,7 @@ function Cards({ planId }) {
       )}
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
         <LoadError compact error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the e-cards" />
-      ) : !rows.length ? <p className="text-sm text-slate-400">No e-cards for this plan yet.</p> : (
+      ) : !rows.length ? <EmptyState compact icon={FileText} title="No E-cards Yet" text="Upload the insurer's zip above and each person's e-card shows here." /> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[720px]" data-testid="benefit-cards-table">
             <thead className="table-head"><tr>
@@ -1097,6 +1171,16 @@ function Cards({ planId }) {
       )}
     </section>
   )
+}
+
+// A zip or a PDF: each PDF at most 5 MB, the upload at most 200 MB (routers/benefits.py, tds_certificates.pdfs_in)
+function cardFileProblem(f) {
+  if (!f) return ''
+  const n = (f.name || '').toLowerCase()
+  if (!n.endsWith('.zip') && !n.endsWith('.pdf')) return "Upload the insurer's zip of PDFs, or a PDF"
+  if (n.endsWith('.pdf') && f.size > 5 * 1024 * 1024) return `${f.name} is larger than 5 MB`
+  if (f.size > 200 * 1024 * 1024) return 'The upload is larger than 200 MB: split the zip'
+  return ''
 }
 
 function CardRow({ c, people }) {
@@ -1118,10 +1202,10 @@ function CardRow({ c, people }) {
   return (
     <tr data-testid={`benefit-card-${c.id}`}>
       <td className={td}>
-        {c.employee_id ? <span className="font-medium text-slate-900">{c.name}</span> : (
+        {c.employee_id ? <span className="font-medium text-slate-900 [overflow-wrap:anywhere]">{c.name}</span> : (
           <div className="flex flex-wrap items-center gap-1">
             <label className="sr-only" htmlFor={sid}>Whose e-card is {c.file_name}?</label>
-            <select id={sid} className="input max-w-[16rem]" value={who} onChange={(e) => setWho(e.target.value)} disabled={match.isPending}>
+            <select id={sid} className="input w-full max-w-[16rem]" value={who} onChange={(e) => setWho(e.target.value)} disabled={match.isPending}>
               <option value="">Not matched: pick the person</option>
               {(people.data || []).map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}</option>)}
             </select>
@@ -1179,7 +1263,7 @@ function Report() {
             ))}
           </dl>
           <div className="card overflow-x-auto">
-            {!d.departments?.length ? <p className="p-4 text-sm text-slate-400">Nobody covered in this period.</p> : (
+            {!d.departments?.length ? <EmptyState icon={BarChart3} title="Nobody Covered" text="No one was covered by this plan in this period. Pick another month or plan." /> : (
               <table className="w-full text-sm min-w-[560px]" data-testid="benefit-report-table">
                 <thead className="table-head"><tr>
                   <th className={th}>Department</th>

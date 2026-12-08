@@ -29,6 +29,9 @@ class Location(Base):
     entity_id  = Column(Integer, ForeignKey("legal_entities.id", ondelete="RESTRICT"), nullable=True, index=True)
     state      = Column(String(40), nullable=True)   # Phase 6 B: the state / emirate (minimum wage, PT, LWF)
     is_active  = Column(Boolean, default=True, nullable=False)
+    # 36 A: the principal employer's registration here, and which contract labour rules apply (osh / clra)
+    pe_registration_no = Column(String(60), nullable=True)
+    labour_rules       = Column(String(10), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     # A factory's premises: the Factories Act rules (when the entity has them on) apply only here
     is_factory = Column(Boolean, default=False, nullable=False)

@@ -7,8 +7,10 @@ import api from '../../services/api'
 import { errorText } from '../../services/errors'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
+import { invalidProps } from '../../services/validate'
 import { FormError, splitErrors } from '../../components/expenseCommon'
-import { FieldError, errProps, fmtWhen } from '../../components/journeyCommon'
+import { FieldError, fmtWhen } from '../../components/journeyCommon'
 import { Badge, StatusBadge, HR_REASON, useDebounced } from '../../components/hiringCommon'
 import { ALL_LANGS } from '../../i18n/langs'
 
@@ -107,7 +109,7 @@ function Messages({ list, name }) {
   const end = useRef(null)
   const last = list[list.length - 1]?.id
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [last])
-  if (!list.length) return <p className="text-sm text-slate-500 p-4">No messages yet.</p>
+  if (!list.length) return <EmptyState compact icon={MessageCircle} title="No Messages Yet" text="Write below to start the chat." />
   return (
     <ol className="space-y-2 p-3" aria-label="Messages" aria-live="polite">
       {list.map((m) => <Message key={m.id} m={m} name={name} />)}
@@ -131,19 +133,21 @@ function Composer({ path, canNote, applications = [] }) {
       qc.invalidateQueries({ queryKey: ['hiring', 'conversations'] })
       toast.success(note ? 'Note added' : 'Sent')
     },
-    onError: (e) => setErr(splitErrors(e, ['text', 'application_id'], 'Could not send')),
+    onError: (e) => setErr(splitErrors(e, ['text', 'application_id'], note ? 'Could not add the note' : 'Could not send the message')),
   })
   const submit = (e) => {
     e.preventDefault()
+    // TextIn: 1 to 4000 characters
     if (!text.trim()) { setErr({ fields: { text: 'Write a message first' }, text: '' }); return }
+    if (text.trim().length > 4000) { setErr({ fields: { text: `Keep it to 4000 characters (now ${text.trim().length})` }, text: '' }); return }
     send.mutate()
   }
   return (
-    <form onSubmit={submit} className="border-t border-slate-200 p-3 space-y-2" data-testid="conv-composer">
+    <form onSubmit={submit} noValidate className="border-t border-slate-200 p-3 space-y-2" data-testid="conv-composer">
       {(canNote || applications.length > 1) && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {canNote && (
-            <fieldset className="flex items-center gap-3">
+            <fieldset className="flex flex-wrap items-center gap-3">
               <legend className="sr-only">Send as</legend>
               <label className="flex items-center gap-1.5"><input type="radio" name="conv-kind" checked={!note} onChange={() => setNote(false)} /> To the candidate</label>
               <label className="flex items-center gap-1.5"><input type="radio" name="conv-kind" checked={note} onChange={() => setNote(true)} data-testid="conv-note-toggle" /> Note (only HR sees it)</label>
@@ -152,7 +156,7 @@ function Composer({ path, canNote, applications = [] }) {
           {applications.length > 1 && (
             <label className="flex items-center gap-1.5 ms-auto">
               <span className="text-slate-500">About</span>
-              <select className="input py-1 min-h-9" value={appId} onChange={(e) => setAppId(e.target.value)} {...errProps('conv-app', err.fields.application_id)}>
+              <select id="conv-app" className="input py-1 min-h-9 max-w-[16rem]" value={appId} onChange={(e) => { setAppId(e.target.value); setErr((x) => ({ ...x, fields: { ...x.fields, application_id: '' } })) }} {...invalidProps('conv-app', err.fields.application_id)}>
                 <option value="">No job in particular</option>
                 {applications.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.title}</option>)}
               </select>
@@ -165,11 +169,11 @@ function Composer({ path, canNote, applications = [] }) {
           <label htmlFor="conv-text" className="sr-only">{note ? 'Note' : 'Message'}</label>
           <textarea id="conv-text" rows={2} maxLength={4000} className={`input ${note ? 'bg-amber-50' : ''}`} value={text}
             placeholder={note ? 'A note for HR (the candidate never sees it)' : 'Write to the candidate'}
-            onChange={(e) => setText(e.target.value)} {...errProps('conv-text', err.fields.text)} data-testid="conv-text"
+            onChange={(e) => { setText(e.target.value); if (err.fields.text) setErr((x) => ({ ...x, fields: { ...x.fields, text: '' } })) }} {...invalidProps('conv-text', err.fields.text)} data-testid="conv-text"
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e) }} />
         </div>
         <button type="submit" className="btn-primary" disabled={send.isPending} data-testid="conv-send">
-          {send.isPending ? <Loader2 size={16} className="animate-spin" /> : note ? <StickyNote size={16} /> : <Send size={16} />} {note ? 'Add note' : 'Send'}
+          {send.isPending ? <Loader2 size={16} className="animate-spin" /> : note ? <StickyNote size={16} /> : <Send size={16} />} {note ? 'Add Note' : 'Send'}
         </button>
       </div>
       <FieldError id="conv-text-error" text={err.fields.text} />
@@ -195,11 +199,11 @@ function HandButtons({ meeraActive, path, onDone }) {
   })
   return meeraActive ? (
     <button type="button" className="btn-secondary text-sm" onClick={() => act.mutate('takeover')} disabled={act.isPending} data-testid="conv-takeover">
-      {act.isPending ? <Loader2 size={15} className="animate-spin" /> : <Hand size={15} />} Take over
+      {act.isPending ? <Loader2 size={15} className="animate-spin" /> : <Hand size={15} />} Take Over
     </button>
   ) : (
     <button type="button" className="btn-secondary text-sm" onClick={() => act.mutate('handback')} disabled={act.isPending} data-testid="conv-handback">
-      {act.isPending ? <Loader2 size={15} className="animate-spin" /> : <Undo2 size={15} />} Hand back to Meera
+      {act.isPending ? <Loader2 size={15} className="animate-spin" /> : <Undo2 size={15} />} Hand Back to Meera
     </button>
   )
 }
@@ -223,7 +227,7 @@ function ApplicantThread({ id, row, onBack }) {
             <h2 className="font-semibold text-slate-900 break-words">
               <Link to={`/hiring/applicants/${a.id}`} className="hover:text-brand-700">{a.name}</Link>
             </h2>
-            <p className="text-xs text-slate-500 break-words">
+            <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">
               <span dir="ltr">{a.phone || 'no phone'}</span>{a.phone_verified ? ' (verified)' : ''}{a.email ? ` · ${a.email}` : ''} · {LANG_NAME[a.language] || a.language}
             </p>
           </div>
@@ -235,7 +239,7 @@ function ApplicantThread({ id, row, onBack }) {
             {applications.map((x) => (
               <li key={x.id}>
                 <Link to={`/hiring/applicants/${a.id}?application=${x.id}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1 text-xs hover:border-brand-300 hover:bg-brand-50">
-                  <span className="font-mono" dir="ltr">{x.code}</span> <span className="text-slate-700">{x.title}</span> <StatusBadge status={x.stage} />
+                  <span className="font-mono" dir="ltr">{x.code}</span> <span className="text-slate-700 [overflow-wrap:anywhere]">{x.title}</span> <StatusBadge status={x.stage} />
                   {x.screening === 'needs_hr' && <Badge tone="amber">{HR_REASON[x.hr_reason] || 'Needs HR'}</Badge>}
                 </Link>
               </li>
@@ -262,8 +266,8 @@ function SessionThread({ id, onBack }) {
       <header className="border-b border-slate-200 p-3 flex flex-wrap items-start gap-2">
         <button type="button" className="lg:hidden p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10" onClick={onBack} aria-label="Back to the list"><ArrowLeft size={18} className="rtl:rotate-180" /></button>
         <div className="flex-1 min-w-0">
-          <h2 className="font-semibold text-slate-900 break-words">{s.name || 'Visitor'} <span className="text-xs font-normal text-slate-500">(has not applied yet)</span></h2>
-          <p className="text-xs text-slate-500 flex items-center gap-1"><ChannelIcon channel={s.channel} /> {CHANNEL_NAME[s.channel] || s.channel}{s.phone ? <> · <span dir="ltr">{s.phone}</span></> : ''} · {LANG_NAME[s.language] || s.language}</p>
+          <h2 className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{s.name || 'Visitor'} <span className="text-xs font-normal text-slate-500">(has not applied yet)</span></h2>
+          <p className="text-xs text-slate-500 flex flex-wrap items-center gap-1"><ChannelIcon channel={s.channel} /> {CHANNEL_NAME[s.channel] || s.channel}{s.phone ? <> · <span dir="ltr">{s.phone}</span></> : ''} · {LANG_NAME[s.language] || s.language}</p>
         </div>
         {s.handover ? <Badge tone="brand"><UserRound size={11} aria-hidden="true" /> HR has it</Badge> : <Badge tone="blue"><Bot size={11} aria-hidden="true" /> Meera answers</Badge>}
         <HandButtons meeraActive={!s.handover} path={path} />
@@ -306,7 +310,7 @@ export default function Conversations() {
           <label className="label" htmlFor="conv-q">Search</label>
           <div className="relative">
             <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-            <input id="conv-q" className="input ps-9" placeholder="Name, phone or e-mail" value={q} onChange={(e) => setQ(e.target.value)} data-testid="conv-search" />
+            <input id="conv-q" type="search" className="input ps-9" placeholder="Name, phone or e-mail" maxLength={60} value={q} onChange={(e) => setQ(e.target.value)} data-testid="conv-search" />
           </div>
         </div>
         <label className="flex items-center gap-2 text-sm min-h-11">
@@ -316,16 +320,18 @@ export default function Conversations() {
           <input type="checkbox" checked={visitors} onChange={(e) => setVisitors(e.target.checked)} data-testid="conv-visitors-filter" /> Live visitors
         </label>
       </div>
-      <div className="card overflow-hidden grid lg:grid-cols-[22rem_1fr] h-[calc(100vh-17rem)] min-h-[28rem]">
+      <div className="card overflow-hidden grid lg:grid-cols-[22rem_1fr] h-[calc(100dvh-17rem)] min-h-[28rem]">
         <div className={`border-e border-slate-200 overflow-y-auto ${selected ? 'hidden lg:block' : ''}`}>
           {list.isLoading ? <LoadingSpinner /> : list.isError ? <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} compact />
-            : rows.length === 0 ? <p className="p-4 text-sm text-slate-500" data-testid="conv-empty">{needs || words ? 'Nothing matches.' : 'No conversations yet. They start when someone chats with Meera or replies on WhatsApp.'}</p>
+            : rows.length === 0 ? (needs || words || visitors
+              ? <EmptyState compact icon={Search} testid="conv-empty" title="Nothing Matches" text="Try other words or clear the filters." />
+              : <EmptyState compact icon={MessageCircle} testid="conv-empty" title="No Conversations Yet" text="They start when someone chats with Meera or replies on WhatsApp." />)
               : <ThreadList rows={rows} selected={selected} onPick={pick} />}
         </div>
         <div className={`min-h-0 ${selected ? '' : 'hidden lg:block'}`}>
           {a ? <ApplicantThread key={selected} id={Number(a)} row={row} onBack={() => pick(null)} />
             : s ? <SessionThread key={selected} id={Number(s)} onBack={() => pick(null)} />
-              : <p className="p-8 text-center text-sm text-slate-500">Pick a conversation on the left.</p>}
+              : <EmptyState icon={MessageCircle} title="Pick a Conversation" text="Choose a chat on the left to read it and reply." />}
         </div>
       </div>
     </div>

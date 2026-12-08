@@ -10,6 +10,7 @@ import { FieldError } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
 import { focusFirst } from './jobCommon'
 import EmployeePick from './EmployeePick'
+import EmptyState from './EmptyState'
 
 // Roadmap 28 L: self-service on WhatsApp (settings, Meta / Twilio set-up, a test chat, the conversations)
 
@@ -120,7 +121,7 @@ function SettingsCard({ s }) {
       <FormError text={formErr} testid="wa-set-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="wa-set-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -177,11 +178,11 @@ function SetupCard({ s }) {
   return (
     <section className="card p-5 space-y-4" aria-labelledby="wa-setup-title" data-testid="wa-setup">
       <div>
-        <h2 id="wa-setup-title" className="font-semibold text-slate-900">Connect the WhatsApp number</h2>
+        <h2 id="wa-setup-title" className="font-semibold text-slate-900">Connect the WhatsApp Number</h2>
         <p className="text-sm text-slate-600">Replies are free messages within 24 hours of the worker's message, so no new templates are needed.</p>
       </div>
       {s.provider === 'test' && <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800" data-testid="wa-test-mode">Test mode: while the provider is “test”, nothing is sent. Replies are only written to the conversations below.</p>}
-      {s.provider === 'off' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Messaging is off: workers' messages get no reply. Choose a provider on the “Messages to staff” tab.</p>}
+      {s.provider === 'off' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Messaging is off: workers' messages get no reply. Choose a provider on the “Messages to Staff” tab.</p>}
 
       <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3">
         <legend className="px-1 text-sm font-semibold text-slate-800">Meta (WhatsApp Cloud API)</legend>
@@ -189,7 +190,7 @@ function SetupCard({ s }) {
         <CopyRow id="wa-meta-webhook" label="Webhook address" value={s.meta_webhook} testid="wa-meta-webhook" />
         <CopyRow id="wa-meta-token" label="Verify token" value={s.verify_token} testid="wa-verify-token">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(true)} disabled={token.isPending} aria-expanded={confirming} data-testid="wa-new-token">
-            <KeyRound size={14} aria-hidden="true" /> New token
+            <KeyRound size={14} aria-hidden="true" /> New Token
           </button>
         </CopyRow>
         {confirming && (
@@ -199,7 +200,7 @@ function SetupCard({ s }) {
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(false)} disabled={token.isPending} autoFocus>Back</button>
               <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => token.mutate()} disabled={token.isPending} data-testid="wa-new-token-yes">
-                {token.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <KeyRound size={15} aria-hidden="true" />} Make a new token
+                {token.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <KeyRound size={15} aria-hidden="true" />} Make a New Token
               </button>
             </div>
           </div>
@@ -212,7 +213,7 @@ function SetupCard({ s }) {
               placeholder={s.has_app_secret ? 'Enter a new one to change it' : ''}
               aria-describedby={`wa-meta-app_secret-hint${errs.app_secret ? ' wa-meta-app_secret-error' : ''}`} aria-invalid={errs.app_secret ? true : undefined} data-testid="wa-secret" />
             <button type="submit" className="btn-secondary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="wa-secret-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save secret
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Secret'}
             </button>
           </div>
           <p id="wa-meta-app_secret-hint" className="text-xs text-slate-500">Meta app → App settings → Basic. It checks that a message really came from Meta; it is never shown again.</p>
@@ -224,7 +225,7 @@ function SetupCard({ s }) {
       <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3">
         <legend className="px-1 text-sm font-semibold text-slate-800">Twilio</legend>
         <CopyRow id="wa-twilio-webhook" label="Twilio address" value={s.twilio_webhook} testid="wa-twilio-webhook"
-          hint="Set it as 'A message comes in' for your WhatsApp sender. Twilio's auth token (on the “Messages to staff” tab) checks the signature." />
+          hint="Set it as 'A message comes in' for your WhatsApp sender. Twilio's auth token (on the “Messages to Staff” tab) checks the signature." />
       </fieldset>
     </section>
   )
@@ -317,7 +318,7 @@ ${t}` : ''}` })
   return (
     <section className="card p-5 space-y-3" aria-labelledby="wa-test-title" data-testid="wa-test">
       <div>
-        <h2 id="wa-test-title" className="font-semibold text-slate-900">Try it as a worker</h2>
+        <h2 id="wa-test-title" className="font-semibold text-slate-900">Try It as a Worker</h2>
         <p className="text-sm text-slate-600">Type as an employee and see the replies. Nothing leaves the server; it works while self-service is off, with the features saved above.</p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
@@ -337,13 +338,13 @@ ${t}` : ''}` })
           {send.isPending && <li className="text-xs text-slate-500" aria-hidden="true"><Loader2 size={14} className="inline animate-spin" /> …</li>}
         </ol>
       </div>
-      <form onSubmit={submit} className="flex gap-2" data-testid="wa-test-form">
+      <form onSubmit={submit} noValidate className="flex gap-2" data-testid="wa-test-form">
         <label className={`btn-secondary min-h-11 sm:min-h-0 cursor-pointer ${!who || send.isPending ? 'pointer-events-none opacity-60' : ''}`} title="Send a photo or file (the message box is its caption)">
           <Paperclip size={15} aria-hidden="true" /><span className="sr-only">Attach a photo or file</span>
           <input type="file" className="sr-only" accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,image/*,application/pdf" onChange={attach} disabled={!who || send.isPending} data-testid="wa-test-attach" />
         </label>
         <label htmlFor="wa-test-text" className="sr-only">Message</label>
-        <input id="wa-test-text" className="input flex-1 min-h-11 sm:min-h-0" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} disabled={!who}
+        <input id="wa-test-text" className="input flex-1 min-w-0 min-h-11 sm:min-h-0" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} disabled={!who}
           placeholder={who ? 'Type a message' : 'Choose an employee first'} autoComplete="off" data-testid="wa-test-text" />
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={!who || !text.trim() || send.isPending} data-testid="wa-test-send">
           {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send
@@ -374,7 +375,7 @@ function Conversations() {
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the conversations" testId="wa-conv-error" />
-      ) : !list.length ? <p className="text-sm text-slate-500">No messages from workers yet.</p> : (
+      ) : !list.length ? <EmptyState icon={MessageSquare} title="No Messages Yet" text="Messages from workers show up here." compact testid="wa-conv-empty" /> : (
         <div className="grid gap-3 md:grid-cols-[16rem_1fr]">
           <ul className="space-y-1 md:max-h-[28rem] md:overflow-y-auto" aria-label="Numbers">
             {list.map((c) => (
@@ -398,7 +399,7 @@ function Conversations() {
                         <span>{m.direction === 'in' ? 'Worker' : 'Reply'} · {fmtAt(m.at)}</span>
                         <span className={`px-1.5 py-0.5 rounded-full font-medium ${TONE[m.status] || 'bg-slate-100 text-slate-700'}`}>{m.status}</span>
                       </p>
-                      {m.status === 'failed' && m.error && <p className="text-xs text-red-700">{m.error}</p>}
+                      {m.status === 'failed' && m.error && <p className="text-xs text-red-700 [overflow-wrap:anywhere]">{m.error}</p>}
                     </div>
                   </li>
                 ))}

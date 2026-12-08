@@ -5,6 +5,7 @@ import { FileCheck2, CheckCircle2, XCircle, Loader2, CalendarClock, ExternalLink
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 import { fmtDay } from '../components/journeyCommon'
 import {
   useVerify, RejectForm, ExpiryBadge, DocFacts, FileButton, sourceText,
@@ -37,7 +38,7 @@ function QueueRow({ d }) {
       {d.notes && <p className="text-xs text-slate-600 break-words">Note: {d.notes}</p>}
       {d.file ? (
         <div className="flex flex-col sm:flex-row gap-2">
-          <FileButton url={d.file.url} name={d.file.name} title={`${d.label}: ${e.name || ''}`} label="Look at the file" testid={`dc-view-${d.id}`} />
+          <FileButton url={d.file.url} name={d.file.name} title={`${d.label}: ${e.name || ''}`} label="Look at the File" testid={`dc-view-${d.id}`} />
         </div>
       ) : <p className="text-xs text-amber-800 flex items-center gap-1.5"><ShieldAlert size={13} aria-hidden="true" /> No file attached</p>}
       {rejecting ? (
@@ -65,10 +66,8 @@ function Queue() {
   const rows = q.data || []
   if (!rows.length) {
     return (
-      <div className="card p-8 text-center" data-testid="dc-empty">
-        <CheckCircle2 size={28} className="mx-auto text-emerald-500" aria-hidden="true" />
-        <p className="mt-2 font-medium text-slate-900">Nothing to check</p>
-        <p className="text-sm text-slate-500">When someone adds or renews a document, it shows here.</p>
+      <div className="card">
+        <EmptyState icon={CheckCircle2} testid="dc-empty" title="Nothing to Check" text="When someone adds or renews a document, it shows here." />
       </div>
     )
   }
@@ -99,10 +98,9 @@ function Expiring() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the list" testId="dc-expiring-error" />
       ) : !rows.length ? (
-        <div className="card p-8 text-center" data-testid="dc-expiring-empty">
-          <CalendarClock size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">Nothing expiring</p>
-          <p className="text-sm text-slate-500">No document of an active employee expires within {days} days.</p>
+        <div className="card">
+          <EmptyState icon={CalendarClock} testid="dc-expiring-empty" title="Nothing Expiring"
+            text={`No document of an active employee expires within ${days} days. Choose a longer period to look further ahead.`} />
         </div>
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="dc-expiring-list">
@@ -130,20 +128,20 @@ function Expiring() {
 
 export default function DocumentsCheck() {
   const [params, setParams] = useSearchParams()
-  const tabs = [['queue', 'To check', FileCheck2], ['expiring', 'Expiring', CalendarClock]]
+  const tabs = [['queue', 'To Check', FileCheck2], ['expiring', 'Expiring', CalendarClock]]
   const tab = params.get('tab') === 'expiring' ? 'expiring' : 'queue'
   return (
     <div className="space-y-4 max-w-4xl" data-testid="docscheck-page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><FileCheck2 size={22} className="text-brand-600" aria-hidden="true" /> Check documents</h1>
+          <h1 className="page-title flex items-center gap-2"><FileCheck2 size={22} className="text-brand-600" aria-hidden="true" /> Check Documents</h1>
           <p className="text-sm text-slate-500 mt-0.5">Look at each file. Verify it when it matches, or reject it with a reason the person sees.</p>
         </div>
         <Link to="/employees" className="inline-flex items-center gap-1.5 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
           <ExternalLink size={14} aria-hidden="true" /> Add a document for someone: open their profile
         </Link>
       </div>
-      <div className="flex border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Check documents">
+      <div className="flex border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Check documents">
         {tabs.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`dc-tab-${key}`}
             onClick={() => setParams(key === 'queue' ? {} : { tab: key }, { replace: true })}

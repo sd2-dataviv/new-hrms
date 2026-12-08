@@ -5,6 +5,7 @@ import { Inbox as InboxIcon, Check, X, Loader2, ExternalLink, AlertTriangle, Che
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import { fmtDay } from '../components/journeyCommon'
 import { errorText } from '../services/errors'
@@ -20,7 +21,7 @@ import { useAuth } from '../context/AuthContext'
 const ACTIONABLE = ['leave', 'overtime', 'correction', 'access_request', 'probation_decision', 'expense', 'travel', 'document', 'profile_change', 'review', 'pip', 'job_change']   // probation_decision: Phase 12; expense, travel: Phase 14 A; document: 14 D
 const FILTERS = [
   ['all', 'All'], ['leave', 'Leave'], ['overtime', 'Overtime'], ['correction', 'Corrections'],
-  ['access_request', 'Access'], ['journey_task', 'Tasks'], ['probation', 'Reviews'], ['exit', 'Exits'], ['expense', 'Expenses'], ['travel', 'Travel'], ['help', 'Helpdesk'], ['policy', 'Policies'], ['document', 'Documents'], ['profile_change', 'Profiles'], ['job_change', 'Job changes'], ['pay_revision', 'Pay revisions'], ['review', 'Performance'], ['pip', 'PIPs'], ['survey', 'Surveys'], ['course', 'Courses due'], ['feed_report', 'Reported'], ['award_nomination', 'Awards'], ['okr_checkin', 'OKRs'], ['feedback_request', 'Feedback'], ['one_on_one', '1:1s'], ['reminders', 'Reminders'],
+  ['access_request', 'Access'], ['journey_task', 'Tasks'], ['probation', 'Reviews'], ['exit', 'Exits'], ['expense', 'Expenses'], ['travel', 'Travel'], ['help', 'Helpdesk'], ['policy', 'Policies'], ['document', 'Documents'], ['profile_change', 'Profiles'], ['job_change', 'Job Changes'], ['pay_revision', 'Pay Revisions'], ['review', 'Performance'], ['pip', 'PIPs'], ['survey', 'Surveys'], ['course', 'Courses Due'], ['feed_report', 'Reported'], ['award_nomination', 'Awards'], ['okr_checkin', 'OKRs'], ['feedback_request', 'Feedback'], ['one_on_one', '1:1s'], ['reminders', 'Reminders'],
 ]
 const TASK = 'journey_task'
 // Phase 13: a resignation. The manager's one action is labelled ("Acknowledge"); HR's items only open the exit.
@@ -138,7 +139,7 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
               <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${KIND_TONE[item.kind] || 'bg-slate-100 text-slate-600'}`}>
                 {KIND_LABEL[item.kind] || item.kind}
               </span>
-              <p className="text-sm font-medium text-slate-900">{item.title}</p>
+              <p className="text-sm font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{item.title}</p>
               {item.overdue && (
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700" data-testid={`inbox-overdue-${k}`}>Overdue</span>
               )}
@@ -189,7 +190,7 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
           ) : canDone ? (
             <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy}
               aria-label={`Mark done ${item.title}`} onClick={() => onAct(item, 'done')}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Mark done
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Mark Done
             </button>
           ) : gone ? (
             <button type="button" className="btn-secondary px-3 py-1.5 text-xs" aria-label={`Dismiss ${item.title}`} onClick={() => onDismiss(k)}>
@@ -338,8 +339,8 @@ export default function Inbox() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="page-title flex items-center gap-2"><InboxIcon size={22} className="text-brand-600" /> Inbox</h1>
+        <div className="min-w-0">
+          <h1 className="page-title flex items-center gap-2"><InboxIcon size={22} className="text-brand-600" aria-hidden="true" /> Inbox</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             <span data-testid="inbox-total">{counts.total || 0} waiting</span>
             {counts.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="inbox-overdue-count">{counts.overdue} overdue</span></>}
@@ -372,11 +373,8 @@ export default function Inbox() {
       {isLoading ? <LoadingSpinner /> : isError ? (
         <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the inbox" testId="inbox-load-error" />
       ) : shown.length === 0 ? (
-        <div className="card p-10 text-center" data-testid="inbox-empty">
-          <CheckCircle2 size={28} className="mx-auto text-emerald-500" />
-          <p className="mt-2 font-medium text-slate-900">Nothing waiting for you</p>
-          <p className="text-sm text-slate-500">{filter === 'all' ? 'New requests from your team show up here.' : 'Nothing of this kind right now.'}</p>
-        </div>
+        <div className="card"><EmptyState icon={CheckCircle2} title="Nothing Waiting for You" testid="inbox-empty"
+          text={filter === 'all' ? 'New requests from your team show up here.' : 'Nothing of this kind right now.'} /></div>
       ) : (
         <div className="card overflow-hidden">
           {selectable.length > 0 && (
@@ -387,20 +385,20 @@ export default function Inbox() {
                 Select all
               </label>
               {chosen.length > 0 && chosenNeedNote && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <label htmlFor="inbox-bulk-note" className="text-xs text-slate-500">Reason for rejecting (optional)</label>
-                  <input id="inbox-bulk-note" className="input py-1 text-sm w-48" maxLength={300} value={bulkNote}
+                  <input id="inbox-bulk-note" className="input py-1 text-sm w-full sm:w-48" maxLength={300} value={bulkNote}
                     onChange={(e) => setBulkNote(e.target.value)} />
                 </div>
               )}
-              <div className="flex gap-2 ms-auto">
+              <div className="flex flex-wrap gap-2 ms-auto">
                 <button type="button" className="btn-secondary px-3 py-1.5 text-xs" data-testid="bulk-reject"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('reject')}>
-                  {bulkRunning === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Reject selected ({chosen.length})
+                  {bulkRunning === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Reject Selected ({chosen.length})
                 </button>
                 <button type="button" className="btn-primary px-3 py-1.5 text-xs" data-testid="bulk-approve"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('approve')}>
-                  {bulkRunning === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve selected ({chosen.length})
+                  {bulkRunning === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve Selected ({chosen.length})
                 </button>
               </div>
             </div>

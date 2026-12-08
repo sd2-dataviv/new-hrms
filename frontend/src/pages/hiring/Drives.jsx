@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus, Pencil } from 'lucide-react'
+import { Loader2, Plus, Pencil, Ticket } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../../services/validate'
 import { Modal } from '../../components/salaryCommon'
-import { fmtDay, todayIso, errProps } from '../../components/journeyCommon'
+import { fmtDay, todayIso } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
-import { Badge, Field, Empty, cap, useSites, useVacancyList, numOrNull } from '../../components/hiringCommon'
+import { Badge, Field, cap, useSites, useVacancyList, numOrNull } from '../../components/hiringCommon'
+import { req } from './interviewCommon'
 
 export const DRIVE_STATUS = { planned: ['Planned', 'blue'], running: ['Running', 'green'], done: ['Done', 'slate'], cancelled: ['Cancelled', 'slate'] }
 export function DriveBadge({ status, testid }) {
@@ -18,21 +21,39 @@ export function DriveBadge({ status, testid }) {
 }
 
 const FIELDS = ['location_id', 'title', 'vacancy_ids', 'day', 'starts', 'ends', 'capacity', 'venue', 'status']
+// DriveIn / DriveUpdate limits (routers/interviews.py)
+const driveRules = (v, isNew) => ({
+  ...(isNew ? { location_id: { required: true, requiredText: 'Choose a site' } } : {}),
+  title: { required: true, requiredText: 'Give the drive a title', min: 2, max: 150 },
+  day: { required: true, requiredText: 'Pick the day' },
+  starts: { required: true, requiredText: 'Pick the start time' },
+  ends: { required: true, requiredText: 'Pick the end time', after: [v.starts, 'The end must be after the start'] },
+  capacity: { number: true, integer: true, minNum: 1, maxNum: 5000 },
+  venue: { max: 300 },
+})
 
 /* Make or change a walk-in drive */
 export function DriveDialog({ drive, onClose, onSaved }) {
   const qc = useQueryClient()
   const sites = useSites()
   const vacs = useVacancyList({})
-  const [v, setV] = useState(() => drive
+  const [start] = useState(() => drive
     ? { location_id: drive.location_id, title: drive.title, vacancy_ids: drive.vacancy_ids || [], day: drive.day, starts: drive.starts, ends: drive.ends, capacity: drive.capacity, venue: drive.venue || '', status: drive.status }
     : { location_id: '', title: '', vacancy_ids: [], day: todayIso(), starts: '09:00', ends: '17:00', capacity: 100, venue: '', status: 'planned' })
+  const [v, setV] = useState(start)
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
   const set = (k) => (e) => { setV((x) => ({ ...x, [k]: e.target.value })); setErrs((x) => ({ ...x, [k]: '' })); setErr('') }
   const site = (sites.data || []).find((s) => s.id === Number(v.location_id))
   const choices = (vacs.data || []).filter((x) => (!site || x.entity_id === site.entity_id) && (!['closed', 'filled'].includes(x.status) || v.vacancy_ids.includes(x.id)))
   const toggle = (id) => setV((x) => ({ ...x, vacancy_ids: x.vacancy_ids.includes(id) ? x.vacancy_ids.filter((y) => y !== id) : [...x.vacancy_ids, id] }))
+  const close = () => confirmDiscard(JSON.stringify(v) !== JSON.stringify(start)) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const es = checkForm(v, driveRules(v, !drive))
+    if (Object.keys(es).length) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => {
       const body = { title: v.title.trim(), vacancy_ids: v.vacancy_ids, day: v.day, starts: v.starts, ends: v.ends, capacity: numOrNull(v.capacity) ?? 100, venue: v.venue.trim() || null }
@@ -40,25 +61,25 @@ export function DriveDialog({ drive, onClose, onSaved }) {
         : api.post('/api/recruit/interviews/drives', { ...body, location_id: Number(v.location_id) })).then((r) => r.data)
     },
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring', 'drives'] }); qc.invalidateQueries({ queryKey: ['hiring', 'drive'] }); toast.success(drive ? 'Drive saved' : 'Drive made'); onSaved?.(d); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not save the drive'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not save the drive'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
   const f = (k, label, input, hint) => <Field id={`dr-${k}`} label={label} hint={hint} error={errs[k]}>{input}</Field>
   return (
-    <Modal title={drive ? `Edit ${drive.title}` : 'New walk-in drive'} titleId="drive-title" onClose={onClose} testid="drive-dialog" wide>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {f('location_id', 'Site', (
-            <select id="dr-location_id" className="input" required value={v.location_id} onChange={(e) => { set('location_id')(e); setV((x) => ({ ...x, vacancy_ids: [] })) }} disabled={!!drive} data-testid="drive-site" {...errProps('dr-location_id', errs.location_id)}>
+    <Modal title={drive ? `Edit ${drive.title}` : 'New Walk-in Drive'} titleId="drive-title" onClose={close} testid="drive-dialog" wide>
+      <form className="space-y-3" noValidate onSubmit={submit}>
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-3">
+          {f('location_id', drive ? 'Site' : req('Site'), (
+            <select id="dr-location_id" className="input" value={v.location_id} onChange={(e) => { set('location_id')(e); setV((x) => ({ ...x, vacancy_ids: [] })) }} disabled={!!drive} data-testid="drive-site" {...invalidProps('dr-location_id', errs.location_id)}>
               <option value="">Choose…</option>
               {(sites.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           ), drive ? 'fixed' : undefined)}
-          <div className="sm:col-span-2">{f('title', 'Title', <input id="dr-title" className="input" required minLength={2} maxLength={150} value={v.title} onChange={set('title')} placeholder="CNC operators walk-in" data-testid="drive-title" {...errProps('dr-title', errs.title)} />)}</div>
-          {f('day', 'Day', <input id="dr-day" type="date" className="input" required value={v.day} onChange={set('day')} data-testid="drive-day" {...errProps('dr-day', errs.day)} />)}
-          {f('starts', 'Starts', <input id="dr-starts" type="time" className="input" required value={v.starts} onChange={set('starts')} {...errProps('dr-starts', errs.starts)} />, 'site time')}
-          {f('ends', 'Ends', <input id="dr-ends" type="time" className="input" required value={v.ends} onChange={set('ends')} {...errProps('dr-ends', errs.ends)} />, 'site time')}
-          {f('capacity', 'Tokens at most', <input id="dr-capacity" type="number" min="1" max="5000" className="input" value={v.capacity} onChange={set('capacity')} {...errProps('dr-capacity', errs.capacity)} />)}
-          <div className="sm:col-span-2">{f('venue', 'Venue', <input id="dr-venue" className="input" maxLength={300} value={v.venue} onChange={set('venue')} placeholder="Gate 2, training hall" />, 'optional')}</div>
+          <div className="sm:col-span-2">{f('title', req('Title'), <input id="dr-title" className="input" minLength={2} maxLength={150} value={v.title} onChange={set('title')} placeholder="CNC operators walk-in" data-testid="drive-title" {...invalidProps('dr-title', errs.title)} />)}</div>
+          {f('day', req('Day'), <input id="dr-day" type="date" className="input" value={v.day} onChange={set('day')} data-testid="drive-day" {...invalidProps('dr-day', errs.day)} />)}
+          {f('starts', req('Starts'), <input id="dr-starts" type="time" className="input" value={v.starts} onChange={set('starts')} {...invalidProps('dr-starts', errs.starts)} />, 'site time')}
+          {f('ends', req('Ends'), <input id="dr-ends" type="time" className="input" value={v.ends} onChange={set('ends')} {...invalidProps('dr-ends', errs.ends)} />, 'site time')}
+          {f('capacity', 'Tokens at most', <input id="dr-capacity" type="number" min="1" max="5000" step="1" inputMode="numeric" className="input" value={v.capacity} onChange={set('capacity')} {...invalidProps('dr-capacity', errs.capacity)} />)}
+          <div className="sm:col-span-2">{f('venue', 'Venue', <input id="dr-venue" className="input" maxLength={300} value={v.venue} onChange={set('venue')} placeholder="Gate 2, training hall" {...invalidProps('dr-venue', errs.venue)} />, 'optional')}</div>
           {drive && f('status', 'Status', (
             <select id="dr-status" className="input" value={v.status} onChange={set('status')} data-testid="drive-status">
               {Object.entries(DRIVE_STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
@@ -72,18 +93,18 @@ export function DriveDialog({ drive, onClose, onSaved }) {
               {choices.map((x) => (
                 <li key={x.id}>
                   <label className="flex items-center gap-2 rounded-md border border-slate-200 px-2.5 min-h-10 text-sm cursor-pointer">
-                    <input type="checkbox" checked={v.vacancy_ids.includes(x.id)} onChange={() => toggle(x.id)} /> {x.title} <span className="font-mono text-xs text-slate-500" dir="ltr">{x.code}</span>
+                    <input type="checkbox" checked={v.vacancy_ids.includes(x.id)} onChange={() => toggle(x.id)} /> <span className="min-w-0 [overflow-wrap:anywhere]">{x.title} <span className="font-mono text-xs text-slate-500" dir="ltr">{x.code}</span></span>
                   </label>
                 </li>
               ))}
             </ul>
           )}
-          {errs.vacancy_ids && <p className="text-xs text-red-700 mt-1" role="alert">{errs.vacancy_ids}</p>}
+          {errs.vacancy_ids && <p className="field-error" role="alert">{errs.vacancy_ids}</p>}
         </fieldset>
         <FormError text={err} />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={save.isPending || !v.location_id} data-testid="drive-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="drive-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : 'Save'}</button>
         </div>
       </form>
     </Modal>
@@ -109,13 +130,15 @@ export default function Drives() {
           </select>
         </div>
         <label className="flex items-center gap-2 text-sm min-h-10"><input type="checkbox" checked={past} onChange={(e) => setPast(e.target.checked)} data-testid="drives-past" /> Show past drives</label>
-        <button type="button" className="btn-primary ms-auto" onClick={() => setEditing('new')} data-testid="drive-new"><Plus size={16} /> New drive</button>
+        <button type="button" className="btn-primary ms-auto" onClick={() => setEditing('new')} data-testid="drive-new"><Plus size={16} /> New Drive</button>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : rows.length === 0 ? (
-        <Empty testid="drives-empty">No walk-in drives{past ? '' : ' coming up'}. A drive gives numbered tokens at the gate and keeps the queue.</Empty>
+        <div className="card"><EmptyState icon={Ticket} testid="drives-empty" title={past ? 'No Walk-in Drives' : 'No Walk-in Drives Coming Up'}
+          text="A drive gives numbered tokens at the gate and keeps the queue. Plan one with New Drive."
+          action={<button type="button" className="btn-secondary" onClick={() => setEditing('new')}><Plus size={16} /> New Drive</button>} /></div>
       ) : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm min-w-[820px]" data-testid="drives-table">
+          <table className="w-full min-w-[820px] text-sm" data-testid="drives-table">
             <thead className="table-head"><tr>
               {['Day', 'Drive', 'Site', 'Time', 'Tokens', 'Status', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-3 text-start font-medium">{h}</th>)}
             </tr></thead>
@@ -124,8 +147,8 @@ export default function Drives() {
                 <tr key={d.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => navigate(`/hiring/drives/${d.id}`)} data-testid="drive-row">
                   <td className="px-4 py-3 whitespace-nowrap">{fmtDay(d.day)}</td>
                   <td className="px-4 py-3">
-                    <Link to={`/hiring/drives/${d.id}`} className="font-medium text-slate-900 hover:text-brand-700" onClick={(e) => e.stopPropagation()}>{d.title}</Link>
-                    {(d.venue || (d.vacancies || []).length > 0) && <div className="text-xs text-slate-500">{[d.venue, (d.vacancies || []).map((x) => x.title).join(', ')].filter(Boolean).join(' · ')}</div>}
+                    <Link to={`/hiring/drives/${d.id}`} className="font-medium text-slate-900 hover:text-brand-700 [overflow-wrap:anywhere]" onClick={(e) => e.stopPropagation()}>{d.title}</Link>
+                    {(d.venue || (d.vacancies || []).length > 0) && <div className="text-xs text-slate-500 max-w-xs [overflow-wrap:anywhere]">{[d.venue, (d.vacancies || []).map((x) => x.title).join(', ')].filter(Boolean).join(' · ')}</div>}
                   </td>
                   <td className="px-4 py-3 text-slate-600">{d.location || '—'}</td>
                   <td className="px-4 py-3 tabular-nums whitespace-nowrap"><span dir="ltr">{d.starts}–{d.ends}</span>{d.timezone && <div className="text-xs text-slate-400">{d.timezone}</div>}</td>

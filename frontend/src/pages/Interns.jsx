@@ -11,11 +11,15 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
 import { fmtDay, fmtWhen, todayIso, addDays } from '../components/journeyCommon'
 import { ReviewChip, relDays } from '../components/ProbationCard'
 import {
   OPEN, isOpen, TrackChip, InternStatusChip, GoalChip, GOAL_OUTCOMES, reviewKind, first, stipendText, money, EndLine, NextReview,
   invalidateInterns, StartInternship, useActivePeople, MentorSelect, parseStipend, useInternshipsAll, MyInternship,
+  endDateRule, STIPEND_RULE, STIPEND_MAX,
 } from '../components/InternshipCard'
 
 /* Internships and apprenticeships.
@@ -25,7 +29,7 @@ import {
 
 const TABS = [
   ['open', 'Open', Users],
-  ['ending', 'Ending soon', CalendarClock],
+  ['ending', 'Ending Soon', CalendarClock],
   ['apprentices', 'Apprentices', Hammer],
   ['ended', 'Ended', Archive],
 ]
@@ -36,10 +40,10 @@ const TAB_PARAMS = {
   ended: { status: 'ended' },
 }
 const EMPTY = {
-  open: 'No internship or apprenticeship is running.',
-  ending: 'No internship ends in the next 30 days.',
-  apprentices: 'No apprentice right now.',
-  ended: 'No internship has ended yet.',
+  open: ['No Interns Yet', 'No internship or apprenticeship is running.'],
+  ending: ['Nothing Ending Soon', 'No internship ends in the next 30 days.'],
+  apprentices: ['No Apprentices', 'No apprentice right now.'],
+  ended: ['Nothing Ended Yet', 'No internship has ended yet.'],
 }
 const RATINGS = [['learning', 'Learning'], ['quality', 'Quality of work'], ['attitude', 'Attitude'], ['attendance', 'Attendance']]
 const SCALE = [[1, 'Poor'], [2, 'Fair'], [3, 'Good'], [4, 'Very good'], [5, 'Excellent']]
@@ -137,7 +141,7 @@ export default function Interns() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-title flex items-center gap-2"><GraduationCap size={22} className="text-brand-600" /> Interns &amp; apprentices</h1>
+          <h1 className="page-title flex items-center gap-2"><GraduationCap size={22} className="text-brand-600" /> Interns &amp; Apprentices</h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {isHR ? 'Everyone on an internship or apprenticeship: dates, mentors, reviews and the certificate.'
               : 'The interns you mentor or manage: the reviews are yours to fill in.'}
@@ -150,14 +154,14 @@ export default function Interns() {
             </Link>
             {!starting && (
               <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setStarting(true)} data-testid="intern-start">
-                <Plus size={15} aria-hidden="true" /> Start an internship
+                <Plus size={15} aria-hidden="true" /> Start an Internship
               </button>
             )}
           </div>
         )}
       </div>
       {isHR && starting && <StartInternship idPrefix="is" onDone={() => setStarting(false)} onCancel={() => setStarting(false)} />}
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Interns">
+      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Interns">
         {TABS.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`intern-tab-${key}`} onClick={() => setParams({ tab: key })}
             className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
@@ -172,14 +176,13 @@ export default function Interns() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the internships" testId="intern-list-error" />
       ) : items.length === 0 && !stale ? (
-        <div className="card p-8 text-center space-y-1" data-testid="intern-empty">
-          <GraduationCap size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="text-sm text-slate-600">{EMPTY[tab]}</p>
-          {isHR && tab === 'open' && !starting && (
-            <button type="button" className="text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" onClick={() => setStarting(true)}>
-              Start an internship
-            </button>
-          )}
+        <div className="card">
+          <EmptyState icon={GraduationCap} title={EMPTY[tab][0]} text={EMPTY[tab][1]} testid="intern-empty"
+            action={isHR && tab === 'open' && !starting ? (
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setStarting(true)}>
+                <Plus size={15} aria-hidden="true" /> Start an Internship
+              </button>
+            ) : null} />
         </div>
       ) : (
         <ul className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 ${stale ? 'opacity-60' : ''}`} data-testid="intern-list" aria-busy={stale || undefined}>
@@ -201,7 +204,7 @@ function AttendanceTiles({ a, testid = 'ir-attendance' }) {
   return (
     <div className="space-y-1.5" data-testid={testid}>
       <p className="text-xs text-slate-500">Attendance {a.from ? `${fmtDay(a.from)} – ${fmtDay(a.to)}` : ''}</p>
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {tiles.map(([label, v, tone]) => (
           <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-center">
             <p className={`text-base font-semibold ${tone}`}>{v ?? 0}</p>
@@ -244,7 +247,7 @@ function ChoiceRow({ id, label, choices, value, onChange, error, cols = 'grid-co
           )
         })}
       </div>
-      {error && <p id={`${id}-error`} className="text-xs text-red-600 mt-1">{error}</p>}
+      {error && <p id={`${id}-error`} className="field-error" role="alert">{error}</p>}
     </div>
   )
 }
@@ -267,25 +270,27 @@ function ReviewForm({ d, r, onClose }) {
       onClose(true)
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      const text = errorText(e, 'Could not save the review')
-      setErrors(Object.keys(f).length ? f : { form: text })
-      toast.error(text)
+      const shown = (k) => k === 'comment' || k === 'ratings' || k === 'goals' || k.startsWith('ratings.') || k.startsWith('goals.')
+      const r = splitErrors(e, shown, 'Could not save the review')
+      setErrors({ ...r.fields, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const clear = (k) => setErrors((x) => ({ ...x, [k]: undefined, form: undefined }))
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    // ReviewIn: comment up to 1000; services/internship.py: every rating, and every goal on the final
+    const errs = checkForm({ comment }, { comment: { max: 1000, label: 'Comment' } })
     for (const [k, label] of RATINGS) if (!ratings[k]) errs[`ratings.${k}`] = `Rate ${label.toLowerCase()} from 1 to 5`
     if (final) for (const g of goals) if (!marks[String(g.id)]) errs[`goals.${g.id}`] = 'Mark this goal (the final review needs every goal)'
-    if (comment.length > 1000) errs.comment = 'At most 1000 characters'
     setErrors(errs)
     if (Object.keys(errs).length) {
       const firstRating = RATINGS.find(([k]) => errs[`ratings.${k}`])?.[0]
       const firstGoal = goals.find((g) => errs[`goals.${g.id}`])
       const sel = firstRating ? `[data-testid="ir-rate-${firstRating}"] [tabindex="0"]` : firstGoal ? `[data-testid="ir-goal-${firstGoal.id}"] [tabindex="0"]` : null
       if (sel) document.querySelector(sel)?.focus()
+      else focusFirstError()
       return
     }
     save.mutate({ ratings, goals: marks, comment: comment.trim() || null })
@@ -310,7 +315,7 @@ function ReviewForm({ d, r, onClose }) {
               onChange={(v) => { setMarks((x) => ({ ...x, [String(g.id)]: v })); clear(`goals.${g.id}`); clear('goals') }}
               error={errors[`goals.${g.id}`]} />
           ))}
-          {errors.goals && <p className="text-xs text-red-600">{errors.goals}</p>}
+          {errors.goals && <p className="field-error" role="alert">{errors.goals}</p>}
         </fieldset>
       ) : (
         <p className="text-xs text-slate-500" data-testid="ir-no-goals">No learning goals set. Add them in the Goals card to mark them here.</p>
@@ -322,14 +327,14 @@ function ReviewForm({ d, r, onClose }) {
           onChange={(e) => { setComment(e.target.value); clear('comment') }}
           aria-invalid={errors.comment ? true : undefined} aria-describedby={errors.comment ? 'ir-comment-error' : 'ir-comment-count'} />
         <p id="ir-comment-count" className="text-[11px] text-slate-400 text-end">{comment.length}/1000</p>
-        {errors.comment && <p id="ir-comment-error" className="text-xs text-red-600 mt-1">{errors.comment}</p>}
+        {errors.comment && <p id="ir-comment-error" className="field-error" role="alert">{errors.comment}</p>}
       </div>
       <p className="text-xs text-slate-500">The attendance from the start to the due day is added when you submit.</p>
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid="ir-form-error">{errors.form}</p>}
+      <FormError text={errors.form} testid="ir-form-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => onClose(false)} data-testid="ir-review-cancel">Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="ir-review-submit">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Submit the review
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Submit the Review'}
         </button>
       </div>
     </form>
@@ -390,7 +395,7 @@ function ReviewsCard({ d, own }) {
       {wantedReview && wantedReview.status === 'open' && !own && !d.can_review && (
         <p className="text-sm text-slate-600" role="note">Only the mentor or HR fills in this review.</p>
       )}
-      {!reviews.length ? <p className="text-sm text-slate-500" data-testid="ir-no-reviews">No review planned yet. Reviews are planned once the end date is set.</p> : (
+      {!reviews.length ? <EmptyState compact icon={CalendarClock} title="No Reviews Planned Yet" text="Reviews are planned once the end date is set." testid="ir-no-reviews" /> : (
         <ol className="relative border-s border-slate-200 ms-2 space-y-3">
           {reviews.map((r) => {
             const filling = !own && d.can_review && r.status === 'open' && String(r.id) === wanted
@@ -406,7 +411,7 @@ function ReviewsCard({ d, own }) {
                   </span>
                   {!own && d.can_review && r.status === 'open' && !filling && (
                     <button type="button" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline"
-                      onClick={() => setReviewParam(r.id)} data-testid={`ir-review-fill-${r.id}`}>Fill in</button>
+                      onClick={() => setReviewParam(r.id)} data-testid={`ir-review-fill-${r.id}`}>Fill In</button>
                   )}
                   {!own && r.status === 'submitted' && (
                     <button type="button" className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline"
@@ -446,19 +451,24 @@ function GoalsCard({ d, own }) {
     },
     onError: (e) => {
       const f = fieldErrors(e)
-      setError(f.goals || Object.values(f)[0] || errorText(e, 'Could not save the goals'))
+      const text = errorText(e, 'Could not save the goals')
+      setError(f.goals || Object.values(f)[0] || text)
+      toast.error(text)
+      focusFirstError()
     },
   })
   const startEdit = () => { setText(goals.map((g) => g.title).join('\n')); setError(''); setEditing(true) }
   const submit = (e) => {
     e.preventDefault()
+    // services/internship.py set_goals: 1 to 8, each once (the server cuts each to 200)
+    const bad = (m) => { setError(m); focusFirstError() }
     const list = text.split('\n').map((s) => s.trim()).filter(Boolean)
-    if (list.length < 1) return setError('Write at least one goal, one a line.')
-    if (list.length > 8) return setError(`At most 8 goals (you wrote ${list.length}).`)
-    if (list.some((s) => s.length > 200)) return setError('Each goal at most 200 characters.')
+    if (list.length < 1) return bad('Write at least one goal, one a line.')
+    if (list.length > 8) return bad(`At most 8 goals (you wrote ${list.length}).`)
+    if (list.some((s) => s.length > 200)) return bad('Each goal at most 200 characters.')
     const seen = new Set()
     for (const s of list) {
-      if (seen.has(s.toLowerCase())) return setError(`"${s}" is written twice. Each goal once.`)
+      if (seen.has(s.toLowerCase())) return bad(`"${s}" is written twice. Each goal once.`)
       seen.add(s.toLowerCase())
     }
     setError('')
@@ -469,32 +479,33 @@ function GoalsCard({ d, own }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="ir-goals-title" data-testid="ir-goals">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="ir-goals-title" className="section-title mb-0">Learning goals</h2>
+        <h2 id="ir-goals-title" className="section-title mb-0">Learning Goals</h2>
         {canEdit && !editing && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 px-3 py-1.5 text-xs" onClick={startEdit} data-testid="ir-goals-edit">
-            <Pencil size={13} aria-hidden="true" /> {goals.length ? 'Edit goals' : 'Add goals'}
+            <Pencil size={13} aria-hidden="true" /> {goals.length ? 'Edit Goals' : 'Add Goals'}
           </button>
         )}
       </div>
       {editing ? (
         <form onSubmit={submit} noValidate className="space-y-2" data-testid="ir-goals-form">
-          <label htmlFor="ir-goals-text" className="label">One goal a line (1 to 8)</label>
+          <label htmlFor="ir-goals-text" className="label label-req">One goal a line (1 to 8)</label>
           <textarea id="ir-goals-text" rows={6} className="input" value={text} data-testid="ir-goals-text"
             placeholder={'e.g. Run the lathe safely on their own\nRead a drawing and measure parts'}
             onChange={(e) => { setText(e.target.value); setError('') }}
             aria-invalid={error ? true : undefined} aria-describedby={error ? 'ir-goals-error' : 'ir-goals-count'} />
           <p id="ir-goals-count" className={`text-[11px] text-end ${lines > 8 ? 'text-red-600' : 'text-slate-400'}`}>{lines}/8</p>
-          {error && <p id="ir-goals-error" className="text-xs text-red-600" role="alert">{error}</p>}
+          {error && <p id="ir-goals-error" className="field-error" role="alert">{error}</p>}
           <p className="text-xs text-slate-500">A goal kept with the same words keeps its mark.</p>
           <div className="flex flex-col-reverse sm:flex-row gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setEditing(false)}>Cancel</button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="ir-goals-save">
-              {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save goals
+              {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Goals'}
             </button>
           </div>
         </form>
       ) : !goals.length ? (
-        <p className="text-sm text-slate-500" data-testid="ir-goals-empty">{canEdit ? 'No goals yet. Add 1 to 8 things to learn; the final review marks each one.' : 'No goals yet.'}</p>
+        <EmptyState compact icon={Award} title="No Goals Yet" testid="ir-goals-empty"
+          text={canEdit ? 'Add 1 to 8 things to learn; the final review marks each one.' : 'The mentor or HR sets the learning goals.'} />
       ) : (
         <ul className="space-y-1.5">
           {goals.map((g) => (
@@ -599,51 +610,51 @@ function EditPanel({ d, onDone }) {
   const extending = !!(d.end_date && form.end_date && form.end_date > d.end_date)
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    // UpdateIn + services/internship.py update: end today or later, after the start, at most 3 years; extending needs a reason
+    const changedEnd = (form.end_date || null) !== (d.end_date || null)
+    const errs = checkForm(form, {
+      ...(changedEnd ? { end_date: endDateRule(d.start_date, { minDate: todayIso(), minDateText: 'Today or later. To stop now, use Complete or End early.' }) } : {}),
+      ...(changedEnd && extending ? { reason: { required: true, requiredText: 'Say why it is extended (a few words).', min: 3, max: 300 } } : {}),
+      stipend: STIPEND_RULE,
+      ...(apprentice ? { trade: { max: 80, label: 'Trade' }, contract_no: { max: 60, label: 'Contract no.' } } : {}),
+    })
+    if (errs.reason && form.reason.trim().length < 3) errs.reason = 'Say why it is extended (a few words).'
+    if (errs.stipend && !String(errs.stipend).includes('or less')) errs.stipend = 'A number, 0 or more. Leave it empty for unpaid.'
     const body = {}
-    if ((form.end_date || null) !== (d.end_date || null)) {
-      if (form.end_date && form.end_date < todayIso()) errs.end_date = 'Today or later. To stop now, use Complete or End early.'
-      else if (form.end_date && form.end_date <= d.start_date) errs.end_date = 'The end is after the start.'
+    if (changedEnd) {
       body.end_date = form.end_date || null
-      if (extending) {
-        if (form.reason.trim().length < 3) errs.reason = 'Say why it is extended (a few words).'
-        body.reason = form.reason.trim()
-      }
+      if (extending) body.reason = form.reason.trim()
     }
     if ((form.mentor_id || '') !== (d.mentor ? String(d.mentor.id) : '')) body.mentor_id = form.mentor_id ? Number(form.mentor_id) : null
     const stipend = parseStipend(form.stipend)
-    if (Number.isNaN(stipend) || (stipend !== null && stipend < 0)) errs.stipend = 'A number, 0 or more. Leave it empty for unpaid.'
-    else if ((stipend || null) !== (d.stipend || null)) body.stipend = stipend || null
+    if (!errs.stipend && (stipend || null) !== (d.stipend || null)) body.stipend = stipend || null
     if (apprentice) {
       if (form.trade.trim() !== (d.trade || '')) body.trade = form.trade.trim() || null
       if (form.contract_no.trim() !== (d.contract_no || '')) body.contract_no = form.contract_no.trim() || null
-      if ((form.contract_registered_on || null) !== (d.contract_registered_on || null)) {
-        if (form.contract_registered_on && form.contract_registered_on > todayIso()) errs.contract_registered_on = 'Today or earlier.'
-        body.contract_registered_on = form.contract_registered_on || null
-      }
+      if ((form.contract_registered_on || null) !== (d.contract_registered_on || null)) body.contract_registered_on = form.contract_registered_on || null
     }
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     if (!Object.keys(body).length) { setErrors({ form: 'Nothing changed.' }); return }
     save.mutate(body, {
       onSuccess: () => { toast.success('Saved'); onDone() },
       onError: (er) => {
-        const f = fieldErrors(er)
-        const text = errorText(er, 'Could not save the changes')
-        setErrors(Object.keys(f).length ? f : { form: text })
-        toast.error(text)
+        const r = splitErrors(er, ['end_date', 'reason', 'mentor_id', 'stipend', 'trade', 'contract_no', 'contract_registered_on'], 'Could not save the changes')
+        setErrors({ ...r.fields, form: r.text })
+        toast.error(r.toast)
+        focusFirstError()
       },
     })
   }
-  const ep = (k) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `ir-edit-${k}-error` } : {})
-  const msg = (k) => errors[k] && <p id={`ir-edit-${k}-error`} className="text-xs text-red-600 mt-1">{errors[k]}</p>
+  const ep = (k) => invalidProps(`ir-edit-${k}`, errors[k])
+  const msg = (k) => errors[k] && <p id={`ir-edit-${k}-error`} className="field-error" role="alert">{errors[k]}</p>
 
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" data-testid="ir-edit-form">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label htmlFor="ir-edit-end_date" className="label">Ends</label>
-          <input id="ir-edit-end_date" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} value={form.end_date}
+          <input id="ir-edit-end_date" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} max={addDays(d.start_date, 3 * 365 + 1)} value={form.end_date}
             onChange={set('end_date')} data-testid="ir-edit-end" {...ep('end_date')} />
           {msg('end_date')}
         </div>
@@ -654,7 +665,7 @@ function EditPanel({ d, onDone }) {
         </div>
         {extending && (
           <div className="sm:col-span-2">
-            <label htmlFor="ir-edit-reason" className="label">Why is it extended?</label>
+            <label htmlFor="ir-edit-reason" className="label label-req">Why is it extended?</label>
             <input id="ir-edit-reason" className="input min-h-11 sm:min-h-0" maxLength={300} value={form.reason} placeholder="e.g. The college asked for 4 more weeks"
               onChange={set('reason')} data-testid="ir-edit-reason" {...ep('reason')} />
             {msg('reason')}
@@ -662,7 +673,7 @@ function EditPanel({ d, onDone }) {
         )}
         <div>
           <label htmlFor="ir-edit-stipend" className="label">Stipend a month</label>
-          <input id="ir-edit-stipend" type="number" inputMode="decimal" min={0} step="any" className="input min-h-11 sm:min-h-0" value={form.stipend}
+          <input id="ir-edit-stipend" type="number" inputMode="decimal" min={0} max={STIPEND_MAX} step="any" className="input min-h-11 sm:min-h-0" value={form.stipend}
             placeholder="Unpaid" onChange={set('stipend')} data-testid="ir-edit-stipend"
             aria-invalid={errors.stipend ? true : undefined} aria-describedby={errors.stipend ? 'ir-edit-stipend-error' : 'ir-edit-stipend-hint'} />
           {!errors.stipend && !parseStipend(form.stipend) && <p id="ir-edit-stipend-hint" className="text-xs text-amber-700 mt-1">Unpaid: no payslip is made.</p>}
@@ -683,7 +694,7 @@ function EditPanel({ d, onDone }) {
             </div>
             <div>
               <label htmlFor="ir-edit-contract_registered_on" className="label">Contract registered on</label>
-              <input id="ir-edit-contract_registered_on" type="date" className="input min-h-11 sm:min-h-0" max={todayIso()} value={form.contract_registered_on}
+              <input id="ir-edit-contract_registered_on" type="date" className="input min-h-11 sm:min-h-0" value={form.contract_registered_on}
                 onChange={set('contract_registered_on')} data-testid="ir-edit-registered" {...ep('contract_registered_on')} />
               {msg('contract_registered_on')}
             </div>
@@ -691,11 +702,11 @@ function EditPanel({ d, onDone }) {
         )}
       </div>
       {form.end_date !== (d.end_date || '') && <p className="text-xs text-slate-500">The reviews still to come are planned again from the new end date.</p>}
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid="ir-edit-error">{errors.form}</p>}
+      <FormError text={errors.form} testid="ir-edit-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="ir-edit-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Save changes
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Changes'}
         </button>
       </div>
     </form>
@@ -720,11 +731,11 @@ function CompletePanel({ d, onDone }) {
           {d.mentor ? ` You may want ${first(d.mentor.name)} to do it first.` : ''}
         </p>
       )}
-      {err && <p className="text-sm text-red-700" role="alert" data-testid="ir-complete-error">{err}</p>}
+      <FormError text={err} testid="ir-complete-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Not yet</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Not Yet</button>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={act.isPending} onClick={go} data-testid="ir-complete-confirm">
-          {act.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Award size={15} aria-hidden="true" />} Yes, complete
+          {act.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Award size={15} aria-hidden="true" />} Yes, Complete
         </button>
       </div>
     </div>
@@ -738,37 +749,39 @@ function EndPanel({ d, onDone }) {
   const [errors, setErrors] = useState({})
   const submit = (e) => {
     e.preventDefault()
-    if (reason.trim().length < 5) { setErrors({ reason: 'Say why it ends early (at least a few words).' }); return }
+    // EndIn: reason 5 to 500 characters
+    const m = checkForm({ reason }, { reason: { required: true, min: 5, max: 500 } }).reason
+    if (m) { setErrors({ reason: reason.trim().length < 5 ? 'Say why it ends early (at least a few words).' : m }); focusFirstError(); return }
     act.mutate({ reason: reason.trim(), certificate }, {
       onSuccess: () => { toast.success(certificate ? 'Ended early: the certificate is on Documents' : 'Ended early'); onDone() },
       onError: (er) => {
-        const f = fieldErrors(er)
-        const t = errorText(er, 'Could not end it')
-        setErrors(Object.keys(f).length ? f : { form: t })
-        toast.error(t)
+        const r = splitErrors(er, ['reason'], 'Could not end it')
+        setErrors({ ...r.fields, form: r.text })
+        toast.error(r.toast)
+        focusFirstError()
       },
     })
   }
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-red-200 bg-red-50/60 p-3 space-y-3" data-testid="ir-end-form">
       <div>
-        <label htmlFor="ir-end-reason" className="label">Why does it end early?</label>
+        <label htmlFor="ir-end-reason" className="label label-req">Why does it end early?</label>
         <textarea id="ir-end-reason" rows={2} maxLength={500} className="input" value={reason} data-testid="ir-end-reason"
           placeholder="e.g. Left to go back to college" onChange={(e) => { setReason(e.target.value); setErrors({}) }}
-          aria-invalid={errors.reason ? true : undefined} aria-describedby={errors.reason ? 'ir-end-reason-error' : undefined} />
-        {errors.reason && <p id="ir-end-reason-error" className="text-xs text-red-600 mt-1">{errors.reason}</p>}
+          {...invalidProps('ir-end-reason', errors.reason)} />
+        {errors.reason && <p id="ir-end-reason-error" className="field-error" role="alert">{errors.reason}</p>}
       </div>
       <label htmlFor="ir-end-certificate" className="flex items-center gap-2 text-sm text-slate-700 min-h-11 sm:min-h-0">
         <input id="ir-end-certificate" type="checkbox" checked={certificate} onChange={(e) => setCertificate(e.target.checked)} data-testid="ir-end-certificate" />
         Give a certificate (for the time done)
       </label>
       <p className="text-xs text-slate-600">It ends today. {first(d.employee?.name)}&apos;s open reviews are cancelled.</p>
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid="ir-end-error">{errors.form}</p>}
+      <FormError text={errors.form} testid="ir-end-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Cancel</button>
         <button type="submit" className="btn min-h-11 sm:min-h-0 justify-center bg-red-600 text-white shadow-sm hover:bg-red-700 focus-visible:ring-red-500/30"
           disabled={act.isPending} data-testid="ir-end-confirm">
-          {act.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />} End it now
+          {act.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />} End It Now
         </button>
       </div>
     </form>
@@ -780,30 +793,34 @@ function ConvertPanel({ d, onDone, onConverted }) {
   const [form, setForm] = useState({ joining_date: addDays(todayIso(), 1), designation: d.employee?.designation || '', department: d.employee?.department || '', employment_type: 'full_time' })
   const [errors, setErrors] = useState({})
   const set = (k) => (e) => { setForm((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined, form: undefined })) }
+  const mustType = (d.employee?.designation || '').trim().length < 2
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!form.joining_date) errs.joining_date = 'Choose the joining day.'
-    else if (form.joining_date < todayIso()) errs.joining_date = 'Today or later.'
+    // ConvertIn + services/internship.py convert: joining today or later; a job title (theirs if left empty)
+    const errs = checkForm(form, {
+      joining_date: { required: true, requiredText: 'Choose the joining day.', minDate: todayIso(), minDateText: 'Today or later.' },
+      designation: { required: mustType, requiredText: 'Type the job they are offered.', min: 2, max: 100, label: 'Designation' },
+      department: { max: 100, label: 'Department' },
+    })
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) { focusFirstError(); return }
     act.mutate({ joining_date: form.joining_date, designation: form.designation.trim() || null, department: form.department.trim() || null, employment_type: form.employment_type }, {
       onSuccess: (x) => { toast.success('Joiner created'); onConverted(x) },
       onError: (er) => {
-        const f = fieldErrors(er)
-        const t = errorText(er, 'Could not start the job offer')
-        setErrors(Object.keys(f).length ? f : { form: t })
-        toast.error(t)
+        const r = splitErrors(er, ['joining_date', 'employment_type', 'designation', 'department'], 'Could not start the job offer')
+        setErrors({ ...r.fields, form: r.text })
+        toast.error(r.toast)
+        focusFirstError()
       },
     })
   }
-  const ep = (k) => (errors[k] ? { 'aria-invalid': true, 'aria-describedby': `ir-convert-${k}-error` } : {})
-  const msg = (k) => errors[k] && <p id={`ir-convert-${k}-error`} className="text-xs text-red-600 mt-1">{errors[k]}</p>
+  const ep = (k) => invalidProps(`ir-convert-${k}`, errors[k])
+  const msg = (k) => errors[k] && <p id={`ir-convert-${k}-error`} className="field-error" role="alert">{errors[k]}</p>
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3" data-testid="ir-convert-form">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="ir-convert-joining_date" className="label">Joining day</label>
+          <label htmlFor="ir-convert-joining_date" className="label label-req">Joining day</label>
           <input id="ir-convert-joining_date" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} value={form.joining_date}
             onChange={set('joining_date')} data-testid="ir-convert-date" {...ep('joining_date')} />
           {msg('joining_date')}
@@ -817,7 +834,7 @@ function ConvertPanel({ d, onDone, onConverted }) {
           {msg('employment_type')}
         </div>
         <div>
-          <label htmlFor="ir-convert-designation" className="label">Designation <span className="font-normal text-slate-400">(optional)</span></label>
+          <label htmlFor="ir-convert-designation" className={`label ${mustType ? 'label-req' : ''}`}>Designation {!mustType && <span className="font-normal text-slate-400">(optional)</span>}</label>
           <input id="ir-convert-designation" className="input min-h-11 sm:min-h-0" maxLength={100} value={form.designation} onChange={set('designation')}
             data-testid="ir-convert-designation" {...ep('designation')} />
           {msg('designation')}
@@ -830,11 +847,11 @@ function ConvertPanel({ d, onDone, onConverted }) {
         </div>
       </div>
       <p className="text-xs text-slate-500">This makes {first(d.employee?.name)} a joiner. You then make and send the offer on the Joiners page.</p>
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid="ir-convert-error">{errors.form}</p>}
+      <FormError text={errors.form} testid="ir-convert-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={act.isPending} data-testid="ir-convert-confirm">
-          {act.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Briefcase size={15} aria-hidden="true" />} Create the joiner
+          {act.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Briefcase size={15} aria-hidden="true" />} Create the Joiner
         </button>
       </div>
     </form>
@@ -878,10 +895,10 @@ function HrActions({ d }) {
                         <Award size={15} aria-hidden="true" /> Complete
                       </button>
                       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMode('end')} data-testid="ir-end">
-                        <XCircle size={15} aria-hidden="true" /> End early
+                        <XCircle size={15} aria-hidden="true" /> End Early
                       </button>
                       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMode('convert')} data-testid="ir-convert">
-                        <Briefcase size={15} aria-hidden="true" /> Offer a job
+                        <Briefcase size={15} aria-hidden="true" /> Offer a Job
                       </button>
                     </div>
                     {!canComplete && (
@@ -917,7 +934,7 @@ function HistoryCard({ history }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="ir-history-title" data-testid="ir-history">
       <h2 id="ir-history-title" className="section-title mb-0 flex items-center gap-2"><History size={16} className="text-slate-400" aria-hidden="true" /> History</h2>
-      {!history?.length ? <p className="text-sm text-slate-500">No change since it started.</p> : (
+      {!history?.length ? <EmptyState compact icon={History} title="No Changes Yet" text="No change since it started." /> : (
         <ul className="divide-y divide-slate-100">
           {[...history].reverse().map((h, n) => (
             <li key={`${h.at}-${n}`} className="py-2 space-y-0.5 text-sm" data-testid={`ir-history-${n}`}>
@@ -964,14 +981,14 @@ export function InternDetail() {
       {own ? <BackLink to="/">Dashboard</BackLink> : <BackLink to="/interns">Interns</BackLink>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title break-words" data-testid="ir-name">{own ? `My ${word.toLowerCase()}` : e.name}</h1>
+          <h1 className="page-title break-words" data-testid="ir-name">{own ? `My ${word}` : e.name}</h1>
           <p className="text-sm text-slate-500 mt-0.5 break-words">
             {!own && e.employee_code && <span className="font-mono text-slate-400 me-1" dir="ltr">#{e.employee_code}</span>}
             {[word, e.designation, e.department].filter(Boolean).join(' · ')}
           </p>
         </div>
         {!own && (isHR || user?.role === 'manager') && (
-          <Link to={`/employees/${e.id}`} className="btn-secondary min-h-11 sm:min-h-0" data-testid="ir-employee">Employee page</Link>
+          <Link to={`/employees/${e.id}`} className="btn-secondary min-h-11 sm:min-h-0" data-testid="ir-employee">Employee Page</Link>
         )}
       </div>
       <Summary d={d} own={own} isHR={isHR} />

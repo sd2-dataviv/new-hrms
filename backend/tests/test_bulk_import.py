@@ -18,6 +18,7 @@ import pytest
 from openpyxl import load_workbook
 
 from app.core.security import verify_password
+from app.models.department import Department
 from app.models.compliance import EmployeeAllowance, EmployeeLoan, EmployeeStatutory
 from app.models.employee import NO_EMAIL_DOMAIN, Employee
 from app.models.leave import LeaveBalance
@@ -90,6 +91,7 @@ def test_rows_are_checked_by_row_and_column(db):
 
 
 def test_new_employees_get_a_temporary_password_and_an_internal_id(db):
+    db.add(Department(name="Production", is_active=True))      # 37 B3: an import uses the department list
     plan = run(db, "employees", [
         {"employee_code": "e1023", "name": "Ravi Kumar", "site": "Head Office", "department": "Production",
          "shift": "General", "join_date": "2025-04-01", "pay_basis": "daily", "pay_rate": "650",
@@ -194,6 +196,7 @@ def test_login_takes_an_email_or_an_employee_code():
 
 
 def test_two_thousand_rows(db):
+    db.add_all([Department(name=f"Line {i}", is_active=True) for i in range(7)])
     rows = [{"employee_code": f"W{i:05d}", "name": f"Worker {i}", "site": "Head Office", "department": f"Line {i % 7}",
              "monthly_salary": "15000", "manager_code": "W00000" if i else ""} for i in range(2000)]
     t = time.time()

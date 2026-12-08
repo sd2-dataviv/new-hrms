@@ -64,7 +64,7 @@ test('the worker punches in, agrees, visits a new customer and sends points', as
   await setFace(creds.email)
   await page.goto('/punch')
   await expect(page.getByTestId('punch-state')).toHaveText('You are punched out')
-  await page.getByRole('button', { name: 'Punch in', exact: true }).click()
+  await page.getByRole('button', { name: 'Punch In', exact: true }).click()
   await expect(page.getByTestId('punch-state')).toHaveText(/You are punched in/)
   // the emulated fix keeps the time it was set at: a fresh one after the punch-in
   await ctx.setGeolocation({ ...SITE, accuracy: 10 })

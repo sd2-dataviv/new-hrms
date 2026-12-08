@@ -3,12 +3,14 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Send, Loader2, Paperclip, StickyNote, UserCheck, PlayCircle, PauseCircle, CheckCircle2, RotateCcw, Undo2, Star, EyeOff,
-  CalendarClock, Info,
+  CalendarClock, Info, MessageSquare,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
+import { confirmDiscard, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
@@ -162,12 +164,12 @@ function ReplyBox({ t, team }) {
       if (r.fields.files) setFileErr(r.fields.files)
       setError(r.text)
       toast.error(r.toast)
-      if (r.fields.body) document.getElementById('tk-reply')?.focus()
+      if (r.fields.body) focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (body.trim().length < 2 && !files.length) { setErr(note ? 'Write the note' : tr('help.write_reply')); document.getElementById('tk-reply')?.focus(); return }
+    if (body.trim().length < 2 && !files.length) { setErr(note ? 'Write the note' : tr('help.write_reply')); focusFirstError(); return }
     setErr(''); setError(''); setFileErr('')
     send.mutate()
   }
@@ -175,7 +177,7 @@ function ReplyBox({ t, team }) {
   return (
     <form className={`card p-4 space-y-3 ${note ? 'border-amber-300 bg-amber-50/40' : ''}`} onSubmit={submit} noValidate aria-labelledby="tk-reply-title"
       data-testid="tk-reply-form">
-      <h2 id="tk-reply-title" className="section-title mb-0">{note ? 'Internal note' : team ? 'Reply to the person' : tr('help.reply')}</h2>
+      <h2 id="tk-reply-title" className="section-title mb-0">{note ? 'Internal Note' : team ? 'Reply to the Person' : tr('help.reply')}</h2>
       {!team && t.status === 'waiting' && (
         <p className="text-sm text-amber-900 flex items-start gap-1.5" data-testid="tk-waiting-hint">
           <Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> {tr('help.waiting_hint')}
@@ -202,7 +204,7 @@ function ReplyBox({ t, team }) {
         <button type="submit" className={`btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto ${note ? 'bg-amber-600 hover:bg-amber-700 border-amber-600' : ''}`}
           disabled={busy} data-testid="tk-send">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : note ? <StickyNote size={15} aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-          {note ? 'Save the note' : tr('help.send')}
+          {note ? (busy ? 'Saving…' : 'Save the Note') : tr('help.send')}
         </button>
       </div>
     </form>
@@ -228,7 +230,7 @@ function TeamActions({ t, me }) {
     onError: (e) => {
       const r = splitErrors(e, ['assignee_id'], 'Could not assign it')
       setAssignErr(r.fields.assignee_id || ''); setError(r.text); toast.error(r.toast)
-      if (r.fields.assignee_id) document.getElementById('tk-assignee')?.focus()
+      if (r.fields.assignee_id) focusFirstError()
     },
   })
   const status = useMutation({
@@ -245,7 +247,7 @@ function TeamActions({ t, me }) {
   const options = t.assignee && !handlers.some((h) => h.id === t.assignee.id) ? [t.assignee, ...handlers] : handlers
   return (
     <section className="card p-4 space-y-3" aria-labelledby="tk-team-title" data-testid="tk-team-actions">
-      <h2 id="tk-team-title" className="section-title mb-0">Handle it</h2>
+      <h2 id="tk-team-title" className="section-title mb-0">Handle It</h2>
       {can.assign && (
         <div className="space-y-1.5">
           <label htmlFor="tk-assignee" className="label">Who handles it</label>
@@ -261,7 +263,7 @@ function TeamActions({ t, me }) {
             </button>
             {meHandler && t.assignee?.id !== me && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => assign.mutate(me)} data-testid="tk-assign-me">
-                <UserCheck size={15} aria-hidden="true" /> Assign to me
+                <UserCheck size={15} aria-hidden="true" /> Assign to Me
               </button>
             )}
           </div>
@@ -275,22 +277,22 @@ function TeamActions({ t, me }) {
             {can.status && t.status !== 'in_progress' && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => status.mutate('in_progress')}
                 data-testid="tk-status-progress">
-                <PlayCircle size={15} aria-hidden="true" /> In progress
+                <PlayCircle size={15} aria-hidden="true" /> In Progress
               </button>
             )}
             {can.status && t.status !== 'waiting' && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => status.mutate('waiting')}
                 data-testid="tk-status-waiting">
-                <PauseCircle size={15} aria-hidden="true" /> Waiting for the person
+                <PauseCircle size={15} aria-hidden="true" /> Waiting for the Person
               </button>
             )}
             {can.solve && (
               <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => status.mutate('resolved')} data-testid="tk-solve">
-                {status.isPending && status.variables === 'resolved' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Mark solved
+                {status.isPending && status.variables === 'resolved' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Mark Solved
               </button>
             )}
           </div>
-          {can.status && <p className="text-xs text-slate-500">Ask your question in a reply, then choose “Waiting for the person”: the time limit pauses until they answer.</p>}
+          {can.status && <p className="text-xs text-slate-500">Ask your question in a reply, then choose “Waiting for the Person”: the time limit pauses until they answer.</p>}
         </div>
       )}
       <FormError text={error} testid="tk-team-error" />
@@ -312,25 +314,25 @@ function ReopenBox({ t, mine, onClose }) {
     onError: (e) => {
       const r = splitErrors(e, ['note'], tr('help.reopen_failed'))
       setErr(r.fields.note || ''); setError(r.text); toast.error(r.toast)
-      if (r.fields.note) document.getElementById('tk-reopen-note')?.focus()
+      if (r.fields.note) focusFirstError()
     },
   })
   const submit = () => {
-    if (mine && note.trim().length < 3) { setErr(tr('help.say_wrong')); document.getElementById('tk-reopen-note')?.focus(); return }
+    if (mine && note.trim().length < 3) { setErr(tr('help.say_wrong')); focusFirstError(); return }
     setErr(''); setError('')
     reopen.mutate()
   }
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" role="group" aria-label={tr('help.reopen_group')}>
       <div>
-        <label htmlFor="tk-reopen-note" className="label">{mine ? tr('help.still_wrong') : 'Why reopen it? (optional, the person sees it)'}</label>
+        <label htmlFor="tk-reopen-note" className={`label${mine ? ' label-req' : ''}`}>{mine ? tr('help.still_wrong') : 'Why reopen it? (optional, the person sees it)'}</label>
         <textarea id="tk-reopen-note" rows={2} className="input" maxLength={500} value={note} autoFocus disabled={reopen.isPending}
           onChange={(e) => { setNote(e.target.value); setErr('') }} {...errProps('tk-reopen-note', err)} />
         <FieldError id="tk-reopen-note-error" text={err} />
       </div>
       <FormError text={error} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={reopen.isPending}>{tr('help.cancel')}</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { if (confirmDiscard(!!note.trim())) onClose() }} disabled={reopen.isPending}>{tr('help.cancel')}</button>
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={submit} disabled={reopen.isPending} data-testid="tk-reopen-yes">
           {reopen.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <RotateCcw size={15} aria-hidden="true" />} {tr('help.reopen_it')}
         </button>
@@ -516,7 +518,7 @@ export default function HelpTicket() {
       <section aria-labelledby="tk-thread-title" className="space-y-2">
         <h2 id="tk-thread-title" className="section-title mb-0">{tr('help.conversation')}</h2>
         {msgs.length === 0 ? (
-          <p className="text-sm text-slate-500" data-testid="ticket-thread">{mine ? tr('help.no_replies') : 'No replies yet. '}</p>
+          <div className="card"><EmptyState compact icon={MessageSquare} title={mine ? tr('help.no_replies') : 'No Replies Yet'} testid="ticket-thread" /></div>
         ) : (
           <ul className="space-y-2" data-testid="ticket-thread">
             {msgs.map((m) => <Message key={m.id} m={m} me={me} mine={mine} onView={setView} />)}

@@ -271,7 +271,7 @@ function ApplyForm({ entityId, job, home, src, onDone, onClosed }) {
       <div className="space-y-2">
         <label htmlFor="apply-phone" className="block text-base font-medium">{t('careers.phone')} <span className="text-red-700" aria-hidden="true">*</span></label>
         <p id="apply-phone-hint" className="text-sm text-slate-600">{dial ? t('careers.phoneHint', { code: dial }) : t('careers.phoneHintPlain')}</p>
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <input id="apply-phone" type="tel" inputMode="tel" autoComplete="tel" className="input min-h-12 text-base flex-1" dir="ltr" maxLength={25} value={phone}
             placeholder={dial ? `${dial} …` : undefined}
             onChange={(e) => { setPhone(e.target.value); clearErr('phone'); if (sentTo) { setSentTo(''); setCode(''); setCodeOk(false); setWait(0) } }}
@@ -430,7 +430,7 @@ export default function CareersJob() {
           <ArrowLeft size={18} className="rtl:-scale-x-100" aria-hidden="true" /> {t('careers.backToJobs')}
         </Link>
         <article className="card p-5 space-y-4" data-testid="job-detail">
-          <h1 className="text-2xl font-semibold" dir="auto">{j.title}</h1>
+          <h1 className="text-2xl font-semibold break-words" dir="auto">{j.title}</h1>
           <JobFacts job={j} />
           <a href="#apply" className="btn-primary w-full min-h-12 text-base justify-center sm:w-auto" data-testid="job-apply-jump"
             onClick={(e) => { e.preventDefault(); document.getElementById('apply')?.scrollIntoView({ behavior: 'smooth' }); setTimeout(() => document.getElementById('apply-name')?.focus({ preventScroll: true }), 400) }}>

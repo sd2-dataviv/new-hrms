@@ -38,7 +38,7 @@ import {
   UserPlus,
   BadgeCheck,
   DoorOpen,
-  Receipt, Calculator, Landmark, LifeBuoy, Headset, Package, Boxes, FolderLock, FileCheck2, UserCog, Contact, GitFork, UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy, Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard
+  Receipt, Calculator, Landmark, LifeBuoy, Headset, Package, Boxes, FolderLock, FileCheck2, UserCog, Contact, GitFork, UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy, Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
@@ -56,7 +56,7 @@ export const navGroups = [
       { to: '/inbox',     icon: Inbox,           label: 'Inbox', badge: 'inbox' },     // Phase 10 B: everyone
       { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
       { to: '/feed', icon: Newspaper, label: 'Feed' },   // Phase 16 B: everyone
-      { to: '/factory', area: 'attendance',   icon: Gauge,           label: 'Factory dashboard', permission: 'team.timesheet.approve' },
+      { to: '/factory', area: 'attendance',   icon: Gauge,           label: 'Factory Dashboard', permission: 'team.timesheet.approve' },
       { to: '/llm-query', area: 'reports', icon: Sparkles,        label: 'AI Assistant', permission: 'ai.query' },
     ],
   },
@@ -65,33 +65,33 @@ export const navGroups = [
     items: [
       { to: '/employees', area: 'employees', icon: Users,  label: 'Employees',           permission: 'employee.read.all' },
       { to: '/hiring', area: 'hiring',    icon: UserSearch, label: 'Hiring',          permission: 'team.timesheet.approve' },   // Roadmap 29: HR and managers
-      { to: '/manpower', area: 'joining',  icon: UsersRound, label: 'Manpower plan',   permission: 'employee.write' },   // 34 B: HR
-      { to: '/jobs',      icon: Briefcase, label: 'Jobs & referrals' },                                // Roadmap 29 F: everyone
+      { to: '/manpower', area: 'joining',  icon: UsersRound, label: 'Manpower Plan',   permission: 'employee.write' },   // 34 B: HR
+      { to: '/jobs',      icon: Briefcase, label: 'Jobs & Referrals' },                                // Roadmap 29 F: everyone
       { to: '/joiners', area: 'joining',   icon: UserPlus, label: 'Joiners',           permission: 'employee.write' },   // Phase 11 B: HR only
       { to: '/face-attendance', area: 'attendance', icon: ScanFace, label: 'Face Attendance', permission: 'employee.write' },
-      { to: '/reviews', area: 'performance',   icon: Star,   label: 'AI review write-up', permission: 'review.generate' },
-      { to: '/my-profile', icon: UserCog, label: 'My profile' },          // Phase 14 F: everyone
-      { to: '/security',   icon: ShieldCheck, label: 'Sign-in security' }, // Phase 17 A: everyone (MFA, sessions)
+      { to: '/reviews', area: 'performance',   icon: Star,   label: 'AI Review Write-up', permission: 'review.generate' },
+      { to: '/my-profile', icon: UserCog, label: 'My Profile' },          // Phase 14 F: everyone
+      { to: '/security',   icon: ShieldCheck, label: 'Sign-in Security' }, // Phase 17 A: everyone (MFA, sessions)
       { to: '/privacy',    icon: ShieldCheck, label: 'Privacy' },          // Phase 17 C: everyone (consent, my data)
       { to: '/directory', icon: Contact, label: 'Directory' },            // everyone (phone only if the person allows)
-      { to: '/org-chart', icon: GitFork, label: 'Org chart' },            // everyone
-      { to: '/profile-changes', area: 'employees', icon: UserCheck, label: 'Profile changes', permission: 'employee.write' },   // HR
-      { to: '/job-changes', area: 'joining',   icon: Briefcase,  label: 'Job changes',   permission: 'team.timesheet.approve' },   // Phase 15 D: HR and managers
-      { to: '/pay-grades', area: 'payroll',    icon: Layers,     label: 'Pay grades',    permission: 'payroll.compute' },          // pay HR
-      { to: '/salary-structures', area: 'payroll', icon: Calculator, label: 'Salary structures', permission: 'payroll.compute' },   // pay HR
-      { to: '/pay-revisions', area: 'payroll', icon: TrendingUp, label: 'Pay revisions', permission: 'team.timesheet.approve' },   // HR and managers
-      { to: '/salary-benchmarks', area: 'payroll', icon: BarChart3, label: 'Salary benchmarks', permission: 'payroll.compute' },   // pay HR
+      { to: '/org-chart', icon: GitFork, label: 'Org Chart' },            // everyone
+      { to: '/profile-changes', area: 'employees', icon: UserCheck, label: 'Profile Changes', permission: 'employee.write' },   // HR
+      { to: '/job-changes', area: 'joining',   icon: Briefcase,  label: 'Job Changes',   permission: 'team.timesheet.approve' },   // Phase 15 D: HR and managers
+      { to: '/pay-grades', area: 'payroll',    icon: Layers,     label: 'Pay Grades',    permission: 'payroll.compute' },          // pay HR
+      { to: '/salary-structures', area: 'payroll', icon: Calculator, label: 'Salary Structures', permission: 'payroll.compute' },   // pay HR
+      { to: '/pay-revisions', area: 'payroll', icon: TrendingUp, label: 'Pay Revisions', permission: 'team.timesheet.approve' },   // HR and managers
+      { to: '/salary-benchmarks', area: 'payroll', icon: BarChart3, label: 'Salary Benchmarks', permission: 'payroll.compute' },   // pay HR
       { to: '/performance', icon: Award,         label: 'Performance' },  // Phase 15 B: everyone (my reviews); managers their team; HR cycles
       { to: '/okrs',        icon: Target,        label: 'OKRs' },        // Phase 15 C: everyone
       { to: '/feedback',    icon: MessageSquare, label: 'Feedback' },    // everyone
       { to: '/one-on-ones', icon: Handshake,     label: '1:1s' },        // everyone (managers book them)
-      { to: '/my-interviews', icon: CalendarClock, label: 'My interviews' }, // 29 E: everyone (interviewers)
+      { to: '/my-interviews', icon: CalendarClock, label: 'My Interviews' }, // 29 E: everyone (interviewers)
       { to: '/awards',      icon: Trophy,        label: 'Awards' },      // Phase 16 B: everyone (managers nominate, HR manages)
       { to: '/surveys',       icon: ClipboardList, label: 'Surveys' },                                    // Phase 16 A: everyone
-      { to: '/surveys/admin', area: 'learning', icon: ListChecks,    label: 'Survey admin', permission: 'employee.write' },   // HR
-      { to: '/learning/admin', area: 'learning', icon: BookOpen,     label: 'Learning admin', permission: 'employee.write' },   // 34 J: HR
+      { to: '/surveys/admin', area: 'learning', icon: ListChecks,    label: 'Survey Admin', permission: 'employee.write' },   // HR
+      { to: '/learning/admin', area: 'learning', icon: BookOpen,     label: 'Learning Admin', permission: 'employee.write' },   // 34 J: HR
       { to: '/learning',      icon: GraduationCap, label: 'Learning' },                                   // 34 J: everyone
-      { to: '/access-review', area: 'security', icon: ShieldCheck, label: 'Access review', permission: 'team.read' },     // 34 K: managers and HR
+      { to: '/access-review', area: 'security', icon: ShieldCheck, label: 'Access Review', permission: 'team.read' },     // 34 K: managers and HR
     ],
   },
   {
@@ -110,26 +110,27 @@ export const navGroups = [
       { to: '/devices', area: 'attendance',     icon: Cctv,          label: 'Devices',    permission: 'shift.manage' },
       { to: '/messaging', area: 'organisation',   icon: MessageCircle, label: 'Messaging',  permission: 'shift.manage' },
       { to: '/integrations', area: 'organisation', icon: Plug,         label: 'Integrations', permission: 'shift.manage' },
-      { to: '/sso-settings', area: 'organisation', icon: KeyRound,     label: 'Single sign-on', permission: 'shift.manage' },   // Phase 17 B: HR
-      { to: '/settings/roles', icon: UserCog, label: 'Roles and access', permission: 'hr.full' },   // 28 K: full HR
-      { to: '/security/controls', area: 'security', icon: ShieldCheck, label: 'Security controls', permission: 'audit.read' },   // 35 B: full Group HR and auditors
+      { to: '/sso-settings', area: 'organisation', icon: KeyRound,     label: 'Single Sign-on', permission: 'shift.manage' },   // Phase 17 B: HR
+      { to: '/settings/roles', icon: UserCog, label: 'Roles and Access', permission: 'hr.full' },   // 28 K: full HR
+      { to: '/security/controls', area: 'security', icon: ShieldCheck, label: 'Security Controls', permission: 'audit.read' },   // 35 B: full Group HR and auditors
       { to: '/privacy/admin', area: 'privacy', icon: ShieldCheck,  label: 'Privacy (HR)', permission: 'audit.read' },     // Phase 17 C: every HR sub-role; changes: full HR
       { to: '/agencies', area: 'payroll',    icon: Building2,     label: 'Agencies',   permission: 'shift.manage' },
       { to: '/compliance', area: 'compliance',  icon: Scale,         label: 'Compliance', permission: 'team.timesheet.approve' },
-      { to: '/shop-floor', area: 'attendance',  icon: Factory,       label: 'Shop floor', permission: 'team.timesheet.approve' },
+      { to: '/contract-labour', area: 'compliance', icon: HardHat,  label: 'Contract Labour', permission: 'shift.manage' },   // 36 A-B: HR
+      { to: '/shop-floor', area: 'attendance',  icon: Factory,       label: 'Shop Floor', permission: 'team.timesheet.approve' },
       { to: '/leaves',      icon: CalendarDays, label: 'Leaves' },
       { to: '/payroll',     icon: Wallet,       label: 'Payroll' },
       { to: '/expenses',    icon: Receipt,      label: 'Expenses' },     // Phase 14 A: everyone (claims, travel)
-      { to: '/my-assets',   icon: Package,      label: 'My assets' },    // Phase 14 C: everyone (what they hold)
-      { to: '/gate',        icon: DoorClosed,   label: 'Gate pass' },    // Roadmap 33: everyone (passes, visitors, material)
-      { to: '/gate/desk', area: 'gate_assets',   icon: ShieldHalf,   label: 'Gate desk', permission: 'gate.desk' },   // the guard; HR
-      { to: '/field/team', area: 'attendance',  icon: MapPinned,    label: 'Field staff', permission: 'team.read' },   // 34 I1: HR and managers
-      { to: '/my-documents', icon: FolderLock,  label: 'My documents' }, // Phase 14 D: everyone (papers, policies, letters)
-      { to: '/documents/check', area: 'documents', icon: FileCheck2, label: 'Check documents', permission: 'employee.write' },   // HR
+      { to: '/my-assets',   icon: Package,      label: 'My Assets' },    // Phase 14 C: everyone (what they hold)
+      { to: '/gate',        icon: DoorClosed,   label: 'Gate Pass' },    // Roadmap 33: everyone (passes, visitors, material)
+      { to: '/gate/desk', area: 'gate_assets',   icon: ShieldHalf,   label: 'Gate Desk', permission: 'gate.desk' },   // the guard; HR
+      { to: '/field/team', area: 'attendance',  icon: MapPinned,    label: 'Field Staff', permission: 'team.read' },   // 34 I1: HR and managers
+      { to: '/my-documents', icon: FolderLock,  label: 'My Documents' }, // Phase 14 D: everyone (papers, policies, letters)
+      { to: '/documents/check', area: 'documents', icon: FileCheck2, label: 'Check Documents', permission: 'employee.write' },   // HR
       { to: '/asset-register', area: 'gate_assets',      icon: Boxes,        label: 'Assets',     permission: 'team.timesheet.approve' },   // HR and managers; category owners reach it from My assets
-      { to: '/tax',         icon: Calculator,   label: 'My tax' },       // Phase 14 E: India (the page says so elsewhere)
-      { to: '/benefits',    icon: HeartPulse,   label: 'My benefits' },  // Roadmap 28 M: everyone (group insurance)
-      { to: '/tax/admin', area: 'payroll',   icon: Landmark,     label: 'Income tax', permission: 'payroll.compute' },   // pay HR
+      { to: '/tax',         icon: Calculator,   label: 'My Tax' },       // Phase 14 E: India (the page says so elsewhere)
+      { to: '/benefits',    icon: HeartPulse,   label: 'My Benefits' },  // Roadmap 28 M: everyone (group insurance)
+      { to: '/tax/admin', area: 'payroll',   icon: Landmark,     label: 'Income Tax', permission: 'payroll.compute' },   // pay HR
       { to: '/help',        icon: LifeBuoy,     label: 'Help' },         // Phase 14 B: everyone (articles, tickets)
       { to: '/helpdesk', area: 'helpdesk',    icon: Headset,      label: 'Helpdesk',   permission: 'team.timesheet.approve' },   // HR and managers; owners reach it from Help / the Inbox
       { to: '/documents',   icon: FileText,     label: 'Documents' },
@@ -142,7 +143,7 @@ export const navGroups = [
     items: [
       { to: '/analytics', area: 'reports',  icon: BarChart3,    label: 'Analytics',  permission: 'analytics.org.read' },
       { to: '/reports', area: 'reports',    icon: FileSpreadsheet, label: 'Reports', permission: 'analytics.org.read' },
-      { to: '/report-builder', area: 'reports', icon: Table2,     label: 'Report builder', permission: 'team.read' },   // Phase 17 D: HR (and managers: reports shared with them)
+      { to: '/report-builder', area: 'reports', icon: Table2,     label: 'Report Builder', permission: 'team.read' },   // Phase 17 D: HR (and managers: reports shared with them)
       { to: '/attrition', area: 'reports',  icon: TrendingDown, label: 'Attrition',  permission: 'analytics.org.read' },
       { to: '/ai-insights', area: 'reports', icon: Sparkles,    label: 'AI Insights', permission: 'audit.read' },   // AI-4
       { to: '/audit-logs', area: 'security', icon: ShieldCheck,  label: 'Audit Logs', permission: 'audit.read' },

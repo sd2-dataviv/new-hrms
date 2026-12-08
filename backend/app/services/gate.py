@@ -538,7 +538,7 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
         if not desc:
             raise _err(f"items.{i}.description", "What it is")
         try:
-            qty = float(it.get("qty") or 1)
+            qty = float(it.get("qty") if it.get("qty") not in (None, "") else 1)
         except (TypeError, ValueError):
             raise _err(f"items.{i}.qty", "A number") from None
         if qty <= 0 or qty > 1_000_000:

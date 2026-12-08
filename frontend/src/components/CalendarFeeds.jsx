@@ -5,6 +5,8 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import { FormError } from './expenseCommon'
+import LoadingSpinner from './LoadingSpinner'
+import EmptyState from './EmptyState'
 
 /* Roadmap 28 P: my calendar links (mine, my team, holidays) for Google, Outlook or Apple Calendar */
 
@@ -55,7 +57,7 @@ function NewLink({ feed, link, onDone }) {
           <ExternalLink size={13} aria-hidden="true" /> Add to Outlook
         </a>
         <a className="btn-secondary min-h-11 sm:min-h-0 text-xs" href={link.webcal}>
-          <CalendarDays size={13} aria-hidden="true" /> Open in Apple Calendar / other
+          <CalendarDays size={13} aria-hidden="true" /> Open in Apple Calendar / Other
         </a>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-xs" onClick={onDone}>
           <X size={13} aria-hidden="true" /> Done
@@ -85,7 +87,7 @@ function FeedRow({ feed }) {
     <li className="py-3" data-testid={`cal-feed-${feed.kind}`}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 me-auto">
-          <p className="font-medium text-slate-900">{feed.label}</p>
+          <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{feed.label}</p>
           <p className="text-xs text-slate-500" data-testid={`cal-state-${feed.kind}`}>
             {feed.active ? <span className="font-medium text-green-700">Active</span> : 'Not set up'}
             {feed.active && ` · last used ${feed.last_used_at ? when(feed.last_used_at) : 'never'}`}
@@ -94,7 +96,7 @@ function FeedRow({ feed }) {
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-xs" disabled={busy} onClick={() => make.mutate()}
           data-testid={`cal-make-${feed.kind}`}>
           {make.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Link2 size={13} aria-hidden="true" />}
-          {feed.active ? 'New link' : 'Get link'}
+          {feed.active ? 'New Link' : 'Get Link'}
         </button>
         {feed.active && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-xs text-red-700" disabled={busy} onClick={() => stop.mutate()}
@@ -125,8 +127,9 @@ export default function CalendarFeeds() {
           </p>
         </div>
       </div>
-      {q.isLoading ? <p className="mt-3 text-sm text-slate-400">Loading…</p>
+      {q.isLoading ? <div className="mt-3"><LoadingSpinner size="sm" /></div>
         : q.isError ? <FormError text={errorText(q.error, 'Could not load your calendar links')} testid="cal-load-error" />
+          : !feeds.length ? <EmptyState compact icon={CalendarDays} title="No Calendar Links" text="There is no calendar you can link here yet." />
           : (
             <ul className="mt-2 divide-y divide-slate-100">
               {feeds.map((f) => <FeedRow key={f.kind} feed={f} />)}

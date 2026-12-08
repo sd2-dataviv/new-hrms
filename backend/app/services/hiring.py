@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 HIRE_AT = time(0, 5)                     # site time on the joining day
 PREFIX_RE = re.compile(r"^[A-Z0-9]{1,12}$")
 FAILED_TITLE = "Day-1 hire did not happen"
+CODE_SERIES_LINK = "/organisation?tab=entities"     # where the code series are set up
 
 WELCOME = {
     "en": "welcome to {company}! Your first day is {day} at {site}. Sign in to the HR app with {login}; "
@@ -175,7 +176,7 @@ def plan_for(db: Session, c: Candidate, take_code: bool):
         code = next_code(db, ent.id if ent else None, take=take_code)
         if code is None:
             problems.append(f"Set an employee code series for {ent.name if ent else 'the site’s company'} "
-                            "(Organisation → Entities & divisions → Employee codes)")
+                            "(Organisation → Entities & divisions → Employee codes → Set up)")
             code = "PENDING-CODE"
     from app.services import custom_fields
     plan = bulk_import.check(db, "employees", [(1, _row(db, c, code, existing))], skip_required_custom=True)
@@ -212,7 +213,8 @@ def check(db: Session, c: Candidate) -> dict:
         todo.insert(0, f"{c.name} is {c.status}")
     return {"can_hire": c.status == "ready" and not problems, "status": c.status,
             "code": None if code == "PENDING-CODE" else code, "joining_date": c.joining_date.isoformat() if c.joining_date else None,
-            "todo": todo, "problems": problems, "fill_in_later": missing}
+            "todo": todo, "problems": problems, "fill_in_later": missing,
+            "code_series_link": CODE_SERIES_LINK if code == "PENDING-CODE" else None}
 
 
 # ─────────────────────────────────────────────────────────────── the hire

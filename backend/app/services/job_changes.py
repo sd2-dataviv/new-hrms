@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
 from app.models.job import FIELDS, KINDS, PAY_FIELDS, JobChange, PayGrade
+from app.models.org import COUNTRIES
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ BASIS_LABELS = {"monthly": "per month", "daily": "per day", "hourly": "per hour"
 DAYS_A_MONTH = 26          # a daily rate as a month's pay (bands and budgets are monthly)
 HOURS_A_MONTH = 208
 OPEN = ("pending", "approved")
+CURRENCIES = sorted({c["currency"] for c in COUNTRIES.values()} | {"USD", "EUR", "GBP"})
 
 
 def _err(field: str, msg: str) -> HTTPException:
@@ -281,6 +283,8 @@ def propose(db: Session, user: Employee, emp: Employee, kind: str, effective_dat
     blind = [k for k in PAY_FIELDS if k in changed and not field_security.can_see(db, user, k, emp.id)]
     if blind:
         raise _err(blind[0], "Pay is set by pay HR when they approve: leave it out")
+    if db.query(JobChange.id).filter(JobChange.employee_id == emp.id, JobChange.status == "pending").first():
+        raise HTTPException(409, f"{emp.name} already has a job change waiting for HR: decide or withdraw it first")
     eff = _check_date(db, emp, effective_date, changed.keys())
     cur = snapshot(emp)
     jc = JobChange(employee_id=emp.id, kind=kind, effective_date=eff, before={k: cur.get(k) for k in changed},
@@ -368,6 +372,8 @@ def cancel(db: Session, user: Employee, jc: JobChange, request=None) -> JobChang
             raise HTTPException(403, "HR cancels an approved change before its date")
     else:
         raise HTTPException(409, f"This change is {STATUS_LABELS.get(jc.status, jc.status).lower()}")
+    if jc.source == "structure":
+        raise HTTPException(409, "This comes from a salary structure: change the structure from that month instead")
     jc.status = "cancelled"
     db.commit()
     from app.services.audit_service import log_action
@@ -412,6 +418,8 @@ def apply(db: Session, jc: JobChange, by_id: int | None, request=None) -> JobCha
                                                 "effective_date": jc.effective_date.isoformat(), "before": before,
                                                 "after": jc.after, "arrears": jc.arrears_total, "roster_ended": roster},
                request=request, resource_type="employee", resource_id=emp.id)
+    if jc.source == "structure":                     # a scheduled structure switch: told when it was assigned
+        return jc
     text = summary_text(db, jc)
     if roster:
         text += f" Shift: the default shift from {jc.effective_date:%d %b %Y} (was {', '.join(roster)})."
@@ -935,8 +943,8 @@ def save_grade(db: Session, hr: Employee, data: dict, g: PayGrade | None = None)
     if ent_id and ent is None:
         raise _err("entity_id", "That company was not found")
     cur = str(data.get("currency") or (ent.currency if ent else None) or (g.currency if g else "INR")).upper()[:3]
-    if len(cur) != 3:
-        raise _err("currency", "A 3-letter currency, e.g. INR or AED")
+    if cur not in CURRENCIES:
+        raise _err("currency", f"One of {', '.join(CURRENCIES)}")
     vals = {}
     for k in ("min_pay", "mid_pay", "max_pay"):
         raw = data.get(k, getattr(g, k) if g else None)

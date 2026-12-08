@@ -14,6 +14,7 @@ import { ConnectedApps } from '../components/aiApps'   // AI-3
 import CalendarFeeds from '../components/CalendarFeeds'   // roadmap 28 P
 import PhoneNotifications from '../components/PhoneNotifications'   // roadmap 34 E1
 import { useI18n } from '../i18n'
+import { confirmDiscard } from '../services/validate'
 import { VerifyContact, VerifiedBadge } from '../components/VerifyContact'   // roadmap 18 D
 import { useAuth } from '../context/AuthContext'
 import {
@@ -70,6 +71,21 @@ function ChangeForm({ group, country, current, onClose }) {
     e.preventDefault()
     const errs = {}
     for (const [k, label, o] of fields) if (!o.optional && !form[k].trim()) errs[k] = `${label}: required`
+    // same minimums as the server
+    const short = { name: 2, line: 5, city: 2, relation: 2, bank_name: 2 }
+    for (const [k] of fields) {
+      if (!errs[k] && short[k] && form[k].trim() && form[k].trim().length < short[k]) errs[k] = `At least ${short[k]} characters`
+    }
+    if (!errs.pin && form.pin !== undefined && country === 'IN' && !/^\d{6}$/.test(form.pin.trim())) errs.pin = 'PIN code: 6 digits'
+    if (!errs.account && form.account !== undefined && form.account.trim() && !/^\d{6,18}$/.test(form.account.replace(/\s/g, ''))) {
+      errs.account = 'The account number: 6 to 18 digits'
+    }
+    if (!errs.ifsc && form.ifsc !== undefined && form.ifsc.trim() && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifsc.trim().toUpperCase())) {
+      errs.ifsc = 'IFSC: 11 characters, like SBIN0001234'
+    }
+    if (!errs.iban && form.iban !== undefined && form.iban.trim() && !/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(form.iban.replace(/\s/g, '').toUpperCase())) {
+      errs.iban = 'The IBAN, like AE070331234567890123456'
+    }
     if (form.account_again !== undefined && form.account.trim() && form.account.replace(/\s/g, '') !== form.account_again.replace(/\s/g, '')) {
       errs.account_again = 'The two account numbers are not the same'
     }
@@ -93,6 +109,7 @@ function ChangeForm({ group, country, current, onClose }) {
     setErrors((x) => ({ ...x, proof: f ? fileProblem(f) : '' }))
   }
   const busy = save.isPending
+  const dirty = !!file || !!note.trim() || fields.some(([k]) => form[k] !== (group === 'bank' ? '' : (current?.[k] || '')))
   const id = (k) => `pf-${group}-${k}`
   return (
     <form onSubmit={submit} noValidate className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3" data-testid={`pf-form-${group}`}
@@ -121,12 +138,12 @@ function ChangeForm({ group, country, current, onClose }) {
           <label className="btn-secondary min-h-11 sm:min-h-0 justify-center cursor-pointer has-[:disabled]:opacity-60">
             <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={pick} disabled={busy}
               ref={(el) => { refs.current.proof = el }} data-testid={`pf-camera-${group}`} {...errProps(id('proof'), errors.proof)} />
-            <Camera size={15} aria-hidden="true" /> Take a photo
+            <Camera size={15} aria-hidden="true" /> Take a Photo
           </label>
           <label className="btn-secondary min-h-11 sm:min-h-0 justify-center cursor-pointer has-[:disabled]:opacity-60">
             <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="sr-only" onChange={pick} disabled={busy}
               data-testid={`pf-file-${group}`} />
-            <Upload size={15} aria-hidden="true" /> Choose a file
+            <Upload size={15} aria-hidden="true" /> Choose a File
           </label>
         </div>
         {file && <p className="mt-1 text-xs text-slate-600 break-all" data-testid={`pf-file-name-${group}`}>{file.name}</p>}
@@ -139,11 +156,11 @@ function ChangeForm({ group, country, current, onClose }) {
       </div>
       <FormError text={error} testid={`pf-error-${group}`} />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { if (confirmDiscard(dirty)) onClose() }} disabled={busy}>
           <X size={15} aria-hidden="true" /> Cancel
         </button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid={`pf-send-${group}`}>
-          {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Send to HR
+          {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {busy ? 'Sending…' : 'Send to HR'}
         </button>
       </div>
     </form>
@@ -174,7 +191,7 @@ function GroupRow({ group, data, open, onOpen, onClose }) {
         {!pending && !open && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onOpen} data-testid={`pf-change-${group}`}
             aria-label={`Ask to change your ${GROUP_LABELS[group].toLowerCase()}`}>
-            <Pencil size={14} aria-hidden="true" /> {now ? 'Ask to change' : 'Add'}
+            <Pencil size={14} aria-hidden="true" /> {now ? 'Ask to Change' : 'Add'}
           </button>
         )}
       </div>
@@ -187,7 +204,7 @@ function GroupRow({ group, data, open, onOpen, onClose }) {
           <p className="text-slate-800 break-words" dir="auto">New: {valueText(group, pending.new_values)}</p>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" onClick={() => cancel.mutate()} disabled={cancel.isPending}
             data-testid={`pf-cancel-${group}`}>
-            {cancel.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <X size={14} aria-hidden="true" />} Cancel the request
+            {cancel.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <X size={14} aria-hidden="true" />} Cancel the Request
           </button>
         </div>
       )}
@@ -213,7 +230,7 @@ function PhoneInDirectory({ data }) {
     <div className="card p-4 flex items-start gap-3" data-testid="pf-directory">
       <Contact size={18} className="mt-0.5 text-brand-600 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium text-slate-900">Show my phone in the Directory</p>
+        <p className="font-medium text-slate-900">Show My Phone in the Directory</p>
         <p className="text-xs text-slate-500">Off: only HR sees it. Your name, job and department are always shown.</p>
       </div>
       <button type="button" role="switch" aria-checked={on} aria-label="Show my phone in the Directory" disabled={save.isPending}
@@ -288,21 +305,21 @@ export default function MyProfile() {
       <ConnectedApps />
       <div className="flex flex-wrap gap-2 text-sm">
         <Link to="/directory" className="btn-secondary min-h-11 sm:min-h-0"><Contact size={15} aria-hidden="true" /> Directory</Link>
-        <Link to="/org-chart" className="btn-secondary min-h-11 sm:min-h-0"><GitFork size={15} aria-hidden="true" /> Org chart</Link>
-        <Link to="/privacy" className="btn-secondary min-h-11 sm:min-h-0"><ShieldCheck size={15} aria-hidden="true" /> Privacy and my data</Link>
-        <Link to="/security" className="btn-secondary min-h-11 sm:min-h-0"><Lock size={15} aria-hidden="true" /> Sign-in security</Link>
+        <Link to="/org-chart" className="btn-secondary min-h-11 sm:min-h-0"><GitFork size={15} aria-hidden="true" /> Org Chart</Link>
+        <Link to="/privacy" className="btn-secondary min-h-11 sm:min-h-0"><ShieldCheck size={15} aria-hidden="true" /> Privacy and My Data</Link>
+        <Link to="/security" className="btn-secondary min-h-11 sm:min-h-0"><Lock size={15} aria-hidden="true" /> Sign-in Security</Link>
         <Link to="/install-app" className="btn-secondary min-h-11 sm:min-h-0" data-testid="pf-install-app"><Smartphone size={15} aria-hidden="true" /> {t('app.install.title')}</Link>
       </div>
       {history.length > 0 && (
         <details className="card p-4" data-testid="pf-history">
           <summary className="cursor-pointer font-medium text-slate-900 flex items-center gap-1.5 min-h-11 sm:min-h-0">
-            <History size={15} aria-hidden="true" /> Earlier requests ({history.length})
+            <History size={15} aria-hidden="true" /> Earlier Requests ({history.length})
           </summary>
           <ul className="mt-3 space-y-2">
             {history.map((r) => (
               <li key={r.id} className="text-sm flex flex-wrap items-center gap-2" data-testid={`pf-hist-${r.id}`}>
                 <RequestStatus status={r.status} />
-                <span className="font-medium">{r.label}</span>
+                <span className="font-medium [overflow-wrap:anywhere]">{r.label}</span>
                 <span className="text-slate-600 break-words min-w-0" dir="auto">{valueText(r.group, r.new_values)}</span>
                 <span className="text-xs text-slate-500">{fmtDay(r.decided_at || r.created_at)}</span>
                 {r.proof && <FileButton url={r.proof.url} name={r.proof.name} title={`Proof: ${r.label}`} label="Proof" className="!py-1" />}

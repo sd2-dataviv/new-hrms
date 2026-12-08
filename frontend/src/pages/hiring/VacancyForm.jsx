@@ -5,13 +5,14 @@ import { Loader2, Sparkles, Undo2, Plus, Trash2, ArrowLeft, Info, AlertTriangle 
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
+import { checkForm, focusFirstError } from '../../services/validate'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import { errProps } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import {
   EMPLOYMENT, PAY_BASIS, DISCLOSURE, CHANNELS, PER, Field, I18nFields, i18nToApi, QuestionsEditor, SkillsEditor, RoundsEditor,
-  questionsFromApi, questionsToApi, skillsFromApi, skillsToApi, roundsFromApi, roundsToApi, money, payPreview, numOrNull, idOrNull,
+  questionsFromApi, questionsToApi, skillsFromApi, skillsToApi, roundsFromApi, roundsToApi, money, payPreview, numOrNull, idOrNull, editorErrors,
   useSites, useDepartments, useGrades, useShifts, useTemplates, usePeople, staffOnly, Badge,
 } from '../../components/hiringCommon'
 
@@ -20,6 +21,21 @@ const FIELDS = ['location_id', 'department_id', 'designation', 'title', 'descrip
   'is_public', 'hiring_manager_id', 'recruiter_id', 'referral_bonus', 'posting_budget', 'i18n']
 const s = (x) => (x === null || x === undefined ? '' : String(x))
 let bk = 0
+// the server's limits (routers/recruit.py VacancyIn)
+const RULES = {
+  location_id: { required: true, requiredText: 'Choose a site' },
+  designation: { required: true, requiredText: 'The designation, e.g. CNC Operator', min: 2, max: 100 },
+  title: { min: 2, max: 150 },
+  description: { max: 20000 },
+  openings: { number: true, integer: true, minNum: 1, maxNum: 1000 },
+  experience_min: { number: true, minNum: 0, maxNum: 50 },
+  education: { max: 200 },
+  notice_max_days: { number: true, integer: true, minNum: 0, maxNum: 365 },
+  pay_min: { number: true, minNum: 0 },
+  pay_target: { number: true, minNum: 0 },
+  pay_max: { number: true, minNum: 0 },
+  referral_bonus: { number: true, minNum: 0 },
+}
 
 function initial(v, draft) {
   const base = {
@@ -123,7 +139,7 @@ function Inner({ vacancy }) {
     setErrs(x.fields)
     setFormErr(x.text)
     toast.error(x.toast)
-    setTimeout(() => document.querySelector('[data-testid="vacancy-form"] [aria-invalid="true"]')?.focus(), 50)
+    focusFirstError()
   }
   const save = useMutation({
     mutationFn: ({ andDraft }) => (id ? api.put(`/api/recruit/vacancies/${id}`, body()) : api.post('/api/recruit/vacancies', body()))
@@ -149,13 +165,11 @@ function Inner({ vacancy }) {
     onError: (e) => toast.error(errorText(e, 'Could not make a draft')),
   })
   const local = () => {
-    const out = {}
-    if (!v.location_id) out.location_id = 'Choose a site'
-    if (v.designation.trim().length < 2) out.designation = 'The designation, e.g. CNC Operator'
-    if (!(Number(v.openings) >= 1)) out.openings = 'At least 1'
+    const out = { ...checkForm(v, RULES), ...editorErrors(questions, skills, rounds) }
+    if (budget.some((x) => x.channel && numOrNull(x.amount) !== null && Number(x.amount) < 0)) out.posting_budget = 'Amounts are 0 or more'
     const [a, b, c] = [numOrNull(v.pay_min), numOrNull(v.pay_target), numOrNull(v.pay_max)]
     const given = [a, b, c].filter((x) => x !== null)
-    if (given.some((x, i) => i && given[i - 1] > x)) out.pay_max = 'Minimum ≤ target ≤ maximum'
+    if (!out.pay_max && given.some((x, i) => i && given[i - 1] > x)) out.pay_max = 'Minimum ≤ target ≤ maximum'
     if (v.pay_disclosure === 'range' && !(a && (b || c))) out.pay_disclosure = 'A range needs a minimum and a maximum'
     if (v.pay_disclosure === 'up_to' && !(b || c)) out.pay_disclosure = "'Up to' needs a maximum"
     return out
@@ -163,10 +177,12 @@ function Inner({ vacancy }) {
   const submit = (andDraft) => (e) => {
     e?.preventDefault?.()
     const out = local()
-    if (Object.keys(out).length) { setErrs(out); setTimeout(() => document.getElementById(`vf-${Object.keys(out)[0]}`)?.focus(), 0); return }
+    if (Object.keys(out).length) { setErrs(out); setFormErr(''); focusFirstError(); return }
     save.mutate({ andDraft })
   }
   const busy = save.isPending
+  // an editor change clears its own errors
+  const edited = (setter, prefix) => (x) => { setter(x); setErrs((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(prefix)))) }
   const preview = payPreview({ ...v, currency })
   const f = (k) => `vf-${k}`
   const inp = (k, extra = {}) => ({ id: f(k), className: 'input', value: v[k], onChange: set(k), disabled: busy, ...errProps(f(k), errs[k]), ...extra })
@@ -174,11 +190,11 @@ function Inner({ vacancy }) {
     <form onSubmit={submit(false)} noValidate className="space-y-4" data-testid="vacancy-form">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={id ? `/hiring/vacancies/${id}` : '/hiring/vacancies'} className="btn-secondary text-sm"><ArrowLeft size={15} /> Back</Link>
-        <h2 className="text-lg font-semibold text-slate-900 me-auto">{id ? `Edit ${vacancy.code}: ${vacancy.title}` : 'New vacancy'}</h2>
+        <h2 className="text-lg font-semibold text-slate-900 me-auto min-w-0 [overflow-wrap:anywhere]">{id ? `Edit ${vacancy.code}: ${vacancy.title}` : 'New Vacancy'}</h2>
       </div>
 
       <section className="card p-4 space-y-3" aria-labelledby="vf-job-h">
-        <h3 id="vf-job-h" className="section-title !mb-1">The job</h3>
+        <h3 id="vf-job-h" className="section-title !mb-1">The Job</h3>
         {!id && (
           <Field id={f('template_id')} label="Start from a template" hint="copies the description, questions, skills and rounds">
             <select id={f('template_id')} className="input" value={v.template_id} onChange={fromTemplate} disabled={busy} data-testid="vacancy-template">
@@ -188,7 +204,7 @@ function Inner({ vacancy }) {
           </Field>
         )}
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field id={f('location_id')} label="Site *" error={errs.location_id}>
+          <Field id={f('location_id')} label="Site" required error={errs.location_id}>
             <select {...inp('location_id')}>
               <option value="">Choose…</option>
               {(sites.data || []).filter((x) => x.is_active !== false || String(x.id) === v.location_id).map((x) => <option key={x.id} value={x.id}>{x.name}{x.entity ? ` (${x.entity})` : ''}</option>)}
@@ -200,14 +216,14 @@ function Inner({ vacancy }) {
               {(depts.data || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </Field>
-          <Field id={f('designation')} label="Designation *" error={errs.designation}>
-            <input {...inp('designation')} placeholder="CNC Operator" />
+          <Field id={f('designation')} label="Designation" required error={errs.designation}>
+            <input {...inp('designation')} maxLength={100} placeholder="CNC Operator" />
           </Field>
           <Field id={f('title')} label="Title candidates see" hint="the designation if empty" error={errs.title} className="sm:col-span-2">
-            <input {...inp('title')} placeholder="CNC Operator (night shift), Pune" />
+            <input {...inp('title')} maxLength={150} placeholder="CNC Operator (night shift), Pune" />
           </Field>
           <Field id={f('openings')} label="Openings" error={errs.openings}>
-            <input {...inp('openings')} type="number" min="1" max="1000" />
+            <input {...inp('openings')} type="number" min="1" max="1000" step="1" inputMode="numeric" />
           </Field>
           <Field id={f('employment_type')} label="Employment" error={errs.employment_type}>
             <select {...inp('employment_type')}>{Object.entries(EMPLOYMENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -245,7 +261,7 @@ function Inner({ vacancy }) {
           <h3 id="vf-desc-h" className="section-title !mb-0 me-auto">Description</h3>
           {undo && (
             <button type="button" className="btn-secondary text-sm" onClick={() => { setV((x) => ({ ...x, description: undo.description })); setQuestions(undo.questions); setSkills(undo.skills); setUndo(null); setDraftNote(null) }}>
-              <Undo2 size={15} /> Undo the draft
+              <Undo2 size={15} /> Undo the Draft
             </button>
           )}
           {id ? (
@@ -254,7 +270,7 @@ function Inner({ vacancy }) {
             </button>
           ) : (
             <button type="button" className="btn-secondary text-sm" onClick={submit(true)} disabled={busy} data-testid="vacancy-ai-draft">
-              {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Save and draft with AI
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} Save and Draft with AI
             </button>
           )}
         </div>
@@ -265,7 +281,7 @@ function Inner({ vacancy }) {
           </p>
         )}
         <label className="sr-only" htmlFor={f('description')}>Description</label>
-        <textarea {...inp('description')} rows={6} placeholder="The work, the shift, what you look for. No promises about pay here." />
+        <textarea {...inp('description')} rows={6} maxLength={20000} placeholder="The work, the shift, what you look for. No promises about pay here." />
         <I18nFields idPrefix="vf-i18n" value={v.i18n} onChange={(x) => setV((y) => ({ ...y, i18n: x }))} disabled={busy} />
       </section>
 
@@ -273,13 +289,13 @@ function Inner({ vacancy }) {
         <h3 id="vf-req-h" className="section-title !mb-0">Requirements</h3>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field id={f('experience_min')} label="Experience (years, at least)" error={errs.experience_min}>
-            <input {...inp('experience_min')} type="number" min="0" max="50" step="0.5" />
+            <input {...inp('experience_min')} type="number" min="0" max="50" step="0.5" inputMode="decimal" />
           </Field>
           <Field id={f('education')} label="Education" error={errs.education}>
-            <input {...inp('education')} placeholder="ITI Fitter" />
+            <input {...inp('education')} maxLength={200} placeholder="ITI Fitter" />
           </Field>
           <Field id={f('notice_max_days')} label="Longest notice period (days)" hint="longer goes to HR" error={errs.notice_max_days}>
-            <input {...inp('notice_max_days')} type="number" min="0" max="365" />
+            <input {...inp('notice_max_days')} type="number" min="0" max="365" step="1" inputMode="numeric" />
           </Field>
         </div>
       </section>
@@ -287,7 +303,7 @@ function Inner({ vacancy }) {
       <section className="card p-4 space-y-3" aria-labelledby="vf-pay-h">
         <h3 id="vf-pay-h" className="section-title !mb-0">Pay</h3>
         <p className="text-xs text-slate-500">Expected pay up to the target: Meera goes on. Above the target and up to the maximum: HR discussion. Above the maximum: HR decides.</p>
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field id={f('grade_id')} label="Grade" error={errs.grade_id}>
             <select {...inp('grade_id')} onChange={onGrade}>
               <option value="">—</option>
@@ -297,7 +313,7 @@ function Inner({ vacancy }) {
           <Field id={f('pay_basis')} label="Pay basis" error={errs.pay_basis}>
             <select {...inp('pay_basis')}>{Object.entries(PAY_BASIS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </Field>
-          <div className="sm:col-span-2 text-sm">
+          <div className="sm:col-span-2 text-sm min-w-0">
             <span className="label">Currency</span>
             <p className="min-h-[2.4rem] flex items-center text-slate-700">{vacancy?.currency || 'From the site’s company'}{!vacancy && grade ? ` (grade: ${grade.currency})` : ''}</p>
           </div>
@@ -305,26 +321,26 @@ function Inner({ vacancy }) {
         {grade && (
           <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="vacancy-grade-band">
             <span>{grade.name} band: {money(grade.min_pay, grade.currency)} – {money(grade.mid_pay, grade.currency)} – {money(grade.max_pay, grade.currency)} a month</span>
-            {v.pay_basis === 'monthly' && <button type="button" className="btn-secondary text-xs py-1" onClick={() => applyBand()} disabled={busy}>Use the band</button>}
+            {v.pay_basis === 'monthly' && <button type="button" className="btn-secondary text-xs py-1" onClick={() => applyBand()} disabled={busy}>Use the Band</button>}
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-3">
           {[['pay_min', 'Minimum'], ['pay_target', 'Target'], ['pay_max', 'Maximum']].map(([k, l]) => (
             <Field key={k} id={f(k)} label={`${l} (${PER[v.pay_basis]})`} error={errs[k]}>
-              <input {...inp(k)} type="number" min="0" step="any" />
+              <input {...inp(k)} type="number" min="0" step="any" inputMode="decimal" />
             </Field>
           ))}
         </div>
         <fieldset>
           <legend className="label">What candidates may be told about pay</legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-1" role="radiogroup" {...errProps(f('pay_disclosure'), errs.pay_disclosure)} id={f('pay_disclosure')}>
+          <div className="flex flex-wrap gap-x-4 gap-y-1" role="radiogroup" tabIndex={-1} {...errProps(f('pay_disclosure'), errs.pay_disclosure)} id={f('pay_disclosure')}>
             {Object.entries(DISCLOSURE).map(([k, l]) => (
               <label key={k} className="flex items-center gap-2 text-sm min-h-9">
                 <input type="radio" name="pay_disclosure" value={k} checked={v.pay_disclosure === k} onChange={set('pay_disclosure')} disabled={busy} data-testid={`vacancy-disclosure-${k}`} /> {l}
               </label>
             ))}
           </div>
-          {errs.pay_disclosure && <p id={`${f('pay_disclosure')}-error`} className="text-xs text-red-600 mt-1" role="alert">{errs.pay_disclosure}</p>}
+          {errs.pay_disclosure && <p id={`${f('pay_disclosure')}-error`} className="field-error" role="alert">{errs.pay_disclosure}</p>}
           <p className="mt-2 text-sm rounded-md bg-slate-50 px-3 py-2" data-testid="vacancy-pay-preview" aria-live="polite">
             Candidates see: <b>{preview || 'nothing about pay'}</b>{preview ? '' : ' (Meera says HR will discuss it)'}
           </p>
@@ -334,36 +350,36 @@ function Inner({ vacancy }) {
 
       <section className="card p-4 space-y-4" aria-labelledby="vf-crit-h">
         <h3 id="vf-crit-h" className="sr-only">Criteria</h3>
-        <QuestionsEditor value={questions} onChange={setQuestions} errors={errs} idPrefix="vf-q" disabled={busy} />
+        <QuestionsEditor value={questions} onChange={edited(setQuestions, 'questions')} errors={errs} idPrefix="vf-q" disabled={busy} />
         <hr className="border-slate-100" />
-        <SkillsEditor value={skills} onChange={setSkills} errors={errs} idPrefix="vf-sk" disabled={busy} />
+        <SkillsEditor value={skills} onChange={edited(setSkills, 'skills')} errors={errs} idPrefix="vf-sk" disabled={busy} />
         <hr className="border-slate-100" />
-        <RoundsEditor value={rounds} onChange={setRounds} errors={errs} idPrefix="vf-rd" disabled={busy} people={staff} />
+        <RoundsEditor value={rounds} onChange={edited(setRounds, 'rounds')} errors={errs} idPrefix="vf-rd" disabled={busy} people={staff} />
       </section>
 
       <section className="card p-4 space-y-3" aria-labelledby="vf-cost-h">
-        <h3 id="vf-cost-h" className="section-title !mb-0">Referral bonus and posting budget</h3>
+        <h3 id="vf-cost-h" className="section-title !mb-0">Referral Bonus and Posting Budget</h3>
         <Field id={f('referral_bonus')} label={`Referral bonus (${currency})`} hint="paid to the employee who referred the joiner" error={errs.referral_bonus} className="max-w-xs">
-          <input {...inp('referral_bonus')} type="number" min="0" step="any" />
+          <input {...inp('referral_bonus')} type="number" min="0" step="any" inputMode="decimal" />
         </Field>
         <div className="space-y-2" data-testid="vacancy-budget">
           <p className="label !mb-0">Posting budget per channel</p>
           {budget.map((b, i) => (
             <div key={b._k} className="flex items-end gap-2">
-              <div className="flex-1"><label className="sr-only" htmlFor={`vf-bud-${i}-ch`}>Channel {i + 1}</label>
+              <div className="flex-1 min-w-0"><label className="sr-only" htmlFor={`vf-bud-${i}-ch`}>Channel {i + 1}</label>
                 <select id={`vf-bud-${i}-ch`} className="input" value={b.channel} onChange={(e) => setBudget(budget.map((x, j) => (j === i ? { ...x, channel: e.target.value } : x)))}>
                   <option value="">Channel…</option>
                   {Object.entries(CHANNELS).map(([k, l]) => <option key={k} value={k} disabled={budget.some((x, j) => j !== i && x.channel === k)}>{l}</option>)}
                 </select></div>
-              <div className="w-40"><label className="sr-only" htmlFor={`vf-bud-${i}-amt`}>Amount {i + 1}</label>
-                <input id={`vf-bud-${i}-amt`} type="number" min="0" className="input" placeholder="Amount" value={b.amount}
-                  onChange={(e) => setBudget(budget.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} /></div>
+              <div className="w-32 sm:w-40 shrink-0"><label className="sr-only" htmlFor={`vf-bud-${i}-amt`}>Amount {i + 1}</label>
+                <input id={`vf-bud-${i}-amt`} type="number" min="0" step="any" inputMode="decimal" className="input" placeholder="Amount" value={b.amount}
+                  onChange={(e) => { setBudget(budget.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x))); setErrs((x) => ({ ...x, posting_budget: '' })) }} /></div>
               <button type="button" className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-slate-100 min-h-10" aria-label={`Remove budget line ${i + 1}`}
                 onClick={() => setBudget(budget.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
             </div>
           ))}
-          <button type="button" className="btn-secondary text-sm" onClick={() => setBudget([...budget, { _k: `b${++bk}`, channel: '', amount: '' }])}><Plus size={15} /> Add a channel</button>
-          {errs.posting_budget && <p className="text-xs text-red-600" role="alert">{errs.posting_budget}</p>}
+          <button type="button" className="btn-secondary text-sm" onClick={() => setBudget([...budget, { _k: `b${++bk}`, channel: '', amount: '' }])}><Plus size={15} /> Add a Channel</button>
+          {errs.posting_budget && <p className="field-error" role="alert">{errs.posting_budget}</p>}
         </div>
       </section>
 
@@ -371,7 +387,7 @@ function Inner({ vacancy }) {
         <div className="me-auto min-w-0"><FormError text={formErr} testid="vacancy-form-error" /></div>
         {vacancy && <Badge>{vacancy.status}</Badge>}
         <Link to={id ? `/hiring/vacancies/${id}` : '/hiring/vacancies'} className="btn-secondary">Cancel</Link>
-        <button type="submit" className="btn-primary" disabled={busy} data-testid="vacancy-save">{busy && <Loader2 size={15} className="animate-spin" />} Save</button>
+        <button type="submit" className="btn-primary" disabled={busy} data-testid="vacancy-save">{busy && <Loader2 size={15} className="animate-spin" />} {busy ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
   )

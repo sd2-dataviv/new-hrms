@@ -33,7 +33,7 @@ export default function PolicyRead() {
     return (
       <div className="space-y-4 max-w-3xl" data-testid="policy-page">
         <Link to="/my-documents?tab=policies" className="inline-flex items-center gap-1.5 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
-          <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> My policies
+          <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> My Policies
         </Link>
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the policy" testId="policy-load-error" />
       </div>
@@ -50,7 +50,7 @@ export default function PolicyRead() {
   return (
     <div className="space-y-4 max-w-3xl" data-testid="policy-page">
       <Link to="/my-documents?tab=policies" className="inline-flex items-center gap-1.5 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
-        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> My policies
+        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> My Policies
       </Link>
       <article className="card p-4 sm:p-6 space-y-4" aria-labelledby="policy-title">
         <header className="space-y-2">
@@ -96,7 +96,7 @@ export default function PolicyRead() {
           <FormError text={error} testid="policy-ack-error" />
           <button type="submit" className="btn-primary w-full min-h-11 justify-center" disabled={accept.isPending} data-testid="policy-accept">
             {accept.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}
-            I have read and accept this policy
+            {accept.isPending ? 'Saving…' : 'I Have Read and Accept This Policy'}
           </button>
         </form>
       ) : null}

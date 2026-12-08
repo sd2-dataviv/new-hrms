@@ -68,13 +68,13 @@ export default function SsoCallback() {
         {failure ? (
           <div role="alert" className="space-y-4" data-testid="sso-callback-error">
             <h1 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <AlertTriangle size={20} className="text-red-600 shrink-0" aria-hidden="true" /> Single sign-on did not work
+              <AlertTriangle size={20} className="text-red-600 shrink-0" aria-hidden="true" /> Single Sign-on Did Not Work
             </h1>
             <p className="text-sm text-slate-700 break-words">{failure.text}</p>
             {failure.ref && <p className="text-xs text-slate-500">Reference: <span className="font-mono" dir="ltr">{failure.ref}</span></p>}
             <p className="text-xs text-slate-500">If this keeps happening, tell HR what it says above. You can still sign in with your password if HR allows it.</p>
             <Link to="/login" replace className="btn-primary w-full justify-center min-h-11" data-testid="sso-back-to-login">
-              <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" /> Back to sign-in
+              <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" /> Back to Sign-in
             </Link>
           </div>
         ) : (

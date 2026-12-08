@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
 import LoadError from '../../components/LoadError'
+import EmptyState from '../../components/EmptyState'
 import { Badge } from '../../components/hiringCommon'
 import { IvStatusBadge, RecBadge, RECS, ModeText, CLOSED_STAGES, ScheduleDialog, RescheduleDialog, StatusDialog, SelectDialog, RejectDialog, useAppInterviews, nameList } from './interviewCommon'
 
@@ -34,7 +35,7 @@ function PanelMatrix({ appId }) {
         {recs.map(([k, n]) => <Badge key={k} tone={RECS[k]?.[1]}>{RECS[k]?.[0] || k}: {n}</Badge>)}
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-        <table className="w-full text-sm" data-testid="panel-table">
+        <table className="w-full min-w-full text-sm" data-testid="panel-table">
           <caption className="sr-only">Scores by criterion, one column for each interviewer's scorecard</caption>
           <thead className="table-head"><tr>
             <th scope="col" className="px-3 py-2 text-start font-medium">Criterion</th>
@@ -89,7 +90,7 @@ export default function ApplicationInterviews({ app, applicantName, hr }) {
   const invite = useMutation({
     mutationFn: () => api.post(`/api/recruit/interviews/applications/${app.id}/invite`).then((r) => r.data),
     onSuccess: (d) => { setLink(d.link); toast.success(`Booking link sent for round ${d.round_no} (${d.open_slots} open times)`) },
-    onError: (e) => toast.error(errorText(e, 'Could not send the link')),
+    onError: (e) => toast.error(errorText(e, 'Could not send the booking link')),
   })
   const copy = () => navigator.clipboard?.writeText(link).then(() => toast.success('Copied'), () => toast.error('Could not copy'))
   const rows = ivs.data || []
@@ -97,12 +98,12 @@ export default function ApplicationInterviews({ app, applicantName, hr }) {
     <section className="space-y-2" aria-labelledby={`ivs-h-${app.id}`} data-testid="application-interviews">
       <div className="flex flex-wrap items-center gap-1.5">
         <h4 id={`ivs-h-${app.id}`} className="text-xs font-semibold text-slate-500 me-auto">Interviews</h4>
-        {app.candidate_id && <Link to={`/joiners/${app.candidate_id}`} className="btn-secondary text-xs py-1" data-testid="application-joiner"><ExternalLink size={13} /> Open the joiner</Link>}
+        {app.candidate_id && <Link to={`/joiners/${app.candidate_id}`} className="btn-secondary text-xs py-1" data-testid="application-joiner"><ExternalLink size={13} /> Open the Joiner</Link>}
         {hr && !closed && (
           <>
-            <button type="button" className="btn-secondary text-xs py-1" onClick={() => setDialog('schedule')} data-testid="application-schedule"><CalendarPlus size={13} /> Schedule interview…</button>
+            <button type="button" className="btn-secondary text-xs py-1" onClick={() => setDialog('schedule')} data-testid="application-schedule"><CalendarPlus size={13} /> Schedule Interview…</button>
             <button type="button" className="btn-secondary text-xs py-1" onClick={() => invite.mutate()} disabled={invite.isPending} data-testid="application-invite">
-              {invite.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send booking link
+              {invite.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />} Send Booking Link
             </button>
             <button type="button" className="btn-secondary text-xs py-1 text-emerald-700" onClick={() => setDialog('select')} data-testid="application-select"><UserCheck size={13} /> Select…</button>
             <button type="button" className="btn-secondary text-xs py-1 text-red-700" onClick={() => setDialog('reject')} data-testid="application-reject"><UserX size={13} /> Reject…</button>
@@ -116,13 +117,13 @@ export default function ApplicationInterviews({ app, applicantName, hr }) {
         </p>
       )}
       {ivs.isError ? <LoadError error={ivs.error} onRetry={ivs.refetch} compact /> : rows.length === 0 ? (
-        !ivs.isLoading && <p className="text-sm text-slate-500">None yet.</p>
+        !ivs.isLoading && <EmptyState compact icon={CalendarPlus} title="No Interviews Yet" text={hr && !closed ? 'Schedule one, or send a booking link so the candidate picks a time.' : 'Interviews for this application show here.'} />
       ) : (
         <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
           {rows.map((iv) => (
             <li key={iv.id} className="px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="application-interview">
               <span className="font-medium text-slate-800">{iv.round_no}. {iv.round_name}</span>
-              <span className="text-slate-600">{iv.label} <span className="text-xs text-slate-400">({iv.timezone})</span></span>
+              <span className="text-slate-600 [overflow-wrap:anywhere]">{iv.label} <span className="text-xs text-slate-400">({iv.timezone})</span></span>
               <span className="text-xs"><ModeText mode={iv.mode} place={iv.place} /></span>
               {iv.interviewers.length > 0 && <span className="text-xs text-slate-500">{nameList(iv.interviewers)}</span>}
               <IvStatusBadge status={iv.status} result={iv.result} />

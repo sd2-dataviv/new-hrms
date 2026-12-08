@@ -242,7 +242,8 @@ def test_completing_with_a_cadence_books_the_next(db, org, no_whatsapp):
     assert after.scheduled_at == datetime(2030, 3, 28, 10, 0)
     _, none = svc.cancel_one_on_one(db, org.lead, after, end_series=True)
     assert none is None
-    once = svc.create_one_on_one(db, org.lead, {"report_id": org.sita.id, "scheduled_at": at, "cadence": "none"})
+    once = svc.create_one_on_one(db, org.lead, {"report_id": org.sita.id, "scheduled_at": at + timedelta(hours=1),
+                                                "cadence": "none"})
     assert svc.complete_one_on_one(db, org.lead, once)[1] is None
     assert svc._next_at(at, "weekly") == at + timedelta(days=7) and svc._next_at(at, "fortnightly") == at + timedelta(days=14)
     # the day-before reminder, once, to both

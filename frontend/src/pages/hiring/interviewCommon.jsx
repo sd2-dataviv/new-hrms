@@ -7,7 +7,8 @@ import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { Modal } from '../../components/salaryCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
-import { errProps, usePeople, todayIso } from '../../components/journeyCommon'
+import { usePeople, todayIso } from '../../components/journeyCommon'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../../services/validate'
 import { Badge, Field, PeoplePicker, MODES, EMPLOYMENT, PER, money, useSites, useShifts, useLookups, numOrNull, idOrNull, cap } from '../../components/hiringCommon'
 
 export const IV_STATUS = { scheduled: ['Scheduled', 'blue'], done: ['Done', 'green'], no_show: ['No-show', 'amber'], cancelled: ['Cancelled', 'slate'] }
@@ -71,6 +72,11 @@ export function useAppInterviews(appId) {
 }
 export const nameList = (people) => (people || []).map((p) => p.name || `#${p.id}`).join(', ')
 export const dayOf = (label) => String(label || '').split(',')[0]
+// A required field's label (red *)
+export const req = (text) => <span className="label-req">{text}</span>
+// Errors left after the keys of a patch changed
+export const dropErrs = (errs, patch) => { const n = { ...errs }; for (const k of Object.keys(patch)) delete n[k]; return n }
+const hasErrs = (errs) => Object.keys(errs).length > 0
 
 /* Open times of a round, as a select; shows the site's timezone */
 export function SlotPick({ id, vacancyId, roundNo, value, onChange, exclude, error }) {
@@ -82,9 +88,9 @@ export function SlotPick({ id, vacancyId, roundNo, value, onChange, exclude, err
   const rows = (q.data || []).filter((s) => s.id !== exclude)
   const tz = rows[0]?.timezone
   return (
-    <Field id={id} label="Open time" hint={tz ? `site time, ${tz}` : 'site time'} error={error}>
+    <Field id={id} label={req('Open time')} hint={tz ? `site time, ${tz}` : 'site time'} error={error}>
       {q.isLoading ? <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p> : (
-        <select id={id} className="input" value={value || ''} onChange={(e) => onChange(idOrNull(e.target.value))} data-testid="slot-pick" {...errProps(id, error)}>
+        <select id={id} className="input" value={value || ''} onChange={(e) => onChange(idOrNull(e.target.value))} data-testid="slot-pick" {...invalidProps(id, error)}>
           <option value="">{rows.length ? 'Choose…' : 'No open times for this round'}</option>
           {rows.map((s) => (
             <option key={s.id} value={s.id}>{s.label} · {s.minutes} min · {s.left} of {s.capacity} left{s.interviewers?.length ? ` · ${nameList(s.interviewers)}` : ''}</option>
@@ -116,7 +122,7 @@ function DetailFields({ idp, v, set, errs, people }) {
     <>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field id={`${idp}-minutes`} label="Minutes" error={errs.minutes}>
-          <input id={`${idp}-minutes`} type="number" min="5" max="480" className="input" value={v.minutes} onChange={(e) => set({ minutes: e.target.value })} {...errProps(`${idp}-minutes`, errs.minutes)} />
+          <input id={`${idp}-minutes`} type="number" min="5" max="480" step="1" inputMode="numeric" className="input" value={v.minutes} onChange={(e) => set({ minutes: e.target.value })} {...invalidProps(`${idp}-minutes`, errs.minutes)} />
         </Field>
         <Field id={`${idp}-mode`} label="Mode" error={errs.mode}>
           <select id={`${idp}-mode`} className="input" value={v.mode} onChange={(e) => set({ mode: e.target.value })}>
@@ -124,16 +130,24 @@ function DetailFields({ idp, v, set, errs, people }) {
           </select>
         </Field>
         <Field id={`${idp}-place`} label={v.mode === 'video' ? 'Video link' : 'Place'} hint="optional" error={errs.place}>
-          <input id={`${idp}-place`} className="input" maxLength={300} value={v.place} onChange={(e) => set({ place: e.target.value })} disabled={v.mode === 'phone'} />
+          <input id={`${idp}-place`} className="input" maxLength={300} value={v.place} onChange={(e) => set({ place: e.target.value })} disabled={v.mode === 'phone'} {...invalidProps(`${idp}-place`, errs.place)} />
         </Field>
       </div>
       <PeoplePicker id={`${idp}-people`} label="Interviewers" value={v.interviewer_ids} people={people} onChange={(ids) => set({ interviewer_ids: ids })} />
-      {errs.interviewer_ids && <p className="text-xs text-red-700" role="alert">{errs.interviewer_ids}</p>}
+      {errs.interviewer_ids && <p className="field-error" role="alert">{errs.interviewer_ids}</p>}
     </>
   )
 }
 
 const FIELDS = ['round_no', 'slot_id', 'starts_at', 'minutes', 'mode', 'place', 'interviewer_ids']
+// Same limits as ScheduleIn / RescheduleIn (routers/interviews.py)
+const SLOT_RULES = { slot_id: { required: true, requiredText: 'Pick an open time' } }
+const TIME_RULES = {
+  starts_at: { required: true, requiredText: 'Pick the day and time' },
+  minutes: { number: true, integer: true, minNum: 5, maxNum: 480 },
+  place: { max: 300 },
+}
+const whenErrs = (v) => checkForm(v, v.way === 'slot' ? SLOT_RULES : TIME_RULES)
 
 /* Schedule a round for an application (HR): an open slot or a typed time */
 export function ScheduleDialog({ app, onClose }) {
@@ -149,21 +163,27 @@ export function ScheduleDialog({ app, onClose }) {
   const [err, setErr] = useState('')
   const ready = vac.data && ivs.data
   const cur = v || (ready ? (() => { const r = rounds[firstFree - 1]; return { round_no: firstFree, way: 'slot', slot_id: null, starts_at: '', minutes: r.minutes, mode: r.mode, place: '', interviewer_ids: r.interviewer_ids, notify: true } })() : null)
-  const set = (patch) => { setV({ ...cur, ...patch }); setErrs({}); setErr('') }
+  const set = (patch) => { setV({ ...cur, ...patch }); setErrs((x) => dropErrs(x, patch)); setErr('') }
   const pickRound = (n) => { const r = rounds[n - 1]; set({ round_no: n, slot_id: null, minutes: r.minutes, mode: r.mode, interviewer_ids: r.interviewer_ids }) }
+  const close = () => confirmDiscard(v !== null) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const es = whenErrs(cur)
+    if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.post('/api/recruit/interviews', cur.way === 'slot'
       ? { application_id: app.id, slot_id: cur.slot_id, notify: cur.notify }
       : { application_id: app.id, round_no: cur.round_no, starts_at: cur.starts_at, minutes: numOrNull(cur.minutes), mode: cur.mode,
           place: cur.mode === 'phone' ? null : cur.place.trim() || null, interviewer_ids: cur.interviewer_ids, notify: cur.notify }).then((r) => r.data),
     onSuccess: (iv) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: ${iv.round_name} on ${iv.label}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not schedule'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not schedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
-  const ok = cur && (cur.way === 'slot' ? !!cur.slot_id : !!cur.starts_at)
   return (
-    <Modal title={`Schedule an interview: ${app.name}`} titleId="schedule-title" onClose={onClose} testid="schedule-dialog">
+    <Modal title={`Schedule an Interview: ${app.name}`} titleId="schedule-title" onClose={close} testid="schedule-dialog">
       {!cur ? <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p> : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok) save.mutate() }}>
+        <form className="space-y-3" noValidate onSubmit={submit}>
           <Field id="sch-round" label="Round" error={errs.round_no}>
             <select id="sch-round" className="input" value={cur.round_no} onChange={(e) => pickRound(Number(e.target.value))} data-testid="schedule-round">
               {rounds.map((r) => <option key={r.no} value={r.no}>{r.no}. {r.name}{taken.has(r.no) ? ' (scheduled or passed)' : ''}</option>)}
@@ -174,9 +194,9 @@ export function ScheduleDialog({ app, onClose }) {
             <SlotPick id="sch-slot" vacancyId={app.vacancy_id} roundNo={cur.round_no} value={cur.slot_id} onChange={(id) => set({ slot_id: id })} error={errs.slot_id} />
           ) : (
             <>
-              <Field id="sch-at" label="Starts" hint={vac.data?.timezone ? `site time, ${vac.data.timezone}` : "the site's local time"} error={errs.starts_at}>
+              <Field id="sch-at" label={req('Starts')} hint={vac.data?.timezone ? `site time, ${vac.data.timezone}` : "the site's local time"} error={errs.starts_at}>
                 <input id="sch-at" type="datetime-local" className="input" min={`${todayIso()}T00:00`} value={cur.starts_at} onChange={(e) => set({ starts_at: e.target.value })}
-                  data-testid="schedule-at" {...errProps('sch-at', errs.starts_at)} />
+                  data-testid="schedule-at" {...invalidProps('sch-at', errs.starts_at)} />
               </Field>
               <DetailFields idp="sch" v={cur} set={set} errs={errs} people={people} />
             </>
@@ -184,8 +204,8 @@ export function ScheduleDialog({ app, onClose }) {
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cur.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate (WhatsApp / SMS in their language)</label>
           <FormError text={err} />
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={!ok || save.isPending} data-testid="schedule-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Schedule</button>
+            <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="schedule-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : 'Schedule'}</button>
           </div>
         </form>
       )}
@@ -200,25 +220,32 @@ export function RescheduleDialog({ iv, onClose }) {
   const [v, setV] = useState({ way: 'slot', slot_id: null, starts_at: iv.local, minutes: iv.minutes, mode: iv.mode, place: iv.place || '', interviewer_ids: iv.interviewer_ids || [], notify: true })
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
-  const set = (patch) => { setV((x) => ({ ...x, ...patch })); setErrs({}); setErr('') }
+  const [dirty, setDirty] = useState(false)
+  const set = (patch) => { setV((x) => ({ ...x, ...patch })); setDirty(true); setErrs((x) => dropErrs(x, patch)); setErr('') }
+  const close = () => confirmDiscard(dirty) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const es = whenErrs(v)
+    if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.put(`/api/recruit/interviews/${iv.id}`, v.way === 'slot' ? { slot_id: v.slot_id, notify: v.notify }
       : { starts_at: v.starts_at, minutes: numOrNull(v.minutes), mode: v.mode, place: v.mode === 'phone' ? '' : v.place.trim(), interviewer_ids: v.interviewer_ids, notify: v.notify }).then((r) => r.data),
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`Now ${x.label}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not change it'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not reschedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
-  const ok = v.way === 'slot' ? !!v.slot_id : !!v.starts_at
   return (
-    <Modal title={`Reschedule: ${iv.applicant?.name}`} titleId="resched-title" onClose={onClose} testid="reschedule-dialog">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ok) save.mutate() }}>
+    <Modal title={`Reschedule: ${iv.applicant?.name}`} titleId="resched-title" onClose={close} testid="reschedule-dialog">
+      <form className="space-y-3" noValidate onSubmit={submit}>
         <p className="text-sm text-slate-600">{iv.round_name}, now <b>{iv.label}</b> <span className="text-slate-400">({iv.timezone})</span>{iv.reschedules ? ` · moved ${iv.reschedules} time(s)` : ''}</p>
         <WaySwitch name="resched-way" value={v.way} onChange={(w) => set({ way: w })} />
         {v.way === 'slot' ? (
           <SlotPick id="rs-slot" vacancyId={iv.vacancy?.id} roundNo={iv.round_no} value={v.slot_id} exclude={iv.slot_id} onChange={(id) => set({ slot_id: id })} error={errs.slot_id} />
         ) : (
           <>
-            <Field id="rs-at" label="Starts" hint={`site time, ${iv.timezone}`} error={errs.starts_at}>
-              <input id="rs-at" type="datetime-local" className="input" value={v.starts_at} onChange={(e) => set({ starts_at: e.target.value })} data-testid="reschedule-at" {...errProps('rs-at', errs.starts_at)} />
+            <Field id="rs-at" label={req('Starts')} hint={`site time, ${iv.timezone}`} error={errs.starts_at}>
+              <input id="rs-at" type="datetime-local" className="input" value={v.starts_at} onChange={(e) => set({ starts_at: e.target.value })} data-testid="reschedule-at" {...invalidProps('rs-at', errs.starts_at)} />
             </Field>
             <DetailFields idp="rs" v={v} set={set} errs={errs} people={people} />
           </>
@@ -226,15 +253,15 @@ export function RescheduleDialog({ iv, onClose }) {
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate the new time</label>
         <FormError text={err} />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={!ok || save.isPending} data-testid="reschedule-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="reschedule-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : 'Save'}</button>
         </div>
       </form>
     </Modal>
   )
 }
 
-const STATUS_TITLE = { done: 'Mark done', no_show: 'Mark as no-show', cancelled: 'Cancel the interview' }
+const STATUS_TITLE = { done: 'Mark Done', no_show: 'Mark as No-show', cancelled: 'Cancel the Interview' }
 
 /* done (with a result) / no-show / cancel */
 export function StatusDialog({ iv, status, onClose }) {
@@ -242,15 +269,23 @@ export function StatusDialog({ iv, status, onClose }) {
   const [result, setResult] = useState(iv.result || '')
   const [reason, setReason] = useState('')
   const [notify, setNotify] = useState(true)
+  const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
+  const close = () => confirmDiscard(!!reason.trim() || result !== (iv.result || '')) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const es = checkForm({ reason }, { reason: { max: 300 } })
+    if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.post(`/api/recruit/interviews/${iv.id}/status`, { status, result: status === 'done' ? result || null : null, reason: reason.trim() || null, notify }).then((r) => r.data),
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${iv.applicant?.name}: ${IV_STATUS[x.status]?.[0] || x.status}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, [], 'Could not save'); setErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, ['result', 'reason'], 'Could not save the interview'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   return (
-    <Modal title={`${STATUS_TITLE[status]}: ${iv.applicant?.name}`} titleId="ivstatus-title" onClose={onClose} testid="iv-status-dialog">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+    <Modal title={`${STATUS_TITLE[status]}: ${iv.applicant?.name}`} titleId="ivstatus-title" onClose={close} testid="iv-status-dialog">
+      <form className="space-y-3" noValidate onSubmit={submit}>
         <p className="text-sm text-slate-600">{iv.round_name} · {iv.label} <span className="text-slate-400">({iv.timezone})</span></p>
         {status === 'done' && (
           <fieldset>
@@ -258,26 +293,27 @@ export function StatusDialog({ iv, status, onClose }) {
             <div className="flex flex-wrap gap-2">
               {[['pass', 'Pass'], ['fail', 'Fail'], ['hold', 'Hold'], ['', 'Not decided']].map(([k, l]) => (
                 <label key={k || 'none'} className={`flex items-center gap-2 rounded-md border px-3 min-h-10 text-sm cursor-pointer ${result === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
-                  <input type="radio" name="iv-result" value={k} checked={result === k} onChange={() => setResult(k)} data-testid={`iv-result-${k || 'none'}`} /> {l}
+                  <input type="radio" name="iv-result" value={k} checked={result === k} onChange={() => { setResult(k); setErrs((x) => dropErrs(x, { result: 1 })) }} data-testid={`iv-result-${k || 'none'}`} /> {l}
                 </label>
               ))}
             </div>
+            {errs.result && <p className="field-error" role="alert">{errs.result}</p>}
           </fieldset>
         )}
         {status === 'no_show' && <p className="text-sm text-slate-700">They did not come. The application stays open: you can schedule the round again.</p>}
         {status === 'cancelled' && (
           <>
-            <Field id="ivs-reason" label="Reason" hint="kept in the record">
-              <input id="ivs-reason" className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="iv-cancel-reason" />
+            <Field id="ivs-reason" label="Reason" hint="kept in the record" error={errs.reason}>
+              <input id="ivs-reason" className="input" maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErrs((x) => dropErrs(x, { reason: 1 })) }} data-testid="iv-cancel-reason" {...invalidProps('ivs-reason', errs.reason)} />
             </Field>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Tell the candidate</label>
           </>
         )}
         <FormError text={err} />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Back</button>
+          <button type="button" className="btn-secondary" onClick={close}>Back</button>
           <button type="submit" className={status === 'cancelled' ? 'btn bg-red-600 text-white hover:bg-red-700' : 'btn-primary'} disabled={save.isPending} data-testid="iv-status-save">
-            {save.isPending && <Loader2 size={15} className="animate-spin" />} {STATUS_TITLE[status]}
+            {save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : STATUS_TITLE[status]}
           </button>
         </div>
       </form>
@@ -287,6 +323,22 @@ export function StatusDialog({ iv, status, onClose }) {
 
 const SELECT_FIELDS = ['location_id', 'joining_date', 'pay_basis', 'monthly_salary', 'pay_rate', 'ctc_annual', 'shift_id', 'reporting_manager_id',
   'designation', 'employment_type', 'internship_end', 'internship_track', 'notes', 'phone']
+const RATE_BASES = ['daily', 'hourly', 'piece']
+// SelectIn limits plus candidates._check_pay / _check_intern
+function selectRules(c) {
+  const rate = RATE_BASES.includes(c.pay_basis)
+  const pay = c.pay_basis === 'unpaid' ? {} : rate
+    ? { pay_rate: { required: ['daily', 'hourly'].includes(c.pay_basis), requiredText: 'Enter the rate', number: true, minNum: 0, maxNum: 1_000_000 } }
+    : { monthly_salary: { required: true, requiredText: 'Enter the monthly amount', number: true, minNum: 0, maxNum: 10_000_000 } }
+  return {
+    joining_date: { required: true, requiredText: 'Pick the joining date' },
+    designation: { min: 2, max: 100 },
+    ...pay,
+    ctc_annual: { number: true, minNum: 0, maxNum: 1_000_000_000 },
+    notes: { max: 2000 },
+    ...(c.employment_type === 'intern' ? { internship_end: { required: true, requiredText: "Pick the internship's last day", after: [c.joining_date, 'The last day must be after the joining day'] } } : {}),
+  }
+}
 
 /* The decision: makes the joiner (Candidate) for the offer flow */
 export function SelectDialog({ app, onClose }) {
@@ -306,9 +358,16 @@ export function SelectDialog({ app, onClose }) {
     ctc_annual: '', shift_id: d.shift_id || '', reporting_manager_id: d.hiring_manager_id || '', designation: d.designation || '', internship_end: '', internship_track: 'intern', notes: '', tell: false,
   } : null)
   const set = (k) => (e) => { const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setV({ ...cur, [k]: val }); setErrs((x) => ({ ...x, [k]: '' })); setErr('') }
+  const close = () => (done || confirmDiscard(v !== null)) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const es = checkForm(cur, selectRules(cur))
+    if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => {
-      const rate = ['daily', 'hourly', 'piece'].includes(cur.pay_basis)
+      const rate = RATE_BASES.includes(cur.pay_basis)
       return api.post(`/api/recruit/interviews/applications/${app.id}/select`, {
         location_id: idOrNull(cur.location_id), joining_date: cur.joining_date, pay_basis: cur.pay_basis,
         monthly_salary: rate ? null : numOrNull(cur.monthly_salary), pay_rate: rate ? numOrNull(cur.pay_rate) : null, ctc_annual: numOrNull(cur.ctc_annual),
@@ -318,16 +377,16 @@ export function SelectDialog({ app, onClose }) {
       }).then((r) => r.data)
     },
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name} selected`); setDone(x) },
-    onError: (e) => { const x = splitErrors(e, SELECT_FIELDS, 'Could not select'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, SELECT_FIELDS, 'Could not select the applicant'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
-  const rate = cur && ['daily', 'hourly', 'piece'].includes(cur.pay_basis)
+  const rate = cur && RATE_BASES.includes(cur.pay_basis)
   const amount = cur ? numOrNull(rate ? cur.pay_rate : cur.monthly_salary) : null
   const bandSame = d && ((d.pay_basis === 'monthly' && cur?.pay_basis === 'monthly') || (d.pay_basis === 'daily' && cur?.pay_basis === 'daily'))
   const outOfBand = bandSame && amount !== null && ((d.pay_min && amount < d.pay_min) || (d.pay_max && amount > d.pay_max))
   const field = (k, label, input, hint) => <Field id={`sel-${k}`} label={label} hint={hint} error={errs[k]}>{input}</Field>
-  const ep = (k) => errProps(`sel-${k}`, errs[k])
+  const ep = (k) => invalidProps(`sel-${k}`, errs[k])
   return (
-    <Modal title={`Select ${app.name}`} titleId="select-title" onClose={onClose} testid="select-dialog" wide>
+    <Modal title={`Select ${app.name}`} titleId="select-title" onClose={close} testid="select-dialog" wide>
       {done ? (
         <div className="space-y-3" data-testid="select-done">
           <p className="text-sm text-slate-700 flex items-center gap-2"><UserCheck size={16} className="text-emerald-600" aria-hidden="true" /> {app.name} is selected. Their joiner record is ready for the offer.</p>
@@ -338,11 +397,11 @@ export function SelectDialog({ app, onClose }) {
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-            <Link to={`/joiners/${done.candidate.id}`} className="btn-primary" data-testid="select-open-joiner"><ExternalLink size={15} /> Open the joiner</Link>
+            <Link to={`/joiners/${done.candidate.id}`} className="btn-primary" data-testid="select-open-joiner"><ExternalLink size={15} /> Open the Joiner</Link>
           </div>
         </div>
       ) : !cur ? (vac.isError ? <FormError text="Could not load the vacancy." /> : <p className="text-sm text-slate-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p>) : (
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <form className="space-y-4" noValidate onSubmit={submit}>
           <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700 space-y-0.5" data-testid="select-band">
             <p><b>{d.title}</b> <span className="font-mono text-xs text-slate-500" dir="ltr">{d.code}</span>{d.location ? ` · ${d.location}` : ''}</p>
             <p>Pay band: {d.pay_min || d.pay_max || d.pay_target
@@ -356,8 +415,8 @@ export function SelectDialog({ app, onClose }) {
                 {(sites.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             ))}
-            {field('joining_date', 'Joining date', <input id="sel-joining_date" type="date" className="input" required value={cur.joining_date} onChange={set('joining_date')} data-testid="select-joining" {...ep('joining_date')} />)}
-            {field('designation', 'Designation', <input id="sel-designation" className="input" maxLength={100} value={cur.designation} onChange={set('designation')} {...ep('designation')} />)}
+            {field('joining_date', req('Joining date'), <input id="sel-joining_date" type="date" className="input" value={cur.joining_date} onChange={set('joining_date')} data-testid="select-joining" {...ep('joining_date')} />)}
+            {field('designation', 'Designation', <input id="sel-designation" className="input" minLength={2} maxLength={100} value={cur.designation} onChange={set('designation')} {...ep('designation')} />)}
             {field('employment_type', 'Employment', (
               <select id="sel-employment_type" className="input" value={cur.employment_type} onChange={set('employment_type')}>
                 {['full_time', 'part_time', 'contract', 'intern'].map((k) => <option key={k} value={k}>{EMPLOYMENT[k]}</option>)}
@@ -383,9 +442,9 @@ export function SelectDialog({ app, onClose }) {
               </select>
             ))}
             {cur.pay_basis !== 'unpaid' && (rate
-              ? field('pay_rate', `Rate (${d.currency || ''})`, <input id="sel-pay_rate" type="number" min="0" step="any" className="input" value={cur.pay_rate} onChange={set('pay_rate')} data-testid="select-pay" {...ep('pay_rate')} />, cur.pay_basis === 'daily' ? 'a day' : cur.pay_basis === 'hourly' ? 'an hour' : 'a piece')
-              : field('monthly_salary', `Monthly (${d.currency || ''})`, <input id="sel-monthly_salary" type="number" min="0" step="any" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />))}
-            {field('ctc_annual', 'CTC a year', <input id="sel-ctc_annual" type="number" min="0" step="any" className="input" value={cur.ctc_annual} onChange={set('ctc_annual')} {...ep('ctc_annual')} />, 'optional')}
+              ? field('pay_rate', ['daily', 'hourly'].includes(cur.pay_basis) ? req(`Rate (${d.currency || ''})`) : `Rate (${d.currency || ''})`, <input id="sel-pay_rate" type="number" min="0" max="1000000" step="any" inputMode="decimal" className="input" value={cur.pay_rate} onChange={set('pay_rate')} data-testid="select-pay" {...ep('pay_rate')} />, cur.pay_basis === 'daily' ? 'a day' : cur.pay_basis === 'hourly' ? 'an hour' : 'a piece')
+              : field('monthly_salary', req(`Monthly (${d.currency || ''})`), <input id="sel-monthly_salary" type="number" min="0" max="10000000" step="any" inputMode="decimal" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />))}
+            {field('ctc_annual', 'CTC a year', <input id="sel-ctc_annual" type="number" min="0" max="1000000000" step="any" inputMode="decimal" className="input" value={cur.ctc_annual} onChange={set('ctc_annual')} {...ep('ctc_annual')} />, 'optional')}
           </div>
           {outOfBand && <p className="text-sm text-amber-800 bg-amber-50 rounded-md p-2" role="status" data-testid="select-out-of-band">This pay is outside the vacancy's band.</p>}
           {cur.employment_type === 'intern' && (
@@ -395,16 +454,16 @@ export function SelectDialog({ app, onClose }) {
                   <option value="intern">Intern</option><option value="apprentice">Apprentice</option>
                 </select>
               ))}
-              {field('internship_end', 'Last day', <input id="sel-internship_end" type="date" className="input" value={cur.internship_end} onChange={set('internship_end')} {...ep('internship_end')} />)}
+              {field('internship_end', req('Last day'), <input id="sel-internship_end" type="date" className="input" min={cur.joining_date || undefined} value={cur.internship_end} onChange={set('internship_end')} {...ep('internship_end')} />)}
             </div>
           )}
-          {field('notes', 'Notes', <textarea id="sel-notes" className="input" rows={2} maxLength={2000} value={cur.notes} onChange={set('notes')} />, 'for the joiner record')}
+          {field('notes', 'Notes', <textarea id="sel-notes" className="input" rows={2} maxLength={2000} value={cur.notes} onChange={set('notes')} {...ep('notes')} />, 'for the joiner record')}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cur.tell} onChange={set('tell')} data-testid="select-tell" /> Tell the candidate they are selected (the offer letter follows)</label>
           {errs.phone && <FormError text={errs.phone} />}
           <FormError text={err} />
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn-primary" disabled={!cur.joining_date || save.isPending} data-testid="select-save">{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <UserCheck size={15} />} Select</button>
+            <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="select-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <><UserCheck size={15} /> Select</>}</button>
           </div>
         </form>
       )}
@@ -416,24 +475,32 @@ export function RejectDialog({ app, onClose }) {
   const qc = useQueryClient()
   const [reason, setReason] = useState('')
   const [tell, setTell] = useState(true)
+  const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
+  const close = () => confirmDiscard(!!reason.trim()) && onClose()
+  const submit = (e) => {
+    e.preventDefault()
+    const es = checkForm({ reason }, { reason: { max: 300 } })
+    if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.post(`/api/recruit/interviews/applications/${app.id}/reject`, { reason: reason.trim(), tell }).then((r) => r.data),
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: rejected${x.told ? ', and told' : ''}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, [], 'Could not reject'); setErr(x.text); toast.error(x.toast) },
+    onError: (e) => { const x = splitErrors(e, ['reason'], 'Could not reject the applicant'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   return (
-    <Modal title={`Reject ${app.name}?`} titleId="reject-title" onClose={onClose} testid="reject-dialog">
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+    <Modal title={`Reject ${app.name}?`} titleId="reject-title" onClose={close} testid="reject-dialog">
+      <form className="space-y-3" noValidate onSubmit={submit}>
         <p className="text-sm text-slate-600">Interviews still scheduled are cancelled.</p>
-        <Field id="rej-reason" label="Reason" hint="kept in the record; not sent">
-          <textarea id="rej-reason" className="input" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="reject-reason" />
+        <Field id="rej-reason" label="Reason" hint="kept in the record; not sent" error={errs.reason}>
+          <textarea id="rej-reason" className="input" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErrs({}) }} data-testid="reject-reason" {...invalidProps('rej-reason', errs.reason)} />
         </Field>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} data-testid="reject-tell" /> Tell the candidate politely (WhatsApp / SMS in their language)</label>
         <FormError text={err} />
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn bg-red-600 text-white hover:bg-red-700" disabled={save.isPending} data-testid="reject-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} Reject</button>
+          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
+          <button type="submit" className="btn bg-red-600 text-white hover:bg-red-700" disabled={save.isPending} data-testid="reject-save">{save.isPending ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : 'Reject'}</button>
         </div>
       </form>
     </Modal>

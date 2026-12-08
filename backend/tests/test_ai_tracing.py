@@ -147,3 +147,13 @@ def test_the_daily_alert(db, hr):  # noqa: F811
     assert alert and alert["failed"] == 2 and "2 of 5" in alert["text"]
     n = db.query(Notification).filter_by(employee_id=hr.id).one()
     assert n.title == "AI Assistant needs a look" and n.link == "/ai-insights"
+
+
+def test_insights_count_failed_tool_calls(db, hr):  # noqa: F811
+    """37 B8: the headline said 0 % failed while tools failed; now the tool failure rate is shown too."""
+    ask(db, hr)
+    bad = FakeBox({"get_daily_punches": {"status": "ERROR", "message": "unexpected keyword employee_id"}})
+    ask(db, hr, box=bad)
+    s = tracing.insights(db, 7)
+    assert s["error_rate"] == 0 and s["tool_calls"] == 2 and s["tool_failed"] == 1
+    assert s["tool_error_rate"] == 0.5 and s["turns_with_tool_error"] == 1

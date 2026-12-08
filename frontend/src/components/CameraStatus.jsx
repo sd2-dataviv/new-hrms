@@ -44,14 +44,14 @@ export function CameraProblem({ status, lastFrameAt, nextTryAt, canRetry, onRetr
     <div className="space-y-1.5" data-testid="camera-problem">
       {problem && (
         <div className={`rounded-lg px-3 py-2 text-xs space-y-1 ${status.tone === 'warn' ? 'bg-amber-50 text-amber-900' : 'bg-rose-50 text-rose-800'}`}>
-          {status.text && <p className="flex gap-1.5"><AlertTriangle size={14} className="shrink-0 mt-px" /><span>{status.text}</span></p>}
-          {status.todo && <p className="flex gap-1.5 text-slate-700"><Wrench size={14} className="shrink-0 mt-px" /><span><b>What to do:</b> {status.todo}</span></p>}
+          {status.text && <p className="flex gap-1.5"><AlertTriangle size={14} className="shrink-0 mt-px" /><span className="min-w-0 [overflow-wrap:anywhere]">{status.text}</span></p>}
+          {status.todo && <p className="flex gap-1.5 text-slate-700"><Wrench size={14} className="shrink-0 mt-px" /><span className="min-w-0 [overflow-wrap:anywhere]"><b>What to do:</b> {status.todo}</span></p>}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500">
             <span>{last ? `Last video ${last.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` : 'No video yet'}</span>
             <NextTry at={nextTryAt} />
             {canRetry && onRetry && (
               <button type="button" className="btn-secondary text-xs py-1" disabled={retrying} onClick={onRetry}>
-                {retrying ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Retry now
+                {retrying ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Retry Now
               </button>
             )}
           </div>
@@ -60,7 +60,7 @@ export function CameraProblem({ status, lastFrameAt, nextTryAt, canRetry, onRetr
       {sameAs.length > 0 && (
         <p className="flex gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="camera-same-as">
           <Copy size={14} className="shrink-0 mt-px" />
-          <span>The same camera as <b>{sameAs.join(', ')}</b> (only the letter case or user name differs). It is read twice; remove one.</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">The same camera as <b>{sameAs.join(', ')}</b> (only the letter case or user name differs). It is read twice; remove one.</span>
         </p>
       )}
     </div>

@@ -19,6 +19,8 @@ import {
   downloadRun, exportReport, fieldOf, fmtWhenShort, outputColumns, useCatalogue, useLibrary,
 } from '../components/reportBuilderCommon'
 import ReportChart from '../components/ReportChart'
+import EmptyState from '../components/EmptyState'
+import { checkField, focusFirstError } from '../services/validate'
 import { CalcStep, CombineStep, LayoutStep } from '../components/ReportExtras'
 
 /* Phase 17 D: build or open one report (/report-builder/new, /report-builder/new?template=…, /report-builder/:id).
@@ -132,7 +134,7 @@ function FieldsStep({ ds, def, set, err }) {
       </div>
       <FieldError id="rb-fields-error" text={err('definition.fields')} />
       {!grouped && def.fields.length > 0 && (
-        <button type="button" className="btn-secondary text-xs" onClick={() => set({ fields: [] })}><X size={13} aria-hidden="true" /> Clear the fields</button>
+        <button type="button" className="btn-secondary text-xs" onClick={() => set({ fields: [] })}><X size={13} aria-hidden="true" /> Clear the Fields</button>
       )}
     </Step>
   )
@@ -270,7 +272,7 @@ function FiltersStep({ ds, cat, def, set, err, p = 'rb', n = 3, title = 'Filters
       </ul>
       {def.filters.length < (cat.limits?.filters || 20) && (
         <button type="button" id={`${p}-add-filter`} className="btn-secondary text-sm" onClick={add} data-testid={`${p}-add-filter`}>
-          <Plus size={14} aria-hidden="true" /> Add a filter
+          <Plus size={14} aria-hidden="true" /> Add a Filter
         </button>
       )}
     </Step>
@@ -296,7 +298,7 @@ function GroupStep({ ds, cat, def, set, err }) {
   }
   const setAgg = (i, patch) => set({ aggregates: def.aggregates.map((a, j) => (j === i ? { ...a, ...patch } : a)) })
   return (
-    <Step n={4} icon={Layers} title="Group and summarise" testid="rb-step-group"
+    <Step n={4} icon={Layers} title="Group and Summarise" testid="rb-step-group"
       hint="Optional: one row per group (up to two), with counts and totals. Without groups, a summary gives one row of totals.">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {slots.map((i) => {
@@ -367,7 +369,7 @@ function GroupStep({ ds, cat, def, set, err }) {
         {def.aggregates.length < (cat.limits?.aggregates || 10) && (
           <button type="button" id="rb-add-agg" className="btn-secondary text-sm"
             onClick={() => set({ aggregates: [...def.aggregates, { fn: 'count', field: '' }] })} data-testid="rb-add-agg">
-            <Plus size={14} aria-hidden="true" /> Add a summary
+            <Plus size={14} aria-hidden="true" /> Add a Summary
           </button>
         )}
       </div>
@@ -382,7 +384,7 @@ function SortStep({ ds, cat, def, set, err }) {
   const update = (i, patch) => set({ sort: def.sort.map((s, j) => (j === i ? { ...s, ...patch } : s)) })
   const le = err('definition.limit')
   return (
-    <Step n={5} icon={ArrowDownUp} title="Sort and limit" testid="rb-step-sort">
+    <Step n={5} icon={ArrowDownUp} title="Sort and Limit" testid="rb-step-sort">
       <ul className="space-y-2">
         {def.sort.map((s, i) => {
           const e = err(`definition.sort.${i}`)
@@ -412,7 +414,7 @@ function SortStep({ ds, cat, def, set, err }) {
       {def.sort.length < (cat.limits?.sort || 3) && cols.length > 0 && (
         <button type="button" id="rb-add-sort" className="btn-secondary text-sm"
           onClick={() => set({ sort: [...def.sort, { field: cols.find((c) => !def.sort.some((s) => s.field === c.key))?.key || cols[0].key, dir: 'asc' }] })}>
-          <Plus size={14} aria-hidden="true" /> Add a sort
+          <Plus size={14} aria-hidden="true" /> Add a Sort
         </button>
       )}
       <div className="max-w-xs">
@@ -454,7 +456,7 @@ function SharePanel({ report }) {
       </div>
       {targets.isLoading ? <LoadingSpinner size="sm" /> : targets.error ? <LoadError error={targets.error} onRetry={targets.refetch} compact /> : (
         <div className="max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1" data-testid="rb-share-list">
-          {list.length === 0 && <p className="text-xs text-slate-500 p-1">No one matches.</p>}
+          {list.length === 0 && <EmptyState compact title="No One Matches" text={q ? 'Try another name.' : 'There are no HR users or managers to share with yet.'} />}
           {list.map((p) => (
             <label key={p.id} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
               <input type="checkbox" className="h-4 w-4 shrink-0" checked={chosen.has(p.id)} data-testid={`rb-share-${p.id}`}
@@ -467,7 +469,7 @@ function SharePanel({ report }) {
       )}
       <FormError text={error} testid="rb-share-error" />
       <button type="button" className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending} data-testid="rb-share-save">
-        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />} Save sharing
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Sharing'}
       </button>
     </section>
   )
@@ -484,6 +486,20 @@ function SchedulePanel({ report }) {
   const [errors, setErrors] = useState({})
   const canTell = (report.shared_with || []).filter((p) => p.id)
   const [text, setText] = useState('')
+  const submit = () => {
+    setText('')
+    if (freq !== 'none') {
+      const errs = {}
+      const rec = to.split(/[\s,;]+/).filter(Boolean)
+      const bad = rec.filter((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))
+      if (!/^\d{2}:\d{2}$/.test(at || '')) errs.time = 'A time as HH:MM'
+      if (bad.length) errs.recipients = `Not an e-mail address: ${bad.slice(0, 5).join(', ')}`
+      else if (!rec.length && !people.length) errs.recipients = 'Add at least one e-mail address or person'
+      else if (rec.length > 20) errs.recipients = 'At most 20 addresses'
+      if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    }
+    save.mutate()
+  }
   const save = useMutation({
     mutationFn: () => api.put(`/api/report-builder/reports/${report.id}/schedule`, {
       frequency: freq, time: at, format, recipients: to.split(/[\s,;]+/).filter(Boolean), recipient_ids: people,
@@ -506,7 +522,7 @@ function SchedulePanel({ report }) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div className="min-w-0">
           <label className="label" htmlFor="rb-sched-freq">How often</label>
-          <select id="rb-sched-freq" className="input" value={freq} onChange={(e) => setFreq(e.target.value)} data-testid="rb-sched-freq">
+          <select id="rb-sched-freq" className="input" value={freq} onChange={(e) => { setFreq(e.target.value); setErrors({}) }} data-testid="rb-sched-freq">
             {Object.entries(FREQ_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </div>
@@ -514,7 +530,7 @@ function SchedulePanel({ report }) {
           <>
             <div className="min-w-0">
               <label className="label" htmlFor="rb-sched-time">At</label>
-              <input id="rb-sched-time" type="time" className="input" value={at} onChange={(e) => setAt(e.target.value)} {...errProps('rb-sched-time', errors.time)} />
+              <input id="rb-sched-time" type="time" className="input" value={at} onChange={(e) => { setAt(e.target.value); setErrors((x) => ({ ...x, time: '' })) }} {...errProps('rb-sched-time', errors.time)} />
               <FieldError id="rb-sched-time-error" text={errors.time} />
             </div>
             <div className="min-w-0">
@@ -529,7 +545,7 @@ function SchedulePanel({ report }) {
       {freq !== 'none' && (
         <div>
           <label className="label" htmlFor="rb-sched-to">E-mail to <span className="font-normal text-slate-400">(commas or spaces)</span></label>
-          <input id="rb-sched-to" className="input" placeholder="hr@company.com, ops@company.com" value={to} onChange={(e) => setTo(e.target.value)}
+          <input id="rb-sched-to" className="input" inputMode="email" placeholder="hr@company.com, ops@company.com" value={to} onChange={(e) => { setTo(e.target.value); setErrors((x) => ({ ...x, recipients: '' })) }}
             {...errProps('rb-sched-to', errors.recipients)} data-testid="rb-sched-to" />
           <FieldError id="rb-sched-to-error" text={errors.recipients} />
         </div>
@@ -542,7 +558,7 @@ function SchedulePanel({ report }) {
               {canTell.map((p) => (
                 <label key={p.id} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
                   <input type="checkbox" className="h-4 w-4 shrink-0" checked={people.includes(p.id)} data-testid={`rb-sched-person-${p.id}`}
-                    onChange={() => setPeople(people.includes(p.id) ? people.filter((x) => x !== p.id) : [...people, p.id])} />
+                    onChange={() => { setPeople(people.includes(p.id) ? people.filter((x) => x !== p.id) : [...people, p.id]); setErrors((x) => ({ ...x, recipients: '', recipient_ids: '' })) }} />
                   <span className="truncate">{p.name}</span>
                 </label>
               ))}
@@ -552,8 +568,8 @@ function SchedulePanel({ report }) {
         </fieldset>
       )}
       <FormError text={text} testid="rb-sched-error" />
-      <button type="button" className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending} data-testid="rb-sched-save">
-        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarClock size={15} aria-hidden="true" />} Save schedule
+      <button type="button" className="btn-primary" onClick={submit} disabled={save.isPending} data-testid="rb-sched-save">
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarClock size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Schedule'}
       </button>
     </section>
   )
@@ -567,13 +583,13 @@ function ReportRuns({ reportId }) {
   })
   if (isLoading) return <LoadingSpinner size="sm" />
   if (error) return <LoadError error={error} onRetry={refetch} compact />
-  if (!data.length) return <p className="text-xs text-slate-500">Not run yet.</p>
+  if (!data.length) return <p className="text-xs text-slate-500">Not run yet. Each export and scheduled send shows here.</p>
   return (
     <ul className="divide-y divide-slate-100 text-sm" data-testid="rb-report-runs">
       {data.map((r) => (
         <li key={r.id} className="py-2 flex flex-wrap items-center gap-2">
           <span className="text-slate-600 whitespace-nowrap">{fmtWhenShort(r.created_at)}</span>
-          <span className="text-slate-500">{r.scheduled ? 'Schedule' : r.run_by?.name} · {RUN_FORMAT_LABELS[r.format] || r.format} · {r.rows.toLocaleString()} rows</span>
+          <span className="text-slate-500 min-w-0 [overflow-wrap:anywhere]">{r.scheduled ? 'Schedule' : r.run_by?.name} · {RUN_FORMAT_LABELS[r.format] || r.format} · {r.rows.toLocaleString()} rows</span>
           <RunStatus status={r.status} />
           {r.downloadable && (
             <button type="button" className="btn-secondary text-xs px-2 py-1" disabled={busy === r.id}
@@ -737,6 +753,14 @@ export default function ReportEditor() {
     onError: (e) => showErrors(e, 'Could not save the report'),
   })
 
+  // name 2 to 120 characters, as the server (services/report_builder.py)
+  const submitSave = () => {
+    setFormError('')
+    const ne = checkField(name, { required: true, requiredText: 'Give the report a name', min: 2, max: 120 })
+    if (ne) { setErrors((x) => ({ ...x, name: ne })); focusFirst(['rb-name']); return }
+    save.mutate()
+  }
+
   const remove = useMutation({
     mutationFn: () => api.delete(`/api/report-builder/reports/${id}`),
     onSuccess: () => { for (const k of RB_KEYS) qc.invalidateQueries({ queryKey: k }); toast.success('Report deleted'); navigate('/report-builder') },
@@ -788,7 +812,7 @@ export default function ReportEditor() {
       {!isNew && report.data && (
         <button type="button" className="btn-secondary" onClick={() => pin.mutate(!report.data.pinned)} disabled={pin.isPending}
           aria-pressed={!!report.data.pinned} data-testid="rb-pin">
-          {report.data.pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />} {report.data.pinned ? 'Unpin' : 'Pin to dashboard'}
+          {report.data.pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />} {report.data.pinned ? 'Unpin' : 'Pin to Dashboard'}
         </button>
       )}
     </div>
@@ -819,7 +843,7 @@ export default function ReportEditor() {
       <BackLink to="/report-builder">Reports</BackLink>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title break-words" data-testid="rb-title">{isNew ? (name || 'New report') : report.data?.name}</h1>
+          <h1 className="page-title break-words" data-testid="rb-title">{isNew ? (name || 'New Report') : report.data?.name}</h1>
           <p className="page-subtitle">
             {isNew ? 'Build it step by step: the preview follows every change.' : `${report.data?.dataset_label}${report.data?.owner?.name && !isOwner ? ` · by ${report.data.owner.name}` : ''}`}
           </p>
@@ -850,30 +874,30 @@ export default function ReportEditor() {
             <CombineStep ds={ds} cat={cat.data} def={def} set={set} err={err}
               renderFilters={(rds, rd, setRd) => (
                 <FiltersStep ds={rds} cat={cat.data} def={withDefaults(rd)} set={setRd} err={err} p="rb-comb" n="7b"
-                  title="Filters of the second dataset" base="definition.combine.definition.filters" />
+                  title="Filters of the Second Dataset" base="definition.combine.definition.filters" />
               )} />
           )}
           {ds && <LayoutStep ds={ds} cat={cat.data} def={def} set={set} err={err} />}
 
           {canBuild ? (
             <section className="card p-4 space-y-3 min-w-0" aria-labelledby="rb-save-h" data-testid="rb-save">
-              <h2 id="rb-save-h" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Save size={15} aria-hidden="true" /> {isOwner ? 'Save' : 'Save as a report'}</h2>
+              <h2 id="rb-save-h" className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Save size={15} aria-hidden="true" /> {isOwner ? 'Save' : 'Save as a Report'}</h2>
               <div>
-                <label className="label" htmlFor="rb-name">Name</label>
+                <label className="label label-req" htmlFor="rb-name">Name</label>
                 <input id="rb-name" className="input" maxLength={120} value={name} onChange={(e) => { setName(e.target.value); setErrors((x) => ({ ...x, name: undefined })) }}
                   {...errProps('rb-name', nameErr)} data-testid="rb-name" />
                 <FieldError id="rb-name-error" text={nameErr} />
               </div>
               <div>
                 <label className="label" htmlFor="rb-description">Description <span className="font-normal text-slate-400">(optional)</span></label>
-                <textarea id="rb-description" className="input" rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)}
+                <textarea id="rb-description" className="input" rows={2} maxLength={500} value={description} onChange={(e) => { setDescription(e.target.value); setErrors((x) => ({ ...x, description: undefined })) }}
                   {...errProps('rb-description', errors.description)} />
                 <FieldError id="rb-description-error" text={errors.description} />
               </div>
               <FormError text={formError} testid="rb-save-error" />
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn-primary" onClick={() => save.mutate()} disabled={save.isPending || !body} data-testid="rb-save-btn">
-                  {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {isOwner ? 'Save changes' : !isNew ? 'Save a copy' : 'Save report'}
+                <button type="button" className="btn-primary" onClick={submitSave} disabled={save.isPending || !body} data-testid="rb-save-btn">
+                  {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : isOwner ? 'Save Changes' : !isNew ? 'Save a Copy' : 'Save Report'}
                 </button>
                 {isOwner && (
                   <button type="button" className="btn-secondary text-red-700" disabled={remove.isPending} data-testid="rb-delete"

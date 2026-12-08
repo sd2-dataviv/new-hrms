@@ -11,6 +11,9 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
+import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { splitErrors, FormError } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
 import { CustomFieldInputs, customPayload, customValueText } from '../components/CustomFields'
 import { fmtDay, fmtWhen, addDays, daysBetween, todayIso } from '../components/journeyCommon'
 import {
@@ -25,18 +28,18 @@ import {
  * The server checks every rule again; these screens only help people get it right first time. */
 
 const TABS = [
-  ['ending', 'Ending soon', CalendarClock],
+  ['ending', 'Ending Soon', CalendarClock],
   ['overdue', 'Overdue', AlertTriangle],
   ['decisions', 'Awaiting HR', Hourglass],
   ['extended', 'Extended', CalendarPlus],
   ['all', 'All', Users],
 ]
 const EMPTY = {
-  ending: 'No probation ends in the next 30 days.',
-  overdue: 'Nothing is late. Every check-in and decision is on time.',
-  decisions: 'No decision is waiting for HR.',
-  extended: 'No probation has been extended.',
-  all: 'Nobody is on probation right now.',
+  ending: ['Nothing Ending Soon', 'No probation ends in the next 30 days.'],
+  overdue: ['Nothing Overdue', 'Nothing is late. Every check-in and decision is on time.'],
+  decisions: ['Nothing Awaiting HR', 'No decision is waiting for HR.'],
+  extended: ['No Extensions', 'No probation has been extended.'],
+  all: ['No One on Probation', 'Nobody is on probation right now. New joiners show here once their probation starts.'],
 }
 const RATINGS = [['attendance', 'Attendance'], ['skill', 'Skill'], ['safety', 'Safety'], ['behaviour', 'Behaviour']]
 const SCALE = [[1, 'Poor'], [2, 'Fair'], [3, 'Good'], [4, 'Very good'], [5, 'Excellent']]
@@ -125,11 +128,11 @@ export default function Probation() {
         </div>
         {isHR && (
           <Link to="/organisation?tab=probation" className="btn-secondary min-h-11 sm:min-h-0" data-testid="prob-rules">
-            <Settings2 size={15} aria-hidden="true" /> Probation rules
+            <Settings2 size={15} aria-hidden="true" /> Probation Rules
           </Link>
         )}
       </div>
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Probation">
+      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Probation">
         {TABS.map(([key, label, Icon]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`prob-tab-${key}`} onClick={() => setParams({ tab: key })}
             className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
@@ -144,14 +147,13 @@ export default function Probation() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the probations" testId="prob-list-error" />
       ) : items.length === 0 && !stale ? (
-        <div className="card p-8 text-center space-y-1" data-testid="prob-empty">
-          <BadgeCheck size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-          <p className="text-sm text-slate-600">{EMPTY[tab]}</p>
-          {tab !== 'all' && counts.all > 0 && (
-            <button type="button" className="text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" onClick={() => setParams({ tab: 'all' })}>
-              See all {counts.all} on probation
-            </button>
-          )}
+        <div className="card">
+          <EmptyState icon={BadgeCheck} title={EMPTY[tab][0]} text={EMPTY[tab][1]} testid="prob-empty"
+            action={tab !== 'all' && counts.all > 0 ? (
+              <button type="button" className="text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" onClick={() => setParams({ tab: 'all' })}>
+                See All {counts.all} on Probation
+              </button>
+            ) : null} />
         </div>
       ) : (
         <ul className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 ${stale ? 'opacity-60' : ''}`} data-testid="prob-list" aria-busy={stale || undefined}>
@@ -173,7 +175,7 @@ function AttendanceTiles({ a, testid = 'pr-attendance' }) {
   return (
     <div className="space-y-1.5" data-testid={testid}>
       <p className="text-xs text-slate-500">Attendance {a.from ? `${fmtDay(a.from)} – ${fmtDay(a.to)}` : ''}</p>
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {tiles.map(([label, v, tone]) => (
           <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-center">
             <p className={`text-base font-semibold ${tone}`}>{v ?? 0}</p>
@@ -211,7 +213,7 @@ function RatingRow({ k, label, value, onChange, error }) {
           )
         })}
       </div>
-      {error && <p id={`${id}-error`} className="text-xs text-red-600 mt-1">{error}</p>}
+      {error && <p id={`${id}-error`} className="field-error" role="alert">{error}</p>}
     </div>
   )
 }
@@ -273,17 +275,17 @@ function CheckinForm({ r }) {
       toast.success(`${reviewTitle(r)} saved`)
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      const text = errorText(e, 'Could not save the check-in')
-      setErrors(Object.keys(f).length ? f : { form: text })
-      toast.error(text)
+      const r = splitErrors(e, (k) => k === 'comment' || k === 'ratings' || k.startsWith('ratings.') || k.startsWith('custom.'), 'Could not save the check-in')
+      setErrors({ ...r.fields, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    // CheckinIn: comment up to 1000; every rating 1 to 5
+    const errs = checkForm({ comment }, { comment: { max: 1000, label: 'Comment' } })
     for (const [k, label] of RATINGS) if (!ratings[k]) errs[`ratings.${k}`] = `Rate ${label.toLowerCase()} from 1 to 5`
-    if (comment.length > 1000) errs.comment = 'At most 1000 characters'
     for (const f of questions) {
       const v = answers[f.key]
       if (f.required && (v === undefined || v === null || v === '')) errs[`custom.${f.key}`] = `${f.label} is required`
@@ -292,6 +294,7 @@ function CheckinForm({ r }) {
     if (Object.keys(errs).length) {
       const firstKey = RATINGS.find(([k]) => errs[`ratings.${k}`])?.[0]
       if (firstKey) document.querySelector(`[data-testid="pr-rate-${firstKey}"] [tabindex="0"]`)?.focus()
+      else focusFirstError()
       return
     }
     save.mutate({ ratings, comment: comment.trim() || null, ...(questions.length ? { answers: customPayload(questions, answers) } : {}) })
@@ -316,12 +319,12 @@ function CheckinForm({ r }) {
           onChange={(e) => { setComment(e.target.value); setErrors((x) => ({ ...x, comment: undefined, form: undefined })) }}
           aria-invalid={errors.comment ? true : undefined} aria-describedby={errors.comment ? 'pr-comment-error' : 'pr-comment-count'} />
         <p id="pr-comment-count" className="text-[11px] text-slate-400 text-end">{comment.length}/1000</p>
-        {errors.comment && <p id="pr-comment-error" className="text-xs text-red-600 mt-1">{errors.comment}</p>}
+        {errors.comment && <p id="pr-comment-error" className="field-error" role="alert">{errors.comment}</p>}
       </div>
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid="pr-form-error">{errors.form}</p>}
+      <FormError text={errors.form} testid="pr-form-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="pr-submit">
-          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Submit the check-in
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Submit the Check-in'}
         </button>
       </div>
     </form>
@@ -364,10 +367,10 @@ function RecommendForm({ r, isHR, onDone }) {
       onDone(d)
     },
     onError: (e) => {
-      const f = fieldErrors(e)
-      const text = errorText(e, 'Could not send the decision')
-      setErrors(Object.keys(f).length ? f : { form: text })
-      toast.error(text)
+      const r = splitErrors(e, ['outcome', 'extend_days', 'reason'], 'Could not send the decision')
+      setErrors({ ...r.fields, form: r.text })
+      toast.error(r.toast)
+      focusFirstError()
     },
   })
   const clear = (k) => setErrors((x) => ({ ...x, [k]: undefined, form: undefined }))
@@ -375,12 +378,21 @@ function RecommendForm({ r, isHR, onDone }) {
   const end = r.employee?.probation_end
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!outcome) errs.outcome = 'Choose confirm, extend or not confirmed.'
-    if (outcome === 'extend' && !(Number.isInteger(n) && n >= 1 && n <= left)) errs.extend_days = `A whole number of days, 1 to ${left}.`
-    if ((outcome === 'extend' || outcome === 'not_confirmed') && reason.trim().length < 5) errs.reason = 'Say why (at least a few words).'
+    // services/probation.py recommend: extend 1..room days; a reason of 5+ for extend / not confirmed; up to 1000
+    const why = outcome === 'extend' || outcome === 'not_confirmed'
+    const errs = checkForm({ outcome, extend_days: days, reason }, {
+      outcome: { required: true, requiredText: 'Choose confirm, extend or not confirmed.' },
+      ...(outcome === 'extend' ? { extend_days: { required: true, requiredText: `A whole number of days, 1 to ${left}.`, number: true, integer: true, minNum: 1, maxNum: left } } : {}),
+      reason: { required: why, requiredText: 'Say why (at least a few words).', min: why ? 5 : undefined, max: 1000 },
+    })
+    if (errs.extend_days) errs.extend_days = `A whole number of days, 1 to ${left}.`
+    if (errs.reason && why && reason.trim().length < 5) errs.reason = 'Say why (at least a few words).'
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length) {
+      if (errs.outcome) document.getElementById('pr-outcome-confirm')?.focus()
+      else focusFirstError()
+      return
+    }
     save.mutate({ outcome, reason: reason.trim() || null, ...(outcome === 'extend' ? { extend_days: n } : {}) })
   }
   const choices = [
@@ -394,9 +406,9 @@ function RecommendForm({ r, isHR, onDone }) {
 
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4" data-testid="pr-recommend-form">
-      <h2 className="section-title mb-0">{isHR ? 'Your decision' : 'Your recommendation'}</h2>
+      <h2 className="section-title mb-0">{isHR ? 'Your Decision' : 'Your Recommendation'}</h2>
       <fieldset aria-describedby={errors.outcome ? 'pr-outcome-error' : undefined}>
-        <legend className="label">Outcome</legend>
+        <legend className="label label-req">Outcome</legend>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {choices.map(([k, label, help]) => {
             const disabled = k === 'extend' && left <= 0
@@ -414,38 +426,38 @@ function RecommendForm({ r, isHR, onDone }) {
             )
           })}
         </div>
-        {errors.outcome && <p id="pr-outcome-error" className="text-xs text-red-600 mt-1">{errors.outcome}</p>}
+        {errors.outcome && <p id="pr-outcome-error" className="field-error" role="alert">{errors.outcome}</p>}
       </fieldset>
       {outcome === 'extend' && (
         <div className="max-w-xs">
-          <label htmlFor="pr-extend-days" className="label">Extend by (days)</label>
+          <label htmlFor="pr-extend-days" className="label label-req">Extend by (days)</label>
           <input id="pr-extend-days" type="number" inputMode="numeric" min={1} max={left} step={1} className="input min-h-11 sm:min-h-0" value={days}
             onChange={(e) => { setDays(e.target.value); clear('extend_days') }} data-testid="pr-extend-days"
             aria-invalid={errors.extend_days ? true : undefined} aria-describedby={errors.extend_days ? 'pr-extend-days-error' : 'pr-extend-days-hint'} />
           <p id="pr-extend-days-hint" className="text-xs text-slate-500 mt-1">Up to {left} days.</p>
-          {errors.extend_days && <p id="pr-extend-days-error" className="text-xs text-red-600 mt-1">{errors.extend_days}</p>}
+          {errors.extend_days && <p id="pr-extend-days-error" className="field-error" role="alert">{errors.extend_days}</p>}
         </div>
       )}
       <div>
-        <label htmlFor="pr-reason" className="label">
+        <label htmlFor="pr-reason" className={`label ${outcome === 'extend' || outcome === 'not_confirmed' ? 'label-req' : ''}`}>
           Why? {outcome === 'confirm' || !outcome ? <span className="font-normal text-slate-400">(optional for confirm)</span> : null}
         </label>
         <textarea id="pr-reason" rows={3} maxLength={1000} className="input" value={reason} data-testid="pr-reason"
           placeholder={outcome === 'extend' ? 'e.g. Safety training not finished yet' : outcome === 'not_confirmed' ? 'e.g. Late on most days despite two warnings' : ''}
           onChange={(e) => { setReason(e.target.value); clear('reason') }}
           aria-invalid={errors.reason ? true : undefined} aria-describedby={errors.reason ? 'pr-reason-error' : undefined} />
-        {errors.reason && <p id="pr-reason-error" className="text-xs text-red-600 mt-1">{errors.reason}</p>}
+        {errors.reason && <p id="pr-reason-error" className="field-error" role="alert">{errors.reason}</p>}
       </div>
       {outcome && (
         <p className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900" data-testid="pr-what-happens">
           {what} {isHR ? 'This takes effect now.' : 'HR approves it next.'}
         </p>
       )}
-      {errors.form && <p className="text-sm text-red-700" role="alert" data-testid="pr-form-error">{errors.form}</p>}
+      <FormError text={errors.form} testid="pr-form-error" />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="pr-recommend-submit">
           {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-          {isHR ? 'Decide' : 'Send to HR'}
+          {save.isPending ? 'Sending…' : isHR ? 'Decide' : 'Send to HR'}
         </button>
       </div>
     </form>
@@ -489,7 +501,7 @@ function DecisionDone({ r, sent }) {
         </>
       ) : !person.isLoading && <p className="text-sm text-slate-500">This decision has been made.</p>}
       <Link to={`/probation/employees/${r.employee.id}`} className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline">
-        Open {first(r.employee.name)}&apos;s probation
+        Open {first(r.employee.name)}&apos;s Probation
       </Link>
     </div>
   )
@@ -524,7 +536,7 @@ export function ProbationReview() {
     <div className="space-y-5 max-w-3xl">
       <BackLink to={e.id ? `/probation/employees/${e.id}` : '/probation'}>{e.name ? `${first(e.name)}'s probation` : 'Probation'}</BackLink>
       <div>
-        <h1 className="page-title" data-testid="pr-title">{r.kind === 'checkin' ? `Check-in day ${r.day_no}` : 'Probation decision'}</h1>
+        <h1 className="page-title" data-testid="pr-title">{r.kind === 'checkin' ? `Check-in Day ${r.day_no}` : 'Probation Decision'}</h1>
         <p className="text-sm text-slate-700 mt-0.5 break-words">
           <b>{e.name}</b>{e.employee_code && <span className="ms-1 text-slate-400 font-mono" dir="ltr">#{e.employee_code}</span>}
           {e.designation && <span className="text-slate-500"> · {e.designation}</span>}
@@ -554,9 +566,9 @@ export function ProbationReview() {
       ) : (
         <>
           <section className="card p-4 space-y-3" aria-labelledby="pr-checkins-title" data-testid="pr-checkins">
-            <h2 id="pr-checkins-title" className="section-title mb-0">Check-ins so far</h2>
+            <h2 id="pr-checkins-title" className="section-title mb-0">Check-ins So Far</h2>
             {checkins.length ? checkins.map((c) => <CheckinSummary key={c.id} c={c} compact />)
-              : <p className="text-sm text-slate-500" data-testid="pr-no-checkins">No check-in was filled in.</p>}
+              : <EmptyState compact icon={MessageSquare} title="No Check-ins" text="No check-in was filled in." testid="pr-no-checkins" />}
             {r.attendance && <AttendanceTiles a={r.attendance} testid="pr-decision-attendance" />}
           </section>
           {open && <RecommendForm r={r} isHR={isHR} onDone={setSent} />}
@@ -581,11 +593,19 @@ function PendingBox({ d, isHR }) {
       toast.success(v.path === 'approve' ? `${OUTCOME_DONE[x.outcome]}: done` : 'Sent back to the manager')
       setMode(null); setNote(''); setErr('')
     },
-    onError: (e) => { const f = fieldErrors(e); setErr(f.note || errorText(e, 'Could not save')) },
+    onError: (e) => {
+      const text = errorText(e, mode === 'approve' ? 'Could not approve the decision' : 'Could not send it back')
+      setErr(fieldErrors(e).note || text)
+      toast.error(text)
+      focusFirstError()
+    },
   })
   const go = (e) => {
     e.preventDefault()
-    if (mode === 'back' && note.trim().length < 3) { setErr('Say what to change (a few words).'); return }
+    // NoteIn: up to 500; sending back needs 3+ characters
+    const back = mode === 'back'
+    const m = checkForm({ note }, { note: { required: back, requiredText: 'Say what to change (a few words).', min: back ? 3 : undefined, max: 500 } }).note
+    if (m) { setErr(back && note.trim().length < 3 ? 'Say what to change (a few words).' : m); focusFirstError(); return }
     act.mutate({ path: mode === 'approve' ? 'approve' : 'reject', body: { note: note.trim() || null } })
   }
   return (
@@ -596,13 +616,13 @@ function PendingBox({ d, isHR }) {
       {!isHR ? <p className="text-xs text-slate-500">HR approves it or sends it back to you with a note.</p> : mode ? (
         <form onSubmit={go} noValidate className={`rounded-lg border p-3 space-y-2 ${mode === 'approve' ? 'border-brand-200 bg-brand-50' : 'border-slate-200 bg-slate-50'}`}
           data-testid={mode === 'approve' ? 'pp-approve-form' : 'pp-sendback-form'}>
-          <label htmlFor="pp-note" className="label">
+          <label htmlFor="pp-note" className={`label ${mode === 'back' ? 'label-req' : ''}`}>
             {mode === 'approve' ? <>Note <span className="font-normal text-slate-400">(optional)</span></> : 'What should the manager change?'}
           </label>
           <textarea id="pp-note" rows={2} maxLength={500} className="input" value={note} data-testid="pp-note"
             onChange={(e) => { setNote(e.target.value); setErr('') }}
-            aria-invalid={err ? true : undefined} aria-describedby={err ? 'pp-note-error' : undefined} />
-          {err && <p id="pp-note-error" className="text-xs text-red-600 mt-1" role="alert">{err}</p>}
+            {...invalidProps('pp-note', err)} />
+          {err && <p id="pp-note-error" className="field-error" role="alert">{err}</p>}
           <p className="text-xs text-slate-600">
             {mode === 'approve' ? 'This takes effect now and the letter is made.' : 'The decision opens again for the manager, with your note.'}
           </p>
@@ -610,7 +630,7 @@ function PendingBox({ d, isHR }) {
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setMode(null); setErr('') }}>Cancel</button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={act.isPending}
               data-testid={mode === 'approve' ? 'pp-approve-confirm' : 'pp-sendback-confirm'}>
-              {act.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {mode === 'approve' ? 'Yes, approve' : 'Send back'}
+              {act.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {act.isPending ? 'Saving…' : mode === 'approve' ? 'Yes, Approve' : 'Send Back'}
             </button>
           </div>
         </form>
@@ -620,7 +640,7 @@ function PendingBox({ d, isHR }) {
             <CheckCircle2 size={15} aria-hidden="true" /> Approve
           </button>
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => { setNote(''); setErr(''); setMode('back') }} data-testid="pp-sendback">
-            <Undo2 size={15} aria-hidden="true" /> Send back
+            <Undo2 size={15} aria-hidden="true" /> Send Back
           </button>
         </div>
       )}
@@ -643,12 +663,12 @@ function PolicyNumbers({ p }) {
   ]
   return (
     <section className="card p-4 space-y-3" aria-labelledby="pp-policy-title" data-testid="pp-policy">
-      <h2 id="pp-policy-title" className="section-title mb-0">Probation rules</h2>
+      <h2 id="pp-policy-title" className="section-title mb-0">Probation Rules</h2>
       <p className="text-xs text-slate-500 -mt-2">From the company&apos;s rules (Organisation → Probation).</p>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
         {rows.map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3 border-b border-slate-50 pb-1">
-            <dt className="text-slate-500">{k}</dt><dd className="font-medium text-slate-900 text-end">{v}</dd>
+            <dt className="text-slate-500 min-w-0">{k}</dt><dd className="font-medium text-slate-900 text-end">{v}</dd>
           </div>
         ))}
       </dl>
@@ -659,8 +679,8 @@ function PolicyNumbers({ p }) {
 function Timeline({ reviews }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="pp-plan-title" data-testid="pp-timeline">
-      <h2 id="pp-plan-title" className="section-title mb-0">The plan</h2>
-      {!reviews?.length ? <p className="text-sm text-slate-500">No check-ins or decision planned.</p> : (
+      <h2 id="pp-plan-title" className="section-title mb-0">The Plan</h2>
+      {!reviews?.length ? <EmptyState compact icon={CalendarClock} title="Nothing Planned" text="No check-ins or decision planned." /> : (
         <ol className="relative border-s border-slate-200 ms-2 space-y-3">
           {reviews.map((r) => (
             <li key={r.id} className="ps-4 relative" data-testid={`pp-review-${r.id}`}>
@@ -673,7 +693,7 @@ function Timeline({ reviews }) {
                 </span>
                 {r.status !== 'cancelled' && (
                   <Link to={`/probation/reviews/${r.id}`} className="inline-flex items-center min-h-11 sm:min-h-0 text-sm font-medium text-brand-700 hover:underline"
-                    data-testid={`pp-review-open-${r.id}`}>{r.status === 'open' ? 'Fill in' : 'View'}</Link>
+                    data-testid={`pp-review-open-${r.id}`}>{r.status === 'open' ? 'Fill In' : 'View'}</Link>
                 )}
               </div>
               {r.note && r.status === 'open' && <p className="text-xs text-amber-800 break-words">HR sent this back: {r.note}</p>}
@@ -689,7 +709,7 @@ function DecisionHistory({ decisions }) {
   return (
     <section className="card p-4 space-y-3" aria-labelledby="pp-dec-title" data-testid="pp-decisions">
       <h2 id="pp-dec-title" className="section-title mb-0">Decisions</h2>
-      {!decisions?.length ? <p className="text-sm text-slate-500">No decision yet.</p> : (
+      {!decisions?.length ? <EmptyState compact icon={Hourglass} title="No Decision Yet" text="The decision shows here once it is made." /> : (
         <ul className="divide-y divide-slate-100">
           {[...decisions].reverse().map((d) => (
             <li key={d.id} className="py-2.5 space-y-1 text-sm" data-testid={`pp-decision-${d.id}`}>
@@ -744,7 +764,7 @@ export function ProbationPerson() {
           <h1 className="page-title break-words" data-testid="pp-name">{p.name}</h1>
           <p className="text-sm text-slate-500 mt-0.5">{p.joined ? `Joined ${fmtDay(p.joined)}` : ''}</p>
         </div>
-        <Link to={`/employees/${p.employee_id}`} className="btn-secondary min-h-11 sm:min-h-0" data-testid="pp-employee">Employee page</Link>
+        <Link to={`/employees/${p.employee_id}`} className="btn-secondary min-h-11 sm:min-h-0" data-testid="pp-employee">Employee Page</Link>
       </div>
       <section className="card p-4 space-y-3" data-testid="pp-status">
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">

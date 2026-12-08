@@ -11,23 +11,23 @@ export const PROOF_HINT = { name: 'A photo of your ID with the new name, or the 
 // The fields each request asks for. Bank: India (account + IFSC) or the Gulf (IBAN).
 export function groupFields(group, country) {
   if (group === 'name') return [['name', 'Full name, as on your ID', { autoComplete: 'name', maxLength: 100 }]]
-  if (group === 'phone') return [['phone', 'Mobile number', { type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '+91 98123 45678', dir: 'ltr' }]]
+  if (group === 'phone') return [['phone', 'Mobile number', { type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '+91 98123 45678', dir: 'ltr', maxLength: 20 }]]
   if (group === 'address') {
-    return [['line', 'House, street and area', { autoComplete: 'street-address', maxLength: 300 }], ['city', 'City or town', { autoComplete: 'address-level2' }],
-      ['state', 'State / emirate', { autoComplete: 'address-level1', optional: true }],
-      ['pin', country === 'IN' || !country ? 'PIN code' : 'Postal code', { inputMode: 'numeric', autoComplete: 'postal-code', optional: country !== 'IN', dir: 'ltr' }]]
+    return [['line', 'House, street and area', { autoComplete: 'street-address', maxLength: 300 }], ['city', 'City or town', { autoComplete: 'address-level2', maxLength: 60 }],
+      ['state', 'State / emirate', { autoComplete: 'address-level1', optional: true, maxLength: 60 }],
+      ['pin', country === 'IN' || !country ? 'PIN code' : 'Postal code', { inputMode: 'numeric', autoComplete: 'postal-code', optional: country !== 'IN', dir: 'ltr', maxLength: 12 }]]
   }
   if (group === 'emergency') {
     return [['name', 'Their name', { maxLength: 100 }], ['relation', 'Relation (e.g. Wife, Father)', { maxLength: 40 }],
-      ['phone', 'Their mobile number', { type: 'tel', inputMode: 'tel', placeholder: '+91 98123 45678', dir: 'ltr' }]]
+      ['phone', 'Their mobile number', { type: 'tel', inputMode: 'tel', placeholder: '+91 98123 45678', dir: 'ltr', maxLength: 20 }]]
   }
   if (country && country !== 'IN') {
-    return [['bank_name', 'Bank name', {}], ['iban', 'IBAN', { dir: 'ltr', autoComplete: 'off', placeholder: 'AE07 0331 2345 6789 0123 456' }],
-      ['iban_again', 'IBAN again', { dir: 'ltr', autoComplete: 'off', paste: false }]]
+    return [['bank_name', 'Bank name', { maxLength: 100 }], ['iban', 'IBAN', { dir: 'ltr', autoComplete: 'off', placeholder: 'AE07 0331 2345 6789 0123 456', maxLength: 40 }],
+      ['iban_again', 'IBAN again', { dir: 'ltr', autoComplete: 'off', paste: false, maxLength: 40 }]]
   }
-  return [['bank_name', 'Bank name', {}], ['account', 'Account number', { inputMode: 'numeric', dir: 'ltr', autoComplete: 'off' }],
-    ['account_again', 'Account number again', { inputMode: 'numeric', dir: 'ltr', autoComplete: 'off', paste: false }],
-    ['ifsc', 'IFSC', { dir: 'ltr', autoComplete: 'off', placeholder: 'SBIN0001234' }]]
+  return [['bank_name', 'Bank name', { maxLength: 100 }], ['account', 'Account number', { inputMode: 'numeric', dir: 'ltr', autoComplete: 'off', maxLength: 30 }],
+    ['account_again', 'Account number again', { inputMode: 'numeric', dir: 'ltr', autoComplete: 'off', paste: false, maxLength: 30 }],
+    ['ifsc', 'IFSC', { dir: 'ltr', autoComplete: 'off', placeholder: 'SBIN0001234', maxLength: 11 }]]
 }
 
 // One line for a group's values ("12 MG Road, Pune, MH 411038")

@@ -7,6 +7,7 @@ it can drift if anyone writes it directly. Routing every change through here is
 what stops that.
 """
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.department import Department, Team
@@ -53,7 +54,12 @@ def assign(
     return employee
 
 
-def assign_by_name(db: Session, employee: Employee, name: str | None, commit: bool = True) -> Employee:
+class UnknownDepartment(ValueError):
+    """37 B3: the name is not in Organisation → Departments."""
+
+
+def assign_by_name(db: Session, employee: Employee, name: str | None, commit: bool = True,
+                   create: bool = True) -> Employee:
     """Put an employee in the department called `name`, creating it if needed.
 
     For forms that take a department name. Writing employee.department directly
@@ -66,7 +72,10 @@ def assign_by_name(db: Session, employee: Employee, name: str | None, commit: bo
         employee.department = None
         employee.team_id = None
     else:
-        dept = db.query(Department).filter(Department.name == name).first()
+        dept = (db.query(Department).filter(Department.name == name).first()
+                or db.query(Department).filter(func.lower(Department.name) == name.lower()).first())
+        if dept is None and not create:
+            raise UnknownDepartment(f"No department '{name}': add it under Organisation → Departments first")
         if dept is None:
             dept = Department(name=name, is_active=True)
             db.add(dept)

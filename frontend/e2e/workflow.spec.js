@@ -1,7 +1,7 @@
 // Phase 10 C: approvals keep moving. A manager going away sets a stand-in who then
 // approves from their Inbox; HR sets reminder times and builds an automation that
 // fires when a new employee joins.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, ensureDepartment } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 let admin, boss, cover, worker, made = [], rules = [], slaBefore
@@ -57,7 +57,7 @@ test('a manager sets a stand-in, who then approves from their Inbox', async ({ p
 
   // the worker asks for a day off; the stand-in sees and approves it
   const w = await apiAs(worker.creds)
-  const day = new Date(Date.UTC(2033, 1, 1 + Math.floor(Math.random() * 20)))
+  const day = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 8 + Math.floor(Math.random() * 3), 1 + Math.floor(Math.random() * 20)))   // within the booking limit
   while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() + 1)
   const iso = day.toISOString().slice(0, 10)
   const lv = await (await w.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso, end_date: iso,
@@ -115,6 +115,7 @@ test('HR builds an automation and it runs when a new employee joins', async ({ p
   rules.push(rule.id)
   await expect(page.getByTestId(`automation-${rule.id}`)).toBeVisible()
 
+  await ensureDepartment(admin, `Dept ${TAG}`)
   await person('employee', { department: `Dept ${TAG}` })                            // the event
   await page.reload()
   await expect(page.getByTestId(`automation-count-${rule.id}`)).toContainText(/[1-9][0-9]* runs?/)

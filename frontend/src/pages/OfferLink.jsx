@@ -230,7 +230,7 @@ function LetterStep({ token, session, onDone, onSessionEnded, onGone }) {
           {drawErr && <p id="offer-signature-msg" className="text-base text-red-700 mt-1" role="alert" data-testid="offer-signature-error">{drawErr}</p>}
         </div>
         <div>
-          <label htmlFor="offer-name" className="label text-base">{t('offer.nameLabel')}</label>
+          <label htmlFor="offer-name" className="label label-req text-base">{t('offer.nameLabel')}</label>
           <input id="offer-name" className="input min-h-12 text-base" autoComplete="name" maxLength={120} dir="auto" value={name}
             onChange={(e) => { setName(e.target.value); if (nameErr) setNameErr('') }}
             aria-invalid={nameErr ? true : undefined} aria-describedby={nameErr ? 'offer-name-msg' : undefined} />

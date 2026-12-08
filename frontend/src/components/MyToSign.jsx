@@ -7,10 +7,12 @@ import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
+import EmptyState from './EmptyState'
 import LetterPages from './LetterPages'
 import SignaturePad from './SignaturePad'
 import { fmtWhen } from './journeyCommon'
 import { FormError } from './expenseCommon'
+import { confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 import { SIGNER_STATUS, STATUS, downloadPdf } from './esignCommon'
 import { useDay } from './vaultCommon'
 import { useI18n } from '../i18n'
@@ -56,11 +58,23 @@ function Decline({ sid, onDone }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
+  const [reasonErr, setReasonErr] = useState('')
   const go = useMutation({
-    mutationFn: () => api.post(`/api/agreements/mine/${sid}/decline`, { reason: reason.trim() || null }).then((r) => r.data),
+    mutationFn: () => api.post(`/api/agreements/mine/${sid}/decline`, { reason: reason.trim() }).then((r) => r.data),
     onSuccess: () => { toast.success(t('doc.sign.declined_toast')); onDone() },
-    onError: (e) => setErr(errorText(e, t('sign.errDecline'))),
+    onError: (e) => {
+      const fe = fieldErrors(e)
+      if (fe.reason) { setReasonErr(fe.reason); setErr(''); focusFirstError(); return }
+      setErr(errorText(e, t('sign.errDecline')))
+    },
   })
+  const submit = (e) => {
+    e.preventDefault()
+    if (reason.trim().length < 3) { setReasonErr(t('sign.reasonShort')); focusFirstError(); return }
+    setErr('')
+    go.mutate()
+  }
+  const cancel = () => { if (confirmDiscard(!!reason.trim())) { setOpen(false); setReason(''); setReasonErr(''); setErr('') } }
   if (!open) {
     return (
       <button type="button" className="text-sm text-slate-600 underline underline-offset-4 min-h-11 px-1" onClick={() => setOpen(true)} data-testid="ms-decline-open">
@@ -69,16 +83,20 @@ function Decline({ sid, onDone }) {
     )
   }
   return (
-    <form className="card p-4 space-y-2 border-red-200" onSubmit={(e) => { e.preventDefault(); go.mutate() }} noValidate data-testid="ms-decline-form">
-      <label className="label" htmlFor="ms-decline-reason">{t('doc.sign.decline_reason')}</label>
-      <textarea id="ms-decline-reason" rows={3} className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} disabled={go.isPending} />
+    <form className="card p-4 space-y-2 border-red-200" onSubmit={submit} noValidate data-testid="ms-decline-form">
+      <div>
+        <label className="label label-req" htmlFor="ms-decline-reason">{t('sign.reasonLabel')}</label>
+        <textarea id="ms-decline-reason" rows={3} className="input" maxLength={500} value={reason} required disabled={go.isPending}
+          onChange={(e) => { setReason(e.target.value); if (reasonErr) setReasonErr('') }} {...invalidProps('ms-decline-reason', reasonErr)} data-testid="ms-decline-reason" />
+        {reasonErr && <p id="ms-decline-reason-error" className="field-error" role="alert">{reasonErr}</p>}
+      </div>
       <p className="text-sm text-red-800">{t('doc.sign.decline_warn')}</p>
       <FormError text={err} testid="ms-decline-error" />
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" disabled={go.isPending} data-testid="ms-decline-yes">
           {go.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {t('sign.declineYes')}
         </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(false)} disabled={go.isPending}>{t('sign.declineNo')}</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={cancel} disabled={go.isPending}>{t('sign.declineNo')}</button>
       </div>
     </form>
   )
@@ -160,7 +178,7 @@ function SignItem({ sid, onBack }) {
             {errs.drawing && <p className="text-sm text-red-700 mt-1" role="alert">{errs.drawing}</p>}
           </div>
           <div>
-            <label htmlFor="ms-name" className="label">{me?.name ? t('doc.sign.name_label_as', { name: me.name }) : t('doc.sign.name_label')}</label>
+            <label htmlFor="ms-name" className="label label-req">{me?.name ? t('doc.sign.name_label_as', { name: me.name }) : t('doc.sign.name_label')}</label>
             <input id="ms-name" className="input min-h-11 sm:min-h-0" autoComplete="name" maxLength={120} dir="auto" value={name}
               onChange={(e) => { setName(e.target.value); setErrs((x) => ({ ...x, full_name: '' })) }}
               aria-invalid={errs.full_name ? true : undefined} aria-describedby={errs.full_name ? 'ms-name-error' : undefined} data-testid="ms-name" />
@@ -203,10 +221,8 @@ export default function MyToSign() {
   const openItem = (sid) => setParams({ tab: 'sign', item: String(sid) })
   if (!toSign.length && !others.length) {
     return (
-      <div className="card p-8 text-center" data-testid="ms-empty">
-        <FileSignature size={28} className="mx-auto text-slate-300" aria-hidden="true" />
-        <p className="mt-2 font-medium text-slate-900">{t('doc.sign.empty')}</p>
-        <p className="text-sm text-slate-500">{t('doc.sign.empty_hint')}</p>
+      <div className="card">
+        <EmptyState icon={FileSignature} title={t('doc.sign.empty')} text={t('doc.sign.empty_hint')} testid="ms-empty" />
       </div>
     )
   }

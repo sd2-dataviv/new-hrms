@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, X, Loader2, Lock, Unlock, Sparkles, ShieldAlert, Undo2, CheckCheck, ClipboardCheck, MapPin, Building2, AlertTriangle } from 'lucide-react'
+import { Check, X, Loader2, Lock, Unlock, Sparkles, ShieldAlert, Undo2, CheckCheck, ClipboardCheck, MapPin, Building2, AlertTriangle, Users } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { postEventStream } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
+import { checkForm, invalidProps } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { useDebounced } from '../components/EmployeePick'
@@ -35,23 +37,23 @@ function CorrectionCard({ c }) {
       qc.invalidateQueries({ queryKey: ['timesheets'] })
       qc.invalidateQueries({ queryKey: ['daily-punches'] })
     },
-    onError: (e) => toast.error(errorText(e, 'Could not decide')),
+    onError: (e) => toast.error(errorText(e, 'Could not save the decision')),
   })
   return (
     <div className="card p-4 space-y-2" data-testid={`correction-${c.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium text-slate-900">{c.employee_name} · {prettyDay(c.date)}</p>
+        <p className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{c.employee_name} · {prettyDay(c.date)}</p>
         <Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
         <div><span className="text-slate-500">Recorded: </span><span className="tabular-nums">{times(c.original)}</span></div>
         <div><span className="text-slate-500">Asked for: </span><span className="tabular-nums font-medium text-slate-900">{times(c)}</span></div>
       </div>
-      <p className="text-sm text-slate-700">“{c.reason}”</p>
+      <p className="text-sm text-slate-700 [overflow-wrap:anywhere]">“{c.reason}”</p>
       {c.status === 'pending' ? (
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the employee (optional)"
-            className="input flex-1 min-w-[12rem]" aria-label={`Note for ${c.employee_name}`} />
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the employee (optional)" maxLength={1000}
+            className="input flex-1 min-w-0 sm:min-w-[12rem]" aria-label={`Note for ${c.employee_name}`} />
           <button onClick={() => decide.mutate('approve')} disabled={decide.isPending} className="btn-primary">
             {decide.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Approve
           </button>
@@ -76,7 +78,7 @@ function Corrections() {
   })
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="text-sm text-slate-500" htmlFor="corr-status">Show</label>
         <select id="corr-status" value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto">
           <option value="pending">Waiting for a decision</option>
@@ -84,7 +86,8 @@ function Corrections() {
         </select>
       </div>
       {isLoading ? <LoadingSpinner /> : data.length === 0 ? (
-        <p className="text-sm text-slate-400 py-8 text-center">No correction requests {status === 'pending' ? 'waiting' : 'yet'}.</p>
+        <div className="card"><EmptyState icon={ClipboardCheck} title={status === 'pending' ? 'No Correction Requests Waiting' : 'No Correction Requests Yet'}
+          text="When someone asks to change the times of a day, the request shows here for a decision." /></div>
       ) : data.map((c) => <CorrectionCard key={c.id} c={c} />)}
     </div>
   )
@@ -146,12 +149,12 @@ function SignOff() {
   const sign = useMutation({
     mutationFn: () => api.post('/api/timesheets/sign', { year, month, employee_ids: toSign.map((r) => r.employee_id) }).then((r) => r.data),
     onSuccess: (d) => done(`Signed off ${d.signed} timesheet${d.signed === 1 ? '' : 's'}`),
-    onError: (e) => toast.error(errorText(e, 'Could not sign off')),
+    onError: (e) => toast.error(errorText(e, 'Could not sign off the timesheets')),
   })
   const reopen = useMutation({
     mutationFn: () => api.post('/api/timesheets/reopen', { year, month, employee_ids: toReopen.map((r) => r.employee_id) }).then((r) => r.data),
     onSuccess: (d) => done(`Reopened ${d.reopened} timesheet${d.reopened === 1 ? '' : 's'}`),
-    onError: (e) => toast.error(errorText(e, 'Could not reopen')),
+    onError: (e) => toast.error(errorText(e, 'Could not reopen the timesheets')),
   })
   const allSignable = rows.filter((r) => !r.signed && r.can_sign)
 
@@ -183,7 +186,7 @@ function SignOff() {
         <div className="flex-1" />
         {data && !data.ended && <span className="text-xs text-amber-700">This month hasn't ended yet, so it can't be signed off.</span>}
         <button onClick={() => sign.mutate()} disabled={!data?.ended || toSign.length === 0 || sign.isPending} className="btn-primary">
-          {sign.isPending ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />} Sign off {toSign.length || ''}
+          {sign.isPending ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />} Sign Off {toSign.length || ''}
         </button>
         {data?.can_reopen && (
           <button onClick={() => reopen.mutate()} disabled={toReopen.length === 0 || reopen.isPending} className="btn-secondary">
@@ -198,7 +201,7 @@ function SignOff() {
       )}
       {isLoading || waitForSites ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-full text-sm">
             <thead className="table-head">
               <tr>
                 <th className="px-3 py-2 text-left">
@@ -219,8 +222,8 @@ function SignOff() {
                       checked={!!picked[r.employee_id]} onChange={(e) => setPicked({ ...picked, [r.employee_id]: e.target.checked })} />
                   </td>
                   <td className="px-3 py-2">
-                    <div className="font-medium text-slate-900">{r.name}</div>
-                    <div className="text-xs text-slate-400">{r.department || '—'}</div>
+                    <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={r.name}>{r.name}</div>
+                    <div className="text-xs text-slate-400 max-w-[14rem] truncate">{r.department || '—'}</div>
                   </td>
                   <td className="px-3 py-2 tabular-nums">{r.present}</td>
                   <td className="px-3 py-2 tabular-nums">{r.late}</td>
@@ -237,11 +240,11 @@ function SignOff() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={11} className="text-center py-10 text-slate-400">Nobody to sign off.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={11}><EmptyState icon={Users} title="Nobody to Sign Off" text={q || site || dept ? 'Nobody matches the search or filter.' : 'People you can sign off for show here, a month at a time.'} /></td></tr>}
             </tbody>
           </table>
           {total > size && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="ts-pages">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="ts-pages">
               <span>{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
               <span className="flex gap-2">
                 <button type="button" className="btn-secondary px-3 py-1" disabled={page <= 1} onClick={() => { setPage(page - 1); setPicked({}) }}>Previous</button>
@@ -266,18 +269,18 @@ function ExceptionRow({ e }) {
       qc.invalidateQueries({ queryKey: ['timeguard'] })
       qc.invalidateQueries({ queryKey: ['timesheets'] })
     },
-    onError: (err) => toast.error(errorText(err, 'Could not save')),
+    onError: (err) => toast.error(errorText(err, 'Could not save the review')),
   })
   return (
     <li className="card p-3 flex flex-wrap items-start gap-3" data-testid={`exc-${e.key}`}>
       <Badge tone={SEVERITY_TONE[e.severity]}>{e.severity}</Badge>
-      <div className="flex-1 min-w-[14rem]">
+      <div className="flex-1 min-w-0 sm:min-w-[14rem] [overflow-wrap:anywhere]">
         <p className="text-sm font-medium text-slate-900">{e.title} · {e.employee_name} · {prettyDay(e.date)}</p>
         <p className="text-sm text-slate-600">{e.detail}</p>
         {e.review && <p className="text-xs text-slate-400 mt-0.5">Marked {e.review.status} by {e.review.by}</p>}
       </div>
       {e.review ? (
-        <button onClick={() => review.mutate('open')} className="btn-secondary text-xs"><Undo2 size={14} /> Reopen</button>
+        <button onClick={() => review.mutate('open')} disabled={review.isPending} className="btn-secondary text-xs"><Undo2 size={14} /> Reopen</button>
       ) : (
         <div className="flex gap-2">
           <button onClick={() => review.mutate('ok')} disabled={review.isPending} className="btn-secondary text-xs"><Check size={14} /> OK</button>
@@ -295,8 +298,16 @@ function Exceptions() {
   const [status, setStatus] = useState('open')
   const [severity, setSeverity] = useState('all')
   const [summary, setSummary] = useState(null)
+  // the server's limits: start on or before end, at most 93 days
+  const errs = checkForm({ start, end }, {
+    start: { required: true, label: 'From' },
+    end: { required: true, label: 'To', minDate: start || undefined, minDateText: 'The end is before the start',
+      maxDate: start ? local(new Date(new Date(`${start}T00:00:00`).getTime() + 93 * 86400000)) : undefined, maxDateText: 'Pick at most 93 days' },
+  })
+  const rangeOk = !Object.keys(errs).length
   const { data, isLoading } = useQuery({
     queryKey: ['timeguard', start, end, status],
+    enabled: rangeOk,
     queryFn: () => api.get(`/api/timeguard/exceptions?start=${start}&end=${end}&status=${status}`).then((r) => r.data),
   })
   const items = useMemo(() => (data?.exceptions || []).filter((e) => severity === 'all' || e.severity === severity), [data, severity])
@@ -313,7 +324,7 @@ function Exceptions() {
       })
       setSummary((s) => ({ ...s, streaming: false }))
     },
-    onError: (e) => { setSummary(null); toast.error(e?.message || 'Could not summarise') },
+    onError: (e) => { setSummary(null); toast.error(errorText(e, 'Could not summarise')) },
   })
   const counts = (data?.exceptions || []).reduce((m, e) => ({ ...m, [e.severity]: (m[e.severity] || 0) + 1 }), {})
 
@@ -321,14 +332,16 @@ function Exceptions() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
         <div><label className="label" htmlFor="tg-start">From</label>
-          <input id="tg-start" type="date" value={start} onChange={(e) => setStart(e.target.value)} className="input" /></div>
+          <input id="tg-start" type="date" value={start} onChange={(e) => setStart(e.target.value)} className="input" {...invalidProps('tg-start', errs.start)} />
+          {errs.start && <p id="tg-start-error" className="field-error" role="alert">{errs.start}</p>}</div>
         <div><label className="label" htmlFor="tg-end">To</label>
-          <input id="tg-end" type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="input" /></div>
+          <input id="tg-end" type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} className="input" {...invalidProps('tg-end', errs.end)} />
+          {errs.end && <p id="tg-end-error" className="field-error" role="alert">{errs.end}</p>}</div>
         <div><label className="label" htmlFor="tg-status">Show</label>
           <select id="tg-status" value={status} onChange={(e) => setStatus(e.target.value)} className="input">
             <option value="open">Open</option><option value="all">All, with reviews</option>
           </select></div>
-        <div className="flex gap-1" role="group" aria-label="Severity">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Severity">
           {['all', 'high', 'medium', 'low'].map((s) => (
             <button key={s} onClick={() => setSeverity(s)} aria-pressed={severity === s}
               className={`px-3 py-2 rounded-lg text-sm border ${severity === s ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-slate-200 text-slate-600'}`}>
@@ -337,8 +350,8 @@ function Exceptions() {
           ))}
         </div>
         <div className="flex-1" />
-        <button onClick={() => summarise.mutate()} disabled={summarise.isPending} className="btn-primary">
-          {summarise.isPending ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} AI summary
+        <button onClick={() => summarise.mutate()} disabled={summarise.isPending || !rangeOk} className="btn-primary">
+          {summarise.isPending ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} AI Summary
         </button>
       </div>
 
@@ -346,7 +359,7 @@ function Exceptions() {
         <div className="card p-4 border-brand-200 bg-brand-50/40" data-testid="tg-summary">
           <p className="text-xs font-semibold text-brand-700 mb-1 flex items-center gap-1.5">
             {summary.streaming && <Loader2 size={12} className="animate-spin" />}
-            {summary.ai ? 'AI summary' : 'Summary (rules; the AI is not configured or did not answer)'}
+            {summary.ai ? 'AI Summary' : 'Summary (rules; the AI is not configured or did not answer)'}
             {summary.count != null && ` · ${summary.count} open`}
           </p>
           <p className="text-sm text-slate-800 whitespace-pre-line" data-testid="tg-summary-text">
@@ -355,8 +368,9 @@ function Exceptions() {
         </div>
       )}
 
-      {isLoading ? <LoadingSpinner /> : items.length === 0 ? (
-        <p className="text-sm text-slate-400 py-8 text-center">No {status === 'open' ? 'open ' : ''}exceptions in this period.</p>
+      {!rangeOk ? null : isLoading ? <LoadingSpinner /> : items.length === 0 ? (
+        <div className="card"><EmptyState icon={ShieldAlert} title={status === 'open' ? 'No Open Exceptions' : 'No Exceptions'}
+          text="Nothing in this period: missing check-outs, odd hours and other attendance problems show here." /></div>
       ) : (
         <ul className="space-y-2">{items.map((e) => <ExceptionRow key={e.key} e={e} />)}</ul>
       )}
@@ -385,10 +399,10 @@ export default function Timesheets() {
           {user?.role === 'admin' ? 'Everyone' : 'Your direct reports'}: correction requests, monthly sign-off and attendance exceptions.
         </p>
       </div>
-      <div role="tablist" className="flex gap-1 border-b border-slate-200">
+      <div role="tablist" className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap">
         {TABS.map(([key, label, Icon]) => (
           <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${
+            className={`flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${
               tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
             <Icon size={15} /> {label}
           </button>

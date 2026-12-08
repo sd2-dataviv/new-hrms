@@ -103,7 +103,7 @@ function ConsentDialog({ status, lang, setLang }) {
       data-testid="consent-gate">
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId} dir={dir} lang={lang}
         onKeyDown={onKeyDown}
-        className="bg-white w-full sm:max-w-xl sm:rounded-xl shadow-xl flex flex-col max-h-full sm:max-h-[90vh]">
+        className="bg-white w-full sm:max-w-xl sm:rounded-xl shadow-xl flex flex-col max-h-full sm:max-h-[90dvh]">
         <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-start gap-3">
           <ShieldCheck size={22} className="mt-0.5 text-brand-600 shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1">

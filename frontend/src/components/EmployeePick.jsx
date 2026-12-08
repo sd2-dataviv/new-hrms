@@ -68,7 +68,7 @@ export default function EmployeePick({
         {placeholder !== null && <option value="">{placeholder}</option>}
         {options.map((p) => <option key={p.id} value={p.id}>{optionLabel(p)}</option>)}
       </select>
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label={searchLabel}
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label={searchLabel} maxLength={100}
         placeholder={searchPlaceholder} className={searchClassName} disabled={rest.disabled}
         data-testid={testid ? `${testid}-search` : undefined} />
     </>

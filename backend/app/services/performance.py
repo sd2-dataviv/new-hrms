@@ -45,6 +45,7 @@ LIVE = ("open", "calibration")                     # cycles where the forms are 
 DONE = ("released", "acknowledged")                # forms the person may see the rating of
 PIP_OPEN = ("pending_hr", "active", "outcome_pending")
 CHECKIN_DAYS = 14
+MIN_TENURE_DAYS = 90
 STATUS_LABEL = {"self": "Self review", "manager": "Manager review", "ready": "Ready for calibration",
                 "released": "Released", "acknowledged": "Acknowledged", "cancelled": "Left out"}
 OUTCOME_LABEL = {"successful": "Successful", "extended": "Extended", "not_successful": "Not successful"}
@@ -285,7 +286,25 @@ def save_cycle(db: Session, hr: Employee, c: ReviewCycle | None, d: dict) -> Rev
                 raise _err("guideline", "5 percentages that add up to 100") from None
             if len(guide) != 5 or sum(guide) != 100 or any(x < 0 for x in guide):
                 raise _err("guideline", "5 percentages that add up to 100")
+        tenure = d.get("min_tenure_days")
+        if tenure is None:
+            tenure = c.min_tenure_days if c is not None and c.min_tenure_days is not None else MIN_TENURE_DAYS
+        try:
+            tenure = int(tenure)
+        except (TypeError, ValueError):
+            raise _err("min_tenure_days", "A number of days from 0 to 3650") from None
+        if not 0 <= tenure <= 3650:
+            raise _err("min_tenure_days", "A number of days from 0 to 3650")
     dates = {k: (d.get(k) if k in d else (getattr(c, k) if c else None)) for k in DATE_KEYS}
+    start = d["period_start"] if draft else c.period_start
+    today = date.today()
+    for k, v in dates.items():
+        if not v:
+            continue
+        if v < start:
+            raise _err(k, f"A due date on or after the period start ({_day(start)})")
+        if draft and v < today and (c is None or getattr(c, k) != v):
+            raise _err(k, "A due date today or later")
     self_on = bool(d.get("self_review", c.self_review if c else True))
     if not dates["manager_due"]:
         raise _err("manager_due", "When the manager reviews are due")
@@ -312,6 +331,7 @@ def save_cycle(db: Session, hr: Employee, c: ReviewCycle | None, d: dict) -> Rev
         c.entity_ids, c.location_ids = _ids(d.get("entity_ids")), _ids(d.get("location_ids"))
         c.department_ids = _ids(d.get("department_ids"))
         c.worker_type, c.joined_before = wt, d.get("joined_before")
+        c.min_tenure_days = tenure
         c.self_review = self_on
         c.guideline = guide or list(DEFAULT_GUIDELINE)
     db.commit()
@@ -323,6 +343,8 @@ def participants(db: Session, c: ReviewCycle) -> tuple[list[Employee], list[tupl
     from app.models.exit import OPEN, ExitCase
     from app.services import org_scope
     leaving = {r[0] for r in db.query(ExitCase.employee_id).filter(ExitCase.status.in_(OPEN))}
+    tenure = c.min_tenure_days if c.min_tenure_days is not None else MIN_TENURE_DAYS
+    tenure_cut = c.period_end - timedelta(days=tenure) if c.period_end else None
     ent_cache: dict = {}
     included, excluded = [], []
     for e in db.query(Employee).filter(Employee.is_active == True).order_by(Employee.name):  # noqa: E712
@@ -342,6 +364,10 @@ def participants(db: Session, c: ReviewCycle) -> tuple[list[Employee], list[tupl
         joined = e.join_date.date() if isinstance(e.join_date, datetime) else e.join_date
         if c.joined_before and joined and joined > c.joined_before:
             excluded.append((e, f"Joined after {_day(c.joined_before)}"))
+        elif joined and c.period_end and joined > c.period_end:
+            excluded.append((e, f"Joins after the period ends ({_day(c.period_end)})"))
+        elif joined and tenure_cut and joined > tenure_cut:
+            excluded.append((e, f"Joined less than {tenure} days before the period end"))
         elif (e.employment_status or "confirmed") == "probation":
             excluded.append((e, "On probation"))
         elif e.employment_status == "notice" or e.id in leaving:
@@ -396,6 +422,23 @@ def launch(db: Session, hr: Employee, c: ReviewCycle) -> dict:
     return {"forms": len(made)}
 
 
+def delete_cycle(db: Session, hr: Employee, c: ReviewCycle, request=None) -> None:
+    """37 B5: only a draft is deleted (with any forms it has)."""
+    if c.status != "draft":
+        raise HTTPException(409, f"This cycle is {c.status}: only a draft can be deleted")
+    form_ids = [r[0] for r in db.query(ReviewForm.id).filter(ReviewForm.cycle_id == c.id)]
+    if form_ids:
+        db.query(PeerRequest).filter(PeerRequest.form_id.in_(form_ids)).delete(synchronize_session=False)
+        db.query(CalibrationChange).filter(CalibrationChange.form_id.in_(form_ids)).delete(synchronize_session=False)
+        db.query(Pip).filter(Pip.form_id.in_(form_ids)).update({Pip.form_id: None}, synchronize_session=False)
+        db.query(ReviewForm).filter(ReviewForm.id.in_(form_ids)).delete(synchronize_session=False)
+    cid, details = c.id, {"cycle_id": c.id, "name": c.name, "forms": len(form_ids)}
+    db.delete(c)
+    db.commit()
+    from app.services.audit_service import log_action
+    log_action(db, "review_cycle_deleted", hr.id, details, request=request, resource_type="review_cycle", resource_id=cid)
+
+
 def _effective(f: ReviewForm) -> int | None:
     return f.calibrated_rating if f.calibrated_rating is not None else f.proposed_rating
 
@@ -409,7 +452,9 @@ def cycle_view(db: Session, c: ReviewCycle, with_forms: bool = False) -> dict:
            "period_end": _iso(c.period_end), "template": template_view(c.template) if c.template else None,
            "worker_template": template_view(c.worker_template) if c.worker_template else None,
            "entity_ids": c.entity_ids or [], "location_ids": c.location_ids or [], "department_ids": c.department_ids or [],
-           "worker_type": c.worker_type, "joined_before": _iso(c.joined_before), "self_review": c.self_review,
+           "worker_type": c.worker_type, "joined_before": _iso(c.joined_before),
+           "min_tenure_days": c.min_tenure_days if c.min_tenure_days is not None else MIN_TENURE_DAYS,
+           "self_review": c.self_review,
            **{k: _iso(getattr(c, k)) for k in DATE_KEYS}, "guideline": c.guideline or list(DEFAULT_GUIDELINE),
            "launched_at": _iso(c.launched_at), "released_at": _iso(c.released_at), "total": len(forms), "counts": counts}
     if with_forms:

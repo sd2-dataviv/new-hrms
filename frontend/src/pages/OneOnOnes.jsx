@@ -9,6 +9,8 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps, todayIso } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { Avatar } from '../components/profileCommon'
+import EmptyState from '../components/EmptyState'
+import { checkForm, confirmDiscard, isoDaysFromToday } from '../services/validate'
 import { CADENCE_LABELS, OneOnOneStatus, fmtSlot, useRefresh, focusFirst } from '../components/okrCommon'
 
 /* Phase 15 C: 1:1s between a manager and each direct report. The manager books them (once, weekly,
@@ -19,8 +21,10 @@ const ORDER = ['report_id', 'date', 'time', 'duration_minutes', 'cadence', 'agen
 function ScheduleForm({ reports, reportId, onDone }) {
   const navigate = useNavigate()
   const refresh = useRefresh('o3')
-  const [f, setF] = useState({ report_id: reportId ? String(reportId) : '', date: '', time: '10:00', duration_minutes: '30',
-    cadence: 'fortnightly', agenda: '' })
+  const [start] = useState(() => ({ report_id: reportId ? String(reportId) : '', date: '', time: '10:00', duration_minutes: '30',
+    cadence: 'fortnightly', agenda: '' }))
+  const [f, setF] = useState(start)
+  const close = () => { if (confirmDiscard(JSON.stringify(f) !== JSON.stringify(start))) onDone() }
   const [errors, setErrors] = useState({})
   const idOf = (k) => `o3-new-${k}`
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined, ...(k === 'date' || k === 'time' ? { scheduled_at: undefined } : {}) })) }
@@ -37,9 +41,12 @@ function ScheduleForm({ reports, reportId, onDone }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
-    if (!f.report_id) errs.report_id = 'Who are you meeting?'
-    if (!f.date) errs.date = 'Pick the day'
+    const errs = checkForm(f, {
+      report_id: { required: true, requiredText: 'Who are you meeting?' },
+      date: { required: true, requiredText: 'Pick the day', minDate: isoDaysFromToday(-1), minDateText: 'Pick today or a day ahead' },
+      duration_minutes: { required: true, integer: true, minNum: 10, maxNum: 240 },
+      agenda: { min: 2, max: 300 },
+    })
     if (!/^\d{2}:\d{2}$/.test(f.time)) errs.time = 'Pick the time'
     if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, ORDER, idOf); return }
     save.mutate({ report_id: Number(f.report_id), scheduled_at: `${f.date}T${f.time}:00`, duration_minutes: Number(f.duration_minutes),
@@ -49,10 +56,10 @@ function ScheduleForm({ reports, reportId, onDone }) {
     <form onSubmit={submit} noValidate className="card p-4 space-y-3" data-testid="o3-new-form">
       <div className="flex items-center gap-2">
         <h2 className="font-semibold text-slate-900 me-auto">Book a 1:1</h2>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onDone}><X size={15} aria-hidden="true" /> Close</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}><X size={15} aria-hidden="true" /> Close</button>
       </div>
       <div>
-        <label htmlFor={idOf('report_id')} className="label">With</label>
+        <label htmlFor={idOf('report_id')} className="label label-req">With</label>
         <select id={idOf('report_id')} className="input min-h-11" value={f.report_id} onChange={(e) => set('report_id', e.target.value)}
           data-testid="o3-new-report" {...errProps(idOf('report_id'), errors.report_id)}>
           <option value="">Choose…</option>
@@ -62,13 +69,13 @@ function ScheduleForm({ reports, reportId, onDone }) {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label htmlFor={idOf('date')} className="label">Day</label>
+          <label htmlFor={idOf('date')} className="label label-req">Day</label>
           <input id={idOf('date')} type="date" className="input min-h-11" min={todayIso()} value={f.date} onChange={(e) => set('date', e.target.value)}
             data-testid="o3-new-date" {...errProps(idOf('date'), errors.date)} />
           <FieldError id={`${idOf('date')}-error`} text={errors.date} />
         </div>
         <div>
-          <label htmlFor={idOf('time')} className="label">Time</label>
+          <label htmlFor={idOf('time')} className="label label-req">Time</label>
           <input id={idOf('time')} type="time" className="input min-h-11" value={f.time} onChange={(e) => set('time', e.target.value)}
             data-testid="o3-new-time" {...errProps(idOf('time'), errors.time)} />
           <FieldError id={`${idOf('time')}-error`} text={errors.time} />
@@ -93,12 +100,13 @@ function ScheduleForm({ reports, reportId, onDone }) {
       <div>
         <label htmlFor={idOf('agenda')} className="label">First thing to talk about <span className="text-slate-400 font-normal">(optional)</span></label>
         <input id={idOf('agenda')} className="input min-h-11" value={f.agenda} maxLength={300} dir="auto" onChange={(e) => set('agenda', e.target.value)}
-          placeholder="e.g. How the new shift pattern is going" />
+          placeholder="e.g. How the new shift pattern is going" {...errProps(idOf('agenda'), errors.agenda)} />
+        <FieldError id={`${idOf('agenda')}-error`} text={errors.agenda} />
       </div>
       <FormError text={errors._form} testid="o3-new-error" />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 w-full sm:w-auto justify-center" disabled={save.isPending} data-testid="o3-new-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarPlus size={15} aria-hidden="true" />} Book it
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarPlus size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Book It'}
         </button>
       </div>
     </form>
@@ -147,7 +155,7 @@ export default function OneOnOnes() {
       {booking && <ScheduleForm reports={reports} reportId={booking.reportId} onDone={() => setBooking(null)} />}
       {reports.length > 0 && (
         <section aria-labelledby="o3-team-h" className="space-y-2">
-          <h2 id="o3-team-h" className="font-semibold text-slate-900">Your team</h2>
+          <h2 id="o3-team-h" className="font-semibold text-slate-900">Your Team</h2>
           <ul className="card divide-y divide-slate-100" data-testid="o3-team">
             {reports.map((r) => (
               <li key={r.id} className="p-3 flex flex-wrap items-center gap-3" data-testid={`o3-report-${r.id}`}>
@@ -172,9 +180,11 @@ export default function OneOnOnes() {
         </section>
       )}
       <section aria-labelledby="o3-up-h" className="space-y-2">
-        <h2 id="o3-up-h" className="font-semibold text-slate-900">Coming up</h2>
+        <h2 id="o3-up-h" className="font-semibold text-slate-900">Coming Up</h2>
         {upcoming.length ? <ul className="card divide-y divide-slate-100" data-testid="o3-upcoming">{upcoming.map((o) => <Row key={o.id} o={o} />)}</ul>
-          : <p className="text-sm text-slate-500" data-testid="o3-upcoming-empty">No 1:1 booked.{reports.length ? ' Book one with each person in your team.' : ' Your manager books them.'}</p>}
+          : <div className="card"><EmptyState compact icon={CalendarClock} title="No 1:1s Booked" testid="o3-upcoming-empty"
+            text={reports.length ? 'Book one with each person in your team.' : 'Your manager books them.'}
+            action={reports.length && !booking ? <button type="button" className="btn-primary" onClick={() => setBooking({})}><CalendarPlus size={15} aria-hidden="true" /> Book a 1:1</button> : null} /></div>}
       </section>
       {past.length > 0 && (
         <section aria-labelledby="o3-past-h" className="space-y-2">

@@ -10,6 +10,7 @@ import {
 } from 'recharts'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import EmptyState from '../components/EmptyState'
 import MessageConsent from '../components/MessageConsent'
 import { MyProbation } from '../components/ProbationCard'
 import { PerformanceCard } from '../components/PastRatings'   // Phase 15 B
@@ -19,6 +20,7 @@ import FeedCard from '../components/FeedCard'       // Phase 16 B
 import { MyInternship } from '../components/InternshipCard'
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
+import { focusFirstError } from '../services/validate'
 import { CustomFieldInputs, customPayload, useCustomFields } from '../components/CustomFields'
 import { myPoliciesQuery } from '../components/vaultCommon'
 import { useI18n } from '../i18n'
@@ -72,8 +74,8 @@ function Stat({ icon: Icon, label, value, suffix, tone = 'indigo', hint }) {
   }
   return (
     <div className="card p-5">
-      <div className="flex items-start justify-between">
-        <div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-sm text-slate-500">{label}</p>
           <p className="mt-1 text-2xl font-semibold text-slate-900">
             {value}
@@ -81,8 +83,8 @@ function Stat({ icon: Icon, label, value, suffix, tone = 'indigo', hint }) {
           </p>
           {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
         </div>
-        <div className={`p-2.5 rounded-lg ${tones[tone]}`}>
-          <Icon size={20} />
+        <div className={`p-2.5 rounded-lg shrink-0 ${tones[tone]}`}>
+          <Icon size={20} aria-hidden="true" />
         </div>
       </div>
     </div>
@@ -112,7 +114,7 @@ function MyDetails() {
       qc.invalidateQueries({ queryKey: ['my-profile', user.id] })
       toast.success(t('dash.saved'))
     },
-    onError: (e) => { setErrors(fieldErrors(e)); toast.error(errorText(e, t('dash.save_failed'))) },
+    onError: (e) => { setErrors(fieldErrors(e)); toast.error(errorText(e, t('dash.save_failed'))); focusFirstError() },
   })
   if (!fields.length || !me || !values) return null
   const submit = (e) => {
@@ -122,16 +124,16 @@ function MyDetails() {
     save.mutate(custom)
   }
   return (
-    <form onSubmit={submit} className="card p-5 space-y-4" data-testid="my-custom-fields">
-      <div className="flex items-center gap-2">
-        <UserCog size={18} className="text-brand-600" />
+    <form onSubmit={submit} noValidate className="card p-5 space-y-4" data-testid="my-custom-fields">
+      <div className="flex flex-wrap items-center gap-2">
+        <UserCog size={18} className="text-brand-600" aria-hidden="true" />
         <h2 className="text-sm font-semibold text-slate-700">{t('dash.my_details')}</h2>
         <p className="text-xs text-slate-400 ms-auto">{t('dash.hr_can_see')}</p>
       </div>
       <CustomFieldInputs fields={fields} values={values} onChange={setValues} errors={errors} disabled={save.isPending} />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary" disabled={save.isPending}>
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} {t('dash.save_details')}
+          {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? t('doc.saving') : t('dash.save_details')}
         </button>
       </div>
     </form>
@@ -163,8 +165,8 @@ export default function MyDashboard() {
       <MessageConsent />
       {/* Identity */}
       <div>
-        <h1 className="page-title">{t('dash.welcome', { name: employee.name })}</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
+        <h1 className="page-title [overflow-wrap:anywhere]">{t('dash.welcome', { name: employee.name })}</h1>
+        <p className="text-sm text-slate-500 mt-0.5 [overflow-wrap:anywhere]">
           {employee.designation} · {employee.department}
           {employee.reporting_manager && <> · {t('dash.reports_to', { name: employee.reporting_manager })}</>}
         </p>
@@ -208,7 +210,7 @@ export default function MyDashboard() {
       {trend?.series?.length > 0 && (
         <div className="card p-5">
           <div className="flex items-center gap-2 mb-4">
-            <Activity size={18} className="text-brand-600" />
+            <Activity size={18} className="text-brand-600" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-slate-700">{t('dash.trend')}</h2>
           </div>
           <ResponsiveContainer width="100%" height={260}>
@@ -228,9 +230,9 @@ export default function MyDashboard() {
 
       {/* Leave */}
       <div className="card p-5">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <CalendarDays size={18} className="text-brand-600" />
+            <CalendarDays size={18} className="text-brand-600" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-slate-700">{t('dash.leave_balance')}</h2>
           </div>
           {pending_leave_requests > 0 && (
@@ -241,12 +243,12 @@ export default function MyDashboard() {
         </div>
 
         {leave.by_type.length === 0 ? (
-          <p className="text-sm text-slate-400">{t('dash.no_leave', { year: period.year })}</p>
+          <EmptyState compact icon={CalendarDays} title={t('dash.no_leave', { year: period.year })} />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {leave.by_type.map((b) => (
               <div key={b.leave_type} className="border border-slate-100 rounded-lg p-4">
-                <p className="text-xs uppercase tracking-wide text-slate-400 mb-1">{leaveName(b.leave_type)}</p>
+                <p className="text-xs uppercase tracking-wide text-slate-400 mb-1 truncate" title={leaveName(b.leave_type)}>{leaveName(b.leave_type)}</p>
                 <p className="text-xl font-semibold text-slate-900">
                   {b.remaining}
                   <span className="text-sm font-normal text-slate-400"> {t('dash.days_left', { total: b.total })}</span>

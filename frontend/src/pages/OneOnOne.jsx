@@ -11,6 +11,8 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors } from '../components/expenseCommon'
+import EmptyState from '../components/EmptyState'
+import { checkField } from '../services/validate'
 import { CADENCE_LABELS, OneOnOneStatus, fmtSlot, useRefresh } from '../components/okrCommon'
 
 /* Phase 15 C: one 1:1. Both add to the agenda and the action items and tick them off; the shared notes are
@@ -73,7 +75,8 @@ function AddItem({ o, kind, me }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    if (text.trim().length < 2) { setErr('A few words'); document.getElementById(id)?.focus(); return }
+    const m = checkField(text, { required: true, min: 2, max: 300, requiredText: 'A few words' })
+    if (m) { setErr(m); document.getElementById(id)?.focus(); return }
     setErr('')
     save.mutate()
   }
@@ -85,11 +88,11 @@ function AddItem({ o, kind, me }) {
           onChange={(e) => { setText(e.target.value); setErr('') }} placeholder={kind === 'agenda' ? 'Something to talk about' : 'Something to do'}
           {...errProps(id, err)} />
         <button type="submit" className="btn-secondary min-h-11 shrink-0" disabled={save.isPending} data-testid={`${id}-save`}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} Add
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Add'}
         </button>
       </div>
       {kind === 'action' && (
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <label htmlFor={`${id}-owner`} className="text-slate-600">Who does it</label>
           <select id={`${id}-owner`} className="input min-h-11 w-auto" value={owner} onChange={(e) => setOwner(e.target.value)}>
             <option value={me}>Me</option>
@@ -123,7 +126,7 @@ function NotesBox({ o, privateNotes }) {
   return (
     <section className={`card p-4 space-y-2 ${privateNotes ? 'border-amber-200 bg-amber-50/30' : ''}`} aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="font-semibold text-slate-900 flex items-center gap-2">
-        {privateNotes ? <><Lock size={15} className="text-amber-700" aria-hidden="true" /> My private notes</> : <><MessageSquare size={15} aria-hidden="true" /> Shared notes</>}
+        {privateNotes ? <><Lock size={15} className="text-amber-700" aria-hidden="true" /> My Private Notes</> : <><MessageSquare size={15} aria-hidden="true" /> Shared Notes</>}
       </h2>
       <p className="text-xs text-slate-500">{privateNotes ? `Only you see these. ${o.with?.name || 'Your report'} never does.` : 'You both see these.'}</p>
       <label htmlFor={id} className="sr-only">{privateNotes ? 'My private notes' : 'Shared notes'}</label>
@@ -133,7 +136,7 @@ function NotesBox({ o, privateNotes }) {
       <div className="flex justify-end">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => save.mutate()} disabled={save.isPending || text === initial}
           data-testid={`${id}-save`}>
-          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save
+          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </section>
@@ -181,7 +184,7 @@ function Reschedule({ o, onDone }) {
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending}>
-          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} Save
+          {save.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Save size={14} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -240,7 +243,7 @@ export default function OneOnOne() {
             {o.i_am === 'manager' && (
               <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center col-span-2 sm:col-span-1" onClick={() => complete.mutate()}
                 disabled={complete.isPending} data-testid="o3-complete">
-                {complete.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Mark done
+                {complete.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Mark Done
               </button>
             )}
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMoving(true)} data-testid="o3-move">
@@ -261,15 +264,15 @@ export default function OneOnOne() {
       <section className="card p-4" aria-labelledby="o3-agenda-h">
         <h2 id="o3-agenda-h" className="font-semibold text-slate-900 flex items-center gap-2"><MessageSquare size={15} aria-hidden="true" /> Agenda</h2>
         {agenda.length ? <ul className="mt-1" data-testid="o3-agenda">{agenda.map((i) => <ItemRow key={i.id} o={o} i={i} me={me} />)}</ul>
-          : <p className="text-sm text-slate-500 mt-1">Nothing yet. Either of you can add to it.</p>}
-        {o.status !== 'cancelled' && <AddItem o={o} kind="agenda" me={me} />}
+          : <EmptyState compact title="Nothing on the Agenda Yet" text={open ? 'Either of you can add to it.' : ''} />}
+        {open ? <AddItem o={o} kind="agenda" me={me} /> : o.status === 'completed' && <p className="text-xs text-slate-500 mt-1">This 1:1 is done: nothing more can be added.</p>}
       </section>
 
       <section className="card p-4" aria-labelledby="o3-actions-h">
-        <h2 id="o3-actions-h" className="font-semibold text-slate-900 flex items-center gap-2"><ListChecks size={15} aria-hidden="true" /> Action items</h2>
+        <h2 id="o3-actions-h" className="font-semibold text-slate-900 flex items-center gap-2"><ListChecks size={15} aria-hidden="true" /> Action Items</h2>
         {actions.length ? <ul className="mt-1" data-testid="o3-actions">{actions.map((i) => <ItemRow key={i.id} o={o} i={i} me={me} />)}</ul>
-          : <p className="text-sm text-slate-500 mt-1">No action items. Undone ones move to the next 1:1.</p>}
-        {o.status !== 'cancelled' && <AddItem o={o} kind="action" me={me} />}
+          : <EmptyState compact title="No Action Items" text="Undone ones move to the next 1:1." />}
+        {open && <AddItem o={o} kind="action" me={me} />}
       </section>
 
       <NotesBox o={o} />

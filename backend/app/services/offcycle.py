@@ -260,7 +260,10 @@ def finalise_run(db: Session, hr: Employee, run: OffCycleRun, request=None) -> d
     if any(r.employee_id == hr.id for r in recs):
         raise HTTPException(403, "Another HR person finalises a run with your own payslip")
     from app.services import payroll_run
-    payroll_run.finalise(db, [r.id for r in recs], hr)
+    try:
+        payroll_run.finalise(db, [r.id for r in recs], hr)
+    except payroll_run.NegativeNet as e:
+        raise HTTPException(409, str(e))
     run.status, run.finalized_at, run.finalized_by = "final", datetime.utcnow(), hr.id
     db.commit()
     _log(db, hr, "offcycle_finalised", run, {"people": len(recs),

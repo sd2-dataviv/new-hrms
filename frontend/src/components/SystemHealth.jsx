@@ -118,7 +118,7 @@ export default function SystemHealth() {
     <div className="space-y-4" data-testid="system-health">
       <div className="card p-4 space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-semibold text-slate-900 flex items-center gap-1.5 flex-1"><Activity size={18} className="text-brand-600" aria-hidden="true" /> System health</h2>
+          <h2 className="font-semibold text-slate-900 flex items-center gap-1.5 flex-1"><Activity size={18} className="text-brand-600" aria-hidden="true" /> System Health</h2>
           <Chip status={h.status} />
           <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => q.refetch()} disabled={q.isFetching}>
             {q.isFetching ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />} Refresh
@@ -177,7 +177,7 @@ export default function SystemHealth() {
       </div>
 
       <div className="card p-4">
-        <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><Bug size={15} aria-hidden="true" /> Recent server errors</h3>
+        <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><Bug size={15} aria-hidden="true" /> Recent Server Errors</h3>
         {errs.recent.length === 0 ? (
           <p className="text-sm text-slate-500">None recorded.</p>
         ) : (
@@ -185,8 +185,8 @@ export default function SystemHealth() {
             {errs.recent.map((e) => (
               <li key={`${e.request_id}-${e.at}`} className="py-2 flex flex-col sm:flex-row sm:gap-3">
                 <span className="text-xs text-slate-500 sm:w-44">{when(e.at)}</span>
-                <span className="font-mono text-xs break-all sm:flex-1">{e.path}</span>
-                <span className="text-xs text-slate-600">{e.error} · reference {e.request_id}</span>
+                <span className="font-mono text-xs [overflow-wrap:anywhere] sm:flex-1 min-w-0">{e.path}</span>
+                <span className="text-xs text-slate-600 [overflow-wrap:anywhere]">{e.error} · reference {e.request_id}</span>
               </li>
             ))}
           </ul>

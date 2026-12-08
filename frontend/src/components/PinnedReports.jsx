@@ -16,7 +16,7 @@ export default function PinnedReports() {
   if (!data?.length) return null
   return (
     <section aria-labelledby="pins-h" className="space-y-3" data-testid="pinned-reports">
-      <h2 id="pins-h" className="section-title !mb-0 flex items-center gap-2"><BarChart3 size={16} aria-hidden="true" /> My pinned reports</h2>
+      <h2 id="pins-h" className="section-title !mb-0 flex items-center gap-2"><BarChart3 size={16} aria-hidden="true" /> My Pinned Reports</h2>
       <div className="grid gap-4 lg:grid-cols-2">
         {data.map((p) => (
           <div key={p.report_id} className="card p-4 space-y-2 min-w-0" data-testid={`pin-${p.report_id}`}>

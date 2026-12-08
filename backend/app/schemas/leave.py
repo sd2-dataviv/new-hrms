@@ -69,6 +69,9 @@ class LeaveRequestResponse(BaseModel):
     reason: Optional[str]
     approved_by: Optional[int]
     decision_note: Optional[str] = None    # Phase 11 D: why it was rejected
+    cancelled_by: Optional[int] = None     # 37 A1
+    cancelled_at: Optional[datetime] = None
+    cancel_note: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

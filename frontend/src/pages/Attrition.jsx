@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { TrendingDown, AlertTriangle, CheckCircle, Minus } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
+import EmptyState from '../components/EmptyState'
 
 const RISK_CONFIG = {
   High:   { color: 'bg-red-100 text-red-700 border-red-200',    icon: AlertTriangle, bar: 'bg-red-500' },
@@ -10,7 +12,7 @@ const RISK_CONFIG = {
 }
 
 export default function Attrition() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['attrition'],
     queryFn: () => api.get('/api/analytics/attrition').then((r) => r.data),
   })
@@ -21,11 +23,12 @@ export default function Attrition() {
   const low    = predictions.filter((p) => p.risk_level === 'Low').length
 
   if (isLoading) return <LoadingSpinner />
+  if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the attrition prediction" />
 
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-2">
-        <TrendingDown size={22} className="text-brand-600" />
+        <TrendingDown size={22} className="text-brand-600" aria-hidden="true" />
         <h1 className="page-title">Attrition Prediction</h1>
       </div>
 
@@ -43,7 +46,7 @@ export default function Attrition() {
       </div>
 
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[600px]">
+        <table className="min-w-full w-full text-sm whitespace-nowrap">
           <thead className="table-head">
             <tr>
               {['Employee', 'Department', 'Productivity', 'Attendance', 'Utilization', 'Risk Score', 'Level'].map((h) => (
@@ -53,11 +56,11 @@ export default function Attrition() {
           </thead>
           <tbody className="divide-y divide-slate-50">
             {predictions.map((p) => {
-              const cfg = RISK_CONFIG[p.risk_level]
+              const cfg = RISK_CONFIG[p.risk_level] || RISK_CONFIG.Low
               return (
                 <tr key={p.employee_id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-medium text-slate-900">{p.name}</td>
-                  <td className="px-4 py-3 text-slate-500">{p.department || '—'}</td>
+                  <td className="px-4 py-3 font-medium text-slate-900 max-w-[14rem] truncate" title={p.name}>{p.name}</td>
+                  <td className="px-4 py-3 text-slate-500 max-w-[12rem] truncate" title={p.department || undefined}>{p.department || '—'}</td>
                   <td className="px-4 py-3 text-slate-700">{p.productivity_score}%</td>
                   <td className="px-4 py-3 text-slate-700">{p.attendance_rate}%</td>
                   <td className="px-4 py-3 text-slate-700">{p.salary_utilization}%</td>
@@ -77,6 +80,9 @@ export default function Attrition() {
                 </tr>
               )
             })}
+            {!predictions.length && (
+              <tr><td colSpan={7}><EmptyState compact icon={TrendingDown} title="No Predictions Yet" text="Risk scores show here once there is attendance and productivity data." /></td></tr>
+            )}
           </tbody>
         </table>
       </div>

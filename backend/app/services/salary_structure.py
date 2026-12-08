@@ -511,8 +511,12 @@ def breakup_of(db: Session, emp, year: int | None = None, month: int | None = No
     a = assignment_for(db, emp.id, year, month)
     if a is None or a.structure is None or applies_to(db, emp):
         return None
-    ctx = ctx or ctx_for(db, emp, date(year, month, calendar.monthrange(year, month)[1]))
-    g = float(emp.monthly_salary or 0) if gross is None else float(gross)
+    end = date(year, month, calendar.monthrange(year, month)[1])
+    ctx = ctx or ctx_for(db, emp, end)
+    if gross is not None:
+        g = float(gross)
+    else:
+        g = salary_on(db, emp, end) if (year, month) > (t.year, t.month) else float(emp.monthly_salary or 0)
     return compute(a.structure.components or [], g, ctx, a.overrides or {}), a
 
 
@@ -587,20 +591,53 @@ def _ctc_value(v) -> float | None:
     return x
 
 
+def salary_on(db: Session, emp: Employee, on: date) -> float:
+    """monthly_salary in force on a day: later applied changes undone, scheduled (approved) ones due by then added."""
+    from app.models.job import JobChange
+    v = float(emp.monthly_salary or 0)
+    rows = (db.query(JobChange).filter(JobChange.employee_id == emp.id, JobChange.kind != "edit",
+                                       JobChange.status.in_(("applied", "approved")))
+            .order_by(JobChange.effective_date.desc(), JobChange.id.desc()).all())
+    rows = [c for c in rows if "monthly_salary" in (c.after or {})]
+    undone = False
+    for c in rows:
+        if c.status == "applied" and c.effective_date > on and "monthly_salary" in (c.before or {}):
+            v, undone = float(c.before["monthly_salary"] or 0), True
+    if not undone:
+        for c in reversed(rows):
+            if c.status == "approved" and c.effective_date <= on:
+                v = float(c.after["monthly_salary"] or 0)
+    return v
+
+
 def _dated_pay(db: Session, hr: Employee, emp: Employee, new_salary: float, eff: date, why: str) -> None:
-    """monthly_salary changes meaning (basic <-> gross) from eff: kept as an applied, dated pay change so
-    months before eff are still paid on the old figure."""
+    """monthly_salary changes meaning (basic <-> gross) from eff. A past or today's date: an applied, dated change
+    (months before eff keep the old figure). A later date: a scheduled change, applied on the day (39 BUG-01)."""
     from app.models.job import JobChange
     from app.services import job_changes as jobs
-    old = float(emp.monthly_salary or 0)
+    t = jobs.today()
+    waiting = [c for c in db.query(JobChange).filter(JobChange.employee_id == emp.id, JobChange.kind != "edit",
+                                                    JobChange.status.in_(jobs.OPEN), JobChange.effective_date >= eff)
+               if "monthly_salary" in (c.after or {})]
+    other = [c for c in waiting if c.source != "structure"]
+    if other:
+        d = min(c.effective_date for c in other)
+        raise _err(["from_month"], f"A pay change from {d:%d %b %Y} is waiting: approve or cancel it first")
+    for c in waiting:                                    # a newer structure choice replaces the scheduled one
+        c.status = "cancelled"
+    db.flush()
+    old = salary_on(db, emp, eff)
     if abs(old - new_salary) < 0.005:
         return
     jobs._check_date(db, emp, eff, ["monthly_salary"])
     ts = datetime.utcnow()
+    later = eff > t
     db.add(JobChange(employee_id=emp.id, kind="pay_change", effective_date=eff, before={"monthly_salary": old},
-                     after={"monthly_salary": new_salary}, status="applied", proposed_by=hr.id, decided_by=hr.id,
-                     decided_at=ts, applied_at=ts, source="structure", reason=why[:500]))
-    emp.monthly_salary = new_salary
+                     after={"monthly_salary": new_salary}, status="approved" if later else "applied",
+                     proposed_by=hr.id, decided_by=hr.id, decided_at=ts, applied_at=None if later else ts,
+                     source="structure", reason=why[:500]))
+    if not later:
+        emp.monthly_salary = new_salary
 
 
 def assign(db: Session, hr: Employee, emp: Employee, structure_id, year: int, month: int, ctc_annual=None,
@@ -631,7 +668,7 @@ def assign(db: Session, hr: Employee, emp: Employee, structure_id, year: int, mo
     cur_struct = cur.structure if cur is not None and cur.structure_id else None
     ctc = _ctc_value(ctc_annual)
     ctx = ctx_for(db, emp, date(year, month, calendar.monthrange(year, month)[1]))
-    salary = float(emp.monthly_salary or 0)
+    salary = salary_on(db, emp, eff)
     if structure_id in (None, ""):
         if cur_struct is None:
             raise _err(["structure_id"], "They are not on a structure in that month")
@@ -798,7 +835,8 @@ def calculator(db: Session, data: dict) -> dict:
         comps = s.components or []
     else:
         comps = clean_components(data.get("components"))
-    state = (str(data.get("state") or "").strip() or None)
+    from app.services.india_compliance import state_name
+    state, known_state = state_name(data.get("state"))
     ctx = ctx_for(db, None, entity=ent, state=state)
     ov =clean_overrides(comps, data.get("overrides"))
     ctc = _ctc_value(data.get("ctc_annual"))
@@ -816,4 +854,12 @@ def calculator(db: Session, data: dict) -> dict:
     out["take_home"] = take_home(db, br, ctx, data.get("regime") or "new")
     out["currency"] = ctx.currency
     out["asked_ctc"] = ctc
+    out["state"] = state
+    out["pf_ceiling"] = ctx.pf_ceiling or None                  # 39 SAL-11: the ceiling used (none: full basic)
+    notes = list(out.get("warnings") or [])
+    if not known_state:
+        notes.append(f"Unknown state '{state}': professional tax and LWF are not worked out (use e.g. Maharashtra or MH)")
+    if not any(x.get("kind") == "employer" and x.get("monthly") for x in out.get("lines") or []):
+        notes.append("No employer contributions in these components: the whole CTC is gross")   # 39 SAL-10
+    out["warnings"] = notes
     return out

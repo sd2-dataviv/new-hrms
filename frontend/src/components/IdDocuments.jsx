@@ -7,6 +7,9 @@ import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { usePeople, personText } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
+import EmptyState from './EmptyState'
+import LoadingSpinner from './LoadingSpinner'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import {
   useVaultMeta, useVaultRefresh, useVerify, RejectForm, ExpiryBadge, CheckBadge, FileButton, fileProblem, sourceText,
 } from './vaultCommon'
@@ -21,6 +24,9 @@ export const EXPIRY_TONE = {
 }
 const EMPTY = { kind: 'passport', number: '', issuing_country: '', issue_date: '', expiry_date: '', notes: '' }
 const FORM_KEYS = Object.keys(EMPTY)
+// 40 B: as DocIn in routers/org.py
+const DOC_RULES = { number: { max: 60 }, issuing_country: { min: 2, max: 2 }, notes: { max: 300 } }
+const DOC_FIELDS = ['kind', 'number', 'issuing_country', 'issue_date', 'expiry_date', 'notes']
 // The 90 / 60 / 30-day alert band ("≤ 30 days"), as HR's lists word it
 const bucket = (d) => {
   const n = d.days_left
@@ -62,7 +68,7 @@ function AttachScan({ doc }) {
         data-testid={`iddoc-attach-${doc.id}`} aria-label={`Attach a scan of the ${doc.label}`} />
       <label htmlFor={id}
         className={`btn-secondary text-xs min-h-11 sm:min-h-0 justify-center cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500 ${up.isPending ? 'opacity-60 pointer-events-none' : ''}`}>
-        {up.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Paperclip size={14} aria-hidden="true" />} Attach a scan
+        {up.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Paperclip size={14} aria-hidden="true" />} {up.isPending ? 'Uploading…' : 'Attach a Scan'}
       </label>
       {err && <FormError text={err} testid={`iddoc-attach-error-${doc.id}`} />}
     </span>
@@ -87,11 +93,11 @@ function ShareForm({ doc, onDone }) {
   return (
     <form className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2" onSubmit={(e) => { e.preventDefault(); save.mutate() }}
       aria-label={`Share the ${doc.label}`} data-testid={`iddoc-share-form-${doc.id}`}>
-      <p className="text-sm font-medium text-slate-800">Share with a manager</p>
+      <p className="text-sm font-medium text-slate-800">Share with a Manager</p>
       <p className="text-xs text-slate-500">They see it (the number partly hidden) under My documents. Untick to stop sharing.</p>
       <label htmlFor={fid} className="sr-only">Find a manager</label>
-      <input id={fid} type="search" className="input min-h-11 sm:min-h-0" placeholder="Find a manager…" value={find} onChange={(e) => setFind(e.target.value)} />
-      {people.isLoading ? <p className="text-xs text-slate-500">Loading…</p> : (
+      <input id={fid} type="search" maxLength={100} className="input min-h-11 sm:min-h-0" placeholder="Find a manager…" value={find} onChange={(e) => setFind(e.target.value)} />
+      {people.isLoading ? <LoadingSpinner size="sm" /> : (
         <div className="max-h-44 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100">
           {shown.map((p) => (
             <label key={p.id} className="flex items-center gap-2.5 px-3 py-2 min-h-11 sm:min-h-0 text-sm cursor-pointer hover:bg-slate-50">
@@ -108,7 +114,7 @@ function ShareForm({ doc, onDone }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone} disabled={save.isPending}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid={`iddoc-share-save-${doc.id}`}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />} Save
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Share2 size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
     </form>
@@ -144,7 +150,7 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
         <p className="text-xs text-slate-600 flex items-start gap-1.5"><Share2 size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> Shared with {sharedNames.join(', ')}</p>
       )}
       <div className="flex flex-wrap gap-2">
-        {d.file && <FileButton url={d.file.url} name={d.file.name} title={d.label} label="View file" testid={`iddoc-view-${d.id}`} className="text-xs" />}
+        {d.file && <FileButton url={d.file.url} name={d.file.name} title={d.label} label="View File" testid={`iddoc-view-${d.id}`} className="text-xs" />}
         {isHR && !old && !d.file && <AttachScan doc={d} />}
         {isHR && !old && status === 'pending' && open !== 'reject' && (
           <>
@@ -161,7 +167,7 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
         {isHR && !old && open !== 'share' && (
           <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen('share')}
             data-testid={`iddoc-share-${d.id}`}>
-            <Share2 size={14} aria-hidden="true" /> Share with a manager
+            <Share2 size={14} aria-hidden="true" /> Share with a Manager
           </button>
         )}
         {isHR && !old && (
@@ -187,7 +193,12 @@ export default function IdDocuments({ employeeId }) {
   const isHR = user?.role === 'admin'
   const meta = useVaultMeta()
   const refreshVault = useVaultRefresh()
-  const [form, setForm] = useState(null)              // null | {…EMPTY, id?}
+  const [form, setFormRaw] = useState(null)              // null | {…EMPTY, id?}
+  const [start, setStart] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [formError, setFormError] = useState('')
+  const setForm = (f) => { setFormRaw(f); setStart(f); setErrors({}); setFormError('') }
+  const closeForm = () => { if (confirmDiscard(JSON.stringify(form) !== JSON.stringify(start))) setForm(null) }
   // HR: the vault's view (HR's check, sharing, older versions); anyone else: the plain list
   const vault = useQuery({
     queryKey: ['vault-employee', employeeId],
@@ -212,20 +223,30 @@ export default function IdDocuments({ employeeId }) {
       return (f.id ? api.put(`/api/org/documents/${f.id}`, body) : api.post(`/api/org/employees/${employeeId}/documents`, body)).then((r) => r.data)
     },
     onSuccess: (d) => { refresh(); setForm(null); toast.success(`${d.label} saved`) },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => {
+      const r = splitErrors(e, DOC_FIELDS, 'Could not save the document')
+      setErrors(r.fields); setFormError(r.text); focusFirstError()
+    },
   })
   const remove = useMutation({
     mutationFn: (id) => api.delete(`/api/org/documents/${id}`),
     onSuccess: () => { refresh(); toast.success('Document removed') },
-    onError: (e) => toast.error(errorText(e, 'Could not remove it')),
+    onError: (e) => toast.error(errorText(e, 'Could not remove the document')),
   })
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const set = (k) => (e) => { setFormRaw({ ...form, [k]: e.target.value }); setErrors(({ [k]: _drop, ...rest }) => rest); setFormError('') }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(form, DOC_RULES)
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    save.mutate(form)
+  }
+  const err = (id, k) => errors[k] ? <p id={`${id}-error`} className="field-error" role="alert">{errors[k]}</p> : null
   const waiting = docs.filter((d) => d.status === 'pending').length
 
   return (
     <div className="card p-4 sm:p-6 space-y-3" data-testid="id-documents">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="section-title flex items-center gap-2 mb-0"><IdCard size={16} /> ID documents &amp; expiry</h2>
+        <h2 className="section-title flex items-center gap-2 mb-0"><IdCard size={16} aria-hidden="true" /> ID Documents &amp; Expiry</h2>
         {isHR && !form && <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setForm(EMPTY)}><Plus size={14} /> Add</button>}
       </div>
       {isHR && waiting > 0 && (
@@ -234,27 +255,29 @@ export default function IdDocuments({ employeeId }) {
         </p>
       )}
       {form && (
-        <form className="grid gap-2 sm:grid-cols-3 rounded-lg border border-slate-200 p-3" onSubmit={(e) => { e.preventDefault(); save.mutate(form) }}>
-          <div className="sm:col-span-1"><label className="label" htmlFor="idd-kind">Document</label>
+        <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 rounded-lg border border-slate-200 p-3" onSubmit={submit} noValidate>
+          <div className="sm:col-span-1"><label className="label label-req" htmlFor="idd-kind">Document</label>
             <select id="idd-kind" className="input" value={form.kind} onChange={set('kind')}>
               {meta.groups.map((g) => (
                 <optgroup key={g.id} label={g.label}>{g.kinds.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}</optgroup>
               ))}
             </select></div>
-          <div><label className="label" htmlFor="idd-number">Number</label><input id="idd-number" className="input" maxLength={60} value={form.number} onChange={set('number')} /></div>
-          <div><label className="label" htmlFor="idd-country">Issued by (country code)</label><input id="idd-country" className="input uppercase" maxLength={2} placeholder="AE" value={form.issuing_country} onChange={set('issuing_country')} /></div>
-          <div><label className="label" htmlFor="idd-issue">Issued</label><input id="idd-issue" type="date" className="input" value={form.issue_date} onChange={set('issue_date')} /></div>
-          <div><label className="label" htmlFor="idd-expiry">Expires</label><input id="idd-expiry" type="date" className="input" value={form.expiry_date} onChange={set('expiry_date')} /></div>
-          <div><label className="label" htmlFor="idd-notes">Notes</label><input id="idd-notes" className="input" maxLength={300} value={form.notes} onChange={set('notes')} /></div>
-          <p className="sm:col-span-3 text-xs text-slate-500">Save it, then "Attach a scan" to add the photo or PDF.</p>
-          <div className="sm:col-span-3 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setForm(null)}><X size={14} /> Cancel</button>
-            <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} Save</button>
+          <div><label className="label" htmlFor="idd-number">Number</label><input id="idd-number" className="input" maxLength={60} autoComplete="off" value={form.number} onChange={set('number')} {...invalidProps('idd-number', errors.number)} />{err('idd-number', 'number')}</div>
+          <div><label className="label" htmlFor="idd-country">Issued by (country code)</label><input id="idd-country" className="input uppercase" maxLength={2} placeholder="AE" autoComplete="off" value={form.issuing_country} onChange={set('issuing_country')} {...invalidProps('idd-country', errors.issuing_country)} />{err('idd-country', 'issuing_country')}</div>
+          <div><label className="label" htmlFor="idd-issue">Issued</label><input id="idd-issue" type="date" className="input" value={form.issue_date} onChange={set('issue_date')} {...invalidProps('idd-issue', errors.issue_date)} />{err('idd-issue', 'issue_date')}</div>
+          <div><label className="label" htmlFor="idd-expiry">Expires</label><input id="idd-expiry" type="date" className="input" value={form.expiry_date} onChange={set('expiry_date')} {...invalidProps('idd-expiry', errors.expiry_date)} />{err('idd-expiry', 'expiry_date')}</div>
+          <div><label className="label" htmlFor="idd-notes">Notes</label><input id="idd-notes" className="input" maxLength={300} value={form.notes} onChange={set('notes')} {...invalidProps('idd-notes', errors.notes)} />{err('idd-notes', 'notes')}</div>
+          <p className="sm:col-span-2 lg:col-span-3 text-xs text-slate-500">Save it, then "Attach a Scan" to add the photo or PDF.</p>
+          {formError && <div className="sm:col-span-2 lg:col-span-3"><FormError text={formError} /></div>}
+          <div className="sm:col-span-2 lg:col-span-3 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={closeForm}><X size={14} aria-hidden="true" /> Cancel</button>
+            <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
       )}
-      {isLoading ? <p className="text-sm text-slate-400">Loading…</p> : docs.length === 0 ? (
-        <p className="text-sm text-slate-400">No ID documents recorded.</p>
+      {isLoading ? <LoadingSpinner size="sm" /> : docs.length === 0 ? (
+        <EmptyState compact icon={IdCard} title="No ID Documents Yet"
+          text={isHR ? 'Add their passport, visa or ID with its expiry, and HR is reminded before it runs out.' : 'Their passport, visa and IDs show here.'} />
       ) : (
         <ul className="divide-y divide-slate-100">
           {docs.map((d) => (
@@ -267,7 +290,7 @@ export default function IdDocuments({ employeeId }) {
       {history.length > 0 && (
         <details className="group rounded-lg border border-slate-200 px-3" data-testid="iddoc-history">
           <summary className="cursor-pointer list-none flex items-center gap-2 min-h-11 text-sm font-medium text-slate-700">
-            <History size={14} aria-hidden="true" /> Older versions ({history.length})
+            <History size={14} aria-hidden="true" /> Older Versions ({history.length})
             <ChevronRight size={14} className="ms-auto transition-transform group-open:rotate-90 rtl:rotate-180" aria-hidden="true" />
           </summary>
           <ul className="divide-y divide-slate-100 pb-2">

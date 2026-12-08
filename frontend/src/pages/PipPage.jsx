@@ -85,7 +85,7 @@ function Checkin({ p }) {
   }
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="ci-form" aria-labelledby="ci-title">
-      <h2 id="ci-title" className="section-title mb-0">Record a check-in</h2>
+      <h2 id="ci-title" className="section-title mb-0">Record a Check-in</h2>
       <div>
         <label htmlFor="ci-note" className="label">What you talked about</label>
         <textarea id="ci-note" rows={3} className="input" maxLength={2000} value={note} disabled={save.isPending}
@@ -101,7 +101,7 @@ function Checkin({ p }) {
       <FormError text={errors._} />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto" disabled={save.isPending} data-testid="ci-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <MessageSquare size={15} aria-hidden="true" />} Save check-in
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <MessageSquare size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Check-in'}
         </button>
       </div>
     </form>
@@ -137,7 +137,7 @@ function Outcome({ p }) {
   }
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="oc-form" aria-labelledby="oc-title">
-      <h2 id="oc-title" className="section-title mb-0">The outcome</h2>
+      <h2 id="oc-title" className="section-title mb-0">The Outcome</h2>
       <p className="text-xs text-slate-500">HR approves it. "Not successful" doesn't end anything by itself: HR decides what happens next.</p>
       <ChoicePicker id="oc-outcome" name="Outcome" value={outcome} options={Object.entries(PIP_OUTCOME_LABEL)} error={errors.outcome}
         onChange={(v) => { setOutcome(v); setErrors((x) => ({ ...x, outcome: undefined })) }} />
@@ -159,7 +159,7 @@ function Outcome({ p }) {
       <FormError text={errors._} />
       <div className="flex justify-end">
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto" disabled={save.isPending} data-testid="oc-save">
-          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send to HR
+          {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {save.isPending ? 'Sending…' : 'Send to HR'}
         </button>
       </div>
     </form>
@@ -188,7 +188,7 @@ function ExitOffer({ p }) {
       <h2 id="xo-title" className="section-title mb-0 flex items-center gap-1.5"><DoorOpen size={15} className="text-amber-700" aria-hidden="true" /> Open an exit case?</h2>
       <p className="text-sm text-slate-700">The plan was not successful. Nothing has changed for {firstName(p.employee?.name)}: they are still employed. If you decide they should leave, open the exit case here (it starts the notice, the clearance and the settlement).</p>
       {!open ? (
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => setOpen(true)} data-testid="xo-start">Open an exit case…</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => setOpen(true)} data-testid="xo-start">Open an Exit Case…</button>
       ) : (
         <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!lastDay) { setErrors({ last_day: 'Pick their last working day' }); focusFirst(['xo-last']); return } start.mutate() }}>
           <div>
@@ -203,9 +203,9 @@ function ExitOffer({ p }) {
           </div>
           <FormError text={errors._} />
           <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(false)} disabled={start.isPending}>Not now</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(false)} disabled={start.isPending}>Not Now</button>
             <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" disabled={start.isPending} data-testid="xo-yes">
-              {start.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <DoorOpen size={15} aria-hidden="true" />} Open the exit
+              {start.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <DoorOpen size={15} aria-hidden="true" />} Open the Exit
             </button>
           </div>
         </form>
@@ -232,7 +232,7 @@ export default function PipPage() {
       <BackLink to={self ? '/performance' : '/performance?tab=team'}>Performance</BackLink>
       <div className="flex flex-wrap items-start gap-2">
         <div className="me-auto min-w-0">
-          <h1 className="page-title flex items-center gap-2 break-words"><ShieldAlert size={22} className="text-brand-600 shrink-0" aria-hidden="true" /> {self ? 'My improvement plan' : `Improvement plan: ${p.employee?.name}`}</h1>
+          <h1 className="page-title flex items-center gap-2 break-words"><ShieldAlert size={22} className="text-brand-600 shrink-0" aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">{self ? 'My Improvement Plan' : `Improvement Plan: ${p.employee?.name}`}</span></h1>
           <p className="page-subtitle">{p.length_days} days{p.extended_days ? ` + ${p.extended_days} extended` : ''}{p.start_date ? ` · ${fmtDay(p.start_date)} – ${fmtDay(p.end_date)}` : ' · starts when HR approves'}{p.manager ? ` · ${p.manager.name}` : ''}</p>
         </div>
         <PipStatus status={p.status} outcome={p.outcome} testid="pip-status" />
@@ -250,8 +250,8 @@ export default function PipPage() {
         {p.status === 'closed' && <p className="text-sm" data-testid="pip-outcome"><CheckCircle2 size={14} className="inline -mt-0.5 me-1 text-slate-600" aria-hidden="true" />Outcome: <strong>{PIP_OUTCOME_LABEL[p.outcome]}</strong>. {p.outcome_note}</p>}
         {p.form_id && !self && <Link to={`/performance/forms/${p.form_id}`} className="text-sm text-brand-700 hover:underline inline-flex min-h-11 sm:min-h-0 items-center">The review it came from</Link>}
       </section>
-      {p.can.approve && <section className="card p-4" aria-label="HR's decision"><p className="text-sm mb-2">Approve the plan? It starts today and runs {p.length_days} days.</p><Decide p={p} path="" approveLabel="Approve" rejectLabel="Not approved" testid="pip-decide" /></section>}
-      {p.can.decide_outcome && <section className="card p-4" aria-label="HR's decision on the outcome"><p className="text-sm mb-2">Approve the outcome?</p><Decide p={p} path="/outcome" approveLabel="Approve outcome" rejectLabel="Send back" testid="pip-outcome-decide" /></section>}
+      {p.can.approve && <section className="card p-4" aria-label="HR's decision"><p className="text-sm mb-2">Approve the plan? It starts today and runs {p.length_days} days.</p><Decide p={p} path="" approveLabel="Approve" rejectLabel="Not Approved" testid="pip-decide" /></section>}
+      {p.can.decide_outcome && <section className="card p-4" aria-label="HR's decision on the outcome"><p className="text-sm mb-2">Approve the outcome?</p><Decide p={p} path="/outcome" approveLabel="Approve Outcome" rejectLabel="Send Back" testid="pip-outcome-decide" /></section>}
       <ExitOffer p={p} />
       {(p.checkins || []).length > 0 && (
         <section className="card p-4" aria-labelledby="pip-ci-title">
@@ -273,7 +273,7 @@ export default function PipPage() {
       {p.can.outcome && <Outcome p={p} />}
       {p.can.letter && (
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => letter.mutate()} disabled={letter.isPending} data-testid="pip-letter">
-          {letter.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />} {p.letter_document_id ? 'Make the letter again' : 'Make the PIP letter'}
+          {letter.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />} {p.letter_document_id ? 'Make the Letter Again' : 'Make the PIP Letter'}
         </button>
       )}
     </div>

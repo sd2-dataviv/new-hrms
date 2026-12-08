@@ -6,9 +6,11 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money } from '../services/money'
 import LoadError from './LoadError'
+import LoadingSpinner from './LoadingSpinner'
 import { FieldError, errProps, fmtDay, todayIso } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
 import { monthLabel, thisMonth } from './jobCommon'
+import { checkForm, focusFirstError, confirmDiscard, isoDaysFromToday } from '../services/validate'
 import { BreakupTable, TakeHome, Modal, WarnBox, useStructures, useSalaryRefresh, TODAYS_RULE } from './salaryCommon'
 
 const BACK = '__today'
@@ -24,6 +26,8 @@ function AssignForm({ employeeId, view, onClose }) {
   }))
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
+  const [dirty, setDirty] = useState(false)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const back = v.structure_id === BACK
   const chosen = (list.data || []).find((s) => String(s.id) === v.structure_id)
   const settable = (chosen?.components || []).filter((c) => !['balance', 'statutory'].includes(c.calc))
@@ -43,28 +47,38 @@ function AssignForm({ employeeId, view, onClose }) {
       const x = splitErrors(e, (k) => ['structure_id', 'ctc_annual', 'from_month', 'note'].includes(k) || k.startsWith('overrides.'), 'Could not save it')
       setErrs(x.fields)
       setFormErr(x.text)
+      focusFirstError()
     },
   })
-  const set = (f) => (e) => { setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
+  const set = (f) => (e) => { setDirty(true); setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
   const setOv = (code) => (e) => {
     const val = e.target.value
+    setDirty(true)
     setV((x) => ({ ...x, overrides: { ...x.overrides, [code]: val } }))
     setErrs((x) => ({ ...x, [`overrides.${code}`]: '' }))
   }
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
-    if (!v.structure_id) local.structure_id = 'Choose a structure'
-    if (!/^\d{4}-\d{2}$/.test(v.from_month)) local.from_month = 'A month'
-    if (Object.keys(local).length) { setErrs(local); return }
+    const local = checkForm(v, {
+      structure_id: { required: true, requiredText: 'Choose a structure' },
+      from_month: { required: true, requiredText: 'A month', minDate: '2000-01', maxDate: '2100-12', minDateText: 'A month', maxDateText: 'A month' },
+      ...(back ? {} : { ctc_annual: { number: true, minNum: 0 } }),
+      note: { max: 300 },
+    })
+    if (!local.from_month && !/^\d{4}-\d{2}$/.test(v.from_month)) local.from_month = 'A month'
+    if (!back) for (const c of settable) {
+      const x = v.overrides[c.code]
+      if (x !== undefined && x !== '' && !(Number(x) >= 0)) local[`overrides.${c.code}`] = '0 or more'
+    }
+    if (Object.keys(local).length) { setErrs(local); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
   return (
-    <Modal title={onOne ? 'Change the salary structure' : 'Put on a salary structure'} titleId="sc-assign-title" onClose={onClose} testid="sc-assign">
+    <Modal title={onOne ? 'Change the Salary Structure' : 'Put on a Salary Structure'} titleId="sc-assign-title" onClose={close} testid="sc-assign">
       <form onSubmit={submit} noValidate className="space-y-3">
         <div>
-          <label htmlFor="sc-structure" className="label">Structure</label>
+          <label htmlFor="sc-structure" className="label label-req">Structure</label>
           <select id="sc-structure" className="input" value={v.structure_id} onChange={set('structure_id')} disabled={busy || list.isLoading} {...errProps('sc-structure', errs.structure_id)}>
             <option value="">{list.isLoading ? 'Loading…' : 'Choose a structure'}</option>
             {(list.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -75,8 +89,8 @@ function AssignForm({ employeeId, view, onClose }) {
           {list.isError && <LoadError compact error={list.error} onRetry={list.refetch} fallback="Could not load the structures" />}
         </div>
         <div>
-          <label htmlFor="sc-from" className="label">From month</label>
-          <input id="sc-from" type="month" className="input" value={v.from_month} onChange={set('from_month')} disabled={busy} {...errProps('sc-from', errs.from_month)} />
+          <label htmlFor="sc-from" className="label label-req">From month</label>
+          <input id="sc-from" type="month" min="2000-01" max="2100-12" className="input" value={v.from_month} onChange={set('from_month')} disabled={busy} {...errProps('sc-from', errs.from_month)} />
           <FieldError id="sc-from-error" text={errs.from_month} />
         </div>
         {!back && (
@@ -113,9 +127,9 @@ function AssignForm({ employeeId, view, onClose }) {
         </div>
         <FormError text={formErr} testid="sc-assign-error" />
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="sc-assign-save">
-            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} Save
+            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
       </form>
@@ -128,6 +142,8 @@ function NewCtcForm({ employeeId, onClose }) {
   const [v, setV] = useState({ ctc_annual: '', effective_date: todayIso(), reason: '' })
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
+  const [dirty, setDirty] = useState(false)
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
   const save = useMutation({
     mutationFn: () => api.post(`/api/salary/employees/${employeeId}/ctc`, {
       ctc_annual: Number(v.ctc_annual), effective_date: v.effective_date, reason: v.reason.trim() || null,
@@ -141,31 +157,36 @@ function NewCtcForm({ employeeId, onClose }) {
       const x = splitErrors(e, ['ctc_annual', 'effective_date', 'reason'], 'Could not send the pay change')
       setErrs(x.fields)
       setFormErr(x.text)
+      focusFirstError()
     },
   })
-  const set = (f) => (e) => { setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
+  const set = (f) => (e) => { setDirty(true); setV((x) => ({ ...x, [f]: e.target.value })); setErrs((x) => ({ ...x, [f]: '' })); setFormErr('') }
+  const minDay = isoDaysFromToday(-366)
+  const maxDay = isoDaysFromToday(366)
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
+    const local = checkForm(v, {
+      effective_date: { required: true, requiredText: 'From which day?', minDate: minDay, maxDate: maxDay, minDateText: 'Within a year of today', maxDateText: 'Within a year of today' },
+      reason: { max: 500 },
+    })
     if (!(Number(v.ctc_annual) > 0)) local.ctc_annual = 'The new CTC a year'
-    if (!v.effective_date) local.effective_date = 'From which day?'
-    if (Object.keys(local).length) { setErrs(local); return }
+    if (Object.keys(local).length) { setErrs(local); focusFirstError(); return }
     save.mutate()
   }
   const busy = save.isPending
   return (
-    <Modal title="New CTC" titleId="sc-ctc-title" onClose={onClose} testid="sc-newctc">
+    <Modal title="New CTC" titleId="sc-ctc-title" onClose={close} testid="sc-newctc">
       <form onSubmit={submit} noValidate className="space-y-3">
         <p className="text-sm text-slate-600">A pay change with the matching monthly gross goes to Job changes; it applies once HR approves it.</p>
         <div>
-          <label htmlFor="sc-newctc-amount" className="label">CTC a year</label>
+          <label htmlFor="sc-newctc-amount" className="label label-req">CTC a year</label>
           <input id="sc-newctc-amount" type="number" inputMode="decimal" min="0" step="any" dir="ltr" className="input" value={v.ctc_annual} onChange={set('ctc_annual')} disabled={busy}
             {...errProps('sc-newctc-amount', errs.ctc_annual)} />
           <FieldError id="sc-newctc-amount-error" text={errs.ctc_annual} />
         </div>
         <div>
-          <label htmlFor="sc-newctc-date" className="label">Effective from</label>
-          <input id="sc-newctc-date" type="date" className="input" value={v.effective_date} onChange={set('effective_date')} disabled={busy} {...errProps('sc-newctc-date', errs.effective_date)} />
+          <label htmlFor="sc-newctc-date" className="label label-req">Effective from</label>
+          <input id="sc-newctc-date" type="date" min={minDay} max={maxDay} className="input" value={v.effective_date} onChange={set('effective_date')} disabled={busy} {...errProps('sc-newctc-date', errs.effective_date)} />
           <FieldError id="sc-newctc-date-error" text={errs.effective_date} />
         </div>
         <div>
@@ -176,9 +197,9 @@ function NewCtcForm({ employeeId, onClose }) {
         </div>
         <FormError text={formErr} testid="sc-newctc-error" />
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid="sc-newctc-save">
-            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send for approval
+            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {busy ? 'Sending…' : 'Send for Approval'}
           </button>
         </div>
       </form>
@@ -197,14 +218,14 @@ export default function SalaryCard({ employeeId }) {
   const cur = d?.currency || 'INR'
   return (
     <section className="card p-4 space-y-3" aria-labelledby="sc-title" data-testid="salary-card">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="sc-title" className="font-semibold text-slate-900 flex items-center gap-2 me-auto">
-          <Calculator size={17} className="text-brand-600" aria-hidden="true" /> Salary structure
+          <Calculator size={17} className="text-brand-600" aria-hidden="true" /> Salary Structure
         </h2>
         {d?.can_use && (
           <>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen('assign')} data-testid="sc-assign-open">
-              <Pencil size={14} aria-hidden="true" /> {d.structure ? 'Assign / change structure' : 'Put on a structure'}
+              <Pencil size={14} aria-hidden="true" /> {d.structure ? 'Assign / Change Structure' : 'Put on a Structure'}
             </button>
             {d.structure && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen('ctc')} data-testid="sc-newctc-open">
@@ -214,7 +235,7 @@ export default function SalaryCard({ employeeId }) {
           </>
         )}
       </div>
-      {q.isLoading ? <p className="text-sm text-slate-500">Loading…</p> : q.isError ? (
+      {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the salary structure" testId="sc-error" />
       ) : !d.can_use ? (
         <p className="text-sm text-slate-600" data-testid="sc-why-not">{d.why_not || 'Salary structures are not used for this person.'}</p>
@@ -223,7 +244,7 @@ export default function SalaryCard({ employeeId }) {
           {d.structure ? (
             <div className="space-y-3">
               <p className="text-sm text-slate-700" data-testid="sc-current">
-                <span className="font-semibold text-slate-900">{d.structure.name}</span>{d.from ? ` from ${monthLabel(d.from)}` : ''}
+                <span className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{d.structure.name}</span>{d.from ? ` from ${monthLabel(d.from)}` : ''}
                 {d.breakup && <> · CTC <b dir="ltr">{money(d.breakup.ctc_annual, cur)}</b> a year</>}
               </p>
               <div className="grid gap-4 lg:grid-cols-2">
@@ -237,9 +258,9 @@ export default function SalaryCard({ employeeId }) {
           ) : d.today_rule ? (
             <div className="space-y-2" data-testid="sc-today-rule">
               <p className="text-sm text-slate-600">Not on a structure: {TODAYS_RULE.toLowerCase()}.</p>
-              <dl className="grid grid-cols-3 gap-2 text-sm">
+              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
                 {[['Basic', d.today_rule.basic], ['HRA 40 %', d.today_rule.hra], ['Gross', d.today_rule.gross]].map(([k, x]) => (
-                  <div key={k} className="rounded-lg bg-slate-50 px-3 py-2">
+                  <div key={k} className="rounded-lg bg-slate-50 px-3 py-2 min-w-0">
                     <dt className="text-xs text-slate-500">{k}</dt><dd className="font-semibold text-slate-900" dir="ltr">{money(x, cur)}</dd>
                   </div>
                 ))}
@@ -251,7 +272,7 @@ export default function SalaryCard({ employeeId }) {
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">History</p>
               <ol className="space-y-1 text-sm" data-testid="sc-history">
                 {d.history.map((h, i) => (
-                  <li key={`${h.from}-${i}`} className="text-slate-700">
+                  <li key={`${h.from}-${i}`} className="text-slate-700 [overflow-wrap:anywhere]">
                     <span className="font-medium text-slate-900">{monthLabel(h.from)}</span>: {h.structure}
                     {h.note ? <span className="text-slate-500"> · {h.note}</span> : null}
                     {(h.by || h.at) && <span className="text-xs text-slate-400"> · {h.by || ''}{h.by && h.at ? ', ' : ''}{h.at ? fmtDay(h.at.slice(0, 10)) : ''}</span>}
