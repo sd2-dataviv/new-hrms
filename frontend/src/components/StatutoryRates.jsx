@@ -356,7 +356,7 @@ function ByState() {
       {isLoading ? <LoadingSpinner /> : isError ? <p className="text-sm text-red-600" role="alert">{errorText(error, 'Could not load the states')}</p> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[760px]" data-testid="rate-states">
-            <thead className="table-head"><tr>{['State', 'Professional tax', 'Labour welfare fund'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['State', 'Professional Tax', 'Labour Welfare Fund'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {shown.length === 0 && <tr><td colSpan={3}><EmptyState icon={Search} compact title="No State Matches" text={q.trim() ? 'Try another name, or clear the search.' : 'No states to show for this day.'} /></td></tr>}
               {shown.map((r) => (

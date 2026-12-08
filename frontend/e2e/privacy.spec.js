@@ -54,6 +54,8 @@ test('an HR assistant: no payroll, salaries masked', async ({ page, loginAs }) =
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await loginAs(assistantCreds, '/employees')
+  // the list pages 50 at a time by name: find the worker as a tester would
+  await page.getByPlaceholder(/Search by name/).fill(`Privacy Worker ${TAG}`)
   await expect(page.getByTestId(`emp-salary-masked-${worker.user.id}`)).toBeVisible()
   expect(errors).toEqual([])
 })

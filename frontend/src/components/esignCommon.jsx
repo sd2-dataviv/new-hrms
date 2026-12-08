@@ -4,6 +4,7 @@ import { FileSignature, Info, Plus } from 'lucide-react'
 import api from '../services/api'
 import { blobError } from './expenseCommon'
 import { say } from '../services/errors'
+import { checkField } from '../services/validate'
 import { FieldError, errProps, fmtDay, personText, usePeople } from './journeyCommon'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
@@ -141,6 +142,7 @@ export function signerProblems(r) {
     if (r.name.trim().length < 2) e.name = 'Their full name'
     if (r.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email.trim())) e.email = "The email doesn't look right"
     if (r.role !== 'copy' && !r.phone.trim() && !r.email.trim()) e.phone = 'A phone or an email, for the link and the code'
+    else if (checkField(r.phone, { pattern: 'phone' })) e.phone = checkField(r.phone, { pattern: 'phone' })
   }
   return e
 }

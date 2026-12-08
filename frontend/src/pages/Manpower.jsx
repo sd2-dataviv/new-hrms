@@ -122,7 +122,7 @@ function PlanGrid({ plan, look, onSaved }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-full text-sm">
             <thead className="table-head"><tr>
-              {['Department', 'Site', 'Designation', ...plan.periods, 'CTC a month per head', 'A year', ''].map((h, i) => <th key={i} scope="col" className={`${cell} text-start font-medium whitespace-nowrap`}>{h}</th>)}
+              {['Department', 'Site', 'Designation', ...plan.periods, 'CTC a Month per Head', 'A Year', ''].map((h, i) => <th key={i} scope="col" className={`${cell} text-start font-medium whitespace-nowrap`}>{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((r, i) => (
@@ -305,7 +305,7 @@ function VsActual({ plan }) {
           <div className="card overflow-x-auto">
             <table className="w-full text-sm min-w-[980px]">
               <thead className="table-head"><tr>
-                {['', 'Planned', 'Active', 'Variance', 'Open req.', 'Offers', 'Joiners', 'Budget to date', 'Payroll cost', 'Cost variance', 'Budget used'].map((h, i) => <th key={i} scope="col" className={`px-3 py-2.5 font-medium ${i ? 'text-end' : 'text-start'}`}>{h}</th>)}
+                {['', 'Planned', 'Active', 'Variance', 'Open Req.', 'Offers', 'Joiners', 'Budget to Date', 'Payroll Cost', 'Cost Variance', 'Budget Used'].map((h, i) => <th key={i} scope="col" className={`px-3 py-2.5 font-medium ${i ? 'text-end' : 'text-start'}`}>{h}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {[...d.rows, { ...d.total, _total: true }].map((r, i) => (

@@ -324,7 +324,7 @@ export default function TaxCertificates() {
                             checked={publishable.every((id) => picked.includes(id))} onChange={(e) => setPicked(e.target.checked ? publishable : [])} />
                         )}
                       </th>
-                      {['Person', 'File', 'Signed', 'Version', 'Status', 'Our figures', ''].map((x, i) => <th key={i} className="px-3 py-2 text-left font-medium">{x}</th>)}
+                      {['Person', 'File', 'Signed', 'Version', 'Status', 'Our Figures', ''].map((x, i) => <th key={i} className="px-3 py-2 text-left font-medium">{x}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">

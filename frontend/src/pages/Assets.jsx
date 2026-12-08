@@ -422,7 +422,7 @@ function Reports({ meta, isHR }) {
               <tr>
                 <th className={th}>Kind</th><th className={`${th} text-end`}>Total</th>
                 {STATUS_KEYS.map((k) => <th key={k} className={`${th} text-end`}>{meta.statuses[k]}</th>)}
-                <th className={`${th} text-end`}>Cost</th><th className={`${th} text-end`}>Book value</th>
+                <th className={`${th} text-end`}>Cost</th><th className={`${th} text-end`}>Book Value</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

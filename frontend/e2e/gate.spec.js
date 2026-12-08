@@ -43,9 +43,11 @@ test('a gate pass: asked, approved, out and in at the desk', async ({ page, logi
   await page.getByTestId('gate-kind-official').check()
   await page.getByTestId('gate-out').fill(out)
   await page.getByTestId('gate-back').fill(back)
-  await page.getByTestId('gate-reason').fill('Collect spare parts')
+  const why = `Collect spare parts ${Date.now() % 100000}`
+  await page.getByTestId('gate-reason').fill(why)
   await page.getByTestId('gate-send').click()
-  const row = page.getByTestId('gate-my-passes').locator('li').first()
+  // newest-first by day, so a later pass (from another run) can sit above it
+  const row = page.getByTestId('gate-my-passes').locator('li').filter({ hasText: why })
   await expect(row).toContainText('Company work')
   await expect(row).toContainText('Waiting for approval')
   const id = (await row.getAttribute('data-testid')).split('-').pop()

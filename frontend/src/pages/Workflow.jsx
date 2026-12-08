@@ -325,8 +325,8 @@ function SlaForm({ initial }) {
           <thead className="table-head">
             <tr>
               <th className="px-4 py-3 text-start font-medium">Request</th>
-              <th className="px-4 py-3 text-start font-medium">Remind the approver after (hours)</th>
-              <th className="px-4 py-3 text-start font-medium">Tell the skip-level manager and HR after (hours)</th>
+              <th className="px-4 py-3 text-start font-medium">Remind the Approver After (Hours)</th>
+              <th className="px-4 py-3 text-start font-medium">Tell the Skip-level Manager and HR After (Hours)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">

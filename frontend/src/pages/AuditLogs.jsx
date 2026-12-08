@@ -32,7 +32,7 @@ export default function AuditLogs() {
         <table className="min-w-full w-full text-sm min-w-[640px]">
           <thead className="table-head">
             <tr>
-              {['Timestamp', 'Action', 'Performed By', 'Details'].map((h) => (
+              {['Timestamp', 'Action', 'Performed by', 'Details'].map((h) => (
                 <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
               ))}
             </tr>

@@ -309,7 +309,7 @@ function Register() {
             <table className="w-full min-w-full text-sm sm:min-w-[980px]" data-testid="dues-table">
               <thead className="table-head">
                 <tr>
-                  {['Kind', 'Month', 'Amount', 'People', 'Due date', 'Status', 'Paid'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}
+                  {['Kind', 'Month', 'Amount', 'People', 'Due Date', 'Status', 'Paid'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}
                   <th className="px-3 py-3 text-left font-medium">
                     <span className="inline-flex items-center gap-1" title="An estimate of interest and damages: an advisor confirms">
                       Late cost <Info size={13} aria-hidden="true" />
@@ -709,7 +709,7 @@ function Quarter() {
         </div>
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[560px]" data-testid="tds-challans">
-            <thead className="table-head"><tr>{['Month', 'CIN', 'Date paid', 'Amount'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Month', 'CIN', 'Date Paid', 'Amount'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {q.data.challans.length === 0 ? <tr><td colSpan={4}><EmptyState icon={Receipt} compact title="No TDS Challans" text="No TDS challans in this quarter. Record them on the Register." /></td></tr>
                 : q.data.challans.map((x, i) => (

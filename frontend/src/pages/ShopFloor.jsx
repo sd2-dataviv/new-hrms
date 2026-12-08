@@ -188,7 +188,7 @@ function Operations() {
       {isLoading ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[720px]" data-testid="rates-table">
-            <thead className="table-head"><tr>{['Code', 'Operation', 'Unit', 'Rate', 'Target a day', 'Incentive above target', 'Active'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Code', 'Operation', 'Unit', 'Rate', 'Target a Day', 'Incentive Above Target', 'Active'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 && <tr><td colSpan={7}><EmptyState icon={Settings2} title="No Operations Yet" text="Add one above." compact /></td></tr>}
               {rows.map((r) => (

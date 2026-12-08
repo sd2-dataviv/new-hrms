@@ -28,8 +28,9 @@ test.beforeAll(async () => {
   const sites = await (await admin.get('/api/locations')).json()
   const site = (Array.isArray(sites) ? sites : sites.locations)[0]
   mentor = await person('manager', { location_id: site.id })
-  intern = await person('employee', { reporting_manager_id: mentor.id, location_id: site.id })
-  second = await person('employee', { reporting_manager_id: mentor.id, location_id: site.id })
+  // 39 (BUG-22): an internship is only for people added as interns
+  intern = await person('employee', { reporting_manager_id: mentor.id, location_id: site.id, employment_type: 'intern' })
+  second = await person('employee', { reporting_manager_id: mentor.id, location_id: site.id, employment_type: 'intern' })
 })
 
 test.afterAll(async () => {

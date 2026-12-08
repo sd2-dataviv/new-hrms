@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
+import { focusFirstError, formatProblem } from '../services/validate'
 import LoadError from '../components/LoadError'
 import LinkCodeStep, { PUBLIC, Problem, isGone, readSession, sayError, statusOf, useLongDate, usePayText, writeSession } from '../components/linkCommon'
 import LetterPages from '../components/LetterPages'
@@ -164,7 +165,7 @@ function useSaveSection(ctx, k, idFor, onSaved) {
     },
   })
   const clear = useCallback((name) => setErrors((x) => (x[name] ? { ...x, [name]: undefined } : x)), [])
-  return { save: m.mutate, pending: m.isPending, errors, err, clear, reset: () => setErrors({}) }
+  return { save: m.mutate, pending: m.isPending, errors, err, clear, reset: () => setErrors({}), setErrors }
 }
 
 /* ─────────────────────────────────────────────────────────────── personal / bank / ids: plain fields */
@@ -183,13 +184,13 @@ function personalFields(t, country) {
     { name: 'city', label: t('join.f.city'), autoComplete: 'address-level2', maxLength: 60 },
     { name: 'state', label: t(india ? 'join.f.state' : 'join.f.region'), autoComplete: 'address-level1', maxLength: 60, optional: !india },
     { name: 'postal_code', label: t(india ? 'join.f.pin' : 'join.f.postal'), autoComplete: 'postal-code', optional: !india,
-      inputMode: india ? 'numeric' : 'text', maxLength: india ? 6 : 10, dir: 'ltr',
+      inputMode: india ? 'numeric' : 'text', maxLength: india ? 6 : 10, dir: 'ltr', check: india ? 'pincode' : undefined,
       transform: india ? (v) => v.replace(/\D/g, '') : undefined },
     { heading: t('join.emergencyTitle'), note: t('join.emergencyWhy') },
     { name: 'emergency_name', label: t('join.f.emergency_name'), autoComplete: 'off', maxLength: 120 },
     { name: 'emergency_relation', label: t('join.f.emergency_relation'), autoComplete: 'off', maxLength: 40, list: 'join-relations' },
     { name: 'emergency_phone', label: t('join.f.emergency_phone'), hint: t('join.h.emergency_phone'), type: 'tel', inputMode: 'tel',
-      autoComplete: 'tel', maxLength: 20, dir: 'ltr' },
+      autoComplete: 'tel', maxLength: 20, dir: 'ltr', check: 'phone' },
   ].filter(Boolean)
 }
 
@@ -297,10 +298,13 @@ function PlainSection({ k, prefix, fields, f, ctx, locked, onSaved, onNext }) {
     }))
   })
   const idFor = (field) => (fields.some((x) => x.name === field) ? `${prefix}${field}` : null)
-  const { save, pending, errors, err, clear } = useSaveSection(ctx, k, idFor, onSaved)
+  const { save, pending, errors, err, clear, setErrors } = useSaveSection(ctx, k, idFor, onSaved)
   const submit = (e) => {
     e.preventDefault()
     if (locked || pending) return
+    // a typed PIN code / phone in the wrong format: said here, not sent
+    const bad = Object.fromEntries(fields.filter((x) => x.check).map((x) => [x.name, formatProblem(v[x.name], x.check)]).filter(([, m]) => m))
+    if (Object.keys(bad).length) { setErrors(bad); focusFirstError(); return }
     save(Object.fromEntries(fields.filter((x) => x.name).map((x) => {
       const s = String(v[x.name] ?? '').trim()
       return [x.name, x.out ? x.out(s) : s]

@@ -91,7 +91,7 @@ function IssueDialog({ drive, vacancies, onClose }) {
     e.preventDefault()
     const es = way === 'applicant'
       ? (pick ? {} : { applicant_id: 'Pick the applicant (or give a new walk-in token)' })
-      : checkForm(v, { name: { required: true, label: 'Name', min: 2, max: 120 }, phone: { required: true, label: 'Phone', min: 6, max: 20 } })
+      : checkForm(v, { name: { required: true, label: 'Name', min: 2, max: 120 }, phone: { required: true, label: 'Phone', min: 6, max: 20, pattern: 'phone' } })
     if (way === 'new' && !v.consent) es.consent = 'The person must agree to us keeping their details'
     if (Object.keys(es).length) { setErrs(es); focusFirstError(); return }
     give.mutate()

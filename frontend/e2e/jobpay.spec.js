@@ -1,7 +1,7 @@
 // Phase 15 D smoke: Job changes, Pay grades and Pay revisions open without errors; HR makes a grade and a
 // promotion with a pay rise for a test worker (from today), approves it, and the employee page's history shows
 // it; a small pay revision with one line goes draft → open → (the manager proposes) → review → approved.
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, ensureDepartment } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const DEPT = `Paint ${TAG}`
@@ -13,6 +13,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
+  await ensureDepartment(admin, DEPT)
   carol = await apiAs('carol')
   const r = await admin.post('/api/employees', { data: {
     name: `Jobpay Worker ${TAG}`, email: `jp.worker.${TAG}@company.com`, password: 'Welcome@123', role: 'employee',

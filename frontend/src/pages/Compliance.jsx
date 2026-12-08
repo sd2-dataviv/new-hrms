@@ -381,7 +381,7 @@ function MinimumWages() {
       </form>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[560px]" data-testid="mw-table">
-          <thead className="table-head"><tr>{['State', 'Grade', 'A month', 'A day', 'From', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['State', 'Grade', 'A Month', 'A Day', 'From', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {data.rows.length === 0 && <tr><td colSpan={6}><EmptyState icon={Scale} compact title="No Minimum Wages Yet" text="None yet: add your states' notified rates above." /></td></tr>}
             {data.rows.map((m) => (
@@ -464,7 +464,7 @@ function LoansDeductions() {
         {loans.isLoading ? <LoadingSpinner /> : (
           <div className="card overflow-x-auto">
             <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="loans-table">
-              <thead className="table-head"><tr>{['Employee', 'Kind', 'Amount', 'A month', 'Recovered', 'Balance', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['Employee', 'Kind', 'Amount', 'A Month', 'Recovered', 'Balance', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {loans.data.length === 0 && <tr><td colSpan={8}><EmptyState icon={HandCoins} compact title="No Advances or Loans" text="Add one above; payroll recovers it month by month." /></td></tr>}
                 {loans.data.map((l) => (
@@ -547,7 +547,7 @@ function Contractors() {
       {isLoading ? <LoadingSpinner /> : data.rows.length === 0 ? <div className="card"><EmptyState icon={HardHat} compact title="No Active Agencies" text="Add contractor agencies on the Agencies page; their challans show here." /></div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]" data-testid="challans-table">
-            <thead className="table-head"><tr>{['Agency', 'Staff', 'Licence', 'PF challan', 'ESI challan'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Agency', 'Staff', 'Licence', 'PF Challan', 'ESI Challan'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.map((r) => (
                 <tr key={r.agency_id} data-testid={`challan-row-${r.agency_id}`}>
@@ -585,7 +585,7 @@ function Bonus() {
       {isLoading ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="bonus-table">
-            <thead className="table-head"><tr>{['Employee', 'Months', 'Paid days', 'Bonus wages', '%', 'Bonus'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Employee', 'Months', 'Paid Days', 'Bonus Wages', '%', 'Bonus'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.length === 0 && <tr><td colSpan={6}><EmptyState icon={Gift} compact title="No Bonus to Show" text={`No payroll computed in ${data.label}.`} /></td></tr>}
               {data.rows.map((r) => (

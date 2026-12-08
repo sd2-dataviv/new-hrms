@@ -288,7 +288,7 @@ function IndiaSms({ form, set, cfg, errors }) {
       )}
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table className="min-w-full w-full text-xs min-w-[640px]">
-          <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-2 py-1.5">Message</th><th className="px-2 py-1.5">Language</th><th className="px-2 py-1.5">Text to register on DLT (exactly)</th><th className="px-2 py-1.5 w-56">Template ID</th></tr></thead>
+          <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-2 py-1.5">Message</th><th className="px-2 py-1.5">Language</th><th className="px-2 py-1.5">Text to Register on DLT (Exactly)</th><th className="px-2 py-1.5 w-56">Template ID</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {(cfg.dlt_rows || []).map((r) => {
               const key = `${r.event}:${r.language}`

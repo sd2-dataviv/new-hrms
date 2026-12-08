@@ -94,12 +94,12 @@ function LicenceModal({ agency, onClose }) {
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   return (
     <Modal title={`${agency.name}: Licence`} onClose={onClose} dirty={dirty} testid="cl-licence-modal">
-      <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (check(LICENCE_RULES)) save.mutate() }}>
+      <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (check({ ...LICENCE_RULES, licence_expiry: { minDate: f.licence_from || undefined, minDateText: 'Valid to is before Valid from' } })) save.mutate() }}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field id="cl-lic-no" label="Licence no." error={errors.licence_no}><input {...inp('cl-lic-no', 'licence_no')} maxLength={60} /></Field>
           <Field id="cl-lic-max" label="Most workers allowed" error={errors.licence_max_workers}><input {...inp('cl-lic-max', 'licence_max_workers')} type="number" inputMode="numeric" min="1" max="100000" step="1" /></Field>
           <Field id="cl-lic-from" label="Valid from" error={errors.licence_from}><input {...inp('cl-lic-from', 'licence_from')} type="date" /></Field>
-          <Field id="cl-lic-to" label="Valid to" error={errors.licence_expiry}><input {...inp('cl-lic-to', 'licence_expiry')} type="date" /></Field>
+          <Field id="cl-lic-to" label="Valid to" error={errors.licence_expiry}><input {...inp('cl-lic-to', 'licence_expiry')} type="date" min={f.licence_from || undefined} /></Field>
           <Field id="cl-lic-state" label="State" error={errors.licence_state}><input {...inp('cl-lic-state', 'licence_state')} maxLength={40} /></Field>
           <Field id="cl-lic-work" label="Nature of work" error={errors.licence_work}><input {...inp('cl-lic-work', 'licence_work')} maxLength={200} /></Field>
           <Field id="cl-pf" label="Contractor's PF code" error={errors.pf_code}><input {...inp('cl-pf', 'pf_code')} maxLength={30} /></Field>
@@ -145,7 +145,7 @@ function Overview({ data }) {
         <div className="px-4 pt-4"><h2 className="text-sm font-semibold text-slate-800">Contractors</h2>
           <p className="text-xs text-slate-500">A licence is needed once a contractor has {data.threshold} or more workers on any day of the last 12 months.</p></div>
         <table className="w-full min-w-full text-sm sm:min-w-[760px] mt-2">
-          <thead className="table-head"><tr>{['Contractor', 'Licence', 'Valid to', 'Workers', 'Today', 'Most in 12 months', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Contractor', 'Licence', 'Valid to', 'Workers', 'Today', 'Most in 12 Months', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {data.agencies.map((a) => {
               const [label, cls] = LICENCE[a.licence]
@@ -169,7 +169,7 @@ function Overview({ data }) {
         <div className="px-4 pt-4"><h2 className="text-sm font-semibold text-slate-800">Sites (Principal Employer)</h2>
           <p className="text-xs text-slate-500">The registration is needed once a site has {data.threshold} or more contract workers on any day. Forms differ by state: confirm the format with your labour law advisor.</p></div>
         <table className="w-full min-w-full text-sm sm:min-w-[640px] mt-2">
-          <thead className="table-head"><tr>{['Site', 'Registration no.', 'Rules', 'Most in 12 months'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Site', 'Registration No.', 'Rules', 'Most in 12 Months'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">{data.sites.map((s) => <SiteRow key={s.id} s={s} />)}
             {data.sites.length === 0 && <tr><td colSpan={4}><EmptyState icon={Building2} compact title="No Sites Yet" text="Add your sites (locations) in Organisation; they show here." /></td></tr>}</tbody>
         </table>
@@ -243,7 +243,7 @@ function Orders({ overview }) {
       <div className="flex justify-end"><button className="btn-primary" onClick={() => setEditing({})} data-testid="cl-new-order"><Plus size={16} /> New Work Order</button></div>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[820px]">
-          <thead className="table-head"><tr>{['No.', 'Contractor', 'Site', 'Nature of work', 'Period', 'Workers', 'Today', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['No.', 'Contractor', 'Site', 'Nature of Work', 'Period', 'Workers', 'Today', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {q.data.map((o) => {
               const [label, cls] = ORDER[o.state]
@@ -354,7 +354,7 @@ function Workers() {
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[880px]">
-          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Work order', 'Nature of work', 'Joined', 'Register', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Work Order', 'Nature of Work', 'Joined', 'Register', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {q.data.map((w) => (
               <tr key={w.employee_id} className={w.is_active ? '' : 'opacity-70'} data-testid={`cl-worker-${w.employee_id}`}>
@@ -388,7 +388,7 @@ function Parity() {
       <p className="text-sm text-slate-600">Contract workers doing the same job as regular staff at the same site should get the same hours and conditions. These are paid less per day than the lowest-paid regular person in that job, or worked an hour or more longer a day over the last 30 days. Nothing is changed: check them with the contractor.</p>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[760px]">
-          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Job', 'Day rate', 'Regular: lowest', 'Hours a day', 'Regular: average'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Job', 'Day Rate', 'Regular: Lowest', 'Hours a Day', 'Regular: Average'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {q.data.map((r) => (
               <tr key={r.employee_id} data-testid={`cl-parity-${r.employee_id}`}>

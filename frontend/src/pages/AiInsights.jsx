@@ -182,7 +182,7 @@ export default function AiInsights() {
         </div>
         <div className="card overflow-x-auto">
           <table className="min-w-full w-full text-sm" data-testid="ai-apps-table">
-            <thead className="table-head"><tr>{['Outside app', 'Calls', 'Refused', 'People'].map((h) => <th key={h} className="px-4 py-2 text-start font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Outside App', 'Calls', 'Refused', 'People'].map((h) => <th key={h} className="px-4 py-2 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {d.apps.length === 0 && <tr><td colSpan={4}><EmptyState compact icon={Plug} title="No Outside AI App Yet" text="No outside AI app used the HRMS in this period." /></td></tr>}
               {d.apps.map((a) => <tr key={a.client_id}><td className="px-4 py-2 max-w-[14rem] truncate" title={a.name}>{a.name}</td><td className="px-4 py-2 tabular-nums">{a.calls}</td><td className="px-4 py-2 tabular-nums">{a.refused}</td><td className="px-4 py-2 tabular-nums">{a.people}</td></tr>)}

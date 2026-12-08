@@ -1,7 +1,7 @@
 // Phase 15 B smoke: the performance pages open; HR launches a small cycle (one department, made here) through the API;
 // a shop-floor worker does the self review on a 390 px phone; the manager reviews on the screen; HR calibrates and
 // releases; the worker sees the rating and acknowledges it.
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, ensureDepartment } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const DEPT = `Perf Line ${TAG}`
@@ -14,7 +14,9 @@ const made = []
 test.describe.configure({ mode: 'serial' })
 
 async function person(body) {
-  const r = await admin.post('/api/employees', { data: { password: 'Welcome@123', designation: 'Operator', department: DEPT, ...body } })
+  // joined two years ago: a new hire starts on probation (39), and people on probation are left out of a cycle
+  const r = await admin.post('/api/employees', { data: { password: 'Welcome@123', designation: 'Operator', department: DEPT,
+    join_date: `${new Date().getFullYear() - 2}-01-02`, ...body } })
   expect(r.ok(), await r.text()).toBeTruthy()
   const p = await r.json()
   made.push(p.id)
@@ -33,6 +35,7 @@ async function phone(browser, creds, user) {
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
+  await ensureDepartment(admin, DEPT)
   mgrCreds = { email: `perf.mgr.${TAG}@company.com`, password: 'Welcome@123' }
   workerCreds = { email: `perf.worker.${TAG}@company.com`, password: 'Welcome@123' }
   const m = await person({ name: `Perf Manager ${TAG}`, email: mgrCreds.email, role: 'manager' })

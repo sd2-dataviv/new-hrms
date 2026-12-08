@@ -85,7 +85,7 @@ function RolePanel({ row, by, cur, onClose }) {
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
               <table className="w-full min-w-full text-sm sm:min-w-[44rem]" data-testid="bm-people">
                 <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>{['Person', 'Site', 'Grade', 'Pay', 'Compa', 'Against the market', 'Years here', 'Last rise'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
+                  <tr>{['Person', 'Site', 'Grade', 'Pay', 'Compa', 'Against the Market', 'Years Here', 'Last Rise'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {people.data.map((p) => (
@@ -119,7 +119,7 @@ function RolePanel({ row, by, cur, onClose }) {
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
               <table className="w-full min-w-full text-sm sm:min-w-[32rem]" data-testid="bm-sites">
                 <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>{['Site', 'People', 'Our median', 'Market P50', 'Ours vs market'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
+                  <tr>{['Site', 'People', 'Our Median', 'Market P50', 'Ours vs Market'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {sites.data.map((s) => {
@@ -404,7 +404,7 @@ function Rates({ id, currency }) {
     <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-96">
       <table className="w-full min-w-full text-sm sm:min-w-[40rem]" data-testid={`bm-rates-${id}`}>
         <thead className="bg-slate-50 text-xs text-slate-500 sticky top-0">
-          <tr>{['Survey job', 'Code', 'Level', 'Region', 'P10', 'P25', 'P50', 'P75', 'P90'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
+          <tr>{['Survey Job', 'Code', 'Level', 'Region', 'P10', 'P25', 'P50', 'P75', 'P90'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
         </thead>
         <tbody>
           {q.data.map((r, i) => (
@@ -556,7 +556,7 @@ function MapEditor({ suggested }) {
           <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[32rem]">
             <table className="w-full min-w-full text-sm sm:min-w-[40rem]" data-testid="bm-map-table">
               <thead className="bg-slate-50 text-xs text-slate-500 sticky top-0">
-                <tr>{['Survey job', 'Our designation', 'Pay grade'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
+                <tr>{['Survey Job', 'Our Designation', 'Pay Grade'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {shown.map((j, i) => {

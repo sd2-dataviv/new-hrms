@@ -89,6 +89,18 @@ def digits(s: str | None) -> str:
     return "".join(ch for ch in (s or "") if ch.isdigit())
 
 
+def check_contact(phone: str | None, email: str | None) -> tuple[str | None, str | None]:
+    """A typed phone and e-mail, cleaned; a 422 on the field when the format is wrong."""
+    from app.schemas.employee import _validate_email, _validate_phone
+    out = []
+    for field, v, check in (("phone", phone, _validate_phone), ("email", email, _validate_email)):
+        try:
+            out.append(check(v))
+        except ValueError as e:
+            raise HTTPException(422, [{"loc": ["body", field], "msg": str(e), "type": "value_error"}])
+    return out[0], out[1]
+
+
 def find_applicant(db: Session, entity_id: int, phone: str | None, email: str | None) -> Applicant | None:
     tail = digits(phone)[-10:]
     mail = (email or "").strip().lower()

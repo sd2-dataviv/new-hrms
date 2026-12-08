@@ -284,3 +284,19 @@ def test_calendar_shows_licences_ending(db, hr, agency, client):
     r = client.get("/api/compliance/calendar", headers=auth(hr), params={"year": T0.year, "month": T0.month})
     assert r.status_code == 200, r.text
     assert [l["agency"] for l in r.json()["licences"]] == ["Sai Manpower"]
+
+
+def test_licence_valid_to_not_before_valid_from(db, hr, agency):
+    from app.routers import agencies
+    api = FastAPI()
+    api.include_router(agencies.router, prefix="/api")
+    api.dependency_overrides[get_db] = lambda: db
+    c = TestClient(api)
+    bad = {"licence_from": (T0 + timedelta(days=30)).isoformat(), "licence_expiry": (T0 - timedelta(days=30)).isoformat()}
+    r = c.put(f"/api/agencies/{agency.id}", headers=auth(hr), json=bad)
+    assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", "licence_expiry"]
+    assert c.put(f"/api/agencies/{agency.id}", headers=auth(hr),
+                 json={"licence_from": (T0 + timedelta(days=300)).isoformat()}).status_code == 422
+    assert c.post("/api/agencies", headers=auth(hr), json={"name": "Late Crew", **bad}).status_code == 422
+    ok = c.put(f"/api/agencies/{agency.id}", headers=auth(hr), json={"licence_from": (T0 - timedelta(days=30)).isoformat()})
+    assert ok.status_code == 200 and ok.json()["licence_from"] == (T0 - timedelta(days=30)).isoformat()

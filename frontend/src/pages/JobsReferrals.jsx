@@ -9,7 +9,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { FormError } from '../components/expenseCommon'
 import { FieldError, errProps } from '../components/journeyCommon'
-import { focusFirstError } from '../services/validate'
+import { focusFirstError, formatProblem } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import { useI18n } from '../i18n'
 
@@ -95,6 +95,10 @@ function ReferForm({ job, title, onDone }) {
     const out = {}
     if (f.name.trim().length < 2) out.name = t('ref.e.name')
     if (!f.phone.trim() && !f.email.trim()) out.phone = t('ref.e.contact')
+    else {
+      if (formatProblem(f.phone, 'phone')) out.phone = formatProblem(f.phone, 'phone')
+      if (formatProblem(f.email, 'email')) out.email = formatProblem(f.email, 'email')
+    }
     setErrs(out); setFormErr('')
     if (Object.keys(out).length) { focusFirstError(); return }
     send.mutate()

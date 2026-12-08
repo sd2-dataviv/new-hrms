@@ -52,6 +52,8 @@ export default function HolidaysModal({ onClose }) {
     onSuccess: () => { refresh(); setDraft({ date: '', name: '', location_id: draft.location_id }); setErrors({}); setFormError(''); toast.success('Holiday added') },
     onError: (e) => {
       const r = splitErrors(e, ['date', 'name', 'location_id'], 'Could not add the holiday')
+      // that day is a holiday already (a 400 with no field): said under the Date
+      if (!Object.keys(r.fields).length && /is already a holiday/.test(r.text)) { setErrors({ date: r.text }); setFormError(''); focusFirstError(); return }
       setErrors(r.fields); setFormError(r.text); toast.error(r.toast); focusFirstError()
     },
   })

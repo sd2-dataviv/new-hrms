@@ -10,7 +10,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { errorCode, errorText, fieldErrors } from '../services/errors'
-import { confirmDiscard, todayISO } from '../services/validate'
+import { checkField, confirmDiscard, todayISO } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import { money } from '../services/money'
 import { useAuth } from '../context/AuthContext'
@@ -260,6 +260,7 @@ function validate(f, dup, joinedBefore) {
   const e = {}
   if (f.name.trim().length < 2) e.name = 'Type their full name.'
   if (f.phone.replace(/\D/g, '').length < 6) e.phone = 'Type their mobile number with the country code.'
+  else if (checkField(f.phone, { pattern: 'phone' })) e.phone = checkField(f.phone, { pattern: 'phone' })
   if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'Check the email address (e.g. name@example.com).'
   if (!f.location_id) e.location_id = 'Choose the site they will work at.'
   if (f.designation.trim().length < 2) e.designation = 'Type the job, e.g. Machine operator.'
@@ -666,7 +667,7 @@ function Table({ items }) {
         <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
           <tr>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Name</th>
-            <th scope="col" className="px-4 py-2 text-start font-semibold">Job · site</th>
+            <th scope="col" className="px-4 py-2 text-start font-semibold">Job · Site</th>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Joins</th>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Status</th>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Offer</th>

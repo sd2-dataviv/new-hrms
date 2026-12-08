@@ -109,8 +109,8 @@ export function BreakupTable({ b, currency, testid = 'salary-breakup' }) {
         <thead>
           <tr className="text-xs text-slate-500 border-b border-slate-200">
             <th scope="col" className="pb-1.5 text-start font-medium">Line</th>
-            <th scope="col" className="pb-1.5 text-end font-medium">A month</th>
-            <th scope="col" className="pb-1.5 text-end font-medium">A year</th>
+            <th scope="col" className="pb-1.5 text-end font-medium">A Month</th>
+            <th scope="col" className="pb-1.5 text-end font-medium">A Year</th>
           </tr>
         </thead>
         <tbody>

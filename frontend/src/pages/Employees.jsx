@@ -26,9 +26,9 @@ const FieldErr = ({ id, text }) => (text ? <p id={`${id}-error`} className="fiel
 
 // 40 B: the same limits as schemas/employee.py and routers/employees.py
 const CODE_RE = /^[A-Za-z0-9\-_/.]+$/
+// only fields with a message under them; other field errors go to the form error
 const SHOWN = ['name', 'email', 'password', 'employee_code', 'phone', 'department', 'designation', 'monthly_salary', 'pay_rate',
-  'location_id', 'join_date', 'date_of_birth', 'nationality', 'device_user_id', 'role', 'hr_role', 'employment_type', 'pay_basis',
-  'agency_id', 'division_id', 'skill_grade', 'line_id', 'gender', 'reporting_manager_id', 'is_active']
+  'location_id', 'join_date', 'date_of_birth', 'nationality', 'device_user_id', 'reporting_manager_id']
 const shownField = (k) => SHOWN.includes(k) || k.startsWith('custom.')
 function checkEmployee(form, { isEdit = false, mustChooseSite = false, dobChanged = false } = {}) {
   const rules = {
@@ -327,7 +327,7 @@ function EmployeeFormFields({ form, setForm, managerExclude, departments = [], i
           <div>
             <label className="label" htmlFor="emp-department">Department</label>
             <input id="emp-department" list="department-options" maxLength={100} value={form.department} onChange={set('department')} className="input"
-              placeholder="Choose or type a new one" {...invalidProps('emp-department', errors.department)} />
+              placeholder="Choose a department" {...invalidProps('emp-department', errors.department)} />
             <FieldErr id="emp-department" text={errors.department} />
             <datalist id="department-options">
               {departments.map((d) => <option key={d.id} value={d.name} />)}
@@ -370,7 +370,9 @@ function EmployeeFormFields({ form, setForm, managerExclude, departments = [], i
           <label className="label" htmlFor="emp-manager">Reports to</label>
           <EmployeePick id="emp-manager" value={form.reporting_manager_id} onChange={set('reporting_manager_id')} roles="admin,manager"
             exclude={managerExclude} placeholder="— No manager —"
-            optionLabel={(m) => `${m.name} · ${roleLabel(m.role)}${m.designation ? `, ${m.designation}` : ''}`} />
+            optionLabel={(m) => `${m.name} · ${roleLabel(m.role)}${m.designation ? `, ${m.designation}` : ''}`}
+            {...invalidProps('emp-manager', errors.reporting_manager_id)} />
+          <FieldErr id="emp-manager" text={errors.reporting_manager_id} />
           <p className="text-xs text-slate-400 mt-1">Their manager will see their attendance and approve their leave.</p>
         </div>
         {user?.role === 'admin' && (

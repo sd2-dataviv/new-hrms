@@ -166,7 +166,7 @@ function SignItem({ sid, onBack }) {
       </div>
       <LetterPages auth src={`/api/agreements/mine/${sid}/pages`} pages={d.pages} testid="ms-pages"
         note={t('doc.sign.view_note')} />
-      {d.can_sign ? (
+      {d.can_sign ? (<>
         <form className="card p-4 space-y-4" noValidate data-testid="ms-sign-form"
           onSubmit={(e) => { e.preventDefault(); if (!ready || sign.isPending) return; setErrs({}); sign.mutate() }}>
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2"><PenLine size={16} className="text-brand-600" aria-hidden="true" /> {t('sign.signTitle')}</h2>
@@ -193,9 +193,10 @@ function SignItem({ sid, onBack }) {
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={!ready || sign.isPending} data-testid="ag-sign">
             {sign.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileSignature size={15} aria-hidden="true" />} {sign.isPending ? t('sign.signing') : t('sign.submit')}
           </button>
-          <div><Decline sid={sid} onDone={refresh} /></div>
         </form>
-      ) : (
+        {/* 39: outside the sign form (a nested form submitted the page) */}
+        <div><Decline sid={sid} onDone={refresh} /></div>
+      </>) : (
         <p className="card p-4 text-sm text-slate-700 flex items-start gap-2" role="status" data-testid="ms-item-state">
           {d.status === 'signed' ? <><CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" /> {d.signed_at ? t('doc.sign.you_signed_on', { date: when(d.signed_at) }) : t('doc.sign.you_signed')} {r.status === 'completed' ? t('doc.sign.all_signed') : t('doc.sign.others_told')}</>
             : d.status === 'declined' ? <><XCircle size={16} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" /> {t('doc.sign.you_declined')}</>

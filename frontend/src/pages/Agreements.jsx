@@ -135,6 +135,7 @@ function TemplateForm({ t, meta, onClose }) {
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
   const found = useMemo(() => fieldsIn(f.html), [f.html])
+  const typed = meta.query?.data ? found.fields.filter((k) => !meta.auto_fields?.[k]) : []
   const set = (k) => (e) => { const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ ...x, [k]: '' })); setFormErr('') }
   const load = useMutation({
     mutationFn: (key) => get(`/api/agreements/starters/${encodeURIComponent(key)}`),
@@ -209,6 +210,11 @@ function TemplateForm({ t, meta, onClose }) {
                 title={meta.auto_fields[k] ? 'Filled automatically' : 'Typed in for each request'}>{fieldLabel(meta, k)}{meta.auto_fields[k] ? ' (auto)' : ''}</span>
             )) : <span className="text-slate-500">None</span>}
           </dd>
+          {typed.length > 0 && (
+            <p className="text-xs text-amber-900 mt-1" data-testid="tp-typed-note">
+              Typed in for each request: {typed.map((k) => `{{${k}}}`).join(', ')}. Check the spelling if one should come from the person's record.
+            </p>
+          )}
         </div>
         <div>
           <dt className="text-xs text-slate-500">Signature spots</dt>

@@ -128,7 +128,7 @@ function BatchList({ onOpen, start }) {
             <thead className="table-head"><tr>
               {['Batch', 'Mode', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}
               {['People', 'Total', 'Paid'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
-              {['Prepared / approved', 'Created'].map((h) => <th key={h} className={th}>{h}</th>)}
+              {['Prepared / Approved', 'Created'].map((h) => <th key={h} className={th}>{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {list.data.map((b) => (
@@ -470,7 +470,7 @@ function BatchPage({ id, onBack }) {
             <thead className="table-head"><tr>
               {['Name', 'Account', 'IFSC'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={`${th} text-end`}>Amount</th>
-              {['Mode', 'Flags', 'Status', 'UTR / reason'].map((h) => <th key={h} className={th}>{h}</th>)}
+              {['Mode', 'Flags', 'Status', 'UTR / Reason'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={th}><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">

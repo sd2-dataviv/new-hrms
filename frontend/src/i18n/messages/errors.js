@@ -3,6 +3,8 @@
 export default {
   en: {
     'err.required': 'This is needed', 'err.number': 'Enter a number', 'err.date': 'Pick a valid date',
+    'err.email': 'Enter a valid email address (name@company.com)', 'err.phone': 'Use digits only, 7 to 15 of them (e.g. +919876543210)',
+    'err.pin': 'PIN code is 6 digits',
     'err.min_chars': 'At least {1} characters', 'err.max_chars': 'At most {1} characters',
     'err.end_before_start': "The end date can't be before the start date",
     'err.half_day_one_day': 'A half-day leave is for one day', 'err.short_one_day': 'A short leave is for one day',
@@ -28,6 +30,8 @@ export default {
   },
   hi: {
     'err.required': 'यह भरना ज़रूरी है', 'err.number': 'एक संख्या लिखें', 'err.date': 'सही तारीख चुनें',
+    'err.email': 'name@company.com जैसा सही ई-मेल पता लिखें', 'err.phone': 'केवल अंक लिखें, 7 से 15 तक (जैसे +919876543210)',
+    'err.pin': 'पिन कोड 6 अंकों का होता है',
     'err.min_chars': 'कम से कम {1} अक्षर लिखें', 'err.max_chars': 'ज़्यादा से ज़्यादा {1} अक्षर',
     'err.end_before_start': 'आख़िरी तारीख शुरू की तारीख से पहले नहीं हो सकती',
     'err.half_day_one_day': 'आधे दिन की छुट्टी एक ही दिन की होती है', 'err.short_one_day': 'शॉर्ट लीव एक ही दिन की होती है',
@@ -53,6 +57,8 @@ export default {
   },
   ar: {
     'err.required': 'هذا الحقل مطلوب', 'err.number': 'أدخل رقماً', 'err.date': 'اختر تاريخاً صحيحاً',
+    'err.email': 'اكتب بريداً إلكترونياً صحيحاً مثل ⁦name@company.com⁩', 'err.phone': 'أرقام فقط، من 7 إلى 15 رقماً (مثل ⁦+919876543210⁩)',
+    'err.pin': 'الرمز البريدي (PIN) من 6 أرقام',
     'err.min_chars': 'اكتب {1} أحرف على الأقل', 'err.max_chars': '{1} حرفاً كحد أقصى',
     'err.end_before_start': 'لا يمكن أن يكون تاريخ الانتهاء قبل تاريخ البدء',
     'err.half_day_one_day': 'إجازة نصف اليوم ليوم واحد فقط', 'err.short_one_day': 'الإجازة القصيرة ليوم واحد فقط',
@@ -78,6 +84,8 @@ export default {
   },
   mr: {
     'err.required': 'हे भरणे आवश्यक आहे',
+    'err.email': 'name@company.com सारखा योग्य ई-मेल पत्ता लिहा', 'err.phone': 'फक्त अंक लिहा, 7 ते 15 (उदा. +919876543210)',
+    'err.pin': 'पिन कोड 6 अंकी असतो',
     'err.number': 'आकडा लिहा',
     'err.date': 'योग्य तारीख निवडा',
     'err.min_chars': 'किमान {1} अक्षरे',
@@ -118,6 +126,8 @@ export default {
   },
   ta: {
     'err.required': 'இது தேவை',
+    'err.email': 'name@company.com போன்ற சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்', 'err.phone': 'எண்கள் மட்டும், 7 முதல் 15 வரை (எ.கா. +919876543210)',
+    'err.pin': 'PIN கோடு 6 இலக்கங்கள்',
     'err.number': 'ஒரு எண்ணை உள்ளிடவும்',
     'err.date': 'சரியான தேதியைத் தேர்ந்தெடுக்கவும்',
     'err.min_chars': 'குறைந்தது {1} எழுத்துகள்',
@@ -158,6 +168,8 @@ export default {
   },
   te: {
     'err.required': 'ఇది తప్పనిసరి',
+    'err.email': 'name@company.com లాంటి సరైన ఈమెయిల్ చిరునామా ఇవ్వండి', 'err.phone': 'అంకెలు మాత్రమే, 7 నుండి 15 వరకు (ఉదా. +919876543210)',
+    'err.pin': 'PIN కోడ్ 6 అంకెలు',
     'err.number': 'ఒక సంఖ్య నమోదు చేయండి',
     'err.date': 'సరైన తేదీ ఎంచుకోండి',
     'err.min_chars': 'కనీసం {1} అక్షరాలు',
@@ -198,6 +210,8 @@ export default {
   },
   kn: {
     'err.required': 'ಇದು ಬೇಕು',
+    'err.email': 'name@company.com ಹಾಗಿರುವ ಸರಿಯಾದ ಇ-ಮೇಲ್ ವಿಳಾಸ ನೀಡಿ', 'err.phone': 'ಅಂಕೆಗಳು ಮಾತ್ರ, 7 ರಿಂದ 15 (ಉದಾ. +919876543210)',
+    'err.pin': 'PIN ಕೋಡ್ 6 ಅಂಕೆಗಳು',
     'err.number': 'ಒಂದು ಸಂಖ್ಯೆ ನಮೂದಿಸಿ',
     'err.date': 'ಸರಿಯಾದ ದಿನಾಂಕ ಆರಿಸಿ',
     'err.min_chars': 'ಕನಿಷ್ಠ {1} ಅಕ್ಷರಗಳು',
@@ -238,6 +252,8 @@ export default {
   },
   bn: {
     'err.required': 'এটা দরকার',
+    'err.email': 'name@company.com-এর মতো একটা সঠিক ই-মেল ঠিকানা দিন', 'err.phone': 'শুধু অঙ্ক, 7 থেকে 15টি (যেমন +919876543210)',
+    'err.pin': 'PIN কোড 6 অঙ্কের',
     'err.number': 'একটা সংখ্যা লিখুন',
     'err.date': 'সঠিক তারিখ বেছে নিন',
     'err.min_chars': 'কমপক্ষে {1}টি অক্ষর',
@@ -278,6 +294,8 @@ export default {
   },
   ml: {
     'err.required': 'ഇത് നിർബന്ധമാണ്',
+    'err.email': 'name@company.com പോലെയുള്ള ശരിയായ ഇ-മെയിൽ വിലാസം എഴുതൂ', 'err.phone': 'അക്കങ്ങൾ മാത്രം, 7 മുതൽ 15 വരെ (ഉദാ. +919876543210)',
+    'err.pin': 'പിൻ കോഡ് 6 അക്കങ്ങളാണ്',
     'err.number': 'ഒരു നമ്പർ നൽകുക',
     'err.date': 'ശരിയായ തീയതി തിരഞ്ഞെടുക്കുക',
     'err.min_chars': 'കുറഞ്ഞത് {1} അക്ഷരങ്ങൾ വേണം',
@@ -318,6 +336,8 @@ export default {
   },
   ur: {
     'err.required': 'یہ ضروری ہے',
+    'err.email': 'name@company.com جیسا درست ای میل پتا لکھیں', 'err.phone': 'صرف ہندسے، 7 سے 15 تک (مثلاً ⁦+919876543210⁩)',
+    'err.pin': 'PIN کوڈ 6 ہندسوں کا ہوتا ہے',
     'err.number': 'نمبر لکھیں',
     'err.date': 'درست تاریخ چنیں',
     'err.min_chars': 'کم از کم {1} حروف',

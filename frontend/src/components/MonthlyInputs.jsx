@@ -272,7 +272,7 @@ export default function MonthlyInputs({ onOpenPerson }) {
             text="Download the sheet, fill it in and upload it, or add one person's inputs on the One Employee tab." />
         ) : (
           <table className="w-full text-sm min-w-[820px] mt-2" data-testid="inputs-table">
-            <thead className="table-head"><tr>{['Person', 'Earnings', 'Deductions', 'Paid days ±', 'Source', ''].map((h, i) => <th key={i} className={th}>{h || <span className="sr-only">Open</span>}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Person', 'Earnings', 'Deductions', 'Paid Days ±', 'Source', ''].map((h, i) => <th key={i} className={th}>{h || <span className="sr-only">Open</span>}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.map((r) => {
                 const sources = [...new Set([...r.earnings, ...r.deductions, ...(r.days ? [r.days] : [])].map((x) => x.source || 'screen'))]

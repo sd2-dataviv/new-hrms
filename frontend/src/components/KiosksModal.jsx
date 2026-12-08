@@ -163,7 +163,7 @@ export default function KiosksModal({ onClose }) {
               <table className="w-full min-w-full text-sm">
                 <thead className="bg-slate-50 text-left text-xs text-slate-500">
                   <tr><th className="px-3 py-2">Kiosk</th><th className="px-3 py-2">Site</th><th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Last seen</th><th className="px-3 py-2 text-right">Actions</th></tr>
+                    <th className="px-3 py-2">Last Seen</th><th className="px-3 py-2 text-right">Actions</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {kiosks.map((k) => {

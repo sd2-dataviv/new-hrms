@@ -277,7 +277,7 @@ function RequestForm({ onSuccess }) {
           className="w-full bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-60"
         >
           {mutation.isPending && <Loader2 size={15} className="animate-spin" />}
-          {t('leave.submit')}
+          {mutation.isPending ? t('join.sending') : t('leave.submit')}
         </button>
       </form>
     </div>
@@ -303,7 +303,7 @@ function HistoryTable({ employeeId, onRequest }) {
     },
     onError: (e) => toast.error(errorText(e, t('lv.cancel_failed'))),
   })
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayISO()                  // local day, as the server's site day
   const canCancel = (r) => {
     const own = r.employee_id === user?.id
     if (r.status === 'pending' || r.status === 'pending_hr') return own || user?.role === 'admin'
@@ -527,7 +527,7 @@ export default function Leaves() {
         {tabs.map((id) => (
           <button
             key={id}
-            onClick={() => setTab(id)}
+            onClick={() => { opened.current = true; setTab(id) }}
             aria-pressed={tab === id}
             className={`shrink-0 px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
               tab === id

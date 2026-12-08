@@ -299,7 +299,7 @@ function StructureEditor({ structure, onClose }) {
           <div className="overflow-x-auto border border-slate-200 rounded-lg">
             <table className="w-full min-w-full text-sm" data-testid="ss-lines">
               <thead className="table-head">
-                <tr>{['Code', 'Label', 'Kind', 'Worked out as', 'Value', 'Flags', 'Order'].map((h) => <th key={h} scope="col" className="px-1.5 py-2 text-start">{h}</th>)}</tr>
+                <tr>{['Code', 'Label', 'Kind', 'Worked Out as', 'Value', 'Flags', 'Order'].map((h) => <th key={h} scope="col" className="px-1.5 py-2 text-start">{h}</th>)}</tr>
               </thead>
               <tbody>
                 {lines.map((l, i) => (
@@ -501,6 +501,11 @@ function CtcCalculator() {
         ) : (
           <>
             <BreakupTable b={d} currency={d.currency} />
+            {/* 39 SAL-11/12: the state and PF ceiling the figures used */}
+            <p className="text-xs text-slate-500" data-testid="calc-basis">
+              {d.state ? <>State: <span className="font-medium text-slate-700">{d.state}</span> · </> : 'No state: no professional tax or LWF · '}
+              {d.pf_ceiling ? <>PF on wages up to <span className="font-medium text-slate-700" dir="ltr">{money(d.pf_ceiling, d.currency)}</span> a month</> : 'PF on the full basic'}
+            </p>
             <WarnBox items={d.warnings} testid="calc-warnings" />
             <TakeHome th={d.take_home} currency={d.currency} />
           </>

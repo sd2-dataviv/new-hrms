@@ -29,6 +29,8 @@ const PATTERNS = [
   [/^A photo \(JPG, PNG, WebP\) or a PDF, please$/, 'err.photo_or_pdf'], [/^A date, YYYY-MM-DD$/, 'err.date_format'],
   [/^Not in the future$/, 'err.not_future'], [/^The expiry is before the issue date$/, 'err.expiry_before_issue'],
   [/^Choose what document it is$/, 'err.doc_kind'], [/ has an expiry date: enter it$/, 'err.needs_expiry'],
+  [/^(?:Enter a valid e-?mail address|value is not a valid email address)/i, 'err.email'],
+  [/^(?:Invalid phone number|Use digits only, 7 to 15)/, 'err.phone'], [/^PIN code(?: is|:) 6 digits/, 'err.pin'],
 ]
 const lang = () => { try { return document.documentElement.lang || 'en' } catch { return 'en' } }
 const fill = (text, vals) => vals.reduce((t, v, i) => t.split(`{${i + 1}}`).join(v), text)

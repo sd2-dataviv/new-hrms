@@ -122,7 +122,7 @@ export function AiAppsAdmin() {
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full sm:min-w-[760px] text-sm" data-testid="aiapps-table">
-          <thead className="table-head"><tr>{['App', 'Returns to', 'Status', 'Changes', 'People', 'Last used', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['App', 'Returns to', 'Status', 'Changes', 'People', 'Last Used', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {apps.length === 0 && <tr><td colSpan={7}><EmptyState compact icon={Bot} title="No App Has Registered Yet" text="An AI app shows here once someone adds the address above to it." /></td></tr>}
             {apps.map((a) => {

@@ -6,7 +6,8 @@ it requires DEPARTMENT_MANAGE (admin).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -20,21 +21,35 @@ from app.services.audit_service import log_action
 router = APIRouter(prefix="/departments", tags=["Departments"])
 
 
+def _clean_name(v):
+    from app.schemas.employee import check_plain
+    if v is None:
+        return v
+    v = " ".join(str(v).split())
+    if not v:
+        raise ValueError("Give the department a name")
+    return check_plain(v)
+
+
 class DepartmentIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     code: str | None = Field(default=None, max_length=20)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=500)
     head_id: int | None = None
     parent_id: int | None = None
+
+    _name = field_validator("name")(_clean_name)
 
 
 class DepartmentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
-    code: str | None = None
-    description: str | None = None
+    code: str | None = Field(default=None, max_length=20)
+    description: str | None = Field(default=None, max_length=500)
     head_id: int | None = None
     parent_id: int | None = None
     is_active: bool | None = None
+
+    _name = field_validator("name")(_clean_name)
 
 
 class TeamIn(BaseModel):
@@ -154,7 +169,8 @@ def create_department(
     if payload.parent_id and not db.query(Department).filter(Department.id == payload.parent_id).first():
         raise HTTPException(status_code=404, detail="Parent department not found")
 
-    existing = db.query(Department).filter(Department.name == payload.name).first()
+    # the employee form matches a department in any case, so names are unique in any case
+    existing = db.query(Department).filter(func.lower(Department.name) == payload.name.lower()).first()
     if existing and existing.is_active:
         raise HTTPException(status_code=400, detail="A department with that name already exists")
 
@@ -214,7 +230,8 @@ def update_department(
             cursor = parent.parent_id if parent else None
 
     if payload.name is not None and payload.name != dept.name:
-        if db.query(Department).filter(Department.name == payload.name).first():
+        if db.query(Department).filter(func.lower(Department.name) == payload.name.lower(),
+                                       Department.id != department_id).first():
             raise HTTPException(status_code=400, detail="A department with that name already exists")
         # Renames must propagate to the cached copy on every employee row.
         department_service.rename_department(db, dept, payload.name)

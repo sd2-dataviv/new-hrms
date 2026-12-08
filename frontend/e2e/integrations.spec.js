@@ -67,7 +67,8 @@ test('HR makes an API key for the ERP; it is shown once and works', async ({ pag
   await erp.dispose()
 })
 
-test('HR adds a webhook and sends a test', async ({ page, loginAs }) => {
+// 39 (BUG-09): the receiver sits on the docker network, a private address, so the test is refused when sent
+test('HR adds a webhook; a test to a private network is refused', async ({ page, loginAs }) => {
   await loginAs('admin', '/integrations?tab=webhooks')
   const form = page.getByTestId('webhook-form')
   await form.locator('#wh-name').fill(`ERP hook ${TAG}`)
@@ -78,9 +79,9 @@ test('HR adds a webhook and sends a test', async ({ page, loginAs }) => {
   const hook = (await (await admin.get('/api/integrations/webhooks')).json()).find((h) => h.name === `ERP hook ${TAG}`)
   hooks.push(hook.id)
   await page.getByRole('button', { name: `Send test to ERP hook ${TAG}` }).click()
-  await expect(page.getByText('Test delivered (HTTP 200)')).toBeVisible()
+  await expect(page.getByText(/Test failed: That address is not allowed/)).toBeVisible()
   const got = await (await (await import('@playwright/test')).request.newContext()).get(`${FACE_STUB_URL}/stub/webhook/ui${TAG}`)
-  expect((await got.json()).some((d) => d.headers['x-hrms-event'] === 'ping')).toBe(true)
+  expect((await got.json()).some((d) => d.headers['x-hrms-event'] === 'ping')).toBe(false)
   await page.getByTestId(`webhook-${hook.id}`).getByRole('button', { name: 'Deliveries' }).click()
   await expect(page.getByTestId(`deliveries-${hook.id}`)).toContainText('ping')
 })

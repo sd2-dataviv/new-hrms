@@ -6,7 +6,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
-import { focusFirstError } from '../services/validate'
+import { checkForm, focusFirstError } from '../services/validate'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { PUBLIC, statusOf } from '../components/linkCommon'
@@ -65,7 +65,7 @@ function Submit({ token, onDone }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const fields = {}
+    const fields = checkForm(f, { phone: { pattern: 'phone' }, email: { pattern: 'email' } })
     if (f.name.trim().length < 2) fields.name = 'Their name, please'
     if (f.phone.trim().length < 6) fields.phone = 'Their phone number, please'
     if (!f.consent) fields.consent = 'Confirm the candidate agreed to share their details for this job'

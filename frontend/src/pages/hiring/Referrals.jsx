@@ -60,7 +60,7 @@ export default function Referrals() {
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[860px] text-sm" data-testid="ref-table">
             <thead className="table-head"><tr>
-              {['Person', 'Job', 'Referred by', 'Where they are', 'Status', 'Bonus', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-3 text-start font-medium">{h}</th>)}
+              {['Person', 'Job', 'Referred by', 'Where They Are', 'Status', 'Bonus', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-3 text-start font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((r) => {

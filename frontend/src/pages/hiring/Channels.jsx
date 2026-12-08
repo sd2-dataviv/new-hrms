@@ -184,7 +184,7 @@ function MailLog({ entityId }) {
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm" data-testid="mail-table">
             <thead className="table-head"><tr>
-              {['Received', 'From', 'Subject', 'Channel', 'Status', 'What it made'].map((h) => <th key={h} scope="col" className="px-3 py-2.5 text-start font-medium">{h}</th>)}
+              {['Received', 'From', 'Subject', 'Channel', 'Status', 'What It Made'].map((h) => <th key={h} scope="col" className="px-3 py-2.5 text-start font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((m) => {

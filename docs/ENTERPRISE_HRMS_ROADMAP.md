@@ -7932,3 +7932,18 @@ console errors). Then 5195. 5185 only when asked.
 - E2E: specs updated for the new wording, the leave booking limit and departments that must exist
   (fixtures.ensureDepartment). Unit 1849 pass; Playwright on 5195: 40 run, all pass after the fixes; UI check of
   82 pages at 390 / 1366 px: no sideways scroll, spills, broken text or console errors.
+
+### 36-40 end-to-end test round on 5195 (2026-12-08 18:45)
+- New specs: qa37_round1, qa39_round2, ui40_forms, contract_labour_36b, qa_round2_report (ROHAN's 50 failures, one test
+  per ID), departments_37, forms_formats. Full Playwright run: 575 of 575 pass; unit 1859 pass.
+- ROHAN round 2 report: 44 fixed and passing, 6 by design (SAL-10/11/12, PY-16, SCOPE-11, DV2-12: no phone leak in 614
+  employee GET calls). A stale edit answers 412 (the tester expected 409).
+- Bugs found by the new tests and fixed: no screen to add departments (new Organisation → Departments tab; names unique
+  in any case); careers logo / walk-in QR as absolute URLs broke on another host; e-sign Decline inside the app reloaded
+  the page; reporting-loop error not shown on the form; licence Valid to before Valid from; AG-02 unknown template
+  fields now warned; salary card toast for a later month; calculator state and PF ceiling shown; Payees phone sideways
+  scroll; Expenses forms closed without asking; email / phone / PIN format checks on 13 forms (server checks added on
+  7); 108 table headers in Title Case.
+- Old specs updated for the 37/39 rules (departments must exist, new hires on probation, interns by type, overtime 31
+  days, booking limit, private webhooks refused). Backups: hrms5195_before_e2e_fixes_20261208_1724.dump and
+  hrms5195_before_forms_20261208_1805.dump (not encrypted). Not on 5185.

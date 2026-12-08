@@ -14,7 +14,7 @@ import SsoButtons from '../components/SsoButtons'   // Phase 17 B: "Sign in with
 import MfaStep, { CodeInput } from '../components/MfaStep'   // Phase 17 A: the code (or set-up) after the password
 import api from '../services/api'
 import { fieldErrors, say } from '../services/errors'
-import { focusFirstError } from '../services/validate'
+import { focusFirstError, formatProblem } from '../services/validate'
 import { FieldError, errProps } from '../components/journeyCommon'
 import CodeSignIn from '../components/CodeSignIn'   // roadmap 17: "Code on my phone" (only when HR turned it on)
 
@@ -159,6 +159,7 @@ function SignInForm({ hrOnly, demoMode }) {
     e.preventDefault()
     const errs = {}
     if (!form.email.trim()) errs.email = say('err.required', 'This is needed')
+    else if (form.email.includes('@') && formatProblem(form.email, 'email')) errs.email = formatProblem(form.email, 'email')
     if (!form.password) errs.password = say('err.required', 'This is needed')
     setErrors(errs)
     if (Object.keys(errs).length) { focusFirstError(); return }
@@ -304,10 +305,12 @@ function CreateAccountForm({ hrOnly, onDone, domains = [] }) {
     const errs = {}
     if (!form.name.trim()) errs.name = need
     if (!form.email.trim()) errs.email = need
+    else if (formatProblem(form.email, 'email')) errs.email = formatProblem(form.email, 'email')
     if (!form.password) errs.password = need
     else if (form.password.length < 10) errs.password = t('login.passwordShort')
     if (!form.confirm) errs.confirm = need
     else if (form.password !== form.confirm) errs.confirm = t('login.passwordsMismatch')
+    if (formatProblem(form.phone, 'phone')) errs.phone = formatProblem(form.phone, 'phone')
     setErrors(errs)
     if (errs.email) setEmailError(errs.email)
     if (Object.keys(errs).length) { focusFirstError(); return }
@@ -419,7 +422,8 @@ function CreateAccountForm({ hrOnly, onDone, domains = [] }) {
       <div>
         <label htmlFor="su-phone" className="label">{t('login.phone')}</label>
         <input id="su-phone" type="tel" inputMode="tel" maxLength={20} autoComplete="tel" value={form.phone} onChange={set('phone')}
-          className="input py-2.5" placeholder="+91 98765 43210" dir="ltr" />
+          className="input py-2.5" placeholder="+91 98765 43210" dir="ltr" data-testid="signup-phone" {...errProps('su-phone', errors.phone)} />
+        <FieldError id="su-phone-error" text={errors.phone} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>

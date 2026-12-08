@@ -283,6 +283,16 @@ def test_templates_are_versioned_and_safe(db):
     assert "signer 2" in str(e.value.detail)
 
 
+def test_template_warns_of_fields_it_does_not_fill(db):
+    hr = make_employee(db, "Admin", role="admin")
+    t = esign.save_template(db, hr, {"name": "Letter", "html": "<p>{{name}}, {{not_a_field}} from {{joining_date}}</p>"})
+    v = esign.template_view(t)
+    assert v["typed_fields"] == ["not_a_field"]
+    assert "{{not_a_field}}" in v["warnings"][0] and "joining_date" not in v["warnings"][0]
+    plain = esign.save_template(db, hr, {"name": "Plain", "html": "<p>{{name}} at {{company}}</p>"})
+    assert esign.template_view(plain)["warnings"] == []
+
+
 def test_signers_need_a_way_to_be_reached(db):
     hr = make_employee(db, "Admin", role="admin")
     with pytest.raises(HTTPException) as e:

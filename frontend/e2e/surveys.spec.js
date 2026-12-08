@@ -2,7 +2,7 @@
 // question) for a small test department of 6 workers made here, through the API, and opens it; 5 workers answer through
 // the API and one on a 390 px phone through the screen (the 0-10 scale fits); HR sees the results and the eNPS; a survey
 // with only 4 answers shows "Fewer than 5 answers".
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, ensureDepartment } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const DEPT = `Survey Line ${TAG}`
@@ -37,6 +37,7 @@ async function answerByApi(p, sid, enps, comment) {
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
+  await ensureDepartment(admin, DEPT)
   for (let i = 0; i < 6; i++) {
     const creds = { email: `sv.worker${i}.${TAG}@company.com`, password: 'Welcome@123' }
     const r = await admin.post('/api/employees', { data: { name: `Survey Worker ${i} ${TAG}`, ...creds, role: 'employee',

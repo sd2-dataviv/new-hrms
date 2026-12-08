@@ -736,10 +736,10 @@ function Reports() {
                   <tr>
                     <th scope="col" className="text-start font-medium px-3 py-2">Kind</th>
                     <th scope="col" className="text-end font-medium px-3 py-2">Tickets</th>
-                    <th scope="col" className="text-end font-medium px-3 py-2">Still open</th>
-                    <th scope="col" className="text-end font-medium px-3 py-2">First reply in time</th>
-                    <th scope="col" className="text-end font-medium px-3 py-2">Solved in time</th>
-                    <th scope="col" className="text-end font-medium px-3 py-2">Average time to solve</th>
+                    <th scope="col" className="text-end font-medium px-3 py-2">Still Open</th>
+                    <th scope="col" className="text-end font-medium px-3 py-2">First Reply in Time</th>
+                    <th scope="col" className="text-end font-medium px-3 py-2">Solved in Time</th>
+                    <th scope="col" className="text-end font-medium px-3 py-2">Average Time to Solve</th>
                     <th scope="col" className="text-end font-medium px-3 py-2">Rating</th>
                   </tr>
                 </thead>

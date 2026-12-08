@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Network, Plus, Pencil, Loader2, X, ShieldCheck, IdCard, Flag, ListPlus, BadgeCheck, GraduationCap } from 'lucide-react'
+import { Network, Plus, Pencil, Loader2, X, ShieldCheck, IdCard, Flag, ListPlus, BadgeCheck, GraduationCap, Building2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -16,6 +16,7 @@ import CustomFieldsAdmin from '../components/CustomFieldsAdmin'
 import CodeSeries from '../components/CodeSeries'
 import ProbationPolicies from '../components/ProbationPolicies'
 import InternshipRules from '../components/InternshipRules'
+import DepartmentsAdmin from '../components/DepartmentsAdmin'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // Phase 6 B: the Factories Act and statutory rules of an India entity (all data; confirm with your advisor)
@@ -381,7 +382,7 @@ export default function Organisation() {
   const { user } = useAuth()
   const isHR = user?.role === 'admin'
   const [params, setParams] = useSearchParams()
-  const tabs = [['entities', 'Entities & Divisions', Network], ...(groupHR ? [['access', 'HR Access', ShieldCheck]] : []), ['expiring', 'Expiring Documents', IdCard], ['nationals', 'Nationals', Flag],
+  const tabs = [['entities', 'Entities & Divisions', Network], ...(isHR ? [['departments', 'Departments', Building2]] : []), ...(groupHR ? [['access', 'HR Access', ShieldCheck]] : []), ['expiring', 'Expiring Documents', IdCard], ['nationals', 'Nationals', Flag],
   ...(isHR ? [['custom-fields', 'Custom Fields', ListPlus], ['probation', 'Probation', BadgeCheck], ['internships', 'Internships', GraduationCap]] : [])]   // Phase 10 B, Phase 12, internships
   const asked = params.get('tab')
   // "access" waits for the scope to load before it is known to be allowed
@@ -402,6 +403,7 @@ export default function Organisation() {
         ))}
       </div>
       {tab === 'entities' && <Entities groupHR={groupHR} />}
+      {tab === 'departments' && isHR && <DepartmentsAdmin />}
       {tab === 'access' && groupHR && <HRAccess />}
       {tab === 'expiring' && <Expiring />}
       {tab === 'nationals' && <Nationals />}

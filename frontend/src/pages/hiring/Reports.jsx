@@ -194,7 +194,7 @@ export default function Reports() {
                   <summary className="cursor-pointer text-sm text-brand-700">Each person ({d.rows.length})</summary>
                   <div className="mt-2">
                     <Table min={520} rows={d.rows} cols={[vacancyCol, { key: 'source', label: 'Source', render: (r) => CHANNELS[r.source] || cap(r.source) },
-                      { key: 'days_to_select', label: 'Days to select', num: true }, { key: 'days_to_join', label: 'Days to join', num: true }]} />
+                      { key: 'days_to_select', label: 'Days to Select', num: true }, { key: 'days_to_join', label: 'Days to Join', num: true }]} />
                   </div>
                 </details>
               )}
@@ -231,7 +231,7 @@ export default function Reports() {
             { key: 'source', label: 'Source', render: (r) => CHANNELS[r.source] || cap(r.source) },
             { key: 'applicants', label: 'Applicants', num: true }, { key: 'screened', label: 'Screened', num: true },
             { key: 'interviewed', label: 'Interviewed', num: true }, { key: 'selected', label: 'Selected', num: true },
-            { key: 'joined', label: 'Joined', num: true }, { key: 'join_rate', label: 'Join rate', num: true, render: (r) => pct(r.join_rate) },
+            { key: 'joined', label: 'Joined', num: true }, { key: 'join_rate', label: 'Join Rate', num: true, render: (r) => pct(r.join_rate) },
           ]} />
         )}
       </Section>
@@ -252,10 +252,10 @@ export default function Reports() {
             )}
             <Table min={720} rows={d.rows} cols={[vacancyCol,
               { key: 'posting_cost', label: 'Posting', num: true, render: (r) => money(r.posting_cost, r.currency || 'INR') },
-              { key: 'agency_fees', label: 'Agency fees', num: true, render: (r) => money(r.agency_fees, r.currency || 'INR') },
+              { key: 'agency_fees', label: 'Agency Fees', num: true, render: (r) => money(r.agency_fees, r.currency || 'INR') },
               { key: 'total_cost', label: 'Total', num: true, render: (r) => money(r.total_cost, r.currency || 'INR') },
               { key: 'joined', label: 'Joined', num: true },
-              { key: 'cost_per_hire', label: 'Per hire', num: true, render: (r) => (r.cost_per_hire === null ? '—' : money(r.cost_per_hire, r.currency || 'INR')) },
+              { key: 'cost_per_hire', label: 'Per Hire', num: true, render: (r) => (r.cost_per_hire === null ? '—' : money(r.cost_per_hire, r.currency || 'INR')) },
             ]} />
           </div>
         )}
@@ -267,8 +267,8 @@ export default function Reports() {
             { key: 'name', label: 'Interviewer', render: (r) => r.name || `#${r.interviewer_id}` },
             { key: 'interviews', label: 'Interviews', num: true }, { key: 'done', label: 'Done', num: true }, { key: 'upcoming', label: 'Upcoming', num: true },
             { key: 'no_show', label: 'No-show', num: true }, { key: 'minutes', label: 'Hours', num: true, render: (r) => (r.minutes / 60).toFixed(1) },
-            { key: 'on_time', label: 'Cards on time', num: true }, { key: 'late', label: 'Late', num: true }, { key: 'missing', label: 'Missing', num: true },
-            { key: 'on_time_rate', label: 'On time', num: true, render: (r) => pct(r.on_time_rate) },
+            { key: 'on_time', label: 'Cards on Time', num: true }, { key: 'late', label: 'Late', num: true }, { key: 'missing', label: 'Missing', num: true },
+            { key: 'on_time_rate', label: 'On Time', num: true, render: (r) => pct(r.on_time_rate) },
           ]} />
         )}
       </Section>

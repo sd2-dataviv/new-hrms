@@ -590,7 +590,7 @@ function People() {
           <div className="overflow-x-auto">
           <table className="w-full min-w-full text-sm">
             <thead><tr className="text-left text-slate-500 border-b border-slate-100">
-              <th className="py-2">Face</th><th>Photos</th><th>HR employee</th><th></th>
+              <th className="py-2">Face</th><th>Photos</th><th>HR Employee</th><th></th>
             </tr></thead>
             <tbody>
               {people.map((p) => (

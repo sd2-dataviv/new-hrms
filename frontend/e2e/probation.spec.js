@@ -27,7 +27,8 @@ test.beforeAll(async () => {
   boss = await person('manager')
   worker = await person('employee', { reporting_manager_id: boss.id, join_date: iso(daysAgo(35)) })
   const s = await admin.post(`/api/probation/employees/${worker.id}/start`, { data: {} })
-  expect(s.ok(), await s.text()).toBeTruthy()
+  // 39: a new hire's probation already starts on create
+  expect(s.ok() || s.status() === 409, await s.text()).toBeTruthy()
 })
 
 test.afterAll(async () => {

@@ -31,6 +31,14 @@ def _validate_phone(v: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+def _validate_email(v: Optional[str]) -> Optional[str]:
+    if v is None or v.strip() == "":
+        return None
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v.strip()):
+        raise ValueError("Enter a valid email address (name@company.com)")
+    return v.strip()
+
+
 MAX_MONTHLY_SALARY = 10_000_000          # 37 B3: 1 crore a month
 JOIN_EARLIEST = date(1950, 1, 1)
 JOIN_AHEAD_DAYS = 180

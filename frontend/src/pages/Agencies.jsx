@@ -16,7 +16,7 @@ const AG_RULES = {
   name: { required: true, label: 'Name', min: 2, max: 120 },
   contact_person: { max: 100 },
   email: { max: 120, pattern: 'email' },
-  phone: { max: 30 },
+  phone: { max: 30, pattern: 'phone' },
   gstin: { pattern: 'gstin' },
   licence_no: { max: 60 },
   service_charge_pct: { minNum: 0, maxNum: 50 },
@@ -146,7 +146,7 @@ function Summary({ agency }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
-              {['Name', 'Paid', 'Rate', 'Days', 'Hours', 'OT hours', 'Late', 'Amount', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
+              {['Name', 'Paid', 'Rate', 'Days', 'Hours', 'OT Hours', 'Late', 'Amount', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.map((r) => (
@@ -198,7 +198,7 @@ export default function Agencies() {
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
-              {['Agency', 'Contact', 'GSTIN', 'Default shift', 'Staff', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
+              {['Agency', 'Contact', 'GSTIN', 'Default Shift', 'Staff', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {agencies.map((a) => (

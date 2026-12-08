@@ -9,11 +9,15 @@ while ([0, 6].includes(day.getDay())) day.setDate(day.getDate() + 1)
 const ISO = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
 const TYPED = `${day.getDate()} ${day.toLocaleString('en-US', { month: 'short' })}`
 
-// Alice's pending leave on that day (a run before may have left one)
+// Alice's open leave on that day (a run before may have left one)
 async function rejectOnDay() {
   const rows = await (await admin.get(`/api/leaves/history/${aliceId}`)).json()
   for (const r of rows.filter((x) => ['pending', 'pending_hr'].includes(x.status) && x.start_date <= ISO && x.end_date >= ISO)) {
     await admin.put(`/api/leaves/${r.id}/reject`, { data: { note: 'test clean-up' } })
+  }
+  // an approved one left by another spec blocks the day too (37: HR can cancel it)
+  for (const r of rows.filter((x) => x.status === 'approved' && x.start_date <= ISO && x.end_date >= ISO)) {
+    await admin.put(`/api/leaves/${r.id}/cancel`, { data: { reason: 'test clean-up' } })
   }
 }
 

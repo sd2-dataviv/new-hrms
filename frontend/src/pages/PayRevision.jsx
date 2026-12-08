@@ -84,7 +84,7 @@ function Settings({ rev, onSaved }) {
           <p className="text-xs text-slate-500">The guideline % for each final rating: higher for people below their band's mid-point (compa-ratio under 1).</p>
           <div className="overflow-x-auto">
             <table className="text-sm min-w-[18rem]">
-              <thead><tr className="text-xs text-slate-500"><th className="text-start font-medium pe-3 py-1">Rating</th><th className="font-medium px-2">Below mid %</th><th className="font-medium px-2">At / above mid %</th></tr></thead>
+              <thead><tr className="text-xs text-slate-500"><th className="text-start font-medium pe-3 py-1">Rating</th><th className="font-medium px-2">Below Mid %</th><th className="font-medium px-2">At / Above Mid %</th></tr></thead>
               <tbody>
                 {['1', '2', '3', '4', '5'].map((r) => (
                   <tr key={r}>

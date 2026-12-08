@@ -123,6 +123,13 @@ def save_payee(db: Session, hr: Employee, data: dict, p: Payee | None = None, re
         data = {**data, "gstin": str(data["gstin"]).strip().upper()}
         if not GSTIN.match(data["gstin"]):
             raise _err(["gstin"], "GSTIN must be 15 characters, e.g. 27AAPFU0939F1ZV")
+    from app.schemas.employee import _validate_email, _validate_phone
+    for k, check in (("email", _validate_email), ("phone", _validate_phone)):
+        if data.get(k):
+            try:
+                data = {**data, k: check(str(data[k]))}
+            except ValueError as e:
+                raise _err([k], str(e))
     for k in ("email", "phone", "gstin", "bank_name", "notes"):
         if k in data:
             setattr(p, k, (str(data[k] or "").strip()[:120]) or None)

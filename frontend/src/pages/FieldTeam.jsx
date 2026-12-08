@@ -54,8 +54,8 @@ function LastSeen({ data, onOpen, onRefresh, refreshing }) {
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm" data-testid="field-last-seen">
           <thead className="bg-slate-50 text-start text-xs text-slate-500">
-            <tr><th className="p-2 text-start">Person</th><th className="p-2 text-start">Now</th><th className="p-2 text-start">Last seen</th>
-              <th className="p-2 text-start">Visit</th><th className="p-2 text-end">Km today</th><th className="p-2 text-end">Visits</th><th className="p-2" /></tr>
+            <tr><th className="p-2 text-start">Person</th><th className="p-2 text-start">Now</th><th className="p-2 text-start">Last Seen</th>
+              <th className="p-2 text-start">Visit</th><th className="p-2 text-end">Km Today</th><th className="p-2 text-end">Visits</th><th className="p-2" /></tr>
           </thead>
           <tbody>
             {people.map((p) => (
@@ -196,7 +196,7 @@ function VisitTable({ rows, showWho = true }) {
       <table className="w-full min-w-full text-sm" data-testid="field-visits-table">
         <thead className="bg-slate-50 text-xs text-slate-500">
           <tr>{showWho && <th className="p-2 text-start">Person</th>}<th className="p-2 text-start">Date</th><th className="p-2 text-start">Place</th>
-            <th className="p-2 text-start">Time</th><th className="p-2 text-start">At the place</th><th className="p-2 text-start">Note</th><th className="p-2" /></tr>
+            <th className="p-2 text-start">Time</th><th className="p-2 text-start">At the Place</th><th className="p-2 text-start">Note</th><th className="p-2" /></tr>
         </thead>
         <tbody>
           {rows.map((v) => (
@@ -551,7 +551,7 @@ function Staff() {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : !q.data.length ? <div className="card"><EmptyState icon={UserCog} title="No Field Staff Yet" text="Choose a person above and turn field visits on." compact /></div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm" data-testid="field-staff">
-            <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-2 text-start">Person</th><th className="p-2 text-start">Consent</th><th className="p-2 text-start">Vehicle</th><th className="p-2 text-start">Work area</th><th className="p-2" /></tr></thead>
+            <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-2 text-start">Person</th><th className="p-2 text-start">Consent</th><th className="p-2 text-start">Vehicle</th><th className="p-2 text-start">Work Area</th><th className="p-2" /></tr></thead>
             <tbody>
               {q.data.map((s) => (
                 <tr key={s.employee.id} className={`border-t border-slate-100 ${s.enabled ? '' : 'opacity-60'}`}>

@@ -608,7 +608,7 @@ function PayeeForm({ payee, onClose }) {
   const submit = (e) => {
     e.preventDefault()
     const fields = checkForm(f, { name: { required: true, requiredText: "The payee's name (as on their PAN)", min: 2, max: 120 },
-      email: { max: 120 }, phone: { max: 30 }, bank_name: { max: 100 }, notes: { max: 300 } })
+      email: { max: 120, pattern: 'email' }, phone: { max: 30, pattern: 'phone' }, bank_name: { max: 100 }, notes: { max: 300 } })
     const pan = f.pan.replace(/\s/g, '')
     if (pan && checkField(pan, { pattern: 'pan' })) fields.pan = 'A PAN such as ABCPS1234K (or blank: TDS is then 20 %)'
     if (f.gstin.trim() && checkField(f.gstin.trim(), { pattern: 'gstin' })) fields.gstin = 'GSTIN must be 15 characters, e.g. 27AAPFU0939F1ZV'
@@ -840,7 +840,7 @@ function Rates() {
         ) : (
           <table className="w-full min-w-full text-sm sm:min-w-[1080px]" data-testid="payee-rates-table">
             <thead className="table-head"><tr>
-              {['Category', 'Payee type', 'Section code', 'Rate (%)', 'One bill over (₹)', 'Year over (₹)', 'No PAN (%)', 'Note', ''].map((h, i) => <th key={i} className={th}>{h}</th>)}
+              {['Category', 'Payee Type', 'Section Code', 'Rate (%)', 'One Bill Over (₹)', 'Year Over (₹)', 'No PAN (%)', 'Note', ''].map((h, i) => <th key={i} className={th}>{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {(q.data?.rates || []).map((r) => <RateRow key={r.id} r={r} year={year} />)}

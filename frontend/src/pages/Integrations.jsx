@@ -178,7 +178,7 @@ function Journal() {
               <div className="card overflow-x-auto">
                 <table className="min-w-full w-full text-sm" data-testid="journal">
                   <thead className="table-head"><tr>
-                    {['Ledger', 'Cost centre'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}
+                    {['Ledger', 'Cost Centre'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}
                     {['Debit', 'Credit'].map((h) => <th key={h} className="px-4 py-3 text-end font-medium">{h}</th>)}
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
@@ -285,7 +285,7 @@ function ApiKeys() {
       {isLoading ? <LoadingSpinner /> : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[760px]" data-testid="api-keys">
-            <thead className="table-head"><tr>{['Name', 'Key', 'Reads', 'Created', 'Last used', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Name', 'Key', 'Reads', 'Created', 'Last Used', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {keys.length === 0 && <tr><td colSpan={6}><EmptyState compact icon={KeyRound} title="No API Keys Yet" text="Create a key above for your ERP; it shows here." /></td></tr>}
               {keys.map((k) => (

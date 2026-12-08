@@ -14,7 +14,7 @@ import { ConnectedApps } from '../components/aiApps'   // AI-3
 import CalendarFeeds from '../components/CalendarFeeds'   // roadmap 28 P
 import PhoneNotifications from '../components/PhoneNotifications'   // roadmap 34 E1
 import { useI18n } from '../i18n'
-import { confirmDiscard } from '../services/validate'
+import { checkField, confirmDiscard } from '../services/validate'
 import { VerifyContact, VerifiedBadge } from '../components/VerifyContact'   // roadmap 18 D
 import { useAuth } from '../context/AuthContext'
 import {
@@ -76,7 +76,8 @@ function ChangeForm({ group, country, current, onClose }) {
     for (const [k] of fields) {
       if (!errs[k] && short[k] && form[k].trim() && form[k].trim().length < short[k]) errs[k] = `At least ${short[k]} characters`
     }
-    if (!errs.pin && form.pin !== undefined && country === 'IN' && !/^\d{6}$/.test(form.pin.trim())) errs.pin = 'PIN code: 6 digits'
+    if (!errs.pin && form.pin !== undefined && country === 'IN' && checkField(form.pin, { pattern: 'pincode' })) errs.pin = 'PIN code: 6 digits'
+    if (!errs.phone && form.phone !== undefined && checkField(form.phone, { pattern: 'phone' })) errs.phone = checkField(form.phone, { pattern: 'phone' })
     if (!errs.account && form.account !== undefined && form.account.trim() && !/^\d{6,18}$/.test(form.account.replace(/\s/g, ''))) {
       errs.account = 'The account number: 6 to 18 digits'
     }

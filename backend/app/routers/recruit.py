@@ -12,7 +12,7 @@ from datetime import date
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -399,6 +399,12 @@ class ApplicantIn(BaseModel):
     agency_id: Optional[int] = None
     referrer_id: Optional[int] = None
     pool_consent: Optional[bool] = None
+
+    @field_validator("phone")
+    @classmethod
+    def valid_phone(cls, v):
+        from app.schemas.employee import _validate_phone
+        return _validate_phone(v)
 
 
 class ApplicantNew(ApplicantIn):

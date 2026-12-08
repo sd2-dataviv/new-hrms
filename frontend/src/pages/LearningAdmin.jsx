@@ -73,7 +73,7 @@ function Courses() {
         <div className="card overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs"><tr>
-              <th className="text-start p-2">Course</th><th className="text-start p-2">Category</th><th className="p-2">Items / questions</th>
+              <th className="text-start p-2">Course</th><th className="text-start p-2">Category</th><th className="p-2">Items / Questions</th>
               <th className="p-2">Assigned</th><th className="p-2">Passed</th><th className="p-2">Overdue</th><th className="p-2">Valid</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -357,7 +357,7 @@ function People() {
           <table className="min-w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs"><tr>
               <th className="text-start p-2">Person</th><th className="text-start p-2">Course</th><th className="text-start p-2">Status</th>
-              <th className="p-2">Due</th><th className="p-2">Score</th><th className="p-2">Valid until</th><th className="p-2">From</th><th className="p-2" />
+              <th className="p-2">Due</th><th className="p-2">Score</th><th className="p-2">Valid Until</th><th className="p-2">From</th><th className="p-2" />
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {list.data.map((a) => (
@@ -552,7 +552,7 @@ function Report() {
   const tbl = (rows, label, k) => (
     <div className="card overflow-x-auto">
       <table className="min-w-full text-sm">
-        <thead className="bg-slate-50 text-slate-600 text-xs"><tr><th className="text-start p-2">{label}</th><th className="p-2">Assigned</th><th className="p-2">Passed</th><th className="p-2">Done %</th><th className="p-2">Overdue</th><th className="p-2">Expiring (30 days)</th></tr></thead>
+        <thead className="bg-slate-50 text-slate-600 text-xs"><tr><th className="text-start p-2">{label}</th><th className="p-2">Assigned</th><th className="p-2">Passed</th><th className="p-2">Done %</th><th className="p-2">Overdue</th><th className="p-2">Expiring (30 Days)</th></tr></thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((r) => (
             <tr key={r[k] ?? 'none'}>

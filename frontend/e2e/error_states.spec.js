@@ -31,11 +31,16 @@ test('custom fields: a failed load is not shown as "no fields"', async ({ page, 
 
 test('an approval refused by the server keeps the item, with the reason', async ({ page, loginAs }) => {
   const a = await apiAs('alice')
-  const d = new Date(Date.UTC(2035, 4, 1 + Math.floor(Math.random() * 25)))
-  while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1)
-  const iso = d.toISOString().slice(0, 10)
-  const lv = await (await a.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso, end_date: iso,
-    reason: 'Error test' } })).json()
+  // a free weekday within the booking limit (end of next year)
+  let lv = {}
+  for (let i = 0; i < 8 && !lv.id; i++) {
+    const d = new Date(Date.UTC(2027, 1 + Math.floor(Math.random() * 10), 1 + Math.floor(Math.random() * 25)))
+    while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1)
+    const iso = d.toISOString().slice(0, 10)
+    lv = await (await a.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso, end_date: iso,
+      reason: 'Error test' } })).json()
+  }
+  expect(lv.id, JSON.stringify(lv)).toBeTruthy()
   await a.dispose()
   await page.route(`**/api/leaves/${lv.id}/approve`, (route) => route.fulfill(problem(409, 'This leave was already decided by HR')))
   await loginAs('carol', '/inbox')

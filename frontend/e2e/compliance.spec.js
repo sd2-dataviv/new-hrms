@@ -1,7 +1,7 @@
 // Phase 6 B: India factory compliance. A factory entity (rules), overtime asked
 // by Alice and approved by Carol, a minimum wage, a deduction, the month's
 // files, and a full & final for a worker. Own records, retired afterwards.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, dbValue } from './fixtures.js'
 
 const tag = Math.random().toString(36).slice(2, 7)
 let admin, entity, site, worker, otDay
@@ -47,14 +47,15 @@ test('Group HR makes an India entity a factory', async ({ page, loginAs }) => {
 })
 
 test('Alice asks for overtime; Carol approves it', async ({ page, loginAs }) => {
-  // A future day after Alice's latest request: each run leaves a (cancelled) request behind, and
-  // her card lists the 10 latest by date, so a random earlier day could fall off the list
+  // 39: overtime is asked at most 31 days ahead. Her card lists the 10 latest by date, so the cancelled
+  // far-future ones older runs left (no longer possible to make) are removed, and a free day is picked
   const alice = await apiAs('alice')
-  const mine = await (await alice.get('/api/overtime?scope=mine')).json()
+  dbValue(`delete from overtime_approvals where employee_id=${alice.user.id} and status='cancelled' and date > current_date + 31`)
+  const taken = new Set((await (await alice.get('/api/overtime?scope=mine')).json()).map((r) => r.date))
   await alice.dispose()
-  const latest = mine.map((r) => r.date).sort().pop() || '2031-01-01'
-  const d = new Date(Math.max(Date.parse(`${latest}T00:00:00Z`), Date.UTC(2031, 0, 1)) + (1 + Math.floor(Math.random() * 20)) * 86400000)
-  otDay = d.toISOString().slice(0, 10)
+  do {
+    otDay = new Date(Date.now() + (2 + Math.floor(Math.random() * 28)) * 86400000).toISOString().slice(0, 10)
+  } while (taken.has(otDay))
   await loginAs('alice', '/attendance')
   const box = page.getByTestId('my-overtime')
   await box.getByRole('button', { name: 'Request overtime' }).click()
@@ -64,7 +65,7 @@ test('Alice asks for overtime; Carol approves it', async ({ page, loginAs }) => 
   await box.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Overtime request sent')).toBeVisible()
   await expect(box).toContainText(otDay)
-  await expect(box).toContainText('pending')
+  await expect(box).toContainText(/pending/i)
 
   await loginAs('carol', '/compliance')
   await expect(page.getByRole('tab', { name: 'Monthly files' })).toHaveCount(0)      // a manager: the overtime tab only
@@ -72,7 +73,7 @@ test('Alice asks for overtime; Carol approves it', async ({ page, loginAs }) => 
   await expect(page.getByText('Overtime approved: Alice Johnson')).toBeVisible()
 
   await loginAs('alice', '/attendance')
-  await expect(page.getByTestId('my-overtime')).toContainText('approved')
+  await expect(page.getByTestId('my-overtime')).toContainText(/approved/i)
 })
 
 test('HR sets a minimum wage, a deduction, and sees the month files', async ({ page, loginAs }) => {

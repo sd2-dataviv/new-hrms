@@ -415,7 +415,7 @@ function ExitTable({ rows, labels, showClearance }) {
             <th scope="col" className="px-4 py-2 text-start font-semibold">Person</th>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Kind</th>
             <th scope="col" className="px-4 py-2 text-start font-semibold">Status</th>
-            <th scope="col" className="px-4 py-2 text-start font-semibold">Last day</th>
+            <th scope="col" className="px-4 py-2 text-start font-semibold">Last Day</th>
             {showClearance && <th scope="col" className="px-4 py-2 text-start font-semibold">Clearance</th>}
           </tr>
         </thead>

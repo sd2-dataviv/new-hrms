@@ -150,7 +150,7 @@ export default function PipelineBoard({ vacancyId, hr }) {
         <div className="card overflow-x-auto" data-testid="pipeline-table">
           <table className="w-full text-sm min-w-[900px]">
             <thead className="table-head"><tr>
-              {['Applicant', 'Stage', 'Score', 'Screening', 'Source', 'Applied', 'Last message', ''].map((h, i) => <th key={i} scope="col" className="px-3 py-2.5 text-start font-medium">{h}</th>)}
+              {['Applicant', 'Stage', 'Score', 'Screening', 'Source', 'Applied', 'Last Message', ''].map((h, i) => <th key={i} scope="col" className="px-3 py-2.5 text-start font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {all.map((c) => (

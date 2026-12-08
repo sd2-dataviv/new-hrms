@@ -67,6 +67,7 @@ def refer(db: Session, emp: Employee, *, vacancy_id: int, name: str, phone: str 
         raise _err("name", "Their name, please")
     if not phone and not email:
         raise _err("phone", "Their phone number (or e-mail), please")
+    phone, email = rc.check_contact(phone, email)
     if _same_person(emp, phone, email):
         raise _err("phone", "You can't refer yourself; apply on the careers page instead")
     if rc.current_employee(db, phone, email) is not None:

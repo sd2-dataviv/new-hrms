@@ -25,6 +25,7 @@ import { VerifyContact } from '../components/VerifyContact'   // roadmap 18 D
  * first, HR must use the authenticator, who is not verified yet). */
 
 const KEYS = [['security-me'], ['security-sessions'], ['security-devices'], ['security-signins'], ['security-accounts']]
+const DOMAIN_RE = /^(?=.{3,120}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
 function useRefresh() {
   const qc = useQueryClient()
   return () => KEYS.forEach((k) => qc.invalidateQueries({ queryKey: k }))
@@ -674,6 +675,15 @@ function AccountsCard() {
       if (r.fields.allowed_domains) setTimeout(() => domainsRef.current?.focus(), 0)
     },
   })
+  // the server's check (login_security.clean_domains)
+  const submit = (e) => {
+    e.preventDefault()
+    const list = values.domains.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@+/, '').replace(/\.+$/, '')).filter(Boolean)
+    const bad = list.find((x) => !DOMAIN_RE.test(x))
+    const msg = bad ? `Not a domain: ${bad}. Give it like dataviv.in` : new Set(list).size > 20 ? 'At most 20 domains' : ''
+    if (msg) { setErrors((x) => ({ ...x, domains: msg })); setError(''); focusFirstError(); return }
+    save.mutate()
+  }
   const un = d?.unverified
   return (
     <section className="card p-4 sm:p-5" aria-labelledby="sec-accounts-title" data-testid="sec-accounts">
@@ -684,7 +694,7 @@ function AccountsCard() {
       {q.isLoading ? <LoadingSpinner size="sm" /> : q.isError ? (
         <div className="mt-3"><LoadError error={q.error} onRetry={q.refetch} compact /></div>
       ) : (
-        <form className="mt-4 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <form className="mt-4 space-y-4" noValidate onSubmit={submit}>
           <div>
             <label htmlFor="sec-accounts-domains" className="label">Allowed email domains</label>
             <input id="sec-accounts-domains" ref={domainsRef} type="text" dir="ltr" autoCapitalize="none" spellCheck={false}

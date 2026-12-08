@@ -204,6 +204,12 @@ def party_of(db: Session, d: dict) -> dict:
         raise _err("signers", f"{out['name']}: a phone or an email is needed to send the link and the code")
     if out["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", out["email"]):
         raise _err("signers", f"{out['name']}: the email doesn't look right")
+    if party == "outside" and out["phone"]:
+        from app.schemas.employee import _validate_phone
+        try:
+            out["phone"] = _validate_phone(out["phone"])
+        except ValueError:
+            raise _err("signers", f"{out['name']}: the phone number doesn't look right (digits only, 7 to 15)")
     return out
 
 
@@ -309,9 +315,19 @@ def starters() -> list[dict]:
              "spots": spots_in(v["html"])} for k, v in STARTERS.items()]
 
 
+def typed_fields(html: str) -> list[str]:
+    """Fields the app doesn't fill from the record: typed in for each request."""
+    return [k for k in fields_in(html) if k not in AUTO_FIELDS]
+
+
 def template_view(t: SignTemplate) -> dict:
+    typed = typed_fields(t.html)
+    # QA round 2 AG-02: a misspelt field would silently become a typed one
+    warn = ([f"Not filled automatically, typed in for each request: {', '.join('{{' + k + '}}' for k in typed)}. "
+             "Check the spelling if one should come from the person's record."] if typed else [])
     return {"id": t.id, "name": t.name, "kind": t.kind, "entity_id": t.entity_id, "html": t.html,
             "version": t.version, "starter": t.starter, "is_active": t.is_active, "fields": fields_in(t.html),
+            "typed_fields": typed, "warnings": warn,
             "spots": spots_in(t.html), "updated_at": t.updated_at.isoformat() if t.updated_at else None}
 
 

@@ -1,7 +1,7 @@
 // Phase 17 D smoke: HR starts from "Headcount by department and site", previews it, saves it, exports Excel
 // (the file is checked) and shares it with a manager, who runs it and sees only their team; on a phone the
 // builder page doesn't scroll sideways (the preview table scrolls inside its own box).
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, ensureDepartment } from './fixtures.js'
 import { readXlsx } from './xlsx.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
@@ -12,6 +12,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
+  await ensureDepartment(admin, DEPT)
   bossCreds = { email: `rb.boss.${TAG}@company.com`, password: 'Welcome@123' }
   const b = await admin.post('/api/employees', { data: { name: `RB Boss ${TAG}`, ...bossCreds, role: 'manager', designation: 'Supervisor' } })
   expect(b.ok(), await b.text()).toBeTruthy()

@@ -96,7 +96,7 @@ function RunList({ onOpen }) {
         ) : (
           <table className="w-full text-sm min-w-[820px]" data-testid="offcycle-runs">
             <thead className="table-head"><tr>
-              {['Run', 'Kind', 'Pay date', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}
+              {['Run', 'Kind', 'Pay Date', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}
               {['People', 'Gross', 'TDS', 'Net'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -378,8 +378,8 @@ function RunPage({ id, onBack }) {
         ) : (
           <table className="w-full text-sm min-w-[960px] mt-2" data-testid="offcycle-lines">
             <thead className="table-head"><tr>
-              <th className={th}>Person</th><th className={th}>What it pays</th>
-              {['Gross', 'PF', 'ESI', 'TDS', 'Claims paid', 'Net'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
+              <th className={th}>Person</th><th className={th}>What It Pays</th>
+              {['Gross', 'PF', 'ESI', 'TDS', 'Claims Paid', 'Net'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
               {draft && <th className={th}><span className="sr-only">Remove</span></th>}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">

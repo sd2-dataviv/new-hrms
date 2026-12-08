@@ -9,6 +9,7 @@ import { PUBLIC, Problem, WithNumber, clock, sayError, statusOf } from '../compo
 import { CAREERS_API, JobFacts, Loading, Notice, RESUME_EXT, RESUME_MAX_MB, Shell, isMissing, useCareersHome, useKeepQuery, useUrlLang } from '../components/careersCommon'
 import MeeraChat from '../components/MeeraChat'
 import { useI18n } from '../i18n'
+import { formatProblem } from '../services/validate'
 
 /* Roadmap 29 D: one job (/careers/:entityId/jobs/:code) and its apply form. No sign-in.
  *   GET  /api/public/careers/{entity}/jobs/{code}?lang   the job, its questions and the JSON-LD (Google for Jobs)
@@ -238,6 +239,7 @@ function ApplyForm({ entityId, job, home, src, onDone, onClosed }) {
     const e = {}
     if (name.trim().length < 2) e.name = t('careers.answerThis')
     if ((phone.match(/\d/g) || []).length < 6) e.phone = t('careers.answerThis')
+    else if (formatProblem(phone, 'phone')) e.phone = formatProblem(phone, 'phone')
     if (needCode && !e.phone) {
       if (!sentTo) e.code = t('careers.needCode')
       else if (!/^\d{6}$/.test(code.trim())) e.code = t('careers.codeLength')
@@ -248,6 +250,7 @@ function ApplyForm({ entityId, job, home, src, onDone, onClosed }) {
       if (q.required && empty) e[`answers.${q.id}`] = t('careers.answerThis')
       else if (!empty && q.kind === 'number' && !/\d/.test(String(v))) e[`answers.${q.id}`] = t('careers.numberOnly')
     }
+    if (formatProblem(email, 'email')) e.email = formatProblem(email, 'email')
     if (pay.trim() && !/^\d[\d,\s]*(\.\d+)?$/.test(pay.trim())) e.expected_pay = t('careers.numberOnly')
     if (!consent) e.consent = t('careers.consentNeeded')
     setErrs(e)

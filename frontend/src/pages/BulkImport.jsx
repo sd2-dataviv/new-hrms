@@ -246,7 +246,7 @@ function DataImport({ kind, info }) {
         {columns.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[480px]" data-testid="import-columns">
-              <thead className="table-head"><tr>{['Column', 'Needed', 'What to put in'].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['Column', 'Needed', 'What to Put in'].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {columns.map((c) => (
                   <tr key={c.key}>

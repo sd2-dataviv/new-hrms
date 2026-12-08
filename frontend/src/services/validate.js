@@ -55,6 +55,12 @@ export function checkField(value, rule = {}) {
   return ''
 }
 
+// A translated page's format problem (email / phone / pincode) in its language, or ''
+export function formatProblem(value, kind) {
+  const m = checkField(value, { pattern: kind })
+  return m ? say(kind === 'pincode' ? 'err.pin' : `err.${kind}`, m) : ''
+}
+
 /* All problems of a form: { field: message }. rules: { field: rule } */
 export function checkForm(values, rules) {
   const out = {}
@@ -66,10 +72,11 @@ export function checkForm(values, rules) {
 }
 
 // After a render with errors: the first wrong field gets the focus (and is scrolled into view)
-export function focusFirstError(root = document) {
+export function focusFirstError(root = document, tries = 5) {
   requestAnimationFrame(() => {
     const el = root.querySelector('[aria-invalid="true"]')
     if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) }
+    else if (tries > 1) focusFirstError(root, tries - 1)      // a server error can render a frame later
   })
 }
 

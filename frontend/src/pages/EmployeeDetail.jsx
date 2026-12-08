@@ -441,8 +441,8 @@ export default function EmployeeDetail() {
                 <thead>
                   <tr className="text-xs text-slate-500 border-b">
                     <th scope="col" className="pb-2 text-start">Period</th>
-                    <th scope="col" className="pb-2 text-end">Net salary</th>
-                    <th scope="col" className="pb-2 text-end">Active hrs</th>
+                    <th scope="col" className="pb-2 text-end">Net Salary</th>
+                    <th scope="col" className="pb-2 text-end">Active Hrs</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">

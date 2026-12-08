@@ -331,7 +331,8 @@ async def agency_submit(token: str, request: Request, name: str = Form(..., min_
     if resume is not None and resume.filename:
         file = (resume.filename, await resume.read(svc.MAX_RESUME + 1), resume.content_type)
         svc.validate_resume(file[0], file[1])
-    phone, mail = phone.strip(), (email or "").strip().lower() or None
+    phone, mail = rc.check_contact(phone, email)
+    mail = mail.lower() if mail else None
     found = rc.find_applicant(db, v.entity_id, phone, mail)
     if found is not None and found.agency_id != link["agency_id"]:
         raise HTTPException(409, "This person can't be submitted: they are already in touch with the company")

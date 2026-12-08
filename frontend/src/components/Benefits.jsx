@@ -227,7 +227,7 @@ function Plans() {
               <th className={th}>Plan</th>
               {companies.length > 1 && <th className={th}>Company</th>}
               <th className={th}>Valid</th>
-              <th className={`${th} text-end`}>Sum insured</th>
+              <th className={`${th} text-end`}>Sum Insured</th>
               <th className={`${th} text-end`}>Members</th>
               <th className={th}>Status</th>
               <th className={th}><span className="sr-only">Actions</span></th>
@@ -607,7 +607,7 @@ function PlanForm({ plan, companies, currency, onDone }) {
             <div className="space-y-2">
               <div className="overflow-x-auto">
               <table className="text-sm">
-                <thead className="text-xs text-slate-500"><tr><th className="pe-2 text-start font-medium">Up to age</th><th className="pe-2 text-start font-medium">Amount ({sym})</th><th><span className="sr-only">Remove</span></th></tr></thead>
+                <thead className="text-xs text-slate-500"><tr><th className="pe-2 text-start font-medium">Up to Age</th><th className="pe-2 text-start font-medium">Amount ({sym})</th><th><span className="sr-only">Remove</span></th></tr></thead>
                 <tbody>
                   {f.bands.map((b, i) => (
                     <tr key={i}>
@@ -724,7 +724,7 @@ function Changes() {
           <table className="w-full text-sm min-w-[1100px]" data-testid="benefit-changes-table">
             <thead className="table-head"><tr>
               {['Person', 'Plan', 'Change', 'Effective', 'Members'].map((h) => <th key={h} className={th}>{h}</th>)}
-              {['Company a year', 'Employee a year'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
+              {['Company a Year', 'Employee a Year'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
               <th className={th}>Status</th>
               <th className={th}><span className="sr-only">Actions</span></th>
             </tr></thead>
@@ -845,8 +845,8 @@ function Members() {
           <table className="w-full text-sm min-w-[1000px]" data-testid="benefit-members-table">
             <thead className="table-head"><tr>
               {['Person', 'Covered', 'From – to'].map((h) => <th key={h} className={th}>{h}</th>)}
-              {['Sum insured', 'Company a year', 'Employee a year'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
-              <th className={th}>Member id</th>
+              {['Sum Insured', 'Company a Year', 'Employee a Year'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
+              <th className={th}>Member ID</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {q.data.map((e) => (
@@ -1074,9 +1074,9 @@ function Files() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[960px]" data-testid="benefit-endorse-table">
                   <thead className="table-head"><tr>
-                    {['', 'Employee', 'Member', 'Relation', 'Date of birth', 'Gender', 'Date'].map((h, i) => <th key={i} className={th}>{h || <span className="sr-only">Action</span>}</th>)}
-                    {['Sum insured', 'Premium'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
-                    <th className={th}>Member id</th>
+                    {['', 'Employee', 'Member', 'Relation', 'Date of Birth', 'Gender', 'Date'].map((h, i) => <th key={i} className={th}>{h || <span className="sr-only">Action</span>}</th>)}
+                    {['Sum Insured', 'Premium'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
+                    <th className={th}>Member ID</th>
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {rows.map((r, i) => (

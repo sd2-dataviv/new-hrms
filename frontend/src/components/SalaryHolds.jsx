@@ -234,7 +234,7 @@ export default function SalaryHolds() {
         ) : active.data.length === 0 ? <EmptyState compact title="Nobody's Payroll Is Skipped or Held" testid="holds-empty" text="Use the form below to hold someone's payment or skip their payroll for some months." /> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[760px]" data-testid="holds-table">
-              <thead className="table-head"><tr>{['Person', 'Kind', 'Months', 'Reason', 'Held so far', 'Since', ''].map((x, i) => <th key={i} className="px-3 py-2 text-left font-medium">{x}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['Person', 'Kind', 'Months', 'Reason', 'Held So Far', 'Since', ''].map((x, i) => <th key={i} className="px-3 py-2 text-left font-medium">{x}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {active.data.map((h) => <HoldRow key={h.id} h={h} currency={currency[h.employee_id]} refresh={refresh} />)}
               </tbody>

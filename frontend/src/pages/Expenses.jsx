@@ -9,7 +9,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
-import { checkForm, focusFirstError } from '../services/validate'
+import { checkForm, focusFirstError, confirmDiscard } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps, fmtDay, todayIso, addDays } from '../components/journeyCommon'
 import {
@@ -146,7 +146,7 @@ function TripList({ scope, status, meta, showPerson, empty, testid, action }) {
 // The server: a name of 2 to 150 characters
 const CLAIM_RULES = { title: { required: true, min: 2, max: 150, requiredText: 'Give the claim a name, e.g. Pune visit, November' } }
 
-function NewClaimForm({ onClose }) {
+function NewClaimForm({ onClose, onDirty }) {
   const navigate = useNavigate()
   const refresh = useExpenseRefresh()
   const trips = useTrips('mine', 'approved,closed')
@@ -156,6 +156,7 @@ function NewClaimForm({ onClose }) {
   const [error, setError] = useState('')
   const firstRef = useRef(null)
   useEffect(() => { firstRef.current?.focus() }, [])
+  useEffect(() => { onDirty?.(!!(title.trim() || trip)) }, [title, trip, onDirty])
   const create = useMutation({
     mutationFn: (body) => api.post('/api/expenses/claims', body).then((r) => r.data),
     onSuccess: (data) => { refresh(); toast.success('Claim started. Add your expenses.'); if (data?.id) navigate(`/expenses/claims/${data.id}`) },
@@ -239,13 +240,16 @@ const tripRules = (f, today) => ({
   advance_amount: { number: true, minNum: 0, maxNum: MAX_AMOUNT },
 })
 
-function TripForm({ meta, onClose }) {
+function TripForm({ meta, onClose, onDirty }) {
   const navigate = useNavigate()
   const refresh = useExpenseRefresh()
   const policy = useMyPolicy()
   const cur = policy.data?.currency || 'INR'
   const today = todayIso()
-  const [f, setF] = useState({ from_place: '', to_place: '', start_date: today, end_date: addDays(today, 1), purpose: '', mode: 'train', estimated_cost: '', advance_amount: '' })
+  const [start] = useState(() => ({ from_place: '', to_place: '', start_date: today, end_date: addDays(today, 1), purpose: '', mode: 'train', estimated_cost: '', advance_amount: '' }))
+  const [f, setF] = useState(start)
+  const dirty = JSON.stringify(f) !== JSON.stringify(start)
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const firstRef = useRef(null)
@@ -464,7 +468,16 @@ export default function Expenses() {
   const navigate = useNavigate()
   const refresh = useExpenseRefresh()
   const [params, setParams] = useSearchParams()
-  const [panel, setPanel] = useState(params.get('new') === 'trip' ? 'trip' : params.get('new') === 'claim' ? 'claim' : null)
+  const [panel, setPanelRaw] = useState(params.get('new') === 'trip' ? 'trip' : params.get('new') === 'claim' ? 'claim' : null)
+  const dirtyRef = useRef(false)
+  const onDirty = useRef((d) => { dirtyRef.current = d }).current
+  // 40 B: closing or switching a form with typed details asks first
+  const setPanel = (next) => {
+    const to = typeof next === 'function' ? next(panel) : next
+    if (to === panel || !confirmDiscard(dirtyRef.current)) return
+    dirtyRef.current = false
+    setPanelRaw(to)
+  }
   const tabs = [
     ['mine', 'My Claims', Receipt],
     ['trips', 'My Trips', Plane],
@@ -497,8 +510,8 @@ export default function Expenses() {
         </div>
       </div>
 
-      {panel === 'claim' && <NewClaimForm onClose={() => setPanel(null)} />}
-      {panel === 'trip' && <TripForm meta={meta} onClose={() => setPanel(null)} />}
+      {panel === 'claim' && <NewClaimForm onClose={() => setPanel(null)} onDirty={onDirty} />}
+      {panel === 'trip' && <TripForm meta={meta} onClose={() => setPanel(null)} onDirty={onDirty} />}
 
       <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Expenses">
         {tabs.map(([key, label, Icon]) => (

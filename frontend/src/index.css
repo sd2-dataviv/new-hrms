@@ -59,6 +59,12 @@
     @apply mt-1 text-xs text-red-600;
   }
 
+  /* 40 C: a header's hidden label stays at the table's start, not past a scroll box's edge */
+  th > .sr-only {
+    left: 0;
+    top: 0;
+  }
+
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-4 disabled:opacity-60 disabled:cursor-not-allowed;
   }

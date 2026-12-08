@@ -25,7 +25,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -182,6 +182,12 @@ class TokenIn(BaseModel):
     language: Literal[LANGS] = "en"
     consent: bool = False
     notify: bool = True
+
+    @field_validator("phone")
+    @classmethod
+    def valid_phone(cls, v):
+        from app.schemas.employee import _validate_phone
+        return _validate_phone(v)
 
 
 class CheckinIn(BaseModel):
@@ -671,7 +677,7 @@ def public_token(code: str, request: Request, lang: Optional[str] = None, db: Se
     a = db.query(Applicant).filter(Applicant.id == tok.applicant_id).execution_options(skip_scope=True).first()
     view = svc.drive_view(db, d)
     return {"number": tok.number, "status": tok.status, "name": (a.name or "").split(" ")[0] if a else None,
-            "code": tok.code, "qr": rc.public_url(f"/api/public/interview/token/{tok.code}/qr.png"),
+            "code": tok.code, "qr": f"/api/public/interview/token/{tok.code}/qr.png",
             "drive": {"title": d.title, "day": view["day"], "starts": d.starts, "ends": d.ends,
                       "venue": d.venue, "location": view["location"], "status": d.status}}
 

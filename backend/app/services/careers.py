@@ -549,7 +549,8 @@ def careers_home(db: Session, e: LegalEntity) -> dict:
         if site:
             sites[site.id] = {"id": site.id, "name": site.name, "state": site.state}
     s = rc.settings_of(db)
-    logo = rc.public_url(f"/api/public/careers/{e.id}/logo") if logo_file(e) else None
+    # same-site path: an absolute public URL breaks the image on another host name (CSP img-src self)
+    logo = f"/api/public/careers/{e.id}/logo" if logo_file(e) else None
     return {"entity_id": e.id, "company": company_name(e), "country": e.country, "logo": logo,
             "sites": list(sites.values()), "languages": [x for x in LANGS if x in recruit_texts.TEXTS], "assistant_name": s["assistant_name"],
             "otp_required": candidates.otp_required(db), "consent_version": s["consent_version"],

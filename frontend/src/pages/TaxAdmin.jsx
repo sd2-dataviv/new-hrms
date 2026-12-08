@@ -185,7 +185,7 @@ function RegimeRules({ name, f, set, errors }) {
       <legend className="px-1 text-sm font-semibold text-slate-900">{REGIME_NAMES[name]}</legend>
       <div className="overflow-x-auto">
       <table className="min-w-full text-sm">
-        <thead><tr className="text-xs text-slate-500"><th className="text-start font-medium">Income up to (₹)</th><th className="text-start font-medium">Rate %</th><th><span className="sr-only">Remove</span></th></tr></thead>
+        <thead><tr className="text-xs text-slate-500"><th className="text-start font-medium">Income Up to (₹)</th><th className="text-start font-medium">Rate %</th><th><span className="sr-only">Remove</span></th></tr></thead>
         <tbody>
           {f.slabs.map((s, i) => (
             <tr key={i}>

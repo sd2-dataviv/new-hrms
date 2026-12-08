@@ -17,7 +17,7 @@ const MAX_FILE = 10 * 1024 * 1024
 // routers/recruit.py ApplicantNew
 const RULES = {
   name: { required: true, label: 'Name', min: 2, max: 120 },
-  phone: { min: 6, max: 20 },
+  phone: { min: 6, max: 20, pattern: 'phone' },
   email: { pattern: 'email', max: 254 },
   city: { max: 100 },
   experience_years: { number: true, minNum: 0, maxNum: 60 },

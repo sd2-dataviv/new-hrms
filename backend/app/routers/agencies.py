@@ -68,6 +68,12 @@ class AgencyFields(BaseModel):
             raise ValueError("Enter a valid e-mail address")
         return v.strip() if v else None
 
+    @field_validator("phone")
+    @classmethod
+    def valid_phone(cls, v):
+        from app.schemas.employee import _validate_phone
+        return _validate_phone(v)
+
 
 class AgencyIn(AgencyFields):
     name: str = Field(..., min_length=2, max_length=120)
@@ -119,6 +125,12 @@ def _unique_name(db: Session, name: str, except_id: int | None = None) -> None:
         raise HTTPException(400, f"An agency called {name} already exists")
 
 
+def _check_licence_dates(start, end) -> None:
+    if start and end and end < start:
+        raise HTTPException(422, [{"loc": ["body", "licence_expiry"], "msg": "Valid to is before Valid from",
+                                   "type": "value_error"}])
+
+
 @router.get("")
 def list_agencies(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     counts = _staff_counts(db)
@@ -131,6 +143,7 @@ def add_agency(payload: AgencyIn, request: Request, db: Session = Depends(get_db
     name = payload.name.strip()
     _unique_name(db, name)
     _check_shift(db, payload.default_shift_id)
+    _check_licence_dates(payload.licence_from, payload.licence_expiry)
     a = Agency(name=name, **payload.model_dump(exclude={"name"}))
     db.add(a)
     db.commit()
@@ -150,6 +163,7 @@ def update_agency(agency_id: int, payload: AgencyUpdate, request: Request, db: S
         _unique_name(db, changes["name"], a.id)
     if "default_shift_id" in changes:
         _check_shift(db, changes["default_shift_id"])
+    _check_licence_dates(changes.get("licence_from", a.licence_from), changes.get("licence_expiry", a.licence_expiry))
     for k, v in changes.items():
         setattr(a, k, v)
     db.commit()

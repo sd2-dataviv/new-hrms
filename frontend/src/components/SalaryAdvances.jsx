@@ -100,7 +100,7 @@ function Requests({ onPay }) {
           <table className="w-full text-sm min-w-[1000px]" data-testid="advances-table">
             <thead className="table-head"><tr>
               {['Person', 'Asked on'].map((h) => <th key={h} className={th}>{h}</th>)}
-              {['Amount', 'Limit then'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
+              {['Amount', 'Limit Then'].map((h) => <th key={h} className={`${th} text-end`}>{h}</th>)}
               {['Reason', 'Status'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={th}><span className="sr-only">Actions</span></th>
             </tr></thead>

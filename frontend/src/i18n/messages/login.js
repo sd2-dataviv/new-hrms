@@ -112,9 +112,9 @@ export default {
     'login.haveAccount': 'Already have an account?',
     'login.noAccount': "Don't have an account?",
     'login.helpSignup': 'Switch to Sign in above. You can also open HR Manager from the company platform to sign in automatically.',
-    'login.helpHrSignup': 'This portal is for the HR team. Use Request access above, or ask an HR Head to add you.',
+    'login.helpHrSignup': 'This portal is for the HR team. Use Request Access above, or ask an HR Head to add you.',
     'login.helpHr': 'This portal is for the HR team. Ask an HR Head to add you.',
-    'login.helpSignupAllowed': 'Choose Create account above, or ask your HR Head to set one up for you.',
+    'login.helpSignupAllowed': 'Choose Create Account above, or ask your HR Head to set one up for you.',
     'login.helpNoSignup': 'Accounts are created by your HR Head. Ask them for your login details, or open HR Manager from the company platform to sign in automatically.',
     'login.howSignInWorks': 'How Sign-in Works',
     // Roadmap 17: sign in with a code, forgot password

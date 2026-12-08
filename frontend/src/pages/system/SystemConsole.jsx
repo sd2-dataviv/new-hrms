@@ -482,8 +482,8 @@ function Admins() {
       <div className="card overflow-x-auto">
         <table className="w-full text-sm min-w-[760px]" data-testid="sys-admins">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr>
-            <th className="px-3 py-2">Admin</th><th className="px-3 py-2">Companies</th><th className="px-3 py-2">HR access</th>
-            <th className="px-3 py-2">Status</th><th className="px-3 py-2">Last sign-in</th><th className="px-3 py-2" />
+            <th className="px-3 py-2">Admin</th><th className="px-3 py-2">Companies</th><th className="px-3 py-2">HR Access</th>
+            <th className="px-3 py-2">Status</th><th className="px-3 py-2">Last Sign-in</th><th className="px-3 py-2" />
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading && <tr><td colSpan={6} className="px-3 py-4 text-slate-500">Loading…</td></tr>}
@@ -561,7 +561,7 @@ function Roots() {
       <div className="card overflow-x-auto">
         <table className="w-full text-sm min-w-[560px]">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr>
-            <th className="px-3 py-2">Root</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Authenticator</th><th className="px-3 py-2">Last sign-in</th><th className="px-3 py-2" />
+            <th className="px-3 py-2">Root</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Authenticator</th><th className="px-3 py-2">Last Sign-in</th><th className="px-3 py-2" />
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((u) => (

@@ -42,7 +42,12 @@ function AssignForm({ employeeId, view, onClose }) {
       }
       return api.put(`/api/salary/employees/${employeeId}/structure`, body).then((r) => r.data)
     },
-    onSuccess: (d) => { toast.success(d.structure ? `On ${d.structure.name} from ${monthLabel(d.from)}` : "Back on today's rule"); refresh(); onClose() },
+    // 39 BUG-01: a later month is scheduled, so the reply still shows today's pay: name what was chosen
+    onSuccess: () => {
+      toast.success(back ? `Back on today's rule from ${monthLabel(v.from_month)}`
+        : `On ${chosen?.name || 'the structure'} from ${monthLabel(v.from_month)}${v.from_month > thisMonth() ? ' (scheduled)' : ''}`)
+      refresh(); onClose()
+    },
     onError: (e) => {
       const x = splitErrors(e, (k) => ['structure_id', 'ctc_annual', 'from_month', 'note'].includes(k) || k.startsWith('overrides.'), 'Could not save it')
       setErrs(x.fields)
@@ -274,6 +279,7 @@ export default function SalaryCard({ employeeId }) {
                 {d.history.map((h, i) => (
                   <li key={`${h.from}-${i}`} className="text-slate-700 [overflow-wrap:anywhere]">
                     <span className="font-medium text-slate-900">{monthLabel(h.from)}</span>: {h.structure}
+                    {h.from > thisMonth() && <span className="text-xs font-medium text-sky-700" data-testid="sc-history-scheduled"> · scheduled</span>}
                     {h.note ? <span className="text-slate-500"> · {h.note}</span> : null}
                     {(h.by || h.at) && <span className="text-xs text-slate-400"> · {h.by || ''}{h.by && h.at ? ', ' : ''}{h.at ? fmtDay(h.at.slice(0, 10)) : ''}</span>}
                   </li>

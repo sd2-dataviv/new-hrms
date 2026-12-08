@@ -541,7 +541,7 @@ function Records({ me }) {
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm" data-testid="gate-report">
                 <thead><tr className="text-start text-xs text-slate-500">
-                  {['Employee', 'Passes', 'Personal (min)', 'Company work (min)', 'Medical (min)', 'Not back', ''].map((h) => <th key={h} scope="col" className="px-2 py-1 text-start">{h}</th>)}
+                  {['Employee', 'Passes', 'Personal (Min)', 'Company Work (Min)', 'Medical (Min)', 'Not Back', ''].map((h) => <th key={h} scope="col" className="px-2 py-1 text-start">{h}</th>)}
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {rep.data.map((r) => (

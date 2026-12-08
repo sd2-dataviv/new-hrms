@@ -34,7 +34,7 @@ export default function SystemLogin() {
 
   const signIn = async (e) => {
     e.preventDefault()
-    const errs = checkForm({ email, password }, { email: { required: true, requiredText: 'Write your email', max: 120 }, password: { required: true, requiredText: 'Write your password' } })
+    const errs = checkForm({ email, password }, { email: { required: true, requiredText: 'Write your email', max: 120, pattern: 'email' }, password: { required: true, requiredText: 'Write your password' } })
     setErrors(errs)
     if (Object.keys(errs).length) { setError(''); focusFirstError(); return }
     setBusy(true); setError('')
