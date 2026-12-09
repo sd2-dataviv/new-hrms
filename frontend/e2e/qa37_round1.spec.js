@@ -181,6 +181,8 @@ test('leave can be booked up to the end of next year, not later', async () => {
   expect(late.status()).toBe(400)
   expect(await late.text()).toContain(`31 Dec ${next}`)
   const ok = await me.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: `${next}-12-14`, end_date: `${next}-12-14` } })
+  // 42: a year with no holidays yet waits for HR's list
+  if (ok.status() === 400) { expect(await ok.text()).toContain(`${next} holidays aren't set up`); await me.dispose(); return }
   expect(ok.status(), await ok.text()).toBe(201)
   expect((await me.put(`/api/leaves/${(await ok.json()).id}/cancel`, { data: {} })).status()).toBe(200)
   await me.dispose()

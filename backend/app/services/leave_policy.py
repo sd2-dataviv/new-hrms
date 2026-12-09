@@ -17,7 +17,7 @@ Phase 5 leave rules: short leave, comp-off, carry-forward, HR's second approval.
 """
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -54,17 +54,37 @@ def short_hours(start: time, end: time) -> float:
 
 
 def short_used(db: Session, employee_id: int, year: int, month: int, exclude_id: int | None = None) -> float:
-    """Short-leave hours already asked for (pending or approved) in that month, with personal gate passes."""
+    """Short-leave hours already asked for (pending or approved) in that month, with personal gate passes.
+    A request still waiting when its day is over gives its hours back (as a lapsed gate pass)."""
+    from sqlalchemy import or_
     first = date(year, month, 1)
     nxt = date(year + (month == 12), month % 12 + 1, 1)
     q = db.query(func.coalesce(func.sum(LeaveRequest.hours), 0.0)).filter(
         LeaveRequest.employee_id == employee_id, LeaveRequest.leave_type == "short",
-        LeaveRequest.status.in_(("pending", "pending_hr", "approved")),
+        or_(LeaveRequest.status == "approved",
+            LeaveRequest.status.in_(("pending", "pending_hr")) & (LeaveRequest.start_date >= _today_for(db, employee_id))),
         LeaveRequest.start_date >= first, LeaveRequest.start_date < nxt)
     if exclude_id:
         q = q.filter(LeaveRequest.id != exclude_id)
     from app.services.gate import personal_hours          # roadmap 33: personal gate passes share the hours
     return round(float(q.scalar() or 0) + personal_hours(db, employee_id, year, month), 2)
+
+
+def _today_for(db: Session, employee_id: int) -> date:
+    emp = db.get(Employee, employee_id)
+    tz = location_service.timezone_for(db, emp) if emp is not None else location_service.FALLBACK_TIMEZONE
+    return location_service.now_in(tz).date()
+
+
+def not_lapsed(db: Session, viewer: Employee):
+    """SQL filter: leave out short leave whose day is over (still waiting)."""
+    return or_(LeaveRequest.leave_type != "short", LeaveRequest.start_date >= _today_for(db, viewer.id))
+
+
+def short_lapsed(db: Session, req: LeaveRequest) -> bool:
+    """A short leave still waiting for a decision when its day is over."""
+    return (req.leave_type == "short" and req.status in ("pending", "pending_hr")
+            and req.start_date < _today_for(db, req.employee_id))
 
 
 def short_allowance(db: Session, employee_id: int, year: int, month: int) -> dict:
@@ -166,8 +186,10 @@ def comp_off_eligible(db: Session, employee: Employee, today: date | None = None
     if not logs:
         return []
     claimed = {c.worked_date for c in db.query(CompOffCredit).filter(CompOffCredit.employee_id == employee.id)}
+    from app.services.attendance_status import site_of
+    site = site_of(db, employee)
     holidays = {h.date: h.name for h in db.query(Holiday).filter(Holiday.date >= start, Holiday.date < today)
-                if h.location_id is None or h.location_id == employee.location_id}
+                if h.location_id is None or h.location_id == site}
     shifts = ShiftResolver(db).prefetch([employee.id])
     out = []
     for log in logs:

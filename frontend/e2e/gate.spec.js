@@ -38,6 +38,10 @@ test('a gate pass: asked, approved, out and in at the desk', async ({ page, logi
   page.on('pageerror', (e) => errors.push(e.message))
   const out = ist(10).time
   const back = ist(70).time
+  // 42: only inside Alice's shift on a working day (no weekly off, holiday or leave)
+  const probe = await alice.post('/api/gate/passes', { data: { kind: 'official', out_time: out, back_time: back, reason: 'Probe' } })
+  if (probe.status() === 201) await alice.post(`/api/gate/passes/${(await probe.json()).id}/cancel`)
+  test.skip(probe.status() === 422, `not a working time for Alice now: ${await probe.text()}`)
   await loginAs('alice', '/gate')
   await expect(page.getByTestId('gate-allowance')).toContainText('Short-leave hours this month')
   await page.getByTestId('gate-kind-official').check()
@@ -103,7 +107,7 @@ test('visitors: registered at the desk, allowed by the host, in and out; an invi
   await page.getByTestId(`gate-vout-${vid}`).click()
   await expect(list.getByTestId(`gate-vstatus-${vid}`)).toHaveText('Left')
 
-  const inv = await (await alice.post('/api/gate/visitors/invite', { data: { name: 'E2E Invited', location_id: site.id } })).json()
+  const inv = await (await alice.post('/api/gate/visitors/invite', { data: { name: 'E2E Invited', purpose: 'Supplier meeting', location_id: site.id } })).json()
   expect(inv.code).toMatch(/^\d{6}$/)
   await page.getByTestId('gate-code').fill(inv.code)
   await page.getByTestId('gate-code-check').click()

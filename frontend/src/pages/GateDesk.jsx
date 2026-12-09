@@ -99,6 +99,7 @@ function Register({ site }) {
     })
     if (!errs.phone && phoneProblem(f.phone)) errs.phone = phoneProblem(f.phone)
     if (!errs.id_last4 && f.id_last4 && f.id_last4.replace(/[^A-Za-z0-9]/g, '').length < 4) errs.id_last4 = 'The last 4 letters or digits of the ID, or leave it empty'
+    for (const k of ['name', 'company', 'purpose', 'vehicle']) if (!errs[k] && /[<>]/.test(f[k])) errs[k] = "Can't contain < or >"
     if (!host) errs.host_id = 'Choose who they are meeting'
     if (photo && photo.size > 5 * 1024 * 1024) errs.photo = 'The photo is over 5 MB'
     else if (photo && !/^image\/(jpeg|png|webp)$/.test(photo.type)) errs.photo = 'A JPG, PNG or WebP photo'

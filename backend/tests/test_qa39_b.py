@@ -254,7 +254,7 @@ def test_material_pass_zero_quantity(db):
 
 def test_overtime_more_than_31_days_ahead(db):
     ravi = make_employee(db, "Ravi")
-    body = ot_router.OvertimeIn(date=TODAY + timedelta(days=40), hours=2)
+    body = ot_router.OvertimeIn(date=TODAY + timedelta(days=40), hours=2, reason="Stock count")
     e = raises(ot_router.ask_overtime, body, None, db, ravi)
     assert e.status_code == 400 and "31 days" in e.detail
 

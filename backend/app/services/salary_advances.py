@@ -149,7 +149,8 @@ def earned(db: Session, emp: Employee, on: date) -> dict:
     fields, _ = payroll_service.calculate(db, emp, on.month, on.year)
     adv_loans = {a.loan_id for a in _taken(db, emp.id, on.year, on.month) if a.loan_id}
     own = round(sum(amt for lid, amt in (fields.get("_loan_recoveries") or []) if lid in adv_loans), 2)
-    net = round(float(fields.get("net_salary") or 0) + own, 2)
+    paid_back = round(float(fields.get("reimbursement") or 0), 2)   # 42: expense claims aren't earned pay
+    net = round(float(fields.get("net_salary") or 0) + own - paid_back, 2)
     return {"net": max(0.0, net), "gross": round(float(fields.get("gross_salary") or 0), 2),
             "paid_days": fields.get("paid_days"), "days_in_month": fields.get("days_in_month"),
             "deductions": round(float(fields.get("gross_salary") or 0) - net, 2),
@@ -173,6 +174,8 @@ def available(db: Session, emp: Employee, exclude: int | None = None, on: date |
         e = earned(db, emp, on)
     except ValueError:                                    # no attendance this month yet
         return {**out, "why_not": "No pay earned yet this month (no attendance)"}
+    if e["gross"] <= 0 and float(e.get("paid_days") or 0) > 0:     # days worked, no pay: no salary set
+        return {**out, "earned": e, "why_not": "Your salary isn't set up yet: ask HR"}
     used = round(sum(_amount(a) for a in taken), 2)
     room = min(e["net"] * float(s["share"]) / 100, float(s["cap"])) - used
     can = _floor(room, s["currency"])

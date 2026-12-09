@@ -188,6 +188,8 @@ def muster_code(st: attendance_status.DayStatus) -> str:
             code = f"{code}½/LOP½"
     if st.half_leave and st.leave:
         code = f"{_leave_code(st.leave)}½" + (f"/{CODES.get(st.status, '')}" if st.status in CODES else "")
+    if getattr(st.leave, "parts", ()) and st.status == st.leave:          # 42: two half leaves
+        code = "/".join(f"{_leave_code(p) if str(p) != attendance_status.UNPAID_LEAVE else 'LOP'}½" for p in st.leave.parts)
     return code
 
 

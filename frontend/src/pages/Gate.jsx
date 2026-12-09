@@ -88,6 +88,7 @@ function PassForm({ me }) {
       if (mins <= 0) mins += 1440
       if (mins < 10 || mins > 8 * 60) errs.back_time = 'Between 10 minutes and 8 hours out'
     }
+    if (!errs.reason && /[<>]/.test(f.reason)) errs.reason = "Can't contain < or >"
     setFormError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     send.mutate()
@@ -228,11 +229,12 @@ function InviteForm({ me }) {
     e.preventDefault()
     const errs = checkForm(f, {
       name: { required: true, label: t('gate.v.name'), min: 2, max: 100 },
-      company: { max: 120 }, purpose: { max: 200 }, vehicle: { max: 20 }, phone: { max: 20 },
+      company: { max: 120 }, purpose: { required: true, label: t('gate.v.purpose'), min: 3, max: 200 }, vehicle: { max: 20 }, phone: { max: 20 },
       people: { label: t('gate.v.people'), integer: true, minNum: 1, maxNum: 50 },
       expected_on: { required: true, label: t('gate.v.date'), minDate: me.today, maxDate: plusDays(me.today, 60), minDateText: 'Today or a day in the next 60 days', maxDateText: 'Today or a day in the next 60 days' },
     })
     if (!errs.phone && phoneProblem(f.phone)) errs.phone = phoneProblem(f.phone)
+    for (const k of ['name', 'company', 'purpose', 'vehicle']) if (!errs[k] && /[<>]/.test(f[k])) errs[k] = "Can't contain < or >"
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     send.mutate()
   }
@@ -250,7 +252,7 @@ function InviteForm({ me }) {
         {input('name', t('gate.v.name'), { maxLength: 100, required: true })}
         {input('phone', t('gate.v.phone'), { maxLength: 20, inputMode: 'tel' })}
         {input('company', t('gate.v.company'), { maxLength: 120 })}
-        {input('purpose', t('gate.v.purpose'), { maxLength: 200 })}
+        {input('purpose', t('gate.v.purpose'), { maxLength: 200, required: true })}
         {input('people', t('gate.v.people'), { type: 'number', min: 1, max: 50, step: 1, inputMode: 'numeric' })}
         {input('vehicle', t('gate.v.vehicle'), { maxLength: 20 })}
         <div>
@@ -363,11 +365,12 @@ function MaterialForm({ me }) {
       ...(f.kind === 'returnable' ? { expected_back: { required: true, label: t('gate.m.back_by'), minDate: me.today, minDateText: 'Not in the past', maxDate: plusDays(me.today, 366), maxDateText: 'Within a year from today' } } : {}),
     })
     f.items.forEach((it, i) => {
-      const d = checkField(it.description, { required: true, label: t('gate.m.item'), max: 200 })
+      const d = checkField(it.description, { required: true, label: t('gate.m.item'), max: 200 }) || (/[<>]/.test(it.description) ? "Can't contain < or >" : '')
       if (d) errs[`items.${i}.description`] = d
       const q = checkField(it.qty, { required: true, label: t('gate.m.qty'), number: true, maxNum: 1_000_000 }) || (Number(it.qty) <= 0 ? 'More than 0' : '')
       if (q) errs[`items.${i}.qty`] = q
     })
+    for (const k of ['purpose', 'party', 'carrier', 'vehicle']) if (!errs[k] && /[<>]/.test(f[k] || '')) errs[k] = "Can't contain < or >"
     setFormError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     send.mutate()
@@ -510,9 +513,10 @@ function Records({ me }) {
   const isHR = me.is_hr
   const [f, setF] = useState({ kind: 'passes', start: '', end: today(), location_id: '', status: '', over: false })
   const [month, setMonth] = useState(today().slice(0, 7))
-  const params = { ...f, start: f.start || undefined, location_id: f.location_id || undefined, status: f.status || undefined, over: f.over || undefined }
+  const params = { ...f, start: f.start || undefined, end: f.end || undefined, location_id: f.location_id || undefined, status: f.status || undefined, over: f.over || undefined }
+  const badRange = f.kind !== 'material' && !!f.start && !!f.end && f.start > f.end
   const q = useQuery({
-    queryKey: ['gate-records', params],
+    queryKey: ['gate-records', params], enabled: !badRange,
     queryFn: () => api.get('/api/gate/records', { params }).then((r) => ({ rows: r.data, total: Number(r.headers?.['x-total-count']) || r.data.length })),
   })
   const rep = useQuery({
@@ -526,20 +530,25 @@ function Records({ me }) {
         {isHR && (
           <div><label htmlFor="gr-kind" className="label">Records</label>
             <select id="gr-kind" className="input" value={f.kind} onChange={set('kind')} data-testid="gate-records-kind">
-              <option value="passes">Gate passes</option><option value="visitors">Visitors</option><option value="material">Material passes</option>
+              <option value="passes">Gate Passes</option><option value="visitors">Visitors</option><option value="material">Material Passes</option>
             </select></div>
         )}
-        {f.kind !== 'material' && <div><label htmlFor="gr-start" className="label">From</label><input id="gr-start" type="date" className="input" value={f.start} onChange={set('start')} /></div>}
-        {f.kind !== 'material' && <div><label htmlFor="gr-end" className="label">To</label><input id="gr-end" type="date" className="input" value={f.end} onChange={set('end')} /></div>}
+        {f.kind !== 'material' && (
+          <div><label htmlFor="gr-start" className="label">From</label>
+            <input id="gr-start" type="date" className="input" max={f.end || undefined} value={f.start} onChange={set('start')} {...errProps('gr-start', badRange ? 'On or before the To date' : undefined)} data-testid="gate-records-start" />
+            <FieldError id="gr-start-error" text={badRange ? 'On or before the To date' : undefined} /></div>
+        )}
+        {f.kind !== 'material' && <div><label htmlFor="gr-end" className="label">To</label><input id="gr-end" type="date" className="input" min={f.start || undefined} value={f.end} onChange={set('end')} /></div>}
         <div><label htmlFor="gr-site" className="label">Site</label>
           <select id="gr-site" className="input" value={f.location_id} onChange={set('location_id')}>
             <option value="">All</option>{me.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select></div>
         <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0"><input type="checkbox" checked={f.over} onChange={set('over')} data-testid="gate-records-over" />
-          {f.kind === 'material' ? 'Late only' : 'Past short-leave hours only'}</label>
+          {f.kind === 'material' ? 'Late Only' : 'Past Short-Leave Hours Only'}</label>
       </div>
       <section className="card p-4">
-        {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : !q.data.rows.length ? <EmptyState icon={ClipboardList} title="Nothing in This Period" text="Change the dates or the site to see more." compact /> : (
+        {badRange ? <EmptyState icon={ClipboardList} title="Check the Dates" text="The From date is after the To date." compact />
+          : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : q.isLoading || !q.data ? <LoadingSpinner /> : !q.data.rows.length ? <EmptyState icon={ClipboardList} title="Nothing in This Period" text="Change the dates or the site to see more." compact /> : (
           <>
             {q.data.total > q.data.rows.length && (
               <p className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-2" role="status" data-testid="gate-records-capped">

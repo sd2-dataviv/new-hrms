@@ -118,7 +118,8 @@ function CheckinForm({ o, onSaved }) {
 function KrForm({ o, kr, onDone }) {
   const refresh = useRefresh('okr')
   const [f, setF] = useState({ title: kr?.title || '', target_value: kr ? String(kr.target_value) : '', unit: kr?.unit || '',
-    weight: kr ? String(kr.weight) : '1', due_date: kr?.due_date || '' })
+    weight: kr ? String(kr.weight) : '1', due_date: kr?.due_date || '', lower_is_better: !!kr?.lower_is_better,
+    start_value: kr?.start_value != null ? String(kr.start_value) : '' })
   const [errors, setErrors] = useState({})
   const base = `kr-${kr?.id || 'new'}`
   const idOf = (k) => `${base}-${k}`
@@ -127,10 +128,10 @@ function KrForm({ o, kr, onDone }) {
     mutationFn: (body) => (kr ? api.put(`/api/okrs/key-results/${kr.id}`, body) : api.post(`/api/okrs/${o.id}/key-results`, body)).then((r) => r.data),
     onSuccess: () => { toast.success(kr ? 'Key result saved' : 'Key result added'); refresh(); onDone() },
     onError: (e) => {
-      const x = splitErrors(e, ['title', 'target_value', 'unit', 'weight', 'due_date'], 'Could not save the key result')
+      const x = splitErrors(e, ['title', 'start_value', 'target_value', 'unit', 'weight', 'due_date'], 'Could not save the key result')
       setErrors({ ...x.fields, _form: x.text })
       toast.error(x.toast)
-      focusFirst(x.fields, ['title', 'target_value', 'weight', 'due_date'], idOf)
+      focusFirst(x.fields, ['title', 'start_value', 'target_value', 'weight', 'due_date'], idOf)
     },
   })
   const submit = (e) => {
@@ -138,11 +139,16 @@ function KrForm({ o, kr, onDone }) {
     const errs = {}
     const t = checkField(f.title, { required: true, min: 3, max: 200, requiredText: 'What will you measure?' })
     if (t) errs.title = t
-    if (!(Number(f.target_value) > 0)) errs.target_value = 'A number above 0'
+    if (f.lower_is_better) {
+      if (f.target_value === '' || !(Number(f.target_value) >= 0)) errs.target_value = '0 or more'
+      else if (!(Number(f.start_value) > Number(f.target_value))) errs.start_value = 'A number above the target'
+    } else if (!(Number(f.target_value) > 0)) errs.target_value = 'A number above 0'
     if (!(Number(f.weight) > 0 && Number(f.weight) <= 10)) errs.weight = 'More than 0, up to 10'
-    if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, ['title', 'target_value', 'weight'], idOf); return }
+    if (f.due_date && ((o.start_date && f.due_date < o.start_date) || (o.end_date && f.due_date > o.end_date))) errs.due_date = "Within the objective's period"
+    if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, ['title', 'start_value', 'target_value', 'weight', 'due_date'], idOf); return }
     save.mutate({ title: f.title.trim(), target_value: Number(f.target_value), unit: f.unit.trim() || null, weight: Number(f.weight),
-      due_date: f.due_date || null })
+      due_date: f.due_date || null, lower_is_better: f.lower_is_better,
+      ...(f.lower_is_better ? { start_value: Number(f.start_value) } : {}) })
   }
   return (
     <form onSubmit={submit} noValidate className="rounded-lg border border-brand-200 bg-brand-50/30 p-3 space-y-2" data-testid={`${base}-form`}>
@@ -152,8 +158,14 @@ function KrForm({ o, kr, onDone }) {
           onChange={(e) => set('title', e.target.value)} data-testid={`${base}-title`} {...errProps(idOf('title'), errors.title)} />
         <FieldError id={`${idOf('title')}-error`} text={errors.title} />
       </div>
+      <label className="flex items-center gap-2 text-sm text-slate-700 min-h-11 sm:min-h-0">
+        <input type="checkbox" checked={f.lower_is_better} onChange={(e) => { set('lower_is_better', e.target.checked); setErrors((x) => ({ ...x, start_value: undefined, target_value: undefined })) }}
+          data-testid={`${base}-lower`} />
+        Lower Is Better <span className="text-xs text-slate-500">(e.g. defects down to 0)</span>
+      </label>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {[['target_value', 'Target', 'decimal'], ['unit', 'Unit'], ['weight', 'Weight', 'decimal']].map(([k, label, mode]) => (
+        {[...(f.lower_is_better ? [['start_value', 'Start Value', 'decimal']] : []), ['target_value', 'Target', 'decimal'], ['unit', 'Unit'],
+          ['weight', 'Weight', 'decimal']].map(([k, label, mode]) => (
           <div key={k}>
             <label htmlFor={idOf(k)} className="text-xs text-slate-600">{label}</label>
             <input id={idOf(k)} className="input min-h-11" value={f[k]} inputMode={mode} dir={mode ? 'ltr' : undefined} maxLength={k === 'unit' ? 30 : 12}
@@ -165,6 +177,7 @@ function KrForm({ o, kr, onDone }) {
         <div>
           <label htmlFor={idOf('due_date')} className="text-xs text-slate-600">Due</label>
           <input id={idOf('due_date')} type="date" className="input min-h-11" value={f.due_date} onChange={(e) => set('due_date', e.target.value)}
+            min={o.start_date || undefined} max={o.end_date || undefined}
             {...errProps(idOf('due_date'), errors.due_date)} />
           <FieldError id={`${idOf('due_date')}-error`} text={errors.due_date} />
         </div>
@@ -212,6 +225,7 @@ function KrRow({ o, k }) {
       <ProgressBar value={k.progress} label={`Progress of ${k.title}`} testid={`okr-kr-progress-${k.id}`} />
       <p className="text-xs text-slate-500">
         <span dir="ltr" data-testid={`okr-kr-value-${k.id}`}>{fmtNum(k.current_value)} / {fmtNum(k.target_value)}</span> {k.unit || ''}
+        {k.lower_is_better ? ` · lower is better, from ${fmtNum(k.start_value)}` : ''}
         {' · '}weight {fmtNum(k.weight)}{k.due_date ? ` · due ${fmtDay(k.due_date)}` : ''}{k.is_overdue ? ' · overdue' : ''}
       </p>
     </li>

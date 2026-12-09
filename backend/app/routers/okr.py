@@ -59,6 +59,8 @@ class KeyResultIn(BaseModel):
     category: Optional[str] = None
     target_value: Optional[float] = None
     current_value: Optional[float] = None
+    lower_is_better: Optional[bool] = None
+    start_value: Optional[float] = None
     unit: Optional[str] = Field(None, max_length=30)
     weight: Optional[float] = None
     due_date: Optional[date] = None

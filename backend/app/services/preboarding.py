@@ -221,6 +221,8 @@ def check_section(db: Session, c: Candidate, key: str, d: dict) -> dict:
                     errors.append(_err("national_id", "This ID number does not look right for this country"))
             out["national_id"] = nid or None
             vexp = _date(d, "visa_expiry", "Visa expiry", errors, required=False)
+            if vexp and vexp < date.today():
+                errors.append(_err("visa_expiry", "This visa has expired: leave it empty if a new one is being made"))
             out.update(visa_no=str(d.get("visa_no") or "").strip()[:30] or None,
                        visa_expiry=vexp.isoformat() if vexp else None)
     elif key == "nominees":

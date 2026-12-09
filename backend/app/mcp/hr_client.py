@@ -9,6 +9,21 @@ BASE_URL = os.getenv("HR_API_BASE_URL", "http://localhost:8020/api")
 TIMEOUT = httpx.Timeout(60.0)
 
 
+def _plain(detail) -> str:
+    """42: a field error list as "login_time: Enter at least one time", not a raw JSON dump."""
+    if not isinstance(detail, list):
+        return str(detail)
+    out = []
+    for x in detail:
+        if not isinstance(x, dict):
+            out.append(str(x))
+            continue
+        where = ".".join(str(p) for p in (x.get("loc") or []) if p not in ("body", "query", "path"))
+        msg = str(x.get("msg", "")).replace("Value error, ", "")
+        out.append(f"{where}: {msg}" if where else msg)
+    return "; ".join(out)
+
+
 class HRClient:
     """Thin async wrapper over the HR REST API.
 
@@ -29,7 +44,7 @@ class HRClient:
         if response.is_success:
             return
         try:
-            detail = response.json().get("detail", response.text)
+            detail = _plain(response.json().get("detail", response.text))
         except Exception:
             detail = response.text
         raise Exception(

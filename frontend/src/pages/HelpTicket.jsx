@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Send, Loader2, Paperclip, StickyNote, UserCheck, PlayCircle, PauseCircle, CheckCircle2, RotateCcw, Undo2, Star, EyeOff,
-  CalendarClock, Info, MessageSquare,
+  CalendarClock, Info, MessageSquare, Zap,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -17,7 +17,7 @@ import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError, ReceiptViewer } from '../components/expenseCommon'
 import {
   useHelpRefresh, CategoryIcon, TicketStatusBadge, BreachBadges, dueLine, breached, isActive, personLine, FilePicker, fetchHelpFile, sizeText,
-  RATING_LABELS, useHelpText,
+  RATING_LABELS, PRIORITIES, useHelpText,
 } from '../components/helpCommon'
 
 /* Phase 14 B: one helpdesk ticket, /help/tickets/:id, for both sides.
@@ -49,12 +49,14 @@ const EVENTS = [
   [/^In progress$/, 'help.ev.in_progress'],
   [/^Rated (\d) of 5$/, 'help.ev.rated', 'n'],
   [/^Closed: no reply in (\d+) days$/, 'help.ev.auto_closed', 'n'],
+  [/^Priority changed to (Low|Normal|High|Urgent)$/, 'help.ev.priority', 'prio'],
 ]
 function eventText(body, t) {
   for (const [re, key, arg] of EVENTS) {
     const m = re.exec(body || '')
     if (!m) continue
     if (arg === 'note') return m[1] ? `${t(key)}: ${m[1]}` : t(key)
+    if (arg === 'prio') return t(key, { prio: m[1] === 'Urgent' ? t('help.urgent') : t(`help.prio.${m[1].toLowerCase()}`) })
     return t(key, arg ? { [arg]: m[1] } : undefined)
   }
   return body
@@ -220,6 +222,17 @@ function TeamActions({ t, me }) {
   const [who, setWho] = useState(t.assignee ? String(t.assignee.id) : '')
   const [assignErr, setAssignErr] = useState('')
   const [error, setError] = useState('')
+  const [prio, setPrio] = useState(t.priority || 'normal')
+  const [prioErr, setPrioErr] = useState('')
+  const priority = useMutation({
+    mutationFn: (p) => api.post(`/api/help/tickets/${t.id}/priority`, { priority: p }).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setPrioErr(''); setError(''); setPrio(data?.priority || prio); toast.success('Priority changed') },
+    onError: (e) => {
+      const r = splitErrors(e, ['priority'], 'Could not change the priority')
+      setPrioErr(r.fields.priority || ''); setError(r.text); toast.error(r.toast)
+      if (r.fields.priority) focusFirstError()
+    },
+  })
   const assign = useMutation({
     mutationFn: (id) => api.post(`/api/help/tickets/${t.id}/assign`, { assignee_id: id }).then((r) => r.data),
     onSuccess: (data) => {
@@ -241,7 +254,7 @@ function TeamActions({ t, me }) {
     },
     onError: (e) => { const msg = errorText(e, 'Could not change the status'); setError(msg); toast.error(msg) },
   })
-  const busy = assign.isPending || status.isPending
+  const busy = assign.isPending || status.isPending || priority.isPending
   const meHandler = handlers.some((h) => h.id === me)
   const current = t.assignee ? String(t.assignee.id) : ''
   const options = t.assignee && !handlers.some((h) => h.id === t.assignee.id) ? [t.assignee, ...handlers] : handlers
@@ -268,6 +281,22 @@ function TeamActions({ t, me }) {
             )}
           </div>
           <FieldError id="tk-assignee-error" text={assignErr} />
+        </div>
+      )}
+      {can.priority && (
+        <div className="space-y-1.5">
+          <label htmlFor="tk-priority" className="label">Priority</label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <select id="tk-priority" className="input min-h-11 sm:min-h-0 sm:max-w-xs" value={prio} disabled={busy} data-testid="tk-priority"
+              onChange={(e) => { setPrio(e.target.value); setPrioErr('') }} {...errProps('tk-priority', prioErr)}>
+              {PRIORITIES.map(([k, label]) => <option key={k} value={k}>{k === 'urgent' ? 'Urgent' : label}</option>)}
+            </select>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy || prio === t.priority}
+              onClick={() => priority.mutate(prio)} data-testid="tk-priority-save">
+              {priority.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Zap size={15} aria-hidden="true" />} Change Priority
+            </button>
+          </div>
+          <FieldError id="tk-priority-error" text={prioErr} />
         </div>
       )}
       {(can.status || can.solve) && (
@@ -484,7 +513,7 @@ export default function HelpTicket() {
         <h1 id="tk-title" className="page-title break-words">{t.subject}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
           <span className="inline-flex items-center gap-1.5" data-testid="ticket-category"><CategoryIcon icon={t.category?.icon} size={14} /> {t.category?.name}</span>
-          <span>{t.priority === 'urgent' ? tr('help.urgent') : tr('help.prio_normal')}</span>
+          <span>{t.priority === 'urgent' ? tr('help.urgent') : t.priority === 'low' || t.priority === 'high' ? tr(`help.prio.${t.priority}`) : tr('help.prio_normal')}</span>
           {team && (
             <span className="inline-flex items-center gap-1 min-w-0 break-words" data-testid="ticket-person">
               {!t.employee && <EyeOff size={14} aria-hidden="true" />}
@@ -538,7 +567,7 @@ export default function HelpTicket() {
 
       {mine && can.rate && <RateBox t={t} />}
       {(can.reply || (team && can.note)) && <ReplyBox t={t} team={team} />}
-      {team && (can.assign || can.status || can.solve) && <TeamActions key={t.assignee?.id || 'none'} t={t} me={me} />}
+      {team && (can.assign || can.status || can.solve || can.priority) && <TeamActions key={`${t.assignee?.id || 'none'}-${t.priority}`} t={t} me={me} />}
       {team && can.reopen && (
         <section className="card p-4 space-y-2" aria-label="Reopen">
           {teamReopen ? <ReopenBox t={t} mine={false} onClose={() => setTeamReopen(false)} /> : (

@@ -125,6 +125,7 @@ test('invite: the visitor\'s language; only the host\'s own sites', async ({ pag
   const options = await page.getByTestId('gate-invite-site').locator('option').evaluateAll((els) => els.map((e) => Number(e.value)))
   expect(options.every((id) => own.has(id))).toBe(true)
   await page.getByTestId('gate-invite-name').fill('Lang Guest')
+  await page.getByTestId('gate-invite-purpose').fill('Supplier meeting')
   await page.getByTestId('gate-invite-language').selectOption('hi')
   await page.getByTestId('gate-invite-send').click()
   await expect.poll(() => posts.length).toBe(1)

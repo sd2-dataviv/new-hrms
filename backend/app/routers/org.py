@@ -762,6 +762,15 @@ def add_document(employee_id: int, payload: DocIn, request: Request, db: Session
     _same_number(db, payload, emp.id)
     d = EmployeeIdDocument(employee_id=emp.id, **payload.model_dump(), created_by=current_user.id)
     db.add(d)
+    db.flush()
+    from app.services.vault import replaces
+    for o in (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == emp.id, EmployeeIdDocument.kind == d.kind,
+                                                  EmployeeIdDocument.superseded == False).all()):  # noqa: E712
+        if replaces(d, o) and o.expiry_date and d.expiry_date:      # the later expiry is the current one
+            if o.expiry_date < d.expiry_date:
+                o.superseded = True
+            elif d.expiry_date < o.expiry_date:
+                d.superseded = True                                  # an old one, added as history
     db.commit()
     db.refresh(d)
     log_action(db, "id_document_added", current_user.id, {"employee": emp.email, "kind": d.kind,
@@ -811,6 +820,7 @@ def expiring(days: int = Query(90, ge=1, le=365), db: Session = Depends(get_db),
     rows = (db.query(EmployeeIdDocument, Employee)
             .join(Employee, Employee.id == EmployeeIdDocument.employee_id)
             .filter(Employee.is_active == True, EmployeeIdDocument.expiry_date.isnot(None),  # noqa: E712
+                    EmployeeIdDocument.superseded == False, EmployeeIdDocument.status != "rejected",  # noqa: E712
                     EmployeeIdDocument.expiry_date <= today + timedelta(days=days))
             .order_by(EmployeeIdDocument.expiry_date).all())
     return [{**_doc_view(d, today, full=False), "employee_name": e.name, "employee_email": e.email}
@@ -824,6 +834,7 @@ def expired_work_permits(db: Session, employee_ids: list[int], on: date) -> dict
     out = {}
     for d in (db.query(EmployeeIdDocument)
               .filter(EmployeeIdDocument.employee_id.in_(employee_ids), EmployeeIdDocument.kind.in_(WORK_AUTH_KINDS),
+                      EmployeeIdDocument.superseded == False, EmployeeIdDocument.status != "rejected",  # noqa: E712
                       EmployeeIdDocument.expiry_date.isnot(None), EmployeeIdDocument.expiry_date < on)):
         out.setdefault(d.employee_id, f"{ID_DOCUMENT_LABELS[d.kind]} expired {d.expiry_date:%d %b %Y}")
     return out

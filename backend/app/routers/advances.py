@@ -7,16 +7,16 @@ Pay HR:      GET /advances?status&year&month    POST /advances/{id}/approve {amo
              POST /advances/{id}/paid-outside {note}    GET /advances/outstanding    GET /advances/not-computed?year&month
              GET/PUT /advances/settings?entity_id
 """
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_pay_hr
 from app.core.params import Month, Year
-from app.models.advance import SalaryAdvance
+from app.models.advance import STATUSES, SalaryAdvance
 from app.models.employee import Employee
 from app.services import salary_advances as svc
 
@@ -90,7 +90,8 @@ def cancel(aid: int, db: Session = Depends(get_db), current_user: Employee = Dep
 
 
 @router.get("")
-def listing(status: Optional[str] = None, year: Optional[int] = None, month: Optional[int] = None,
+def listing(status: Optional[Literal[STATUSES]] = None, year: Optional[int] = Query(None, ge=2000, le=2100),
+            month: Optional[int] = Query(None, ge=1, le=12),
             db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
     return svc.listing(db, status, year, month)
 

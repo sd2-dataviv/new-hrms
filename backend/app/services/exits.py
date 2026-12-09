@@ -148,6 +148,12 @@ def resign(db: Session, emp: Employee, reason_code: str | None, reason: str | No
     if requested_last_day is not None and requested_last_day > earliest + timedelta(days=LAST_DAY_SLACK):
         raise _err("requested_last_day", f"At most {LAST_DAY_SLACK} days after the notice ends "
                                          f"({earliest + timedelta(days=LAST_DAY_SLACK):%d %b %Y})")
+    text = (reason or "").strip()
+    if not reason_code and len(text) < 5:                 # 42: a stray request doesn't start an exit
+        raise _err("reason" if text else "reason_code",
+                   "Write a little more (5+ characters)" if text else "Choose a reason or write one")
+    if reason_code == "other" and len(text) < 5:
+        raise _err("reason", "Say what the other reason is (5+ characters)")
     case = ExitCase(employee_id=emp.id, kind="resignation", started_by="employee", reason_code=reason_code,
                     reason=(reason or "").strip()[:2000] or None, status="requested", notice_days=days,
                     requested_last_day=requested_last_day or earliest, earliest_last_day=earliest,

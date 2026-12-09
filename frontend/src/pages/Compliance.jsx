@@ -81,7 +81,7 @@ function Overtime({ isHR }) {
   const OT_RULES = {
     employee_id: { required: true, requiredText: 'Pick the employee' },
     date: { required: true, label: 'Date', maxDate: isoDaysFromToday(31), maxDateText: 'Overtime can be asked at most 31 days ahead' },
-    hours: { required: true, label: 'Hours', maxNum: 12 }, reason: { max: 300 },
+    hours: { required: true, label: 'Hours', maxNum: 12 }, reason: { required: true, label: 'Reason', min: 3, max: 300 },
   }
   const submitOt = (e) => {
     e.preventDefault()
@@ -105,7 +105,7 @@ function Overtime({ isHR }) {
             placeholder="Select…" optionLabel={(p) => p.name} {...invalidProps('ot-emp', errs.employee_id)} /><FieldMsg id="ot-emp" text={errs.employee_id} /></div>
         <div><label className="label label-req" htmlFor="ot-date">Date</label><input id="ot-date" type="date" className="input" max={isoDaysFromToday(31)} value={form.date} onChange={setOt('date')} {...invalidProps('ot-date', errs.date)} /><FieldMsg id="ot-date" text={errs.date} /></div>
         <div><label className="label label-req" htmlFor="ot-hours">Hours</label><input id="ot-hours" type="number" inputMode="decimal" step="0.5" min="0.5" max="12" className="input" value={form.hours} onChange={setOt('hours')} {...invalidProps('ot-hours', errs.hours)} /><FieldMsg id="ot-hours" text={errs.hours} /></div>
-        <div><label className="label" htmlFor="ot-reason">Reason</label><input id="ot-reason" className="input" maxLength={300} placeholder="e.g. urgent dispatch" value={form.reason} onChange={setOt('reason')} {...invalidProps('ot-reason', errs.reason)} /><FieldMsg id="ot-reason" text={errs.reason} /></div>
+        <div><label className="label label-req" htmlFor="ot-reason">Reason</label><input id="ot-reason" className="input" maxLength={300} placeholder="e.g. urgent dispatch" value={form.reason} onChange={setOt('reason')} {...invalidProps('ot-reason', errs.reason)} /><FieldMsg id="ot-reason" text={errs.reason} /></div>
         <button type="submit" className="btn-primary md:mt-6" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Approve</button>
       </form>
       <div className="flex items-center gap-2 text-sm">

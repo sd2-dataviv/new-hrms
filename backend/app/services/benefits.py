@@ -888,6 +888,24 @@ def dependant_view(d: Dependant, on: date | None = None) -> dict:
             "is_active": d.is_active}
 
 
+ONE_EACH = ("father", "mother", "father_in_law", "mother_in_law")
+
+
+def _same_person(a: Dependant, name: str, dob) -> bool:
+    same = " ".join((a.name or "").split()).casefold() == " ".join((name or "").split()).casefold()
+    return same and a.date_of_birth == dob
+
+
+def _no_repeat(db: Session, emp_id: int, d: Dependant) -> None:
+    """42: the same person twice, or a second father, mother or in-law, is a 409."""
+    others = db.query(Dependant).filter(Dependant.employee_id == emp_id, Dependant.is_active == True,  # noqa: E712
+                                        Dependant.id != (d.id or 0)).all()
+    if any(_same_person(o, d.name, d.date_of_birth) for o in others):
+        raise HTTPException(409, f"{d.name} is listed already")
+    if d.relation in ONE_EACH and any(o.relation == d.relation for o in others):
+        raise HTTPException(409, f"A {RELATIONS[d.relation].lower()} is listed already")
+
+
 def save_dependant(db: Session, emp: Employee, data: dict, d: Dependant | None = None) -> Dependant:
     new = d is None
     d = d or Dependant(employee_id=emp.id)
@@ -895,6 +913,11 @@ def save_dependant(db: Session, emp: Employee, data: dict, d: Dependant | None =
         name = " ".join(str(data.get("name") or "").split())[:120]
         if len(name) < 2:
             raise _err(["name"], "Their name")
+        from app.schemas.employee import check_person_name
+        try:
+            check_person_name(name)                        # 42: no < > or a formula, as for an employee
+        except ValueError as e:
+            raise _err(["name"], str(e)) from None
         d.name = name
     if new or "relation" in data:
         if data.get("relation") not in RELATIONS:
@@ -920,6 +943,8 @@ def save_dependant(db: Session, emp: Employee, data: dict, d: Dependant | None =
             Dependant.employee_id == emp.id, Dependant.relation == "spouse", Dependant.is_active == True,  # noqa: E712
             Dependant.id != (d.id or 0)).first():
         raise _err(["relation"], "You have a spouse listed already")
+    if d.is_active is not False:
+        _no_repeat(db, emp.id, d)
     if d.relation == "child" and d.date_of_birth and (age_on(d.date_of_birth, date.today()) or 0) > DEFAULT_DEPENDANTS["child_age"]:
         raise _err(["date_of_birth"], f"Children up to {DEFAULT_DEPENDANTS['child_age']} years")
     if new:
@@ -986,12 +1011,16 @@ def from_preboarding(db: Session, emp: Employee, nominees: list[dict]) -> int:
     words = {"wife": "spouse", "husband": "spouse", "spouse": "spouse", "son": "child", "daughter": "child",
              "child": "child", "father": "father", "mother": "mother", "father-in-law": "father_in_law",
              "mother-in-law": "mother_in_law"}
-    n = 0
+    n, added = 0, []
     for r in nominees or []:
         rel = words.get(str(r.get("relation") or "").strip().lower())
         if rel and r.get("name"):
-            db.add(Dependant(employee_id=emp.id, name=str(r["name"])[:120], relation=rel,
-                             date_of_birth=_d(r.get("dob"))))
+            d = Dependant(employee_id=emp.id, name=str(r["name"])[:120], relation=rel, date_of_birth=_d(r.get("dob")))
+            if any(_same_person(a, d.name, d.date_of_birth) or (rel in ONE_EACH + ("spouse",) and a.relation == rel)
+                   for a in added):
+                continue                                  # 42: the same rules as the form
+            db.add(d)
+            added.append(d)
             n += 1
     if n:
         db.commit()

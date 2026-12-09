@@ -280,6 +280,9 @@ function TripForm({ meta, onClose, onDirty }) {
     const est = Number(f.estimated_cost)
     const adv = f.advance_amount === '' ? 0 : Number(f.advance_amount)
     if (!errs.advance_amount && !errs.estimated_cost && adv > est + 0.004) errs.advance_amount = "The advance can't be more than the estimated cost"
+    const place = (x) => x.trim().toLowerCase().split(/\s+/).join(' ')
+    for (const k of ['from_place', 'to_place']) if (!errs[k] && !/\p{L}/u.test(f[k])) errs[k] = 'A place name, e.g. Pune'
+    if (!errs.to_place && f.to_place.trim() && place(f.to_place) === place(f.from_place)) errs.to_place = "Where to? It's the same as where from"
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }

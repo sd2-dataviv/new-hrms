@@ -62,6 +62,7 @@ def _metrics(logs) -> dict:
 
     active = sum(l.active_minutes or 0 for l in logs)
     idle = sum(l.idle_minutes or 0 for l in logs)
+    worked = sum(max(l.active_minutes or 0, _span(l)) for l in logs)       # 42: punches count, not only the agent
     overtime = sum(l.overtime_minutes or 0 for l in logs)
     tracked = active + idle
 
@@ -77,10 +78,44 @@ def _metrics(logs) -> dict:
         "punctuality_score": round((days_present - late_days) / days_present * 100, 1) if days_present else 0.0,
         # Active vs total tracked time — the same formula the admin view uses.
         "productivity_score": round(active / tracked * 100, 1) if tracked else 0.0,
-        "active_hours": round(active / 60, 1),
+        "active_hours": round(worked / 60, 1),
         "idle_hours": round(idle / 60, 1),
         "overtime_hours": round(overtime / 60, 1),
     }
+
+
+def _settled(db: Session, goals: list) -> list:
+    """42: a key result of a closed objective isn't active any more: achieved or missed by its last value."""
+    from types import SimpleNamespace
+    from app.models.okr import Objective
+    ids = {g.objective_id for g in goals if g.objective_id and g.status == "active"}
+    closed = {i for (i,) in db.query(Objective.id).filter(Objective.id.in_(ids), Objective.status == "closed")} if ids else set()
+    return [SimpleNamespace(status="achieved" if g.reaches(g.current_value) else "missed", weight=g.weight,
+                            progress_percentage=g.progress_percentage, is_overdue=False, category=g.category)
+            if g.objective_id in closed and g.status == "active" else g for g in goals]
+
+
+def _span(log) -> int:
+    """Minutes from check-in to check-out (0 without both)."""
+    if not (log.login_time and log.logout_time) or log.logout_time <= log.login_time:
+        return 0
+    return int((log.logout_time - log.login_time).total_seconds() // 60)
+
+
+def _metrics_for(db: Session, emp: Employee, month: int, year: int) -> dict:
+    """42: days, late and the percentage from the Attendance page's rule; hours from the day rows."""
+    from app.services import attendance_summary
+    s = attendance_summary.month(db, emp, year, month)
+    m = _metrics(_month_logs(db, emp.id, month, year))
+    present = s["present_days"] + s["wfh_days"]
+    m.update({
+        "working_days": s["elapsed_days"], "days_present": present, "days_absent": s["absent_days"],
+        "late_days": s["late_count"], "half_days": s["half_days"], "attendance_percentage": s["attendance_percentage"],
+        "punctuality_score": round((s["present_days"] - s["late_count"]) / s["present_days"] * 100, 1)
+        if s["present_days"] else 0.0,
+        "overtime_hours": round(s["overtime_hours"], 1), "leave_days": s["leave_days"],
+    })
+    return m
 
 
 def _today(db: Session, user: Employee) -> date:
@@ -131,14 +166,13 @@ def my_summary(
 ):
     """Headline figures for the employee dashboard — current month."""
     today = _today(db, current_user)
-    logs = _month_logs(db, current_user.id, today.month, today.year)
-    metrics = _metrics(logs)
+    metrics = _metrics_for(db, current_user, today.month, today.year)
 
     pending_leaves = (
         db.query(func.count(LeaveRequest.id))
         .filter(
             LeaveRequest.employee_id == current_user.id,
-            LeaveRequest.status == "pending",
+            LeaveRequest.status.in_(("pending", "pending_hr")),       # waiting for HR after the manager too
         )
         .scalar()
     )
@@ -176,7 +210,7 @@ def my_summary(
     # Goal / KPI / training completion — the spec's "goal completion %",
     # "KPI achievement" and "training progress", all scoped to the caller.
     from app.routers.goals import score as goal_score
-    my_goals = db.query(Goal).filter(Goal.employee_id == current_user.id).all()
+    my_goals = _settled(db, db.query(Goal).filter(Goal.employee_id == current_user.id).all())
     goals_summary = goal_score(my_goals)
     goals_summary["by_category"] = {
         cat: goal_score([g for g in my_goals if g.category == cat])
@@ -232,7 +266,7 @@ def my_attendance(
     return {
         "month": month,
         "year": year,
-        "totals": _metrics(logs),
+        "totals": _metrics_for(db, current_user, month, year),
         "days": [
             {
                 "date": l.date.isoformat(),
@@ -265,8 +299,7 @@ def my_trend(
     # Walk backwards from the current month.
     m, y = today.month, today.year
     for _ in range(months):
-        logs = _month_logs(db, current_user.id, m, y)
-        metrics = _metrics(logs)
+        metrics = _metrics_for(db, current_user, m, y)
         series.append({
             "month": m,
             "year": y,

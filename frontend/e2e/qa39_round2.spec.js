@@ -548,7 +548,7 @@ test('BUG-31: an award for a month far from today is refused', async () => {
 test('BUG-41: overtime more than 31 days ahead is refused (form and server)', async ({ page, loginAs }) => {
   const w = await worker()
   const me = await apiAs(w.creds)
-  const r = await me.post('/api/overtime', { data: { date: ahead(40), hours: 2 } })
+  const r = await me.post('/api/overtime', { data: { date: ahead(40), hours: 2, reason: 'Order due' } })
   expect(r.status(), await r.text()).toBe(400)
   expect((await r.json()).detail).toContain('31 days')
   await me.dispose()

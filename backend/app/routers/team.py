@@ -28,6 +28,7 @@ from app.models.employee import Employee
 from app.models.goal import Goal
 from app.models.leave import LeaveRequest
 from app.models.task import Task
+from app.services import leave_policy
 from app.services.audit_service import ANALYTICS_ACCESSED, log_action
 
 router = APIRouter(prefix="/team", tags=["Team"])
@@ -125,7 +126,8 @@ def team_summary(
 
     pending_leaves = (
         db.query(LeaveRequest)
-        .filter(LeaveRequest.employee_id.in_(ids), LeaveRequest.status == "pending")
+        .filter(LeaveRequest.employee_id.in_(ids), LeaveRequest.status == "pending",
+                leave_policy.not_lapsed(db, current_user))
         .count()
     )
 
@@ -282,7 +284,8 @@ def team_pending_leaves(
     q = (
         db.query(LeaveRequest)
         .options(joinedload(LeaveRequest.employee))
-        .filter(LeaveRequest.employee_id.in_(ids), LeaveRequest.status == "pending")
+        .filter(LeaveRequest.employee_id.in_(ids), LeaveRequest.status == "pending",
+                leave_policy.not_lapsed(db, current_user))
         .order_by(LeaveRequest.created_at.asc(), LeaveRequest.id.asc())
     )
     total = q.order_by(None).count()

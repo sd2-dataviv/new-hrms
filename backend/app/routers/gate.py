@@ -341,6 +341,8 @@ def records(response: Response, kind: str = "passes", start: Optional[date] = No
             db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     end = end or date.today()
     start = start or end - timedelta(days=30)
+    if start > end:
+        raise HTTPException(422, [{"loc": ["query", "start"], "msg": "On or before the To date", "type": "value_error"}])
     hr = user.role == "admin"
     if kind == "passes":
         q = db.query(GatePass).filter(GatePass.day >= start, GatePass.day <= end)

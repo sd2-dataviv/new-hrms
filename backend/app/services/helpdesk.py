@@ -417,6 +417,9 @@ def _set_sla(db: Session, t: HelpTicket, start: datetime, response: bool = True)
     t.resolution_remind_at = c.add(start, cat.resolution_minutes * 0.8)
 
 
+SUBJECT_MAX = 150                    # the column's size
+
+
 def create(db: Session, user: Employee, category_id: int, subject: str, description: str, priority: str = "normal",
            anonymous: bool = False, files: list[tuple[str, bytes]] | None = None) -> HelpTicket:
     ensure_defaults(db)
@@ -426,12 +429,16 @@ def create(db: Session, user: Employee, category_id: int, subject: str, descript
     subject, description = (subject or "").strip(), (description or "").strip()
     if len(subject) < 3:
         raise _err("subject", "A few words on what it is about")
+    if len(subject) > SUBJECT_MAX:                        # 42: no 1,000-character subjects
+        raise _err("subject", f"At most {SUBJECT_MAX} characters")
     if len(description) < 5:
         raise _err("description", "Tell us a little more, so we can help")
     if len(description) > 5000:
         raise _err("description", "At most 5,000 characters")
     if priority not in PRIORITIES:
-        raise _err("priority", "Normal or urgent")
+        raise _err("priority", "Low, normal, high or urgent")
+    if priority == "urgent" and user.role != "admin":
+        raise _err("priority", "Low, normal or high: HR marks a ticket urgent")
     if anonymous and not cat.confidential:
         raise _err("anonymous", "Only a grievance can be anonymous")
     if open_count := db.query(HelpTicket).filter(HelpTicket.employee_id == user.id, HelpTicket.status.in_(ACTIVE)).count():
@@ -528,6 +535,24 @@ def assign(db: Session, user: Employee, t: HelpTicket, assignee_id: int | None) 
             _tell(db, [assignee_id], f"Ticket {t.number} is yours", f"{t.subject} ({t.category.name})",
                   f"/help/tickets/{t.id}", user.id)
     db.commit()
+    return t
+
+
+PRIORITY_WORDS = {"low": "Low", "normal": "Normal", "high": "High", "urgent": "Urgent"}
+
+
+def set_priority(db: Session, user: Employee, t: HelpTicket, priority: str) -> HelpTicket:
+    """42: the helpdesk team changes how urgent a ticket is (the person picks low, normal or high)."""
+    if not is_handler(db, user, t):
+        raise HTTPException(403, "Only the helpdesk team changes the priority")
+    if priority not in PRIORITIES:
+        raise _err("priority", "Low, normal, high or urgent")
+    if t.status not in ACTIVE:
+        raise HTTPException(409, f"This ticket is {LABELS[t.status].lower()}: reopen it first")
+    if t.priority != priority:
+        t.priority = priority
+        _event(db, t, user, f"Priority changed to {PRIORITY_WORDS[priority]}")
+        db.commit()
     return t
 
 
@@ -833,6 +858,7 @@ def ticket_view(db: Session, t: HelpTicket, viewer: Employee, full: bool = True)
                handlers=[_person(e) for e in handlers_for(db, t)] if handler else [],
                can={"reply": t.status in ACTIVE and (mine or handler), "note": handler and t.status != "closed",
                     "assign": handler and t.status in ACTIVE, "status": handler and t.status in ACTIVE,
+                    "priority": handler and t.status in ACTIVE,
                     "solve": (mine or handler) and t.status in ACTIVE,
                     "reopen": t.status == "resolved" and (mine or handler),
                     "withdraw": mine and t.status in ACTIVE,

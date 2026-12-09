@@ -3,7 +3,7 @@
 
   kind          yearly (a balance a year) / per_event (up to `days` a time, no balance) / none (no balance);
                 comp_off, short, wfh: the built-ins' own flows
-  day_basis     working (weekly offs skipped, holidays charged, as the built-ins) / calendar (every day counts)
+  day_basis     working (weekly offs skipped; holidays as `holidays` says) / calendar (every day counts)
   pay           full / half / unpaid; pay_tiers [{days, share}] come first, counted per request
   over_balance  refuse / lop: days over the balance (yearly) or the per-time limit (per_event)
   38 C          holidays charged / skipped (working days); eligibility: gender (a warning), service, times in
@@ -100,16 +100,16 @@ def _b(code: str, kind: str, sort: int, **kw) -> LType:
 BUILTIN_NAMES = {"casual": "Casual Leave", "sick": "Sick Leave", "earned": "Paid Leave", "comp_off": "Comp-off",
                  "short": "Short Leave", "wfh": "Work from Home"}
 BUILTINS: dict[str, LType] = {
-    "casual":   _b("casual", "yearly", 10, days=12.0, muster_code="CL"),
-    "sick":     _b("sick", "yearly", 20, days=6.0, muster_code="SL"),
-    "earned":   _b("earned", "yearly", 30, days=15.0, encashable=True, muster_code="EL"),
-    "comp_off": _b("comp_off", "comp_off", 40, over_balance="refuse", muster_code="CO"),
+    "casual":   _b("casual", "yearly", 10, days=12.0, muster_code="CL", holidays="skipped"),
+    "sick":     _b("sick", "yearly", 20, days=6.0, muster_code="SL", holidays="skipped"),
+    "earned":   _b("earned", "yearly", 30, days=15.0, encashable=True, muster_code="EL", holidays="skipped"),
+    "comp_off": _b("comp_off", "comp_off", 40, over_balance="refuse", muster_code="CO", holidays="skipped"),
     "short":    _b("short", "short", 50, half_day_allowed=False, over_balance="refuse"),
     "wfh":      _b("wfh", "wfh", 60, muster_code="P(WFH)"),
 }
 # what HR may change on a built-in
 BUILTIN_EDITABLE = {"names", "half_day_allowed", "needs_hr", "muster_code", "hide_from_team", "active", "sort",
-                    "days", "carry_cap", "encashable"}
+                    "days", "carry_cap", "encashable", "holidays"}
 YEARLY_ONLY = {"days", "carry_cap", "encashable"}
 
 
@@ -126,7 +126,9 @@ def _from_row(r: LeaveType) -> LType:
                  needs_hr=bool(r.needs_hr), muster_code=r.muster_code, hide_from_team=bool(r.hide_from_team),
                  builtin=base is not None, active=bool(r.active), sort=r.sort if r.sort is not None else 100,
                  entity_id=None if base else r.entity_id, id=r.id, updated_at=r.updated_at,
-                 **({} if base else {"holidays": r.holidays or "charged", "gender": r.gender,
+                 holidays=((r.holidays or base.holidays) if base.yearly else base.holidays) if base
+                 else (r.holidays or "charged"),
+                 **({} if base else {"gender": r.gender,
                                      "min_service_days": r.min_service_days, "times_per_service": r.times_per_service,
                                      "worked_days_12m": r.worked_days_12m, "event": r.event,
                                      "reduced_days": r.reduced_days, "preset": r.preset}))
@@ -357,6 +359,8 @@ def _clean(db: Session, data: dict, row: LeaveType | None, base: LType | None) -
             for k in YEARLY_ONLY & set(data):
                 if data[k] not in (None, False, ""):
                     errs.append((k, "Only a leave type with a yearly balance has this"))
+            if "holidays" in data and data["holidays"] != was.get("holidays"):
+                errs.append(("holidays", "Fixed for a built-in leave type"))
     is_new = row is None and not builtin
     kind = (base.kind if builtin else data.get("kind", row.kind if row is not None else None))
 
@@ -439,6 +443,11 @@ def _clean(db: Session, data: dict, row: LeaveType | None, base: LType | None) -
             out[name] = bool(data[name])
     if not builtin:
         _clean_rules(data, out, errs, is_new, kind, row)
+    elif "holidays" in data:                              # 42: a built-in's holidays (sandwich rule when charged)
+        if data["holidays"] not in HOLIDAY_RULES:
+            errs.append(("holidays", "Charged or skipped"))
+        else:
+            out["holidays"] = data["holidays"]
     if "muster_code" in data:
         m = str(data.get("muster_code") or "").strip()
         mu = m.upper() or None
@@ -636,7 +645,7 @@ def save(db: Session, user, data: dict, code: str | None = None, request=None, i
                         pay=start.pay, pay_tiers=None, over_balance=start.over_balance,
                         half_day_allowed=start.half_day_allowed, carry_cap=start.carry_cap,
                         encashable=start.encashable, needs_hr=start.needs_hr, muster_code=start.muster_code,
-                        hide_from_team=start.hide_from_team, builtin=start.builtin, active=True,
+                        hide_from_team=start.hide_from_team, builtin=start.builtin, active=True, holidays=start.holidays,
                         sort=start.sort if base else 100, created_by=user.id if user else None)
         db.add(row)
     before = {k: getattr(row, k) for k in vals} if row.id else None

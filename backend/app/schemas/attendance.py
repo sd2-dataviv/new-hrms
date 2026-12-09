@@ -76,6 +76,7 @@ class MonthlyAttendanceReport(BaseModel):
     leave_days:           float = 0
     leave_by_type:        dict[str, float] = {}   # 38 B: days by leave type code (its unpaid days too)
     wfh_days:             int = 0
+    elapsed_days:         int = 0       # 42: working days so far (the percentage's base)
 
 
 class AttendanceDayEdit(BaseModel):

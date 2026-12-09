@@ -76,6 +76,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
     if (form.issue_date && form.issue_date > todayIso()) errs.issue_date = t('doc.err.future')
     if (EXPIRY_NEEDED.includes(form.kind) && !form.expiry_date) errs.expiry_date = t('doc.err.expiry_needed', { label: label.toLowerCase() })
     else if (form.issue_date && form.expiry_date && form.expiry_date < form.issue_date) errs.expiry_date = t('doc.err.expiry_before')
+    else if (form.expiry_date && form.expiry_date < todayIso()) errs.expiry_date = t('doc.err.expired')
     const bad = fileProblem(file, t)
     if (bad) errs.file = file ? bad : t('doc.err.no_file')
     return errs
@@ -105,7 +106,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
   const busy = save.isPending
   const dirty = !!file || Object.keys(EMPTY).some((k) => k !== 'kind' && form[k] !== EMPTY[k]) || form.kind !== (preset || '')
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  const same = form.kind ? docs.find((d) => d.kind === form.kind) : null
+  const same = form.kind && form.kind !== 'other' ? docs.find((d) => d.kind === form.kind) : null   // 42: "Other" never replaces
 
   const field = (k, label, input, hint, req = false) => (
     <div className="min-w-0">
@@ -162,7 +163,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
             onChange={set('issue_date')} disabled={busy} {...errProps('dv-issue', errors.issue_date)} />
         ))}
         {field('expiry_date', EXPIRY_NEEDED.includes(form.kind) ? t('doc.f.expires_needed') : t('doc.f.expires'), (
-          <input id="dv-expiry" ref={reg('expiry_date')} type="date" className="input min-h-11 sm:min-h-0" min={form.issue_date || undefined}
+          <input id="dv-expiry" ref={reg('expiry_date')} type="date" className="input min-h-11 sm:min-h-0" min={todayIso()}
             value={form.expiry_date} onChange={set('expiry_date')} disabled={busy} {...errProps('dv-expiry', errors.expiry_date)} />
         ), EXPIRY_NEEDED.includes(form.kind) ? '' : t('doc.f.expires_hint'), EXPIRY_NEEDED.includes(form.kind))}
         <div className="sm:col-span-2">

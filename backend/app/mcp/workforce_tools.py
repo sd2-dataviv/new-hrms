@@ -150,7 +150,8 @@ async def request_correction(date: str, reason: str, ctx: Context, login_time: s
     Args:
         date: YYYY-MM-DD.
         reason: why the times are wrong (at least 5 characters).
-        login_time, logout_time, lunch_time: HH:MM (24 h); leave out what is right.
+        login_time, logout_time, lunch_time: HH:MM (24 h); give at least the login or the logout time;
+            leave out what is right.
     """
     try:
         body = {"date": date, "reason": reason, "login_time": login_time, "logout_time": logout_time,

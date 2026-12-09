@@ -1790,7 +1790,9 @@ def _pending_for(db: Session, emp: Employee) -> list:
                                                           Employee.is_active == True)]  # noqa: E712
     if not reports:
         return []
-    return (db.query(LeaveRequest).filter(LeaveRequest.employee_id.in_(reports), LeaveRequest.status == "pending")
+    from app.services import leave_policy
+    return (db.query(LeaveRequest).filter(LeaveRequest.employee_id.in_(reports), LeaveRequest.status == "pending",
+                                          leave_policy.not_lapsed(db, emp))
             .order_by(LeaveRequest.start_date).limit(10).all())
 
 
@@ -1964,9 +1966,11 @@ def _f_attendance(db, emp, s, lang, text):
 
 def _f_holidays(db, emp, s, lang, text):
     from app.models.holiday import Holiday
+    from app.services import attendance_status
     today = _today(db, emp)
+    site = attendance_status.site_of(db, emp)                # no own site: the default one
     q = db.query(Holiday).filter(Holiday.date >= today)
-    q = q.filter((Holiday.location_id.is_(None)) | (Holiday.location_id == emp.location_id)) if emp.location_id \
+    q = q.filter((Holiday.location_id.is_(None)) | (Holiday.location_id == site)) if site \
         else q.filter(Holiday.location_id.is_(None))
     rows = q.order_by(Holiday.date).limit(5).all()
     if not rows:
@@ -2249,6 +2253,8 @@ def _save_doc(db: Session, emp: Employee, s: WaSession, lang: str, d: dict, expi
                        held.get("name") or "document", wa_media.take(held))
     except HTTPException as err:
         db.rollback()
+        if expiry and isinstance(err.detail, list) and any(x.get("loc", [None])[-1] == "expiry_date" for x in err.detail):
+            return [_text(_t(lang, "error", msg=_words(err, lang)) + "\n" + _t(lang, "doc_expiry"))]  # the file is kept
         return _done(s, held, _text(_t(lang, "error", msg=_words(err, lang))))
     except OSError:
         return _done(s, held, _text(_t(lang, "file_failed")))
@@ -2300,6 +2306,8 @@ def _file_step(db: Session, emp: Employee, s: WaSession, cfg: dict, lang: str, d
         return [_offer(s, _opts(lang, _t(lang, "doc_number"), ["dn:skip"]))]
     if step == "doc_number" and (opt == "dn:skip" or text):
         number = None if opt == "dn:skip" else re.sub(r"\s+", " ", text.translate(_DIGITS)).strip()[:60] or None
+        if number and not any(ch.isalnum() for ch in number):     # "-" or ".": no number, as a skip
+            number = None
         if d.get("kind") in NEEDS_EXPIRY:
             _set(s, "doc_expiry", number=number)
             s.data = {k: v for k, v in s.data.items() if k != "opts"}

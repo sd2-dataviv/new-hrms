@@ -538,8 +538,20 @@ def set_post_hidden(db: Session, hr: Employee, pid: int, hidden: bool, reason: s
     if not is_hr(hr):
         raise HTTPException(403, "Only HR hides posts")
     p = get_post(db, hr, pid)
+    if bool(p.hidden) == bool(hidden):                  # hidden (or shown) already: nothing to do
+        return p
     p.hidden = bool(hidden)
     p.hidden_by, p.hidden_at = (hr.id, datetime.utcnow()) if hidden else (None, None)
+    if hidden:                                       # 42: staff can't open it any more, so its notifications go
+        from app.models.notification import Notification
+        staff = db.query(Employee.id).filter(Employee.role != "admin")
+        (db.query(Notification).filter(Notification.link == f"/feed?post={p.id}", Notification.employee_id.in_(staff))
+         .delete(synchronize_session=False))
+    why = (reason or "").strip()[:200]
+    if p.author_id and p.author_id != hr.id:            # 42: the author is told, not left guessing
+        _tell(db, [p.author_id], "HR hid your post" if hidden else "Your post is back in the feed",
+              (why or (p.text or "")[:140]) if hidden else (p.text or "")[:140],
+              "/feed" if hidden else f"/feed?post={p.id}", hr.id)
     db.commit()
     _audit(db, "feed_post_hidden" if hidden else "feed_post_unhidden", hr.id,
            {"post_id": p.id, "kind": p.kind, "author_id": p.author_id, "text": (p.text or "")[:200],

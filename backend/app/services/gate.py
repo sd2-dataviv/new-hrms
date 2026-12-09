@@ -56,6 +56,14 @@ def _clean(v, n: int) -> str | None:
     return v or None
 
 
+def _no_tags(d: dict, fields) -> None:
+    """42: text shown on the gate desk, badges and messages has no < or >."""
+    for f in fields:
+        v = str(d.get(f) or "")
+        if "<" in v or ">" in v:
+            raise _err(f, "Can't contain < or >")
+
+
 # ─────────────────────────────────────────────── sites and people
 
 def site_of(db: Session, emp: Employee) -> Location | None:
@@ -143,6 +151,11 @@ def used_minutes(p: GatePass) -> int:
     return p.minutes if p.minutes is not None else planned_minutes(p)
 
 
+def _lapsed(p: GatePass, today: date | None = None) -> bool:
+    """Asked for or approved, never used, and its day is over."""
+    return p.status in ("pending", "approved") and p.day < (today or local_now(p.location).date())
+
+
 def personal_hours(db: Session, employee_id: int, year: int, month: int, exclude_id: int | None = None) -> float:
     """Personal gate-pass hours in that month (asked for, or as spent): they share the short-leave allowance."""
     first = date(year, month, 1)
@@ -152,7 +165,7 @@ def personal_hours(db: Session, employee_id: int, year: int, month: int, exclude
                                   GatePass.day >= first, GatePass.day < nxt)
     if exclude_id:
         q = q.filter(GatePass.id != exclude_id)
-    return round(sum(used_minutes(p) for p in q) / 60, 2)
+    return round(sum(used_minutes(p) for p in q if not _lapsed(p)) / 60, 2)
 
 
 def _over(db: Session, p: GatePass) -> bool:
@@ -174,6 +187,40 @@ def _parse_time(v, field: str) -> time:
         raise _err(field, "A time like 14:30") from None
 
 
+def _shift_of(r, employee_id: int, day: date, out_t: time):
+    """The shift a pass going out then falls in: (its day, its policy). After midnight inside last night's
+    night shift, that night's."""
+    prev = day - timedelta(days=1)
+    pp = r.policy(employee_id, prev)
+    out_at = datetime.combine(day, out_t)
+    if pp.shift_id is not None and pp.is_night and datetime.combine(prev, pp.start) <= out_at < pp.ends_at(prev):
+        return prev, pp
+    return day, r.policy(employee_id, day)
+
+
+def _fits_the_day(db: Session, emp: Employee, loc: Location | None, day: date, out_t: time, mins: int) -> None:
+    """42: a working day for them (no weekly off, holiday or full-day leave), inside their shift."""
+    from app.services import attendance_status, leave_clash
+    from app.services.shift_service import ShiftResolver
+    out_at = datetime.combine(day, out_t)
+    back_at = out_at + timedelta(minutes=mins)
+    sday, p = _shift_of(ShiftResolver(db), emp.id, day, out_t)
+    when = f"{sday:%a %d %b}" if sday == day else f"The night of {sday:%a %d %b}"
+    if p.is_off(sday):
+        raise _err("day", f"{when} is your weekly off: no gate pass needed")
+    if attendance_status.is_holiday(db, sday, loc.id if loc else None):
+        raise _err("day", f"{when} is a holiday: no gate pass needed")
+    off = leave_clash.full_day_leave(db, emp.id, sday)
+    if off is not None:
+        raise _err("day", f"You have {leave_clash.leave_text(off)} on {sday:%d %b}: no gate pass needed")
+    if p.shift_id is None:                                # no shift set up: no hours to check
+        return
+    start, end = datetime.combine(sday, p.start), p.ends_at(sday)
+    if out_at < start or back_at > end:
+        raise _err("out_time" if not start <= out_at < end else "back_time",
+                   f"Inside your shift hours ({p.start:%H:%M}–{p.end:%H:%M})")
+
+
 def request_pass(db: Session, emp: Employee, d: dict, source: str = "app") -> GatePass:
     kind = d.get("kind")
     if kind not in GATE_KINDS:
@@ -187,6 +234,7 @@ def request_pass(db: Session, emp: Employee, d: dict, source: str = "app") -> Ga
     if day < today or day > today + timedelta(days=30):
         raise _err("day", "Today or a day in the next 30 days")
     out_t, back_t = _parse_time(d.get("out_time"), "out_time"), _parse_time(d.get("back_time"), "back_time")
+    _no_tags(d, ("reason",))
     p = GatePass(employee_id=emp.id, location_id=loc.id if loc else None, day=day, kind=kind,
                  reason=_clean(d.get("reason"), 300), out_time=out_t, back_time=back_t, status="pending",
                  source=source[:10])
@@ -195,6 +243,7 @@ def request_pass(db: Session, emp: Employee, d: dict, source: str = "app") -> Ga
         raise _err("back_time", f"Between 10 minutes and {MAX_PASS_HOURS} hours out")
     if day == today and datetime.combine(day, back_t) <= local_now(loc) and back_t > out_t:
         raise _err("back_time", "That time has passed")
+    _fits_the_day(db, emp, loc, day, out_t, mins)
     if db.query(GatePass.id).filter(GatePass.employee_id == emp.id, GatePass.day == day,
                                     GatePass.status.in_(ACTIVE)).first():
         raise _err("day", "You already have a gate pass for that day. Cancel it first.")
@@ -229,6 +278,8 @@ def decide_pass(db: Session, user: Employee, p: GatePass, approve: bool, note: s
         raise HTTPException(403, "Only their manager or HR can decide this gate pass")
     if p.status != "pending":
         raise HTTPException(409, f"This gate pass is already {p.status.replace('_', ' ')}")
+    if approve and _lapsed(p):
+        raise HTTPException(409, f"This gate pass was for {p.day:%d %b}: that day is over")
     p.status = "approved" if approve else "rejected"
     p.approver_id, p.decided_at, p.note = user.id, _now(), _clean(note, 300)
     db.flush()
@@ -288,8 +339,8 @@ def check_not_back(db: Session, now: datetime | None = None) -> int:
     n = 0
     for p in rows:
         loc = db.get(Location, p.location_id) if p.location_id else None
-        end_local = sr.policy(p.employee_id, p.day).ends_at(p.day)
-        end_utc = _utc(loc, end_local)
+        sday, pol = _shift_of(sr, p.employee_id, p.day, p.out_time)     # after midnight: last night's shift
+        end_utc = _utc(loc, pol.ends_at(sday))
         planned_back = _utc(loc, datetime.combine(p.day, p.back_time)
                             + (timedelta(days=1) if p.back_time <= p.out_time else timedelta()))
         if now < max(end_utc, planned_back):
@@ -311,7 +362,7 @@ def pass_view(db: Session, p: GatePass, loc: Location | None = None) -> dict:
     loc = loc or (p.location if p.location_id else None)
     emp = p.employee
     today = local_now(loc).date()
-    shown = "unused" if p.status == "approved" and p.day < today else p.status
+    shown = "unused" if _lapsed(p, today) else p.status
     return {"id": p.id, "employee": {"id": emp.id, "name": emp.name, "code": emp.employee_code,
                                      "designation": emp.designation} if emp else None,
             "site": loc.name if loc else None, "location_id": p.location_id, "day": p.day.isoformat(),
@@ -336,10 +387,13 @@ def _host(db: Session, host_id) -> Employee:
     return h
 
 
-def _visitor_fields(d: dict) -> dict:
+def _visitor_fields(d: dict, invite: bool = False) -> dict:
     name = _clean(d.get("name"), 100)
     if not name or len(name) < 2:
         raise _err("name", "The visitor's name")
+    _no_tags(d, ("name", "company", "purpose", "vehicle"))
+    if invite and len(_clean(d.get("purpose"), 200) or "") < 3:
+        raise _err("purpose", "What is the visit for?")
     phone = _clean(d.get("phone"), 20)
     if phone and (not PHONE_CHARS.fullmatch(phone) or not 7 <= sum(ch.isdigit() for ch in phone) <= 15):
         raise _err("phone", "A phone number (7 to 15 digits), or leave it empty")
@@ -436,7 +490,7 @@ def invite_visitor(db: Session, host: Employee, d: dict) -> tuple[Visitor, str]:
         raise HTTPException(429, f"You have sent {MAX_INVITES_A_DAY} invitations in the last day: try again tomorrow")
     code = f"{secrets.randbelow(10 ** 6):06d}"
     v = Visitor(location_id=loc.id, host_id=host.id, status="expected", expected_on=on, created_by=host.id,
-                code_hash=_code_hash(loc.id, code), decided_at=_now(), decided_by=host.id, **_visitor_fields(d))
+                code_hash=_code_hash(loc.id, code), decided_at=_now(), decided_by=host.id, **_visitor_fields(d, invite=True))
     db.add(v)
     db.commit()
     if v.phone:
@@ -557,6 +611,7 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
     purpose = _clean(d.get("purpose"), 300)
     if not purpose or len(purpose) < 3:
         raise _err("purpose", "Why the goods go out")
+    _no_tags(d, ("purpose", "party", "carrier", "vehicle"))
     back = None
     if kind == "returnable":
         try:
@@ -575,6 +630,8 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
         desc = _clean(it.get("description"), 200)
         if not desc:
             raise _err(f"items.{i}.description", "What it is")
+        if "<" in desc or ">" in desc:
+            raise _err(f"items.{i}.description", "Can't contain < or >")
         try:
             qty = float(it.get("qty") if it.get("qty") not in (None, "") else 1)
         except (TypeError, ValueError):
@@ -817,7 +874,8 @@ def approvals_for(db: Session, user: Employee) -> dict:
         GatePass.status == "pending", GatePass.employee_id != user.id)
     q = q.filter(or_(Employee.reporting_manager_id == user.id, Employee.reporting_manager_id.is_(None))) \
         if is_hr(user) else q.filter(Employee.reporting_manager_id == user.id)
-    passes = q.order_by(GatePass.day, GatePass.out_time).limit(200).all()
+    passes = [p for p in q.filter(GatePass.day >= local_now(None).date() - timedelta(days=1))
+              .order_by(GatePass.day, GatePass.out_time).limit(200) if not _lapsed(p)]
     mq = db.query(MaterialPass).join(Employee, Employee.id == MaterialPass.requested_by).filter(
         MaterialPass.status == "pending", MaterialPass.requested_by != user.id)
     mq = mq.filter(or_(Employee.reporting_manager_id == user.id, Employee.reporting_manager_id.is_(None))) \

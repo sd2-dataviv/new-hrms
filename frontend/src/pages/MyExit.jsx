@@ -65,6 +65,12 @@ function ResignForm({ me, labels, reasons }) {
       requested_last_day: { minDate: today, minDateText: "The last day can't be in the past.",
         maxDate: latest, maxDateText: latest ? `At most 180 days after your notice ends (${fmtDay(latest)})` : undefined },
     })
+    if (!code && reason.trim().length < 5) {
+      if (reason.trim()) errs.reason = errs.reason || 'Write a little more (5+ characters).'
+      else errs.reason_code = 'Choose a reason or write one.'
+    } else if (code === 'other' && reason.trim().length < 5) {
+      errs.reason = errs.reason || 'Say what the other reason is (5+ characters).'
+    }
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
@@ -105,7 +111,7 @@ function ResignForm({ me, labels, reasons }) {
         </p>
       </div>
       <div>
-        <label htmlFor="rs-reason-code" className="label">Main Reason <span className="font-normal text-slate-400">(optional)</span></label>
+        <label htmlFor="rs-reason-code" className="label">Main Reason <span className="font-normal text-slate-400">(or write one below)</span></label>
         <select id="rs-reason-code" className="input min-h-11 sm:min-h-0" value={code} onChange={(e) => { setCode(e.target.value); setErrors((er) => ({ ...er, reason_code: undefined })) }}
           {...errProps('rs-reason-code', errors.reason_code)}>
           <option value="">Choose a reason</option>
@@ -114,7 +120,7 @@ function ResignForm({ me, labels, reasons }) {
         <FieldError id="rs-reason-code-error" text={errors.reason_code} />
       </div>
       <div>
-        <label htmlFor="rs-reason" className="label">In Your Words <span className="font-normal text-slate-400">(optional; your manager does not see this)</span></label>
+        <label htmlFor="rs-reason" className="label">In Your Words <span className="font-normal text-slate-400">(your manager does not see this)</span></label>
         <textarea id="rs-reason" rows={3} className="input" maxLength={2000} value={reason} onChange={(e) => { setReason(e.target.value); setErrors((er) => ({ ...er, reason: undefined })) }} {...errProps('rs-reason', errors.reason)} />
         <FieldError id="rs-reason-error" text={errors.reason} />
       </div>

@@ -420,6 +420,7 @@ function CorrectionModal({ row, date, onClose }) {
       ...timeErrors(form),
       ...checkForm(form, { reason: { required: true, requiredText: 'Say briefly why the times are wrong', min: 5, max: 1000 } }),
     }
+    if (!TIME_KEYS.some((k) => (form[k] || '').trim())) errs.login_time = 'Enter at least one time to correct'
     setError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     mutation.mutate({
@@ -452,7 +453,7 @@ function CorrectionModal({ row, date, onClose }) {
             <FieldMsg id="corr-reason" text={errors.reason} />
           </div>
           <p className="text-xs text-slate-400 -mt-1">
-            24-hour office time; leave a box empty for "no such punch". Your manager decides (HR if you have none).
+            24-hour office time; a box left empty keeps the day's own time. Your manager decides (HR if you have none).
           </p>
           <FormError text={error} testid="corr-error" />
           <button type="submit" disabled={mutation.isPending}
@@ -534,7 +535,7 @@ export default function Attendance() {
   const statusLabel = useStatusLabel()
   const [showModal, setShowModal] = useState(false)
   const [showLocations, setShowLocations] = useState(false)
-  const [showHolidays, setShowHolidays] = useState(false)
+  const [showHolidays, setShowHolidays] = useState(() => new URLSearchParams(window.location.search).has('holidays'))   // 42: HR's link
   const [showKiosks, setShowKiosks] = useState(false)
   const [editing, setEditing] = useState(null)   // a daily-punches row
   const [open, setOpen] = useState({})            // employee_id -> punches expanded
@@ -720,7 +721,9 @@ export default function Attendance() {
               <StatCard label="Leave Days" value={report.leave_days ?? 0} tone="teal" />
               <StatCard label="Unpaid Leave" value={report.unpaid_leave_days ?? 0} tone="red" />
               <StatCard label="Holidays" value={report.holiday_count} tone="purple" />
-              <StatCard label="Working Days" value={report.working_days} tone="gray" />
+              {/* the percentage counts the working days gone by (leave booked ahead isn't one yet) */}
+              <StatCard label="Working Days" tone="gray"
+                value={report.elapsed_days != null && report.elapsed_days < report.working_days ? `${report.elapsed_days} of ${report.working_days}` : report.working_days} />
             </div>
           </div>
         )}
@@ -803,6 +806,12 @@ export default function Attendance() {
                         ½ leave ({p.half_leave} half)
                       </span>
                     )}
+                    {p.leave_parts?.length > 0 && (
+                      <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
+                        data-testid={`leave-parts-${p.employee_id}`}>
+                        {p.leave_parts.map((x) => `½ ${statusLabel(x)}`).join(' + ')}
+                      </span>
+                    )}
                     {p.flagged && (
                       <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700"
                         data-testid={`flagged-${p.employee_id}`} title={p.punches.filter((x) => x.flagged).map((x) => `${x.time} ${x.flag_reason}`).join(' · ')}>
@@ -867,7 +876,7 @@ export default function Attendance() {
 
       {showModal && <LogModal defaultDate={date} onClose={() => setShowModal(false)} />}
       {showLocations && <LocationsModal onClose={() => setShowLocations(false)} />}
-      {showHolidays && <HolidaysModal onClose={() => setShowHolidays(false)} />}
+      {showHolidays && isAdmin && <HolidaysModal onClose={() => setShowHolidays(false)} />}
       {showKiosks && <KiosksModal onClose={() => setShowKiosks(false)} />}
       {editing && <EditDayModal row={editing} date={date} onClose={() => setEditing(null)} />}
       {correcting && <CorrectionModal row={correcting} date={date} onClose={() => setCorrecting(null)} />}

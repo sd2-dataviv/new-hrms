@@ -89,8 +89,9 @@ def check_day(db: Session, employee: Employee, day: date, login, lunch, logout) 
                          LeaveRequest.leave_type.notin_(("wfh", "short")), LeaveRequest.half_day.is_(None),
                          LeaveRequest.start_date <= day, LeaveRequest.end_date >= day).first())
         if leave is not None:
-            raise HTTPException(409, f"{employee.name} is on approved {leave.leave_type} leave that day: "
-                                     "cancel the leave first")
+            from app.services import leave_types
+            raise HTTPException(409, f"{employee.name} is on approved {leave_types.label(db, leave.leave_type)} that "
+                                     "day: cancel the leave first")
 
 
 def current_times(db: Session, employee_id: int, day: date) -> dict:

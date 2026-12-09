@@ -17,6 +17,7 @@ async def request_leave(
     reason: str | None = None,
     event_date: str | None = None,
     reduced_reason: str | None = None,
+    half_day: str | None = None,
 ):
     """Submit a leave request for the calling user. Working days are counted
     automatically; days beyond the remaining balance become LOP (loss of pay).
@@ -30,6 +31,8 @@ async def request_leave(
         reason: Optional reason for the leave.
         event_date: YYYY-MM-DD of the delivery, birth, adoption, death or marriage, when the type asks for it.
         reduced_reason: 'third_child', 'adoption' or 'commissioning' for a type with a shorter entitlement.
+        half_day: 'first' or 'second' for half of one day (start_date = end_date); the other half can be
+            asked for separately.
     """
     payload = {
         "leave_type": leave_type,
@@ -38,6 +41,7 @@ async def request_leave(
         "reason": reason,
         **({"event_date": event_date} if event_date else {}),
         **({"reduced_reason": reduced_reason} if reduced_reason else {}),
+        **({"half_day": half_day} if half_day else {}),
     }
     try:
         data = await client.request_leave(_get_access_token(ctx), payload)

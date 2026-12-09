@@ -229,7 +229,7 @@ function idsFields(t, region, country, locale) {
       { name: 'national_id', label: t(nid), hint: t('join.h.national_id'), optional: true, inputMode: 'numeric', autoComplete: 'off', maxLength: 18,
         dir: 'ltr', transform: (v) => v.replace(/[^\d-]/g, '') },
       { name: 'visa_no', label: t('join.f.visa_no'), optional: true, autoComplete: 'off', maxLength: 30, dir: 'ltr' },
-      { name: 'visa_expiry', label: t('join.f.visa_expiry'), optional: true, type: 'date' },
+      { name: 'visa_expiry', label: t('join.f.visa_expiry'), optional: true, type: 'date', min: new Date().toISOString().slice(0, 10) },
     ]
   }
   return [

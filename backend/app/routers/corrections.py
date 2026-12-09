@@ -44,6 +44,9 @@ def _hhmm_or_none(v):
     return v
 
 
+MAX_HOURS = 16          # 42: check-in to check-out an employee may ask for
+
+
 class CorrectionIn(BaseModel):
     date: date_type
     login_time: Optional[str] = None
@@ -131,12 +134,23 @@ def request_correction(payload: CorrectionIn, request: Request, db: Session = De
                        AttendanceCorrection.status == "pending").first())
     if pending is not None:
         raise HTTPException(409, "You already have a pending request for this day. Cancel it to send a new one.")
+    given = {"login_time": payload.login_time, "lunch_time": payload.lunch_time, "logout_time": payload.logout_time}
+    if not any(given.values()):
+        raise HTTPException(422, [{"loc": ["body", "login_time"], "msg": "Enter at least one time to correct",
+                                   "type": "value_error"}])
+    original = current_times(db, current_user.id, payload.date)
+    proposed = {k: v or original.get(k) for k, v in given.items()}     # 42: a blank time keeps the day's own
+    if not proposed["login_time"]:
+        raise HTTPException(422, [{"loc": ["body", "login_time"], "type": "value_error",
+                                   "msg": "Add the check-in time too: the day has none"}])
     try:
-        resolve_times(db, current_user.id, payload.date, payload.login_time, payload.lunch_time, payload.logout_time)
+        login, _, logout, _ = resolve_times(db, current_user.id, payload.date, *proposed.values())
     except DayEditError as err:
         raise HTTPException(400, str(err))
-    original = current_times(db, current_user.id, payload.date)
-    proposed = {"login_time": payload.login_time, "lunch_time": payload.lunch_time, "logout_time": payload.logout_time}
+    if login and logout and logout - login > timedelta(hours=MAX_HOURS):
+        raise HTTPException(422, [{"loc": ["body", "logout_time"], "type": "value_error",
+                                   "msg": f"More than {MAX_HOURS} hours after check-in: check the times (HR records "
+                                          "longer days)"}])
     if proposed == original:
         raise HTTPException(400, "Those are already the day's times")
 
@@ -198,13 +212,18 @@ def approve_correction(correction_id: int, payload: DecisionIn, request: Request
                        current_user: Employee = Depends(require_permission(TEAM_TIMESHEET_APPROVE))):
     c = _decidable(db, correction_id, current_user)
     timesheet_service.ensure_unlocked(db, c.employee_id, c.date)
+    now, was = current_times(db, c.employee_id, c.date), c.original or {}
+    # 42: a time not asked for (as the day had it then) stays as the day has it now
+    times = [(getattr(c, k) if _t(getattr(c, k)) != was.get(k) else None)
+             or (datetime.strptime(now[k], "%H:%M").time() if now.get(k) else None)
+             for k in ("login_time", "lunch_time", "logout_time")]
     try:
-        log, before = apply_day_times(db, c.employee, c.date, c.login_time, c.lunch_time, c.logout_time)
+        log, before = apply_day_times(db, c.employee, c.date, *times)
     except DayEditError as err:
         raise HTTPException(400, f"The requested times no longer make a valid day: {err}")
     c.status, c.decided_by, c.decided_at, c.decision_note = "approved", current_user.id, datetime.utcnow(), payload.note
     db.commit()
-    after = {"login_time": _t(c.login_time), "lunch_time": _t(c.lunch_time), "logout_time": _t(c.logout_time)}
+    after = {"login_time": _t(times[0]), "lunch_time": _t(times[1]), "logout_time": _t(times[2])}
     log_action(db, "correction_approved", current_user.id,
                {"correction_id": c.id, "employee_id": c.employee_id, "date": c.date.isoformat(),
                 "before": before, "after": after, "note": payload.note},

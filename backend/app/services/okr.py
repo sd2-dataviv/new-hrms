@@ -211,6 +211,7 @@ def checkin_due(o: Objective, now: datetime | None = None) -> bool:
 def kr_view(g: Goal) -> dict:
     return {"id": g.id, "title": g.title, "description": g.description, "category": g.category,
             "target_value": g.target_value, "current_value": g.current_value, "unit": g.unit, "weight": g.weight,
+            "lower_is_better": bool(g.lower_is_better), "start_value": g.start_value,
             "progress": g.progress_percentage, "status": g.status, "is_overdue": g.is_overdue,
             "due_date": _local(g.due_date), "achieved_at": _iso(g.achieved_at)}
 
@@ -425,21 +426,48 @@ def _num(v, field: str, msg: str, lo: float | None = None, hi: float | None = No
     return n
 
 
+def _target_and_start(data: dict, p: str, lower: bool, target=None, start=None) -> tuple[float, float | None]:
+    """42: a lower-is-better key result starts above its target, which may be 0."""
+    if not lower:
+        return _num(target, f"{p}target_value", "The target: a number above 0", lo=0, gt=True), None
+    t = _num(target, f"{p}target_value", "The target: 0 or more", lo=0)
+    if start is None:
+        raise _err(f"{p}start_value", "Where it starts: a number above the target")
+    return t, _num(start, f"{p}start_value", "Where it starts: a number above the target", lo=t, gt=True)
+
+
+def _kr_due(o: Objective, v, field: str) -> date | None:
+    """42: a key result is due inside its objective's period (the period's end when not given)."""
+    if v in (None, ""):
+        return o.end_date
+    try:
+        d = v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
+    except ValueError:
+        raise _err(field, "A date, YYYY-MM-DD") from None
+    if (o.start_date and d < o.start_date) or (o.end_date and d > o.end_date):
+        raise _err(field, f"Within the objective's period ({o.start_date:%d %b} to {o.end_date:%d %b %Y})"
+                   if o.start_date and o.end_date else "Within the objective's period")
+    return d
+
+
 def _new_kr(db: Session, user: Employee, o: Objective, data: dict, field: str = "") -> Goal:
     p = f"{field}." if field else ""
     title = _clean_text(data.get("title"), f"{p}title", 3, 200, "What will you measure? (at least 3 letters)")
-    target = _num(data.get("target_value", 100), f"{p}target_value", "The target: a number above 0", lo=0, gt=True)
+    lower = bool(data.get("lower_is_better"))
+    target, begin = _target_and_start(data, p, lower, data.get("target_value", 100), data.get("start_value"))
     weight = _num(data.get("weight", 1) or 1, f"{p}weight", "Weight: more than 0, up to 10", lo=0, hi=10, gt=True)
-    start_v = _num(data.get("current_value", 0) or 0, f"{p}current_value", "Where it is now: 0 or more", lo=0)
+    now_v = data.get("current_value")
+    start_v = _num(begin if lower and now_v is None else (now_v or 0), f"{p}current_value", "Where it is now: 0 or more", lo=0)
     category = data.get("category") or "kpi"
     if category not in KR_CATEGORIES:
         raise _err(f"{p}category", "A KPI or a performance result")
-    due = data.get("due_date") or o.end_date
+    due = _kr_due(o, data.get("due_date"), f"{p}due_date")
     g = Goal(employee_id=o.owner_id, assigned_by=user.id, objective_id=o.id, title=title,
              description=(str(data.get("description") or "").strip() or None), category=category,
              target_value=target, current_value=start_v, unit=(str(data.get("unit") or "").strip()[:30] or None),
+             lower_is_better=lower, start_value=begin,
              weight=weight, start_date=o.start_date, due_date=due, status="active")
-    if g.current_value >= g.target_value:
+    if g.reaches(g.current_value):
         g.status, g.achieved_at = "achieved", datetime.utcnow()
     db.add(g)
     db.flush()
@@ -482,21 +510,25 @@ def update_key_result(db: Session, user: Employee, gid: int, data: dict, request
         g.title = _clean_text(data["title"], "title", 3, 200, "What will you measure? (at least 3 letters)")
     if "description" in data:
         g.description = str(data.get("description") or "").strip() or None
-    if data.get("target_value") is not None:
-        g.target_value = _num(data["target_value"], "target_value", "The target: a number above 0", lo=0, gt=True)
+    lower = bool(g.lower_is_better if data.get("lower_is_better") is None else data["lower_is_better"])
+    if data.get("target_value") is not None or data.get("lower_is_better") is not None or "start_value" in data:
+        start = data["start_value"] if "start_value" in data else g.start_value
+        target = data["target_value"] if data.get("target_value") is not None else g.target_value
+        g.target_value, g.start_value = _target_and_start(data, "", lower, target, start)
+        g.lower_is_better = lower
     if data.get("weight") is not None:
         g.weight = _num(data["weight"], "weight", "Weight: more than 0, up to 10", lo=0, hi=10, gt=True)
     if "unit" in data:
         g.unit = str(data.get("unit") or "").strip()[:30] or None
     if "due_date" in data:
-        g.due_date = data.get("due_date")
+        g.due_date = _kr_due(o, data.get("due_date"), "due_date")
     if data.get("status"):
         if data["status"] not in ("active", "cancelled"):
             raise _err("status", "Active or cancelled (achieved comes from the progress)")
         g.status = data["status"]
-    if g.status == "active" and g.current_value >= g.target_value:
+    if g.status == "active" and g.reaches(g.current_value):
         g.status, g.achieved_at = "achieved", g.achieved_at or datetime.utcnow()
-    elif g.status == "achieved" and (g.current_value or 0) < g.target_value:      # a higher target: not reached yet
+    elif g.status == "achieved" and not g.reaches(g.current_value):      # a harder target: not reached yet
         g.status, g.achieved_at = "active", None
     db.commit()
     db.refresh(g)
@@ -524,7 +556,7 @@ def apply_progress(g: Goal, value: float) -> None:
     if g.status == "cancelled":
         raise _err("updates", f"“{g.title}” was cancelled")
     g.current_value = value
-    if g.current_value >= g.target_value and g.status == "active":
+    if g.reaches(g.current_value) and g.status == "active":
         g.status = "achieved"
         g.achieved_at = datetime.utcnow()
 

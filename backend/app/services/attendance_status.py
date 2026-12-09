@@ -73,6 +73,7 @@ class LeaveMark(str):
     calendar: bool = False
     muster: str | None = None
     lop: float = 0.0                 # 0.5: half of this leave day is unpaid (a request's last half LOP day)
+    parts: tuple = ()                # 42: (first half, second half) when two half-day leaves make the day
 
 
 def _mark(status: str, half: str | None = None, code: str | None = None, share: float | None = None,
@@ -80,6 +81,28 @@ def _mark(status: str, half: str | None = None, code: str | None = None, share: 
     m = LeaveMark(status)
     m.half, m.code, m.share, m.calendar, m.muster, m.lop = half, code, share, calendar, muster, lop
     return m
+
+
+def _both(a: LeaveMark, b: LeaveMark) -> LeaveMark:
+    """42: a first-half and a second-half leave on one day: a whole leave day paying both halves' shares."""
+    first, second = (a, b) if a.half == "first" else (b, a)
+    def paid(m):
+        if str(m) == UNPAID_LEAVE:
+            return 0.0
+        return float(m.share) if m.share is not None else (1.0 if str(m) in (*LEAVE_STATUS.values(), WFH) else 0.0)
+    lead = first if str(first) != UNPAID_LEAVE else second
+    m = _mark(str(lead), None, lead.code, (paid(first) + paid(second)) / 2, first.calendar and second.calendar,
+              lead.muster)
+    m.parts = (first, second)
+    return m
+
+
+def leave_parts(st: "DayStatus") -> list[tuple]:
+    """[(leave mark, days)]: a day of two half leaves gives both halves."""
+    parts = getattr(st.leave, "parts", ())
+    if parts:
+        return [(p, 0.5) for p in parts]
+    return [(st.leave, 0.5 if st.half_leave else 1.0)]
 
 
 def status_of(code: str) -> str:
@@ -203,7 +226,8 @@ def _lop_layout(req: LeaveRequest, weekdays: list[date]) -> dict[int, float]:
 
 
 def leave_days(requests: list[LeaveRequest], shifts: ShiftResolver | None = None,
-               types: dict | None = None, offsets: dict[int, float] | None = None) -> dict[date, str]:
+               types: dict | None = None, offsets: dict[int, float] | None = None,
+               holidays: dict[int, set] | None = None) -> dict[date, str]:
     """Approved leave -> {day: leave status}. Leave covers working days only
     (not the shift's weekly offs, as leaves.py counts them); the request's
     lop_days are its last working days (per year of its ledger; a half LOP day is half paid).
@@ -218,7 +242,8 @@ def leave_days(requests: list[LeaveRequest], shifts: ShiftResolver | None = None
         is_off = (lambda d, e=req.employee_id: shifts.is_off(e, d)) if shifts else DEFAULT_POLICY.is_off
         lt = types.get(req.leave_type)
         cal = lt is not None and lt.calendar
-        weekdays = [d for d in _days(req.start_date, req.end_date) if cal or not is_off(d)]
+        skip = (holidays or {}).get(req.employee_id, set()) if lt is not None and lt.skips_holidays else set()
+        weekdays = [d for d in _days(req.start_date, req.end_date) if cal or not (is_off(d) or d in skip)]
         if req.leave_type == "short":            # hours off on one day; a day leave wins
             if not is_off(req.start_date):
                 out.setdefault(req.start_date, _mark(SHORT_LEAVE))
@@ -230,8 +255,10 @@ def leave_days(requests: list[LeaveRequest], shifts: ShiftResolver | None = None
         if half:                                   # one day, half of it
             for d in weekdays[:1]:
                 lop = (req.lop_days or 0) > 0
-                out[d] = _mark(UNPAID_LEAVE if lop else kind, half, req.leave_type,
-                               0.0 if lop else share(float(offsets.get(req.id, 0.0))), cal, None if lop else muster)
+                m = _mark(UNPAID_LEAVE if lop else kind, half, req.leave_type,
+                          0.0 if lop else share(float(offsets.get(req.id, 0.0))), cal, None if lop else muster)
+                prev = out.get(d)
+                out[d] = _both(prev, m) if prev is not None and prev.half and prev.half != half else m
             continue
         lop_at = _lop_layout(req, weekdays)
         step = float(offsets.get(req.id, 0.0))           # the pay-step ladder: earlier leave of the type first
@@ -289,7 +316,35 @@ def _approved_leaves(db: Session, employee_ids: list[int], start: date, end: dat
     shifts = shifts or ShiftResolver(db)
     types = leave_types.catalog(db) if by_emp else None
     offsets = step_offsets(db, rows, types) if by_emp else {}
-    return {emp_id: leave_days(reqs, shifts, types, offsets) for emp_id, reqs in by_emp.items()}
+    hol = _holiday_sets(db, list(by_emp), min(r.start_date for r in rows), max(r.end_date for r in rows)) if by_emp else {}
+    return {emp_id: leave_days(reqs, shifts, types, offsets, hol) for emp_id, reqs in by_emp.items()}
+
+
+def site_ids(db: Session, employee_ids) -> dict[int, int | None]:
+    """{employee id: the site whose holidays they keep}: their active location, else the default one."""
+    from app.models.location import Location
+    rows = db.query(Employee.id, Employee.location_id).filter(Employee.id.in_(list(employee_ids) or [-1])).all()
+    active = {i for (i,) in db.query(Location.id).filter(Location.is_active == True)}  # noqa: E712
+    default = location_service.default_location(db)
+    return {e: (loc if loc in active else (default.id if default else None)) for e, loc in rows}
+
+
+def site_of(db: Session, emp: Employee) -> int | None:
+    loc = location_service.location_for(db, emp)
+    return loc.id if loc else None
+
+
+def holiday_dates(db: Session, emp: Employee, start: date, end: date) -> set:
+    """The holidays at their site (or every site) in the range."""
+    site = site_of(db, emp)
+    return {h.date for h in _holidays(db, start, end) if h.location_id is None or h.location_id == site}
+
+
+def _holiday_sets(db: Session, employee_ids: list[int], start: date, end: date) -> dict[int, set]:
+    """{employee id: holiday dates at their site} (42: leave that skips holidays isn't laid on them)."""
+    sites = site_ids(db, employee_ids)
+    hs = _holidays(db, start, end)
+    return {e: {h.date for h in hs if h.location_id is None or h.location_id == loc} for e, loc in sites.items()}
 
 
 def _holidays(db: Session, start: date, end: date) -> list[Holiday]:

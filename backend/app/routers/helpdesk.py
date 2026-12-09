@@ -10,6 +10,7 @@ Everyone:
   POST /help/articles/{id}/feedback         {helpful}: "was this helpful?" on the article page
   GET  /help/tickets?scope=mine|queue&status=&category_id=&assigned=me|unassigned|any&breaching=1
   POST /help/tickets                        multipart: category_id, subject, description, priority, anonymous, files
+  POST /help/tickets/{id}/priority          the team: low / normal / high / urgent
   GET  /help/tickets/{id}
   POST /help/tickets/{id}/messages          multipart: body, internal (team only), files
   POST /help/tickets/{id}/assign            {assignee_id}
@@ -63,6 +64,10 @@ class AssignIn(BaseModel):
 class StatusIn(BaseModel):
     status: Literal["in_progress", "waiting", "resolved", "reopen", "withdrawn"]
     note: Optional[str] = Field(None, max_length=500)
+
+
+class PriorityIn(BaseModel):
+    priority: str = Field(..., max_length=10)
 
 
 class RateIn(BaseModel):
@@ -281,6 +286,19 @@ def assign(ticket_id: int, payload: AssignIn, db: Session = Depends(get_db), cur
 def status(ticket_id: int, payload: StatusIn, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     t = _ticket(db, current_user, ticket_id)
     svc.set_status(db, current_user, t, payload.status, payload.note)
+    db.refresh(t)
+    return svc.ticket_view(db, t, current_user)
+
+
+@router.post("/tickets/{ticket_id}/priority")
+def priority(ticket_id: int, payload: PriorityIn, request: Request, db: Session = Depends(get_db),
+             current_user: Employee = Depends(get_current_user)):
+    t = _ticket(db, current_user, ticket_id)
+    before = t.priority
+    svc.set_priority(db, current_user, t, payload.priority)
+    if before != t.priority:
+        log_action(db, "help_ticket_priority", current_user.id, {"ticket": t.number, "from": before, "to": t.priority},
+                   request=request, resource_type="help_ticket", resource_id=t.id)
     db.refresh(t)
     return svc.ticket_view(db, t, current_user)
 

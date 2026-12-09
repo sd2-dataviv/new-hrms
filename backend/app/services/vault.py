@@ -3,7 +3,7 @@ Phase 14 D: the document vault and policy acknowledgements.
 
 Documents (the existing employee_id_documents, extended):
   add_mine(...)            the person adds a document with a photo or PDF: pending until HR checks it; one of the
-                           same kind (and number) is replaced (kept as history, `superseded`)
+                           same kind (and number) is replaced (kept as history, `superseded`); "Other" never is
   attach / verify / reject HR
   can_see(...)             the person; HR; a manager only for a document HR shared with them
   run_daily(...)           expiry reminders 60 and 30 days before and on the day, to the person and HR, each once
@@ -110,11 +110,22 @@ def _dates(issue, expiry) -> tuple[date | None, date | None]:
         except ValueError:
             raise _err(f, "A date, YYYY-MM-DD") from None
     i, e = p(issue, "issue_date"), p(expiry, "expiry_date")
-    if i and i > date.today():
+    today = date.today()
+    if i and i > today:
         raise _err("issue_date", "Not in the future")
+    if i and i < date(1950, 1, 1):
+        raise _err("issue_date", "An issue date from 1950 on")
+    if e and not (date(1950, 1, 1) <= e <= today + timedelta(days=30 * 366)):
+        raise _err("expiry_date", "An expiry date within 30 years from today")
     if i and e and e < i:
         raise _err("expiry_date", "The expiry is before the issue date")
     return i, e
+
+
+def replaces(new: EmployeeIdDocument, old: EmployeeIdDocument) -> bool:
+    """The same kind for the same person (and number, when both have one); "Other" never replaces."""
+    return (new.id != old.id and new.employee_id == old.employee_id and new.kind == old.kind and new.kind != "other"
+            and (not new.number or not old.number or new.number == old.number))
 
 
 def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes) -> EmployeeIdDocument:
@@ -122,18 +133,22 @@ def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes) -
     if kind not in ID_DOCUMENT_KINDS:
         raise _err("kind", "Choose what document it is")
     number = (str(d.get("number") or "").strip()[:60]) or None
+    if number and ("<" in number or ">" in number or not any(ch.isalnum() for ch in number)):
+        raise _err("number", "Letters and digits, e.g. P1234567")     # 42: not "@@@" or markup
     country = (str(d.get("issuing_country") or "").strip().upper()[:2]) or None
     if country and len(country) != 2:
         raise _err("issuing_country", "A 2-letter country code, e.g. IN")
     issue, expiry = _dates(d.get("issue_date"), d.get("expiry_date"))
     if kind in WORK_AUTH_KINDS + ("passport", "driving_licence") and not expiry:
         raise _err("expiry_date", f"A {ID_DOCUMENT_LABELS[kind].lower()} has an expiry date: enter it")
+    if expiry and expiry < date.today():
+        raise _err("expiry_date", "This one has expired: add the renewed one")
     f = store(f"e{user.id}-{kind}", filename, data)
     old = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == user.id, EmployeeIdDocument.kind == kind,
                                                EmployeeIdDocument.superseded == False)  # noqa: E712
            .all())
     for o in old:                                    # the same kind (and number, when both have one): replaced
-        if not number or not o.number or o.number == number:
+        if kind != "other" and (not number or not o.number or o.number == number):   # 42: "Other" keeps them all
             o.superseded = True
     doc = EmployeeIdDocument(employee_id=user.id, kind=kind, number=number, issuing_country=country, issue_date=issue,
                              expiry_date=expiry, notes=(str(d.get("notes") or "").strip()[:300]) or None,
@@ -171,6 +186,9 @@ def verify(db: Session, user: Employee, doc: EmployeeIdDocument) -> EmployeeIdDo
         raise HTTPException(403, "Another HR person checks your own documents")
     _check_open(doc, "verified")
     doc.status, doc.reject_reason, doc.verified_by, doc.verified_at = "verified", None, user.id, datetime.utcnow()
+    for o in _live(db, doc):                         # verified after a rejection: the older one it replaces goes again
+        if replaces(doc, o) and o.id < doc.id:
+            o.superseded = True
     db.commit()
     _tell(db, [doc.employee_id], "Document checked", f"{ID_DOCUMENT_LABELS[doc.kind]}: verified by HR.", "/my-documents", user.id,
           event="doc_verified", params={"doc_kind": doc.kind})
@@ -187,6 +205,7 @@ def reject(db: Session, user: Employee, doc: EmployeeIdDocument, reason: str | N
     if len(reason) < 3:
         raise _err("reason", "Say what is wrong, so they can send a better one")
     doc.status, doc.reject_reason, doc.verified_by, doc.verified_at = "rejected", reason[:300], user.id, datetime.utcnow()
+    _bring_back(db, doc)
     db.commit()
     label = ID_DOCUMENT_LABELS[doc.kind]
     _tell(db, [doc.employee_id], "Document not accepted", f"{label}: {reason}", "/my-documents", user.id,
@@ -194,6 +213,26 @@ def reject(db: Session, user: Employee, doc: EmployeeIdDocument, reason: str | N
     _whatsapp(db, doc.employee if hasattr(doc, "employee") else db.get(Employee, doc.employee_id),
               f"HR could not accept your {label.lower()}: {reason}. Please add it again in the app (My documents).")
     return doc
+
+
+def _live(db: Session, doc: EmployeeIdDocument) -> list[EmployeeIdDocument]:
+    return (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == doc.employee_id,
+                                                EmployeeIdDocument.kind == doc.kind,
+                                                EmployeeIdDocument.superseded == False).all())  # noqa: E712
+
+
+def _bring_back(db: Session, doc: EmployeeIdDocument) -> None:
+    """A renewal HR turned down: the one it replaced is current again (it keeps its reminders)."""
+    if doc.kind == "other" or any(replaces(doc, o) and o.status != "rejected" for o in _live(db, doc)):
+        return
+    prev = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == doc.employee_id,
+                                                EmployeeIdDocument.kind == doc.kind, EmployeeIdDocument.id < doc.id,
+                                                EmployeeIdDocument.superseded == True,  # noqa: E712
+                                                EmployeeIdDocument.status != "rejected")
+            .order_by(EmployeeIdDocument.id.desc()).all())
+    back = next((o for o in prev if replaces(doc, o)), None)
+    if back is not None:
+        back.superseded = False
 
 
 def share(db: Session, user: Employee, doc: EmployeeIdDocument, manager_ids: list[int]) -> EmployeeIdDocument:

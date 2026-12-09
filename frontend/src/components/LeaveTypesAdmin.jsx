@@ -136,6 +136,7 @@ function TypeForm({ type, meta, onDone, onDirty }) {
       muster_code: f.muster_code.trim() || null,
       ...(namesChanged || !builtin ? { names } : {}),
       ...(yearly ? { days: num(f.days), carry_cap: num(f.carry_cap), encashable: f.encashable } : {}),
+      ...(builtin && yearly ? { holidays: f.holidays } : {}),
     }
     if (builtin) return common
     return {
@@ -187,6 +188,16 @@ function TypeForm({ type, meta, onDone, onDirty }) {
   const close = () => { if (confirmDiscard(dirty)) onDone() }
   const err = (k) => errs[k]
   const fixed = builtin ? t('lt.f.builtin_note') : null
+  const holidaysField = (
+    <div>
+      <label htmlFor="lt-holidays" className="label">{t('lt.f.holidays')}</label>
+      <select id="lt-holidays" className="input" value={f.holidays} disabled={locked.includes('holidays')}
+        onChange={(e) => set({ holidays: e.target.value })} data-testid="lt-holidays" {...invalidProps('lt-holidays', err('holidays'))}>
+        {['charged', 'skipped'].map((k) => <option key={k} value={k}>{t(`lt.holidays.${k}`)}</option>)}
+      </select>
+      <Msg id="lt-holidays" text={err('holidays')} />
+    </div>
+  )
 
   return (
     <form onSubmit={submit} noValidate className="card p-4 space-y-4" data-testid="lt-form"
@@ -287,6 +298,7 @@ function TypeForm({ type, meta, onDone, onDirty }) {
             <Msg id="lt-over" text={err('over_balance')} />
           </div>
         )}
+        {builtin && yearly && holidaysField}
         {yearly && (
           <div>
             <label htmlFor="lt-carry" className="label">{t('lt.f.carry')}</label>
@@ -379,16 +391,7 @@ function TypeForm({ type, meta, onDone, onDirty }) {
                   : <p id="lt-reduced-hint" className="mt-1 text-xs text-slate-500">{t('lt.f.reduced_hint')}</p>}
               </div>
             )}
-            {hasDays && f.day_basis === 'working' && (
-              <div>
-                <label htmlFor="lt-holidays" className="label">{t('lt.f.holidays')}</label>
-                <select id="lt-holidays" className="input" value={f.holidays} disabled={locked.includes('holidays')}
-                  onChange={(e) => set({ holidays: e.target.value })} data-testid="lt-holidays" {...invalidProps('lt-holidays', err('holidays'))}>
-                  {['charged', 'skipped'].map((k) => <option key={k} value={k}>{t(`lt.holidays.${k}`)}</option>)}
-                </select>
-                <Msg id="lt-holidays" text={err('holidays')} />
-              </div>
-            )}
+            {hasDays && f.day_basis === 'working' && holidaysField}
           </div>
         </fieldset>
       )}

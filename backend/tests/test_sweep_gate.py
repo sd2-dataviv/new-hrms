@@ -146,11 +146,11 @@ def test_invite_only_to_the_hosts_own_sites_in_the_visitors_language(db, people)
     e = err(gate.invite_visitor, db, boss, {"name": "Priya Rao", "location_id": other.id, "expected_on": "2026-12-03"})
     assert e.status_code == 422 and field(e) == "location_id"
     assert err(gate.invite_visitor, db, boss, {"name": "Priya Rao", "location_id": "abc"}).status_code == 422
-    v, _ = gate.invite_visitor(db, boss, {"name": "Priya Rao", "phone": "9822222222", "language": "hi",
+    v, _ = gate.invite_visitor(db, boss, {"name": "Priya Rao", "phone": "9822222222", "language": "hi", "purpose": "Audit",
                                           "expected_on": "2026-12-03"})
     assert v.location_id == people["site"].id
     assert db.query(MessageLog).filter_by(event="visitor_invite").one().language == "hi"
-    w, _ = gate.invite_visitor(db, hr, {"name": "Auditor", "location_id": other.id, "expected_on": "2026-12-03"})
+    w, _ = gate.invite_visitor(db, hr, {"name": "Auditor", "purpose": "Audit", "location_id": other.id, "expected_on": "2026-12-03"})
     assert w.location_id == other.id                                                    # HR: any of their sites
     people["guard"].gate_location_id = other.id
     db.commit()
@@ -161,10 +161,10 @@ def test_invites_have_a_daily_cap_and_the_route_is_rate_limited(db, people, monk
     boss = people["boss"]
     monkeypatch.setattr(gate, "MAX_INVITES_A_DAY", 2)
     for i in range(2):
-        gate.invite_visitor(db, boss, {"name": f"Guest {i}", "expected_on": "2026-12-03"})
-    assert err(gate.invite_visitor, db, boss, {"name": "One more", "expected_on": "2026-12-03"}).status_code == 429
+        gate.invite_visitor(db, boss, {"name": f"Guest {i}", "purpose": "Audit", "expected_on": "2026-12-03"})
+    assert err(gate.invite_visitor, db, boss, {"name": "One more", "purpose": "Audit", "expected_on": "2026-12-03"}).status_code == 429
     who = {"u": people["hr"]}
-    r = client(db, who).post("/api/gate/visitors/invite", json={"name": "Route Guest", "expected_on": "2026-12-03",
+    r = client(db, who).post("/api/gate/visitors/invite", json={"name": "Route Guest", "purpose": "Audit", "expected_on": "2026-12-03",
                                                                 "language": "ar"})
     assert r.status_code == 201, r.text
     assert len(r.json()["code"]) == 6

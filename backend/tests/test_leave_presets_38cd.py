@@ -283,7 +283,7 @@ def test_holidays_inside_follow_the_type(db, admin, alice):
     jan = date(2027, 1, 11)
     db.add(Holiday(name="Third", date=jan + timedelta(days=2)))
     db.commit()
-    assert ask(db, alice, "casual", jan, jan + timedelta(days=4)).days_requested == 5         # a built-in: as before
+    assert ask(db, alice, "casual", jan, jan + timedelta(days=4)).days_requested == 4         # a built-in skips them (42)
 
 
 # ── The team calendar ────────────────────────────────────────────────────────

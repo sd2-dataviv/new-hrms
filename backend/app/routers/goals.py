@@ -173,12 +173,12 @@ def update_progress(
         raise HTTPException(status_code=409, detail="This is a key result: update it with a check-in on its objective")
     if goal.status == "missed":
         raise HTTPException(status_code=409, detail="This goal is closed as missed")
-    if goal.status == "achieved" and payload.current_value < goal.target_value:
+    if goal.status == "achieved" and not goal.reaches(payload.current_value):
         raise HTTPException(status_code=409, detail="This goal is achieved: ask your manager to reopen it first")
 
     previous = goal.current_value
     goal.current_value = payload.current_value
-    if goal.current_value >= goal.target_value and goal.status == "active":
+    if goal.reaches(goal.current_value) and goal.status == "active":
         goal.status = "achieved"
         goal.achieved_at = datetime.utcnow()
     db.commit()
@@ -251,6 +251,8 @@ def edit_goal(
         raise HTTPException(status_code=404, detail="Goal not found")
     if current_user.role != "admin" and not is_manager_of(current_user, goal.employee_id, db):
         raise HTTPException(status_code=403, detail="This employee is not one of your direct reports")
+    if goal.objective_id:                       # 42: its target, start and direction live on the objective
+        raise HTTPException(status_code=409, detail="This is a key result: edit it on its objective")
     if payload.status is not None and payload.status not in GOAL_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {', '.join(GOAL_STATUSES)}")
 
@@ -322,5 +324,6 @@ def all_goals(
 
     goals = (q.options(joinedload(Goal.employee), joinedload(Goal.assigner))
              .order_by(Goal.created_at.desc(), Goal.id.desc()).offset(offset).limit(limit).all())
-    every = q.options(load_only(Goal.weight, Goal.current_value, Goal.target_value, Goal.status, Goal.due_date)).all()
+    every = q.options(load_only(Goal.weight, Goal.current_value, Goal.target_value, Goal.status, Goal.due_date,
+                                Goal.lower_is_better, Goal.start_value)).all()
     return {"score": score(every), "goals": [_serialise(g, True) for g in goals], "limit": limit, "offset": offset}

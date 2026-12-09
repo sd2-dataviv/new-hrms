@@ -65,9 +65,36 @@ def _count_working_days(db: Session, employee_id: int, start: date, end: date, c
 
 def _holidays_of(db: Session, emp: Employee, start: date, end: date) -> set:
     """38 C: the company holidays at their site in the range."""
+    from app.services import attendance_status
+    return attendance_status.holiday_dates(db, emp, start, end)
+
+
+def _year_without_holidays(db: Session, emp: Employee, start: date, end: date) -> int | None:
+    """42: a year in the range with no holidays at their site while an earlier year has some (list not added yet)."""
+    from sqlalchemy import extract, or_
     from app.models.holiday import Holiday
-    return {h.date for h in db.query(Holiday).filter(Holiday.date >= start, Holiday.date <= end)
-            if h.location_id is None or h.location_id == emp.location_id}
+    from app.services import attendance_status
+    site = attendance_status.site_of(db, emp)
+    years = {int(y) for (y,) in db.query(extract("year", Holiday.date)).filter(
+        or_(Holiday.location_id.is_(None), Holiday.location_id == site)).distinct()}
+    if not years:
+        return None                                    # this company keeps no holiday list
+    return next((y for y in range(start.year, end.year + 1) if y not in years and y > min(years)), None)
+
+
+def _tell_hr_holidays(db: Session, emp: Employee, year: int) -> None:
+    """Once a week per HR person and year: someone tried to book leave in a year with no holidays."""
+    from app.models.notification import Notification
+    from app.services import org_scope
+    title = f"Add the {year} holidays"
+    since = datetime.utcnow() - timedelta(days=7)
+    for hr_id in org_scope.hr_covering(db, emp):
+        if db.query(Notification.id).filter(Notification.employee_id == hr_id, Notification.title == title,
+                                            Notification.created_at >= since).first():
+            continue
+        notify(db, hr_id, title=title, category="leave", link="/attendance?holidays=1",
+               message=f"{emp.name} tried to book leave in {year}, which has no holidays yet. Leave for {year} "
+                       f"opens once they are added (Attendance, Holidays: Copy From {year - 1}).")
 
 
 def _get_or_create_balance(db: Session, employee_id: int, leave_type: str, year: int) -> LeaveBalance:
@@ -126,11 +153,10 @@ def _hr_approvers(db: Session, emp: Employee) -> list[int]:
 
 def _off_between(db: Session, emp: Employee, a: date, b: date, shifts: ShiftResolver) -> bool:
     """Every day strictly between a and b is a weekly off or a holiday (none between: next to each other)."""
-    from app.models.holiday import Holiday
+    from app.services import attendance_status
     if (b - a).days > 10:
         return False
-    hol = {h.date for h in db.query(Holiday).filter(Holiday.date > a, Holiday.date < b)
-           if h.location_id is None or h.location_id == emp.location_id}
+    hol = attendance_status.holiday_dates(db, emp, a + timedelta(days=1), b - timedelta(days=1))
     d = a + timedelta(days=1)
     while d < b:
         if d not in hol and not shifts.is_off(emp.id, d):
@@ -224,14 +250,25 @@ def request_leave(
         raise HTTPException(status_code=400, detail=f"Leave can be booked up to 31 Dec {today.year + 1}")
     _employment_window(emp, payload.start_date, payload.end_date)
     _ensure_open_months(db, emp.id, payload.start_date, payload.end_date)
-    skip = _holidays_of(db, emp, payload.start_date, payload.end_date) if lt.skips_holidays else None
+    if lt.skips_holidays and (gap := _year_without_holidays(db, emp, payload.start_date, payload.end_date)):
+        if current_user.role == "admin":
+            raise HTTPException(400, f"Add the {gap} holidays first (Attendance, Holidays): leave in {gap} "
+                                     f"can't be counted without them.")
+        _tell_hr_holidays(db, emp, gap)
+        raise HTTPException(400, f"The {gap} holidays aren't set up yet, so leave in {gap} can't be counted. "
+                                 f"HR has been told: try again once they are added.")
+    skip = (_holidays_of(db, emp, payload.start_date, payload.end_date)
+            if lt.skips_holidays or lt.kind == "short" else None)          # no hours off on a holiday
     days = _count_working_days(db, emp.id, payload.start_date, payload.end_date, lt.calendar, skip)
     if days == 0:
-        raise HTTPException(status_code=400, detail="No working days in the selected range")
+        raise HTTPException(status_code=400, detail="No working days in the selected range: weekly offs"
+                                                    + (" and holidays" if skip else "") + " aren't counted")
     if payload.half_day:
         days = 0.5          # one working day (the schema checks start == end), half of it
     hours = None
     if lt.kind == "short":
+        if payload.start_date < today:                       # asked before, as a gate pass
+            raise _bad("start_date", "A short leave is for today or a later day")
         try:
             hours = leave_policy.check_short(db, emp.id, payload.start_date,
                                              payload.start_time, payload.end_time)
@@ -241,7 +278,7 @@ def request_leave(
 
     # Reject a request that overlaps an existing pending/approved one. Two ranges
     # overlap iff each starts on or before the other ends.
-    overlap = (
+    overlaps = (
         db.query(LeaveRequest)
         .filter(
             LeaveRequest.employee_id == emp.id,
@@ -249,14 +286,52 @@ def request_leave(
             LeaveRequest.start_date <= payload.end_date,
             LeaveRequest.end_date >= payload.start_date,
         )
-        .first()
+        .order_by(LeaveRequest.start_date)
+        .all()
     )
+    # 42: the other half of a day with a half-day leave can be a second request
+    overlap = next((o for o in overlaps if not (payload.half_day and o.half_day and o.half_day != payload.half_day
+                                                 and o.leave_type != "short")), None)
+    if overlap and overlap.half_day and payload.half_day:
+        raise HTTPException(400, f"The {overlap.half_day} half of {overlap.start_date:%d %b %Y} already has a "
+                                 f"{overlap.status} leave request")
     if overlap:
         raise HTTPException(
             status_code=400,
             detail=f"This range overlaps an existing {overlap.status} leave request "
                    f"({overlap.start_date} to {overlap.end_date})",
         )
+
+    if not payload.half_day and lt.kind not in ("short", "wfh"):    # a check-in: that day was worked
+        from app.models.attendance import AttendanceLog
+        came = (db.query(AttendanceLog.date).filter(AttendanceLog.employee_id == emp.id,
+                                                    AttendanceLog.date >= payload.start_date,
+                                                    AttendanceLog.date <= payload.end_date,
+                                                    AttendanceLog.login_time.isnot(None))
+                .order_by(AttendanceLog.date).first())
+        if came is not None:
+            raise HTTPException(409, f"{'You' if emp.id == current_user.id else emp.name} checked in on "
+                                     f"{came[0]:%d %b %Y}: a full-day leave can't cover a day at work "
+                                     "(a half day can)")
+    if not payload.half_day and lt.kind != "short":            # 42: a gate pass means a day at work
+        from app.models.gate import GatePass
+        gp = (db.query(GatePass).filter(GatePass.employee_id == emp.id, GatePass.day >= payload.start_date,
+                                        GatePass.day <= payload.end_date,
+                                        GatePass.status.notin_(("rejected", "cancelled")))
+              .order_by(GatePass.day).first())
+        if gp is not None:
+            raise HTTPException(409, f"There is a gate pass on {gp.day:%d %b %Y}: cancel it first"
+                                if gp.status in ("pending", "approved") else
+                                f"A gate pass was used on {gp.day:%d %b %Y}, so that was a day at work")
+        if lt.kind != "wfh":                                    # overtime asked for a day off
+            from app.models.org import OvertimeApproval
+            ot = (db.query(OvertimeApproval).filter(OvertimeApproval.employee_id == emp.id,
+                                                    OvertimeApproval.date >= payload.start_date,
+                                                    OvertimeApproval.date <= payload.end_date,
+                                                    OvertimeApproval.status.in_(("pending", "approved")))
+                  .order_by(OvertimeApproval.date).first())
+            if ot is not None:
+                raise HTTPException(409, f"There is {ot.status} overtime on {ot.date:%d %b %Y}: cancel it first")
 
     # 38 C: eligibility (an event split into parts counts once for "times in service")
     from app.services import leave_eligibility
@@ -299,10 +374,15 @@ def request_leave(
         is_lop, lop_days = False, 0.0
         if lt.kind == "comp_off":
             available = leave_policy.comp_off_available(db, emp.id, payload.start_date)
-            if days > available:
+            waiting = sum(float(r.days_requested or 0) for r in db.query(LeaveRequest).filter(
+                LeaveRequest.employee_id == emp.id, LeaveRequest.leave_type == payload.leave_type,
+                LeaveRequest.status.in_(("pending", "pending_hr"))))       # their days are spoken for
+            if days > available - waiting:
                 raise HTTPException(status_code=400,
                                     detail=f"Not enough comp-off: you have {available:g} day(s) valid on "
-                                           f"{payload.start_date}. Claim worked holidays / weekly offs first.")
+                                           f"{payload.start_date}"
+                                           + (f" ({waiting:g} in requests waiting for approval)" if waiting else "")
+                                           + ". Claim worked holidays / weekly offs first.")
 
     req = LeaveRequest(
         employee_id=emp.id,
@@ -400,6 +480,9 @@ def approve_leave(
     if req.status == "pending_hr" and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="This leave is waiting for HR's approval")
     _ensure_can_decide(req, current_user, db)
+    if leave_policy.short_lapsed(db, req):                   # its hours went back to the month
+        raise HTTPException(409, f"This short leave was for {req.start_date:%d %b}: that day is over, so it "
+                                 "can only be rejected")
     _ensure_open_months(db, req.employee_id, req.start_date, req.end_date)
     override = None
     if current_user.role == "admin":                         # 38 C: a warning (gender) needs HR's reason
@@ -728,9 +811,12 @@ def get_pending_leaves(
 ):
     """Waiting requests, the oldest first. With page: {items, total, page, size}."""
     page, size = (page if isinstance(page, int) else None), (size if isinstance(size, int) else 50)
+    from sqlalchemy import or_
     q = (db.query(LeaveRequest).options(joinedload(LeaveRequest.employee))
-         .filter(LeaveRequest.status.in_(("pending", "pending_hr"))).order_by(LeaveRequest.created_at.asc(),
-                                                                                LeaveRequest.id.asc()))
+         .filter(LeaveRequest.status.in_(("pending", "pending_hr")),
+                 or_(LeaveRequest.leave_type != "short",                     # a short leave whose day is over
+                     LeaveRequest.start_date >= _today_of(db, current_user)))
+         .order_by(LeaveRequest.created_at.asc(), LeaveRequest.id.asc()))
     if page is None:
         return [LeaveRequestResponse.model_validate(r) for r in q.all()]
     total = q.order_by(None).count()

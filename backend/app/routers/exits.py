@@ -22,7 +22,7 @@ from datetime import date, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -46,6 +46,7 @@ LABELS = {
 
 
 class ResignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     reason_code: Optional[Literal[REASONS]] = None
     reason: Optional[str] = Field(None, max_length=2000)
     requested_last_day: Optional[date] = None

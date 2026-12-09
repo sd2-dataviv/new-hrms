@@ -17,7 +17,7 @@ import {
 /* Phase 15 C: objectives and key results. My objectives, my team's (managers), and the company tree:
  * company → department → team → personal, with progress and how sure each owner is. */
 
-const NEW_KR = () => ({ title: '', target_value: '', unit: '', weight: '1' })
+const NEW_KR = () => ({ title: '', target_value: '', unit: '', weight: '1', lower: false, start_value: '' })
 const FIELD_ORDER = ['title', 'level', 'owner_id', 'department_id', 'parent_id', 'period']
 
 function ObjectiveForm({ meta, period, onDone }) {
@@ -28,7 +28,7 @@ function ObjectiveForm({ meta, period, onDone }) {
   const [f, setF] = useState({ title: '', description: '', level: 'personal', owner_id: '', department_id: '', parent_id: '',
     period: period || meta.current_period, draft: false })
   const [krs, setKrs] = useState([NEW_KR(), NEW_KR()])
-  const dirty = !!(f.title.trim() || f.description.trim() || krs.some((r) => r.title.trim() || r.target_value !== '' || r.unit.trim()))
+  const dirty = !!(f.title.trim() || f.description.trim() || krs.some((r) => r.title.trim() || r.target_value !== '' || r.unit.trim() || r.lower))
   const close = () => { if (confirmDiscard(dirty)) onDone() }
   const [errors, setErrors] = useState({})
   const [formErr, setFormErr] = useState('')
@@ -40,7 +40,7 @@ function ObjectiveForm({ meta, period, onDone }) {
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })) }
   const setKr = (i, k, v) => { setKrs((x) => x.map((r, j) => (j === i ? { ...r, [k]: v } : r))); setErrors((e) => ({ ...e, [`key_results.${i}.${k}`]: undefined })) }
   const idOf = (k) => `okr-new-${k.replace(/\./g, '-')}`
-  const krOrder = krs.flatMap((_, i) => ['title', 'target_value', 'weight'].map((k) => `key_results.${i}.${k}`))
+  const krOrder = krs.flatMap((_, i) => ['title', 'start_value', 'target_value', 'weight'].map((k) => `key_results.${i}.${k}`))
 
   const save = useMutation({
     mutationFn: (body) => api.post('/api/okrs', body).then((r) => r.data),
@@ -65,7 +65,10 @@ function ObjectiveForm({ meta, period, onDone }) {
       const i = krs.indexOf(r)
       const t = checkField(r.title, { required: true, min: 3, max: 200, requiredText: 'What will you measure?' })
       if (t) errs[`key_results.${i}.title`] = t
-      if (!(Number(r.target_value) > 0)) errs[`key_results.${i}.target_value`] = 'A number above 0'
+      if (r.lower) {
+        if (r.target_value === '' || !(Number(r.target_value) >= 0)) errs[`key_results.${i}.target_value`] = 'The target: 0 or more'
+        if (r.start_value === '' || !(Number(r.start_value) > Number(r.target_value || 0))) errs[`key_results.${i}.start_value`] = 'A number above the target'
+      } else if (!(Number(r.target_value) > 0)) errs[`key_results.${i}.target_value`] = 'A number above 0'
       if (r.weight !== '' && !(Number(r.weight) > 0 && Number(r.weight) <= 10)) errs[`key_results.${i}.weight`] = 'Weight: more than 0, up to 10'
     })
     if (Object.keys(errs).length) { setErrors(errs); focusFirst(errs, [...FIELD_ORDER, ...krOrder], idOf); return }
@@ -75,7 +78,7 @@ function ObjectiveForm({ meta, period, onDone }) {
       owner_id: f.owner_id ? Number(f.owner_id) : null, department_id: f.department_id ? Number(f.department_id) : null,
       parent_id: f.parent_id ? Number(f.parent_id) : null, status: f.draft ? 'draft' : 'active',
       key_results: rows.map((r) => ({ title: r.title.trim(), target_value: Number(r.target_value), unit: r.unit.trim() || null,
-        weight: Number(r.weight) || 1 })),
+        weight: Number(r.weight) || 1, lower_is_better: r.lower, ...(r.lower ? { start_value: Number(r.start_value) } : {}) })),
     })
   }
   const ownerChoice = (f.level === 'personal' || f.level === 'team') && (meta.owners || []).length > 1
@@ -168,7 +171,21 @@ function ObjectiveForm({ meta, period, onDone }) {
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <label className="flex items-center gap-2 text-sm text-slate-700 min-h-11 sm:min-h-0">
+              <input type="checkbox" checked={r.lower} data-testid={`okr-new-kr-lower-${i}`}
+                onChange={(e) => { setKr(i, 'lower', e.target.checked); setErrors((x) => ({ ...x, [`key_results.${i}.start_value`]: undefined, [`key_results.${i}.target_value`]: undefined })) }} />
+              Lower Is Better <span className="text-xs text-slate-500">(e.g. rejects down to 2%)</span>
+            </label>
+            <div className={`grid grid-cols-2 ${r.lower ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-2`}>
+              {r.lower && (
+                <div>
+                  <label htmlFor={idOf(`key_results.${i}.start_value`)} className="text-xs text-slate-600">Start Value</label>
+                  <input id={idOf(`key_results.${i}.start_value`)} className="input min-h-11" type="number" min={0} step="any" inputMode="decimal" dir="ltr" value={r.start_value}
+                    onChange={(e) => setKr(i, 'start_value', e.target.value)} data-testid={`okr-new-kr-start-${i}`}
+                    {...errProps(idOf(`key_results.${i}.start_value`), errors[`key_results.${i}.start_value`])} />
+                  <FieldError id={`${idOf(`key_results.${i}.start_value`)}-error`} text={errors[`key_results.${i}.start_value`]} />
+                </div>
+              )}
               <div>
                 <label htmlFor={idOf(`key_results.${i}.target_value`)} className="text-xs text-slate-600">Target</label>
                 <input id={idOf(`key_results.${i}.target_value`)} className="input min-h-11" type="number" min={0} step="any" inputMode="decimal" dir="ltr" value={r.target_value}

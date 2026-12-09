@@ -383,7 +383,7 @@ function DependantForm({ dep, relations, others = [], onDone }) {
   const submit = (e) => {
     e.preventDefault()
     const bad = checkForm(f, {
-      name: { required: true, requiredText: 'Their name', min: 2, max: 120 },
+      name: { required: true, requiredText: 'Their name', min: 2, max: 120, name: true },
       relation: { required: true, label: 'The relation' },
       date_of_birth: { notFuture: true, ...(f.relation === 'child' ? { minDate: minChild, minDateText: `Children up to ${CHILD_AGE} years` } : {}) },
     })

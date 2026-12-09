@@ -40,7 +40,7 @@ def test_resigning_shows_the_notice_and_only_once(db):
     c = exits.resign(db, ravi, "better_pay", "Got an offer", TODAY + timedelta(days=10))
     assert c.status == "requested" and c.earliest_last_day == TODAY + timedelta(days=30) and c.manager_id == boss.id
     with pytest.raises(HTTPException) as e:
-        exits.resign(db, ravi, None, None, None)
+        exits.resign(db, ravi, "relocation", None, None)
     assert e.value.status_code == 409
     exits.save_settings(db, {"notice_days": {"IN": 60}})
     assert exits.notice_for(db, ravi) == 60
@@ -70,10 +70,10 @@ def test_manager_then_hr_and_the_notice_shortfall(db):
 
 def test_withdrawing_before_approval(db):
     hr, boss, ravi = team(db)
-    c = exits.resign(db, ravi, None, None, None)
+    c = exits.resign(db, ravi, "relocation", None, None)
     exits.withdraw(db, c, ravi, "Staying")
     assert c.status == "withdrawn" and exits.open_case(db, ravi.id) is None
-    assert exits.resign(db, ravi, None, None, None).status == "requested"   # can resign again later
+    assert exits.resign(db, ravi, "relocation", None, None).status == "requested"   # can resign again later
 
 
 def test_clearance_charges_and_the_settlement(db):
@@ -115,7 +115,7 @@ def test_access_ends_and_alumni_can_still_sign_in(db):
 
 def test_the_exit_interview_stays_private(db):
     hr, boss, ravi = team(db)
-    c = exits.resign(db, ravi, None, None, None)
+    c = exits.resign(db, ravi, "relocation", None, None)
     with pytest.raises(HTTPException):
         exits.save_interview(db, c, hr, {})                            # only the person leaving
     with pytest.raises(HTTPException) as e:

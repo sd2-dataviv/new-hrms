@@ -284,6 +284,10 @@ def _fill(db: Session, ln: ExpenseLine, fields: dict) -> None:
             ln.amount = ln.base_amount = round(total, 2)
             ln.currency, ln.rate = claim.currency, 1.0
             filled.append("amount")
+            most = float(expenses.policy_for(db, claim.employee).get("max_line") or expenses.MAX_BASE)
+            if ln.base_amount > most + 0.004:            # 42: it can't be sent like this (expenses.check)
+                note = (f"{expenses._money(claim.currency, ln.base_amount)} is more than the "
+                        f"{expenses._money(claim.currency, most)} allowed on one line: check the amount.")
         else:
             note = f"The bill is in {cur}: type the amount and the exchange rate."
     if not (ln.merchant or "").strip() and fields.get("merchant"):

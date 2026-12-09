@@ -116,7 +116,9 @@ test('ATT-01 days HR logged with 480 active minutes are present in the monthly r
   expect(rep.status(), await rep.text()).toBe(200)
   const m = await rep.json()
   expect(m.present_days).toBe(6)
-  expect(m.absent_days).toBeLessThanOrEqual(1)                    // only today (8th), once the shift's check-out time is past
+  let gone = 0                                                       // working days after the 7th that have gone by
+  for (let d = new Date(2026, 11, 8); d <= new Date() && d.getMonth() === 11; d.setDate(d.getDate() + 1)) if (d.getDay() !== 0) gone += 1
+  expect(m.absent_days).toBeLessThanOrEqual(gone)
   const me = await apiAs(p.creds)
   const mine = await (await me.get('/api/analytics/me/attendance?month=12&year=2026')).json()
   expect(mine.days.map((d) => `${d.date}:${d.status}`)).toEqual(days.map((d) => `${d}:present`))
@@ -277,9 +279,15 @@ test('AG-10 a signer can\'t decline without a reason of 3+ characters', async ()
 test('R1-1 the owner withdraws a pending leave by PUT /cancel, POST /cancel, POST /withdraw and DELETE', async () => {
   const w = await worker()
   const me = await apiAs(w.creds)
+  const book = (d) => me.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: d, end_date: d, reason: `QR2 ${TAG}` } })
   const ask = async () => {
-    const d = nextYearWeekday()
-    const r = await me.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: d, end_date: d, reason: `QR2 ${TAG}` } })
+    let r = await book(nextYearWeekday())
+    // 42: next year has no holidays yet: a weekday left this year instead
+    if (r.status() === 400 && (await r.text()).includes("holidays aren't set up")) {
+      for (let d = new Date(Date.now() + 2 * 86400000); d.getFullYear() === new Date().getFullYear() && r.status() !== 201; d.setDate(d.getDate() + 1)) {
+        if (![0, 6].includes(d.getDay())) r = await book(iso(d))
+      }
+    }
     expect(r.status(), await r.text()).toBe(201)
     return (await r.json()).id
   }
@@ -580,7 +588,7 @@ test('SF-12 a PPE issue with quantity 0 is refused', async () => {
 
 test('OT-07 overtime for 2030 is refused', async () => {
   const me = await apiAs((await worker()).creds)
-  const r = await me.post('/api/overtime', { data: { date: '2030-01-15', hours: 2 } })
+  const r = await me.post('/api/overtime', { data: { date: '2030-01-15', hours: 2, reason: 'Order due' } })
   expect(r.status(), await r.text()).toBe(400)
   expect((await r.json()).detail).toContain('31 days')
   await me.dispose()

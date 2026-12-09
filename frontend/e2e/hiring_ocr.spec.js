@@ -47,6 +47,10 @@ test('AI settings: the model that reads photos can be chosen and set back to Aut
   const box = page.getByTestId('ai-ocr')
   const pick = box.locator('#ai-ocr-model')
   await expect(pick).toBeVisible()
+  if (await pick.inputValue()) {                            // a run cut short may have left one pinned
+    await pick.selectOption('')
+    await expect(pick).toHaveValue('')
+  }
   await expect(pick.locator('option').first()).toHaveText(/^Auto \(.+\)$/)
   const names = await pick.locator('option').evaluateAll((os) => os.slice(1).map((o) => o.value))
   expect(names.length).toBeGreaterThan(0)

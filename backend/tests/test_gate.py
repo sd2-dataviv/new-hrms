@@ -168,7 +168,7 @@ def test_visitor_at_the_gate_host_allows_safety_and_out(db, people):
 def test_invited_visitor_with_a_code_and_blanking(db, people):
     boss, guard, site = people["boss"], people["guard"], people["site"]
     messaging.save_settings(db, {"provider": "test"})
-    v, code = gate.invite_visitor(db, boss, {"name": "Priya Rao", "phone": "9822222222", "company": "Audit Co",
+    v, code = gate.invite_visitor(db, boss, {"name": "Priya Rao", "phone": "9822222222", "company": "Audit Co", "purpose": "Audit",
                                              "expected_on": "2026-12-02"})
     assert v.status == "expected" and len(code) == 6
     log = db.query(MessageLog).filter_by(event="visitor_invite").one()
@@ -183,7 +183,7 @@ def test_invited_visitor_with_a_code_and_blanking(db, people):
     db.commit()
     assert gate.blank_old_visitors(db) == 1
     assert v.name == "(removed)" and v.phone is None and v.company == "Audit Co" and v.blanked_at
-    later, _ = gate.invite_visitor(db, boss, {"name": "Next", "expected_on": "2026-12-05"})
+    later, _ = gate.invite_visitor(db, boss, {"name": "Next", "purpose": "Audit", "expected_on": "2026-12-05"})
     gate.cancel_visitor(db, boss, later)
     assert later.status == "cancelled"
 

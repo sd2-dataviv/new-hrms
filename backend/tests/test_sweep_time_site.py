@@ -441,7 +441,7 @@ def test_m2_l10_hand_edits_follow_the_log_attendance_rules(org):
                         days_requested=1, status="approved", reason="x"))
     db.commit()
     code, detail = status_of(apply_day_times, db, raj, OCT_DAY, "09:00", None, "18:00")
-    assert code == 409 and "approved casual leave" in detail
+    assert code == 409 and "approved casual leave" in detail.lower()
     code, detail = status_of(corr.request_correction,
                              corr.CorrectionIn(date=OCT_DAY, login_time="09:00", logout_time="18:00",
                                                reason="Forgot to punch"), request=None, db=db, current_user=raj)
@@ -492,7 +492,7 @@ def test_m4_overtime_minimum_window_joining_and_one_sole_hr_rule(org):
     assert ot.OvertimeIn(date=NOW_LOCAL.date(), hours=0.254).hours == 0.25
 
     def ask(who, **kw):
-        return ot.ask_overtime(ot.OvertimeIn(**{"date": NOW_LOCAL.date(), "hours": 2, **kw}), request=None, db=db,
+        return ot.ask_overtime(ot.OvertimeIn(**{"date": NOW_LOCAL.date(), "hours": 2, "reason": "Rush order", **kw}), request=None, db=db,
                                current_user=who)
     code, detail = status_of(ask, org.boss, employee_id=org.raj.id, date=date(2026, 9, 1))
     assert code == 422 and "62 days" in field_msg(detail, "date")

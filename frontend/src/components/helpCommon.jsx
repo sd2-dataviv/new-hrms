@@ -294,5 +294,5 @@ export function useDebounced(value, ms = 600) {
 }
 
 export const RATING_LABELS = { 1: 'Very poor', 2: 'Poor', 3: 'OK', 4: 'Good', 5: 'Very good' }
-export const PRIORITIES = [['normal', 'Normal'], ['urgent', 'Urgent: my work has stopped']]
+export const PRIORITIES = [['low', 'Low'], ['normal', 'Normal'], ['high', 'High'], ['urgent', 'Urgent: my work has stopped']]
 export const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']

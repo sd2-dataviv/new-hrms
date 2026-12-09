@@ -115,6 +115,7 @@ function toForm(p) {
     receipt_above: str(p.receipt_above), receipt_mode: p.receipt_mode || 'warn',
     max_age_days: str(p.max_age_days), age_mode: p.age_mode || 'warn', flag_weekends: p.flag_weekends !== false, pay_now_default: !!p.pay_now_default,
     km_car: str(p.km_rates?.car), km_two: str(p.km_rates?.two_wheeler),
+    max_line: str(p.max_line), unusual_above: str(p.unusual_above), max_km_day: str(p.max_km_day),
     overrides: (p.overrides || []).map((o) => ({ match: o.match || 'designation', value: o.value || '', category: o.category || 'food', day: str(o.limit_per_day), claim: str(o.limit_per_claim) })),
   }
 }
@@ -130,6 +131,7 @@ function inputFor(field) {
   return {
     receipt_above: 'pol-receipt-above', receipt_mode: 'pol-receipt-mode', max_age_days: 'pol-max-age', age_mode: 'pol-age-mode',
     'km_rates.car': 'pol-km-car', 'km_rates.two_wheeler': 'pol-km-two_wheeler',
+    max_line: 'pol-max-line', unusual_above: 'pol-unusual-above', max_km_day: 'pol-max-km-day',
   }[field] || null
 }
 
@@ -211,6 +213,12 @@ export function ExpensePolicy({ meta }) {
     if (!Number.isInteger(age) || age < 1 || age > 366) errs['pol-max-age'] = '1 to 366 days'
     if (!rate(f.km_car)) errs['pol-km-car'] = `A rate from 0 to ${MAX_KM_RATE}`
     if (!rate(f.km_two)) errs['pol-km-two_wheeler'] = `A rate from 0 to ${MAX_KM_RATE}`
+    const amt = (v) => String(v).trim() !== '' && Number(v) > 0 && Number(v) <= MAX_AMOUNT
+    if (!amt(f.max_line)) errs['pol-max-line'] = 'More than 0 (at most 10,000,000)'
+    if (!amt(f.unusual_above)) errs['pol-unusual-above'] = 'More than 0 (at most 10,000,000)'
+    else if (!errs['pol-max-line'] && Number(f.unusual_above) >= Number(f.max_line)) errs['pol-unusual-above'] = "Less than the Largest Line Allowed (a larger line can't be sent)"
+    const km = Number(f.max_km_day)
+    if (!Number.isInteger(km) || km < 1 || km > 5000) errs['pol-max-km-day'] = '1 to 5,000 km'
     f.overrides.forEach((o, i) => {
       if (!o.value.trim()) errs[`pol-ov-${i}-value`] = 'Which designation or grade'
       if (!pos(o.day)) errs[`pol-ov-${i}-day`] = 'More than 0, or empty'
@@ -226,6 +234,7 @@ export function ExpensePolicy({ meta }) {
       })),
       receipt_above: Number(f.receipt_above), receipt_mode: f.receipt_mode, max_age_days: age, age_mode: f.age_mode,
       flag_weekends: f.flag_weekends, pay_now_default: f.pay_now_default, km_rates: { car: Number(f.km_car), two_wheeler: Number(f.km_two) },
+      max_line: Number(f.max_line), unusual_above: Number(f.unusual_above), max_km_day: km,
       overrides: f.overrides.map((o) => ({ match: o.match, value: o.value.trim(), category: o.category, limit_per_day: numOrNull(o.day), limit_per_claim: numOrNull(o.claim) })),
     })
   }
@@ -288,6 +297,9 @@ export function ExpensePolicy({ meta }) {
               <ModeSelect id="pol-age-mode" label="An older bill" value={f.age_mode} onChange={setTop('age_mode')} disabled={busy} error={errors['pol-age-mode']} />
               <NumField id="pol-km-car" label={`Car, per km (${cur})`} req max={MAX_KM_RATE} value={f.km_car} onChange={setTop('km_car', 'pol-km-car')} error={errors['pol-km-car']} disabled={busy} />
               <NumField id="pol-km-two_wheeler" label={`Two-wheeler, per km (${cur})`} req max={MAX_KM_RATE} value={f.km_two} onChange={setTop('km_two', 'pol-km-two_wheeler')} error={errors['pol-km-two_wheeler']} disabled={busy} />
+              <NumField id="pol-max-line" label={`Largest Line Allowed (${cur})`} req value={f.max_line} onChange={setTop('max_line', 'pol-max-line')} error={errors['pol-max-line']} disabled={busy} />
+              <NumField id="pol-unusual-above" label={`Unusual Amount Above (${cur})`} req value={f.unusual_above} onChange={setTop('unusual_above', 'pol-unusual-above')} error={errors['pol-unusual-above']} disabled={busy} />
+              <NumField id="pol-max-km-day" label="Most Km in a Day" req integer max={5000} value={f.max_km_day} onChange={setTop('max_km_day', 'pol-max-km-day')} error={errors['pol-max-km-day']} disabled={busy} />
             </div>
             <label htmlFor="pol-weekends" className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer min-h-11 sm:min-h-0">
               <input id="pol-weekends" type="checkbox" className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-brand-600" checked={f.flag_weekends}

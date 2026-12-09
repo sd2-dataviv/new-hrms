@@ -3,7 +3,8 @@ Company holiday calendar.
 
   GET    /holidays?year=YYYY   holidays in a year (any signed-in user)
   POST   /holidays             add one (HR Head)
-  DELETE /holidays/{id}        remove one (HR Head)
+  POST   /holidays/copy        copy a year's holidays to another year, same day and month (HR Head)
+  DELETE /holidays/{id}        remove one (HR Head); waiting leave over it is counted again
 
 A holiday applies to one office (location_id) or to every office (null).
 Attendance status reads this table on every view, so adding or removing a
@@ -69,6 +70,30 @@ def _ensure_month_open(db: Session, day: date, loc: Location | None) -> None:
         raise HTTPException(409, f"{day:%B %Y} is signed off. Reopen it on Timesheets before changing its holidays.")
 
 
+# 42: days that fall on the same date every year (a name with this word, on this day and month)
+SAME_DATE = (("republic day", 1, 26), ("independence day", 8, 15), ("gandhi jayanti", 10, 2), ("christmas", 12, 25),
+             ("new year's day", 1, 1), ("new year day", 1, 1), ("may day", 5, 1), ("labour day", 5, 1),
+             ("maharashtra day", 5, 1), ("gujarat day", 5, 1), ("kannada rajyotsava", 11, 1), ("kerala piravi", 11, 1),
+             ("telangana formation", 6, 2), ("ambedkar jayanti", 4, 14), ("shivaji maharaj jayanti", 2, 19),
+             ("national day", 12, 2), ("national day holiday", 12, 3), ("eid al etihad", 12, 2),
+             ("commemoration day", 12, 1), ("commemoration day", 11, 30))
+
+
+def _same_every_year(h: Holiday, earlier: list[Holiday]) -> bool:
+    """A known same-date day, or the same name at the same site on the same day and month in an earlier year."""
+    name = (h.name or "").lower()
+    if any(k in name and (h.date.month, h.date.day) == (m, d) for k, m, d in SAME_DATE):
+        return True
+    past = [o for o in earlier if (o.name or "").lower() == name and o.location_id == h.location_id]
+    return bool(past) and all((o.date.month, o.date.day) == (h.date.month, h.date.day) for o in past)
+
+
+class CopyIn(BaseModel):
+    from_year: int = Field(ge=2000, le=2100)
+    to_year: int = Field(ge=2000, le=2100)
+    location_id: int | None = None   # None = every holiday HR may change
+
+
 def _serialise(h: Holiday) -> dict:
     return {
         "id": h.id,
@@ -122,10 +147,61 @@ def create_holiday(payload: HolidayIn, request: Request, db: Session = Depends(g
     log_action(db, "holiday_created", current_user.id,
                {"date": h.date.isoformat(), "name": h.name, "location_id": h.location_id},
                request=request, resource_type="holiday", resource_id=h.id)
-    return _serialise(h)
+    from app.services import leave_recount
+    leave = leave_recount.recount(db, h.date, h.date, h.location_id, current_user.id)
+    return {**_serialise(h), "leave": leave}
 
 
-@router.delete("/{holiday_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/copy", status_code=status.HTTP_201_CREATED)
+def copy_year(payload: CopyIn, request: Request, db: Session = Depends(get_db),
+              current_user: Employee = Depends(require_admin)):
+    """42: same-date holidays are copied; festivals whose date moves come back in `to_set` for HR to date."""
+    if payload.from_year == payload.to_year:
+        raise HTTPException(422, [{"loc": ["body", "to_year"], "type": "value_error", "msg": "Choose another year"}])
+    scope = org_scope.current(db)
+    q = db.query(Holiday).filter(Holiday.date >= date(payload.from_year, 1, 1),
+                                 Holiday.date <= date(payload.from_year, 12, 31))
+    if payload.location_id is not None:
+        q = q.filter(Holiday.location_id == payload.location_id)
+    have = db.query(Holiday).filter(Holiday.date >= date(payload.to_year, 1, 1),
+                                    Holiday.date <= date(payload.to_year, 12, 31)).all()
+    earlier = db.query(Holiday).filter(Holiday.date < date(payload.from_year, 1, 1)).all()
+    made, skipped, to_set = [], [], []
+    for h in q.order_by(Holiday.date).all():
+        if scope is not None and (h.location_id is None or h.location_id not in scope.location_ids):
+            continue
+        if not _same_every_year(h, earlier):
+            if not any((o.name or "").lower() == (h.name or "").lower() and o.location_id == h.location_id
+                       for o in have):                       # dated already for that year
+                to_set.append({"name": h.name, "location_id": h.location_id,
+                               "location": h.location.name if h.location else None, "last_date": h.date.isoformat()})
+            continue
+        try:
+            day = h.date.replace(year=payload.to_year)
+        except ValueError:                                   # 29 Feb
+            skipped.append({"name": h.name, "date": h.date.isoformat(), "why": "No 29 Feb that year"})
+            continue
+        if any(o.date == day and (o.location_id is None or h.location_id is None or o.location_id == h.location_id)
+               for o in have + made):
+            skipped.append({"name": h.name, "date": day.isoformat(), "why": "Already a holiday"})
+            continue
+        n = Holiday(date=day, name=h.name, location_id=h.location_id)
+        db.add(n)
+        made.append(n)
+    if not made and not skipped and not to_set:
+        raise HTTPException(404, f"No holidays in {payload.from_year} to copy")
+    db.commit()
+    log_action(db, "holidays_copied", current_user.id,
+               {"from_year": payload.from_year, "to_year": payload.to_year, "location_id": payload.location_id,
+                "copied": len(made), "skipped": len(skipped), "to_set": len(to_set)},
+               request=request, resource_type="holiday", resource_id=None)
+    from app.services import leave_recount
+    leave = leave_recount.recount(db, date(payload.to_year, 1, 1), date(payload.to_year, 12, 31),
+                                  payload.location_id, current_user.id) if made else None
+    return {"copied": len(made), "skipped": skipped, "to_set": to_set, "leave": leave}
+
+
+@router.delete("/{holiday_id}")
 def delete_holiday(holiday_id: int, request: Request, db: Session = Depends(get_db),
                    current_user: Employee = Depends(require_admin)):
     h = db.query(Holiday).filter(Holiday.id == holiday_id).first()
@@ -134,7 +210,11 @@ def delete_holiday(holiday_id: int, request: Request, db: Session = Depends(get_
     _ensure_may_change(db, h.location_id)
     _ensure_month_open(db, h.date, h.location)
     details = {"date": h.date.isoformat(), "name": h.name, "location_id": h.location_id}
+    day, site = h.date, h.location_id
     db.delete(h)
     db.commit()
+    from app.services import leave_recount
+    details["leave"] = leave_recount.recount(db, day, day, site, current_user.id)     # the day counts again
     log_action(db, "holiday_deleted", current_user.id, details,
                request=request, resource_type="holiday", resource_id=holiday_id)
+    return {"leave": details["leave"]}

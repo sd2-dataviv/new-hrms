@@ -97,6 +97,9 @@ def _get(db: Session, ot_id: int) -> OvertimeApproval:
 @router.post("", status_code=201)
 def ask_overtime(payload: OvertimeIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(get_current_user)):
+    if len((payload.reason or "").strip()) < 3:                 # 42: every overtime says why
+        raise HTTPException(422, [{"loc": ["body", "reason"], "msg": "Why the overtime? (3+ characters)",
+                                   "type": "value_error"}])
     emp_id = payload.employee_id or current_user.id
     for_self = emp_id == current_user.id
     if for_self:
@@ -120,6 +123,11 @@ def ask_overtime(payload: OvertimeIn, request: Request, db: Session = Depends(ge
     if payload.date > _today(db, emp) + timedelta(days=31):
         raise HTTPException(400, "Overtime can be asked at most 31 days ahead")
     timesheet_service.ensure_unlocked(db, emp.id, payload.date)
+    from app.services import leave_clash
+    off = leave_clash.full_day_leave(db, emp.id, payload.date)
+    if off is not None:                                         # 42: no overtime on a day off
+        raise _date_error(f"{'You have' if for_self else emp.name + ' has'} {leave_clash.leave_text(off)} "
+                          f"on {payload.date:%d %b}: no overtime that day")
     existing = (db.query(OvertimeApproval)
                 .filter(OvertimeApproval.employee_id == emp.id, OvertimeApproval.date == payload.date,
                         OvertimeApproval.status.in_(("pending", "approved"))).first())
@@ -191,6 +199,12 @@ def _decide(ot_id: int, approve: bool, payload: DecisionIn, request: Request, db
     if r.status != "pending":
         raise HTTPException(400, f"This request is already {r.status}")
     timesheet_service.ensure_unlocked(db, r.employee_id, r.date)
+    if approve:                                                 # leave booked after the overtime was asked
+        from app.services import leave_clash
+        off = leave_clash.full_day_leave(db, r.employee_id, r.date)
+        if off is not None:
+            raise HTTPException(409, f"{r.employee.name} has {leave_clash.leave_text(off)} on {r.date:%d %b}: "
+                                     "no overtime that day. Reject this request or cancel the leave.")
     r.status = "approved" if approve else "rejected"
     r.decided_by, r.decided_at = actor.id, datetime.utcnow()
     r.note = (payload.note or "").strip() or None

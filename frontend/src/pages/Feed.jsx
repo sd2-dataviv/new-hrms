@@ -189,7 +189,10 @@ function OnePost({ id, hr, onBack }) {
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onBack} data-testid="feed-back">
         <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> Back to the Feed
       </button>
-      {q.isLoading ? <LoadingSpinner /> : q.isError ? (
+      {q.isLoading ? <LoadingSpinner /> : q.error?.response?.status === 404 ? (
+        <div className="card"><EmptyState icon={Newspaper} testid="feed-one-removed" title="This Post Was Removed"
+          text="It was hidden by HR or no longer exists." /></div>
+      ) : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not open the post" testId="feed-one-error" />
       ) : <ul><PostCard item={q.data} hr={hr} all /></ul>}
     </div>

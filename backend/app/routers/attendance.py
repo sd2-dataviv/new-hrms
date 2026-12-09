@@ -23,7 +23,7 @@ from app.schemas.attendance import (
     AttendanceSummary,
     MonthlyAttendanceReport,
 )
-from app.services import attendance_status, geofence, location_service, timesheet_service
+from app.services import attendance_status, attendance_summary, geofence, location_service, timesheet_service
 from app.services.day_edit import DayEditError, apply_day_times
 from app.services.attendance_punch import attendance_flags, day_state, NEXT_KINDS, punch_context, punch_view
 from app.services.audit_service import log_action
@@ -507,6 +507,7 @@ def _day_rows(db: Session, employees: list[Employee], day: date, shifts: ShiftRe
             "leave": st.leave,                    # approved leave covering the day, if any
             "leave_conflict": st.leave_conflict,  # checked in on a day of approved leave
             "half_leave": st.half_leave,          # "first" / "second": a half-day leave
+            "leave_parts": [str(x) for x in getattr(st.leave, "parts", ())],   # 42: two half leaves (first, second)
             "location": loc.name if loc else None,
             "timezone": loc.timezone if loc else location_service.FALLBACK_TIMEZONE,
             "worked_minutes": log.worked_minutes if log else None,
@@ -585,8 +586,8 @@ def get_attendance_summary(
         .all()
     )
 
-    total_active = sum(l.active_minutes for l in logs)
-    total_idle   = sum(l.idle_minutes   for l in logs)
+    total_active = sum(l.active_minutes or 0 for l in logs)
+    total_idle   = sum(l.idle_minutes or 0 for l in logs)
     total_tracked = total_active + total_idle
     productivity  = (total_active / total_tracked * 100) if total_tracked > 0 else 0.0
 
@@ -618,71 +619,5 @@ def get_monthly_report(
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
 
-    # Every day of the month through the shared status rule; days still ahead
-    # (and today before check-out time) are not counted yet.
-    first, last = date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
-    days = attendance_status.statuses_for_range(db, employee, first, last)
-    # Days before joining / after the last working day are not part of the month for them
-    days = {d: v for d, v in days.items() if v[0].status not in attendance_status.NOT_EMPLOYED}
-    shifts = ShiftResolver(db)
-    weekday = {d: v for d, v in days.items() if not shifts.is_off(employee.id, d)}   # the shift's working days
-    count = lambda *statuses: sum(1 for st, _ in weekday.values() if st.status in statuses)  # noqa: E731
-
-    weekend_days   = len(days) - len(weekday)
-    holiday_count  = count("holiday")
-    working_days   = len(weekday) - holiday_count
-    present_st     = [(st, log) for st, log in weekday.values() if st.status in attendance_status.PUNCH_STATUSES]
-    present        = [log for _, log in present_st]
-    present_days   = len(present)
-    flags          = [attendance_status.live_flags(log, shifts.policy(employee.id, log.date))
-                      for log in present]   # from times and the day's shift, not stored flags
-    # A day with a half-day leave: late only as its status says, never a half day
-    flags          = [(st.status == "late", False, ot) if st.half_leave else (late, half, ot)
-                      for (st, _), (late, half, ot) in zip(present_st, flags)]
-    late_count     = sum(1 for late, _, _ in flags if late)
-    half_days      = sum(1 for _, half, _ in flags if half)
-    overtime_mins  = sum(ot for _, _, ot in flags)
-    absent_days    = count("absent")
-    # Leave days, a half-day leave counting 0.5 (also when the other half was worked)
-    leave = {s: 0.0 for s in attendance_status.LEAVE_STATUSES}
-    by_type: dict[str, float] = {}           # 38 B: every type's days (its unpaid days too), calendar-day ones on offs
-    for st, _ in days.values():
-        if not st.leave or st.leave == attendance_status.WFH or not (st.status == st.leave or st.half_leave):
-            continue
-        code = getattr(st.leave, "code", None) or str(st.leave).removesuffix("_leave")
-        by_type[code] = by_type.get(code, 0.0) + (0.5 if st.half_leave else 1)
-    for st, _ in weekday.values():
-        if not (st.leave and (st.status == st.leave or st.half_leave)):
-            continue
-        n = 0.5 if st.half_leave else 1
-        part = float(getattr(st.leave, "lop", 0) or 0) * n          # a half-paid last LOP day
-        if st.leave in leave:
-            leave[st.leave] += n - part
-        leave["unpaid_leave"] += part
-    wfh_days       = count(attendance_status.WFH)
-    elapsed        = working_days - count("upcoming", "not_checked_in")
-    attendance_pct = round((present_days + wfh_days) / elapsed * 100, 1) if elapsed > 0 else 0.0
-
-    return MonthlyAttendanceReport(
-        employee_id=employee_id,
-        employee_name=employee.name,
-        employee_email=employee.email,
-        month=month,
-        year=year,
-        working_days=working_days,
-        present_days=present_days,
-        absent_days=absent_days,
-        late_count=late_count,
-        half_days=half_days,
-        overtime_hours=round(overtime_mins / 60, 2),
-        holiday_count=holiday_count,
-        weekend_days=weekend_days,
-        attendance_percentage=attendance_pct,
-        sick_leave_days=leave["sick_leave"],
-        casual_leave_days=leave["casual_leave"],
-        paid_leave_days=leave["paid_leave"],
-        unpaid_leave_days=leave["unpaid_leave"],
-        leave_days=sum(by_type.values()),
-        leave_by_type=by_type,
-        wfh_days=wfh_days,
-    )
+    return MonthlyAttendanceReport(employee_id=employee_id, employee_name=employee.name, employee_email=employee.email,
+                                   **attendance_summary.month(db, employee, year, month))

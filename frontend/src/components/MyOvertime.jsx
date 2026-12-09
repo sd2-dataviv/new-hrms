@@ -29,9 +29,9 @@ export default function MyOvertime() {
     const errs = checkForm(form, {
       date: { required: true, label: t('ot.date'), notPast: true, maxDate: latest },
       hours: { required: true, label: t('ot.hours'), number: true, maxNum: 12 },
-      reason: { max: 300 },
+      reason: { required: true, requiredText: t('ot.why_req'), min: 3, max: 300 },
     })
-    if (!errs.hours && Number(form.hours) <= 0) errs.hours = 'More than 0'
+    if (!errs.hours && Number(form.hours) <= 0) errs.hours = t('ot.hours_min')
     setError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     ask.mutate({ date: form.date, hours: Number(form.hours), reason: form.reason || null })
@@ -57,7 +57,7 @@ export default function MyOvertime() {
         <form className="grid gap-2 sm:grid-cols-[1fr_1fr_2fr_auto] items-start mb-3" data-testid="ot-request" noValidate onSubmit={submit}>
           <div><label className="label label-req" htmlFor="myot-date">{t('ot.date')}</label><input id="myot-date" type="date" min={today()} max={latest} className="input" value={form.date} onChange={(e) => set('date', e.target.value)} {...invalidProps('myot-date', errors.date)} /><Msg id="myot-date" text={errors.date} /></div>
           <div><label className="label label-req" htmlFor="myot-hours">{t('ot.hours')}</label><input id="myot-hours" type="number" min="0.5" max="12" step="0.5" inputMode="decimal" className="input" value={form.hours} onChange={(e) => set('hours', e.target.value)} {...invalidProps('myot-hours', errors.hours)} /><Msg id="myot-hours" text={errors.hours} /></div>
-          <div><label className="label" htmlFor="myot-reason">{t('ot.why')}</label><input id="myot-reason" className="input" maxLength={300} placeholder={t('ot.why_ph')} value={form.reason} onChange={(e) => set('reason', e.target.value)} {...invalidProps('myot-reason', errors.reason)} /><Msg id="myot-reason" text={errors.reason} /></div>
+          <div><label className="label label-req" htmlFor="myot-reason">{t('ot.why')}</label><input id="myot-reason" className="input" maxLength={300} placeholder={t('ot.why_ph')} value={form.reason} onChange={(e) => set('reason', e.target.value)} {...invalidProps('myot-reason', errors.reason)} /><Msg id="myot-reason" text={errors.reason} /></div>
           <button className="btn-primary sm:mt-6" disabled={ask.isPending}>{ask.isPending && <Loader2 size={14} className="animate-spin" />} {t('ot.send')}</button>
           <div className="sm:col-span-4"><FormError text={error} testid="ot-request-error" /></div>
         </form>
@@ -71,7 +71,7 @@ export default function MyOvertime() {
               <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${TONE[r.status]}`}>{t(`ot.status.${r.status}`)}</span>
               {r.note && <span className="text-xs text-slate-500">“{r.note}”</span>}
               <span className="flex-1" />
-              {r.status === 'pending' && <button onClick={() => cancel.mutate(r.id)} className="text-xs font-medium text-slate-500 hover:text-red-600">{t('ot.cancel')}</button>}
+              {(r.status === 'pending' || (r.status === 'approved' && r.date >= today())) && <button onClick={() => cancel.mutate(r.id)} className="text-xs font-medium text-slate-500 hover:text-red-600">{t('ot.cancel')}</button>}
             </li>
           ))}
         </ul>

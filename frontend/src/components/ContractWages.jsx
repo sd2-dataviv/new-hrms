@@ -317,20 +317,26 @@ function Paid({ c, conflict, refresh }) {
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
   const firstDay = `${c.year}-${String(c.month).padStart(2, '0')}-01`
-  const [ver, setVer] = useState(c.version)        // each save returns the new version: the next step sends it
-  useEffect(() => { setVer(c.version) }, [c.version])
+  const ver = useRef(c.version)                    // each save returns the new version: the next step sends it at once
+  useEffect(() => { ver.current = c.version }, [c.version])
+  const chain = useRef(Promise.resolve())          // one step at a time: a quick upload waits for the date's save
+  const step = (send) => {
+    const p = chain.current.then(() => send(ifMatch(ver.current))).then((r) => { if (r.data?.version) ver.current = r.data.version; return r.data })
+    chain.current = p.catch(() => {})
+    return p
+  }
   const savePaid = useMutation({
-    mutationFn: () => api.put(`/api/contract-labour/wages/${c.id}`, { paid_on: paidOn || null }, ifMatch(ver)).then((r) => r.data),
-    onSuccess: (d) => { setVer(d.version); setErrors((e) => ({ ...e, paid_on: undefined })); refresh(); toast.success('Payment date saved') },
+    mutationFn: () => step((h) => api.put(`/api/contract-labour/wages/${c.id}`, { paid_on: paidOn || null }, h)),
+    onSuccess: () => { setErrors((e) => ({ ...e, paid_on: undefined })); refresh(); toast.success('Payment date saved') },
     onError: (e) => { const r = splitErrors(e, ['paid_on'], 'Could not save the date'); if (r.fields.paid_on) { setErrors((x) => ({ ...x, paid_on: r.fields.paid_on })); focusFirstError() } else conflict(e, 'Could not save the date') },
   })
   const proof = useMutation({
-    mutationFn: (file) => { const fd = new FormData(); fd.append('kind', kind); fd.append('file', file); return api.post(`/api/contract-labour/wages/${c.id}/proof`, fd, { ...ifMatch(ver), ...LONG }).then((r) => r.data) },
-    onSuccess: (d) => { setVer(d.version); refresh(); toast.success('Proof uploaded') },
+    mutationFn: ({ file, kind }) => { const fd = new FormData(); fd.append('kind', kind); fd.append('file', file); return step((h) => api.post(`/api/contract-labour/wages/${c.id}/proof`, fd, { ...h, ...LONG })) },
+    onSuccess: () => { refresh(); toast.success('Proof uploaded') },
     onError: (e) => conflict(e, 'Could not upload the proof'),
   })
   const certify = useMutation({
-    mutationFn: () => api.post(`/api/contract-labour/wages/${c.id}/certify`, f, ifMatch(ver)).then((r) => r.data),
+    mutationFn: () => step((h) => api.post(`/api/contract-labour/wages/${c.id}/certify`, f, h)),
     onSuccess: () => { refresh(); toast.success('Wages certified as paid') },
     onError: (e) => {
       if (e?.response?.status === 412) refresh()
@@ -379,7 +385,7 @@ function Paid({ c, conflict, refresh }) {
             <button type="button" className="btn-secondary" onClick={() => proofRef.current?.click()} disabled={proof.isPending} data-testid="cw-proof-upload">
               {proof.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />} {c.proof ? 'Replace' : 'Upload'}</button>
             <input ref={proofRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.csv,.txt" className="hidden" tabIndex={-1} aria-hidden="true" data-testid="cw-proof-file"
-              onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) proof.mutate(x) }} />
+              onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) proof.mutate({ file: x, kind }) }} />
           </div>
           {c.proof ? (
             <button type="button" className="text-xs text-brand-700 underline break-all text-start" data-testid="cw-proof-name"

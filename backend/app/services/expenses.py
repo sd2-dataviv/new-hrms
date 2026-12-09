@@ -35,6 +35,7 @@ TYPES = {"application/pdf": (b"%PDF",), "image/jpeg": (b"\xff\xd8",), "image/png
 ADVANCE_DAYS = 30          # an advance not settled this long after the trip is recovered in payroll
 ACTIVE = ("submitted", "pending_hr", "approved", "paid")
 OPEN_CLAIM = ("draft", "submitted", "pending_hr")
+ON_THE_TRIP = ("local_conveyance", "mileage", "food", "lodging")     # spent during a trip (tickets are bought before)
 LABELS = {"travel": "Travel (tickets)", "local_conveyance": "Local conveyance", "mileage": "Own vehicle (km)",
           "food": "Food", "lodging": "Lodging", "mobile_internet": "Mobile / internet", "medical": "Medical",
           "other": "Other"}
@@ -43,13 +44,16 @@ LABELS = {"travel": "Travel (tickets)", "local_conveyance": "Local conveyance", 
 _IN = {"categories": {"travel": {}, "local_conveyance": {"limit_per_day": 1500}, "mileage": {},
                       "food": {"limit_per_day": 1000}, "lodging": {"limit_per_day": 4000},
                       "mobile_internet": {"limit_per_claim": 1000}, "medical": {}, "other": {}},
-       "receipt_above": 500, "km_rates": {"car": 12.0, "two_wheeler": 6.0}}
+       "receipt_above": 500, "km_rates": {"car": 12.0, "two_wheeler": 6.0},
+       "max_line": 1_000_000, "unusual_above": 100_000}
 _GULF = {"categories": {"travel": {}, "local_conveyance": {"limit_per_day": 100}, "mileage": {},
                         "food": {"limit_per_day": 100}, "lodging": {"limit_per_day": 500},
                         "mobile_internet": {"limit_per_claim": 150}, "medical": {}, "other": {}},
-         "receipt_above": 50, "km_rates": {"car": 1.0, "two_wheeler": 0.5}}
+         "receipt_above": 50, "km_rates": {"car": 1.0, "two_wheeler": 0.5},
+         "max_line": 50_000, "unusual_above": 5_000}
 _SCALE = {"KWD": 0.1, "OMR": 0.1, "BHD": 0.1}          # a dinar / rial is worth about ten dirhams
 COMMON = {"max_age_days": 60, "age_mode": "warn", "receipt_mode": "warn", "flag_weekends": True, "overrides": [],
+          "max_km_day": 1000,              # 42: own-vehicle km a day, all claims together
           "pay_now_default": False}        # 28 N: approved claims paid at once (a payment batch), not with the salary
 
 
@@ -89,7 +93,8 @@ def default_policy(currency: str) -> dict:
             for f in ("limit_per_day", "limit_per_claim"):
                 if c.get(f):
                     c[f] = round(c[f] * k, 3)
-        base["receipt_above"] = round(base["receipt_above"] * k, 3)
+        for f in ("receipt_above", "max_line", "unusual_above"):
+            base[f] = round(base[f] * k, 3)
         base["km_rates"] = {v: round(r * k, 3) for v, r in base["km_rates"].items()}
     for name in CATEGORIES:
         c = base["categories"].setdefault(name, {})
@@ -177,6 +182,15 @@ def save_policy(db: Session, entity, values: dict) -> dict:
         clean["categories"][name] = out
     if "receipt_above" in values:
         clean["receipt_above"] = _num(values["receipt_above"], "receipt_above", 0, allow_none=False)
+    for f in ("max_line", "unusual_above"):              # 42: a hard cap a line, and a flag above
+        if f in values:
+            clean[f] = _num(values[f], f, 0.01, MAX_BASE, allow_none=False)
+    if "max_line" in clean or "unusual_above" in clean:
+        now = policy(db, entity)
+        if clean.get("unusual_above", now["unusual_above"]) >= clean.get("max_line", now["max_line"]):
+            raise _err("unusual_above", "Less than the Largest Line Allowed (a larger line can't be sent)")
+    if "max_km_day" in values:
+        clean["max_km_day"] = int(_num(values["max_km_day"], "max_km_day", 1, 5000, allow_none=False))
     if "max_age_days" in values:
         clean["max_age_days"] = int(_num(values["max_age_days"], "max_age_days", 1, 366, allow_none=False))
     for f in ("age_mode", "receipt_mode"):
@@ -232,8 +246,9 @@ def save_policy(db: Session, entity, values: dict) -> dict:
 
 def _holiday(db: Session, emp: Employee, day: date) -> str | None:
     from app.models.holiday import Holiday
+    from app.services.attendance_status import site_of
     h = (db.query(Holiday).filter(Holiday.date == day)
-         .filter((Holiday.location_id.is_(None)) | (Holiday.location_id == emp.location_id)).first())
+         .filter((Holiday.location_id.is_(None)) | (Holiday.location_id == site_of(db, emp))).first())
     return h.name if h else None
 
 
@@ -280,6 +295,18 @@ def check(db: Session, claim: ExpenseClaim, today: date | None = None) -> list[d
                     off = False
                 if off:
                     flag("weekend", f"{ln.date:%d %b} is a weekly off.", ln)
+        if p.get("unusual_above") and ln.base_amount > float(p["unusual_above"]):
+            flag("unusual_amount", f"{ln.date:%d %b}, {_money(cur, ln.base_amount)}: an unusual amount (above "
+                                   f"{_money(cur, float(p['unusual_above']))}), check the bill.", ln)
+        t = claim.trip
+        last = ln.date + timedelta(days=max(1, int(ln.days or 1)) - 1)
+        if t is not None and ln.category in ON_THE_TRIP and (ln.date < t.start_date or last > t.end_date):
+            flag("outside_trip", f"{ln.date:%d %b}: outside the trip to {t.to_place} "
+                                 f"({t.start_date:%d %b} – {t.end_date:%d %b}).", ln)
+        most = float(p.get("max_line") or MAX_BASE)
+        if ln.base_amount > most + 0.004:                # 42: filled from a bill, or the limit was lowered since
+            flag("over_cap", f"{ln.date:%d %b}, {_money(cur, ln.base_amount)}: more than {_money(cur, most)} on one "
+                             "line (HR sets this limit).", ln, True)
         possible = None
         for o in [*lines, *not_rejected]:
             if o.id == ln.id or (o in lines and o.id < ln.id) or ln.id is None:
@@ -329,6 +356,16 @@ def check(db: Session, claim: ExpenseClaim, today: date | None = None) -> list[d
             if total > limit + 0.004:
                 flag("over_limit", f"{label}: {_money(cur, total)} in this claim, over the {_money(cur, limit)} limit "
                                    f"by {_money(cur, total - limit)}.", mine[0], c.get("mode") == "block")
+    most_km = float(p.get("max_km_day") or 1000)           # 42: own-vehicle km a day, every open claim
+    by_day: dict = {}
+    for ln in lines:
+        if ln.category == "mileage" and ln.km:
+            by_day.setdefault(ln.date, []).append(ln)
+    for day, mine in sorted(by_day.items()):
+        km = sum(float(x.km or 0) for x in [*mine, *[o for o in not_rejected
+                                                     if o.category == "mileage" and o.date == day]])
+        if km > most_km + 1e-9:
+            flag("km_day", f"{day:%d %b}: {km:,.0f} km claimed, more than {most_km:,.0f} km a day.", mine[0], True)
     return flags
 
 
@@ -425,8 +462,19 @@ def _line_values(db: Session, claim: ExpenseClaim, d: dict, line: ExpenseLine | 
         rate = float((p.get("km_rates") or {}).get(vehicle) or 0)
         if rate <= 0:
             raise _err("vehicle", "No rate per km is set for this vehicle: ask HR")
+        most = float(p.get("max_km_day") or 1000)
+        q = (db.query(ExpenseLine).join(ExpenseClaim)
+             .filter(ExpenseClaim.employee_id == emp.id, ExpenseClaim.status.notin_(("rejected", "cancelled")),
+                     ExpenseLine.category == "mileage", ExpenseLine.date == day))
+        if line is not None and line.id is not None:
+            q = q.filter(ExpenseLine.id != line.id)
+        before = sum(float(o.km or 0) for o in q.all())
+        if before + km > most + 1e-9:                     # 42: 5,000 km in a day is a typo
+            raise _err("km", f"At most {most:,.0f} km a day" + (f" ({before:,.0f} km already claimed on {day:%d %b})"
+                                                              if before else ""))
         v.update(km=km, vehicle=vehicle, currency=claim.currency, rate=1.0, amount=round(km * rate, 2))
         v["base_amount"] = v["amount"]
+        _cap(p, v["base_amount"], "km", claim.currency)
         return v
     v.update(km=None, vehicle=None)
     days = d.get("days", line.days if line else None)       # stage 7: a 4-night hotel on one line
@@ -452,7 +500,14 @@ def _line_values(db: Session, claim: ExpenseClaim, d: dict, line: ExpenseLine | 
         raise _err("rate" if cur != claim.currency else "amount",
                    f"That comes to more than {MAX_BASE:,} {claim.currency}: check the amount and the rate")
     v.update(amount=round(amount, 2), currency=cur, rate=rate, base_amount=round(amount * rate, 2))
+    _cap(p, v["base_amount"], "rate" if cur != claim.currency else "amount", claim.currency)
     return v
+
+
+def _cap(p: dict, base: float, field: str, cur: str) -> None:
+    most = float(p.get("max_line") or MAX_BASE)
+    if base > most + 0.004:                              # 42: a 1-crore line is a typo, not a bill
+        raise _err(field, f"More than {_money(cur, most)} on one line: check the amount (HR sets this limit)")
 
 
 def add_line(db: Session, claim: ExpenseClaim, d: dict) -> ExpenseLine:
@@ -955,7 +1010,11 @@ def _trip_values(db: Session, emp: Employee, d: dict) -> dict:
         s = str(d.get(f) or "").strip()
         if len(s) < 2:
             raise _err(f, label + "?")
+        if not any(ch.isalpha() for ch in s):
+            raise _err(f, "A place name, e.g. Pune")
         v[f] = s[:120]
+    if " ".join(v["from_place"].lower().split()) == " ".join(v["to_place"].lower().split()):
+        raise _err("to_place", "Where to? It's the same as where from")      # 42
     try:
         start = date.fromisoformat(str(d.get("start_date")))
     except ValueError:

@@ -22,7 +22,7 @@ from app.core.database import Base
 
 STATUSES = ("open", "in_progress", "waiting", "resolved", "closed")
 ACTIVE = ("open", "in_progress", "waiting")
-PRIORITIES = ("normal", "urgent")
+PRIORITIES = ("low", "normal", "high", "urgent")     # 42: urgent is set by HR
 
 
 class HelpCategory(Base):

@@ -88,7 +88,10 @@ def _pending(db: Session):
     from app.models.leave import LeaveRequest
     from app.models.org import OvertimeApproval
     from app.models.timesheet import AttendanceCorrection
+    from app.services.leave_policy import short_lapsed
     for r in db.query(LeaveRequest).filter(LeaveRequest.status.in_(("pending", "pending_hr"))):
+        if short_lapsed(db, r):                              # its day is over: nothing to chase
+            continue
         yield ("leave", r.id, r.employee, r.created_at, f"leave from {r.start_date:%d %b}", r.status == "pending_hr", "/inbox")
     for r in db.query(OvertimeApproval).filter(OvertimeApproval.status == "pending"):
         yield ("overtime", r.id, r.employee, r.created_at, f"{r.hours:g} h overtime on {r.date:%d %b}", False, "/inbox")

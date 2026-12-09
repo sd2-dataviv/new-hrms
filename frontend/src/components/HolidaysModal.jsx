@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Loader2, Plus, Trash2, ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
+import { X, Loader2, Plus, Trash2, ChevronLeft, ChevronRight, CalendarDays, Copy } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -25,6 +25,8 @@ export default function HolidaysModal({ onClose }) {
   const [draft, setDraft] = useState({ date: '', name: '', location_id: '' })
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
+  const [toSet, setToSet] = useState([])            // 42: moving festivals from the copy, waiting for a date
+  const [setDates, setSetDates] = useState({})
   const dirty = !!(draft.date || draft.name.trim())
   const close = () => { if (confirmDiscard(dirty)) onClose() }
 
@@ -54,9 +56,18 @@ export default function HolidaysModal({ onClose }) {
     qc.invalidateQueries({ queryKey: ['daily-punches'] })
     qc.invalidateQueries({ queryKey: ['monthly-report'] })
   }
+  // 42: waiting leave over a new holiday is counted again; approved leave is only listed
+  const leaveNote = (l, added = true) => {
+    if (!l) return
+    const parts = []
+    if (l.recounted) parts.push(`${l.recounted} waiting leave request(s) counted again ${added ? 'without' : 'with'} the day`)
+    if (l.cancelled) parts.push(`${l.cancelled} cancelled (only the holiday was asked for)`)
+    if (l.approved?.length) parts.push(`approved leave on it: ${l.approved.map((a) => a.employee).join(', ')} (check their balance)`)
+    if (parts.length) toast(parts.join('; ') + '.', { duration: 9000 })
+  }
   const create = useMutation({
     mutationFn: (data) => api.post('/api/holidays', data),
-    onSuccess: () => { refresh(); setDraft({ date: '', name: '', location_id: draft.location_id }); setErrors({}); setFormError(''); toast.success('Holiday added') },
+    onSuccess: (r) => { refresh(); setDraft({ date: '', name: '', location_id: draft.location_id }); setErrors({}); setFormError(''); toast.success('Holiday added'); leaveNote(r.data?.leave) },
     onError: (e) => {
       const r = splitErrors(e, ['date', 'name', 'location_id'], 'Could not add the holiday')
       // that day is a holiday already (a 400 with no field): said under the Date
@@ -64,9 +75,30 @@ export default function HolidaysModal({ onClose }) {
       setErrors(r.fields); setFormError(r.text); toast.error(r.toast); focusFirstError()
     },
   })
+  const copy = useMutation({
+    mutationFn: () => api.post('/api/holidays/copy', { from_year: year - 1, to_year: year }),
+    onSuccess: (r) => {
+      refresh()
+      const d = r.data || {}
+      toast.success(`Copied ${d.copied} same-date holiday(s) from ${year - 1}.`)
+      setToSet(d.to_set || []); setSetDates({})
+      if (d.skipped?.length) toast(`${d.skipped.length} not copied: ${d.skipped.map((x) => `${x.name} (${x.why})`).join(', ')}`, { duration: 9000 })
+      leaveNote(d.leave)
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not copy the holidays')),
+  })
+  const addDated = useMutation({
+    mutationFn: ({ row, day }) => api.post('/api/holidays', { date: day, name: row.name, location_id: row.location_id }),
+    onSuccess: (r, { row }) => {
+      refresh(); leaveNote(r.data?.leave)
+      setToSet((l) => l.filter((x) => x !== row))
+      toast.success(`${row.name} added`)
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not add the holiday')),
+  })
   const remove = useMutation({
     mutationFn: (id) => api.delete(`/api/holidays/${id}`),
-    onSuccess: () => { refresh(); toast.success('Holiday removed') },
+    onSuccess: (r) => { refresh(); toast.success('Holiday removed'); leaveNote(r.data?.leave, false) },
     onError: (e) => toast.error(errorText(e, 'Could not remove the holiday')),
   })
   const removeOne = (h) => {
@@ -108,7 +140,14 @@ export default function HolidaysModal({ onClose }) {
           {isLoading ? <LoadingSpinner size="sm" /> : isError ? (
             <LoadError error={error} onRetry={refetch} retrying={isFetching} compact testId="holidays-load-error" />
           ) : holidays.length === 0 ? (
-            <EmptyState icon={CalendarDays} title={`No Holidays in ${year} Yet`} text="Add one below." compact />
+            <div className="space-y-2">
+              <EmptyState icon={CalendarDays} title={`No Holidays in ${year} Yet`} text={`Add them below, or copy ${year - 1}'s same-date holidays and set the festival dates. Leave for ${year} can't be booked until its holidays are added.`} compact />
+              <div className="flex justify-center">
+                <button type="button" onClick={() => copy.mutate()} disabled={copy.isPending} className="btn-secondary" data-testid="hol-copy">
+                  {copy.isPending ? <Loader2 size={15} className="animate-spin" /> : <Copy size={15} />} Copy From {year - 1}
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-full text-sm">
@@ -133,6 +172,33 @@ export default function HolidaysModal({ onClose }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {toSet.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2" data-testid="hol-to-set">
+              <p className="text-sm font-medium text-amber-900">Set These Dates for {year}</p>
+              <p className="text-xs text-amber-800">These festivals fall on a different date each year, so they weren't copied. Enter this year's date and add each one.</p>
+              <ul className="divide-y divide-amber-100">
+                {toSet.map((row, i) => {
+                  const id = `hol-set-${i}`
+                  const k = `${row.name}|${row.location_id}`
+                  const day = setDates[k] || ''
+                  return (
+                    <li key={k} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                        <span className="font-medium text-slate-900">{row.name}</span>
+                        <span className="text-slate-500"> · {row.location || 'All Offices'} · {year - 1}: {new Date(`${row.last_date}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                      </span>
+                      <label htmlFor={id} className="sr-only">{`${row.name} date in ${year}`}</label>
+                      <input id={id} type="date" className="input w-auto" min={`${year}-01-01`} max={`${year}-12-31`} value={day}
+                        onChange={(e) => setSetDates((m) => ({ ...m, [k]: e.target.value }))} data-testid={id} />
+                      <button type="button" className="btn-secondary" disabled={!day || addDated.isPending}
+                        onClick={() => addDated.mutate({ row, day })}>Add</button>
+                    </li>
+                  )
+                })}
+              </ul>
             </div>
           )}
 

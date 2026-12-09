@@ -8264,3 +8264,134 @@ migrations b3d5f7a9c1e4 → c6e8a0b2d4f5 → d8f0b2c4e6a7 → e1a3c5e7f9b2. Foun
     16:00, which the sweep's no-future-times rule refuses) was fixed in the spec and passes.
   - Crawl: 852 visits with no 5xx, axe finding or leak. The one page error comes from Playwright's service-worker block
     inside the resume PDF frame, not from the app.
+
+## 42. Employee-login QA fixes (Ashwani Dalal, 961 scenarios, EMP-01..32), plan (for approval, 2026-12-09)
+Report: "HRMS QA Employee Login - Report and Bug List" (8 Dec, Alice Johnson P1010, 929 passed, 32 failed). Each item was
+replayed as Alice on 5195 on 9 Dec inside a rolled-back transaction (nothing saved).
+
+### Already fixed or not a code bug (7)
+- EMP-03: a last day more than 180 days after the notice ends is a 422 (§41). The tester's `last_working_day` field
+  was ignored; the field is `requested_last_day` (see EMP-02).
+- EMP-06: earned leave over the balance is split into LOP like casual and sick (38 A): 31 days on 28 left gives 3 LOP.
+- EMP-14: overlapping trips are a 422 (§41). EMP-16: names with < or > are a 422 (§39/§41).
+- EMP-21: every policy now has `published_at` and staff see only published ones (§39 BUG-07).
+- EMP-24: overtime at most 31 days ahead (§39 B41).
+- EMP-18: not a code bug. Superseded documents download for the owner (37, 50 give 200). Document 33's file was
+  lost: before 8 Dec, 5195 kept files inside the container (no volume), so files made before then are gone.
+- Carry-overs: leave withdraw works (§39 BUG-11); the directory shows a phone only for people who opted in (1 of 134).
+
+### A. High (5 open)
+- **EMP-01 advance:** the earned figure is payroll's net, which includes expense reimbursements (Alice: a 46,520
+  claim), so net > gross. Earned = net wages without reimbursements; the working shows gross, deductions, net.
+- **EMP-02 resign:** a reason (code or text) is required; unknown fields are refused. A blank last day means the
+  notice end, shown before sending.
+- **EMP-04 holidays in leave:** built-in casual, earned and sick skip the site's holidays (the per-type setting stays
+  for a sandwich rule). Pending requests over a holiday are recounted; approved ones are listed for HR.
+- **EMP-05 year with no holidays:** booking leave in a year with no holidays for the person's site is refused
+  ("2027 holidays aren't set up yet") and HR is told. Holidays get "Copy From Last Year" (fixed-date ones copied,
+  HR checks the rest).
+- **EMP-07 / EMP-13 corrections:** at least one time is required; approval never blanks a time that was left empty;
+  a span over 16 hours is a 422.
+- **EMP-08 one attendance summary:** the monthly report's rule moves into one service; the Dashboard, its month view
+  and trend use it. The advance card says "Paid Days (worked + weekly offs + holidays)", as payroll counts.
+
+### B. Medium (11 open)
+- EMP-09/10 expenses: a line over a hard cap (default 10,00,000) or more than 1,000 km a day is a 422 (both in
+  expense settings); a line over its category limit is marked "Unusual Amount" for the manager.
+- EMP-11: overtime on a day with full-day leave (pending or approved) is refused.
+- EMP-12: full-day leave on a day with an open gate pass is refused ("cancel the pass first"), and the other way.
+- EMP-15: visitor name, company and purpose refuse < and >.
+- EMP-17: "Other" documents never replace each other; other kinds work as now.
+- EMP-19/20: the same dependant (name + date of birth) twice is a 409; one active father, mother, father-in-law and
+  mother-in-law each.
+- EMP-22: key results of a closed objective are not "active" on the dashboard; they count as achieved or missed by
+  their last value.
+- EMP-23: a key result can be "Lower Is Better" with a start value; its target may be 0 (migration: two columns).
+- EMP-32: hiding a feed post removes its notifications; an old link shows "This post was removed", not an error.
+
+### C. Low (9 open)
+- EMP-25 overtime reason required (3+ characters). EMP-26 trip from and to must differ.
+- EMP-27/28/29 gate pass: inside the shift's hours, not on a weekly off or a site holiday.
+- EMP-30 visitor invite: purpose required (name stays 2+ letters: real names like "Om" exist).
+- EMP-31 ticket subject up to 200 characters (form and API).
+
+### D. Business items: my defaults
+- Directory phones: done in §39 (opt-in). Sat-Sun leave = 1 day: right, Pune works Saturdays. Feedback ask with no
+  question: kept. Expense warn mode: kept (a company setting).
+- Two half days on one day: first half and second half can be two requests (0.5 each); the same half twice is refused.
+- Helpdesk: staff pick Low, Normal or High; Urgent is set by HR. Closing your own ticket stays.
+
+### E. 5195 data (only with an OK, backup first)
+- Withdraw Alice's 12 QA leaves (94-104, 114). The 2027 holidays are HR's to add (with the new copy button).
+
+**Tests:** unit tests per item; smoke on 5195 as an employee. 5185 only when asked.
+
+### 42 as built (approved with the defaults, 2026-12-09; on 5195)
+- **Migration f2a4c6e8b0d3:** built-in casual, sick and earned leave skip holidays (HR can set "charged" again on the
+  leave type, for a sandwich rule); key results get `lower_is_better` and `start_value`.
+- **EMP-01:** the advance's earned pay leaves out expense reimbursements (Alice: net 7,147 on gross 9,887, not 53,668).
+- **EMP-02:** a reason code or a 5+ character reason is required; unknown fields are a 422.
+- **EMP-04:** holidays are skipped in the count and in the day layout (attendance, payroll, muster). Adding a holiday
+  recounts waiting leave over it (a request left with no day is cancelled and the person told) and lists approved leave
+  for HR (`services/leave_recount.py`).
+- **EMP-05:** leave in a year with no holidays at the person's site, while an earlier year has some, is refused and HR
+  is told (once a week). Holidays: Copy From Last Year (`POST /holidays/copy`) copies only same-date days (a known list
+  such as Republic Day and Christmas, or the same date in earlier years); festivals whose date moves (Holi, Diwali,
+  Eid, ...) come back as "Set These Dates", one date box each, for HR to add.
+- **EMP-07/13:** a correction needs a time; a blank time keeps the day's own (also at approval); over 16 hours is a 422.
+- **EMP-08:** `services/attendance_summary.py` holds the monthly report rule; the dashboard, its month view and trend
+  use it. Hours come from check-in to check-out when there is no desktop agent. The advance says "Paid days (worked,
+  weekly offs, holidays)".
+- **EMP-09/10:** expense settings Largest Line Allowed (10,00,000; 50,000 in Gulf currencies), Most Km in a Day (1,000)
+  and Unusual Amount Above (1,00,000, a warning flag for the manager).
+- **EMP-11/12:** overtime and gate passes are refused on a full-day leave day (`services/leave_clash.py`); full-day leave
+  is refused on a gate pass day.
+- **EMP-15/30, 17, 19/20, 22, 23, 25-29, 32:** as planned. EMP-31: subject up to 150 (the column's size). Urgent
+  tickets: HR only (staff get 422); HR can't change a priority later (follow-up if wanted).
+- **Two half days:** the other half of a half-day leave day can be a second request; the day is a whole leave day
+  paying both halves' shares, and the monthly report and muster ("CL½/SL½") show both types.
+- **5195:** backup 5195_before_42_20261209_1349.dump; Alice's 12 QA leaves withdrawn; the recount changed no waiting
+  leave and listed one approved leave on a holiday (Mahmoud Fathy, sick, 1 Dec 2026). Then (backup
+  5195_before_42_cleanup_20261209_1428.dump): the 2026 holidays were copied to 2027 (46) and the moving festivals set to
+  their expected 2027 dates (Holi 23 Mar, Gudi Padwa / Ugadi 7 Apr, Ganesh Chaturthi 4 Sep, Dussehra 9 Oct, Diwali 29-30
+  Oct; Eid al-Fitr 9-11 Mar, Arafat / Eid al-Adha 15-17 May, Hijri New Year 6 Jun, Prophet's Birthday 14 Aug: moon
+  sighting may move these); 253 staff notifications of posts hidden before this change were deleted (HR's 11 kept).
+- **Tests:** test_qa42_a (16), test_qa42_b (8), test_qa42_c (5); full unit run 2280 passed after one old test got an
+  overtime reason. Smoke as Alice on 5195 (rolled back): 28 of 28 checks pass.
+
+### 42 sweep: round-3 bugs found first (2026-12-09, on 5195)
+Three sweeps (time and leave; gate, money, contract labour; channels and people) guessed what a round-3 tester would hit,
+checked each on 5195 with rolled-back probes, and fixed the real ones.
+- **Time and leave:** the attendance % counts only days gone by ("Working Days 8 of 26"); staff with no location use the
+  default site's holidays everywhere (leave count, year block, comp-off, recount, WhatsApp list, expense flags);
+  comp-off skips holidays (fixed for the type); full-day leave is refused on a day with overtime or a check-in, and
+  approving overtime over a leave is a 409; a correction with only a check-out on a day with no check-in is a 422;
+  approval keeps times not asked for as the day has them now; deleting a holiday recounts waiting leave
+  (`DELETE /holidays/{id}` returns 200 with the result); HR filing leave in a year with no holidays is told to add them;
+  waiting comp-off requests use up credits; no short leave on a holiday or a past day; a waiting short leave whose day
+  is over gives its hours back, leaves every approval list (leaves, team, WhatsApp, reminders) and can only be
+  rejected; the dashboard's pending count includes leave waiting for HR; future approved overtime can be cancelled.
+- **Gate and money:** night-shift "not back" flags at the shift's end, not a day late; passes after midnight check last
+  night's off day, holiday and leave; a pass whose day is over gives its hours back, shows "Not Used", can only be
+  rejected; `<` `>` refused in every gate text; Records From after To is a 422; Largest Line Allowed and Most Km in a Day
+  are checked again when a claim is sent (AI-read bills, reopened claims, a limit lowered since); Unusual Amount Above
+  must be below Largest Line Allowed; trip places need a letter; lines outside the trip's dates get a warning flag;
+  advance: "Your salary isn't set up yet: ask HR", and bad filters are a 422. Contract labour: no bugs found.
+- **Channels and people:** HR can change an open ticket's priority ("Change Priority", shown in the thread); the
+  objective form has Lower Is Better and Start Value per key result; a key result can't be edited as a plain goal
+  (409) and its due date must sit in the objective's period; resign reason "Other" needs 5+ characters; MCP tools give
+  plain errors and leave gets a half-day option; dependant names follow the employee name rule and the import brings one
+  spouse; document numbers are checked (WhatsApp "-" skips); the author of a post HR hides or shows again is told.
+- **Expired documents:** the person can't add one that has already expired (app and WhatsApp; WhatsApp asks for the
+  date again and keeps the file); dates as on HR's form (issued from 1950, expiry within 30 years); a renewal HR turns
+  down brings back the one it replaced (verified later: replaced again); HR's Expiring list leaves out replaced and
+  turned-down documents (a renewed passport no longer shows as expired); when HR adds one of the same kind, the later
+  expiry is current; pre-boarding refuses an expired visa. HR's own form still takes a past expiry (a record).
+- **Found by the test run:** contract labour wages: saving the paid date and uploading the proof straight after gave
+  "Changed by someone else" (412), as the upload sent the old version; the steps now run one at a time, each with the
+  version the last one returned. The OCR settings spec no longer depends on what an earlier run left pinned.
+- **Left as product choices:** HR can start a termination or absconding exit with no reason; a half-day leave plus a short leave on one day is still refused; work from home counts holidays; there is no
+  holiday list page for staff.
+- **Tests:** test_sweep42_time (20), test_sweep42_gate_money (14), test_sweep42_channels (10), test_sweep42_glue (4), test_sweep42_docs (6).
+- **Test round on 5195 (2026-12-09):** unit 2335 passed; full Playwright 697 passed, 1 failed (ATT-01 assumed
+  "today is the 8th": now counts the days gone by), 2 skipped; crawl 852 visits, nothing new; smoke 28 of 28.

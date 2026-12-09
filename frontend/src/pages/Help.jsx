@@ -145,6 +145,7 @@ const FIELD_IDS = { subject: 'hp-subject', description: 'hp-description', priori
 
 function RaiseTicket({ categories, preCat, onCancel, onAnswered }) {
   const { t } = useI18n()
+  const { user } = useAuth()
   const navigate = useNavigate()
   const refresh = useHelpRefresh()
   const start = categories.find((c) => String(c.id) === String(preCat))
@@ -322,7 +323,7 @@ function RaiseTicket({ categories, preCat, onCancel, onAnswered }) {
             <label htmlFor="hp-priority" className="label">{t('help.priority_label')}</label>
             <select id="hp-priority" className="input min-h-11 sm:min-h-0 sm:w-72" value={priority} disabled={busy}
               onChange={(e) => { setPriority(e.target.value); setErrors((x) => ({ ...x, priority: undefined })) }} {...errProps('hp-priority', errors.priority)}>
-              {PRIORITIES.map(([k]) => <option key={k} value={k}>{t(`help.prio.${k}`)}</option>)}
+              {PRIORITIES.filter(([k]) => k !== 'urgent' || user?.role === 'admin').map(([k]) => <option key={k} value={k}>{t(`help.prio.${k}`)}</option>)}
             </select>
             <FieldError id="hp-priority-error" text={errors.priority} />
           </div>

@@ -53,7 +53,7 @@ def left(db, hr, ravi, kind="retirement"):  # noqa: F811
 
 def test_cancel_an_approved_exit(db):  # noqa: F811
     hr, boss, ravi = team(db)
-    c = exits.resign(db, ravi, None, None, None)
+    c = exits.resign(db, ravi, "relocation", None, None)
     exits.approve(db, c, hr, TODAY + timedelta(days=30), "none", None)
     assert ravi.last_working_day == TODAY + timedelta(days=30) and ravi.employment_status == "notice"
     with pytest.raises(HTTPException) as e:
@@ -68,13 +68,13 @@ def test_cancel_an_approved_exit(db):  # noqa: F811
     later = TODAY + timedelta(days=40)
     assert attendance_status.employment_window(ravi) == (ravi.join_date.date(), None)
     assert db.query(Notification).filter_by(employee_id=ravi.id, title="Exit cancelled").count() == 1
-    assert exits.resign(db, ravi, None, None, None).status == "requested"     # can resign again later
+    assert exits.resign(db, ravi, "relocation", None, None).status == "requested"     # can resign again later
     assert later
 
 
 def test_cancel_only_when_approved_and_access_on(db):  # noqa: F811
     hr, boss, ravi = team(db)
-    c = exits.resign(db, ravi, None, None, None)
+    c = exits.resign(db, ravi, "relocation", None, None)
     with pytest.raises(HTTPException) as e:
         exits.cancel(db, c, hr, "Staying")
     assert e.value.status_code == 409 and "withdraw" in e.value.detail
@@ -89,7 +89,7 @@ def test_cancel_during_probation_goes_back_to_probation(db):  # noqa: F811
     hr, boss, ravi = team(db)
     ravi.employment_status, ravi.probation_end, ravi.confirmed_on = "probation", TODAY + timedelta(days=60), None
     db.commit()
-    c = exits.resign(db, ravi, None, None, None)
+    c = exits.resign(db, ravi, "relocation", None, None)
     exits.approve(db, c, hr, TODAY + timedelta(days=30), "none", None)
     exits.cancel(db, c, hr, "Stays on")
     assert ravi.employment_status == "probation"
