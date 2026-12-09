@@ -8408,8 +8408,8 @@ checked each on 5195 with rolled-back probes, and fixed the real ones.
   type form checks (negative days, code, same name), My Documents expired notice.
 - **Second pass (Alice and HR):** staff saw HR's "All entities" scope chip (the Hijri-date query filled it): admins
   only now; staff no longer see Log Attendance (the server takes only today from them: they punch or ask for a
-  correction); the camera outage notice wrapped into three columns on a phone; on a phone the attendance table leaves
-  out Location, Shift and Lunch; the expense form says "An amount above 0" for a negative amount and refuses a code
+  correction); the camera outage notice wrapped into three columns on a phone; on a phone each attendance day is a
+  card (times, status and Request a Correction on screen, no side scroll); the expense form says "An amount above 0" for a negative amount and refuses a code
   that is not a currency before sending; expense category, mode and vehicle names in Title Case.
 - **Second pass, fine:** leave over a holiday counts 2 of 3 days, a half day on a holiday is refused, first and
   second half on one day pair up, the same half twice is refused; correction (reason, check-out before check-in);

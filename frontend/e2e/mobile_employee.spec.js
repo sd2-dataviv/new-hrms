@@ -25,3 +25,18 @@ test('@mobile Alice\'s pages fit a phone screen', async ({ page, loginAs }) => {
   expect(wide).toEqual([])
   expect(errors).toEqual([])
 })
+
+test('@mobile attendance on a phone: each day is a card, with the correction button on screen', async ({ page, loginAs }) => {
+  await loginAs('alice', '/attendance')
+  await expect(page.getByTestId('att-cards')).toBeVisible()
+  await expect(page.locator('table')).toHaveCount(0)
+  const card = page.locator('[data-testid^="att-card-"]').first()
+  await expect(card).toContainText('Check-in')
+  const fix = card.getByRole('button', { name: 'Request a Correction' })
+  if (await fix.count()) {
+    const box = await fix.boundingBox()
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width)
+    await fix.click()
+    await expect(page.getByRole('dialog')).toContainText('Request a Correction')
+  }
+})

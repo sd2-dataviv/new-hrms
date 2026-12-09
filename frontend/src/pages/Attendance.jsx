@@ -473,8 +473,19 @@ const CORR_TONE = {
 
 /* Your own correction requests and what became of them. */
 // Phase 7 A: cameras / machines that were offline that day (a missing punch may be the device's)
-// Columns a phone leaves out, so the times, status and the correction button fit (QA3)
-const PHONE_HIDDEN = new Set(['Location', 'Shift', 'Lunch'])
+// QA3: a phone shows each day as a card (the table needs a side scroll to reach the status and buttons)
+function usePhone(query = '(max-width: 639px)') {
+  const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false)
+  const [phone, setPhone] = useState(get)
+  useEffect(() => {
+    if (!window.matchMedia) return undefined
+    const m = window.matchMedia(query)
+    const on = () => setPhone(m.matches)
+    m.addEventListener?.('change', on)
+    return () => m.removeEventListener?.('change', on)
+  }, [query])
+  return phone
+}
 
 function DeviceOutages({ date }) {
   const { data = [] } = useQuery({ queryKey: ['outages', date], queryFn: () => api.get(`/api/devices/outages?day=${date}`).then((r) => r.data) })
@@ -543,6 +554,7 @@ export default function Attendance() {
   const [editing, setEditing] = useState(null)   // a daily-punches row
   const [open, setOpen] = useState({})            // employee_id -> punches expanded
   const [correcting, setCorrecting] = useState(null)  // your own daily-punches row
+  const phone = usePhone()
   const isAdmin = user?.role === 'admin'
   // /attendance?date=YYYY-MM-DD&correct=1 (from a punch the phone couldn't send)
   // opens that day with your correction request ready.
@@ -611,6 +623,76 @@ export default function Attendance() {
   const prettyDate = new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
     weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
   })
+
+  // one row's parts, for the table and for the phone cards
+  const punchToggle = (p) => (
+    <>
+      {p.punches?.length ? (
+        <button onClick={() => setOpen((o) => ({ ...o, [p.employee_id]: !o[p.employee_id] }))}
+          data-testid={`punches-${p.employee_id}`} aria-expanded={!!open[p.employee_id]}
+          className="flex items-center gap-1 text-sm text-brand-700 hover:text-brand-800 whitespace-nowrap">
+          {p.punches.length} {p.punches.length === 1 ? 'punch' : 'punches'}
+          <ChevronDown size={14} className={open[p.employee_id] ? 'rotate-180' : ''} />
+        </button>
+      ) : <span className="text-slate-300">—</span>}
+      {p.worked_minutes != null && <div className="text-xs text-slate-400 mt-0.5">worked {hm(p.worked_minutes)}</div>}
+    </>
+  )
+  const dayStatus = (p) => (
+    <>
+      <StatusBadge status={p.status} />
+      {p.half_leave && (
+        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
+          data-testid={`half-leave-${p.employee_id}`} title={`${statusLabel(p.leave)}, ${p.half_leave} half`}>
+          ½ leave ({p.half_leave} half)
+        </span>
+      )}
+      {p.leave_parts?.length > 0 && (
+        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
+          data-testid={`leave-parts-${p.employee_id}`}>
+          {p.leave_parts.map((x) => `½ ${statusLabel(x)}`).join(' + ')}
+        </span>
+      )}
+      {p.flagged && (
+        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700"
+          data-testid={`flagged-${p.employee_id}`} title={p.punches.filter((x) => x.flagged).map((x) => `${x.time} ${x.flag_reason}`).join(' · ')}>
+          Flagged
+        </span>
+      )}
+      {p.holiday && p.status === 'holiday' && <div className="text-xs text-slate-400 mt-0.5">{p.holiday}</div>}
+      {p.leave_conflict && (
+        <div className="flex items-center gap-1 text-xs text-amber-700 mt-0.5" title="Checked in on a day of approved leave — cancel the leave to restore the balance">
+          <AlertTriangle size={12} /> On approved {statusLabel(p.leave).toLowerCase()}
+        </div>
+      )}
+    </>
+  )
+  const dayActions = (p, labelled) => {
+    if (p.locked) {
+      return (
+        <span className="inline-flex items-center gap-1 p-1.5 text-slate-400 text-xs" title="This month is signed off. HR can reopen it."
+          data-testid={`locked-${p.employee_id}`}><Lock size={15} />{labelled && 'Signed Off'}</span>
+      )
+    }
+    if (p.status === 'upcoming') return null
+    const cls = labelled ? 'btn-secondary min-h-11 px-3 text-sm' : 'p-1.5 rounded-md text-slate-400 hover:bg-slate-100'
+    return (
+      <>
+        {p.employee_id === user?.id && (
+          <button onClick={() => setCorrecting(p)} title="Request a correction" aria-label={labelled ? undefined : 'Request a correction'}
+            className={`${cls} ${labelled ? '' : 'hover:text-brand-700 hover:bg-brand-50'}`}>
+            <FilePen size={15} />{labelled && ' Request a Correction'}
+          </button>
+        )}
+        {isAdmin && (
+          <button onClick={() => setEditing(p)} title="Edit times" aria-label={labelled ? undefined : 'Edit times'}
+            className={`${cls} ${labelled ? '' : 'hover:text-slate-700'}`}>
+            <Pencil size={15} />{labelled && ' Edit Times'}
+          </button>
+        )}
+      </>
+    )
+  }
 
   return (
     <div className="space-y-5">
@@ -764,12 +846,45 @@ export default function Attendance() {
       )}
 
       {isLoading || waitForSites ? <LoadingSpinner /> : (
-        <div className="card overflow-x-auto">
+        <div className={phone ? '' : 'card overflow-x-auto'}>
+          {phone ? (
+            <ul className="space-y-3" data-testid="att-cards">
+              {punches.map((p) => (
+                <li key={p.employee_id} className="card p-4" data-testid={`att-card-${p.employee_id}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-900 truncate">{p.name || `Employee #${p.employee_id}`}</div>
+                      <div className="text-xs text-slate-500 truncate">
+                        {[p.location, p.shift && `${p.shift}${p.shift_hours ? ` ${p.shift_hours}` : ''}`].filter(Boolean).join(' · ') || p.email}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">{dayStatus(p)}</div>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-2 mt-3 text-sm">
+                    {[['Check-in', p.check_in], ['Lunch', p.lunch], ['Check-out', p.check_out]].map(([k, v]) => (
+                      <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="text-slate-800 tabular-nums">{v || '—'}</dd></div>
+                    ))}
+                  </dl>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
+                    <div>{punchToggle(p)}</div>
+                    <div className="flex flex-wrap gap-2">{dayActions(p, true)}</div>
+                  </div>
+                  {open[p.employee_id] && p.punches?.length > 0 && <div className="mt-3"><PunchTimeline punches={p.punches} /></div>}
+                </li>
+              ))}
+              {punches.length === 0 && (
+                <li className="card">
+                  <EmptyState icon={Clock} title="No Attendance for This Day"
+                    text={q || statusFilter ? 'Nobody matches the search or filter. Clear it to see everyone.' : 'Punches, camera sightings and logged days show here.'} />
+                </li>
+              )}
+            </ul>
+          ) : (
           <table className="w-full min-w-full text-sm">
             <thead className="table-head">
               <tr>
                 {['Employee', 'Location', 'Shift', 'Check-in', 'Lunch', 'Check-out', 'Punches', 'Status', ''].map((h) => (
-                  <th key={h} className={`px-4 py-3 text-left font-medium ${PHONE_HIDDEN.has(h) ? 'hidden sm:table-cell' : ''}`}>{h}</th>
+                  <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -778,79 +893,23 @@ export default function Attendance() {
                 <Fragment key={p.employee_id}>
                 <tr className="hover:bg-slate-50">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900 max-w-[9rem] sm:max-w-[14rem] truncate" title={p.name || undefined}>{p.name || `Employee #${p.employee_id}`}</div>
-                    <div className="text-xs text-slate-500 max-w-[9rem] sm:max-w-[14rem] truncate" title={p.email || undefined}>{p.email || `ID: ${p.employee_id}`}</div>
+                    <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={p.name || undefined}>{p.name || `Employee #${p.employee_id}`}</div>
+                    <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={p.email || undefined}>{p.email || `ID: ${p.employee_id}`}</div>
                   </td>
-                  <td className="px-4 py-3 hidden sm:table-cell">
+                  <td className="px-4 py-3">
                     <div className="text-slate-700">{p.location || '—'}</div>
                     <div className="text-xs text-slate-400">{p.timezone}</div>
                   </td>
-                  <td className="px-4 py-3 hidden sm:table-cell">
+                  <td className="px-4 py-3">
                     <div className="text-slate-700">{p.shift || '—'}</div>
                     <div className="text-xs text-slate-400 tabular-nums">{p.shift_hours}</div>
                   </td>
                   <td className="px-4 py-3 text-slate-700">{p.check_in || '—'}</td>
-                  <td className="px-4 py-3 text-slate-700 hidden sm:table-cell">{p.lunch || '—'}</td>
+                  <td className="px-4 py-3 text-slate-700">{p.lunch || '—'}</td>
                   <td className="px-4 py-3 text-slate-700">{p.check_out || '—'}</td>
-                  <td className="px-4 py-3">
-                    {p.punches?.length ? (
-                      <button onClick={() => setOpen((o) => ({ ...o, [p.employee_id]: !o[p.employee_id] }))}
-                        data-testid={`punches-${p.employee_id}`} aria-expanded={!!open[p.employee_id]}
-                        className="flex items-center gap-1 text-sm text-brand-700 hover:text-brand-800 whitespace-nowrap">
-                        {p.punches.length} {p.punches.length === 1 ? 'punch' : 'punches'}
-                        <ChevronDown size={14} className={open[p.employee_id] ? 'rotate-180' : ''} />
-                      </button>
-                    ) : <span className="text-slate-300">—</span>}
-                    {p.worked_minutes != null && <div className="text-xs text-slate-400 mt-0.5">worked {hm(p.worked_minutes)}</div>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={p.status} />
-                    {p.half_leave && (
-                      <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
-                        data-testid={`half-leave-${p.employee_id}`} title={`${statusLabel(p.leave)}, ${p.half_leave} half`}>
-                        ½ leave ({p.half_leave} half)
-                      </span>
-                    )}
-                    {p.leave_parts?.length > 0 && (
-                      <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
-                        data-testid={`leave-parts-${p.employee_id}`}>
-                        {p.leave_parts.map((x) => `½ ${statusLabel(x)}`).join(' + ')}
-                      </span>
-                    )}
-                    {p.flagged && (
-                      <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700"
-                        data-testid={`flagged-${p.employee_id}`} title={p.punches.filter((x) => x.flagged).map((x) => `${x.time} ${x.flag_reason}`).join(' · ')}>
-                        Flagged
-                      </span>
-                    )}
-                    {p.holiday && p.status === 'holiday' && <div className="text-xs text-slate-400 mt-0.5">{p.holiday}</div>}
-                    {p.leave_conflict && (
-                      <div className="flex items-center gap-1 text-xs text-amber-700 mt-0.5" title="Checked in on a day of approved leave — cancel the leave to restore the balance">
-                        <AlertTriangle size={12} /> On approved {statusLabel(p.leave).toLowerCase()}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    {p.locked ? (
-                      <span className="inline-flex p-1.5 text-slate-400" title="This month is signed off. HR can reopen it."
-                        data-testid={`locked-${p.employee_id}`}><Lock size={15} /></span>
-                    ) : p.status !== 'upcoming' && (
-                      <>
-                        {p.employee_id === user?.id && (
-                          <button onClick={() => setCorrecting(p)} title="Request a correction" aria-label="Request a correction"
-                            className="p-1.5 rounded-md text-slate-400 hover:text-brand-700 hover:bg-brand-50">
-                            <FilePen size={15} />
-                          </button>
-                        )}
-                        {isAdmin && (
-                          <button onClick={() => setEditing(p)} title="Edit times" aria-label="Edit times"
-                            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100">
-                            <Pencil size={15} />
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </td>
+                  <td className="px-4 py-3">{punchToggle(p)}</td>
+                  <td className="px-4 py-3">{dayStatus(p)}</td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">{dayActions(p, false)}</td>
                 </tr>
                 {open[p.employee_id] && p.punches?.length > 0 && (
                   <tr className="bg-slate-50/60">
@@ -867,6 +926,7 @@ export default function Attendance() {
               )}
             </tbody>
           </table>
+          )}
           {isAdmin && total > size && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="att-pages">
               <span>{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
