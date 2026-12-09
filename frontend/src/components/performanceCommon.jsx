@@ -15,8 +15,8 @@ export const DEFAULT_SCALE = [
   { value: 4, label: 'Exceeds expectations' }, { value: 5, label: 'Outstanding' },
 ]
 export const POTENTIAL_LABEL = { low: 'Low', medium: 'Medium', high: 'High' }
-export const PIP_OUTCOME_LABEL = { successful: 'Successful', extended: 'Extended', not_successful: 'Not successful' }
-export const PIP_PROGRESS_LABEL = { on_track: 'On track', at_risk: 'At risk', off_track: 'Off track' }
+export const PIP_OUTCOME_LABEL = { successful: 'Successful', extended: 'Extended', not_successful: 'Not Successful' }
+export const PIP_PROGRESS_LABEL = { on_track: 'On Track', at_risk: 'At Risk', off_track: 'Off Track' }
 export const CYCLE_STATUS_LABEL = { draft: 'Draft', open: 'Open', calibration: 'Calibration', released: 'Released', closed: 'Closed' }
 export const PIP_STATUS_LABEL = {
   pending_hr: 'Waiting for HR', active: 'Running', outcome_pending: 'Outcome with HR', closed: 'Closed', rejected: 'Not approved',

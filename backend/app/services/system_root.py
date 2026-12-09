@@ -9,8 +9,9 @@
   ensure_first_root(db)            seed: the first root from SYSTEM_ROOT_EMAIL, invited by link
 
 Root tokens are signed with a key derived from SECRET_KEY ("hrms-system:..."), never the key of
-employee tokens, so neither kind can be used as the other. 5 wrong passwords or codes lock the
-account for 15 minutes. The email code works 10 minutes, 5 tries, a new one after 60 s.
+employee tokens, so neither kind can be used as the other. 5 wrong passwords or codes from one address
+lock that address out for 15 minutes. The email code works 10 minutes, 5 tries, a new one after 60 s.
+Signing out ends the root's sessions at once (sign_out).
 Without email (a test stack) the code is printed in the backend log; never in production.
 """
 from __future__ import annotations
@@ -100,17 +101,53 @@ def check_network(request: Request | None) -> None:
 
 # ─────────────────────────────────────────────────────────────── lock
 
-def _locked(user: SystemUser) -> int | None:
-    if user.locked_until and user.locked_until > _now():
-        return max(1, int((user.locked_until - _now()).total_seconds() // 60) + 1)
-    return None
+def _fail_key(user: SystemUser | None, email: str) -> str:
+    """The audit rows' resource_id a failure is counted under: the root, or the email typed (no root)."""
+    return str(user.id) if user is not None else "email:" + hashlib.sha256(email.encode()).hexdigest()[:40]
 
 
-def _fail(db: Session, user: SystemUser) -> None:
-    user.failed_count = (user.failed_count or 0) + 1
-    if user.failed_count >= LOCK_AFTER:
-        user.locked_until, user.failed_count = _now() + LOCK_FOR, 0
+def _locked(db: Session, user: SystemUser | None, email: str, request: Request | None) -> int | None:
+    """2026-12-08 sweep: 5 wrong tries from one address lock THAT address out for 15 minutes, never the
+    root elsewhere (counted from the audit log; a success from the address clears it). No root: the same."""
+    from app.models.audit_log import AuditLog
+    from app.services.login_security import client_ip
+    ip = client_ip(request) if request is not None else None
+    since = _now() - LOCK_FOR
+    if user is not None and user.last_login_at and user.last_login_ip == ip and user.last_login_at > since:
+        since = user.last_login_at
+    q = db.query(AuditLog.timestamp).filter(AuditLog.action == "system_login_failed",
+                                            AuditLog.resource_type == "system_user",
+                                            AuditLog.resource_id == _fail_key(user, email), AuditLog.timestamp > since)
+    q = q.filter(AuditLog.ip_address == ip) if ip else q.filter(AuditLog.ip_address.is_(None))
+    times = sorted(t for (t,) in q.all())
+    if len(times) < LOCK_AFTER:
+        return None
+    left = (times[-LOCK_AFTER] + LOCK_FOR - _now()).total_seconds()
+    return max(1, int(left // 60) + 1) if left > 0 else None
+
+
+def _signed_out_key(user_id: int) -> str:
+    return f"system_signed_out:{user_id}"
+
+
+def sign_out(db: Session, user: SystemUser) -> None:
+    """2026-12-08 sweep: the root's sessions started before now end at once (current() checks the start)."""
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, _signed_out_key(user.id))
+    if row is None:
+        db.add(AppSetting(key=_signed_out_key(user.id), value=str(_now().timestamp())))
+    else:
+        row.value = str(_now().timestamp())
     db.commit()
+
+
+def _signed_out(db: Session, user: SystemUser, start) -> bool:
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, _signed_out_key(user.id))
+    try:
+        return row is not None and start is not None and float(start) <= float(row.value or 0)
+    except (TypeError, ValueError):
+        return True
 
 
 def _locked_error(minutes: int) -> HTTPException:
@@ -193,7 +230,7 @@ def _read_challenge(db: Session, token: str) -> tuple[SystemUser, str]:
 def access_token(user: SystemUser, started: datetime | None = None) -> dict:
     started = started or _now()
     exp = min(_now() + timedelta(minutes=TOKEN_MINUTES), started + timedelta(hours=SESSION_HOURS))
-    token = jwt.encode({"typ": "sys", "sys": user.id, "start": int(started.timestamp()), "exp": exp},
+    token = jwt.encode({"typ": "sys", "sys": user.id, "start": round(started.timestamp(), 6), "exp": exp},
                        _key("system"), algorithm="HS256")
     return {"access_token": token, "token_type": "bearer", "expires_in": int((exp - _now()).total_seconds()),
             "name": user.name, "email": user.email}
@@ -217,7 +254,8 @@ def current(request: Request, creds: HTTPAuthorizationCredentials | None = Depen
         raise _err(401, "Please sign in to the system console.", {"WWW-Authenticate": "Bearer"})
     claims = _claims(creds.credentials)
     user = db.get(SystemUser, int(claims["sys"]))
-    if user is None or not user.is_active or user.password_pending_at is not None:
+    if user is None or not user.is_active or user.password_pending_at is not None \
+            or _signed_out(db, user, claims.get("start")):
         raise _err(401, "Your session ended. Please sign in again.", {"WWW-Authenticate": "Bearer"})
     request.state.system_session_start = claims.get("start")
     return user
@@ -239,20 +277,20 @@ def login(db: Session, email: str, password: str, request: Request | None) -> di
     email = (email or "").strip().lower()
     user = db.query(SystemUser).filter(SystemUser.email == email).first()
     wrong = _err(401, "Invalid email or password")
+    minutes = _locked(db, user, email, request)
+    if minutes:
+        raise _locked_error(minutes)
     if user is None:
         from app.routers.auth import _DUMMY_HASH
         verify_password(password or "", _DUMMY_HASH)                # the same time either way
         log_action(db, "system_login_failed", None, {"email": email, "reason": "unknown"}, request=request,
-                   status="failure", resource_type="system_user")
-        raise wrong
-    minutes = _locked(user)
-    if minutes:
-        raise _locked_error(minutes)
+                   status="failure", resource_type="system_user", resource_id=_fail_key(None, email))
+        minutes = _locked(db, None, email, request)
+        raise _locked_error(minutes) if minutes else wrong
     if not verify_password(password or "", user.hashed_password):
-        _fail(db, user)
         log_action(db, "system_login_failed", None, {"email": email, "reason": "wrong_password"}, request=request,
                    status="failure", resource_type="system_user", resource_id=user.id, system_user_id=user.id)
-        minutes = _locked(user)
+        minutes = _locked(db, user, email, request)
         raise _locked_error(minutes) if minutes else wrong
     if not user.is_active:
         raise _err(403, "This account is turned off.")
@@ -283,17 +321,16 @@ def verify(db: Session, challenge: str, code: str, request: Request | None) -> d
     from app.services.login_security import client_ip
     check_network(request)
     user, method = _read_challenge(db, challenge)
-    minutes = _locked(user)
+    minutes = _locked(db, user, user.email, request)
     if minutes:
         raise _locked_error(minutes)
     ok = _check_app(db, user, code) if method == "app" else _check_code(db, user, code)
     if not ok:
         db.commit()
-        _fail(db, user)
         log_action(db, "system_login_failed", None, {"email": user.email, "reason": f"wrong_{method}_code"},
                    request=request, status="failure", resource_type="system_user", resource_id=user.id,
                    system_user_id=user.id)
-        minutes = _locked(user)
+        minutes = _locked(db, user, user.email, request)
         if minutes:
             raise _locked_error(minutes)
         raise HTTPException(422, [{"loc": ["body", "code"], "msg": "That code is not right.", "type": "value_error"}])

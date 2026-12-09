@@ -50,10 +50,10 @@ def narration(text: str) -> str:
 
 
 def verify_signature(raw: bytes, signature: str | None, secret: str | None) -> bool:
-    if not signature or not secret:
+    if not isinstance(signature, str) or not signature or not secret:
         return False
-    want = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(want, signature.strip())
+    want = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest().encode()
+    return hmac.compare_digest(want, signature.strip().encode("utf-8", "replace"))   # bytes: any header text
 
 
 class RazorpayX:
@@ -119,6 +119,8 @@ class RazorpayX:
 def line_status(payout: dict) -> tuple[str, str | None, str | None]:
     """(our line status, UTR, the reason when it failed) from a payout object."""
     st = STATUS_LINE.get(str(payout.get("status") or ""), "processing")
-    details = payout.get("status_details") or {}
+    details = payout.get("status_details")
+    details = details if isinstance(details, dict) else {}
     reason = (details.get("description") or payout.get("failure_reason")) if st in ("failed", "reversed") else None
-    return st, payout.get("utr") or None, (str(reason)[:300] if reason else None)
+    utr = payout.get("utr")
+    return st, (utr[:40] if isinstance(utr, str) and utr else None), (str(reason)[:300] if reason else None)

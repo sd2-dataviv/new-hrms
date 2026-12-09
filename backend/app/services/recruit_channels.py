@@ -21,7 +21,7 @@ import os
 import re
 import secrets
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from xml.etree import ElementTree as ET
 
 from fastapi import HTTPException
@@ -40,6 +40,7 @@ POST_STATUSES = ("draft", "live", "manual", "failed", "closed")
 POSTABLE = CONNECTORS + ("google",) + jc.MANUAL
 EMAIL_FIELDS = ("host", "port", "user", "password", "folder", "ssl", "webhook_secret", "address")
 LIVE = ("live", "manual")
+AGENCY_LINK_DAYS = 180
 
 
 def _err(field: str, msg: str) -> HTTPException:
@@ -331,8 +332,10 @@ def agency_link(db: Session, v: Vacancy, agency, fee: float | None = None, by=No
         if x.get("agency_id") == agency.id and not x.get("revoked"):
             x["revoked"] = datetime.utcnow().isoformat()
             fee = fee if fee is not None else x.get("fee")
+    expires = datetime.utcnow() + timedelta(days=AGENCY_LINK_DAYS)
     links.append({"agency_id": agency.id, "agency": agency.name, "token_sha256": rc.sha(raw), "fee": fee,
-                  "created_at": datetime.utcnow().isoformat(), "by": getattr(by, "id", None)})
+                  "created_at": datetime.utcnow().isoformat(), "expires_at": expires.isoformat(),
+                  "by": getattr(by, "id", None)})
     meta["links"] = links
     p.meta = meta
     if p.status not in LIVE:
@@ -342,7 +345,7 @@ def agency_link(db: Session, v: Vacancy, agency, fee: float | None = None, by=No
     log_action(db, "agency_link_made", performed_by=getattr(by, "id", None), resource_type="vacancy",
                resource_id=v.id, details={"agency_id": agency.id, "fee": fee})
     return {"url": rc.public_url(f"/hiring/agency/{raw}"), "token": raw, "agency_id": agency.id, "fee": fee,
-            "post_id": p.id}
+            "post_id": p.id, "expires_at": expires.isoformat()}
 
 
 def open_agency(db: Session, raw: str) -> tuple[ChannelPost, Vacancy, dict]:
@@ -354,9 +357,45 @@ def open_agency(db: Session, raw: str) -> tuple[ChannelPost, Vacancy, dict]:
             if hmac.compare_digest(x.get("token_sha256") or "", want):
                 if x.get("revoked"):
                     raise HTTPException(410, "This link was replaced: ask the company for the new one")
+                # links made before expiry existed have none and keep working
+                if x.get("expires_at") and datetime.fromisoformat(x["expires_at"]) < datetime.utcnow():
+                    raise HTTPException(410, "This link has expired: ask the company for a new one")
+                from app.models.agency import Agency
+                ag = db.query(Agency).execution_options(skip_scope=True).filter(Agency.id == x.get("agency_id")).first()
+                if ag is None or not ag.is_active:
+                    raise HTTPException(410, "This agency link is no longer active: ask the company")
                 v = db.query(Vacancy).execution_options(skip_scope=True).filter(Vacancy.id == p.vacancy_id).first()
                 return p, v, x
     raise HTTPException(404, "This link is not valid")
+
+
+HELD_MAX = 500
+
+
+def hold_agency_submission(db: Session, p: ChannelPost, v: Vacancy, link: dict, name: str, phone: str,
+                           found: Applicant | None, employee: bool) -> None:
+    """A person the company already knows: the agency sees "Received" as for anyone (nothing says who is known)."""
+    meta = dict(p.meta or {})
+    held = [dict(x) for x in meta.get("held", [])]
+    key = rc.sha(f"{v.id}:{phone}")
+    if any(x.get("agency_id") == link["agency_id"] and x.get("key") == key for x in held):
+        raise HTTPException(409, "You have already submitted this person for this job")
+    held.append({"agency_id": link["agency_id"], "key": key, "name": name.strip()[:120],
+                 "at": datetime.utcnow().isoformat(), "applicant_id": found.id if found else None})
+    meta["held"] = held[-HELD_MAX:]
+    p.meta = meta
+    if found is not None:
+        rc.add_message(db, found, f"Agency {link.get('agency')} also submitted this person for {v.code}. They were "
+                                  "already known, so it does not count as the agency's.", "system")
+    from app.services.audit_service import log_action
+    log_action(db, "agency_submission_held", resource_type="vacancy", resource_id=v.id,
+               details={"agency_id": link["agency_id"], "applicant_id": found.id if found else None,
+                        "employee": employee})
+
+
+def held_submissions(p: ChannelPost, agency_id: int) -> list[dict]:
+    return [{"id": f"h{i}", "name": x.get("name"), "where": "Received", "submitted_on": (x.get("at") or "")[:10]}
+            for i, x in enumerate((p.meta or {}).get("held", [])) if x.get("agency_id") == agency_id]
 
 
 def agency_fee(db: Session, vacancy_id: int, agency_id: int | None) -> float | None:

@@ -18,14 +18,17 @@ from __future__ import annotations
 
 import calendar
 import logging
+import math
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
 from app.models.job import FIELDS, KINDS, PAY_FIELDS, JobChange, PayGrade
 from app.models.org import COUNTRIES
+from app.schemas.employee import MAX_MONTHLY_SALARY
 
 log = logging.getLogger(__name__)
 
@@ -174,12 +177,23 @@ def clean_after(db: Session, emp: Employee, after: dict, kind: str | None = None
     after = {k: v for k, v in (after or {}).items() if k in FIELDS}
     cur = snapshot(emp)
     out: dict = {}
+    from app.models.department import Department
+    from app.schemas.employee import check_plain
     for k in ("designation", "department"):
         if k in after:
             v = str(after[k] or "").strip()[:100]
             if len(v) < 2:
                 raise _err(k, f"The new {FIELD_LABELS[k].lower()}")
+            try:
+                check_plain(v)
+            except ValueError as e:
+                raise _err(k, str(e)) from None
             out[k] = v
+    if "department" in out:                                 # one from Organisation → Departments, switched on
+        dept = (db.query(Department).filter(func.lower(Department.name) == out["department"].lower()).first())
+        if dept is None or not dept.is_active:
+            raise _err("department", f"No active department '{out['department']}': choose one from the list")
+        out["department"] = dept.name
     if "location_id" in after:
         v = int(after["location_id"]) if after["location_id"] not in (None, "") else None
         _router_check("location_id", emp_router._check_location, db, v)
@@ -227,8 +241,8 @@ def clean_after(db: Session, emp: Employee, after: dict, kind: str | None = None
                 v = round(float(raw), 3)
             except (TypeError, ValueError):
                 raise _err(k, "A number") from None
-            if v < 0 or v > 100_000_000:
-                raise _err(k, "Between 0 and 10,00,00,000")
+            if not math.isfinite(v) or v < 0 or v > MAX_MONTHLY_SALARY:
+                raise _err(k, f"Between 0 and {MAX_MONTHLY_SALARY:,}")
             out[k] = v
     if {"pay_basis", "pay_rate"} & out.keys():
         _router_check("pay_rate", emp_router._check_pay, db, None, out.get("pay_basis", emp.pay_basis),
@@ -278,6 +292,8 @@ def propose(db: Session, user: Employee, emp: Employee, kind: str, effective_dat
         raise HTTPException(403, "HR, or their manager, proposes a change")
     if kind not in KINDS or kind in ("edit", "rehire"):
         raise _err("kind", "Promotion, transfer, role change, pay change, grade change or new manager")
+    if not emp.is_active:
+        raise HTTPException(409, f"{emp.name} is not active: use Rehire to bring them back first")
     changed = clean_after(db, emp, after, kind)
     from app.services import field_security                # a line manager never sees pay: they can't set it blind
     blind = [k for k in PAY_FIELDS if k in changed and not field_security.can_see(db, user, k, emp.id)]
@@ -285,6 +301,12 @@ def propose(db: Session, user: Employee, emp: Employee, kind: str, effective_dat
         raise _err(blind[0], "Pay is set by pay HR when they approve: leave it out")
     if db.query(JobChange.id).filter(JobChange.employee_id == emp.id, JobChange.status == "pending").first():
         raise HTTPException(409, f"{emp.name} already has a job change waiting for HR: decide or withdraw it first")
+    sched = [c for c in db.query(JobChange).filter(JobChange.employee_id == emp.id, JobChange.status == "approved")
+             if set(c.after or {}) & set(changed)]
+    if sched:                                          # one scheduled change per field at a time
+        c = min(sched, key=lambda x: x.effective_date)
+        raise HTTPException(409, f"{emp.name} already has a {KIND_LABELS.get(c.kind, c.kind).lower()} approved from "
+                                 f"{c.effective_date:%d %b %Y}: cancel it, or propose this after it applies")
     eff = _check_date(db, emp, effective_date, changed.keys())
     cur = snapshot(emp)
     jc = JobChange(employee_id=emp.id, kind=kind, effective_date=eff, before={k: cur.get(k) for k in changed},
@@ -296,7 +318,10 @@ def propose(db: Session, user: Employee, emp: Employee, kind: str, effective_dat
     log_action(db, "job_change_proposed", user.id, {"employee_id": emp.id, "kind": kind, "effective_date": eff.isoformat(),
                                                    "after": changed}, request=request, resource_type="employee",
                resource_id=emp.id)
-    _tell(db, _hr_ids(db, (user.id, emp.id)), "Job change to approve",
+    from app.services import org_scope            # only HR covering them; a pay change: HR with pay access
+    pay = any(k in (changed or {}) for k in ("monthly_salary", "pay_rate", "pay_basis"))
+    _tell(db, [i for i in org_scope.hr_covering(db, emp, area="pay" if pay else None) if i != user.id],
+          "Job change to approve",
           f"{KIND_LABELS[kind]}: {emp.name}, from {eff:%d %b %Y}", "/job-changes", user.id)
     return jc
 
@@ -389,7 +414,7 @@ def _write(db: Session, emp: Employee, after: dict) -> None:
     _validate_apply(db, emp, after)
     for k, v in after.items():
         if k == "department":
-            department_service.assign_by_name(db, emp, v, commit=False)
+            department_service.assign_by_name(db, emp, v, commit=False, create=False)
         elif k in FIELDS:
             setattr(emp, k, v)
 
@@ -952,8 +977,8 @@ def save_grade(db: Session, hr: Employee, data: dict, g: PayGrade | None = None)
             vals[k] = float(raw)
         except (TypeError, ValueError):
             raise _err(k, "A monthly amount") from None
-        if vals[k] < 0:
-            raise _err(k, "0 or more")
+        if not math.isfinite(vals[k]) or vals[k] < 0 or vals[k] > 100_000_000:
+            raise _err(k, "0 to 10,00,00,000 a month")
     if not (vals["min_pay"] <= vals["mid_pay"] <= vals["max_pay"]):
         raise _err("mid_pay", "Minimum ≤ mid-point ≤ maximum")
     if vals["mid_pay"] <= 0:

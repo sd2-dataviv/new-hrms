@@ -141,7 +141,7 @@ export default function Payroll() {
                   onChange={(e) => set('employee_id', e.target.value)}
                   required
                   placeholder="Select employee…"
-                  optionLabel={(e) => `${e.name} — ${e.department}`}
+                  optionLabel={(e) => (e.department ? `${e.name} — ${e.department}` : e.name)}
                   {...invalidProps('pay-employee', errors.employee_id)}
                 />
                 {errors.employee_id && <p id="pay-employee-error" className="field-error" role="alert">{errors.employee_id}</p>}

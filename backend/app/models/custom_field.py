@@ -29,3 +29,4 @@ class CustomField(Base):
     employee_editable = Column(Boolean, nullable=False, default=False)   # the employee may set their own
     is_active         = Column(Boolean, nullable=False, default=True)
     created_at        = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at        = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)

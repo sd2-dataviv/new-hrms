@@ -14,6 +14,7 @@ from app.models.employee import Employee
 from app.models.field import FieldVisit
 from app.services import field as svc
 from app.services import field_live as live_svc
+from app.services import timesheet_service
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/field", tags=["Field staff"])
@@ -257,6 +258,7 @@ def visit_photo(visit_id: int, request: Request, db: Session = Depends(get_db),
 def day(request: Request, employee_id: Optional[int] = None, day: Optional[date] = None,
         db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     """One person's day: the route, the visits, the km. Someone else's is audit-logged."""
+    timesheet_service.ensure_day_in_range(day, "day")
     emp = _emp(db, employee_id) if employee_id else user
     if not svc.can_view(db, user, emp):
         raise HTTPException(403, "Not your team")
@@ -272,6 +274,7 @@ def day(request: Request, employee_id: Optional[int] = None, day: Optional[date]
 @router.get("/mileage")
 def get_mileage(day: Optional[date] = None, db: Session = Depends(get_db),
                 user: Employee = Depends(get_current_user)):
+    timesheet_service.ensure_day_in_range(day, "day")
     return svc.mileage(db, user, day or svc.today(db, user))
 
 
@@ -297,8 +300,10 @@ def team(request: Request, db: Session = Depends(get_db), user: Employee = Depen
     return {"people": rows, "settings": _public_settings(svc.settings(db)), "is_hr": user.role == "admin"}
 
 
-def _period(start: Optional[date], end: Optional[date]) -> tuple[date, date]:
-    end = end or date.today()
+def _period(db: Session, user: Employee, start: Optional[date], end: Optional[date]) -> tuple[date, date]:
+    timesheet_service.ensure_day_in_range(start, "start")
+    timesheet_service.ensure_day_in_range(end, "end")
+    end = end or svc.today(db, user)
     start = start or end - timedelta(days=30)
     if start > end or (end - start).days > 366:
         raise HTTPException(422, "Choose up to a year, start before end")
@@ -309,7 +314,7 @@ def _period(start: Optional[date], end: Optional[date]) -> tuple[date, date]:
 def visits(request: Request, start: Optional[date] = None, end: Optional[date] = None,
            employee_id: Optional[int] = None, db: Session = Depends(get_db),
            user: Employee = Depends(get_current_user)):
-    start, end = _period(start, end)
+    start, end = _period(db, user, start, end)
     rows = svc.visits_report(db, user, start, end, employee_id)
     log_action(db, "field_visits_viewed", user.id, {"start": start.isoformat(), "end": end.isoformat(),
                                                     "employee_id": employee_id, "rows": len(rows)},
@@ -322,7 +327,7 @@ def visits_xlsx(request: Request, start: Optional[date] = None, end: Optional[da
                 employee_id: Optional[int] = None, db: Session = Depends(get_db),
                 user: Employee = Depends(get_current_user)):
     from app.services import excel
-    start, end = _period(start, end)
+    start, end = _period(db, user, start, end)
     rows = svc.visits_report(db, user, start, end, employee_id)
     log_action(db, "field_visits_downloaded", user.id, {"start": start.isoformat(), "end": end.isoformat(),
                                                         "employee_id": employee_id, "rows": len(rows)},
@@ -346,6 +351,7 @@ def live_map(request: Request, refresh: bool = False, db: Session = Depends(get_
 @router.get("/alerts")
 def list_alerts(day: Optional[date] = None, employee_id: Optional[int] = None, kind: Optional[str] = None,
                 unseen: bool = False, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    timesheet_service.ensure_day_in_range(day, "day")
     return live_svc.alerts(db, user, day=day, employee_id=employee_id, kind=kind, unseen=unseen)
 
 
@@ -373,7 +379,7 @@ def add_zone(body: ZoneIn, request: Request, db: Session = Depends(get_db), user
 def edit_zone(zone_id: int, body: ZoneIn, request: Request, db: Session = Depends(get_db),
               user: Employee = Depends(require_admin)):
     from app.models.field import FieldZone
-    z = db.get(FieldZone, zone_id)
+    z = live_svc._zone_query(db).filter(FieldZone.id == zone_id).first()
     if z is None:
         raise HTTPException(404, "Not found")
     z = live_svc.save_zone(db, user, body.model_dump(exclude_unset=True), z)

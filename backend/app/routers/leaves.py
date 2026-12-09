@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -14,7 +14,7 @@ from app.core.dependencies import (
 )
 from app.core.permissions import TEAM_LEAVE_APPROVE
 from app.models.employee import Employee
-from app.models.leave import DAY_LEAVE_TYPES, LEAVE_DEFAULTS, CompOffCredit, LeaveBalance, LeaveRequest
+from app.models.leave import CompOffCredit, LeaveBalance, LeaveRequest
 from app.schemas.leave import (
     CompOffClaimIn,
     DecisionIn,
@@ -24,7 +24,7 @@ from app.schemas.leave import (
     YearEndIn,
 )
 from app.services.audit_service import LEAVE_APPROVED, LEAVE_REJECTED, log_action
-from app.services import leave_policy, location_service
+from app.services import leave_policy, leave_types, location_service
 from app.services.notification_service import notify
 from app.services.shift_service import ShiftResolver
 
@@ -47,16 +47,27 @@ def _ensure_can_decide(req: LeaveRequest, current_user: Employee, db: Session) -
         raise HTTPException(status_code=403, detail="This employee is not one of your direct reports")
 
 
-def _count_working_days(db: Session, employee_id: int, start: date, end: date) -> int:
+def _count_working_days(db: Session, employee_id: int, start: date, end: date, calendar: bool = False,
+                        skip: set | None = None) -> int:
     """Count days between start and end (inclusive), excluding the weekly offs
-    of the employee's shift on each day (default shift: Sunday)."""
+    of the employee's shift on each day (default shift: Sunday). 38 B: a calendar-day type counts every day.
+    38 C: `skip`, the holidays of a type that doesn't charge them."""
+    if calendar:
+        return (end - start).days + 1
     shifts = ShiftResolver(db)
     days, current = 0, start
     while current <= end:
-        if not shifts.is_off(employee_id, current):
+        if not shifts.is_off(employee_id, current) and current not in (skip or ()):
             days += 1
         current += timedelta(days=1)
     return days
+
+
+def _holidays_of(db: Session, emp: Employee, start: date, end: date) -> set:
+    """38 C: the company holidays at their site in the range."""
+    from app.models.holiday import Holiday
+    return {h.date for h in db.query(Holiday).filter(Holiday.date >= start, Holiday.date <= end)
+            if h.location_id is None or h.location_id == emp.location_id}
 
 
 def _get_or_create_balance(db: Session, employee_id: int, leave_type: str, year: int) -> LeaveBalance:
@@ -66,26 +77,103 @@ def _get_or_create_balance(db: Session, employee_id: int, leave_type: str, year:
 BACKDATE_DAYS = 31          # leave for a past absence (e.g. sick leave) can be filed this far back
 
 
-def _year_parts(db: Session, employee_id: int, start: date, end: date, days: float) -> list[tuple[int, float]]:
+def _year_parts(db: Session, employee_id: int, start: date, end: date, days: float,
+                calendar: bool = False, skip: set | None = None) -> list[tuple[int, float]]:
     """37 B2: the working days in each calendar year of the range (a half day: one part of 0.5)."""
     if start.year == end.year:
         return [(start.year, days)]
     parts = []
     for y in range(start.year, end.year + 1):
-        n = _count_working_days(db, employee_id, max(start, date(y, 1, 1)), min(end, date(y, 12, 31)))
+        n = _count_working_days(db, employee_id, max(start, date(y, 1, 1)), min(end, date(y, 12, 31)), calendar,
+                                skip)
         if n:
             parts.append((y, float(n)))
     return parts
 
 
-def _split_lop(db: Session, employee_id: int, kind: str, parts) -> list[dict]:
-    """Each year's days against that year's balance: what is over it is unpaid (LOP)."""
+def _split_lop(db: Session, employee_id: int, kind: str, parts, held: dict | None = None,
+               lock: bool = False) -> list[dict]:
+    """Each year's days against that year's balance (less `held`, days still waiting): what is over it is LOP."""
     out = []
     for y, n in parts:
-        bal = _get_or_create_balance(db, employee_id, kind, y)
-        remaining = max(0.0, bal.total_days - bal.used_days)
+        bal = leave_policy.balance_for(db, employee_id, kind, y, lock=lock)
+        remaining = max(0.0, bal.total_days - bal.used_days - (held or {}).get(y, 0.0))
         out.append({"year": y, "days": n, "lop": max(0.0, n - remaining)})
     return out
+
+
+def _held(db: Session, employee_id: int, kind: str, exclude_id: int | None = None) -> dict[int, float]:
+    """The paid days per year of this type's requests still waiting for a decision."""
+    q = db.query(LeaveRequest).filter(LeaveRequest.employee_id == employee_id, LeaveRequest.leave_type == kind,
+                                      LeaveRequest.status.in_(("pending", "pending_hr")))
+    if exclude_id:
+        q = q.filter(LeaveRequest.id != exclude_id)
+    out: dict[int, float] = {}
+    for r in q:
+        for p in leave_policy.ledger_years(r):
+            out[p["year"]] = out.get(p["year"], 0.0) + float(p["days"]) - float(p["lop"] or 0)
+    return out
+
+
+def _hr_approvers(db: Session, emp: Employee) -> list[int]:
+    """HR whose companies cover this person and who may approve leave."""
+    from app.core.permissions import LEAVE_APPROVE, permissions_for_user
+    from app.services import org_scope
+    ids = org_scope.hr_covering(db, emp)
+    rows = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id.in_(ids or [-1])).all()
+    return [h.id for h in rows if LEAVE_APPROVE in permissions_for_user(h)]
+
+
+def _off_between(db: Session, emp: Employee, a: date, b: date, shifts: ShiftResolver) -> bool:
+    """Every day strictly between a and b is a weekly off or a holiday (none between: next to each other)."""
+    from app.models.holiday import Holiday
+    if (b - a).days > 10:
+        return False
+    hol = {h.date for h in db.query(Holiday).filter(Holiday.date > a, Holiday.date < b)
+           if h.location_id is None or h.location_id == emp.location_id}
+    d = a + timedelta(days=1)
+    while d < b:
+        if d not in hol and not shifts.is_off(emp.id, d):
+            return False
+        d += timedelta(days=1)
+    return True
+
+
+def _event_days(db: Session, emp: Employee, code: str, start: date, end: date) -> tuple[float, list]:
+    """A per-event type: the days of its waiting or approved requests right next to these dates (one event)."""
+    pool = (db.query(LeaveRequest)
+            .filter(LeaveRequest.employee_id == emp.id, LeaveRequest.leave_type == code,
+                    LeaveRequest.status.in_(("pending", "pending_hr", "approved")),
+                    LeaveRequest.end_date >= start - timedelta(days=400),
+                    LeaveRequest.start_date <= end + timedelta(days=400)).all())
+    shifts, chain, lo, hi, grew = ShiftResolver(db), [], start, end, True
+    while grew:
+        grew = False
+        for r in pool:
+            if r in chain:
+                continue
+            if (r.start_date <= hi and r.end_date >= lo) or (
+                    r.end_date < lo and _off_between(db, emp, r.end_date, lo, shifts)) or (
+                    r.start_date > hi and _off_between(db, emp, hi, r.start_date, shifts)):
+                chain.append(r)
+                lo, hi, grew = min(lo, r.start_date), max(hi, r.end_date), True
+    return sum(float(r.days_requested or 0) for r in chain), chain
+
+
+def _bad(field: str, msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", field], "msg": msg, "type": "value_error"}])
+
+
+def _employment_window(emp: Employee, start: date, end: date) -> None:
+    """Leave only between joining and the last working day."""
+    from app.services import india_compliance
+    join = india_compliance.to_date(emp.join_date)
+    if join is not None and start < join:
+        raise _bad("start_date", f"{emp.name} joins on {join:%d %b %Y}: leave can start from then")
+    lwd = getattr(emp, "last_working_day", None)
+    if lwd is not None and end > lwd:
+        raise _bad("start_date" if start > lwd else "end_date",
+                   f"{emp.name}'s last working day is {lwd:%d %b %Y}: leave can't go past it")
 
 
 def _subject(db: Session, employee_id: int | None, user: Employee) -> Employee:
@@ -125,19 +213,25 @@ def request_leave(
     current_user: Employee = Depends(get_current_user),
 ):
     emp = _subject(db, payload.employee_id, current_user)
+    lt = leave_types.for_request(db, emp, payload.leave_type)          # 38 A: from the table, for their company
+    if payload.half_day and not lt.half_day_allowed:
+        raise HTTPException(422, [{"loc": ["body", "half_day"], "msg": f"{lt.name()} is taken in whole days",
+                                   "type": "value_error"}])
     today = location_service.now_in(location_service.timezone_for(db, emp)).date()
     if (today - payload.start_date).days > BACKDATE_DAYS:
         raise HTTPException(status_code=400, detail=f"Leave can be filed up to {BACKDATE_DAYS} days back")
     if payload.end_date > date(today.year + 1, 12, 31):          # 37 B2: this year and next only
         raise HTTPException(status_code=400, detail=f"Leave can be booked up to 31 Dec {today.year + 1}")
+    _employment_window(emp, payload.start_date, payload.end_date)
     _ensure_open_months(db, emp.id, payload.start_date, payload.end_date)
-    days = _count_working_days(db, emp.id, payload.start_date, payload.end_date)
+    skip = _holidays_of(db, emp, payload.start_date, payload.end_date) if lt.skips_holidays else None
+    days = _count_working_days(db, emp.id, payload.start_date, payload.end_date, lt.calendar, skip)
     if days == 0:
         raise HTTPException(status_code=400, detail="No working days in the selected range")
     if payload.half_day:
         days = 0.5          # one working day (the schema checks start == end), half of it
     hours = None
-    if payload.leave_type == "short":
+    if lt.kind == "short":
         try:
             hours = leave_policy.check_short(db, emp.id, payload.start_date,
                                              payload.start_time, payload.end_time)
@@ -164,16 +258,46 @@ def request_leave(
                    f"({overlap.start_date} to {overlap.end_date})",
         )
 
+    # 38 C: eligibility (an event split into parts counts once for "times in service")
+    from app.services import leave_eligibility
+    prior_days, chain = (_event_days(db, emp, lt.code, payload.start_date, payload.end_date)
+                         if lt.kind == "per_event" else (0.0, []))
+    event_date = payload.event_date if lt.event else None
+    warns, refusals = leave_eligibility.check(db, emp, lt, payload.start_date, payload.end_date, event_date,
+                                              payload.reduced_reason, [r.id for r in chain])
+    eligibility = leave_eligibility.decide(db, current_user, emp, warns, refusals, payload.override_reason)
+    limit = lt.reduced_days if payload.reduced_reason and lt.reduced_days else lt.days
+
     ledger = None
-    if payload.leave_type in DAY_LEAVE_TYPES:
+    if lt.yearly:
+        held = _held(db, emp.id, payload.leave_type)              # waiting requests count against it
         years = _split_lop(db, emp.id, payload.leave_type,
-                           _year_parts(db, emp.id, payload.start_date, payload.end_date, days))
+                           _year_parts(db, emp.id, payload.start_date, payload.end_date, days, lt.calendar, skip),
+                           held)
         lop_days = sum(p["lop"] for p in years)
+        if lop_days > 0 and lt.over_balance == "refuse":
+            left = days - lop_days
+            waiting = sum(held.get(p["year"], 0.0) for p in years)
+            raise HTTPException(400, f"Only {left:g} day(s) of {lt.name()} left for these dates"
+                                + (f" ({waiting:g} more are in requests waiting for approval)" if waiting else ""))
         is_lop = lop_days > 0
         ledger = {"years": years}
+    elif lt.kind == "per_event" and limit:                         # 38 A: up to its days a time, no balance
+        left = max(0.0, float(limit) - prior_days)          # next to another request of it: one event
+        if days <= left:
+            is_lop, lop_days = False, 0.0
+        elif lt.over_balance == "refuse":
+            if chain:
+                chain.sort(key=lambda r: r.start_date)
+                raise HTTPException(400, f"{lt.name()} is up to {limit:g} day(s) at a time: {prior_days:g} "
+                                         f"already asked for right next to these dates ({chain[0].start_date} to "
+                                         f"{chain[-1].end_date}), so {left:g} more can be taken")
+            raise HTTPException(400, f"{lt.name()} is up to {limit:g} day(s) at a time (this is {days:g})")
+        else:
+            is_lop, lop_days = True, days - left
     else:
         is_lop, lop_days = False, 0.0
-        if payload.leave_type == "comp_off":
+        if lt.kind == "comp_off":
             available = leave_policy.comp_off_available(db, emp.id, payload.start_date)
             if days > available:
                 raise HTTPException(status_code=400,
@@ -195,10 +319,17 @@ def request_leave(
         status="pending",
         reason=payload.reason,
         ledger=ledger,
+        event_date=event_date,
+        reduced_reason=payload.reduced_reason if lt.reduced_days else None,
+        eligibility=eligibility,
     )
     db.add(req)
     db.commit()
     db.refresh(req)
+    if eligibility and eligibility.get("override"):
+        log_action(db, "leave_eligibility_override", current_user.id,
+                   {"leave_id": req.id, "employee_id": emp.id, "leave_type": req.leave_type, "when": "filed",
+                    **eligibility["override"]}, request=request, resource_type="leave_request", resource_id=req.id)
 
     # Tell whoever has to decide. Without this the request simply sits there —
     # the approver has no way to know it arrived. Falls back to admins when the
@@ -210,13 +341,11 @@ def request_leave(
             .filter(Employee.id == emp.reporting_manager_id, Employee.is_active == True)  # noqa: E712
             .all()
         )
-    if not approvers:
-        approvers = (
-            db.query(Employee)
-            .filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
-            .all()
-        )
+    if not approvers:                                       # HR who cover them and may approve
+        ids = _hr_approvers(db, emp)
+        approvers = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id.in_(ids or [-1])).all()
 
+    name = lt.name()
     for approver in approvers:
         notify(
             db, approver.id,
@@ -224,8 +353,8 @@ def request_leave(
             message=(f"{emp.name} requested {hours:g} h of short leave on {payload.start_date} "
                      f"({payload.start_time:%H:%M}-{payload.end_time:%H:%M})." if hours else
                      f"{emp.name} requested a half day ({payload.half_day} half) of "
-                     f"{payload.leave_type} leave on {payload.start_date}." if payload.half_day else
-                     f"{emp.name} requested {days:g} day(s) of {payload.leave_type} leave "
+                     f"{name} on {payload.start_date}." if payload.half_day else
+                     f"{emp.name} requested {days:g} day(s) of {name} "
                      f"from {payload.start_date} to {payload.end_date}."),
             category="leave",
             link="/my-team" if approver.role == "manager" else "/leaves",
@@ -233,7 +362,7 @@ def request_leave(
         )
     if emp.id != current_user.id:                           # filed for them by HR or their manager
         notify(db, emp.id, title="Leave filed for you",
-               message=f"{current_user.name} filed {req.leave_type} leave for you from {req.start_date} to {req.end_date}.",
+               message=f"{current_user.name} filed {name} for you from {req.start_date} to {req.end_date}.",
                category="leave", link="/leaves", created_by=current_user.id)
 
     log_action(
@@ -246,7 +375,8 @@ def request_leave(
     webhooks.emit(db, "leave.requested", {
         "leave_id": req.id, "employee_id": emp.id, "employee_code": emp.employee_code,
         "leave_type": req.leave_type, "start_date": req.start_date.isoformat(), "end_date": req.end_date.isoformat(),
-        "days": req.days_requested, "half_day": req.half_day, "unpaid": bool(req.is_lop), "status": req.status})
+        "days": req.days_requested, "half_day": req.half_day, "unpaid": bool(req.is_lop) or lt.pays_less,
+        "status": req.status})
     db.refresh(req)
     return req
 
@@ -257,10 +387,12 @@ def request_leave(
 def approve_leave(
     leave_id: int,
     request: Request,
+    payload: DecisionIn = DecisionIn(),          # 38 C: the reason, when HR approves past a warning
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(TEAM_LEAVE_APPROVE)),
 ):
-    req = db.query(LeaveRequest).filter(LeaveRequest.id == leave_id).first()
+    req = (db.query(LeaveRequest).filter(LeaveRequest.id == leave_id)       # one decision at a time
+           .with_for_update().populate_existing().first())
     if not req:
         raise HTTPException(status_code=404, detail="Leave request not found")
     if req.status not in ("pending", "pending_hr"):
@@ -269,21 +401,42 @@ def approve_leave(
         raise HTTPException(status_code=403, detail="This leave is waiting for HR's approval")
     _ensure_can_decide(req, current_user, db)
     _ensure_open_months(db, req.employee_id, req.start_date, req.end_date)
+    override = None
+    if current_user.role == "admin":                         # 38 C: a warning (gender) needs HR's reason
+        from app.services import leave_eligibility
+        try:
+            override = leave_eligibility.approve_past(req, current_user, payload.note if payload else None)
+        except HTTPException:
+            db.rollback()
+            raise
 
+    lt = leave_types.get(db, req.leave_type)
+    name = leave_types.label(db, req.leave_type)
+    if lt is not None and lt.yearly:                        # unpaid days worked out again against approved leave
+        years = _split_lop(db, req.employee_id, req.leave_type,
+                           [(p["year"], float(p["days"])) for p in leave_policy.ledger_years(req)], lock=True)
+        lop = sum(p["lop"] for p in years)
+        if lop > 0 and lt.over_balance == "refuse":
+            short = next(p for p in years if p["lop"] > 0)
+            db.rollback()
+            raise HTTPException(409, f"Only {short['days'] - short['lop']:g} day(s) of {name} left in "
+                                     f"{short['year']}: it can't be approved as it is")
+        req.ledger = {**(req.ledger or {}), "years": years}
+        req.lop_days, req.is_lop = lop, lop > 0
     # Two levels: a long or unpaid leave approved by the manager waits for HR.
-    if req.status == "pending" and current_user.role != "admin" and leave_policy.needs_hr(req):
+    if req.status == "pending" and current_user.role != "admin" and leave_policy.needs_hr(req, db):
         req.status = "pending_hr"
         req.manager_approved_by = current_user.id
         req.manager_approved_at = datetime.utcnow()
         db.commit()
         db.refresh(req)
-        for (hr_id,) in db.query(Employee.id).filter(Employee.role == "admin", Employee.is_active == True).all():  # noqa: E712
+        for hr_id in _hr_approvers(db, req.employee):
             notify(db, hr_id, title="Leave awaiting HR approval",
                    message=f"{current_user.name} approved {req.employee.name}'s {req.days_requested:g} day(s) of "
-                           f"{req.leave_type} leave from {req.start_date}; it needs HR as well.",
+                           f"{name} from {req.start_date}; it needs HR as well.",
                    category="leave", link="/leaves", created_by=current_user.id, event="approval_waiting")
         notify(db, req.employee_id, title="Leave approved by your manager",
-               message=f"Your {req.leave_type} leave from {req.start_date} to {req.end_date} now waits for HR.",
+               message=f"Your {name} from {req.start_date} to {req.end_date} now waits for HR.",
                category="leave", link="/leaves", created_by=current_user.id)
         log_action(db, "leave_manager_approved", current_user.id,
                    {"leave_id": req.id, "employee_id": req.employee_id, "days": req.days_requested,
@@ -291,9 +444,9 @@ def approve_leave(
                    request=request, resource_type="leave_request", resource_id=req.id)
         return req
 
-    if req.leave_type in DAY_LEAVE_TYPES:
+    if (lt is not None and lt.yearly) or (req.ledger or {}).get("years"):
         for part in leave_policy.ledger_years(req):
-            balance = _get_or_create_balance(db, req.employee_id, req.leave_type, part["year"])
+            balance = leave_policy.balance_for(db, req.employee_id, req.leave_type, part["year"], lock=True)
             balance.used_days += part["days"] - part["lop"]
             balance.lop_days  += part["lop"]
     elif req.leave_type == "comp_off":
@@ -308,6 +461,11 @@ def approve_leave(
     req.approved_by = current_user.id
     db.commit()
     db.refresh(req)
+    if override:
+        log_action(db, "leave_eligibility_override", current_user.id,
+                   {"leave_id": req.id, "employee_id": req.employee_id, "leave_type": req.leave_type,
+                    "when": "approved", **override}, request=request, resource_type="leave_request",
+                   resource_id=req.id)
 
     log_action(
         db, LEAVE_APPROVED, current_user.id,
@@ -323,7 +481,7 @@ def approve_leave(
     notify(
         db, req.employee_id,
         title="Leave approved",
-        message=f"Your {req.leave_type} leave from {req.start_date} to {req.end_date} was approved.",
+        message=f"Your {name} from {req.start_date} to {req.end_date} was approved.",
         category="leave", link="/leaves", created_by=current_user.id,
         event="leave_approved", params={"kind": req.leave_type, "dates": _dates(req)},
     )
@@ -371,7 +529,7 @@ def cancel_leave(
                {"leave_id": req.id, "employee_id": req.employee_id, "leave_type": req.leave_type, "was": was,
                 "days": req.days_requested, "note": req.cancel_note},
                request=request, resource_type="leave_request", resource_id=req.id)
-    what = f"{req.leave_type} leave from {req.start_date} to {req.end_date}"
+    what = f"{leave_types.label(db, req.leave_type)} from {req.start_date} to {req.end_date}"
     if hr:
         notify(db, req.employee_id, title="Leave cancelled by HR",
                message=f"{current_user.name} cancelled your {what}."
@@ -426,7 +584,7 @@ def reject_leave(
     notify(
         db, req.employee_id,
         title="Leave rejected",
-        message=f"Your {req.leave_type} leave from {req.start_date} to {req.end_date} was not approved."
+        message=f"Your {leave_types.label(db, req.leave_type)} from {req.start_date} to {req.end_date} was not approved."
                 + (f" Reason: {req.decision_note}" if req.decision_note else ""),
         category="leave", link="/leaves", created_by=current_user.id,
         event="leave_rejected", params={"kind": req.leave_type, "dates": _dates(req), "note": req.decision_note},
@@ -444,7 +602,7 @@ def _message_leave(db: Session, req, event: str) -> None:
         "leave_type": req.leave_type, "start_date": req.start_date.isoformat(), "end_date": req.end_date.isoformat(),
         "days": req.days_requested, "status": req.status, "note": req.decision_note})
     lang = emp.language if emp is not None and emp.language in messaging.TEXTS else "en"
-    messaging.notify_employee(db, emp, event, kind=messaging.leave_kind(req.leave_type, lang), dates=_dates(req))
+    messaging.notify_employee(db, emp, event, kind=messaging.leave_kind(req.leave_type, lang, db), dates=_dates(req))
 
 
 def _dates(req) -> str:
@@ -454,7 +612,16 @@ def _dates(req) -> str:
 
 # ── Balance ───────────────────────────────────────────────────────────────────
 
-@router.get("/balance/{employee_id}", response_model=List[LeaveBalanceResponse])
+class BalanceOut(LeaveBalanceResponse):
+    active: bool = True             # false: a switched-off type they still have days or use in
+    pending_days: float = 0         # in requests waiting for a decision
+
+
+def _today_of(db: Session, emp: Employee) -> date:
+    return location_service.now_in(location_service.timezone_for(db, emp)).date()
+
+
+@router.get("/balance/{employee_id}", response_model=List[BalanceOut])
 def get_leave_balance(
     employee_id: int,
     request: Request,
@@ -467,13 +634,24 @@ def get_leave_balance(
     if not emp:
         raise HTTPException(status_code=404, detail="Employee not found")
 
-    year = date.today().year
-    balances = [
-        _get_or_create_balance(db, employee_id, lt, year)
-        for lt in ("sick", "casual", "earned")
-    ]
+    year = _today_of(db, emp).year
+    mine = [t.code for t in leave_types.available(db, emp) if t.yearly]     # 38 A: every yearly type of theirs
+    order = [c for c in ("sick", "casual", "earned") if c in mine] + [c for c in mine if c not in ("sick", "casual", "earned")]
+    held = {}
+    for (code,) in db.query(LeaveRequest.leave_type).filter(LeaveRequest.employee_id == employee_id,
+                                                            LeaveRequest.status.in_(("pending", "pending_hr"))).distinct():
+        held[code] = _held(db, employee_id, code).get(year, 0.0)
+    balances = [_get_or_create_balance(db, employee_id, lt, year) for lt in order]
+    cat = leave_types.catalog(db)
+    off = {c for c, t in cat.items() if t.yearly and not t.active}
+    for b in db.query(LeaveBalance).filter(LeaveBalance.employee_id == employee_id, LeaveBalance.year == year,
+                                           LeaveBalance.leave_type.in_(sorted(off) or [""])):
+        if b.leave_type not in order and ((b.total_days or 0) - (b.used_days or 0) > 0 or (b.used_days or 0) > 0
+                                          or (b.lop_days or 0) > 0 or held.get(b.leave_type)):
+            balances.append(b)                              # switched off: shown while it still has days or use
     db.commit()
-    return [LeaveBalanceResponse.from_orm_with_remaining(b) for b in balances]
+    return [BalanceOut(**LeaveBalanceResponse.from_orm_with_remaining(b).model_dump(),
+                       active=b.leave_type not in off, pending_days=held.get(b.leave_type, 0.0)) for b in balances]
 
 
 # ── History ───────────────────────────────────────────────────────────────────
@@ -500,20 +678,65 @@ def get_leave_history(
     )
 
 
+# ── Team calendar (38 D) ──────────────────────────────────────────────────────
+
+@router.get("/team-calendar")
+def team_calendar(month: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}$"), db: Session = Depends(get_db),
+                  current_user: Employee = Depends(get_current_user)):
+    """Approved leave in a month of the people around me: my manager, those who share them, my own reports and me.
+    A type hidden from the team is "On Leave" to anyone who doesn't approve it; no reasons are shown."""
+    today = _today_of(db, current_user)
+    y, m = (int(month[:4]), int(month[5:])) if month else (today.year, today.month)
+    if not (2000 <= y <= 2100 and 1 <= m <= 12):
+        raise _bad("month", "A month as YYYY-MM")
+    first = date(y, m, 1)
+    last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    ids = {current_user.id}
+    mgr = current_user.reporting_manager_id
+    if mgr:
+        ids.add(mgr)
+        ids |= {i for (i,) in db.query(Employee.id).filter(Employee.reporting_manager_id == mgr,
+                                                            Employee.is_active == True)}  # noqa: E712
+    ids |= {i for (i,) in db.query(Employee.id).filter(Employee.reporting_manager_id == current_user.id,
+                                                        Employee.is_active == True)}  # noqa: E712
+    rows = (db.query(LeaveRequest).options(joinedload(LeaveRequest.employee))
+            .filter(LeaveRequest.employee_id.in_(ids), LeaveRequest.status == "approved",
+                    LeaveRequest.start_date <= last, LeaveRequest.end_date >= first,
+                    LeaveRequest.leave_type.notin_(("short", "wfh")))
+            .order_by(LeaveRequest.start_date, LeaveRequest.employee_id).all())
+    cat = leave_types.catalog(db)
+    items = []
+    for r in rows:
+        lt = cat.get(r.leave_type)
+        hidden = lt is not None and lt.hide_from_team and not leave_types.sees_type(db, current_user, r.employee_id)
+        items.append({"id": r.id, "employee_id": r.employee_id, "name": r.employee.name if r.employee else None,
+                      "start_date": r.start_date.isoformat(), "end_date": r.end_date.isoformat(),
+                      "half_day": r.half_day, "days": r.days_requested, "mine": r.employee_id == current_user.id,
+                      "leave_type": None if hidden else r.leave_type,
+                      "type_name": "On Leave" if hidden else leave_types.label(db, r.leave_type, cat=cat)})
+    return {"month": f"{y:04d}-{m:02d}", "items": items}
+
+
 # ── Admin: All Pending ────────────────────────────────────────────────────────
 
-@router.get("/pending", response_model=List[LeaveRequestResponse])
+@router.get("/pending")
 def get_pending_leaves(
+    page: Optional[int] = Query(None, ge=1, le=100000),
+    size: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_admin),
 ):
-    return (
-        db.query(LeaveRequest)
-        .options(joinedload(LeaveRequest.employee))
-        .filter(LeaveRequest.status.in_(("pending", "pending_hr")))
-        .order_by(LeaveRequest.created_at.asc())
-        .all()
-    )
+    """Waiting requests, the oldest first. With page: {items, total, page, size}."""
+    page, size = (page if isinstance(page, int) else None), (size if isinstance(size, int) else 50)
+    q = (db.query(LeaveRequest).options(joinedload(LeaveRequest.employee))
+         .filter(LeaveRequest.status.in_(("pending", "pending_hr"))).order_by(LeaveRequest.created_at.asc(),
+                                                                                LeaveRequest.id.asc()))
+    if page is None:
+        return [LeaveRequestResponse.model_validate(r) for r in q.all()]
+    total = q.order_by(None).count()
+    rows = q.offset((page - 1) * size).limit(size).all()
+    return {"items": [LeaveRequestResponse.model_validate(r) for r in rows], "total": total, "page": page,
+            "size": size}
 
 
 # ── Short leave and comp-off balances ─────────────────────────────────────────
@@ -523,10 +746,11 @@ def get_leave_extras(employee_id: int, request: Request, db: Session = Depends(g
                      current_user: Employee = Depends(get_current_user)):
     """This month's short-leave allowance and the comp-off balance."""
     ensure_self_or_admin(employee_id, current_user, db, request, "leave_balance")
-    today = date.today()
+    emp = db.get(Employee, employee_id)
+    today = _today_of(db, emp) if emp is not None else location_service.now_in(location_service.FALLBACK_TIMEZONE).date()
     return {"short": leave_policy.short_allowance(db, employee_id, today.year, today.month),
             "comp_off": leave_policy.comp_off_balance(db, employee_id, today),
-            "carry_forward_caps": leave_policy.carry_caps()}
+            "carry_forward_caps": leave_policy.carry_caps(db)}
 
 
 # ── Comp-off claims ───────────────────────────────────────────────────────────
@@ -562,7 +786,7 @@ def claim_comp_off(payload: CompOffClaimIn, request: Request, db: Session = Depe
     db.commit()
     db.refresh(c)
     approvers = ([current_user.reporting_manager_id] if current_user.reporting_manager_id else
-                 [i for (i,) in db.query(Employee.id).filter(Employee.role == "admin", Employee.is_active == True)])  # noqa: E712
+                 _hr_approvers(db, current_user))
     for a in approvers:
         notify(db, a, title="Comp-off claim awaiting approval",
                message=f"{current_user.name} worked {day['reason'].lower()} on {payload.worked_date} "
@@ -575,10 +799,12 @@ def claim_comp_off(payload: CompOffClaimIn, request: Request, db: Session = Depe
 
 
 @router.get("/comp-off")
-def list_comp_off(scope: str = "mine", status: str | None = None, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(get_current_user)):
+def list_comp_off(scope: str = "mine", status: str | None = None,
+                  page: Optional[int] = Query(None, ge=1, le=100000), size: int = Query(50, ge=1, le=200),
+                  db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     """scope=mine: your claims; scope=team: the claims you can decide
-    (a manager: their direct reports; HR: everyone)."""
+    (a manager: their direct reports; HR: everyone). With page: {items, total, page, size}."""
+    page, size = (page if isinstance(page, int) else None), (size if isinstance(size, int) else 50)
     q = db.query(CompOffCredit).options(joinedload(CompOffCredit.employee))
     if scope == "team":
         if current_user.role == "admin":
@@ -592,7 +818,11 @@ def list_comp_off(scope: str = "mine", status: str | None = None, db: Session = 
         q = q.filter(CompOffCredit.employee_id == current_user.id)
     if status:
         q = q.filter(CompOffCredit.status == status)
-    return [_credit_view(c) for c in q.order_by(CompOffCredit.created_at.desc()).all()]
+    q = q.order_by(CompOffCredit.created_at.desc(), CompOffCredit.id.desc())
+    if page is None:
+        return [_credit_view(c) for c in q.all()]
+    return {"items": [_credit_view(c) for c in q.offset((page - 1) * size).limit(size).all()],
+            "total": q.order_by(None).count(), "page": page, "size": size}
 
 
 def _decide_comp_off(credit_id: int, approve: bool, payload: DecisionIn, request: Request, db: Session,

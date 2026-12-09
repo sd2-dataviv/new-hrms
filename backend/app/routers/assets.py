@@ -18,7 +18,7 @@ Phase 14 C: assets register.
 """
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Header, Request, Response
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
@@ -92,7 +92,7 @@ class CategoryIn(BaseModel):
 
 
 def _asset(db: Session, user: Employee, asset_id: int) -> Asset:
-    a = db.get(Asset, asset_id)
+    a = db.query(Asset).filter(Asset.id == asset_id).first()       # scoped HR: their sites' assets
     if a is None or not (a.holder_id == user.id or svc.can_manage(user, a.category)):
         raise HTTPException(404, "Asset not found")
     return a
@@ -140,8 +140,11 @@ def sites(db: Session = Depends(get_db), current_user: Employee = Depends(get_cu
             .order_by(Location.name)]
 
 
+REGISTER_CAP = 2000
+
+
 @router.get("")
-def register(q: Optional[str] = None, category_id: Optional[int] = None, status: Optional[str] = None,
+def register(response: Response, q: Optional[str] = None, category_id: Optional[int] = None, status: Optional[str] = None,
              location_id: Optional[int] = None, holder_id: Optional[int] = None, soon: bool = False,
              db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     ids = svc.managed_ids(db, current_user)
@@ -161,12 +164,12 @@ def register(q: Optional[str] = None, category_id: Optional[int] = None, status:
         qry = qry.outerjoin(Employee, Employee.id == Asset.holder_id).filter(or_(
             Asset.tag.ilike(like), Asset.name.ilike(like), Asset.serial.ilike(like), Employee.name.ilike(like),
             Employee.employee_code.ilike(like)))
-    rows = [svc.view(db, a) for a in qry.order_by(Asset.tag).limit(2000)]
-    if soon:
+    if soon:                                                # in SQL, before the cap
         from datetime import date, timedelta
-        lim = (date.today() + timedelta(days=svc.SOON_DAYS)).isoformat()
-        rows = [r for r in rows if (r["warranty_end"] and r["warranty_end"] <= lim) or (r["amc_end"] and r["amc_end"] <= lim)]
-    return rows
+        lim = date.today() + timedelta(days=svc.SOON_DAYS)
+        qry = qry.filter(or_(Asset.warranty_end <= lim, Asset.amc_end <= lim))
+    response.headers["X-Total-Count"] = str(qry.order_by(None).count())
+    return [svc.view(db, a) for a in qry.order_by(Asset.tag).limit(REGISTER_CAP)]
 
 
 @router.get("/alerts")
@@ -181,8 +184,10 @@ def report(db: Session = Depends(get_db), current_user: Employee = Depends(get_c
     if not svc.managed_ids(db, current_user):
         raise HTTPException(403, "Only HR or an asset category's owners")
     from app.services import org_scope
-    ent = org_scope.default_entity(db)
-    return {**svc.report(db, current_user), "currency": getattr(ent, "currency", None) or "INR"}
+    out = svc.report(db, current_user)
+    if out["currency"] is None and not out["totals"]:          # no money yet: the company's currency
+        out["currency"] = getattr(org_scope.default_entity(db), "currency", None) or "INR"
+    return out
 
 
 @router.get("/labels.pdf")
@@ -205,7 +210,8 @@ def create_category(payload: CategoryIn, request: Request, db: Session = Depends
     name, prefix = (payload.name or "").strip(), (payload.prefix or "").strip().upper()
     if len(name) < 2:
         raise svc._err("name", "A name, e.g. Printer")
-    if db.query(AssetCategory.id).filter(AssetCategory.name.ilike(name)).first():
+    from sqlalchemy import func
+    if db.query(AssetCategory.id).filter(func.lower(AssetCategory.name) == name.lower()).first():
         raise svc._err("name", f"{name} already exists")
     c = AssetCategory(name=name[:60], prefix=prefix or name[:3].upper(), life_years=3, owners=[], sort=50)
     db.add(c)
@@ -224,7 +230,12 @@ def _apply_category(db: Session, c: AssetCategory, p: CategoryIn) -> None:
             raise svc._err("prefix", "2 to 8 letters or digits, e.g. LAP")
         c.prefix = pre
     if p.name is not None and len(p.name.strip()) >= 2:
-        c.name = p.name.strip()[:60]
+        name = p.name.strip()[:60]
+        from sqlalchemy import func
+        if db.query(AssetCategory.id).filter(func.lower(AssetCategory.name) == name.lower(),
+                                             AssetCategory.id != (c.id or -1)).first():
+            raise svc._err("name", f"{name} already exists")
+        c.name = name
     if p.life_years is not None:
         if not 0 <= p.life_years <= 50:
             raise svc._err("life_years", "0 (not depreciated) to 50 years")
@@ -269,8 +280,12 @@ def get_asset(asset_id: int, db: Session = Depends(get_db), current_user: Employ
 
 @router.put("/{asset_id}")
 def edit(asset_id: int, payload: AssetIn, request: Request, db: Session = Depends(get_db),
-         current_user: Employee = Depends(get_current_user)):
+         if_match: Optional[str] = Header(None, alias="If-Match"), current_user: Employee = Depends(get_current_user)):
     a = _asset(db, current_user, asset_id)
+    if isinstance(if_match, str) and a.updated_at and if_match.strip('"') != a.updated_at.isoformat():
+        from app.core.errors import AppError
+        raise AppError(412, f"{a.tag} was changed by someone else after you opened it. Reload and try again.",
+                       code="edit_conflict")
     svc.update(db, current_user, a, payload.model_dump(exclude_unset=True))
     log_action(db, "asset_changed", current_user.id, {"tag": a.tag}, request=request, resource_type="asset", resource_id=a.id)
     return _full(db, a, current_user)

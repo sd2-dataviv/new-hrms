@@ -10,7 +10,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
-import { focusFirstError } from '../services/validate'
+import { checkForm, confirmDiscard, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { money } from '../services/money'
@@ -78,6 +78,8 @@ function LineForm({ c, meta, line, onDone }) {
     rate: line && line.currency !== c.currency ? String(line.rate ?? '') : '', km: line?.km != null ? String(line.km) : '',
     vehicle: line?.vehicle || 'car', days: line?.days ? String(line.days) : '1',
   }))
+  const [start] = useState(() => JSON.stringify(f))
+  const close = () => { if (confirmDiscard(JSON.stringify(f) !== start)) onDone(null) }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const firstRef = useRef(null)
@@ -104,7 +106,7 @@ function LineForm({ c, meta, line, onDone }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    const errs = checkForm(f, { description: { max: 300 }, merchant: { max: 120 } })
     if (!f.date) errs.date = 'Pick the date'
     else if (f.date > today) errs.date = "The date can't be in the future"
     else if (f.date < addDays(today, -366)) errs.date = 'More than a year ago: check the date'
@@ -124,6 +126,7 @@ function LineForm({ c, meta, line, onDone }) {
       if (!/^[A-Z]{3}$/.test(cur)) errs.currency = 'A 3-letter currency code, e.g. USD'
       else if (foreign && !(Number(f.rate) > 0)) errs.rate = `How many ${c.currency} is 1 ${cur}?`
       else if (foreign && Number(f.rate) > MAX_RATE) errs.rate = 'At most 100,000'
+      else if (base != null && base > MAX_AMOUNT) errs.rate = `That is more than 10,000,000 ${c.currency}: check the amount and rate`
     }
     setErrors(errs)
     setError('')
@@ -141,7 +144,7 @@ function LineForm({ c, meta, line, onDone }) {
       <div className="flex items-start justify-between gap-2">
         <h3 id="el-form-title" className="text-sm font-semibold text-slate-900">{line ? 'Change the Expense' : 'Add an Expense'}</h3>
         <button type="button" className="p-2 -m-1 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
-          aria-label="Close the expense form" onClick={() => onDone(null)}><X size={16} /></button>
+          aria-label="Close the expense form" onClick={close}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
@@ -237,7 +240,7 @@ function LineForm({ c, meta, line, onDone }) {
       </div>
       <FormError text={error} testid="el-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => onDone(null)} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="el-save">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {busy ? 'Saving…' : line ? 'Save the Change' : 'Add the Expense'}
         </button>

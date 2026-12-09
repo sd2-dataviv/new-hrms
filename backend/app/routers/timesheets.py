@@ -17,7 +17,7 @@ from datetime import date
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session, defer
 
@@ -28,14 +28,14 @@ from app.core.fast_json import fast_get
 from app.models.employee import Employee
 from app.models.timesheet import AttendanceCorrection, TimesheetSignoff
 from app.services import location_service, timeguard, timesheet_service
-from app.services.attendance_status import live_flags, statuses_for_range_many
+from app.services.attendance_status import is_leave_status, live_flags, statuses_for_range_many
 from app.services.audit_service import log_action
 from app.services.shift_service import ShiftResolver
 
 router = APIRouter(prefix="/timesheets", tags=["Timesheets"])
 
 PRESENT = ("present", "late", "half_day")
-LEAVES = ("sick_leave", "casual_leave", "paid_leave", "unpaid_leave")
+LEAVES = ("sick_leave", "casual_leave", "paid_leave", "unpaid_leave")   # 38: is_leave_status counts every type
 
 
 def _today(db: Session, actor: Employee) -> date:
@@ -70,7 +70,7 @@ def month_timesheets(year: int = Query(..., ge=2000, le=2100), month: int = Quer
                      current_user: Employee = Depends(require_permission(TEAM_TIMESHEET_APPROVE)),
                      location_id: Annotated[Optional[int], Query(ge=1)] = None,
                      department: Annotated[Optional[str], Query(max_length=100)] = None,
-                     page: Annotated[Optional[int], Query(ge=1)] = None,
+                     page: Annotated[Optional[int], Query(ge=1, le=100_000)] = None,
                      size: Annotated[int, Query(ge=1, le=500)] = 50,
                      q: Annotated[Optional[str], Query(max_length=100)] = None):
     """34 S: with `page` (and `size`, `q`), only that page of people is worked out, and the answer adds
@@ -110,7 +110,10 @@ def month_timesheets(year: int = Query(..., ge=2000, le=2100), month: int = Quer
         rows.append({
             "employee_id": emp.id, "name": emp.name, "department": emp.department, "role": emp.role,
             "present": sum(counts[k] for k in PRESENT), "late": counts["late"], "half_day": counts["half_day"],
-            "absent": counts["absent"], "leave": sum(counts[k] for k in LEAVES),
+            "absent": counts["absent"],
+            # a half-day leave counts 0.5, as on the monthly report
+            "leave": sum(0.5 if st.half_leave else 1 for st, _ in days.values()
+                         if is_leave_status(st.status) or st.half_leave),
             "overtime_hours": round(overtime / 60, 1),
             "pending_corrections": pending.get(emp.id, 0),
             "open_exceptions": exc.get(emp.id, 0),
@@ -130,8 +133,9 @@ def month_timesheets(year: int = Query(..., ge=2000, le=2100), month: int = Quer
 class SignIn(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
-    employee_ids: list[int] = Field(min_length=1, max_length=1000)
+    employee_ids: list[StrictInt] = Field(min_length=1, max_length=1000)
     note: Optional[str] = Field(default=None, max_length=1000)
+    confirm_pending: bool = False     # sign off although corrections are waiting (decided after a reopen)
 
 
 @router.post("/sign")
@@ -149,13 +153,22 @@ def sign_off(payload: SignIn, request: Request, db: Session = Depends(get_db),
                .filter(TimesheetSignoff.year == payload.year, TimesheetSignoff.month == payload.month,
                        TimesheetSignoff.employee_id.in_(ids)).all()}
     new = [i for i in ids if i not in already]
+    first, last = timesheet_service.month_range(payload.year, payload.month)
+    waiting = (db.query(AttendanceCorrection)
+               .filter(AttendanceCorrection.employee_id.in_(new or [-1]), AttendanceCorrection.status == "pending",
+                       AttendanceCorrection.date >= first, AttendanceCorrection.date <= last).all())
+    if waiting and not payload.confirm_pending:
+        from app.core.errors import AppError
+        raise AppError(409, f"{len(waiting)} correction request(s) are still waiting for this month. Decide them "
+                            "first, or sign off anyway (they can be approved only after a reopen).",
+                       code="pending_corrections")
     for emp_id in new:
         db.add(TimesheetSignoff(employee_id=emp_id, year=payload.year, month=payload.month,
                                 signed_by=current_user.id, note=payload.note))
     db.commit()
     log_action(db, "timesheet_signed", current_user.id,
                {"year": payload.year, "month": payload.month, "employee_ids": new, "already": sorted(already),
-                "note": payload.note},
+                "note": payload.note, "pending_corrections": [c.id for c in waiting]},
                request=request, resource_type="timesheet", resource_id=f"{payload.year}-{payload.month:02d}")
     if new:                                                 # Phase 8 D
         from app.services import webhooks
@@ -169,8 +182,16 @@ def sign_off(payload: SignIn, request: Request, db: Session = Depends(get_db),
 class ReopenIn(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
-    employee_ids: list[int] = Field(min_length=1, max_length=1000)
-    reason: Optional[str] = Field(default=None, max_length=1000)
+    employee_ids: list[StrictInt] = Field(min_length=1, max_length=1000)
+    reason: str = Field(max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v):
+        v = v.strip()
+        if len(v) < 5:
+            raise ValueError("Say briefly why the month is reopened")
+        return v
 
 
 @router.post("/reopen")

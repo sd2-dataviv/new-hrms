@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext'
 import { money } from '../services/money'
 import { errorText } from '../services/errors'
 import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
 import { checkForm, focusFirstError, invalidProps, isoDaysFromToday } from '../services/validate'
 import { splitErrors, FormError, blobError } from '../components/expenseCommon'
 import StatutoryDues from '../components/StatutoryDues'
@@ -69,7 +70,7 @@ function Overtime({ isHR }) {
   const [form, setForm] = useState({ employee_id: '', date: iso(new Date()), hours: '2', reason: '' })
   const [ym, setYm] = useState(lastMonth)
   const [errs, setErrs] = useState({})
-  const { data: rows = [], isLoading } = useQuery({ queryKey: ['ot-team', status], queryFn: () => api.get(`/api/overtime?scope=team&status=${status}`).then((r) => r.data) })
+  const { data: rows = [], isLoading, error: rowsError, refetch, isFetching } = useQuery({ queryKey: ['ot-team', status], queryFn: () => api.get(`/api/overtime?scope=team&status=${status}`).then((r) => r.data) })
   const limits = useQuery({ queryKey: ['factory-limits', ym], enabled: isHR, queryFn: () => api.get(`/api/compliance/factory-limits?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
   const refresh = () => { qc.invalidateQueries({ queryKey: ['ot-team'] }); qc.invalidateQueries({ queryKey: ['factory-limits'] }) }
   const add = useMutation({
@@ -105,7 +106,7 @@ function Overtime({ isHR }) {
         <div><label className="label label-req" htmlFor="ot-date">Date</label><input id="ot-date" type="date" className="input" max={isoDaysFromToday(31)} value={form.date} onChange={setOt('date')} {...invalidProps('ot-date', errs.date)} /><FieldMsg id="ot-date" text={errs.date} /></div>
         <div><label className="label label-req" htmlFor="ot-hours">Hours</label><input id="ot-hours" type="number" inputMode="decimal" step="0.5" min="0.5" max="12" className="input" value={form.hours} onChange={setOt('hours')} {...invalidProps('ot-hours', errs.hours)} /><FieldMsg id="ot-hours" text={errs.hours} /></div>
         <div><label className="label" htmlFor="ot-reason">Reason</label><input id="ot-reason" className="input" maxLength={300} placeholder="e.g. urgent dispatch" value={form.reason} onChange={setOt('reason')} {...invalidProps('ot-reason', errs.reason)} /><FieldMsg id="ot-reason" text={errs.reason} /></div>
-        <button className="btn-primary md:mt-6" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Approve</button>
+        <button type="submit" className="btn-primary md:mt-6" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Approve</button>
       </form>
       <div className="flex items-center gap-2 text-sm">
         <span className="text-slate-500">Show</span>
@@ -113,7 +114,7 @@ function Overtime({ isHR }) {
           {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((s) => <option key={s}>{s}</option>)}
         </select>
       </div>
-      {isLoading ? <LoadingSpinner /> : rows.length === 0 ? <div className="card"><EmptyState icon={Timer} compact title="No Overtime Requests" text="Staff ask on their Attendance page; you can also approve hours for them above." /></div> : (
+      {isLoading ? <LoadingSpinner /> : rowsError ? <LoadError error={rowsError} onRetry={refetch} retrying={isFetching} fallback="Could not load the overtime requests" /> : rows.length === 0 ? <div className="card"><EmptyState icon={Timer} compact title="No Overtime Requests" text="Staff ask on their Attendance page; you can also approve hours for them above." /></div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="ot-table">
             <thead className="table-head"><tr>{['Employee', 'Date', 'Hours', 'Reason', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
@@ -138,7 +139,7 @@ function Overtime({ isHR }) {
       {isHR && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold text-slate-800">Factories Act Limits</h3><MonthPicker id="fl" value={ym} onChange={setYm} /></div>
-          {limits.isLoading ? <LoadingSpinner /> : (limits.data?.rows || []).length === 0 ? <div className="card"><EmptyState icon={Check} compact title="Nothing to Flag" text="No limit broken, no unapproved overtime (factory entities only)." /></div> : (
+          {limits.isLoading ? <LoadingSpinner /> : limits.error ? <LoadError compact error={limits.error} onRetry={limits.refetch} retrying={limits.isFetching} fallback="Could not load the limits" /> : (limits.data?.rows || []).length === 0 ? <div className="card"><EmptyState icon={Check} compact title="Nothing to Flag" text="No limit broken, no unapproved overtime (factory entities only)." /></div> : (
             <div className="card divide-y divide-slate-100" data-testid="factory-limits">
               {limits.data.rows.map((r) => (
                 <div key={r.employee_id} className="p-4 text-sm">
@@ -170,6 +171,7 @@ function Files() {
   const scoped = useQuery({ queryKey: ['comp-files', ym, ent], queryFn: () => api.get(`/api/compliance/files?${q}`).then((r) => r.data), enabled: all.isSuccess })
   const data = scoped.data
   const isLoading = !data
+  const failed = all.error || scoped.error
   const files = [
     ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && `${data.pf.in_file} member(s)`],
     ['ESIC contribution', `/api/compliance/esic.xlsx?${q}`, data && `${data.esi.in_file} IP(s)`],
@@ -196,7 +198,8 @@ function Files() {
           <MonthPicker id="files" value={ym} onChange={setYm} />
         </div>
       </div>
-      {isLoading ? <LoadingSpinner /> : (<>
+      {failed ? <LoadError error={failed} onRetry={() => { if (all.error) all.refetch(); if (scoped.error) scoped.refetch() }} retrying={all.isFetching || scoped.isFetching} fallback="Could not load the monthly files" testId="files-error" />
+        : isLoading ? <LoadingSpinner /> : (<>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="files-totals">
           {[['Payroll records', data.payroll_records], ['PF (employee + employer)', money(data.totals.employee_pf + data.totals.employer_pf, 'INR')],
             ['ESI', money(data.totals.esi, 'INR')], ['Prof. tax + LWF', money(data.totals.professional_tax + data.totals.lwf_employee + data.totals.lwf_employer, 'INR')]]
@@ -236,8 +239,9 @@ function Files() {
 /* ─────────────────────────────────────── Gulf: WPS SIF (UAE), Mudad and GOSI (Saudi Arabia) */
 function GulfFiles({ ym }) {
   const q = `year=${ym.year}&month=${ym.month}`
-  const { data, isLoading } = useQuery({ queryKey: ['gulf-files', ym], queryFn: () => api.get(`/api/gulf/files?${q}`).then((r) => r.data) })
+  const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['gulf-files', ym], queryFn: () => api.get(`/api/gulf/files?${q}`).then((r) => r.data) })
   if (isLoading) return <LoadingSpinner />
+  if (error) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the Gulf files" />
   if (!data?.entities?.length) return null
   return (
     <div className="space-y-3" data-testid="gulf-files">
@@ -316,7 +320,7 @@ function GulfBankFile({ entity, q }) {
       {!entity.bank_file?.layout_id && <p className="text-xs text-slate-500">Pick the bank's layout under Settings first.</p>}
       {left.length > 0 && <p className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
         {left.length} not in the bank file: {left.slice(0, 3).map((m) => `${m.name} (${m.why})`).join(', ')}{left.length > 3 ? ` and ${left.length - 3} more` : ''}</p>}
-      {open && (s.isLoading || !cur ? <LoadingSpinner /> : (
+      {open && (s.error ? <LoadError compact error={s.error} onRetry={s.refetch} retrying={s.isFetching} fallback="Could not load the bank settings" /> : s.isLoading || !cur ? <LoadingSpinner /> : (
         <form className="grid gap-3 sm:grid-cols-2" noValidate onSubmit={(ev) => { ev.preventDefault(); save.mutate() }}>
           <div><label className="label" htmlFor={`${p}-layout`}>Bank layout</label>
             <select id={`${p}-layout`} className="input" value={cur.layout_id} onChange={(ev) => set('layout_id', ev.target.value)} disabled={save.isPending}>
@@ -344,7 +348,7 @@ function GulfBankFile({ entity, q }) {
 /* ─────────────────────────────────────── Minimum wages */
 function MinimumWages() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['min-wages'], queryFn: () => api.get('/api/compliance/minimum-wages').then((r) => r.data) })
+  const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['min-wages'], queryFn: () => api.get('/api/compliance/minimum-wages').then((r) => r.data) })
   const [form, setForm] = useState({ state: '', skill_grade: 'unskilled', monthly: '', daily: '', effective_from: iso(new Date()), notes: '' })
   const [errs, setErrs] = useState({})
   const add = useMutation({
@@ -360,13 +364,19 @@ function MinimumWages() {
   const setMw = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrs((er) => ({ ...er, [k]: undefined, ...(k === 'daily' ? { monthly: undefined } : {}) })) }
   const submitMw = (e) => {
     e.preventDefault()
-    const er = checkAll(form, { state: { required: true, label: 'State', min: 2, max: 40 }, effective_from: { required: true, label: 'From' } }, ['monthly', 'daily'])
+    const er = checkAll(form, {
+      state: { required: true, label: 'State', min: 2, max: 40 },
+      effective_from: { required: true, label: 'From', minDate: isoDaysFromToday(-3653), maxDate: isoDaysFromToday(366), minDateText: 'Within the last 10 years', maxDateText: 'Within the next year' },
+      monthly: { minNum: 1000, maxNum: 1_000_000 }, daily: { minNum: 50, maxNum: 50_000 },
+    }, ['monthly', 'daily'])
     if (!er.monthly && !er.daily && !form.monthly && !form.daily) er.monthly = 'Give the monthly or the daily minimum (basic + VDA)'
+    if (!er.monthly && !er.daily && form.monthly && form.daily && Number(form.daily) > Number(form.monthly)) er.daily = 'The daily minimum is more than the monthly one: check them'
     setErrs(er)
     if (Object.keys(er).length) { focusFirstError(); return }
     add.mutate({ ...form, monthly: form.monthly ? Number(form.monthly) : null, daily: form.daily ? Number(form.daily) : null, notes: form.notes || null })
   }
   if (isLoading) return <LoadingSpinner />
+  if (error) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the minimum wages" />
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">The state minimum (basic + VDA) for each skill grade, from a date. When VDA changes, add a new row from its date. Payroll flags anyone paid less (their site's state and their grade on the Employees page).</p>
@@ -377,7 +387,7 @@ function MinimumWages() {
         <div><label className="label" htmlFor="mw-monthly">A month</label><input id="mw-monthly" type="number" inputMode="decimal" min="0" step="0.01" className="input" value={form.monthly} onChange={setMw('monthly')} {...invalidProps('mw-monthly', errs.monthly)} /><FieldMsg id="mw-monthly" text={errs.monthly} /></div>
         <div><label className="label" htmlFor="mw-daily">A day</label><input id="mw-daily" type="number" inputMode="decimal" min="0" step="0.01" className="input" value={form.daily} onChange={setMw('daily')} {...invalidProps('mw-daily', errs.daily)} /><FieldMsg id="mw-daily" text={errs.daily} /></div>
         <div><label className="label label-req" htmlFor="mw-from">From</label><input id="mw-from" type="date" className="input" value={form.effective_from} onChange={setMw('effective_from')} {...invalidProps('mw-from', errs.effective_from)} /><FieldMsg id="mw-from" text={errs.effective_from} /></div>
-        <button className="btn-primary md:mt-6" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
+        <button type="submit" className="btn-primary md:mt-6" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
       </form>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[560px]" data-testid="mw-table">
@@ -458,10 +468,10 @@ function LoansDeductions() {
           <div><label className="label label-req" htmlFor="ln-amount">Amount</label><input id="ln-amount" type="number" inputMode="decimal" min="0.01" step="0.01" className="input" value={loan.amount} onChange={(e) => setL('amount', e.target.value)} {...invalidProps('ln-amount', loanErrs.amount)} /><FieldMsg id="ln-amount" text={loanErrs.amount} /></div>
           <div><label className="label label-req" htmlFor="ln-inst">A month</label><input id="ln-inst" type="number" inputMode="decimal" min="0.01" step="0.01" className="input" value={loan.instalment} onChange={(e) => setL('instalment', e.target.value)} {...invalidProps('ln-inst', loanErrs.instalment)} /><FieldMsg id="ln-inst" text={loanErrs.instalment} /></div>
           <div><label className="label" htmlFor="ln-reason">Reason</label><input id="ln-reason" className="input" maxLength={300} value={loan.reason} onChange={(e) => setL('reason', e.target.value)} {...invalidProps('ln-reason', loanErrs.reason)} /><FieldMsg id="ln-reason" text={loanErrs.reason} /></div>
-          <button className="btn-primary md:mt-6" disabled={addLoan.isPending}>{addLoan.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
+          <button type="submit" className="btn-primary md:mt-6" disabled={addLoan.isPending}>{addLoan.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
           <p className="md:col-span-6 text-xs text-slate-400">Recovered from {MONTHS[ym.month - 1]} {ym.year} (the month picked below).</p>
         </form>
-        {loans.isLoading ? <LoadingSpinner /> : (
+        {loans.isLoading ? <LoadingSpinner /> : loans.error ? <LoadError compact error={loans.error} onRetry={loans.refetch} retrying={loans.isFetching} fallback="Could not load the loans" /> : (
           <div className="card overflow-x-auto">
             <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="loans-table">
               <thead className="table-head"><tr>{['Employee', 'Kind', 'Amount', 'A Month', 'Recovered', 'Balance', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
@@ -485,10 +495,10 @@ function LoansDeductions() {
           <div><label className="label" htmlFor="dd-kind">Kind</label><select id="dd-kind" className="input" value={ded.kind} onChange={(e) => setD('kind', e.target.value)}>{DEDUCTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
           <div><label className="label label-req" htmlFor="dd-amount">Amount</label><input id="dd-amount" type="number" inputMode="decimal" min="0.01" step="0.01" className="input" value={ded.amount} onChange={(e) => setD('amount', e.target.value)} {...invalidProps('dd-amount', dedErrs.amount)} /><FieldMsg id="dd-amount" text={dedErrs.amount} /></div>
           <div><label className={`label${['fine', 'damage'].includes(ded.kind) ? ' label-req' : ''}`} htmlFor="dd-note">What for</label><input id="dd-note" className="input" maxLength={300} placeholder={ded.kind === 'fine' ? 'the act or omission (required)' : ''} value={ded.note} onChange={(e) => setD('note', e.target.value)} {...invalidProps('dd-note', dedErrs.note)} /><FieldMsg id="dd-note" text={dedErrs.note} /></div>
-          <button className="btn-primary md:mt-6" disabled={addDed.isPending}>{addDed.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
+          <button type="submit" className="btn-primary md:mt-6" disabled={addDed.isPending}>{addDed.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
           {dedErr && <div className="md:col-span-5"><FormError text={dedErr} testid="ded-error" /></div>}
         </form>
-        {deds.isLoading ? <LoadingSpinner /> : (
+        {deds.isLoading ? <LoadingSpinner /> : deds.error ? <LoadError compact error={deds.error} onRetry={deds.refetch} retrying={deds.isFetching} fallback="Could not load the deductions" /> : (
           <div className="card divide-y divide-slate-100" data-testid="ded-list">
             {deds.data.length === 0 && <EmptyState icon={Coins} compact title="No Deductions This Month" text="Add canteen, uniform, fine or other deductions above; payroll takes them." />}
             {deds.data.map((d) => (
@@ -536,7 +546,7 @@ function ChallanUpload({ row, kind, ym, onDone }) {
 function Contractors() {
   const qc = useQueryClient()
   const [ym, setYm] = useState(lastMonth)
-  const { data, isLoading } = useQuery({ queryKey: ['challans', ym], queryFn: () => api.get(`/api/compliance/challans?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
+  const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['challans', ym], queryFn: () => api.get(`/api/compliance/challans?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
   const refresh = () => qc.invalidateQueries({ queryKey: ['challans'] })
   return (
     <div className="space-y-4">
@@ -544,7 +554,7 @@ function Contractors() {
         <p className="text-sm text-slate-500">Each agency's PF and ESI challans for the month, and its contract labour licence (Agencies page). Missing ones are flagged.</p>
         <MonthPicker id="ch" value={ym} onChange={setYm} />
       </div>
-      {isLoading ? <LoadingSpinner /> : data.rows.length === 0 ? <div className="card"><EmptyState icon={HardHat} compact title="No Active Agencies" text="Add contractor agencies on the Agencies page; their challans show here." /></div> : (
+      {isLoading ? <LoadingSpinner /> : error ? <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the challans" /> : data.rows.length === 0 ? <div className="card"><EmptyState icon={HardHat} compact title="No Active Agencies" text="Add contractor agencies on the Agencies page; their challans show here." /></div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]" data-testid="challans-table">
             <thead className="table-head"><tr>{['Agency', 'Staff', 'Licence', 'PF Challan', 'ESI Challan'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
@@ -570,7 +580,7 @@ function Contractors() {
 function Bonus() {
   const now = new Date()
   const [fy, setFy] = useState(now.getMonth() >= 3 ? now.getFullYear() - 1 : now.getFullYear() - 2)
-  const { data, isLoading } = useQuery({ queryKey: ['bonus', fy], queryFn: () => api.get(`/api/compliance/bonus?fy=${fy}`).then((r) => r.data) })
+  const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['bonus', fy], queryFn: () => api.get(`/api/compliance/bonus?fy=${fy}`).then((r) => r.data) })
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -582,7 +592,7 @@ function Bonus() {
           <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/bonus.xlsx?fy=${fy}`)}><Download size={14} /> Excel</button>
         </div>
       </div>
-      {isLoading ? <LoadingSpinner /> : (
+      {isLoading ? <LoadingSpinner /> : error ? <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the bonus" /> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="bonus-table">
             <thead className="table-head"><tr>{['Employee', 'Months', 'Paid Days', 'Bonus Wages', '%', 'Bonus'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
@@ -686,6 +696,7 @@ function Settlement() {
           </tbody></table>
         </div>
       )}
+      {list.error && <LoadError compact error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the settlements" />}
       {list.data?.length > 0 && (
         <div className="card divide-y divide-slate-100" data-testid="fnf-list">
           {list.data.map((s) => (

@@ -58,6 +58,34 @@ def now() -> datetime:
     return datetime.utcnow()
 
 
+REGISTER_LIMIT = "10/hour"
+
+
+class RegisterLimit:
+    """ASGI middleware (2026-12-08 sweep): at most REGISTER_LIMIT app registrations (POST /mcp/register,
+    no sign-in) from one address, so nobody fills the pending list alone."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("method") == "POST" \
+                and str(scope.get("path", "")).rstrip("/") == "/mcp/register":
+            from limits import parse
+            from starlette.requests import Request
+            from starlette.responses import JSONResponse
+
+            from app.core.rate_limit import client_ip, limiter
+            if limiter.enabled and not limiter.limiter.hit(parse(REGISTER_LIMIT), "mcp_register",
+                                                           client_ip(Request(scope)) or "?"):
+                resp = JSONResponse({"error": "invalid_client_metadata",
+                                     "error_description": "Too many app registrations from this address. "
+                                                          "Try again in an hour."},
+                                    status_code=429, headers={"Retry-After": "3600"})
+                return await resp(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 def _h(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -225,8 +253,15 @@ def request_view(db: Session, user: Employee, rid: str) -> dict:
             "will_get": _granted_scopes(c, req.params.get("scopes")),
             "write_allowed": c.allow_write,
             "may_connect": may_connect(db, user),
-            "can_approve_app": user.role == "admin",
+            "can_approve_app": may_approve(db, user),
             "expires_at": req.expires_at}
+
+
+def may_approve(db: Session, user: Employee) -> bool:
+    """2026-12-08 sweep: approving a new app is full Group HR's (as HR access)."""
+    from app.core.permissions import hr_area_allowed
+    from app.services import org_scope
+    return user.role == "admin" and hr_area_allowed(user, "hr_roles") and org_scope.is_group_hr(db, user)
 
 
 def allow(db: Session, user: Employee, rid: str, approve_app: bool = False, request=None) -> str:
@@ -238,7 +273,7 @@ def allow(db: Session, user: Employee, rid: str, approve_app: bool = False, requ
     if not may_connect(db, user):
         raise OAuthRefused("Only HR can connect AI apps here.", status=403)
     if c.status == "pending":
-        if not (approve_app and user.role == "admin"):
+        if not (approve_app and may_approve(db, user)):
             raise OAuthRefused("HR has to approve this app first.", status=409)
         c.status, c.decided_by, c.decided_at = "approved", user.id, now()
         log_action(db, "mcp_app_changed", user.id, {"client_id": c.id, "name": c.name, "status": "approved",

@@ -18,6 +18,7 @@ A reply: {"kind": "text" | "options" | "document", "text", "options": [(id, titl
 from __future__ import annotations
 
 import base64
+import contextvars
 import hashlib
 import hmac
 import json
@@ -54,6 +55,8 @@ TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 T = {
     "en": {
         "menu": "Hello {name}! What do you need?", "menu_button": "Menu",
+        "test_only": "The test chat shows replies only; it does not approve, apply or change anything.",
+        "test_no_pay": "The test chat does not show payslips.",
         "m:payslip": "Payslip", "m:balance": "Leave balance", "m:apply": "Apply for leave",
         "m:myleaves": "My leave requests", "m:attendance": "My attendance", "m:holidays": "Holidays",
         "m:claims": "Claims and advances", "m:help": "Talk to HR", "m:approvals": "Waiting for you", "m:gatepass": "Gate pass",
@@ -74,6 +77,12 @@ T = {
         "lt": "Which leave?", "lt:casual": "Casual", "lt:sick": "Sick", "lt:earned": "Earned", "lt:comp_off": "Comp-off",
         "dates": "Which dates? e.g. \"12 Dec\", \"12-14 Dec\" or \"tomorrow\".",
         "bad_dates": "I couldn't read those dates. Try \"12 Dec\" or \"12-14 Dec\".",
+        "ev:delivery": "Delivery date (expected or actual)? e.g. \"12 Jan\".",
+        "ev:birth": "The child's birth date? e.g. \"12 Jan\".",
+        "ev:adoption": "The adoption date? e.g. \"12 Jan\".",
+        "ev:death": "The date of death? e.g. \"5 Dec\".",
+        "ev:marriage": "The marriage date? e.g. \"12 Jan\".",
+        "bad_event": "Please send one date, like \"12 Jan\".",
         "half": "Full day or half day?", "hd:full": "Full day", "hd:first": "First half", "hd:second": "Second half",
         "reason": "The reason (optional): write it, or tap Skip.", "rs:skip": "Skip",
         "confirm": "{kind} leave, {dates}{half}. Send the request?", "cf:yes": "Confirm", "cf:no": "Cancel",
@@ -139,6 +148,7 @@ T = {
         "month:9": "September", "month:10": "October", "month:11": "November", "month:12": "December",
     },
     "hi": {
+        "test_only": "टेस्ट चैट सिर्फ़ जवाब दिखाता है; यह कुछ भी मंज़ूर, लागू या बदलता नहीं है।", "test_no_pay": "टेस्ट चैट पे-स्लिप नहीं दिखाता।",
         "menu": "नमस्ते {name}! आपको क्या चाहिए?", "menu_button": "मेनू",
         "m:payslip": "पे-स्लिप", "m:balance": "छुट्टी बैलेंस", "m:apply": "छुट्टी के लिए अर्ज़ी",
         "m:myleaves": "मेरी छुट्टी अर्ज़ियाँ", "m:attendance": "मेरी हाज़िरी", "m:holidays": "छुट्टियों की सूची",
@@ -160,6 +170,12 @@ T = {
         "lt": "कौन सी छुट्टी?", "lt:casual": "कैज़ुअल", "lt:sick": "बीमारी", "lt:earned": "अर्जित", "lt:comp_off": "कॉम्प-ऑफ़",
         "dates": "कौन सी तारीख़? जैसे \"12 Dec\", \"12-14 Dec\" या \"कल\"।",
         "bad_dates": "तारीख़ समझ नहीं आई। \"12 Dec\" या \"12-14 Dec\" लिखें।",
+        "ev:delivery": "डिलीवरी की तारीख़ (अनुमानित या असली)? जैसे \"12 Jan\"।",
+        "ev:birth": "बच्चे के जन्म की तारीख़? जैसे \"12 Jan\"।",
+        "ev:adoption": "गोद लेने की तारीख़? जैसे \"12 Jan\"।",
+        "ev:death": "निधन की तारीख़? जैसे \"5 Dec\"।",
+        "ev:marriage": "विवाह की तारीख़? जैसे \"12 Jan\"।",
+        "bad_event": "एक तारीख़ भेजें, जैसे \"12 Jan\"।",
         "half": "पूरा दिन या आधा दिन?", "hd:full": "पूरा दिन", "hd:first": "पहला आधा", "hd:second": "दूसरा आधा",
         "reason": "कारण (ज़रूरी नहीं): लिखें, या छोड़ें दबाएँ।", "rs:skip": "छोड़ें",
         "confirm": "{kind} छुट्टी, {dates}{half}। अर्ज़ी भेजें?", "cf:yes": "भेजें", "cf:no": "रद्द करें",
@@ -225,6 +241,7 @@ T = {
         "month:9": "सितंबर", "month:10": "अक्टूबर", "month:11": "नवंबर", "month:12": "दिसंबर",
     },
     "ar": {
+        "test_only": "محادثة الاختبار تعرض الردود فقط؛ لا توافق ولا تقدّم ولا تغيّر أي شيء.", "test_no_pay": "محادثة الاختبار لا تعرض قسائم الراتب.",
         "menu": "مرحبًا {name}! ماذا تحتاج؟", "menu_button": "القائمة",
         "m:payslip": "قسيمة الراتب", "m:balance": "رصيد الإجازات", "m:apply": "طلب إجازة",
         "m:myleaves": "طلبات إجازتي", "m:attendance": "حضوري", "m:holidays": "العطلات",
@@ -246,6 +263,12 @@ T = {
         "lt": "أي إجازة؟", "lt:casual": "عارضة", "lt:sick": "مرضية", "lt:earned": "سنوية", "lt:comp_off": "تعويضية",
         "dates": "ما التواريخ؟ مثل \"12 Dec\" أو \"12-14 Dec\" أو \"غدًا\".",
         "bad_dates": "لم أستطع قراءة التواريخ. جرّب \"12 Dec\" أو \"12-14 Dec\".",
+        "ev:delivery": "تاريخ الولادة (المتوقع أو الفعلي)؟ مثل \"12 Jan\".",
+        "ev:birth": "تاريخ ميلاد الطفل؟ مثل \"12 Jan\".",
+        "ev:adoption": "تاريخ التبني؟ مثل \"12 Jan\".",
+        "ev:death": "تاريخ الوفاة؟ مثل \"5 Dec\".",
+        "ev:marriage": "تاريخ الزواج؟ مثل \"12 Jan\".",
+        "bad_event": "أرسل تاريخًا واحدًا، مثل \"12 Jan\".",
         "half": "يوم كامل أم نصف يوم؟", "hd:full": "يوم كامل", "hd:first": "النصف الأول", "hd:second": "النصف الثاني",
         "reason": "السبب (اختياري): اكتبه أو اضغط تخطي.", "rs:skip": "تخطي",
         "confirm": "إجازة {kind}، {dates}{half}. إرسال الطلب؟", "cf:yes": "تأكيد", "cf:no": "إلغاء",
@@ -310,6 +333,7 @@ T = {
         "month:9": "سبتمبر", "month:10": "أكتوبر", "month:11": "نوفمبر", "month:12": "ديسمبر",
     },
     "mr": {
+        "test_only": "टेस्ट चॅट फक्त उत्तरे दाखवते; ते काहीही मंजूर, अर्ज किंवा बदल करत नाही.", "test_no_pay": "टेस्ट चॅट पेस्लिप दाखवत नाही.",
         "menu": "नमस्कार {name}! तुम्हाला काय हवे आहे?",
         "menu_button": "मेनू",
         "m:payslip": "पेस्लिप",
@@ -347,6 +371,12 @@ T = {
         "lt:comp_off": "कॉम्प-ऑफ",
         "dates": "कोणत्या तारखा? उदा. \"12 Dec\", \"12-14 Dec\" किंवा \"tomorrow\".",
         "bad_dates": "त्या तारखा मला वाचता आल्या नाहीत. \"12 Dec\" किंवा \"12-14 Dec\" असे लिहून पाहा.",
+        "ev:delivery": "प्रसूतीची तारीख (अपेक्षित किंवा प्रत्यक्ष)? उदा. \"12 Jan\".",
+        "ev:birth": "बाळाच्या जन्माची तारीख? उदा. \"12 Jan\".",
+        "ev:adoption": "दत्तक घेतल्याची तारीख? उदा. \"12 Jan\".",
+        "ev:death": "निधनाची तारीख? उदा. \"5 Dec\".",
+        "ev:marriage": "लग्नाची तारीख? उदा. \"12 Jan\".",
+        "bad_event": "एकच तारीख पाठवा, उदा. \"12 Jan\".",
         "half": "पूर्ण दिवस की अर्धा दिवस?",
         "hd:full": "पूर्ण दिवस",
         "hd:first": "पहिला अर्धा",
@@ -468,6 +498,7 @@ T = {
         "month:12": "डिसेंबर",
     },
     "ta": {
+        "test_only": "சோதனை அரட்டை பதில்களை மட்டுமே காட்டும்; எதையும் அனுமதிக்கவோ, விண்ணப்பிக்கவோ, மாற்றவோ செய்யாது.", "test_no_pay": "சோதனை அரட்டை பேஸ்லிப்பைக் காட்டாது.",
         "menu": "வணக்கம் {name}! உங்களுக்கு என்ன வேண்டும்?",
         "menu_button": "மெனு",
         "m:payslip": "பேஸ்லிப்",
@@ -505,6 +536,12 @@ T = {
         "lt:comp_off": "மாற்று விடுப்பு",
         "dates": "எந்தத் தேதிகள்? உதா. \"12 Dec\", \"12-14 Dec\" அல்லது \"tomorrow\".",
         "bad_dates": "அந்தத் தேதிகளைப் படிக்க முடியவில்லை. \"12 Dec\" அல்லது \"12-14 Dec\" என முயலவும்.",
+        "ev:delivery": "பிரசவ தேதி (எதிர்பார்க்கப்படும் அல்லது உண்மையான)? உதா. \"12 Jan\".",
+        "ev:birth": "குழந்தை பிறந்த தேதி? உதா. \"12 Jan\".",
+        "ev:adoption": "தத்தெடுத்த தேதி? உதா. \"12 Jan\".",
+        "ev:death": "இறப்பு தேதி? உதா. \"5 Dec\".",
+        "ev:marriage": "திருமண தேதி? உதா. \"12 Jan\".",
+        "bad_event": "ஒரு தேதியை அனுப்பவும், உதா. \"12 Jan\".",
         "half": "முழு நாளா அரை நாளா?",
         "hd:full": "முழு நாள்",
         "hd:first": "முதல் பாதி",
@@ -630,6 +667,7 @@ T = {
         "month:12": "டிசம்பர்",
     },
     "te": {
+        "test_only": "టెస్ట్ చాట్ జవాబులు మాత్రమే చూపిస్తుంది; ఏదీ ఆమోదించదు, దరఖాస్తు చేయదు, మార్చదు.", "test_no_pay": "టెస్ట్ చాట్ పేస్లిప్ చూపించదు.",
         "menu": "నమస్కారం {name}! మీకు ఏం కావాలి?",
         "menu_button": "మెనూ",
         "m:payslip": "పేస్లిప్",
@@ -666,6 +704,12 @@ T = {
         "lt:comp_off": "కాంప్-ఆఫ్",
         "dates": "ఏ తేదీలు? ఉదా. \"12 Dec\", \"12-14 Dec\" లేదా \"tomorrow\".",
         "bad_dates": "ఆ తేదీలు అర్థం కాలేదు. \"12 Dec\" లేదా \"12-14 Dec\" అని రాయండి.",
+        "ev:delivery": "ప్రసవ తేదీ (అంచనా లేదా అసలు)? ఉదా. \"12 Jan\".",
+        "ev:birth": "బిడ్డ పుట్టిన తేదీ? ఉదా. \"12 Jan\".",
+        "ev:adoption": "దత్తత తీసుకున్న తేదీ? ఉదా. \"12 Jan\".",
+        "ev:death": "మరణించిన తేదీ? ఉదా. \"5 Dec\".",
+        "ev:marriage": "పెళ్లి తేదీ? ఉదా. \"12 Jan\".",
+        "bad_event": "ఒక తేదీ పంపండి, ఉదా. \"12 Jan\".",
         "half": "పూర్తి రోజా లేదా సగం రోజా?",
         "hd:full": "పూర్తి రోజు",
         "hd:first": "మొదటి సగం",
@@ -788,6 +832,7 @@ T = {
         "month:12": "డిసెంబర్",
     },
     "kn": {
+        "test_only": "ಪರೀಕ್ಷಾ ಚಾಟ್ ಉತ್ತರಗಳನ್ನು ಮಾತ್ರ ತೋರಿಸುತ್ತದೆ; ಯಾವುದನ್ನೂ ಅನುಮೋದಿಸುವುದಿಲ್ಲ, ಅರ್ಜಿ ಹಾಕುವುದಿಲ್ಲ ಅಥವಾ ಬದಲಾಯಿಸುವುದಿಲ್ಲ.", "test_no_pay": "ಪರೀಕ್ಷಾ ಚಾಟ್ ಪೇಸ್ಲಿಪ್ ತೋರಿಸುವುದಿಲ್ಲ.",
         "menu": "ನಮಸ್ಕಾರ {name}! ನಿಮಗೆ ಏನು ಬೇಕು?",
         "menu_button": "ಮೆನು",
         "m:payslip": "ಪೇಸ್ಲಿಪ್",
@@ -825,6 +870,12 @@ T = {
         "lt:comp_off": "ಕಾಂಪ್-ಆಫ್",
         "dates": "ಯಾವ ದಿನಾಂಕಗಳು? ಉದಾ. \"12 Dec\", \"12-14 Dec\" ಅಥವಾ \"tomorrow\".",
         "bad_dates": "ಆ ದಿನಾಂಕಗಳನ್ನು ಓದಲು ಆಗಲಿಲ್ಲ. \"12 Dec\" ಅಥವಾ \"12-14 Dec\" ಹಾಗೆ ಬರೆಯಿರಿ.",
+        "ev:delivery": "ಹೆರಿಗೆಯ ದಿನಾಂಕ (ನಿರೀಕ್ಷಿತ ಅಥವಾ ನಿಜವಾದ)? ಉದಾ. \"12 Jan\".",
+        "ev:birth": "ಮಗು ಹುಟ್ಟಿದ ದಿನಾಂಕ? ಉದಾ. \"12 Jan\".",
+        "ev:adoption": "ದತ್ತು ಪಡೆದ ದಿನಾಂಕ? ಉದಾ. \"12 Jan\".",
+        "ev:death": "ನಿಧನದ ದಿನಾಂಕ? ಉದಾ. \"5 Dec\".",
+        "ev:marriage": "ಮದುವೆಯ ದಿನಾಂಕ? ಉದಾ. \"12 Jan\".",
+        "bad_event": "ಒಂದು ದಿನಾಂಕ ಕಳುಹಿಸಿ, ಉದಾ. \"12 Jan\".",
         "half": "ಪೂರ್ಣ ದಿನವೇ ಅಥವಾ ಅರ್ಧ ದಿನವೇ?",
         "hd:full": "ಪೂರ್ಣ ದಿನ",
         "hd:first": "ಮೊದಲಾರ್ಧ",
@@ -950,6 +1001,7 @@ T = {
         "month:12": "ಡಿಸೆಂಬರ್",
     },
     "bn": {
+        "test_only": "টেস্ট চ্যাট শুধু উত্তর দেখায়; এটি কিছু অনুমোদন, আবেদন বা পরিবর্তন করে না।", "test_no_pay": "টেস্ট চ্যাট পে-স্লিপ দেখায় না।",
         "menu": "হ্যালো {name}! আপনার কী দরকার?",
         "menu_button": "মেনু",
         "m:payslip": "পে-স্লিপ",
@@ -987,6 +1039,12 @@ T = {
         "lt:comp_off": "কম্প-অফ",
         "dates": "কোন তারিখ? যেমন \"12 Dec\", \"12-14 Dec\" বা \"tomorrow\"।",
         "bad_dates": "তারিখগুলো পড়তে পারলাম না। \"12 Dec\" বা \"12-14 Dec\" লিখে দেখুন।",
+        "ev:delivery": "প্রসবের তারিখ (সম্ভাব্য বা আসল)? যেমন \"12 Jan\"।",
+        "ev:birth": "শিশুর জন্মের তারিখ? যেমন \"12 Jan\"।",
+        "ev:adoption": "দত্তক নেওয়ার তারিখ? যেমন \"12 Jan\"।",
+        "ev:death": "মৃত্যুর তারিখ? যেমন \"5 Dec\"।",
+        "ev:marriage": "বিয়ের তারিখ? যেমন \"12 Jan\"।",
+        "bad_event": "একটি তারিখ পাঠান, যেমন \"12 Jan\"।",
         "half": "পুরো দিন না হাফ-ডে?",
         "hd:full": "পুরো দিন",
         "hd:first": "প্রথম অর্ধেক",
@@ -1108,6 +1166,7 @@ T = {
         "month:12": "ডিসেম্বর",
     },
     "ml": {
+        "test_only": "ടെസ്റ്റ് ചാറ്റ് മറുപടികൾ മാത്രമേ കാണിക്കൂ; ഒന്നും അംഗീകരിക്കുകയോ അപേക്ഷിക്കുകയോ മാറ്റുകയോ ഇല്ല.", "test_no_pay": "ടെസ്റ്റ് ചാറ്റ് പേസ്ലിപ്പ് കാണിക്കില്ല.",
         "menu": "നമസ്കാരം {name}! എന്താണ് വേണ്ടത്?",
         "menu_button": "മെനു",
         "m:payslip": "പേസ്ലിപ്പ്",
@@ -1145,6 +1204,12 @@ T = {
         "lt:comp_off": "കോമ്പ്-ഓഫ്",
         "dates": "ഏതൊക്കെ തീയതികൾ? ഉദാ: \"12 Dec\", \"12-14 Dec\" അല്ലെങ്കിൽ \"tomorrow\".",
         "bad_dates": "ആ തീയതികൾ മനസ്സിലായില്ല. \"12 Dec\" അല്ലെങ്കിൽ \"12-14 Dec\" എന്ന് എഴുതൂ.",
+        "ev:delivery": "പ്രസവ തീയതി (പ്രതീക്ഷിക്കുന്നതോ യഥാർത്ഥമോ)? ഉദാ: \"12 Jan\".",
+        "ev:birth": "കുഞ്ഞ് ജനിച്ച തീയതി? ഉദാ: \"12 Jan\".",
+        "ev:adoption": "ദത്തെടുത്ത തീയതി? ഉദാ: \"12 Jan\".",
+        "ev:death": "മരണ തീയതി? ഉദാ: \"5 Dec\".",
+        "ev:marriage": "വിവാഹ തീയതി? ഉദാ: \"12 Jan\".",
+        "bad_event": "ഒരു തീയതി അയയ്ക്കൂ, ഉദാ: \"12 Jan\".",
         "half": "മുഴുവൻ ദിവസമോ പകുതി ദിവസമോ?",
         "hd:full": "മുഴുവൻ ദിവസം",
         "hd:first": "ആദ്യ പകുതി",
@@ -1270,6 +1335,7 @@ T = {
         "month:12": "ഡിസംബർ",
     },
     "ur": {
+        "test_only": "ٹیسٹ چیٹ صرف جوابات دکھاتی ہے؛ یہ کچھ بھی منظور، درخواست یا تبدیل نہیں کرتی۔", "test_no_pay": "ٹیسٹ چیٹ پے سلپ نہیں دکھاتی۔",
         "menu": "السلام علیکم {name}! آپ کو کیا چاہیے؟",
         "menu_button": "مینو",
         "m:payslip": "پے سلپ",
@@ -1307,6 +1373,12 @@ T = {
         "lt:comp_off": "کمپ آف",
         "dates": "کون سی تاریخیں؟ جیسے \"12 Dec\"، \"12-14 Dec\" یا \"tomorrow\"۔",
         "bad_dates": "یہ تاریخیں پڑھی نہیں جا سکیں۔ \"12 Dec\" یا \"12-14 Dec\" لکھ کر دیکھیں۔",
+        "ev:delivery": "زچگی کی تاریخ (متوقع یا اصل)؟ جیسے \"12 Jan\"۔",
+        "ev:birth": "بچے کی پیدائش کی تاریخ؟ جیسے \"12 Jan\"۔",
+        "ev:adoption": "گود لینے کی تاریخ؟ جیسے \"12 Jan\"۔",
+        "ev:death": "وفات کی تاریخ؟ جیسے \"5 Dec\"۔",
+        "ev:marriage": "شادی کی تاریخ؟ جیسے \"12 Jan\"۔",
+        "bad_event": "ایک تاریخ بھیجیں، جیسے \"12 Jan\"۔",
         "half": "پورا دن یا آدھا دن؟",
         "hd:full": "پورا دن",
         "hd:first": "پہلا آدھا",
@@ -1501,7 +1573,7 @@ def verify_meta(raw: bytes, header: str | None, secret: str | None) -> bool:
     if not secret or not header or not header.startswith("sha256="):
         return False
     want = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(want, header[7:].strip())
+    return hmac.compare_digest(want.encode(), header[7:].strip().encode())
 
 
 def verify_twilio(url: str, form: dict, header: str | None, token: str | None) -> bool:
@@ -1509,7 +1581,7 @@ def verify_twilio(url: str, form: dict, header: str | None, token: str | None) -
         return False
     data = url + "".join(k + str(form[k]) for k in sorted(form))
     want = base64.b64encode(hmac.new(token.encode(), data.encode(), hashlib.sha1).digest()).decode()
-    return hmac.compare_digest(want, header.strip())
+    return hmac.compare_digest(want.encode(), header.strip().encode())
 
 
 def parse_meta(payload: dict) -> tuple[list[dict], list[dict]]:
@@ -1581,10 +1653,27 @@ def _opts(lang: str, text: str, ids: list[str], titles: dict | None = None, desc
 
 # ─────────────────────────────────────────────────────────────── one message in
 
+_TEST_CHAT = contextvars.ContextVar("wa_test_chat", default=False)
+
+
+def _test_chat() -> bool:
+    """HR's test chat: replies only, never an approval, a request, a file or a consent change."""
+    return _TEST_CHAT.get()
+
+
 def handle(db: Session, phone: str, text: str | None, option_id: str | None = None, message_id: str | None = None,
            provider: str = "test", as_employee: Employee | None = None, media: dict | None = None) -> list[dict]:
     """The replies to one message (none for a duplicate, or past the hourly limit). `as_employee`: HR's test chat.
     `media` (roadmap 32): a photo / file (wa_media), downloaded only for a known employee or Meera's applicant."""
+    token = _TEST_CHAT.set(as_employee is not None)
+    try:
+        return _handle(db, phone, text, option_id, message_id, provider, as_employee, media)
+    finally:
+        _TEST_CHAT.reset(token)
+
+
+def _handle(db: Session, phone: str, text: str | None, option_id: str | None, message_id: str | None,
+            provider: str, as_employee: Employee | None, media: dict | None) -> list[dict]:
     cfg = settings_of(db)
     text = (text or "").strip()[:1000]
     now = datetime.utcnow()
@@ -1632,6 +1721,8 @@ def handle(db: Session, phone: str, text: str | None, option_id: str | None = No
             if words & keys:
                 cmd = name
                 break
+    if cmd in ("stop", "start") and _test_chat():
+        return [_text(_t(lang, "test_only"))]
     if cmd == "stop":
         emp.whatsapp_opt_in = False
         _reset(s)
@@ -1748,7 +1839,10 @@ def _feature(db: Session, emp: Employee, s: WaSession, cfg: dict, f: str, text: 
     if f not in FEATURES or f in NOT_IN_MENU and f != "approvals" or not cfg["features"].get(f):
         return [_text(_t(lang, "off"))]
     from app.services.audit_service import log_action
-    log_action(db, "whatsapp_selfservice", emp.id, {"feature": f}, resource_type="whatsapp")
+    if _test_chat() and f == "payslip":                  # HR's test chat never shows someone's pay
+        return [_text(_t(lang, "test_no_pay"))]
+    if not _test_chat():                                  # never an audit row in someone else's name
+        log_action(db, "whatsapp_selfservice", emp.id, {"feature": f}, resource_type="whatsapp")
     return globals()[f"_f_{f}"](db, emp, s, lang, text)
 
 
@@ -1781,14 +1875,45 @@ def _f_payslip(db, emp, s, lang, text):
              "fallback": _t(lang, "payslip_link", month=label, net=_money(rec.net_salary, cur))}]
 
 
+def _lt_name(db, lang: str, code: str) -> str:
+    """38 D: a leave type's name in the person's language: HR's own name there, else the app's word, else English."""
+    from app.services import leave_types
+    lt = leave_types.get(db, code)
+    if lt is not None and (lt.names or {}).get(lang):
+        return lt.names[lang]
+    if "lt:" + code in T.get(lang, {}) or "lt:" + code in T["en"]:
+        return _t(lang, "lt:" + code)
+    return lt.name(lang) if lt is not None else code.replace("_", " ")
+
+
+def _wa_types(db, emp) -> list:
+    """38 D: the day leave types this person can ask for here (not short leave, work from home or comp-off)."""
+    from app.services import leave_types
+    return [t for t in leave_types.available(db, emp) if t.kind in ("yearly", "per_event", "none")]
+
+
+def _event_day(text: str, today: date) -> date | None:
+    """One date for the event (a death or marriage is past, a delivery may be ahead)."""
+    got = parse_dates(text or "", today)
+    if not got or got[0] != got[1]:
+        return None
+    d = got[0]
+    if (d - today).days > 300:
+        try:
+            d = d.replace(year=d.year - 1)
+        except ValueError:
+            return None
+    return d
+
+
 def _f_balance(db, emp, s, lang, text):
     from app.routers.leaves import _get_or_create_balance
     from app.services import leave_policy
     today = _today(db, emp)
     lines = [_t(lang, "balance", year=today.year)]
-    for lt in ("casual", "sick", "earned"):
+    for lt in (t.code for t in _wa_types(db, emp) if t.yearly):
         b = _get_or_create_balance(db, emp.id, lt, today.year)
-        lines.append(f"• {_t(lang, 'lt:' + lt)}: {max(0.0, b.total_days - (b.used_days or 0)):g} / {b.total_days:g}")
+        lines.append(f"• {_lt_name(db, lang, lt)}: {max(0.0, b.total_days - (b.used_days or 0)):g} / {b.total_days:g}")
     co = leave_policy.comp_off_balance(db, emp.id, today)
     if co["total_days"]:
         lines.append(f"• {_t(lang, 'comp_off')}: {co['remaining_days']:g}")
@@ -1797,12 +1922,14 @@ def _f_balance(db, emp, s, lang, text):
 
 
 def _f_apply(db, emp, s, lang, text):
-    from app.services import leave_policy
-    ids = ["lt:casual", "lt:sick", "lt:earned"]
-    if leave_policy.comp_off_available(db, emp.id, _today(db, emp)) > 0:
+    from app.services import leave_policy, leave_types
+    ids = [f"lt:{t.code}" for t in _wa_types(db, emp)]
+    co = leave_types.get(db, "comp_off")
+    if (co is None or co.active) and leave_policy.comp_off_available(db, emp.id, _today(db, emp)) > 0:
         ids.append("lt:comp_off")
+    ids = ids[:10]                                          # a WhatsApp list has 10 rows
     _set(s, "leave_type")
-    return [_offer(s, _opts(lang, _t(lang, "lt"), ids))]
+    return [_offer(s, _opts(lang, _t(lang, "lt"), ids, {i: _lt_name(db, lang, i[3:])[:20] for i in ids}))]
 
 
 def _f_myleaves(db, emp, s, lang, text):
@@ -1813,7 +1940,7 @@ def _f_myleaves(db, emp, s, lang, text):
     if not rows:
         return [_text(_t(lang, "no_leaves"))]
     lines = [_t(lang, "myleaves")] + [
-        f"• {_t(lang, 'lt:' + r.leave_type)}: {_range(r.start_date, r.end_date)}"
+        f"• {_lt_name(db, lang, r.leave_type)}: {_range(r.start_date, r.end_date)}"
         f" — {_t(lang, 'status:' + r.status)}" for r in rows]
     return [_text("\n".join(lines))]
 
@@ -1876,7 +2003,7 @@ def _approval_rows(db, emp, lang) -> list[tuple[str, str, str]]:
     for r in _pending_for(db, emp):
         who = db.get(Employee, r.employee_id)
         rows.append((f"ap:{r.id}", (who.name if who else "?")[:24],
-                     f"{_t(lang, 'lt:' + r.leave_type)}, "
+                     f"{_lt_name(db, lang, r.leave_type)}, "
                      f"{_range(r.start_date, r.end_date)}"[:72]))
     a = gate.approvals_for(db, emp)
     for v in a["visitors"]:
@@ -1959,23 +2086,54 @@ def parse_dates(text: str, today: date) -> tuple[date, date] | None:
     return (a, b) if b >= a else None
 
 
+_ACTIONS = {"leave_confirm": ("cf:yes",), "approval": ("ad:approve", "ad:reject"), "gate_approval": ("gd:approve", "gd:reject"),
+            "visitor_answer": ("vd:allow", "vd:no"), "file_what": ("f:bill", "f:hr"), "bill_line": None,
+            "doc_number": None, "doc_expiry": None, "help_text": None, "reject_reason": None, "gate_reason": None}
+
+
+def _is_action(step: str | None, opt: str | None, text: str) -> bool:
+    """This answer would approve, apply, save a file or raise a ticket."""
+    if step not in _ACTIONS:
+        return False
+    opts = _ACTIONS[step]
+    return opt in opts if opts else bool(opt or text)
+
+
 def _step(db: Session, emp: Employee, s: WaSession, cfg: dict, opt: str | None, text: str) -> list[dict]:
     lang = _lang(emp)
     d = dict(s.data or {})
     step = s.step
+    if _test_chat() and _is_action(step, opt, text):
+        wa_media.drop(d.get("file"))
+        _reset(s)
+        return [_text(_t(lang, "test_only"))]
     if step in FILE_STEPS:
         got = _file_step(db, emp, s, cfg, lang, d, step, opt, text)
         if got is not None:
             return got
     if step == "leave_type" and opt and opt.startswith("lt:"):
+        from app.services import leave_types
+        lt = leave_types.get(db, opt[3:])
+        if lt is not None and lt.event:                    # 38 D: maternity, bereavement ... name the day first
+            _set(s, "leave_event", kind=opt[3:])
+            return [_text(_t(lang, "ev:" + lt.event))]
         _set(s, "leave_dates", kind=opt[3:])
         return [_text(_t(lang, "dates"))]
+    if step == "leave_event":
+        got = _event_day(text, _today(db, emp))
+        if not got:
+            return [_text(_t(lang, "bad_event"))]
+        _set(s, "leave_dates", event=got.isoformat())
+        return [_text(_t(lang, "dates"))]
     if step == "leave_dates":
+        from app.services import leave_types
         got = parse_dates(text, _today(db, emp))
         if not got:
             return [_text(_t(lang, "bad_dates"))]
-        _set(s, "leave_half" if got[0] == got[1] else "leave_reason", start=got[0].isoformat(), end=got[1].isoformat())
-        if got[0] == got[1]:
+        lt = leave_types.get(db, d.get("kind"))
+        one = got[0] == got[1] and (lt is None or lt.half_day_allowed)
+        _set(s, "leave_half" if one else "leave_reason", start=got[0].isoformat(), end=got[1].isoformat())
+        if one:
             return [_offer(s, _opts(lang, _t(lang, "half"), ["hd:full", "hd:first", "hd:second"]))]
         return [_offer(s, _opts(lang, _t(lang, "reason"), ["rs:skip"]))]
     if step == "leave_half" and opt and opt.startswith("hd:"):
@@ -1985,7 +2143,7 @@ def _step(db: Session, emp: Employee, s: WaSession, cfg: dict, opt: str | None, 
         _set(s, "leave_confirm", reason=None if opt == "rs:skip" else (text[:500] or None))
         d = s.data
         half = _t(lang, f"{d['half']}_half") if d.get("half") else ""
-        return [_offer(s, _opts(lang, _t(lang, "confirm", kind=_t(lang, "lt:" + d["kind"]), half=half,
+        return [_offer(s, _opts(lang, _t(lang, "confirm", kind=_lt_name(db, lang, d["kind"]), half=half,
                                       dates=_range(date.fromisoformat(d["start"]), date.fromisoformat(d["end"]))),
                                 ["cf:yes", "cf:no"]))]
     if step == "leave_confirm" and opt in ("cf:yes", "cf:no"):
@@ -2049,6 +2207,9 @@ def _file_in(db: Session, emp: Employee, s: WaSession, cfg: dict, media: dict, c
     except wa_media.MediaError as err:
         return [_text(_t(lang, err.key))]
     if s.step == "help_text" and cfg["features"].get("help"):       # "Talk to HR", then a photo: in the ticket
+        if _test_chat():
+            _reset(s)
+            return [_text(_t(lang, "test_only"))]
         note = caption if len(caption or "") >= 5 else _t(lang, "file_note")
         return [_ticket(db, emp, s, lang, note, files=[(got.name, got.data)])]
     wa_media.drop((s.data or {}).get("file"))
@@ -2224,7 +2385,7 @@ def _apply_leave(db: Session, emp: Employee, lang: str, d: dict) -> dict:
     from app.services.audit_service import log_action
     try:
         payload = LeaveRequestCreate(leave_type=d["kind"], start_date=d["start"], end_date=d["end"],
-                                     half_day=d.get("half"), reason=d.get("reason"))
+                                     half_day=d.get("half"), reason=d.get("reason"), event_date=d.get("event"))
         req = request_leave(payload=payload, request=None, db=db, current_user=emp)
     except (HTTPException, ValidationError) as err:
         db.rollback()
@@ -2232,7 +2393,7 @@ def _apply_leave(db: Session, emp: Employee, lang: str, d: dict) -> dict:
     log_action(db, "leave_requested_whatsapp", emp.id, {"leave_id": req.id}, resource_type="leave_request",
                resource_id=req.id)
     dates = _range(req.start_date, req.end_date)
-    kind = _t(lang, "lt:" + req.leave_type)
+    kind = _lt_name(db, lang, req.leave_type)
     if req.is_lop and req.lop_days:
         return _text(_t(lang, "sent_lop", kind=kind, dates=dates, lop=req.lop_days))
     return _text(_t(lang, "sent", kind=kind, dates=dates))
@@ -2340,7 +2501,7 @@ def _approval_card(db: Session, emp: Employee, s: WaSession, lang: str, leave_id
     who = db.get(Employee, r.employee_id)
     _set(s, "approval", leave_id=r.id)
     half = _t(lang, f"{r.half_day}_half") if r.half_day else ""
-    return _offer(s, _opts(lang, _t(lang, "ad", who=who.name if who else "?", kind=_t(lang, "lt:" + r.leave_type),
+    return _offer(s, _opts(lang, _t(lang, "ad", who=who.name if who else "?", kind=_lt_name(db, lang, r.leave_type),
                                     dates=_range(r.start_date, r.end_date) + half, reason=r.reason or ""),
                            ["ad:approve", "ad:reject"]))
 
@@ -2359,7 +2520,7 @@ def _decide(db: Session, emp: Employee, lang: str, leave_id: int, approve: bool,
         if approve:
             out = approve_leave(leave_id=r.id, request=None, db=db, current_user=emp)
         else:
-            out = reject_leave(leave_id=r.id, request=None, payload=DecisionIn(reason=reason), db=db, current_user=emp)
+            out = reject_leave(leave_id=r.id, request=None, payload=DecisionIn(note=reason), db=db, current_user=emp)
     except HTTPException as err:
         db.rollback()
         return _text(_t(lang, "error", msg=_words(err, lang)))

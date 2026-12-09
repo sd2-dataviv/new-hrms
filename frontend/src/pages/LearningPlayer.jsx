@@ -52,7 +52,7 @@ function ItemView({ it, lang }) {
             allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" />
         </div>
       )}
-      {it.url && !yt && (
+      {it.url && !yt && /^https?:\/\//i.test(it.url) && (
         <a href={it.url} target="_blank" rel="noreferrer noopener" className="btn-secondary min-h-11 sm:min-h-0 inline-flex" dir="ltr">
           <ExternalLink size={14} aria-hidden="true" /> {t('learning.open_link')}
         </a>

@@ -17,32 +17,49 @@ import MyOvertime from '../components/MyOvertime'
 import { hijri, useHijri } from '../services/hijri'
 import { fmtDistance, osmLink } from '../services/geo'
 import EmployeePick, { useDebounced, usePeopleByIds } from '../components/EmployeePick'
+import LoadError from '../components/LoadError'
+import { useI18n } from '../i18n'
+import { leaveTypeName, useLeaveTypeNames } from '../services/leaveTypes'
 
 // The backend derives every status (services/attendance_status.py); this only names and colours them.
 const STATUS = {
   present:        ['Present',        'bg-green-100 text-green-700'],
   late:           ['Late',           'bg-amber-100 text-amber-700'],
-  half_day:       ['Half day',       'bg-orange-100 text-orange-700'],
+  half_day:       ['Half Day',       'bg-orange-100 text-orange-700'],
   absent:         ['Absent',         'bg-red-100 text-red-700'],
-  not_checked_in: ['Not checked in', 'bg-slate-100 text-slate-500'],
+  not_checked_in: ['Not Checked In', 'bg-slate-100 text-slate-500'],
   weekend:        ['Weekend',        'bg-blue-100 text-blue-700'],
   holiday:        ['Holiday',        'bg-purple-100 text-purple-700'],
-  sick_leave:     ['Sick leave',     'bg-pink-100 text-pink-700'],
-  casual_leave:   ['Casual leave',   'bg-cyan-100 text-cyan-700'],
-  paid_leave:     ['Paid leave',     'bg-teal-100 text-teal-700'],
-  unpaid_leave:   ['Unpaid leave',   'bg-rose-100 text-rose-700'],
+  sick_leave:     ['Sick Leave',     'bg-pink-100 text-pink-700'],
+  casual_leave:   ['Casual Leave',   'bg-cyan-100 text-cyan-700'],
+  paid_leave:     ['Paid Leave',     'bg-teal-100 text-teal-700'],
+  unpaid_leave:   ['Unpaid Leave',   'bg-rose-100 text-rose-700'],
   comp_off_leave: ['Comp-off',       'bg-violet-100 text-violet-700'],
-  wfh:            ['Work from home', 'bg-sky-100 text-sky-700'],
+  wfh:            ['Work from Home', 'bg-sky-100 text-sky-700'],
   upcoming:       ['Upcoming',       'bg-slate-50 text-slate-400'],
-  not_joined:     ['Not joined yet', 'bg-slate-50 text-slate-400'],   // before the joining date
+  not_joined:     ['Not Joined Yet', 'bg-slate-50 text-slate-400'],   // before the joining date
   left:           ['Left',           'bg-slate-50 text-slate-400'],   // after the last working day
 }
 const PRESENT = ['present', 'late', 'half_day']
 const LEAVE = ['sick_leave', 'casual_leave', 'paid_leave', 'unpaid_leave']
-const statusLabel = (s) => STATUS[s]?.[0] || (s || 'unknown').replace(/_/g, ' ')
+// 38 B: HR's own leave types show as <code>_leave too
+const isLeave = (s) => LEAVE.includes(s) || (s?.endsWith('_leave') && s !== 'short_leave')
+const titled = (s) => (s || 'unknown').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+
+// A status's name; HR's own "<code>_leave" types by the type's name
+function useStatusLabel() {
+  const { t, lang } = useI18n()
+  const names = useLeaveTypeNames()
+  return (s) => {
+    if (STATUS[s]) return STATUS[s][0]
+    const code = s?.endsWith('_leave') ? s.slice(0, -6) : null
+    return code && names[code] ? leaveTypeName(t, lang, names[code], code) : titled(s)
+  }
+}
 
 function StatusBadge({ status }) {
-  const cls = STATUS[status]?.[1] || 'bg-slate-100 text-slate-500'
+  const statusLabel = useStatusLabel()
+  const cls = STATUS[status]?.[1] || (isLeave(status) ? 'bg-teal-100 text-teal-700' : 'bg-slate-100 text-slate-500')
   return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${cls}`}>{statusLabel(status)}</span>
 }
 
@@ -246,6 +263,7 @@ function LogModal({ defaultDate, onClose }) {
  * field clears that punch. The server re-derives late / half day / status. */
 function EditDayModal({ row, date, onClose }) {
   const qc = useQueryClient()
+  const statusLabel = useStatusLabel()
   const [start] = useState(() => ({
     login_time: row.check_in || '', lunch_time: row.lunch || '', logout_time: row.check_out || '',
   }))
@@ -513,6 +531,7 @@ const shiftDay = (d, days) => {
 
 export default function Attendance() {
   const { user } = useAuth()
+  const statusLabel = useStatusLabel()
   const [showModal, setShowModal] = useState(false)
   const [showLocations, setShowLocations] = useState(false)
   const [showHolidays, setShowHolidays] = useState(false)
@@ -559,7 +578,7 @@ export default function Attendance() {
 
 
   const [ry, rm] = date.split('-')
-  const { data: report } = useQuery({
+  const { data: report, isError: reportFailed, error: reportError, refetch: reportRetry, isFetching: reportFetching } = useQuery({
     queryKey: ['monthly-report', empId, ry, rm],
     queryFn: () => api.get(`/api/attendance/monthly-report/${empId}?month=${parseInt(rm)}&year=${ry}`).then((r) => r.data),
     enabled: !!empId,
@@ -577,7 +596,7 @@ export default function Attendance() {
   const c = data?.counts            // HR: worked out on the server for the whole site / filter
   const present = c ? c.present : countOf(PRESENT)
   const lateCount = c ? c.late : punches.filter((p) => PRESENT.includes(p.status) && p.is_late).length
-  const onLeave = c ? c.on_leave : countOf(LEAVE)
+  const onLeave = c ? c.on_leave : punches.filter((p) => isLeave(p.status)).length
   const absent = c ? c.absent : countOf(['absent'])
   const notIn = c ? c.not_checked_in : countOf(['not_checked_in'])
   const total = data?.total ?? punches.length
@@ -678,25 +697,30 @@ export default function Attendance() {
         </div>
         {!empId ? (
           <p className="text-sm text-slate-400">Select an employee to see their monthly summary.</p>
+        ) : reportFailed ? (
+          <LoadError compact error={reportError} onRetry={reportRetry} retrying={reportFetching}
+            fallback="Could not load the monthly summary" testId="monthly-report-error" />
         ) : !report ? (
           <LoadingSpinner size="sm" />
         ) : (
           <div className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              <StatCard label="Present days" value={report.present_days} tone="green" />
+              <StatCard label="Present Days" value={report.present_days} tone="green" />
               <StatCard label="Absent" value={report.absent_days} tone="red" />
               <StatCard label="Late" value={report.late_count} tone="amber" />
-              <StatCard label="Half-days" value={report.half_days} tone="orange" />
+              <StatCard label="Half Days" value={report.half_days} tone="orange" />
               <StatCard label="Overtime" value={`${report.overtime_hours}h`} tone="indigo" />
               <StatCard label="Attendance" value={`${report.attendance_percentage}%`} tone="green" />
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              <StatCard label="Sick leave" value={report.sick_leave_days ?? 0} tone="teal" />
-              <StatCard label="Casual leave" value={report.casual_leave_days ?? 0} tone="teal" />
-              <StatCard label="Paid leave" value={report.paid_leave_days ?? 0} tone="teal" />
-              <StatCard label="Unpaid leave" value={report.unpaid_leave_days ?? 0} tone="red" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3" data-testid="monthly-leave-cards">
+              {/* every type with days this month (HR's own too), then unpaid */}
+              {Object.entries(report.leave_by_type || {}).filter(([, n]) => n > 0).map(([code, n]) => (
+                <StatCard key={code} label={statusLabel(`${code}_leave`)} value={n} tone="teal" />
+              ))}
+              <StatCard label="Leave Days" value={report.leave_days ?? 0} tone="teal" />
+              <StatCard label="Unpaid Leave" value={report.unpaid_leave_days ?? 0} tone="red" />
               <StatCard label="Holidays" value={report.holiday_count} tone="purple" />
-              <StatCard label="Working days" value={report.working_days} tone="gray" />
+              <StatCard label="Working Days" value={report.working_days} tone="gray" />
             </div>
           </div>
         )}

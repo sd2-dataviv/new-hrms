@@ -7947,3 +7947,320 @@ console errors). Then 5195. 5185 only when asked.
 - Old specs updated for the 37/39 rules (departments must exist, new hires on probation, interns by type, overtime 31
   days, booking limit, private webhooks refused). Backups: hrms5195_before_e2e_fixes_20261208_1724.dump and
   hrms5195_before_forms_20261208_1805.dump (not encrypted). Not on 5185.
+- 2026-12-08 18:50: 36-40 and this test round on 5185 (encrypted backup hrms-backups/5185/hrms-20261208-184853). Migrations
+  d9f1b3c5e7a2 and e4a7c9d1f3b5 ran as hrms_app; 12 old active policies published as version 1; no future structure
+  changes or webhooks to repair. The public site serves the same bundle as 5195; no backend errors.
+- 2026-12-08 19:15 (user: company policy): a manager sees the phone of their direct reports (one level, as
+  is_manager_of) in the employee API, Directory and Org chart; colleagues still only when the person opts in; HR sees
+  all (field_security.manager_sees_phone). On 5195. The old plain backups in C:/Users/Abhishek/hrms-backups (8 with a
+  .gpg copy, 4 of today's 5195 dumps) were deleted at the user's request; the .gpg copies and 5185/ stay.
+
+### 36 C+D build plan (approved with the defaults, 2026-12-08)
+Decisions already taken (2026-12-07): law format per site, warn only on the bill (HR Head override logged),
+Aadhaar last 4. Builds on: the contractor statement (payroll_service, agency staff), contractor_challans (PF / ESI
+per agency and month), minimum_wages (state × skill grade), payee bills (28 H), contract_work_orders / workers (A+B).
+
+**G. Gaps found by the 36 tests (small, first):**
+- Contract Labour page: a search box and filters by contractor and work order (the API takes both already).
+- Work order cap: a per-order setting "over the cap: warn (default) / refuse new workers"; punches are never refused here
+  (that is F's gate rule).
+- Alerts: a work order ending in 30 and 7 days, like the licence.
+
+**C. Wages check, each month per contractor and site:**
+- The wage sheet: from our attendance (the contractor statement) or uploaded by HR as Excel (the contractor's own upload
+  comes with E).
+- Checks: the state minimum wage for the skill grade (zones later: not in the data today); overtime at double rate;
+  deductions within 50 % of wages; paid by the 7th (under 1,000 workers) or the 10th.
+- PF and ESI by worker: HR uploads the ECR (EPFO text file) and the ESI list; they are matched by UAN / ESIC number
+  with the workers who punched that month. Missing workers and wages below the sheet are listed.
+- Paid proof: the bank file or the signed wage register, then HR's named representative certifies "wages paid"
+  (drawn signature, time, audit).
+- The contractor's bill shows a red "Compliance" line when the month's challans, ECR or wage check are missing.
+- Alert when a month's check isn't done by the 12th.
+- Data: contract_wage_checks (agency, site, month, source, findings, proof file, certified by / at) and the ECR /
+  ESI uploads.
+
+**D. Registers and returns, per site and month, Excel and PDF:**
+- Register of contractors, register of contract workers, muster roll, wage register (wages-cum-muster roll),
+  deductions / fines / advances / overtime registers, wage slips.
+- Returns: the contractor's half-yearly return and the principal employer's annual return, prefilled (filed by hand
+  on Shram Suvidha).
+- Format packs as data (columns, headings, language): Central OSH 2026, CLRA 1971 central, and the first states
+  (default: Maharashtra, Gujarat, Haryana, Tamil Nadu, Karnataka). Each marked "confirm with an advisor".
+  The site picks its pack.
+
+**Tests:** unit tests for each check, the ECR parser and each pack; Playwright for search / filters, the cap, the
+alerts, a month's wage check with certify, the bill's red line, and register downloads (Excel read back).
+Then 5195; 5185 when the user says. **Size:** G small, C medium-large, D large. **Order:** G → C → D.
+
+**36 G as built (5195, 2026-12-08 20:15):**
+- **Search and filters:** workers by name, code, Aadhaar last 4 or UAN. Work orders by number, contractor, site or
+  work. Contractor and work order filters live in the URL (`?q=&agency=&order=`), and No Matches offers Clear Filters.
+- **Over the Cap:** each work order is Warn (the default) or Refuse New Workers. Refuse gives a 422 under Work Order
+  when a worker is added, moved or imported onto a full order; punches are never checked. The head count leaves out
+  workers who left the site.
+- **Ending alerts:** a work order ending within 30 days raises an alert, and HR is notified at 30 and 7 days. Saving the
+  order syncs it at once, and a moved end date or a closed order clears it.
+- **Data:** migration f2b6d8a0c4e1 adds `contract_work_orders.over_cap`.
+- **Tests:** 3 new unit tests; contract_labour_36g.spec.js has 8 Playwright tests, and they pass along with
+  36 and 36b.
+
+## 38. Custom leave types (maternity, paternity, bereavement, marriage, company types), plan (approved with the defaults, 2026-12-08)
+**Today:** six fixed codes (models/leave.py LEAVE_TYPES: sick, casual, earned, comp_off, short, wfh; 6/12/15 days).
+No leave-policy table; only "earned" follows the country. Payroll pays only the fixed types (payroll_service
+FULL_PAY): a new type would be paid 0 today. Leave counts working days (weekly offs skipped, holidays charged); no
+calendar-day counting. Nothing on maternity / paternity / bereavement / marriage / Hajj anywhere.
+
+### A. Leave types table and backend core
+- New `leave_types`: code (fixed once used: history is keyed by it), names per language, entity (or all), kind
+  (yearly balance / per event / no balance), days, day basis (working / calendar), pay (full / half / unpaid, or
+  tiers such as 45 days full then 15 half), over-balance rule (refuse / LOP), half days allowed, carry-forward cap,
+  encashable, needs HR, muster code, hide the type from the team, active. Switched off, never deleted.
+- A migration adds the six built-ins exactly as they work today; everything reads the table instead of the
+  constants (requests, balances, year end, cancel, carry caps, bulk import, reports, public API, AI tools).
+- HR screen: Leaves → Leave Types (add, edit, switch off), scoped by entity.
+
+### B. Attendance, payroll and reports follow the type (ships with A)
+- Each leave day carries its pay share: payroll pays full / half / tiers; the monthly attendance report, timesheets,
+  reconcile, muster codes and the on-leave filters count every type.
+- Calendar-day counting for types that use it (maternity).
+
+### C. Statutory presets and eligibility
+- Presets HR adds per entity with one click, each marked "confirm with your advisor":
+  - India: maternity 26 weeks (12 weeks from the third child, adoption, commissioning mother; 80 days worked in
+    the last 12 months), paternity and bereavement as company policy.
+  - UAE: maternity 60 days (45 full + 15 half), paternity 5 days, bereavement 5 / 3 days.
+  - Saudi: maternity 12 weeks, paternity 3 days, bereavement 5 days, marriage 5 days, Hajj 10-15 days once.
+- Checks: gender (when known; HR can override, logged), minimum service, times per service (Hajj once), the event
+  date (delivery, death) on the request.
+
+### D. Screens and channels
+- Leave forms, balance cards, dashboard and attendance use the types from the server; WhatsApp self-service and
+  messages name them in the person's language; the AI assistant knows them.
+- A type marked "hide from team" shows as "On leave" to colleagues and the team calendar.
+
+### Decisions (my default first)
+1. Presets: India + UAE + Saudi now (other Gulf countries later) / India only.
+2. Holidays inside a leave: as today for the built-ins (charged); per type for the new ones / change the built-ins too.
+3. Gulf sick-leave pay tiers (UAE 15 full, 30 half, 45 unpaid): later, as their own change / now.
+4. Gender check: warn and let HR override / refuse.
+
+**Tests:** the existing suite unchanged for the six built-ins; unit tests per kind, pay tier, calendar counting,
+eligibility, cancel and year split; Playwright: HR adds "Marriage Leave", an employee applies, the manager approves,
+balance and payslip, cancel; maternity with calendar days and pay tiers; WhatsApp shows the type. Then 5195; 5185
+when asked. **Size:** large (A+B together, then C, then D). **Order:** A+B → C → D.
+
+**38 A+B as built (5195, 2026-12-08 20:15):**
+- **Data:** a `leave_types` table, migration a5c9e3f7b1d2, seeded with the six built-ins (casual 12, sick 6, earned 15,
+  comp_off, short, wfh). The code keeps their defaults, and table rows override them.
+- **HR screen:** a Leave Types tab under Leaves, for `leave.read.all` to view and LEAVE_APPROVE to change, scoped by
+  org scope. It lists, adds, edits and switches types off or on.
+- **Fields:** name, code, kind (yearly or per event), days, working or calendar days, pay (full, half, unpaid or
+  steps), over-balance rule (LOP or refuse), carry cap, encashable, muster code, half day, needs HR, hide from team.
+- **Locked fields:** a code or kind cannot change once leave was taken. Built-ins change only their name, days, carry
+  cap, encashable, muster code, switches, active state and order.
+- **Who follows the type:** requests, approval, balance, year end and cancel; payroll pay shares (and the report
+  reconcile); the attendance status, monthly report (`leave_by_type`) and muster codes; timesheets, factory
+  dashboard, encashment, probation, bulk import, report builder, inbox, messages and the team view.
+- **Still on the built-in lists:** WhatsApp self-service (C/D). Gulf sick pay steps come later, as decided.
+- **Behaviour changes:** comp-off days now count as leave in timesheets and the on-leave count. Encashment covers every
+  encashable yearly type.
+- **Tests:** test_leave_types.py has 26 unit tests (unit total 1889). leave_types_38.spec.js has 6 Playwright tests:
+  add with field checks, phone cards, apply, approve, cancel, and half pay in payroll.
+
+## 41. Pre-tester sweep: test like a QA team, fix before the reports (2026-12-08, on 5195)
+
+Checklist: docs/QA_TESTER_CHECKLIST.md (Part A input/state/roles/money, Part B navigation, network, phone, WCAG,
+languages, OWASP/ASVS, performance, data, notifications, upgrade; Part C how it is run).
+
+**How it was run:** seven module sweeps (time and site, people, hiring with contract labour and gate, money, performance,
+leaves, security and platform) found 265 issues; an API fuzz of every route found 23 distinct 500 causes; an
+all-routes crawl (crawl_all.spec.js: 156 routes from App.jsx, public, admin, manager and employee, desktop and phone,
+axe checks, leak checks of every JSON body) made 850 visits with no 5xx, crash, blank page or data leak.
+
+**Central fixes:** NaN / Infinity in JSON is a 422 on its field (NonFiniteJsonGuard); a negative page size or offset is
+a 422; numbers out of range and bad values are 422 not 500; Excel cells drop control characters; year and month query
+parameters are bounded (core/params.py); X-Total-Count is exposed to the browser.
+
+**Behaviour changes testers will see:**
+- Leaves: pending leave counts against the balance; a month is finalised before it ends only with a reason; a leave
+  type's pay, day basis and company are fixed once it is used.
+- Money: the bank file refuses lines whose account changed after approval; a payout retry needs another pay HR person's
+  2-step code; HR can't edit their own bank details; the year tax statement uses the monthly TDS basis.
+- Hiring: careers applications never merge by e-mail, and a known phone without OTP changes nothing; a selected
+  applicant can't be moved; Select refuses a closed or filled job; an interviewer can't be in two interviews at once,
+  and the booking page no longer offers such times; no Done, No-show or scorecard before the start; offer terms are
+  locked after acceptance; agency links expire after 180 days.
+- Contract labour and gate: closed work orders are locked until reopened; Aadhaar last 4 is exactly 4 digits; field
+  errors on every form.
+- Security: one sign-in error text with the Forgot Password hint; failures counted per account and address, with a
+  2 to 60 second wait from the 3rd and a lock at the policy limit; AI and OAuth settings need full Group HR; scheduled
+  reports (saved and timesheet) go only to employees or the company's own domains; public /health says only status;
+  SSO needs a verified e-mail and pins the IdP account; HR's 2-step applies after SSO.
+- Platform: the WhatsApp test chat shows replies only and never acts as the employee; peer feedback summaries show
+  only after release; a stand-in covers approvals only; policies people accepted are archived, not deleted; biometric
+  serials must be letters, digits, '.', '_' or '-', and waiting machines older than a day don't fill the cap.
+
+**Tests:** unit sweep files test_sweep_central, _people, _time_site, _hiring, _contract_labour, _gate, _money, _perf,
+_leaves and _security; Playwright sweep_*.spec.js for each module plus crawl_all.spec.js.
+
+**Needs a migration (not done):** version columns on departments, locations, entities, divisions, custom fields,
+journey templates, shifts, benefit plans and agencies; partial unique indexes (one open profile request, one open exit,
+one current internship); entity_id on import batches; a piece-rate snapshot; hr_policies.is_active NOT NULL.
+
+**Not done:** i18n / RTL on a list of pages (each module report names them); some N+1 and paging items; WhatsApp leave
+types (38 D) and leave by gender (38 C).
+
+**Found while testing the fixes (fixed):** Compliance Try Again refetched only one of two failed loads; a contract
+worker's first card or certificate number made an open form fail with 412; the Open Times list hid times just made
+beyond 30 days; the booking page offered times whose interviewers were busy; 453 junk "waiting" machines from the
+2026-12-07 scan blocked new biometric machines; the Manpower import route was unreachable.
+
+**Results (5195, 2026-12-08 night):** unit 2181 passed, 0 failed. Playwright: 663 tests; the full run passed 619, and
+the 12 that failed (rules changed by the sweep, or data left by earlier runs) plus the 30 that didn't run after them
+were fixed and pass on rerun. The all-routes crawl again: 852 visits, no 5xx, crash or leak, and one axe page left,
+now fixed.
+
+**Owner decisions (2026-12-09, the defaults):**
+- **Job changes:** a change can't be proposed for a field that already has an approved change waiting for its date.
+  Changes to other fields, such as a new manager, still go through.
+- **Internships:** an internship starts on or after the joining day. The Create form sets the joining day to today when
+  it is left blank, so HR sets the real joining day before backdating an internship.
+- **Employee import:** every person an import changes gets an `employee_updated` audit line (from and to, plus the
+  batch) and a job history entry with the reason "Bulk import".
+- **Privacy notices:** one draft at a time. New Draft waits until that draft is published or deleted.
+- **No change:** an accepted offer is changed only through Postpone or a pay revision; deactivating an agency only
+  warns; a stand-in covers approvals only, not assigning goals; the biometric per-machine token comes later.
+- **5195 clean-up:** the 453 junk "waiting" machines from the 2026-12-07 ZAP scan were deleted (backup
+  5195_before_junk_devices_20261209_1026.dump). They had no site, no punches and no outages.
+- **Tests:** 4 unit tests in test_sweep_people.py; owner_decisions_41.spec.js.
+
+**Migration batch, as built (b3d5f7a9c1e4):**
+- **Versions:** departments, sites, entities, divisions, custom fields, journey templates, shifts, benefit plans and
+  contractors carry a version (`updated_at`). Their edit forms send it with If-Match. A save from an older copy (another
+  tab saved first) gets a 412: the form says someone else changed it, and the list reloads. Divisions have only the
+  on/off switch, so their version is checked through the API.
+- **One open record:** the database allows one waiting profile change per group, one open exit and one current
+  internship per person. Two tabs at once get the usual 409, never a duplicate or a 500. The migration skips an index
+  and prints a note if old duplicates exist; 5195 had none.
+- **Import batches:** they belong to the importing HR's company. Scoped HR see their company's batches; Group HR see all.
+- **Piece rates:** a production entry keeps the piece rate, target and incentive it was entered at, so a later rate
+  change doesn't rewrite past pay. Old entries got the rates in force on the day of the migration.
+- **Policies:** `hr_policies.is_active` is never null.
+- **Checked on Postgres:** upgrade, downgrade and upgrade again on a copy of the 5195 dump.
+- **Tests:** test_sweep_migrations_41.py (13 unit tests); sweep_versions_41.spec.js.
+
+### 36 C as built: the principal employer's wage check (2026-12-09, local, 5195 next)
+- **Wages tab** on /contract-labour: every contractor × site that had punches in a month, with its state: Not Run,
+  N With Findings, Not Certified or Certified.
+- **Wage sheet:** built from attendance (the contractor statement's pay calculation), or uploaded from the contractor's
+  Excel template. Bad rows are listed by row and column; good rows are kept.
+- **Checks per worker:**
+  - the minimum wage for the site's state and the worker's skill grade, per day or per month;
+  - overtime at double rate;
+  - deductions no more than 50 % of wages;
+  - net pay that adds up, within ₹1.
+- **Paid on time:** by the 7th of the next month, or the 10th for 1,000 or more workers.
+- **ECR and ESI:** the uploads are read by UAN or ESIC number and matched with the workers who punched at the site.
+  The check lists workers missing from the file, paid below the sheet, or without a number.
+- **Certify:** HR enters the paid date and attaches proof (the bank file or the signed wage register). The named
+  representative then certifies with name, designation, a confirmation tick and a drawn signature. A certified month is
+  locked: a change gets a 409.
+- **The bill:** a contractor's bill shows a red Compliance line listing what its month is missing: the PF challan, the
+  ESI challan, the ECR, or the wage check of a site. It only warns. To approve anyway, the HR Head (Full HR) writes a
+  reason, which is kept on the bill and in the audit log.
+- **Alert:** from the 12th, the daily check raises "Wage Check Due" for each site whose month isn't certified. It clears
+  itself once the month is certified.
+- **Rules:** If-Match on edits; year and month from 2020 to the current month; field errors; site scoping; every action
+  audited; files encrypted at rest.
+- **Data:** migration c6e8a0b2d4f5 adds `contract_wage_checks` (one per contractor × site × month),
+  `contract_statutory_files` (one ECR or ESI file per contractor and month, with the rows read and the line errors) and
+  `payee_bills.compliance_override`.
+- **Tests:** test_contract_wages_36c.py (12 unit tests); contract_wages_36c.spec.js.
+
+**38 C+D as built (2026-12-09, local, 5195 next):**
+- **Statutory presets:** the Leave Types tab has a Statutory Presets panel. HR picks a company and sees that country's
+  presets. One click adds a preset as an ordinary HR type, named in 10 languages and marked "Confirm With Your Advisor".
+  - **India:** maternity 26 weeks in calendar days, with 80 days worked in the last 12 months. It is 12 weeks from the
+    third child, for adoption and for a commissioning mother. Paternity 5 and bereavement 3 as company policy.
+  - **UAE:** maternity 60 days (45 full pay, then 15 half pay); paternity 5; bereavement 5 for a spouse, 3 for other family.
+  - **Saudi:** maternity 12 weeks, paternity 3, bereavement 5, marriage 5, and Hajj 15 days once in service after 2 years.
+  - **Limits:** a preset is added once per company, and only for a company in its country. A second company's copy gets a
+    code ending in _2.
+- **Eligibility on a type:**
+  - **Rules:** gender, minimum service, times in service, days worked in the last 12 months, and an event date (delivery,
+    birth, adoption, death or marriage) that must fall in a window around the leave.
+  - **Options:** a shorter entitlement chosen on the request. New types choose whether holidays inside the leave count;
+    the built-ins still count them.
+  - **Gender** only warns: the request goes to HR, who approves with a reason.
+  - **Other rules** refuse the request with field errors. HR filing for someone can go past a rule with a reason of 5 or
+    more characters.
+  - **Audit:** each override is logged as `leave_eligibility_override`, once when filed and once when approved.
+- **Screens:**
+  - **Request form:** shows the type's rules, the rules this person doesn't meet, the event date, the shorter-entitlement
+    choice and the calendar-day pay split.
+  - **Pending Approvals:** a Check chip on requests with warnings, and Approve Anyway asks for a reason.
+  - **History:** shows the event date.
+  - **Team Calendar tab:** colleagues' approved leave. A type hidden from the team shows as "On Leave", and reasons never
+    show.
+- **Channels:** WhatsApp lists and applies for any active type, named in the person's language, and asks for the event
+  date in all 10 languages. The AI has a `list_leave_types` tool, and `request_leave` takes the event date and the
+  shorter-entitlement reason.
+- **Fixed on the way:** rejecting a leave on WhatsApp lost the reason (wrong field name).
+- **Not yet:** Gulf pay tiers are stored and shown on the type, but payroll doesn't apply them yet, as decided.
+- **Data:** migration d8f0b2c4e6a7 adds the rule columns to `leave_types` (holidays, gender, min_service_days,
+  times_per_service, worked_days_12m, event, reduced_days, preset). It adds event_date, reduced_reason and eligibility
+  to `leave_requests`.
+- **Tests:** test_leave_presets_38cd.py (30 unit tests; full unit suite 2240 passed, 0 failed);
+  leave_presets_38cd.spec.js.
+
+### 36 D as built: registers and returns (2026-12-09, local, 5195 next)
+- **Registers tab** on /contract-labour: HR picks a site, a month and, if they want, one contractor.
+- **Format packs (12, kept as data in code):** Central OSH 2026, CLRA 1971 Central, and Maharashtra, Gujarat, Haryana,
+  Tamil Nadu and Karnataka, each under OSH and under CLRA.
+  - A pack holds each register's title, form, rule, law, language and columns.
+  - The site's rules and state choose its pack, and HR can pick another per site (If-Match, audited).
+  - CLRA packs follow the Central Rules forms (Forms XII to XXV). OSH packs carry no form numbers, as they weren't
+    confirmed.
+  - Every pack and every file says "Confirm with an advisor: this format was not checked against the Gazette".
+- **Registers, each in Excel and PDF:**
+  - Contractors, from the work orders at the site.
+  - Contract workers, with Aadhaar last 4 only.
+  - Muster roll: a code per day (P, HD, L, H, WO, A) and the days present.
+  - Wage register: in OSH packs, a wages-cum-muster roll. Its totals match the wage check.
+  - Deductions and fines, advances, and overtime (at double the hourly rate).
+  - A register with nothing in it prints a Nil line.
+- **Where wages come from:** the certified 36 C wage check when there is one, otherwise attendance. Each file says which.
+- **Wage slips:** one A5 page per worker in one PDF, or a single worker's slip, in English or Hindi. The Haryana packs
+  default to Hindi.
+- **Returns, prefilled to file by hand on Shram Suvidha:**
+  - the contractor's half-yearly return: days, the most workers on a day by men, women and others, man-days, overtime,
+    and wages and deductions by month;
+  - the principal employer's annual return: a table per contractor.
+  - Items the data doesn't hold, such as facilities, say "Fill by hand".
+- **Rules:**
+  - Excel cells drop control characters, and text starting with `=` `+` `-` `@` stays text.
+  - A future month or half-year is a 422.
+  - Another company's site is a 404.
+  - Every download and pack change is audited.
+- **Data:** migration e1a3c5e7f9b2 adds `locations.register_pack`.
+- **Tests:** test_contract_registers_36d.py (11 unit tests; full unit suite 2251 passed, 0 failed);
+  contract_registers_36d.spec.js.
+
+**On 5195 (2026-12-09 11:45): §41 batch, 36 C, 36 D, 38 C+D.** Backup 5195_before_41_36cd_38cd_20261209_1134.dump;
+migrations b3d5f7a9c1e4 → c6e8a0b2d4f5 → d8f0b2c4e6a7 → e1a3c5e7f9b2. Found while testing on 5195 (fixed):
+- Registers gave a 500 when a worker's joining day carried a time (datetime vs date); unit test added.
+- Uploading the paid proof right after saving the paid date gave a 412, because the screen still sent the old version.
+  Each save now hands its new version to the next step.
+- Proof labels are in Title Case.
+- The main bundle passed the offline cache limit (6.38 MB). Twelve big HR pages now load when first opened: Contract
+  Labour, Integrations, Compliance, Salary Benchmarks, Report Editor, Privacy Admin, Surveys Admin and Results,
+  Devices, Bulk Import, LLM Query and Workflow.
+- Test data fixes in the new specs: attendance inserted without `is_weekend`, overtime given to both workers, a month
+  assumed to have 31 days, and an Edit button found twice (phone card and table).
+- **Results (5195, 2026-12-09 13:30):**
+  - Unit: 2252 passed, 0 failed.
+  - Playwright: 700 tests; 699 passed in the full run. The one failure (shifts.spec sent a 16:00 check-out before
+    16:00, which the sweep's no-future-times rule refuses) was fixed in the spec and passes.
+  - Crawl: 852 visits with no 5xx, axe finding or leak. The one page error comes from Playwright's service-worker block
+    inside the resume PDF frame, not from the app.

@@ -232,8 +232,8 @@ def test_listing_scopes(db, admin, boss, alice, bob):
 
 # ── Sign-off and locks ───────────────────────────────────────────────────────
 
-def sign(db, actor, people, year=2026, month=10):
-    return ts.sign_off(ts.SignIn(year=year, month=month, employee_ids=[p.id for p in people]),
+def sign(db, actor, people, year=2026, month=10, confirm=False):
+    return ts.sign_off(ts.SignIn(year=year, month=month, employee_ids=[p.id for p in people], confirm_pending=confirm),
                        request=None, db=db, current_user=actor)
 
 
@@ -254,7 +254,7 @@ def test_only_an_ended_month_and_only_your_team(db, admin, boss, alice, bob):
 def test_a_signed_month_refuses_changes_until_hr_reopens(db, admin, boss, alice):
     day_log(db, alice, OCT20, login="10:00", logout="19:00")
     pending = ask(db, alice, day=OCT20, login="09:30")
-    sign(db, boss, [alice])
+    sign(db, boss, [alice], confirm=True)            # M5: signed although a correction waits
 
     edit = AttendanceDayEdit(employee_id=alice.id, date=OCT20, login_time="09:00", lunch_time=None, logout_time="19:00")
     for attempt in (
@@ -270,7 +270,7 @@ def test_a_signed_month_refuses_changes_until_hr_reopens(db, admin, boss, alice)
 
     row = next(r for r in attendance_router._day_rows(db, [alice], OCT20))
     assert row["locked"]
-    assert ts.reopen(ts.ReopenIn(year=2026, month=10, employee_ids=[alice.id]), request=None, db=db,
+    assert ts.reopen(ts.ReopenIn(year=2026, month=10, employee_ids=[alice.id], reason="Late correction"), request=None, db=db,
                      current_user=admin) == {"reopened": 1}
     assert decide(db, boss, pending["id"])["status"] == "approved"
 

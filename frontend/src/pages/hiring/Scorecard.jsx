@@ -83,6 +83,8 @@ function Header({ iv, back }) {
   )
 }
 
+const notStarted = (iv) => !!iv?.starts_at && new Date(iv.starts_at) > new Date()
+
 function Form({ data, readOnly }) {
   const qc = useQueryClient()
   const iv = data.interview
@@ -120,6 +122,7 @@ function Form({ data, readOnly }) {
         {readOnly && <Badge testid="scorecard-readonly"><Lock size={11} aria-hidden="true" /> Read-only</Badge>}
         {submitted && <Badge tone="green" testid="scorecard-submitted">Submitted {fmtWhen(submitted)}</Badge>}
       </div>
+      {!submitted && notStarted(iv) && <p className="text-sm text-slate-600" role="status" data-testid="scorecard-not-started">The scorecard opens when the interview starts ({iv.label}).</p>}
       {rows.length === 0 ? <p className="text-sm text-slate-500">This round has no criteria: give the overall mark and your recommendation.</p> : (
         <ol className="space-y-3">
           {rows.map((r, i) => (
@@ -188,7 +191,7 @@ export default function Scorecard({ my = false }) {
       <Header iv={d.interview} back={my ? '/my-interviews' : '/hiring/interviews'} />
       {d.read_only ? (
         <p className="card p-4 text-sm text-slate-600 flex items-center gap-2" role="status" data-testid="scorecard-readonly-note"><Lock size={15} aria-hidden="true" /> Read-only: only the interviewers on this interview (or HR) fill its scorecard.</p>
-      ) : <Form key={d.scorecard?.id ?? 'new'} data={d} readOnly={d.interview.status === 'cancelled'} />}
+      ) : <Form key={d.scorecard?.id ?? 'new'} data={d} readOnly={d.interview.status === 'cancelled' || !!d.scorecard?.submitted_at || notStarted(d.interview)} />}
       <Others cards={others} />
       {d.read_only && !others.length && <div className="card"><EmptyState icon={ClipboardCheck} testid="scorecard-none" title="No Scorecards Yet" text="No scorecard is submitted yet. They show here once the interviewers send them." /></div>}
     </div>

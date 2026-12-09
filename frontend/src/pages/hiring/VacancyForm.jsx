@@ -142,7 +142,7 @@ function Inner({ vacancy }) {
     focusFirstError()
   }
   const save = useMutation({
-    mutationFn: ({ andDraft }) => (id ? api.put(`/api/recruit/vacancies/${id}`, body()) : api.post('/api/recruit/vacancies', body()))
+    mutationFn: ({ andDraft }) => (id ? api.put(`/api/recruit/vacancies/${id}`, body(), { headers: vacancy?.updated_at ? { 'If-Match': `"${vacancy.updated_at}"` } : {} }) : api.post('/api/recruit/vacancies', body()))
       .then(async (r) => ({ saved: r.data, draft: andDraft ? await api.post(`/api/recruit/vacancies/${r.data.id}/draft`).then((d) => d.data).catch(() => null) : null })),
     onSuccess: ({ saved, draft }) => {
       qc.invalidateQueries({ queryKey: ['hiring'] })

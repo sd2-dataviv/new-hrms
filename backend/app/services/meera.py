@@ -1346,17 +1346,30 @@ def handover(tn: Turn, reason: str = "asked_person") -> None:
     tn.say(tn.tx("m_handover"))
 
 
-def faq(tn: Turn, text: str) -> None:
-    from app.models.helpdesk import HelpArticle, HelpCategory
+def public_hits(db: Session, question: str, limit: int = 3) -> list[dict]:
+    """2026-12-08 sweep: what a job seeker may be told: the live public job posts (title and description,
+    as on the careers page), never the staff help articles or HR policies."""
     from app.services import helpdesk
-    hits = []
-    for r in helpdesk.search(tn.db, text):
-        if r["kind"] != "article":
+    words = set(helpdesk._words(question))
+    if not words:
+        return []
+    scored = []
+    for v in (db.query(Vacancy).execution_options(skip_scope=True)
+              .filter(Vacancy.status == "open", Vacancy.is_public == True)):  # noqa: E712
+        if not careers.is_live(v):
             continue
-        art = tn.db.get(HelpArticle, r["id"])
-        cat = tn.db.get(HelpCategory, art.category_id) if art and art.category_id else None
-        if cat is None or not getattr(cat, "confidential", False):
-            hits.append(r)
+        tw, bw = helpdesk._words(v.title), helpdesk._words(v.description or "")
+        score = 3 * sum(1 for w in words if w in tw) + sum(1 for w in words if w in bw)
+        if score:
+            body = v.description or v.title
+            scored.append((score, {"kind": "job", "id": v.id, "title": v.title, "text": body,
+                                   "snippet": helpdesk._snippet(body, words)}))
+    scored.sort(key=lambda x: -x[0])
+    return [r for _, r in scored[:limit]]
+
+
+def faq(tn: Turn, text: str) -> None:
+    hits = public_hits(tn.db, text)
     if hits:
         ans = faq_answer(tn.db, text, hits, tn.lang)
         tn.say(ans or tn.tx("m_faq", title=hits[0]["title"], snippet=hits[0]["snippet"]))

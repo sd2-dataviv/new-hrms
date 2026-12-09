@@ -49,10 +49,11 @@ def day_value(st: attendance_status.DayStatus, policy: Policy, day) -> tuple[flo
       half-day leave                                0.5 for the leave (unpaid: 0) + 0.5 if the
                                                     other half was worked (late: less the cut)
       absent / unpaid leave / not yet               0
+      38 B: a leave day of a type that pays a share (half pay, tiers): that share
     """
     late_cut = min(1.0, max(0.0, settings.LATE_DEDUCTION_HOURS) / shift_hours(policy, day))
     if st.half_leave:
-        leave_part = 0.0 if st.leave == attendance_status.UNPAID_LEAVE else 0.5
+        leave_part = 0.5 * attendance_status.pay_share(st)
         if st.status in ("present", "late"):
             cut = min(0.5, late_cut) if st.status == "late" else 0.0
             return leave_part + 0.5 - cut, cut
@@ -61,6 +62,9 @@ def day_value(st: attendance_status.DayStatus, policy: Policy, day) -> tuple[flo
         return 1.0 - late_cut, late_cut
     if st.status == "half_day":
         return 0.5, 0.0
+    share = getattr(st.leave, "share", None)
+    if share is not None and st.status == st.leave:
+        return float(share), 0.0
     if st.status in FULL_PAY:
         return 1.0, 0.0
     return 0.0, 0.0             # absent, unpaid_leave, upcoming, not_checked_in

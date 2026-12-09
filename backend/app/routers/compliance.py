@@ -20,9 +20,10 @@ a scoped HR Head sees only their people (org_scope).
 import calendar
 import csv
 import io
+import math
 import os
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -69,13 +70,34 @@ def _xlsx(data: bytes, name: str) -> Response:
 
 # ─────────────────────────────────────────────────────────────── minimum wages
 
+MW_MONTHLY = (1_000, 1_000_000)                            # a month's minimum, in rupees
+MW_DAILY = (50, 50_000)
+
+
+def _mw_from(v: date | None) -> date | None:
+    today = date.today()
+    if v is not None and not today - timedelta(days=3653) <= v <= today + timedelta(days=366):
+        raise ValueError("Within the last 10 years or the next year")
+    return v
+
+
+def _mw_daily(v: float | None, info) -> float | None:
+    m = info.data.get("monthly")
+    if v and m and v > m:
+        raise ValueError("The daily minimum is more than the monthly one: check them")
+    return v
+
+
 class MinWageIn(BaseModel):
     state: str = Field(..., min_length=2, max_length=40)
     skill_grade: Literal["unskilled", "semi_skilled", "skilled", "highly_skilled"]
-    monthly: Optional[float] = Field(None, gt=0)
-    daily: Optional[float] = Field(None, gt=0)
+    monthly: Optional[float] = Field(None, ge=MW_MONTHLY[0], le=MW_MONTHLY[1], allow_inf_nan=False)
+    daily: Optional[float] = Field(None, ge=MW_DAILY[0], le=MW_DAILY[1], allow_inf_nan=False)
     effective_from: date
     notes: Optional[str] = Field(None, max_length=200)
+
+    check_from = field_validator("effective_from")(_mw_from)
+    check_daily = field_validator("daily")(_mw_daily)
 
     @model_validator(mode="after")
     def one_amount(self):
@@ -85,10 +107,13 @@ class MinWageIn(BaseModel):
 
 
 class MinWageUpdate(BaseModel):
-    monthly: Optional[float] = Field(None, gt=0)
-    daily: Optional[float] = Field(None, gt=0)
+    monthly: Optional[float] = Field(None, ge=MW_MONTHLY[0], le=MW_MONTHLY[1], allow_inf_nan=False)
+    daily: Optional[float] = Field(None, ge=MW_DAILY[0], le=MW_DAILY[1], allow_inf_nan=False)
     effective_from: Optional[date] = None
     notes: Optional[str] = Field(None, max_length=200)
+
+    check_from = field_validator("effective_from")(_mw_from)
+    check_daily = field_validator("daily")(_mw_daily)
 
 
 def _mw_view(m: MinimumWage) -> dict:
@@ -106,7 +131,11 @@ def list_min_wages(db: Session = Depends(get_db), _: Employee = Depends(require_
 @router.post("/minimum-wages", status_code=201)
 def add_min_wage(payload: MinWageIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):   # Stage 3: pay set-up
-    state = payload.state.strip()
+    state, known = india_compliance.state_name(payload.state)
+    from app.models.location import Location             # or the state one of the company's sites is in
+    if not state or not (known or db.query(Location.id).filter(Location.state.ilike(state)).first()):
+        raise HTTPException(422, [{"loc": ["body", "state"], "type": "value_error",
+                                   "msg": "An Indian state or union territory (e.g. Maharashtra or MH), or a state your sites are in"}])
     if db.query(MinimumWage).filter(MinimumWage.state.ilike(state), MinimumWage.skill_grade == payload.skill_grade,
                                     MinimumWage.effective_from == payload.effective_from).first():
         raise HTTPException(409, f"{state} already has a {payload.skill_grade} minimum from {payload.effective_from}")
@@ -130,6 +159,10 @@ def update_min_wage(mw_id: int, payload: MinWageUpdate, request: Request, db: Se
         setattr(m, k, v)
     if not m.monthly and not m.daily:
         raise HTTPException(400, "Give the monthly or the daily minimum")
+    if m.monthly and m.daily and m.daily > m.monthly:
+        db.rollback()
+        raise HTTPException(422, [{"loc": ["body", "daily"], "type": "value_error",
+                                   "msg": "The daily minimum is more than the monthly one: check them"}])
     db.commit()
     log_action(db, "minimum_wage_updated", current_user.id, _mw_view(m), request=request,
                resource_type="minimum_wage", resource_id=m.id)
@@ -155,13 +188,20 @@ def delete_min_wage(mw_id: int, request: Request, db: Session = Depends(get_db),
 def _num(v, what: str, allow_none: bool = False) -> float | None:
     if v is None and allow_none:
         return None
-    if not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0:
-        raise HTTPException(400, f"{what}: a number, 0 or more")
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v <= RATE_MAX:
+        raise HTTPException(400, f"{what}: a number from 0 to {RATE_MAX:,}")
     return v
 
 
+RATE_MAX = 100_000_000                                   # any amount or wage limit in a rate table
+
+
+def _amt(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= RATE_MAX
+
+
 def _months(v, what: str) -> list[int]:
-    if not isinstance(v, list) or not v or any(not isinstance(m, int) or m not in range(1, 13) for m in v):
+    if not isinstance(v, list) or not v or any(not isinstance(m, int) or isinstance(m, bool) or m not in range(1, 13) for m in v):
         raise HTTPException(400, f"{what}: the months, e.g. [6, 12]")
     return sorted(set(v))
 
@@ -172,17 +212,19 @@ def _slabs(slabs, what: str = "slabs") -> list[dict]:
                                  '{"upto": null, "amount": 200, "february": 300}]')
     clean, tops = [], 0
     for s in slabs:
+        if not isinstance(s, dict):
+            raise HTTPException(400, f'{what}: each slab is like {{"upto": 7500, "amount": 0}}')
         upto, amount = s.get("upto"), s.get("amount")
         if upto is None:
             tops += 1
-        elif not isinstance(upto, (int, float)) or upto < 0:
+        elif not _amt(upto):
             raise HTTPException(400, "Each slab's 'upto' is a monthly gross (or null for the top slab)")
-        if not isinstance(amount, (int, float)) or amount < 0:
+        if not _amt(amount):
             raise HTTPException(400, "Each slab needs an amount, 0 or more")
         special = {}
         for key in ("february", "march"):                   # a different amount in that month
             v = s.get(key)
-            if v is not None and (not isinstance(v, (int, float)) or v < 0):
+            if v is not None and not _amt(v):
                 raise HTTPException(400, f"{key}: the amount in {key.title()}, 0 or more")
             if v is not None:
                 special[key] = v
@@ -200,7 +242,7 @@ def _check_rate_data(kind: str, data: dict) -> dict:
     extra = {}
     if data.get("due_day") is not None:
         d = data["due_day"]
-        if not isinstance(d, int) or not 1 <= d <= 28:
+        if not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 28:
             raise HTTPException(400, "due_day: the day of the next month it is paid by, 1-28")
         extra["due_day"] = d
     if data.get("none"):
@@ -219,6 +261,8 @@ def _check_rate_data(kind: str, data: dict) -> dict:
         elif period != "monthly":
             out["months"] = _months(data.get("months") or ([9, 3] if period == "half_yearly" else [3]), "months")
         ex = []
+        if not isinstance(data.get("exemptions") or [], list):
+            raise HTTPException(400, "exemptions: a list, e.g. [\"disability\"]")
         for x in data.get("exemptions") or []:
             base = str(x).split(":")[0]
             if base not in EXEMPTIONS:
@@ -231,6 +275,8 @@ def _check_rate_data(kind: str, data: dict) -> dict:
     if data.get("covered_wages_upto") is not None:
         out["covered_wages_upto"] = _num(data["covered_wages_upto"], "covered_wages_upto")
     if data.get("tiers"):
+        if not isinstance(data["tiers"], list) or not all(isinstance(t, dict) for t in data["tiers"]):
+            raise HTTPException(400, 'LWF tiers: a list like [{"wages_upto": null, "employee": 12, "employer": 36}]')
         tiers, tops = [], 0
         for t in data["tiers"]:
             up = _num(t.get("wages_upto"), "wages_upto", allow_none=True)
@@ -251,7 +297,7 @@ def _check_rate_data(kind: str, data: dict) -> dict:
             out["employer_multiple"] = _num(data.get("employer_multiple") or 1, "employer_multiple")
         return out
     emp, er = data.get("employee"), data.get("employer")
-    if not all(isinstance(x, (int, float)) and x >= 0 for x in (emp, er)):
+    if not all(_amt(x) for x in (emp, er)):
         raise HTTPException(400, "LWF needs the employee and employer amounts")
     return {**out, "employee": emp, "employer": er}
 
@@ -544,10 +590,18 @@ def put_statutory(employee_id: int, payload: StatutoryIn, request: Request, db: 
         s = EmployeeStatutory(employee_id=employee_id, payment_mode="bank")
         db.add(s)
     changes = payload.model_dump(exclude_unset=True)
+    bank_keys = ("bank_account", "bank_ifsc", "iban", "bank_routing_code", "payment_mode")
+    moved = [k for k in bank_keys if k in changes and changes[k] != getattr(s, k, None)
+             and not (k == "payment_mode" and changes[k] is None)]
+    if moved and employee_id == current_user.id:
+        raise HTTPException(403, "Your own bank details: another pay HR person changes them")
+    before = {k: _mask(getattr(s, k, None)) if k != "payment_mode" else getattr(s, k, None) for k in moved}
     for k, v in changes.items():
         if k == "payment_mode" and v is None:
             continue
         setattr(s, k, v)
+    if moved:
+        s.bank_changed_at = datetime.utcnow()               # payouts flag a recent bank change
     if changes.get("uan"):
         clash = (db.query(EmployeeStatutory).execution_options(skip_scope=True)
                  .filter(EmployeeStatutory.uan == changes["uan"], EmployeeStatutory.employee_id != employee_id).first())
@@ -555,8 +609,11 @@ def put_statutory(employee_id: int, payload: StatutoryIn, request: Request, db: 
             raise HTTPException(409, "Another employee already has this UAN")
     db.commit()
     db.refresh(s)
-    log_action(db, "statutory_details_updated", current_user.id,
-               {"employee_id": employee_id, "fields": sorted(changes)}, request=request,
+    detail = {"employee_id": employee_id, "fields": sorted(changes)}
+    if moved:
+        detail["bank"] = {k: {"from": before[k], "to": _mask(getattr(s, k, None)) if k != "payment_mode" else getattr(s, k, None)}
+                          for k in moved}
+    log_action(db, "statutory_details_updated", current_user.id, detail, request=request,
                resource_type="employee", resource_id=employee_id)
     return _stat_view(s, employee_id, full=True)
 
@@ -835,11 +892,14 @@ async def upload_challan(request: Request, agency_id: int = Form(...), year: int
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in ALLOWED_EXT:
         raise HTTPException(400, "Upload the challan as PDF, JPG or PNG")
-    data = await file.read()
+    data = await file.read(MAX_SIZE_BYTES + 1)
     if len(data) > MAX_SIZE_BYTES:
         raise HTTPException(400, "File size must be under 5 MB")
-    if amount is not None and amount < 0:
-        raise HTTPException(400, "Amount can't be negative")
+    from app.routers.dues import file_kind
+    if file_kind(data) is None:                               # by content, not the name
+        raise HTTPException(400, "Upload the challan as PDF, JPG or PNG")
+    if amount is not None and (not math.isfinite(amount) or amount < 0 or amount > 10_000_000_000):
+        raise HTTPException(400, "The amount: 0 to 10,00,00,00,000")
     path = os.path.join(_challan_dir(), f"{agency_id}_{year}{month:02d}_{kind}_{datetime.utcnow():%Y%m%d%H%M%S}{ext}")
     from app.services import filestore            # 28 O: encrypted at rest
     filestore.write(path, data)
@@ -891,8 +951,8 @@ def delete_challan(challan_id: int, request: Request, db: Session = Depends(get_
 class LoanIn(BaseModel):
     employee_id: int
     kind: Literal["advance", "loan"] = "advance"
-    amount: float = Field(gt=0)
-    instalment: float = Field(gt=0)
+    amount: float = Field(gt=0, le=100_000_000, allow_inf_nan=False)
+    instalment: float = Field(gt=0, le=100_000_000, allow_inf_nan=False)
     start_year: int = Field(ge=2000, le=2100)
     start_month: int = Field(ge=1, le=12)
     reason: Optional[str] = Field(None, max_length=300)
@@ -966,7 +1026,7 @@ class DeductionIn(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
     kind: Literal["canteen", "uniform", "fine", "damage", "other"]
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, le=10_000_000, allow_inf_nan=False)
     note: Optional[str] = Field(None, max_length=300)
 
     @model_validator(mode="after")
@@ -1031,7 +1091,7 @@ def delete_deduction(deduction_id: int, request: Request, db: Session = Depends(
 
 class ExtraItem(BaseModel):
     label: str = Field(..., min_length=2, max_length=120)
-    amount: float
+    amount: float = Field(..., ge=-100_000_000, le=100_000_000, allow_inf_nan=False)
 
 
 class SettlementIn(BaseModel):
@@ -1048,6 +1108,13 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
     rules = india_compliance.rules_of(ent)
     currency = ent.currency if ent else "INR"
     lwd = p.last_working_day
+    joined = india_compliance.to_date(emp.join_date)
+    if joined and lwd < joined:
+        raise HTTPException(422, [{"loc": ["body", "last_working_day"], "type": "value_error",
+                                   "msg": f"Before they joined ({joined:%d %b %Y})"}])
+    if lwd > date.today() + timedelta(days=366):
+        raise HTTPException(422, [{"loc": ["body", "last_working_day"], "type": "value_error",
+                                   "msg": "More than a year ahead: check the date"}])
     items, warnings = [], []
 
     paid = (db.query(PayrollRecord).filter(PayrollRecord.employee_id == emp.id, PayrollRecord.year == lwd.year,
@@ -1125,6 +1192,14 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
     return items, warnings, currency
 
 
+def _total(items: list[dict]) -> float:
+    bad = [i["label"] for i in items if not math.isfinite(float(i.get("amount") or 0)) or abs(float(i.get("amount") or 0)) > 1e10]
+    total = round(sum(float(i.get("amount") or 0) for i in items), 2)
+    if bad or not math.isfinite(total):
+        raise HTTPException(422, f"Out of range: {', '.join(bad[:3]) or 'the total'}. Check the loans, items and pay set-up")
+    return total
+
+
 def _settlement_view(s: FinalSettlement, warnings: list | None = None) -> dict:
     return {"id": s.id, "employee_id": s.employee_id, "employee_name": s.employee.name if s.employee else None,
             "last_working_day": s.last_working_day.isoformat(), "reason": s.reason, "items": s.items,
@@ -1145,7 +1220,7 @@ def preview_settlement(payload: SettlementIn, db: Session = Depends(get_db), _: 
     emp = _emp_or_404(db, payload.employee_id)
     items, warnings, currency = _settlement(db, emp, payload)
     return {"employee_id": emp.id, "employee_name": emp.name, "items": items, "warnings": warnings,
-            "currency": currency, "total": round(sum(i["amount"] for i in items), 2)}
+            "currency": currency, "total": _total(items)}
 
 
 @router.post("/settlements", status_code=201)
@@ -1156,13 +1231,14 @@ def save_settlement(payload: SettlementIn, request: Request, db: Session = Depen
                                         FinalSettlement.status == "approved").first():
         raise HTTPException(409, f"{emp.name}'s full & final is already approved")
     items, warnings, currency = _settlement(db, emp, payload)
+    total = _total(items)
     s = db.query(FinalSettlement).filter(FinalSettlement.employee_id == emp.id,
                                          FinalSettlement.status == "draft").first()
     if s is None:
         s = FinalSettlement(employee_id=emp.id, created_by=current_user.id, status="draft")
         db.add(s)
     s.last_working_day, s.reason, s.items, s.currency = payload.last_working_day, payload.reason, items, currency
-    s.total = round(sum(i["amount"] for i in items), 2)
+    s.total = total
     s.notes = (payload.notes or "").strip() or None
     db.commit()
     db.refresh(s)

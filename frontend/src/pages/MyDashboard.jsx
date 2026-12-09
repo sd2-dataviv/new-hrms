@@ -24,6 +24,7 @@ import { focusFirstError } from '../services/validate'
 import { CustomFieldInputs, customPayload, useCustomFields } from '../components/CustomFields'
 import { myPoliciesQuery } from '../components/vaultCommon'
 import { useI18n } from '../i18n'
+import { leaveTypeName, useLeaveTypeNames } from '../services/leaveTypes'
 
 /* Phase 14 D: policies waiting to be accepted, and my documents expiring (or expired) */
 function VaultNudges() {
@@ -141,7 +142,8 @@ function MyDetails() {
 }
 
 export default function MyDashboard() {
-  const { t, fmtDate } = useI18n()
+  const { t, fmtDate, lang } = useI18n()
+  const typeNames = useLeaveTypeNames()     // 38 A: HR's own types
   const { data: summary, isLoading } = useQuery({
     queryKey: ['my-summary'],
     queryFn: async () => (await api.get('/api/analytics/me/summary')).data,
@@ -158,7 +160,7 @@ export default function MyDashboard() {
   const { employee, attendance, leave, period, pending_leave_requests } = summary
   // "YYYY-MM" -> month name in the current language
   const monthLabel = (ym, month = 'short') => fmtDate(`${ym}-01`, { month, year: 'numeric' })
-  const leaveName = (code) => { const k = `dash.lt.${code}`; const s = t(k); return s === k ? code : s }
+  const leaveName = (code) => { const k = `dash.lt.${code}`; const s = t(k); return s === k ? leaveTypeName(t, lang, typeNames[code], code) : s }
 
   return (
     <div className="space-y-6">
@@ -249,6 +251,9 @@ export default function MyDashboard() {
             {leave.by_type.map((b) => (
               <div key={b.leave_type} className="border border-slate-100 rounded-lg p-4">
                 <p className="text-xs uppercase tracking-wide text-slate-400 mb-1 truncate" title={leaveName(b.leave_type)}>{leaveName(b.leave_type)}</p>
+                {b.active === false && (
+                  <p className="text-[11px] text-slate-500 -mt-0.5 mb-1" data-testid={`dash-leave-off-${b.leave_type}`}>{t('lv.switched_off')}</p>
+                )}
                 <p className="text-xl font-semibold text-slate-900">
                   {b.remaining}
                   <span className="text-sm font-normal text-slate-400"> {t('dash.days_left', { total: b.total })}</span>

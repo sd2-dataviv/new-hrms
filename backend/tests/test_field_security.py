@@ -92,7 +92,9 @@ def test_can_see_per_role(db, people):
         assert fs.can_see(db, people["auditor"], f, ravi.id)
         assert fs.can_see(db, people["payroll"], f, ravi.id)
         assert fs.can_see(db, ravi, f, ravi.id)                       # the person themselves
-        assert not fs.can_see(db, people["boss"], f, ravi.id)         # managers: nothing sensitive of the team
+        if f != "phone":
+            assert not fs.can_see(db, people["boss"], f, ravi.id)     # managers: nothing sensitive of the team
+    assert fs.can_see(db, people["boss"], "phone", ravi.id)            # but their direct report's phone (policy)
     for f in ("monthly_salary", "pay_rate", "bank_account", "iban", "bank_ifsc", "pan", "uan", "esic_ip"):
         assert not fs.can_see(db, people["assistant"], f, ravi.id)
     for f in ("date_of_birth", "address", "phone", "id_number"):

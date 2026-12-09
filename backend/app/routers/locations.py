@@ -14,8 +14,8 @@ they were recorded as that office's local time when they happened.
 The geofence (services/geofence.py) starts "off" everywhere; turning it on
 (lenient or strict) needs the site's centre first.
 """
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from typing import Literal
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin
+from app.core.versioning import check_version, version_of
 from app.models.employee import Employee
 from app.models.location import Location
 from app.models.org import LegalEntity
@@ -81,6 +82,19 @@ def _apply_geofence(loc: Location, data: dict) -> None:
                             detail="Set the site's position on the map before turning the geofence on")
 
 
+def _site_name(v):
+    """Trimmed, single spaces, not blank, not a spreadsheet formula."""
+    import re
+
+    from app.schemas.employee import check_plain
+    if v is None:
+        return v
+    v = re.sub(r"\s+", " ", str(v)).strip()
+    if not v:
+        raise ValueError("A name")
+    return check_plain(v)
+
+
 class LocationIn(GeofenceFields):
     name: str = Field(min_length=1, max_length=100)
     timezone: str
@@ -93,6 +107,11 @@ class LocationIn(GeofenceFields):
     @classmethod
     def validate_timezone(cls, v):
         return _check_tz(v)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v):
+        return _site_name(v)
 
 
 class LocationUpdate(GeofenceFields):
@@ -108,6 +127,11 @@ class LocationUpdate(GeofenceFields):
     @classmethod
     def validate_timezone(cls, v):
         return _check_tz(v)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v):
+        return _site_name(v)
 
 
 def _entity_for(db: Session, entity_id: int | None) -> int | None:
@@ -151,6 +175,7 @@ def _serialise(db: Session, loc: Location) -> dict:
         "entity": _entity_name(db, loc.entity_id),
         "state": loc.state,
         "is_factory": bool(loc.is_factory),
+        "version": version_of(loc),
     }
 
 
@@ -210,10 +235,12 @@ def create_location(payload: LocationIn, request: Request, db: Session = Depends
 
 @router.put("/{location_id}")
 def update_location(location_id: int, payload: LocationUpdate, request: Request,
-                    db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+                    db: Session = Depends(get_db), current_user: Employee = Depends(require_admin),
+                    if_match: Optional[str] = Header(None, alias="If-Match")):
     loc = db.query(Location).filter(Location.id == location_id).first()
     if not loc:
         raise HTTPException(status_code=404, detail="Location not found")
+    check_version(loc, if_match, f"The site {loc.name}")
     data = payload.model_dump(exclude_unset=True)
     before = {"name": loc.name, "timezone": loc.timezone, "is_default": loc.is_default, "is_active": loc.is_active,
               **{k: getattr(loc, k) for k in GEO_KEYS}}

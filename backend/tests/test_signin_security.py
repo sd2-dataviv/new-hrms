@@ -316,7 +316,9 @@ def test_five_wrong_tries_lock_for_fifteen_minutes(client, db, clock, sent):  # 
     hr = person(db, "Lock HR", role="admin")
     emp = person(db, "Locky")
     for i in range(4):
+        clock.advance(seconds=10)                                         # 2026-12-08: the delay after 3 wrong tries
         assert login(client, emp, password=f"wrong-{i}-pass").status_code == 401
+    clock.advance(seconds=10)
     fifth = login(client, emp, password="wrong-5-pass")
     assert fifth.status_code == 423 and "15 more minutes" in fifth.json()["detail"]
     assert login(client, emp).status_code == 423                         # the right password too
@@ -330,7 +332,9 @@ def test_five_wrong_tries_lock_for_fifteen_minutes(client, db, clock, sent):  # 
     assert login(client, emp).status_code == 200                          # unlocked after the time
     # a success clears the count: 4 more mistakes don't lock
     for i in range(4):
+        clock.advance(seconds=10)
         login(client, emp, password=f"oops-{i}-again")
+    clock.advance(seconds=10)
     assert login(client, emp).status_code == 200
     reasons = [e.reason for e in db.query(LoginEvent).filter_by(employee_id=emp.id, ok=False)]
     assert reasons.count("locked_now") == 1 and "locked" in reasons and "wrong_password" in reasons
@@ -344,7 +348,9 @@ def test_wrong_codes_count_towards_the_lock_and_hr_can_unlock(client, db, clock)
     tok = login(client, emp).json()["mfa_token"]
     wrong = "000000" if clock.code(secret) != "000000" else "111111"
     for _ in range(4):
+        clock.advance(seconds=10)
         assert client.post("/api/auth/mfa/verify", json={"mfa_token": tok, "code": wrong}).status_code == 422
+    clock.advance(seconds=10)
     assert client.post("/api/auth/mfa/verify", json={"mfa_token": tok, "code": wrong}).status_code == 423
     assert login(client, emp).status_code == 423
     clock.advance(seconds=60)
@@ -426,10 +432,11 @@ def test_sessions_list_and_sign_out_one_or_all(client, db):  # noqa: F811
     assert client.post("/api/auth/refresh", json={"refresh_token": a["refresh_token"]}).status_code == 200
 
 
-def test_sign_in_history_shows_the_last_twenty(client, db):  # noqa: F811
+def test_sign_in_history_shows_the_last_twenty(client, db, clock):  # noqa: F811
     emp = person(db, "History")
     for i in range(3):
         login(client, emp, password=f"nope-{i}-nope")
+    clock.advance(seconds=10)
     t = None
     for _ in range(20):
         t = login(client, emp).json()

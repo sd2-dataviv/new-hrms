@@ -32,6 +32,18 @@ def month_range(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
 
 
+def rates_of(e: ProductionEntry) -> tuple:
+    """(rate, target a day, incentive rate) stored on the entry; the operation's live ones for old entries."""
+    if e.rate is not None:
+        return e.rate, e.target_per_day, e.incentive_rate
+    r = e.piece_rate
+    return r.rate, r.target_per_day, r.incentive_rate
+
+
+def snapshot_rates(e: ProductionEntry, r) -> None:
+    e.rate, e.target_per_day, e.incentive_rate = r.rate, r.target_per_day, r.incentive_rate
+
+
 def production_pay(db: Session, employee: Employee, year: int, month: int) -> tuple[float, list[dict]]:
     """(amount, [{"code", "name", "good", "rejected", "pay"}]) for the month, per operation."""
     first, last = month_range(year, month)
@@ -42,10 +54,11 @@ def production_pay(db: Session, employee: Employee, year: int, month: int) -> tu
                       ProductionEntry.date <= last)):
         r = e.piece_rate
         good = max(0.0, float(e.quantity or 0))
+        rate, target, extra = rates_of(e)
         if piece:
-            pay = good * float(r.rate or 0)
-        elif r.target_per_day and r.incentive_rate:
-            pay = max(0.0, good - float(r.target_per_day)) * float(r.incentive_rate)
+            pay = good * float(rate or 0)
+        elif target and extra:
+            pay = max(0.0, good - float(target)) * float(extra)
         else:
             pay = 0.0
         row = by_op.setdefault(r.id, {"code": r.code, "name": r.name, "good": 0.0, "rejected": 0.0, "pay": 0.0})

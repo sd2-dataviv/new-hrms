@@ -91,7 +91,7 @@ export default function Reviews() {
                 onChange={(e) => { setForm({ ...form, employee_id: e.target.value }); setErrors((x) => ({ ...x, employee_id: '' })) }}
                 required
                 placeholder="Select employee…"
-                optionLabel={(e) => `${e.name} — ${e.department}`}
+                optionLabel={(e) => (e.department ? `${e.name} — ${e.department}` : e.name)}
                 {...invalidProps('rv-employee', errors.employee_id)}
               />
               <FieldError id="rv-employee-error" text={errors.employee_id} />
@@ -129,7 +129,7 @@ export default function Reviews() {
                     }`}
                   >
                     {p}
-                    <span className="hidden sm:inline ml-1 opacity-70">({PERIOD_LABELS[p]})</span>
+                    <span className="hidden sm:inline ml-1 opacity-90 font-normal">({PERIOD_LABELS[p]})</span>
                   </button>
                 ))}
               </div>

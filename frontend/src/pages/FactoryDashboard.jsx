@@ -47,7 +47,7 @@ function PeopleList({ testId, title, rows, withTime }) {
     <section className="card" data-testid={testId}>
       <h3 className="px-4 pt-4 pb-2 font-semibold text-slate-800">{title} <span className="text-sm font-normal text-slate-400">({rows.length})</span></h3>
       {rows.length === 0 ? <p className="px-4 pb-4 text-sm text-slate-400">No one</p> : (
-        <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+        <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto" tabIndex={0} aria-label={title}>
           {rows.map((r) => (
             <li key={r.employee_id} className="flex items-center gap-3 px-4 py-2 text-sm">
               <span className="flex-1 min-w-0 truncate font-medium text-slate-900" title={r.name}>{r.name}</span>

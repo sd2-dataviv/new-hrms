@@ -155,6 +155,19 @@ def hr_heads(db: Session) -> list[Employee]:
     return db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True).all()  # noqa: E712
 
 
+def hr_for(db: Session, emp: Employee | None, cache: dict | None = None) -> list[int]:
+    """The HR whose companies cover this person (all HR for a joiner not yet an employee)."""
+    from app.services import org_scope
+    if emp is None:
+        return [h.id for h in hr_heads(db)]
+    if cache is not None and emp.id in cache:
+        return cache[emp.id]
+    ids = org_scope.hr_covering(db, emp)
+    if cache is not None:
+        cache[emp.id] = ids
+    return ids
+
+
 def resolve(db: Session, owner: str, person: Employee | None, journey: Journey) -> int | None:
     """Who does an `owner` step for this person. None: HR's shared queue."""
     if person is None:
@@ -434,7 +447,7 @@ def run_daily(db: Session, today: date | None = None) -> dict:
     out = {"auto": 0, "reminders": 0, "escalations": 0}
     rows = (db.query(JourneyTask).join(Journey).filter(Journey.status == "active", JourneyTask.status == "open",
                                                        JourneyTask.due_date <= today).all())
-    heads = hr_heads(db)
+    cache: dict = {}
     for t in rows:
         try:
             if t.type in AUTO_TYPES:
@@ -446,13 +459,13 @@ def run_daily(db: Session, today: date | None = None) -> dict:
             who = t.journey.subject_name or "a joiner"
             link = f"/journeys/{t.journey_id}"
             if t.due_date == today and t.reminded < 1:
-                for pid in ([t.assignee_id] if t.assignee_id else [h.id for h in heads]):
+                for pid in ([t.assignee_id] if t.assignee_id else hr_for(db, t.journey.employee, cache)):
                     notify(db, pid, title="Task due today", message=f"{t.title} for {who}.", category="task",
                            link=link, commit=False)
                 t.reminded = 1
                 out["reminders"] += 1
             elif t.due_date < today and t.reminded < 2:
-                targets = {h.id for h in heads}
+                targets = set(hr_for(db, t.journey.employee, cache))
                 if t.assignee_id:
                     targets.add(t.assignee_id)
                     a = db.get(Employee, t.assignee_id)
@@ -510,7 +523,8 @@ def journey_view(j: Journey, with_tasks: bool = True) -> dict:
 
 def template_view(t: JourneyTemplate) -> dict:
     return {"id": t.id, "kind": t.kind, "name": t.name, "description": t.description, "conditions": t.conditions or {},
-            "is_active": t.is_active, "steps": [step_view(s) for s in t.steps]}
+            "is_active": t.is_active, "steps": [step_view(s) for s in t.steps],
+            "version": t.updated_at.isoformat() if t.updated_at else None}
 
 
 def step_view(s: JourneyStep) -> dict:

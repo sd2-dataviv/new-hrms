@@ -68,6 +68,9 @@ test('an auditor reads but cannot change', async () => {
 })
 
 test('HR publishes a notice; a worker agrees on a phone and is not asked again', async ({ browser }) => {
+  for (const n of (await (await admin.get('/api/privacy/notices')).json()).notices.filter((x) => x.status === 'draft')) {
+    await admin.delete(`/api/privacy/notices/${n.id}`)                    // one open draft at a time
+  }
   const d = await admin.post('/api/privacy/notices', { data: {} })
   expect(d.status(), await d.text()).toBe(201)
   noticeId = (await d.json()).id

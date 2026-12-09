@@ -238,13 +238,12 @@ def ask(db: Session, emp: Employee, amount, reason: str | None, request=None) ->
 
 
 def _tell_hr(db: Session, emp: Employee, a: SalaryAdvance) -> None:
-    from app.core.dependencies import hr_area_allowed
     from app.services.notification_service import notify
     try:
-        for hr in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True):  # noqa: E712
-            if hr.id != emp.id and hr_area_allowed(hr, "pay"):
-                notify(db, hr.id, title="Salary advance asked", message=f"{emp.name} asked for {_money(a)}.",
-                       category="payroll", link="/payroll?tab=advances")
+        from app.services.org_scope import hr_covering
+        for hid in hr_covering(db, emp, "pay"):              # only pay HR of the person's company
+            notify(db, hid, title="Salary advance asked", message=f"{emp.name} asked for {_money(a)}.",
+                   category="payroll", link="/payroll?tab=advances")
         if emp.reporting_manager_id:                         # decision 3: the manager is told
             notify(db, emp.reporting_manager_id, title="Salary advance asked",
                    message=f"{emp.name} asked for a salary advance of {_money(a)}.", category="payroll")

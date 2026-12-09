@@ -80,17 +80,25 @@ class AISettingsIn(BaseModel):
 @router.put("/settings")
 def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
+    # 2026-12-08 sweep: every question and answer goes to this server: full Group HR only
+    from app.core.dependencies import ensure_may_manage_hr_access
+    ensure_may_manage_hr_access(current_user, db, request, reason="ai_settings")
     url = payload.url.strip().rstrip("/") if payload.url is not None else None
     if url and not url.startswith(("http://", "https://")):
         raise HTTPException(400, "The AI server address must start with http:// or https://")
+    old_url = ai_model.get_config(db)["url"]
+    new_url = (url or settings.OLLAMA_URL or "").strip().rstrip("/") if url is not None else old_url
+    api_key = payload.api_key
+    if new_url != old_url and api_key is None:
+        api_key = ""                       # the saved key never goes to a new address: typed again if needed
     from app.services.login_security import not_own_password
-    not_own_password(current_user, {"AI server's API key": payload.api_key})
+    not_own_password(current_user, {"AI server's API key": api_key})
     if payload.model:
         # The model must be one the (new) server offers and can use tools.
         cfg = ai_model.get_config(db)
         target = url if url is not None else cfg["url"]
         target = target or settings.OLLAMA_URL
-        key = payload.api_key if payload.api_key is not None else cfg["api_key"]
+        key = api_key if api_key is not None else cfg["api_key"]
         try:
             models = ai_model.list_models(target.rstrip("/"), key, force=True)
         except ai_model.AIUnavailable as err:
@@ -111,10 +119,11 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
     if payload.ocr_model is not None:
         from app.services import ai_ocr
         ai_ocr.save_pinned(db, payload.ocr_model)
-    ai_model.save_config(db, url=url, api_key=payload.api_key, model=payload.model)
+    ai_model.save_config(db, url=url, api_key=api_key, model=payload.model)
     log_action(db, "ai_settings_updated", current_user.id,
-               {"url": url, "model": payload.model, "ocr_model": payload.ocr_model,
-                "api_key_changed": payload.api_key is not None},
+               {"url": url, "old_url": old_url, "new_url": new_url, "model": payload.model,
+                "ocr_model": payload.ocr_model, "api_key_changed": api_key is not None,
+                "api_key_cleared": api_key == "" and payload.api_key is None},
                request=request, resource_type="settings", resource_id="ai_model")
     return _view(db, refresh=True)
 

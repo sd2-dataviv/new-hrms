@@ -240,9 +240,10 @@ def test_reminders_go_once_at_the_right_times(db, sent):
 
 # ─────────────────────────────────────────────── scorecards
 
-def test_scorecards_only_by_the_panel_and_side_by_side(db):
+def test_scorecards_only_by_the_panel_and_side_by_side(db, monkeypatch):
     s = setup(db)
     iv = ri.book(db, s.app, slots(db, s)[0].id, now=NOW)
+    monkeypatch.setattr(ri, "utcnow", lambda: utc(MON, 12))       # the interview has started
     who = {"u": s.mgr}
     c = client(db, who)
     card = {"ratings": [{"criterion": "Machine setup", "score": 4}, {"criterion": "safety", "score": 5}],
@@ -256,13 +257,14 @@ def test_scorecards_only_by_the_panel_and_side_by_side(db):
     assert s.i1.role == "employee"                         # a plain employee on the panel
     got = c.get(f"/api/recruit/interviews/{iv.id}/scorecard").json()
     assert got["criteria"] == ["Machine setup", "Safety", "Can you work night shift?"] and got["scorecard"] is None
-    r = c.put(f"/api/recruit/interviews/{iv.id}/scorecard", json=card)
-    assert r.status_code == 200, r.text
-    assert r.json()["scorecard"]["ratings"][1]["criterion"] == "Safety" and r.json()["scorecard"]["submitted_at"]
     bad = c.put(f"/api/recruit/interviews/{iv.id}/scorecard", json={"ratings": [{"criterion": "Height", "score": 3}]})
     assert bad.status_code == 422
     assert c.put(f"/api/recruit/interviews/{iv.id}/scorecard",
                  json={"ratings": [{"criterion": "Safety", "score": 6}]}).status_code == 422
+    r = c.put(f"/api/recruit/interviews/{iv.id}/scorecard", json=card)
+    assert r.status_code == 200, r.text
+    assert r.json()["scorecard"]["ratings"][1]["criterion"] == "Safety" and r.json()["scorecard"]["submitted_at"]
+    assert c.put(f"/api/recruit/interviews/{iv.id}/scorecard", json=card).status_code == 409     # locked once sent
     assert c.get(f"/api/recruit/interviews/applications/{s.app.id}/panel").status_code == 403
     mine = c.get("/api/recruit/interviews", params={"mine": True, "from": MON.isoformat(), "to": MON.isoformat()})
     assert [x["id"] for x in mine.json()] == [iv.id] and mine.json()[0]["my_scorecard"] == "submitted"
@@ -308,6 +310,20 @@ def test_select_makes_the_candidate_with_source_and_referrer_and_fills_the_vacan
     with pytest.raises(HTTPException) as e:
         ri.select(db, app, data, s.hr)
     assert e.value.status_code == 409
+
+
+def test_select_refuses_a_joining_date_before_today(db):
+    from app.routers.interviews import SelectIn
+    s = setup(db)
+    data = SelectIn(joining_date=_today - timedelta(days=1), pay_basis="daily", pay_rate=600).model_dump()
+    with pytest.raises(HTTPException) as e:
+        ri.select(db, s.app, data, s.hr)
+    assert e.value.status_code == 422 and e.value.detail[0]["loc"] == ["body", "joining_date"]
+    assert e.value.detail[0]["msg"] == "Choose today or a later day"
+    db.refresh(s.app)
+    assert s.app.candidate_id is None and s.app.stage != "selected"
+    c, _, _, _ = ri.select(db, s.app, {**data, "joining_date": _today}, s.hr)
+    assert c.joining_date == _today and s.app.candidate_id == c.id
 
 
 def test_select_that_fills_the_vacancy_closes_its_posts(db):

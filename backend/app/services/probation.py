@@ -85,6 +85,10 @@ def start(db: Session, emp: Employee, start_day: date | None = None, commit: boo
     shorten_days: a converted intern's probation is shorter by their internship (at least 30 days)."""
     if emp.employment_status == "probation" and _open(db, emp):
         raise HTTPException(409, f"{emp.name} is already on probation until {emp.probation_end:%d %b %Y}")
+    if not emp.is_active:
+        raise HTTPException(409, f"{emp.name} is not active")
+    if start_day is not None and emp.join_date and start_day < _start_of(emp):
+        raise _err("start_date", f"On or after their joining day ({_start_of(emp):%d %b %Y})")
     p = policy_for(db, emp)
     begin = start_day or _start_of(emp)
     length = p.length_days if not shorten_days else max(MIN_AFTER_INTERNSHIP, p.length_days - shorten_days)
@@ -100,14 +104,14 @@ def start(db: Session, emp: Employee, start_day: date | None = None, commit: boo
     return rows
 
 
-def start_for_new_hire(db: Session, emp: Employee) -> None:
+def start_for_new_hire(db: Session, emp: Employee, commit: bool = True) -> None:
     """HR adding someone by the form: probation from their joining day (interns: none; already over: none)."""
     from app.services import internship
     if emp.employment_type == "intern" or internship.current(db, emp.id) is not None:
         return None
     if _start_of(emp) + timedelta(days=policy_for(db, emp).length_days) < date.today():
         return None
-    start(db, emp)
+    start(db, emp, commit=commit)
     return None
 
 
@@ -159,6 +163,9 @@ def ensure_plans(db: Session) -> int:
 
 
 # ─────────────────────────────────────────────────────────────── who may do what
+
+SELF_DECISION = "Another HR person decides your probation"
+
 
 def is_hr(user: Employee) -> bool:
     return user.role == "admin"
@@ -215,6 +222,8 @@ def submit_checkin(db: Session, rid: int, user: Employee, ratings: dict, comment
         raise HTTPException(409, "This is the decision, not a check-in")
     if r.status != "open":
         raise HTTPException(409, f"This check-in is already {r.status}")
+    if r.employee_id == user.id:
+        raise HTTPException(403, "Your manager or another HR person fills in your check-in")
     errs = []
     clean = {}
     for k in RATING_KEYS:
@@ -243,6 +252,8 @@ def recommend(db: Session, rid: int, user: Employee, outcome: str, reason: str |
     emp = r.employee
     if r.kind != "decision":
         raise HTTPException(409, "Recommend on the decision, not on a check-in")
+    if emp.id == user.id:
+        raise HTTPException(403, SELF_DECISION)
     if r.status != "open":
         raise HTTPException(409, f"The decision is already {r.status}")
     if outcome not in OUTCOMES:
@@ -271,8 +282,10 @@ def recommend(db: Session, rid: int, user: Employee, outcome: str, reason: str |
     db.commit()
     from app.services.notification_service import notify
     from app.services import journeys
-    for h in journeys.hr_heads(db):
-        notify(db, h.id, title="Probation decision to approve",
+    for hid in journeys.hr_for(db, emp):
+        if hid == user.id:
+            continue
+        notify(db, hid, title="Probation decision to approve",
                message=f"{user.name} recommends: {_label(outcome)} for {emp.name}.", category="task",
                link=f"/probation/employees/{emp.id}", commit=False)
     db.commit()
@@ -291,6 +304,8 @@ def approve(db: Session, did: int, hr: Employee, note: str | None, request=None)
         raise HTTPException(404, "Decision not found")
     if d.status != "pending_hr":
         raise HTTPException(409, f"This decision is already {d.status.replace('_', ' ')}")
+    if d.employee_id == hr.id:
+        raise HTTPException(403, SELF_DECISION)
     emp = d.employee
     p = policy_for(db, emp)
     today = date.today()
@@ -321,8 +336,8 @@ def approve(db: Session, did: int, hr: Employee, note: str | None, request=None)
         emp.employment_status = "notice"
         text = "Your probation was not confirmed. HR will talk to you about the next steps."
         from app.services import journeys
-        for h in journeys.hr_heads(db):
-            notify(db, h.id, title="Start the exit", category="task", link=f"/employees/{emp.id}", commit=False,
+        for hid in journeys.hr_for(db, emp):
+            notify(db, hid, title="Start the exit", category="task", link=f"/employees/{emp.id}", commit=False,
                    message=f"{emp.name} was not confirmed at the end of probation: start the exit "
                            f"(notice during probation: {p.notice_days} day(s)).")
     log_action(db, "probation_decided", hr.id, {"employee_id": emp.id, "outcome": d.outcome,
@@ -368,9 +383,10 @@ def send_back(db: Session, did: int, hr: Employee, note: str) -> ProbationDecisi
 
 def _grant_earned_leave(db: Session, emp: Employee, day: date) -> None:
     """leave_after_confirmation: this year's earned leave, from the month they are confirmed."""
-    from app.models.leave import LEAVE_DEFAULTS, LeaveBalance
+    from app.models.leave import LeaveBalance
+    from app.services import leave_types
     months_left = 12 - day.month + 1
-    days = round(float(LEAVE_DEFAULTS.get("earned", 0)) * months_left / 12, 1)
+    days = round(leave_types.days_of(db, "earned") * months_left / 12, 1)
     b = db.query(LeaveBalance).filter(LeaveBalance.employee_id == emp.id, LeaveBalance.year == day.year,
                                       LeaveBalance.leave_type == "earned").first()
     if b is None:
@@ -412,12 +428,13 @@ def run_daily(db: Session, today: date | None = None) -> dict:
     from app.services.notification_service import notify
     today = today or date.today()
     out = {"plans": ensure_plans(db), "reminders": 0, "escalations": 0}
-    heads = [h.id for h in journeys.hr_heads(db)]
+    cache: dict = {}
     rows = (db.query(ProbationReview).filter(ProbationReview.status == "open", ProbationReview.due_date <= today).all())
     for r in rows:
         emp = r.employee
         if emp is None or not emp.is_active:
             continue
+        heads = journeys.hr_for(db, emp, cache)
         what = "Probation decision" if r.kind == "decision" else f"Probation check-in (day {r.day_no})"
         link = f"/probation/reviews/{r.id}"
         mgr = db.get(Employee, emp.reporting_manager_id) if emp.reporting_manager_id else None

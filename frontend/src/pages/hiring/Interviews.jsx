@@ -30,6 +30,7 @@ const small = 'inline-flex items-center gap-1 rounded-md border border-slate-200
 
 function Row({ iv, hr, onAct, my }) {
   const open = iv.status === 'scheduled'
+  const started = new Date(iv.starts_at) <= new Date()
   return (
     <li className="px-4 py-3 flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="interview-row">
       <div className="w-20 shrink-0">
@@ -53,9 +54,9 @@ function Row({ iv, hr, onAct, my }) {
       </div>
       <div className="flex flex-wrap gap-1.5 w-full sm:w-auto sm:ms-auto">
         {(iv.may_score || !my) && <Link to={`${my ? '/my-interviews' : '/hiring/interviews'}/${iv.id}`} className={small} data-testid="interview-scorecard"><ClipboardCheck size={13} aria-hidden="true" /> Scorecard</Link>}
-        {hr && open && <button type="button" className={small} onClick={() => onAct(iv, 'done')} data-testid="interview-done"><CheckCircle2 size={13} aria-hidden="true" /> Done…</button>}
+        {hr && open && started && <button type="button" className={small} onClick={() => onAct(iv, 'done')} data-testid="interview-done"><CheckCircle2 size={13} aria-hidden="true" /> Done…</button>}
         {hr && iv.status === 'done' && <button type="button" className={small} onClick={() => onAct(iv, 'done')} data-testid="interview-result">Result…</button>}
-        {hr && open && <button type="button" className={small} onClick={() => onAct(iv, 'no_show')} data-testid="interview-noshow"><UserX size={13} aria-hidden="true" /> No-show</button>}
+        {hr && open && started && <button type="button" className={small} onClick={() => onAct(iv, 'no_show')} data-testid="interview-noshow"><UserX size={13} aria-hidden="true" /> No-show</button>}
         {hr && open && <button type="button" className={small} onClick={() => onAct(iv, 'move')} data-testid="interview-reschedule"><CalendarClock size={13} aria-hidden="true" /> Reschedule…</button>}
         {hr && open && <button type="button" className={`${small} text-red-700`} onClick={() => onAct(iv, 'cancelled')} data-testid="interview-cancel"><XCircle size={13} aria-hidden="true" /> Cancel…</button>}
       </div>

@@ -15,13 +15,14 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import ensure_hr_area, ensure_may_manage_hr_access, require_admin
+from app.core.dependencies import ensure_hr_area, ensure_may_manage_hr_access, hr_role, require_admin
 from app.models.employee import Employee
 from app.models.imports import ImportBatch
-from app.services import bulk_import, excel, secretbox
+from app.services import bulk_import, excel, org_scope, secretbox
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/imports", tags=["Bulk import"])
@@ -61,7 +62,7 @@ def _batch_view(b: ImportBatch, names: dict, full: bool = False) -> dict:
     out = {"id": b.id, "kind": b.kind, "file_name": b.file_name, "status": b.status, "mode": b.mode,
            "created": b.created_count, "updated": b.updated_count, "skipped": b.skipped_count,
            "error_count": len(b.errors or []), "created_at": _iso(b.created_at), "finished_at": _iso(b.finished_at),
-           "by": names.get(b.created_by), "credentials_available": b.credentials is not None,
+           "by": names.get(b.created_by), "entity_id": b.entity_id, "credentials_available": b.credentials is not None,
            "credentials_downloaded_at": _iso(b.credentials_downloaded_at),
            "progress": {"done": b.progress_done or 0, "total": b.progress_total or 0} if b.kind == "faces" else None}
     if full:
@@ -81,17 +82,38 @@ def kinds(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
             for k, v in bulk_import.KINDS.items()]
 
 
+def _batch_entity(db: Session) -> int | None:
+    """The company a batch belongs to: the scoped HR's (their first when several); Group HR's: none (group-wide)."""
+    s = org_scope.current(db)
+    return min(s.entity_ids) if s is not None and s.entity_ids else None
+
+
+def _mine(db: Session, user: Employee, b: ImportBatch | None) -> bool:
+    """The importer, HR of the batch's company, or Group HR."""
+    if b is None:
+        return False
+    if b.created_by == user.id or org_scope.is_group_hr(db, user):
+        return True
+    ents = org_scope.visible_entity_ids(db)
+    return b.entity_id is not None and ents is not None and b.entity_id in ents
+
+
 @router.get("/batches")
-def batches(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
-    rows = db.query(ImportBatch).order_by(ImportBatch.created_at.desc()).limit(50).all()
+def batches(db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    q = db.query(ImportBatch)
+    if not org_scope.is_group_hr(db, user):
+        ents = org_scope.visible_entity_ids(db)
+        q = q.filter(or_(ImportBatch.created_by == user.id, ImportBatch.entity_id.in_(ents)) if ents
+                     else ImportBatch.created_by == user.id)
+    rows = q.order_by(ImportBatch.created_at.desc()).limit(50).all()
     names = _names(db, {b.created_by for b in rows})
     return [_batch_view(b, names) for b in rows]
 
 
 @router.get("/batches/{batch_id}")
-def batch(batch_id: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def batch(batch_id: int, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     b = db.get(ImportBatch, batch_id)
-    if b is None:
+    if not _mine(db, user, b):
         raise HTTPException(404, "Import not found")
     return _batch_view(b, _names(db, [b.created_by]), full=True)
 
@@ -100,8 +122,10 @@ def batch(batch_id: int, db: Session = Depends(get_db), _: Employee = Depends(re
 def credentials(batch_id: int, request: Request, db: Session = Depends(get_db),
                 current_user: Employee = Depends(require_admin)):
     """The temporary passwords, once: the sheet is wiped as it is downloaded."""
+    if hr_role(current_user) == "auditor":
+        raise HTTPException(403, "An auditor can't download the login sheet")
     b = db.query(ImportBatch).filter(ImportBatch.id == batch_id).with_for_update().first()
-    if b is None:
+    if not _mine(db, current_user, b):
         raise HTTPException(404, "Import not found")
     if b.credentials is None:
         when = f" on {b.credentials_downloaded_at:%d %b %Y %H:%M} UTC" if b.credentials_downloaded_at else ""
@@ -126,7 +150,7 @@ async def faces(request: Request, file: UploadFile = File(...), replace: bool = 
     except bulk_import.ImportError_ as e:
         raise HTTPException(400, str(e))
     b = ImportBatch(kind="faces", file_name=(file.filename or "")[:200], status="running", progress_done=0,
-                    progress_total=len(groups), created_by=current_user.id)
+                    progress_total=len(groups), created_by=current_user.id, entity_id=_batch_entity(db))
     db.add(b)
     db.commit()
     log_action(db, "import_faces_started", current_user.id, {"batch": b.id, "people": len(groups), "replace": replace},
@@ -188,6 +212,7 @@ async def run_import(kind: str, request: Request, file: UploadFile = File(...),
         b = ImportBatch(kind=kind, file_name=(file.filename or "")[:200], status="done", mode=mode,
                         created_count=result["created"], updated_count=result["updated"],
                         skipped_count=len(plan.error_rows), errors=view["errors"], created_by=current_user.id,
+                        entity_id=_batch_entity(db),
                         finished_at=datetime.utcnow(),
                         credentials=secretbox.seal(json.dumps(result["credentials"])) if result["credentials"] else None)
         db.add(b)
@@ -207,5 +232,9 @@ async def run_import(kind: str, request: Request, file: UploadFile = File(...),
                {"kind": kind, "file": file.filename, "created": result["created"], "updated": result["updated"],
                 "skipped": len(plan.error_rows), "batch": b.id}, request=request, resource_type="import",
                resource_id=b.id)
+    for c in result.get("changes") or []:
+        log_action(db, "employee_updated", current_user.id,
+                   {"name": c["name"], "changes": c["changes"], "import_batch": b.id},
+                   request=request, resource_type="employee", resource_id=c["id"])
     return {"batch_id": b.id, "created": result["created"], "updated": result["updated"],
             "skipped": len(plan.error_rows), "errors": view["errors"], "credentials": bool(result["credentials"])}

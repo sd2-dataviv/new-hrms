@@ -65,21 +65,65 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms))
 // by revoking every session.
 let refreshing = null
 
-const refreshSession = async () => {
-  const refresh_token = await getRefresh()
-  if (!refresh_token) throw new Error('no refresh token')
+// 2026-12-08 sweep (M20): tabs share one refresh token, so only one tab refreshes at a time.
+const LOCK_NAME = 'hrms-refresh'
+const CHANNEL_WAIT_MS = 5000
+let channel = null
+let otherTabSince = 0
+const waiters = new Set()
+if (typeof BroadcastChannel !== 'undefined') {
+  channel = new BroadcastChannel(LOCK_NAME)
+  channel.onmessage = ({ data }) => {
+    if (data === 'start') otherTabSince = Date.now()
+    if (data === 'done') { otherTabSince = 0; waiters.forEach((w) => w()); waiters.clear() }
+  }
+}
 
-  // Bare axios, not `api` — this must not recurse through these interceptors.
-  const { data } = await axios.post(`${api.defaults.baseURL}/api/auth/refresh`, { refresh_token })
-  localStorage.setItem('token', data.access_token)
-  await setRefresh(data.refresh_token)
-  return data.access_token
+const viaChannel = async (fn) => {
+  if (otherTabSince && Date.now() - otherTabSince < CHANNEL_WAIT_MS) {
+    await new Promise((resolve) => {
+      waiters.add(resolve)
+      setTimeout(() => { waiters.delete(resolve); resolve() }, CHANNEL_WAIT_MS)
+    })
+  }
+  channel?.postMessage('start')
+  try { return await fn() } finally { channel?.postMessage('done') }
+}
+
+export const withRefreshLock = (fn) => (typeof navigator !== 'undefined' && navigator.locks?.request
+  ? navigator.locks.request(LOCK_NAME, fn)
+  : viaChannel(fn))
+
+const refreshSession = async (staleToken) => {
+  const before = await getRefresh()
+  return withRefreshLock(async () => {
+    const refresh_token = await getRefresh()
+    if (!refresh_token) throw new Error('no refresh token')
+    const stored = localStorage.getItem('token')
+    // Another tab refreshed while this one waited.
+    if (stored && (refresh_token !== before || (staleToken && stored !== staleToken))) return stored
+
+    try {
+      // Bare axios, not `api` — this must not recurse through these interceptors.
+      const { data } = await axios.post(`${api.defaults.baseURL}/api/auth/refresh`, { refresh_token })
+      localStorage.setItem('token', data.access_token)
+      await setRefresh(data.refresh_token)
+      return data.access_token
+    } catch (e) {
+      // 409: another tab rotated this token a moment ago; take what it stored.
+      if (e.response?.status !== 409) throw e
+      await pause(1500)
+      const token = localStorage.getItem('token')
+      if (!token || (await getRefresh()) === refresh_token) throw e
+      return token
+    }
+  })
 }
 
 // One shared refresh for every caller — the interceptor below and code that
 // cannot go through axios (the streaming chat uses fetch).
-export const refreshAccessToken = () => {
-  refreshing = refreshing || refreshSession().finally(() => { refreshing = null })
+export const refreshAccessToken = (staleToken) => {
+  refreshing = refreshing || refreshSession(staleToken).finally(() => { refreshing = null })
   return refreshing
 }
 
@@ -121,7 +165,8 @@ api.interceptors.response.use(
 
     original._retried = true
     try {
-      const token = await refreshAccessToken()
+      const sent = String(original.headers?.Authorization || '').replace(/^Bearer /, '')
+      const token = await refreshAccessToken(sent || undefined)
       original.headers.Authorization = `Bearer ${token}`
       return api(original)
     } catch {
@@ -142,8 +187,9 @@ export async function postEventStream(path, body, onEvent, signal) {
     body: JSON.stringify(body),
     signal,
   })
-  let res = await send(localStorage.getItem('token'))
-  if (res.status === 401) res = await send(await refreshAccessToken())
+  const first = localStorage.getItem('token')
+  let res = await send(first)
+  if (res.status === 401) res = await send(await refreshAccessToken(first || undefined))
   if (!res.ok) {
     let detail = `Request failed (HTTP ${res.status})`
     try { detail = (await res.json()).detail || detail } catch { /* not JSON */ }
@@ -164,5 +210,8 @@ export async function postEventStream(path, body, onEvent, signal) {
     }
   }
 }
+
+// Two tabs: the version a form was opened with; the server answers 412 if someone saved in between
+export const ifMatch = (version) => (version ? { headers: { 'If-Match': `"${version}"` } } : undefined)
 
 export default api

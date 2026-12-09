@@ -7,6 +7,7 @@
   card_pdf / certificate_pdf    the employment card and the service certificate, in English or Hindi
   parity                        contract pay and hours against regular staff in the same job at the same site
   daily_check                   alerts: licence ending or lapsed, over a cap, worked after the order, the threshold
+  36 G                          search and filters; a work order may refuse new workers once full; order ending alerts
 
 Forms differ by state and are not checked against the Gazette: HR confirms the formats with an advisor.
 """
@@ -15,21 +16,25 @@ from __future__ import annotations
 import io
 import os
 import re
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.agency import Agency
 from app.models.attendance import AttendanceLog
 from app.models.compliance import EmployeeStatutory
-from app.models.contract_labour import LABOUR_RULES, RELATIONS, ContractAlert, ContractWorker, ContractWorkOrder
+from app.models.contract_labour import (LABOUR_RULES, OVER_CAP, RELATIONS, ContractAlert, ContractWorker,
+                                        ContractWorkOrder)
 from app.models.employee import Employee
 from app.models.location import Location
 
 THRESHOLD = 50                 # OSH Code: contract labour on any day of the last 12 months
 LICENCE_WARN_DAYS = (60, 30, 7)
+ORDER_WARN_DAYS = (30, 7)
 EVENT_KINDS = ("over_licence", "over_order", "after_order")      # stay open until HR marks them seen
 LINK = "/contract-labour"
 
@@ -45,6 +50,67 @@ def _iso(d) -> str | None:
 def _text(v, n: int) -> str | None:
     v = (v or "").strip() if isinstance(v, str) else v
     return v[:n] if v else None
+
+
+def _field(field: str, msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", field], "type": "value_error", "msg": msg}])
+
+
+def _detail(e: HTTPException) -> str:
+    d = e.detail
+    return "; ".join(str(x.get("msg", x)) for x in d) if isinstance(d, list) else str(d)
+
+
+def _id(v, field: str, msg: str) -> int:
+    """A record id from a body: a whole number, else a field error (never a database error)."""
+    if isinstance(v, bool):
+        raise _field(field, msg)
+    if isinstance(v, int) or (isinstance(v, str) and v.strip().isdecimal()):
+        n = int(v)
+        if 1 <= n <= 2_147_483_647:
+            return n
+    raise _field(field, msg)
+
+
+def _bool(body: dict, field: str) -> bool:
+    v = body.get(field)
+    if not isinstance(v, bool):
+        raise _field(field, "Use true or false")
+    return v
+
+
+def _plain(v, n: int, field: str, label: str) -> str | None:
+    """Trimmed text that a spreadsheet won't run as a formula."""
+    from app.schemas.employee import FORMULA_START
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+        raise _field(field, f"{label}: text")
+    t = str(v).strip()[:n] or None
+    if t and t.startswith(FORMULA_START):
+        raise _field(field, f"{label} can't start with = + - or @")
+    return t
+
+
+@contextmanager
+def _unscoped(db: Session):
+    """System work (alerts, notices) sees every entity, then the HR's scope comes back."""
+    from app.services.org_scope import SCOPE_KEY
+    saved = db.info.pop(SCOPE_KEY, None)
+    try:
+        yield
+    finally:
+        if saved is not None:
+            db.info[SCOPE_KEY] = saved
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _matches(v: dict, q: str | None, keys: tuple) -> bool:
+    s = (q or "").strip().lower()[:100]
+    return not s or any(s in str(v.get(k) or "").lower() for k in keys)
 
 
 def rules_of(loc: Location | None) -> str:
@@ -120,11 +186,11 @@ def overview(db: Session) -> dict:
 
 def save_site(db: Session, loc: Location, body: dict) -> Location:
     if "pe_registration_no" in body:
-        loc.pe_registration_no = _text(body.get("pe_registration_no"), 60)
+        loc.pe_registration_no = _plain(body.get("pe_registration_no"), 60, "pe_registration_no", "Registration no.")
     if "labour_rules" in body:
         r = body.get("labour_rules") or "osh"
         if r not in LABOUR_RULES:
-            raise HTTPException(422, "Rules must be osh or clra")
+            raise _field("labour_rules", "Rules must be osh or clra")
         loc.labour_rules = r
     db.commit()
     return loc
@@ -134,30 +200,60 @@ def save_site(db: Session, loc: Location, body: dict) -> Location:
 
 def order_view(o: ContractWorkOrder, present: int | None = None, assigned: int | None = None) -> dict:
     t = today()
-    state = ("ended" if o.ends_on and o.ends_on < t else "not_started" if o.starts_on > t else
-             "closed" if not o.is_active else "running")
+    state = ("closed" if not o.is_active else "ended" if o.ends_on and o.ends_on < t else
+             "not_started" if o.starts_on > t else "running")
     return {"id": o.id, "agency_id": o.agency_id, "agency": o.agency.name if o.agency else None,
             "location_id": o.location_id, "location": o.location.name if o.location else None, "number": o.number,
             "nature_of_work": o.nature_of_work, "starts_on": _iso(o.starts_on), "ends_on": _iso(o.ends_on),
-            "max_workers": o.max_workers, "core": o.core, "core_reason": o.core_reason, "is_active": o.is_active,
-            "state": state, "present_today": present, "assigned": assigned}
+            "max_workers": o.max_workers, "over_cap": o.over_cap or "warn", "core": o.core,
+            "core_reason": o.core_reason, "is_active": o.is_active, "state": state, "present_today": present,
+            "assigned": assigned, "version": _version(o)}
 
 
-def orders(db: Session, agency_id: int | None = None) -> list[dict]:
+def _version(row) -> str | None:
+    return row.updated_at.isoformat() if row is not None and row.updated_at else None
+
+
+def check_version(row, if_match: str | None, what: str) -> None:
+    """Two tabs: a save made from an older copy is refused (412)."""
+    from app.core.errors import AppError
+    if isinstance(if_match, str) and if_match.strip().strip('"') and if_match.strip().strip('"') != _version(row):
+        raise AppError(412, f"{what} was changed by someone else after you opened it. Reload and try again.",
+                       code="edit_conflict")
+
+
+def _on_order(db: Session, *cols):
+    """Active people on a work order who have not left the site."""
+    return (db.query(*cols).join(Employee, Employee.id == ContractWorker.employee_id)
+            .filter(Employee.is_active == True, ContractWorker.work_order_id.isnot(None),  # noqa: E712
+                    (ContractWorker.left_site_on.is_(None)) | (ContractWorker.left_site_on > today())))
+
+
+def orders(db: Session, agency_id: int | None = None, q: str | None = None) -> list[dict]:
     t = today()
-    q = db.query(ContractWorkOrder)
+    qry = db.query(ContractWorkOrder)
     if agency_id:
-        q = q.filter(ContractWorkOrder.agency_id == agency_id)
+        qry = qry.filter(ContractWorkOrder.agency_id == agency_id)
     now = present_counts(db, t, t, "order")
-    assigned = dict(db.query(ContractWorker.work_order_id, func.count(ContractWorker.id))
-                    .join(Employee, Employee.id == ContractWorker.employee_id)
-                    .filter(Employee.is_active == True, ContractWorker.work_order_id.isnot(None))  # noqa: E712
+    assigned = dict(_on_order(db, ContractWorker.work_order_id, func.count(ContractWorker.id))
                     .group_by(ContractWorker.work_order_id).all())
-    return [order_view(o, now.get((o.id, t), 0), assigned.get(o.id, 0))
-            for o in q.order_by(ContractWorkOrder.is_active.desc(), ContractWorkOrder.starts_on.desc())]
+    out = [order_view(o, now.get((o.id, t), 0), assigned.get(o.id, 0))
+           for o in qry.order_by(ContractWorkOrder.is_active.desc(), ContractWorkOrder.starts_on.desc())]
+    return [v for v in out if _matches(v, q, ("number", "agency", "location", "nature_of_work"))]
 
 
-def _date(v, field: str) -> date | None:
+def check_cap(db: Session, o: ContractWorkOrder, emp: Employee) -> None:
+    """A full order set to refuse takes no one new; punches are never checked here."""
+    if (o.over_cap or "warn") != "refuse" or not o.max_workers or not emp.is_active:
+        return
+    n = _on_order(db, func.count(ContractWorker.id)).filter(ContractWorker.work_order_id == o.id,
+                                                            ContractWorker.employee_id != emp.id).scalar() or 0
+    if n >= o.max_workers:
+        raise _field("work_order_id", f"This work order allows {_plural(o.max_workers, 'worker')} and has {n}: "
+                                      "raise its cap or pick another order")
+
+
+def _date(v, label: str, key: str | None = None) -> date | None:
     if v in (None, ""):
         return None
     if isinstance(v, datetime):
@@ -167,75 +263,116 @@ def _date(v, field: str) -> date | None:
     try:
         return date.fromisoformat(str(v).strip()[:10])
     except ValueError:
-        raise HTTPException(422, f"{field}: use a date like 2026-12-31")
+        msg = f"{label}: use a date like 2026-12-31"
+        raise (_field(key, msg) if key else HTTPException(422, msg)) from None
+
+
+def _whole(v, field: str, label: str, lo: int, hi: int) -> int:
+    ok = not isinstance(v, bool) and (isinstance(v, int) or (isinstance(v, float) and v.is_integer())
+                                      or (isinstance(v, str) and v.strip().isdecimal()))
+    n = int(float(v)) if ok else None
+    if n is None or not lo <= n <= hi:
+        raise _field(field, f"{label}: a whole number from {lo:,} to {hi:,}")
+    return n
+
+
+ORDER_START_PAST, ORDER_START_AHEAD, ORDER_LONGEST = 20 * 366, 2 * 366, 10 * 366
 
 
 def save_order(db: Session, user: Employee, body: dict, o: ContractWorkOrder | None = None) -> ContractWorkOrder:
+    """Checks everything first, then saves; a closed order changes only by reopening it."""
     new = o is None
-    o = o or ContractWorkOrder(created_by=user.id)
     has = (lambda k: new or k in body)
+    v: dict = {}
+    reopen = not new and not o.is_active and body.get("is_active") is True
+    if not new and not o.is_active and not reopen and set(body) - {"is_active"}:
+        raise HTTPException(409, "This work order is closed: tick Active to reopen it before changing it")
+    agency = o.agency if o is not None else None
     if has("agency_id"):
-        a = db.get(Agency, body.get("agency_id") or 0)
-        if a is None or not a.is_active:
-            raise HTTPException(422, "Pick an active contractor")
-        if not new and a.id != o.agency_id:
-            raise HTTPException(422, "A work order stays with its contractor; close it and make a new one")
-        o.agency_id = a.id
+        aid = _id(body.get("agency_id"), "agency_id", "Pick the contractor")
+        if not new and aid != o.agency_id:
+            raise _field("agency_id", "A work order stays with its contractor; close it and make a new one")
+        if new:
+            agency = db.query(Agency).filter(Agency.id == aid).first()
+            if agency is None or not agency.is_active:
+                raise _field("agency_id", "Pick an active contractor")
+            v["agency_id"] = aid
+    site = o.location if o is not None else None
     if has("location_id"):
-        loc = db.get(Location, body.get("location_id") or 0)
-        if loc is None or not loc.is_active:
-            raise HTTPException(422, "Pick an active site")
-        o.location_id = loc.id
+        lid = _id(body.get("location_id"), "location_id", "Pick the site")
+        if new or lid != o.location_id:
+            site = db.query(Location).filter(Location.id == lid).first()
+            if site is None or not site.is_active:
+                raise _field("location_id", "Pick an active site")
+            v["location_id"] = lid
+    if reopen and (agency is None or not agency.is_active):
+        raise _field("is_active", "Its contractor is inactive: make the contractor active first")
+    if reopen and (site is None or not site.is_active):
+        raise _field("is_active", "Its site is inactive: pick an active site")
     if has("number"):
-        n = _text(body.get("number"), 40)
+        n = _plain(body.get("number"), 40, "number", "Work order no.")
         if not n:
-            raise HTTPException(422, "Give the work order a number")
-        dup = db.query(ContractWorkOrder.id).filter(ContractWorkOrder.agency_id == o.agency_id,
-                                                    func.lower(ContractWorkOrder.number) == n.lower())
-        if o.id:
+            raise _field("number", "Give the work order a number")
+        dup = (db.query(ContractWorkOrder.id).execution_options(skip_scope=True)
+               .filter(ContractWorkOrder.agency_id == (v.get("agency_id") or o.agency_id),
+                       func.lower(ContractWorkOrder.number) == n.lower()))
+        if not new:
             dup = dup.filter(ContractWorkOrder.id != o.id)
         if dup.first():
-            raise HTTPException(409, f"This contractor already has work order {n}")
-        o.number = n
+            raise HTTPException(409, [{"loc": ["body", "number"], "type": "value_error",
+                                       "msg": f"This contractor already has work order {n}"}])
+        v["number"] = n
     if has("nature_of_work"):
-        w = _text(body.get("nature_of_work"), 200)
+        w = _plain(body.get("nature_of_work"), 200, "nature_of_work", "Nature of work")
         if not w or len(w) < 3:
-            raise HTTPException(422, "Say what work the contract workers do")
-        o.nature_of_work = w
+            raise _field("nature_of_work", "Say what work the contract workers do (3 characters or more)")
+        v["nature_of_work"] = w
+    t = today()
+    starts = o.starts_on if not new else None
     if has("starts_on"):
-        o.starts_on = _date(body.get("starts_on"), "Starts on")
-        if o.starts_on is None:
-            raise HTTPException(422, "Starts on is needed")
+        starts = _date(body.get("starts_on"), "Starts on", "starts_on")
+        if starts is None:
+            raise _field("starts_on", "Starts on is needed")
+        if (new or starts != o.starts_on) and not (
+                t - timedelta(days=ORDER_START_PAST) <= starts <= t + timedelta(days=ORDER_START_AHEAD)):
+            raise _field("starts_on", "Starts on: within 20 years back and 2 years ahead")
+        v["starts_on"] = starts
+    ends = o.ends_on if not new else None
     if has("ends_on"):
-        o.ends_on = _date(body.get("ends_on"), "Ends on")
-    if o.ends_on and o.ends_on < o.starts_on:
-        raise HTTPException(422, "Ends on is before Starts on")
+        ends = _date(body.get("ends_on"), "Ends on", "ends_on")
+        v["ends_on"] = ends
+    if ends and ends < starts:
+        raise _field("ends_on", "Ends on is before Starts on")
+    if ends and (ends - starts).days > ORDER_LONGEST:
+        raise _field("ends_on", "Ends on: at most 10 years after Starts on")
     if has("max_workers"):
         m = body.get("max_workers")
-        if m in (None, ""):
-            o.max_workers = None
-        else:
-            try:
-                m = int(m)
-            except (TypeError, ValueError):
-                raise HTTPException(422, "Most workers must be a whole number")
-            if m < 1 or m > 100000:
-                raise HTTPException(422, "Most workers must be 1 or more")
-            o.max_workers = m
+        v["max_workers"] = None if m in (None, "") else _whole(m, "max_workers", "Most workers", 1, 100000)
+    if has("over_cap"):
+        mode = body.get("over_cap") or "warn"
+        if mode not in OVER_CAP:
+            raise _field("over_cap", "Over the cap must be warn or refuse")
+        v["over_cap"] = mode
+    core = o.core if not new else False
     if has("core"):
-        o.core = bool(body.get("core"))
+        core = False if new and "core" not in body else _bool(body, "core")
+        v["core"] = core
+    reason = o.core_reason if not new else None
     if has("core_reason"):
-        o.core_reason = _text(body.get("core_reason"), 2000)
-    if o.core and len(o.core_reason or "") < 10:
-        raise HTTPException(422, "Contract labour in a core activity is allowed only in the listed cases: "
-                                 "say which one applies (10 characters or more)")
-    if not o.core:
-        o.core_reason = None
+        reason = _plain(body.get("core_reason"), 2000, "core_reason", "The listed case")
+    if core and len(reason or "") < 10:
+        raise _field("core_reason", "Contract labour in a core activity is allowed only in the listed cases: "
+                                    "say which one applies (10 characters or more)")
+    v["core_reason"] = reason if core else None
     if not new and "is_active" in body:
-        o.is_active = bool(body.get("is_active"))
+        v["is_active"] = _bool(body, "is_active")
+    o = o or ContractWorkOrder(created_by=user.id)
+    for k, val in v.items():
+        setattr(o, k, val)
     if new:
         db.add(o)
     db.commit()
+    sync_order_alert(db, o)
     return o
 
 
@@ -269,71 +406,119 @@ def worker_view(emp: Employee, w: ContractWorker | None, st: EmployeeStatutory |
          "nature_of_work": (w.nature_of_work if w and w.nature_of_work else (o.nature_of_work if o else None)),
          "left_site_on": _iso(w.left_site_on if w else None) or _iso(None if emp.is_active else emp.last_working_day),
          "card_no": w.card_no if w else None, "certificate_no": w.certificate_no if w else None,
-         "uan": st.uan if st else None, "esic_ip": st.esic_ip if st else None}
+         "uan": st.uan if st else None, "esic_ip": st.esic_ip if st else None, "version": _version(w)}
     v["missing"] = [label for k, label in _REQUIRED if not v.get(k)]
     return v
 
 
-def workers(db: Session, agency_id: int | None = None, work_order_id: int | None = None,
-            include_left: bool = False) -> list[dict]:
-    q = db.query(Employee).filter(Employee.agency_id.isnot(None))
+def _workers_query(db: Session, agency_id: int | None = None, work_order_id: int | None = None,
+                   include_left: bool = False, q: str | None = None):
+    """The register's filters in SQL, so a big register pages instead of loading everyone."""
+    from sqlalchemy import or_, select
+    qry = db.query(Employee).filter(Employee.agency_id.isnot(None))
     if agency_id:
-        q = q.filter(Employee.agency_id == agency_id)
+        qry = qry.filter(Employee.agency_id == agency_id)
     if not include_left:
-        q = q.filter(Employee.is_active == True)  # noqa: E712
-    emps = q.order_by(Employee.name).all()
+        qry = qry.filter(Employee.is_active == True)  # noqa: E712
+    if work_order_id:
+        qry = qry.filter(Employee.id.in_(select(ContractWorker.employee_id)
+                                         .where(ContractWorker.work_order_id == work_order_id)))
+    s = (q or "").strip().lower()[:100]
+    if s:
+        like = "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        qry = qry.filter(or_(
+            func.lower(Employee.name).like(like, escape="\\"), func.lower(Employee.employee_code).like(like, escape="\\"),
+            Employee.id.in_(select(ContractWorker.employee_id).where(ContractWorker.aadhaar_last4.like(like, escape="\\"))),
+            Employee.id.in_(select(EmployeeStatutory.employee_id)
+                            .where(func.lower(EmployeeStatutory.uan).like(like, escape="\\")))))
+    return qry
+
+
+def workers(db: Session, agency_id: int | None = None, work_order_id: int | None = None,
+            include_left: bool = False, q: str | None = None, limit: int | None = None, offset: int = 0) -> list[dict]:
+    qry = _workers_query(db, agency_id, work_order_id, include_left, q).order_by(Employee.name, Employee.id)
+    if limit:
+        qry = qry.offset(offset).limit(limit)
+    emps = qry.all()
     ids = [e.id for e in emps] or [-1]
     rows = {w.employee_id: w for w in db.query(ContractWorker).filter(ContractWorker.employee_id.in_(ids))}
     st = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id.in_(ids))}
-    out = [worker_view(e, rows.get(e.id), st.get(e.id)) for e in emps]
-    if work_order_id:
-        out = [v for v in out if v["work_order_id"] == work_order_id]
-    return out
+    return [worker_view(e, rows.get(e.id), st.get(e.id)) for e in emps]
+
+
+def workers_count(db: Session, agency_id: int | None = None, work_order_id: int | None = None,
+                  include_left: bool = False, q: str | None = None) -> int:
+    return _workers_query(db, agency_id, work_order_id, include_left, q).count()
 
 
 def contract_employee(db: Session, employee_id: int) -> Employee:
-    e = db.get(Employee, employee_id)
+    e = db.query(Employee).filter(Employee.id == employee_id).first()
     if e is None or not e.agency_id:
         raise HTTPException(404, "Contract worker not found")
     return e
 
 
+AADHAAR4 = re.compile(r"\d{4}")
+
+
 def save_worker(db: Session, user: Employee, emp: Employee, body: dict, commit: bool = True) -> dict:
-    w = _row(db, emp, create=True)
+    """Checks every field first, then saves the register row."""
+    w = _row(db, emp)
+    v: dict = {}
     if "work_order_id" in body:
         oid = body.get("work_order_id")
         if oid in (None, ""):
-            w.work_order_id = None
+            v["work_order_id"] = None
         else:
-            o = db.get(ContractWorkOrder, oid)
-            if o is None or o.agency_id != emp.agency_id:
-                raise HTTPException(422, "Pick a work order of this worker's contractor")
-            w.work_order_id = o.id
+            oid = _id(oid, "work_order_id", "Pick a work order of this worker's contractor")
+            if w is None or oid != w.work_order_id:
+                o = db.query(ContractWorkOrder).filter(ContractWorkOrder.id == oid).first()
+                if o is None or o.agency_id != emp.agency_id:
+                    raise _field("work_order_id", "Pick a work order of this worker's contractor")
+                if not o.is_active:
+                    raise _field("work_order_id", f"Work order {o.number} is closed: pick a running one")
+                if o.ends_on and o.ends_on < today():
+                    raise _field("work_order_id", f"Work order {o.number} ended on {o.ends_on:%d %b %Y}: pick a running one")
+                check_cap(db, o, emp)
+            v["work_order_id"] = oid
     if "relative_name" in body:
-        w.relative_name = _text(body.get("relative_name"), 120)
+        v["relative_name"] = _plain(body.get("relative_name"), 120, "relative_name", "Father's / spouse's name")
     if "relation" in body:
         r = body.get("relation") or None
         if r is not None and r not in RELATIONS:
-            raise HTTPException(422, "Relation must be father, spouse, mother or guardian")
-        w.relation = r
+            raise _field("relation", "Relation must be father, spouse, mother or guardian")
+        v["relation"] = r
     if "aadhaar_last4" in body:
-        a = re.sub(r"\D", "", str(body.get("aadhaar_last4") or ""))
-        if a and len(a) != 4:
-            raise HTTPException(422, "Keep only the last 4 digits of the Aadhaar number")
-        w.aadhaar_last4 = a or None
+        a = body.get("aadhaar_last4")
+        a = "" if a is None or isinstance(a, bool) else str(a).strip()
+        if a and not AADHAAR4.fullmatch(a):
+            raise _field("aadhaar_last4", "Keep only the last 4 digits of the Aadhaar number (4 digits)")
+        v["aadhaar_last4"] = a or None
     if "permanent_address" in body:
-        w.permanent_address = _text(body.get("permanent_address"), 1000)
+        v["permanent_address"] = _plain(body.get("permanent_address"), 1000, "permanent_address", "Permanent address")
+    t = today()
+    joined = w.joined_site_on if w else None
     if "joined_site_on" in body:
-        w.joined_site_on = _date(body.get("joined_site_on"), "Joined the site on")
-        if w.joined_site_on and w.joined_site_on > today():
-            raise HTTPException(422, "Joined the site on is in the future")
+        joined = _date(body.get("joined_site_on"), "Joined the site on", "joined_site_on")
+        if joined and joined > t:
+            raise _field("joined_site_on", "Joined the site on is in the future")
+        if joined and joined < t - timedelta(days=60 * 366):
+            raise _field("joined_site_on", "Joined the site on: within the last 60 years")
+        v["joined_site_on"] = joined
     if "nature_of_work" in body:
-        w.nature_of_work = _text(body.get("nature_of_work"), 200)
+        v["nature_of_work"] = _plain(body.get("nature_of_work"), 200, "nature_of_work", "Nature of work")
+    left = w.left_site_on if w else None
     if "left_site_on" in body:
-        w.left_site_on = _date(body.get("left_site_on"), "Left the site on")
-    joined = w.joined_site_on or emp.join_date
-    if w.left_site_on and joined and w.left_site_on < joined:
-        raise HTTPException(422, "Left the site on is before the day they joined")
+        left = _date(body.get("left_site_on"), "Left the site on", "left_site_on")
+        if left and left > t:
+            raise _field("left_site_on", "Left the site on is in the future: set it on or after the day they leave")
+        v["left_site_on"] = left
+    joined = joined or emp.join_date
+    if left and joined and left < joined:
+        raise _field("left_site_on", "Left the site on is before the day they joined")
+    w = w or _row(db, emp, create=True)
+    for k, val in v.items():
+        setattr(w, k, val)
     w.updated_by = user.id
     if commit:
         db.commit()
@@ -390,7 +575,13 @@ def import_workers(db: Session, user: Employee, data: bytes, agency_id: int | No
                 continue
             body["work_order_id"] = o.id
         if "aadhaar_last4" in body:
-            body["aadhaar_last4"] = str(body["aadhaar_last4"]).split(".")[0][-4:].zfill(4)
+            a = body["aadhaar_last4"]
+            a = int(a) if isinstance(a, float) and a.is_integer() else a
+            if isinstance(a, int) and not isinstance(a, bool) and len(str(a)) < 4:
+                errors.append({"row": n, "error": "Aadhaar last 4 digits: 4 digits (format the column as Text so "
+                                                  "a leading 0 stays)"})
+                continue
+            body["aadhaar_last4"] = str(a).strip()
         if "relation" in body:
             body["relation"] = str(body["relation"]).strip().lower()
         sp = db.begin_nested()
@@ -400,7 +591,7 @@ def import_workers(db: Session, user: Employee, data: bytes, agency_id: int | No
             updated += 1
         except HTTPException as e:
             sp.rollback()
-            errors.append({"row": n, "error": str(e.detail)})
+            errors.append({"row": n, "error": _detail(e)})
     db.commit()
     return {"updated": updated, "errors": errors}
 
@@ -450,15 +641,51 @@ def parity(db: Session, days: int = 30) -> list[dict]:
 
 # ─────────────────────────────────────────────────────────────── alerts
 
-def _hr_ids(db: Session) -> list[int]:
-    from app.core.permissions import area_level, custom_role_of
-    return [e.id for e in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
-            if custom_role_of(e) is None or area_level(e, "compliance") != "none"]
+_HR_KEY = "contract_labour_hr"
 
 
-def _raise(db: Session, found: dict, kind: str, ref: str, message: str, notify_now: bool = False, **cols) -> None:
+def _hr_targets(db: Session) -> list[tuple]:
+    """(HR id, their entity scope or None for the whole group), once per check."""
+    cached = db.info.get(_HR_KEY)
+    if cached is None:
+        from app.core.permissions import area_level, custom_role_of
+        from app.services import org_scope
+        admins = (db.query(Employee).execution_options(skip_scope=True)
+                  .filter(Employee.role == "admin", Employee.is_active == True).all())  # noqa: E712
+        cached = [(e.id, org_scope.compute(db, e)) for e in admins
+                  if custom_role_of(e) is None or area_level(e, "compliance") != "none"]
+        db.info[_HR_KEY] = cached
+    return cached
+
+
+def _covers(db: Session, scope, a: ContractAlert, site_id: int | None) -> bool:
+    """Whether an HR limited to some entities should hear about this alert."""
+    if a.employee_id:
+        return a.employee_id in scope.employee_ids
+    if site_id:
+        return site_id in scope.location_ids
+    if a.work_order_id:
+        o = db.query(ContractWorkOrder).execution_options(skip_scope=True).filter(
+            ContractWorkOrder.id == a.work_order_id).first()
+        return o is not None and o.location_id in scope.location_ids
+    if a.agency_id:
+        staff = {i for (i,) in db.query(Employee.id).execution_options(skip_scope=True)
+                 .filter(Employee.agency_id == a.agency_id, Employee.is_active == True)}  # noqa: E712
+        sites = {i for (i,) in db.query(ContractWorkOrder.location_id).execution_options(skip_scope=True)
+                 .filter(ContractWorkOrder.agency_id == a.agency_id)}
+        return bool(staff & scope.employee_ids or sites & scope.location_ids)
+    return False
+
+
+def _hr_ids(db: Session, a: ContractAlert | None = None, site_id: int | None = None) -> list[int]:
+    return [uid for uid, scope in _hr_targets(db) if scope is None or (a is not None and _covers(db, scope, a, site_id))]
+
+
+def _raise(db: Session, found: dict, kind: str, ref: str, message: str, notify_now: bool = False,
+           site_id: int | None = None, **cols) -> None:
     found.setdefault(kind, set()).add(ref)
-    a = db.query(ContractAlert).filter(ContractAlert.kind == kind, ContractAlert.ref == ref).first()
+    a = (db.query(ContractAlert).execution_options(skip_scope=True)
+         .filter(ContractAlert.kind == kind, ContractAlert.ref == ref).first())
     if a is None:
         a = ContractAlert(kind=kind, ref=ref, message=message[:300], link=cols.pop("link", LINK), **cols)
         db.add(a)
@@ -469,13 +696,50 @@ def _raise(db: Session, found: dict, kind: str, ref: str, message: str, notify_n
     a.message = message[:300]
     if notify_now:
         from app.services.notification_service import notify
-        for uid in _hr_ids(db):
+        for uid in _hr_ids(db, a, site_id):
             notify(db, uid, title="Contract labour", message=message[:300], category="compliance",
                    link=a.link or LINK, commit=False)
 
 
+def _order_ending(db: Session, found: dict, o: ContractWorkOrder, on: date, renotify: bool = True) -> None:
+    if not o.is_active or not o.ends_on:
+        return
+    left = (o.ends_on - on).days
+    if 0 <= left <= ORDER_WARN_DAYS[0]:
+        when = "today" if left == 0 else _plural(left, "day")
+        _raise(db, found, "order_ending", f"{o.id}:{o.ends_on}",
+               f"{o.agency.name if o.agency else 'Contractor'} work order {o.number}"
+               f"{' at ' + o.location.name if o.location else ''} ends on {o.ends_on:%d %b %Y} ({when})",
+               notify_now=renotify and left in ORDER_WARN_DAYS, link=f"{LINK}?tab=orders", agency_id=o.agency_id,
+               work_order_id=o.id)
+
+
+def sync_order_alert(db: Session, o: ContractWorkOrder) -> None:
+    """After a save: the ending alert follows the new end date, and clears when the order closes."""
+    db.info.pop(_HR_KEY, None)
+    with _unscoped(db):
+        _sync_order_alert(db, o)
+
+
+def _sync_order_alert(db: Session, o: ContractWorkOrder) -> None:
+    found: dict = {}
+    _order_ending(db, found, o, today(), renotify=False)
+    keep = found.get("order_ending", set())
+    for a in db.query(ContractAlert).filter(ContractAlert.kind == "order_ending", ContractAlert.work_order_id == o.id,
+                                            ContractAlert.resolved_at.is_(None)):
+        if a.ref not in keep:
+            a.resolved_at = datetime.utcnow()
+    db.commit()
+
+
 def daily_check(db: Session, on: date | None = None) -> dict:
-    """Yesterday's and today's attendance, and the licences and orders as they are now."""
+    """Yesterday's and today's attendance, and the licences and orders as they are now (every entity)."""
+    db.info.pop(_HR_KEY, None)
+    with _unscoped(db):
+        return _daily_check(db, on)
+
+
+def _daily_check(db: Session, on: date | None = None) -> dict:
     on = on or today()
     found: dict = {}
     days = (on - timedelta(days=1), on)
@@ -504,6 +768,8 @@ def daily_check(db: Session, on: date | None = None) -> dict:
                    agency_id=aid, on_day=d)
 
     orders_ = {o.id: o for o in db.query(ContractWorkOrder)}
+    for o in orders_.values():
+        _order_ending(db, found, o, on)
     for (oid, d), n in present_counts(db, days[0], days[1], "order").items():
         o = orders_.get(oid)
         if o and o.max_workers and n > o.max_workers:
@@ -535,16 +801,27 @@ def daily_check(db: Session, on: date | None = None) -> dict:
         if s and n >= THRESHOLD and not s.pe_registration_no:
             _raise(db, found, "threshold", f"site:{lid}",
                    f"{s.name} had {n} contract workers on {d:%d %b %Y}: the principal employer's registration "
-                   f"is needed from {THRESHOLD}")
+                   f"is needed from {THRESHOLD}", site_id=lid)
 
-    loose = (db.query(func.count(func.distinct(AttendanceLog.employee_id)))
-             .join(Employee, Employee.id == AttendanceLog.employee_id)
-             .outerjoin(ContractWorker, ContractWorker.employee_id == Employee.id)
-             .filter(Employee.agency_id.isnot(None), AttendanceLog.date >= days[0], AttendanceLog.login_time.isnot(None),
-                     ContractWorker.work_order_id.is_(None)).scalar() or 0)
-    if loose:
-        _raise(db, found, "no_order", "all",
-               f"{loose} contract worker(s) worked without a work order: add them to one", link=f"{LINK}?tab=workers")
+    # per site, so each entity's HR sees their own; no site counts as the default site
+    home = next((s.id for s in sites.values() if s.is_default), None)
+    loose: dict = {}
+    for lid, n in (db.query(Employee.location_id, func.count(func.distinct(AttendanceLog.employee_id)))
+                   .join(Employee, Employee.id == AttendanceLog.employee_id)
+                   .outerjoin(ContractWorker, ContractWorker.employee_id == Employee.id)
+                   .filter(Employee.agency_id.isnot(None), AttendanceLog.date >= days[0],
+                           AttendanceLog.login_time.isnot(None), ContractWorker.work_order_id.is_(None))
+                   .group_by(Employee.location_id)):
+        key = lid or home or 0
+        loose[key] = loose.get(key, 0) + n
+    for lid, n in loose.items():
+        at = f" at {sites[lid].name}" if lid in sites else ""
+        _raise(db, found, "no_order", f"site:{lid}",
+               f"{n} contract worker(s){at} worked without a work order: add them to one", link=f"{LINK}?tab=workers",
+               site_id=lid or None)
+
+    from app.services import contract_wages                 # 36 C: a month's wage check not certified by the 12th
+    contract_wages.due_alerts(db, found, on)
 
     resolved = 0
     for a in db.query(ContractAlert).filter(ContractAlert.resolved_at.is_(None),
@@ -666,7 +943,11 @@ def card_pdf(db: Session, emp: Employee, lang: str = "en") -> bytes:
     T = TEXTS[lang]
     w = _row(db, emp, create=True)
     if not w.card_no:
+        kept = w.updated_at
         w.card_no = _next_no(db, ContractWorker.card_no, "EC")
+        if kept is not None:
+            w.updated_at = kept          # a card number is not an edit: an open form stays valid
+            flag_modified(w, "updated_at")
         db.commit()
     v = worker_view(emp, w, db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == emp.id).first())
     o, loc, ent, a = _parties(db, emp, w)
@@ -704,10 +985,16 @@ def certificate_pdf(db: Session, emp: Employee, lang: str = "en") -> bytes:
     left = w.left_site_on or (None if emp.is_active else emp.last_working_day)
     if not left:
         raise HTTPException(409, "Set the day the worker left the site first")
+    if left > today():
+        raise HTTPException(409, f"The worker leaves on {left:%d %b %Y}: the certificate can be made from that day")
     if not w.certificate_no:
+        kept = w.updated_at
         w.certificate_no = _next_no(db, ContractWorker.certificate_no, "SC")
         if not w.left_site_on:
             w.left_site_on = left
+        elif kept is not None:
+            w.updated_at = kept          # only a number: an open form stays valid
+            flag_modified(w, "updated_at")
         db.commit()
     v = worker_view(emp, w, db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == emp.id).first())
     o, loc, ent, a = _parties(db, emp, w)

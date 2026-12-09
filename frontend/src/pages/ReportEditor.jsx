@@ -919,7 +919,7 @@ export default function ReportEditor() {
               <ReportRuns reportId={id} />
             </section>
           )}
-          <p className="text-xs text-slate-500"><Link to="/reports" className="text-brand-700 hover:underline">Timesheet reports</Link> are on the Reports page.</p>
+          <p className="text-xs text-slate-500"><Link to="/reports" className="text-brand-700 underline">Timesheet reports</Link> are on the Reports page.</p>
         </div>
         <div className="min-w-0 lg:sticky lg:top-4">
           <Preview query={preview} chart={body?.definition?.chart} />

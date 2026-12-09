@@ -15,13 +15,15 @@ Who keeps the gate: HR (every site in their scope) and employees with gate_locat
 from __future__ import annotations
 
 import hashlib
+import math
 import os
+import re
 import secrets
 import uuid
 from datetime import date, datetime, time, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
@@ -36,6 +38,9 @@ MAX_PASS_HOURS = 8
 ID_KINDS = ("aadhaar", "driving_licence", "passport", "emirates_id", "iqama", "company_id", "other")
 UNITS = ("nos", "kg", "m", "litre", "box", "set")
 ACTIVE = ("pending", "approved", "out")
+PHONE_CHARS = re.compile(r"\+?[\d\s-]+")
+MAX_BACK_DAYS = 366
+MAX_INVITES_A_DAY = 30
 
 
 def _err(field: str, msg: str, code: int = 422) -> HTTPException:
@@ -105,9 +110,16 @@ def may_approve(db: Session, user: Employee, emp: Employee) -> bool:
     return emp.reporting_manager_id == user.id
 
 
-def _hr_ids(db: Session) -> list[int]:
-    return [i for (i,) in db.query(Employee.id).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
-            .order_by(Employee.id).limit(20)]
+def _hr_ids(db: Session, location_id: int | None = None) -> list[int]:
+    """HR to tell: those whose entity scope covers the site (Group HR always), at most 20."""
+    from app.services import org_scope
+    out = []
+    for e in (db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
+              .order_by(Employee.id).limit(100)):
+        scope = org_scope.compute(db, e)
+        if scope is None or location_id is None or location_id in scope.location_ids:
+            out.append(e.id)
+    return out[:20]
 
 
 def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None, event: str | None = None,
@@ -190,7 +202,7 @@ def request_pass(db: Session, emp: Employee, d: dict, source: str = "app") -> Ga
     db.flush()
     p.over_allowance = _over(db, p)
     boss = _approver_of(db, emp)
-    who = [boss.id] if boss else _hr_ids(db)
+    who = [boss.id] if boss else _hr_ids(db, p.location_id)
     _tell(db, who, f"Gate pass: {emp.name}",
           f"{kind.capitalize()}, {day:%d %b} {out_t:%H:%M}–{back_t:%H:%M}"
           + (f" · {p.reason}" if p.reason else "") + (" · past the short-leave hours" if p.over_allowance else ""),
@@ -259,7 +271,7 @@ def mark_in(db: Session, guard: Employee, p: GatePass) -> GatePass:
     p.over_allowance = _over(db, p)
     if p.over_allowance and not was:
         emp = db.get(Employee, p.employee_id)
-        _tell(db, _hr_ids(db), f"Gate pass past the short-leave hours: {emp.name if emp else ''}",
+        _tell(db, _hr_ids(db, p.location_id), f"Gate pass past the short-leave hours: {emp.name if emp else ''}",
               f"{p.day:%d %b}: {p.minutes} min out (personal).", "/gate?tab=records&over=1", by=guard.id)
     db.commit()
     return p
@@ -287,7 +299,7 @@ def check_not_back(db: Session, now: datetime | None = None) -> int:
         p.warned_at = now
         emp = db.get(Employee, p.employee_id)
         boss = _approver_of(db, emp) if emp else None
-        _tell(db, [boss.id] if boss else _hr_ids(db), f"Not back: {emp.name if emp else ''}",
+        _tell(db, [boss.id] if boss else _hr_ids(db, p.location_id), f"Not back: {emp.name if emp else ''}",
               f"Went out at {_local(loc, p.out_at)} on a {p.kind} gate pass ({p.day:%d %b}) and did not come back "
               "before the shift ended.", "/gate?tab=records")
         n += 1
@@ -318,7 +330,7 @@ def _code_hash(location_id: int, code: str) -> str:
 
 
 def _host(db: Session, host_id) -> Employee:
-    h = db.get(Employee, int(host_id)) if str(host_id or "").isdigit() else None
+    h = db.get(Employee, int(host_id)) if str(host_id or "").isdecimal() else None
     if h is None or not h.is_active:
         raise _err("host_id", "Choose who they are meeting")
     return h
@@ -329,16 +341,24 @@ def _visitor_fields(d: dict) -> dict:
     if not name or len(name) < 2:
         raise _err("name", "The visitor's name")
     phone = _clean(d.get("phone"), 20)
-    if phone and len("".join(ch for ch in phone if ch.isdigit())) < 7:
-        raise _err("phone", "A phone number, or leave it empty")
+    if phone and (not PHONE_CHARS.fullmatch(phone) or not 7 <= sum(ch.isdigit() for ch in phone) <= 15):
+        raise _err("phone", "A phone number (7 to 15 digits), or leave it empty")
     id_kind = d.get("id_kind") or None
     if id_kind and id_kind not in ID_KINDS:
         raise _err("id_kind", "Choose the ID")
-    last4 = "".join(ch for ch in str(d.get("id_last4") or "") if ch.isalnum())[-4:] or None
+    alnum = "".join(ch for ch in str(d.get("id_last4") or "") if ch.isalnum())
+    if alnum and len(alnum) < 4:
+        raise _err("id_last4", "The last 4 letters or digits of the ID, or leave it empty")
+    last4 = alnum[-4:] or None
+    raw = d.get("people")
     try:
-        people = max(1, min(50, int(d.get("people") or 1)))
+        people = 1 if raw in (None, "") else int(raw)
+        if isinstance(raw, float) and not raw.is_integer():
+            raise ValueError
     except (TypeError, ValueError):
-        raise _err("people", "How many people") from None
+        raise _err("people", "A whole number, 1 to 50") from None
+    if not 1 <= people <= 50:
+        raise _err("people", "1 to 50")
     return {"name": name, "phone": phone, "company": _clean(d.get("company"), 120),
             "purpose": _clean(d.get("purpose"), 200), "id_kind": id_kind, "id_last4": last4,
             "vehicle": _clean(d.get("vehicle"), 20), "people": people}
@@ -385,13 +405,24 @@ def photo_path(v: Visitor) -> str | None:
     return os.path.join(FILES_DIR, os.path.basename(v.photo_stored)) if v.photo_stored else None
 
 
+def invite_site_ids(db: Session, host: Employee) -> list[int]:
+    """Where a host may invite someone: their own site and the gates they keep (HR: their sites)."""
+    own = site_of(db, host)
+    return sorted({*desk_site_ids(db, host), *([own.id] if own is not None else [])})
+
+
 def invite_visitor(db: Session, host: Employee, d: dict) -> tuple[Visitor, str]:
     """The host invites someone: a 6-digit code for the gate (sent to their phone too)."""
+    from app.core.langs import LANGS
     from app.services import messaging, org_scope
     loc_id = d.get("location_id")
-    loc = db.get(Location, int(loc_id)) if str(loc_id or "").isdigit() else site_of(db, host)
+    if loc_id not in (None, "") and not str(loc_id).isdecimal():
+        raise _err("location_id", "Choose the site")
+    loc = db.get(Location, int(loc_id)) if loc_id not in (None, "") else site_of(db, host)
     if loc is None or not loc.is_active:
         raise _err("location_id", "Choose the site")
+    if loc.id not in invite_site_ids(db, host):
+        raise _err("location_id", "Choose your own site")
     today = local_now(loc).date()
     try:
         on = date.fromisoformat(str(d.get("expected_on") or today))
@@ -399,6 +430,10 @@ def invite_visitor(db: Session, host: Employee, d: dict) -> tuple[Visitor, str]:
         raise _err("expected_on", "A date, YYYY-MM-DD") from None
     if on < today or on > today + timedelta(days=60):
         raise _err("expected_on", "Today or a day in the next 60 days")
+    sent = (db.query(func.count(Visitor.id)).filter(Visitor.created_by == host.id, Visitor.expected_on.isnot(None),
+                                                    Visitor.created_at >= _now() - timedelta(days=1)).scalar() or 0)
+    if sent >= MAX_INVITES_A_DAY:
+        raise HTTPException(429, f"You have sent {MAX_INVITES_A_DAY} invitations in the last day: try again tomorrow")
     code = f"{secrets.randbelow(10 ** 6):06d}"
     v = Visitor(location_id=loc.id, host_id=host.id, status="expected", expected_on=on, created_by=host.id,
                 code_hash=_code_hash(loc.id, code), decided_at=_now(), decided_by=host.id, **_visitor_fields(d))
@@ -407,7 +442,8 @@ def invite_visitor(db: Session, host: Employee, d: dict) -> tuple[Visitor, str]:
     if v.phone:
         ent = org_scope.entity_of_location(db, loc)
         messaging.notify_phone(db, v.phone, ent.country if ent else None, "visitor_invite",
-                               lang=host.language or "en", name=v.name.split(" ")[0],
+                               lang=d.get("language") if d.get("language") in LANGS else (host.language or "en"),
+                               name=v.name.split(" ")[0],
                                company=ent.name if ent else loc.name, date=f"{on:%d %b %Y}", code=code)
     return v, code
 
@@ -515,7 +551,7 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
     if kind not in MATERIAL_KINDS:
         raise _err("kind", "Returnable or non-returnable")
     loc_id = d.get("location_id")
-    loc = db.get(Location, int(loc_id)) if str(loc_id or "").isdigit() else site_of(db, user)
+    loc = db.get(Location, int(loc_id)) if str(loc_id or "").isdecimal() else site_of(db, user)
     if loc is None or not loc.is_active:
         raise _err("location_id", "Choose the site")
     purpose = _clean(d.get("purpose"), 300)
@@ -529,6 +565,8 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
             raise _err("expected_back", "When it comes back (a date)") from None
         if back < local_now(loc).date():
             raise _err("expected_back", "Not in the past")
+        if back > local_now(loc).date() + timedelta(days=MAX_BACK_DAYS):
+            raise _err("expected_back", "Within a year from today")
     items = d.get("items") or []
     if not items or len(items) > 50:
         raise _err("items", "Add 1 to 50 items")
@@ -541,17 +579,13 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
             qty = float(it.get("qty") if it.get("qty") not in (None, "") else 1)
         except (TypeError, ValueError):
             raise _err(f"items.{i}.qty", "A number") from None
-        if qty <= 0 or qty > 1_000_000:
-            raise _err(f"items.{i}.qty", "More than 0")
+        if not math.isfinite(qty) or qty <= 0 or qty > 1_000_000:
+            raise _err(f"items.{i}.qty", "More than 0, up to 1,000,000")
         unit = it.get("unit") or "nos"
         if unit not in UNITS:
             raise _err(f"items.{i}.unit", "Choose the unit")
-        asset_id = it.get("asset_id")
-        if asset_id:
-            from app.models.asset import Asset
-            if db.get(Asset, int(asset_id)) is None:
-                raise _err(f"items.{i}.asset_id", "No such asset")
-        rows.append(MaterialItem(description=desc, qty=qty, unit=unit, asset_id=int(asset_id) if asset_id else None))
+        asset_id = _asset_id(db, it.get("asset_id"), f"items.{i}.asset_id", {r.asset_id for r in rows})
+        rows.append(MaterialItem(description=desc, qty=qty, unit=unit, asset_id=asset_id))
     mp = MaterialPass(number=rc.next_number(db, MaterialPass, "MP"), location_id=loc.id, kind=kind, purpose=purpose,
                       party=_clean(d.get("party"), 150), carrier=_clean(d.get("carrier"), 100),
                       vehicle=_clean(d.get("vehicle"), 20), expected_back=back, requested_by=user.id, items=rows)
@@ -561,10 +595,31 @@ def create_material(db: Session, user: Employee, d: dict) -> MaterialPass:
     db.flush()
     if mp.status == "pending":
         boss = _approver_of(db, user)
-        _tell(db, [boss.id] if boss else _hr_ids(db), f"Material gate pass {mp.number}: {user.name}",
+        _tell(db, [boss.id] if boss else _hr_ids(db, mp.location_id), f"Material gate pass {mp.number}: {user.name}",
               f"{kind.replace('_', '-')}: {purpose}", "/gate?tab=approve", by=user.id)
     db.commit()
     return mp
+
+
+def _asset_id(db: Session, raw, field: str, taken: set) -> int | None:
+    """An asset on the pass: real, once per pass, and not already out on another open pass."""
+    from app.models.asset import Asset
+    if raw in (None, "", 0):
+        return None
+    if isinstance(raw, bool) or not str(raw).isdecimal():
+        raise _err(field, "No such asset")
+    aid = int(raw)
+    if db.get(Asset, aid) is None:
+        raise _err(field, "No such asset")
+    if aid in taken:
+        raise _err(field, "This asset is on the pass twice")
+    other = (db.query(MaterialPass.number).join(MaterialItem, MaterialItem.pass_id == MaterialPass.id)
+             .filter(MaterialItem.asset_id == aid, MaterialItem.back_qty < MaterialItem.qty,
+                     MaterialPass.status.in_(("pending", "approved", "out", "part_back")),
+                     or_(MaterialPass.kind == "returnable", MaterialPass.status != "out")).first())
+    if other is not None:
+        raise HTTPException(409, f"This asset is already on material pass {other[0]}")
+    return aid
 
 
 def may_approve_material(db: Session, user: Employee, mp: MaterialPass) -> bool:
@@ -615,13 +670,15 @@ def material_back(db: Session, guard: Employee, mp: MaterialPass, back: dict) ->
     by_id = {it.id: it for it in mp.items}
     moved = []
     for k, q in (back or {}).items():
-        it = by_id.get(int(k))
+        it = by_id.get(int(k)) if str(k).strip().isdecimal() else None
         if it is None:
             raise _err("items", "An item that isn't on this pass")
         try:
             q = float(q or 0)
         except (TypeError, ValueError):
             raise _err("items", "A number") from None
+        if not math.isfinite(q):
+            raise _err("items", "A number")
         if q < 0 or it.back_qty + q > it.qty + 1e-9:
             raise _err("items", f"{it.description}: at most {it.qty - it.back_qty:g} more can come back")
         if q > 0:
@@ -665,17 +722,23 @@ def check_overdue(db: Session, today: date | None = None) -> int:
     return n
 
 
+def is_overdue(mp: MaterialPass, today: date | None = None) -> bool:
+    today = today or local_now(mp.location).date()
+    return bool(mp.kind == "returnable" and mp.status in ("out", "part_back") and mp.expected_back
+                and mp.expected_back < today)
+
+
 def material_view(db: Session, mp: MaterialPass) -> dict:
     loc = mp.location
     today = local_now(loc).date()
+    approver = db.get(Employee, mp.approver_id) if mp.approver_id else None
     return {"id": mp.id, "number": mp.number, "kind": mp.kind, "purpose": mp.purpose, "party": mp.party,
             "carrier": mp.carrier, "vehicle": mp.vehicle, "site": loc.name if loc else None,
             "location_id": mp.location_id, "status": mp.status,
             "expected_back": mp.expected_back.isoformat() if mp.expected_back else None,
-            "overdue": bool(mp.kind == "returnable" and mp.status in ("out", "part_back") and mp.expected_back
-                            and mp.expected_back < today),
+            "overdue": is_overdue(mp, today),
             "requested_by": {"id": mp.requester.id, "name": mp.requester.name} if mp.requester else None,
-            "approver": db.get(Employee, mp.approver_id).name if mp.approver_id and db.get(Employee, mp.approver_id) else None,
+            "approver": approver.name if approver else None,
             "note": mp.note, "out_at": mp.out_at.isoformat() + "Z" if mp.out_at else None,
             "created_at": mp.created_at.isoformat() + "Z" if mp.created_at else None,
             "items": [{"id": it.id, "description": it.description, "qty": it.qty, "unit": it.unit,
@@ -726,6 +789,8 @@ def inside(db: Session, site_ids: list[int]) -> dict:
 
 def month_report(db: Session, year: int, month: int, site_id: int | None = None) -> list[dict]:
     """Passes per person in a month: count and minutes by kind."""
+    if not 2000 <= year <= 2100 or not 1 <= month <= 12:
+        raise _err("year", "A month between 2000 and 2100")
     first = date(year, month, 1)
     nxt = date(year + (month == 12), month % 12 + 1, 1)
     q = db.query(GatePass).filter(GatePass.day >= first, GatePass.day < nxt,

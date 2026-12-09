@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.langs import LANGS, LETTERS
@@ -288,9 +288,10 @@ def _hr_handles(user: Employee) -> bool:
     return user.role == "admin" and hr_area_allowed(user, "helpdesk")
 
 
-def is_handler(db: Session, user: Employee, t: HelpTicket) -> bool:
+def is_handler(db: Session, user: Employee, t: HelpTicket, committee: set[int] | None = None) -> bool:
+    """`committee`: grievance_ids() when the caller already has it (a list of tickets)."""
     if t.category.confidential:
-        return user.id in grievance_ids(db) and user.id != t.employee_id
+        return user.id in (grievance_ids(db) if committee is None else committee) and user.id != t.employee_id
     return user.id != t.employee_id and (_hr_handles(user) or t.assignee_id == user.id
                                          or user.id in owners_of(t.category, t.location_id))
 
@@ -320,6 +321,11 @@ def _first_contacts(db: Session, t: HelpTicket, hr_ids: list[int] | None = None)
     if hr_ids is None:
         hr_ids = [e.id for e in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)]  # noqa: E712
     return owners or [i for i in hr_ids if i != t.employee_id]
+
+
+def _by(t: HelpTicket, user: Employee) -> int | None:
+    """Who to name as the sender: nobody for the raiser of an anonymous grievance."""
+    return None if t.anonymous and user.id == t.employee_id else user.id
 
 
 def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None, event: str | None = None,
@@ -444,7 +450,7 @@ def create(db: Session, user: Employee, category_id: int, subject: str, descript
     db.commit()
     who = "Someone (anonymous)" if t.anonymous else user.name
     _tell(db, _first_contacts(db, t), f"New ticket {t.number}", f"{who}: {t.subject} ({cat.name})",
-          f"/help/tickets/{t.id}", user.id)
+          f"/help/tickets/{t.id}", _by(t, user))
     return t
 
 
@@ -489,7 +495,7 @@ def reply(db: Session, user: Employee, t: HelpTicket, body: str, internal: bool 
             t.status = "in_progress"
         db.commit()
         _tell(db, _first_contacts(db, t), f"Reply on {t.number}",
-              f"{'Anonymous' if t.anonymous else user.name}: {body[:120]}", link, user.id)
+              f"{'Anonymous' if t.anonymous else user.name}: {body[:120]}", link, _by(t, user))
     else:
         if t.first_response_at is None:
             t.first_response_at = now
@@ -563,7 +569,8 @@ def set_status(db: Session, user: Employee, t: HelpTicket, status: str, note: st
         _event(db, t, user, "Reopened" + (f": {reason[:300]}" if reason else ""))
         db.commit()
         if mine:
-            _tell(db, _first_contacts(db, t), f"Ticket {t.number} reopened", reason[:160], f"/help/tickets/{t.id}", user.id)
+            _tell(db, _first_contacts(db, t), f"Ticket {t.number} reopened", reason[:160], f"/help/tickets/{t.id}",
+                  _by(t, user))
         return t
     if status == "withdrawn":
         if not mine:
@@ -601,6 +608,8 @@ def rate(db: Session, user: Employee, t: HelpTicket, rating: int, comment: str |
         raise HTTPException(403, "Only the person who raised it rates it")
     if t.status not in ("resolved", "closed"):
         raise HTTPException(409, "Rate it once it is solved")
+    if t.rating is not None:
+        raise HTTPException(409, "You have already rated this ticket")
     if not isinstance(rating, int) or not 1 <= rating <= 5:
         raise _err("rating", "1 to 5")
     t.rating, t.rating_comment = rating, (comment or "").strip()[:500] or None
@@ -674,9 +683,11 @@ def _words(text: str) -> list[str]:
     return [w for w in re.findall(rf"[a-z0-9{LETTERS}]+", (text or "").lower()) if len(w) >= 3 and w not in STOP]
 
 
-def search(db: Session, q: str, limit: int = 3) -> list[dict]:
-    """Published help articles and active HR policies, by the words they share with the question."""
+def search(db: Session, q: str, limit: int = 3, user: Employee | None = None) -> list[dict]:
+    """Published help articles and active HR policies, by the words they share with the question.
+    `user`: only the policies they may read (the audience, HR-only security policies), as on HR Policies."""
     from app.models.hr_policy import HRPolicy
+    from app.services import vault
     words = set(_words(q))
     if not words:
         return []
@@ -688,6 +699,9 @@ def search(db: Session, q: str, limit: int = 3) -> list[dict]:
             scored.append((s, {"kind": "article", "id": a.id, "title": a.title, "snippet": _snippet(a.body, words),
                                "url": f"/help/articles/{a.id}", "text": a.body}))
     for p in db.query(HRPolicy).filter(HRPolicy.is_active == True, HRPolicy.published_at.isnot(None)):  # noqa: E712
+        if user is None or (user.role != "admin" and ((p.audience or {}).get("access_only")
+                                                       or not vault._audience_ok(db, p, user))):
+            continue
         tw, bw = _words(p.policy_name), _words(p.description)
         s = 3 * sum(1 for w in words if w in tw) + sum(1 for w in words if w in bw)
         if s:
@@ -710,7 +724,7 @@ def _snippet(text: str, words: set[str], n: int = 180) -> str:
 def suggest(db: Session, user: Employee, q: str, category_id: int | None = None, use_ai: bool = True) -> dict:
     q = (q or "").strip()[:300]
     cat = db.get(HelpCategory, category_id) if category_id else None
-    results = search(db, q)
+    results = search(db, q, user=user)
     out = {"results": [{k: v for k, v in r.items() if k != "text"} for r in results], "answer": None, "ai": "off"}
     if cat is not None and cat.confidential:
         out["ai"] = "skipped"                     # a grievance's words never go to the AI server
@@ -884,12 +898,34 @@ def report(db: Session, start: date, end: date, viewer: Employee) -> dict:
             "suggestions_shown": len(defl)}
 
 
-def queue(db: Session, user: Employee) -> list[HelpTicket]:
-    """Every ticket this person handles (not their own)."""
-    rows = (db.query(HelpTicket).options(selectinload(HelpTicket.employee), selectinload(HelpTicket.assignee))
-            .filter(HelpTicket.employee_id != user.id)
-            .order_by(HelpTicket.updated_at.desc()).limit(1000).all())
-    return [t for t in rows if is_handler(db, user, t)]
+def queue(db: Session, user: Employee, statuses: set[str] | None = None, category_id: int | None = None,
+          assigned: str = "any", limit: int = 1000) -> list[HelpTicket]:
+    """The tickets this person handles (not their own), newest first; filtered in SQL before the limit."""
+    committee = grievance_ids(db)
+    q = (db.query(HelpTicket).options(selectinload(HelpTicket.employee), selectinload(HelpTicket.assignee),
+                                      selectinload(HelpTicket.category))
+         .filter(HelpTicket.employee_id != user.id))
+    if statuses:
+        q = q.filter(HelpTicket.status.in_(statuses))
+    if category_id:
+        q = q.filter(HelpTicket.category_id == category_id)
+    if assigned == "me":
+        q = q.filter(HelpTicket.assignee_id == user.id)
+    elif assigned == "unassigned":
+        q = q.filter(HelpTicket.assignee_id.is_(None))
+    cats = db.query(HelpCategory).all()
+    secret = [c.id for c in cats if c.confidential]
+    mine = [c.id for c in cats if not c.confidential and user.id in {int(i) for ids in (c.owners or {}).values()
+                                                                      for i in ids or []}]
+    if _hr_handles(user):
+        allowed = HelpTicket.category_id.notin_(secret or [-1])
+    else:
+        allowed = or_(HelpTicket.category_id.in_(mine or [-1]),
+                      and_(HelpTicket.assignee_id == user.id, HelpTicket.category_id.notin_(secret or [-1])))
+    if user.id in committee:
+        allowed = or_(allowed, HelpTicket.category_id.in_(secret or [-1]))
+    rows = q.filter(allowed).order_by(HelpTicket.updated_at.desc()).limit(limit).all()
+    return [t for t in rows if is_handler(db, user, t, committee)]
 
 
 def inbox_items(db: Session, user: Employee) -> list[dict]:

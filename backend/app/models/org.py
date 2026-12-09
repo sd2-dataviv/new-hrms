@@ -233,6 +233,7 @@ class LegalEntity(Base):
     is_default    = Column(Boolean, nullable=False, default=False)
     is_active     = Column(Boolean, nullable=False, default=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     divisions = relationship("Division", back_populates="entity", order_by="Division.name")
 
@@ -247,6 +248,7 @@ class Division(Base):
     code       = Column(String(20), nullable=True)
     is_active  = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     entity = relationship("LegalEntity", back_populates="divisions")
 

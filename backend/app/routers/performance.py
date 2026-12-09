@@ -349,16 +349,22 @@ def list_templates(db: Session = Depends(get_db), current_user: Employee = Depen
 
 
 @router.post("/templates", status_code=201)
-def create_template(body: TemplateIn, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
-    return svc.template_view(svc.save_template(db, current_user, None, body.model_dump()))
+def create_template(body: TemplateIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_review_hr)):
+    t = svc.save_template(db, current_user, None, body.model_dump())
+    svc._audit(db, "review_template_created", current_user.id, {"template_id": t.id, "name": t.name}, request=request)
+    return svc.template_view(t)
 
 
 @router.put("/templates/{tid}")
-def update_template(tid: int, body: TemplateIn, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
+def update_template(tid: int, body: TemplateIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_review_hr)):
     t = db.get(ReviewTemplate, tid)
     if t is None:
         raise HTTPException(404, "Template not found")
-    return svc.template_view(svc.save_template(db, current_user, t, body.model_dump()))
+    svc.save_template(db, current_user, t, body.model_dump())
+    svc._audit(db, "review_template_changed", current_user.id, {"template_id": t.id, "name": t.name}, request=request)
+    return svc.template_view(t)
 
 
 @router.get("/cycles")
@@ -384,8 +390,12 @@ def get_cycle(cid: int, db: Session = Depends(get_db), current_user: Employee = 
 
 
 @router.put("/cycles/{cid}")
-def update_cycle(cid: int, body: CycleIn, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
-    c = svc.save_cycle(db, current_user, _cycle(db, cid), body.model_dump(exclude_unset=True))
+def update_cycle(cid: int, body: CycleIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_review_hr)):
+    changes = body.model_dump(exclude_unset=True)
+    c = svc.save_cycle(db, current_user, _cycle(db, cid), changes)
+    svc._audit(db, "review_cycle_changed", current_user.id,
+               {"cycle_id": c.id, "name": c.name, "fields": sorted(changes)}, request=request)
     return svc.cycle_view(db, c, with_forms=True)
 
 
@@ -423,8 +433,10 @@ def release(cid: int, request: Request, body: Optional[ReleaseIn] = None, db: Se
 
 
 @router.post("/cycles/{cid}/close")
-def close(cid: int, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
-    return svc.cycle_view(db, svc.close(db, current_user, _cycle(db, cid)), with_forms=True)
+def close(cid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_review_hr)):
+    c = svc.close(db, current_user, _cycle(db, cid))
+    svc._audit(db, "review_cycle_closed", current_user.id, {"cycle_id": c.id, "name": c.name}, request=request)
+    return svc.cycle_view(db, c, with_forms=True)
 
 
 @router.get("/cycles/{cid}/export")

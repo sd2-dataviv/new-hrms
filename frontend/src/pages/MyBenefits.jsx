@@ -121,7 +121,7 @@ function PlanCard({ p, d, cur }) {
           {(p.tpa_name || p.tpa_helpline) && (
             <span className="text-slate-700">
               {p.tpa_name && <>TPA: {p.tpa_name}</>}
-              {p.tpa_helpline && <a className="ms-2 inline-flex items-center gap-1 text-brand-700 hover:underline" href={`tel:${p.tpa_helpline.replace(/[^\d+]/g, '')}`} dir="ltr"><Phone size={13} aria-hidden="true" /> {p.tpa_helpline}</a>}
+              {p.tpa_helpline && <a className="ms-2 inline-flex items-center gap-1 text-brand-700 underline" href={`tel:${p.tpa_helpline.replace(/[^\d+]/g, '')}`} dir="ltr"><Phone size={13} aria-hidden="true" /> {p.tpa_helpline}</a>}
             </span>
           )}
           {claim && (

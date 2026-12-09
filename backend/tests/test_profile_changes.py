@@ -147,7 +147,10 @@ def test_directory_phone_only_if_allowed_and_org_chart(db, sent):
     assert seen["Boss"]["phone"] == "+919800000009"                           # allowed
     assert seen["Ravi"]["phone"] == "+919812345678"                           # my own
     other = {c["name"]: c for c in svc.directory(db, boss)}
-    assert other["Ravi"]["phone"] is None                                    # not allowed
+    assert other["Ravi"]["phone"] == "+919812345678"                         # a manager: their direct report
+    stranger = make_employee(db, "Stranger", role="manager")
+    assert {c["name"]: c for c in svc.directory(db, stranger)}["Ravi"]["phone"] is None   # not their report
+    assert {c["name"]: c for c in svc.directory(db, gone)}.get("Ravi", {}).get("phone") is None
     assert {c["name"]: c for c in svc.directory(db, hr)}["Ravi"]["phone"] == "+919812345678"   # HR sees all
     assert [c["name"] for c in svc.directory(db, ravi, q="bos")] == ["Boss"]
     assert seen["Ravi"]["manager"]["name"] == "Boss" and seen["Ravi"]["initials"] == "R"

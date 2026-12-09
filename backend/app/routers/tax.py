@@ -22,9 +22,10 @@ HR:
 """
 import csv
 import io
+import math
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -190,6 +191,8 @@ def declaration(decl_id: int, db: Session = Depends(get_db), _: Employee = Depen
 @router.post("/declarations/{decl_id}/unlock")
 def unlock(decl_id: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
     d = _decl(db, decl_id)
+    if d.employee_id == current_user.id:
+        raise HTTPException(403, "Your own declaration: another pay HR person unlocks it")
     svc.unlock(db, d)
     log_action(db, "tax_regime_unlocked", current_user.id, {"employee_id": d.employee_id, "fy": d.fy},
                request=request, resource_type="tax_declaration", resource_id=d.id)
@@ -227,7 +230,7 @@ def get_rules(fy: Optional[str] = None, db: Session = Depends(get_db), current_u
     ys = income_tax.years(db)
     return {"fy": fy, "years": sorted(ys), "new": income_tax.rules_for(db, fy, "new"),
             "old": income_tax.rules_for(db, fy, "old"), "limits": income_tax.limits_for(db, fy),
-            "to_confirm": bool(income_tax.rules_for(db, fy).get("to_confirm"))}
+            "to_confirm": bool(income_tax.rules_for(db, fy).get("to_confirm")), "version": income_tax.rules_version(db)}
 
 
 def _check_regime(r: dict, field: str) -> dict:
@@ -238,18 +241,32 @@ def _check_regime(r: dict, field: str) -> dict:
                "surcharge": [[float(a), float(b)] for a, b in (r.get("surcharge") or [])], "cess": float(r["cess"])}
     except (KeyError, TypeError, ValueError):
         raise HTTPException(422, [{"loc": ["body", field], "msg": "Slabs, standard deduction, rebate and cess", "type": "value_error"}]) from None
-    if not slabs or any(b < 0 or b > 1 for _, b in slabs) or [a for a, _ in slabs] != sorted(a for a, _ in slabs):
+    if not slabs or any(not math.isfinite(a) or not math.isfinite(b) or b < 0 or b > 1 for a, b in slabs) or [a for a, _ in slabs] != sorted(a for a, _ in slabs):
         raise HTTPException(422, [{"loc": ["body", f"{field}.slabs"], "msg": "Rising limits, rates between 0 and 1",
                                    "type": "value_error"}])
     if not 0 <= out["cess"] <= 0.2:
         raise HTTPException(422, [{"loc": ["body", f"{field}.cess"], "msg": "A rate like 0.04", "type": "value_error"}])
+    if slabs[-1][0] < income_tax.INF:                    # the top slab taxes all income above
+        raise HTTPException(422, [{"loc": ["body", f"{field}.slabs"], "type": "value_error",
+                                   "msg": "The last slab is for all income above: leave its limit empty"}])
+    for k in ("standard_deduction", "rebate_limit", "rebate_max"):
+        if not math.isfinite(out[k]) or not 0 <= out[k] <= 100_000_000:
+            raise HTTPException(422, [{"loc": ["body", f"{field}.{k}"], "msg": "From 0 to 10,00,00,000", "type": "value_error"}])
+    sur = out["surcharge"]
+    if any(not math.isfinite(a) or a <= 0 or not 0 <= b <= 1 for a, b in sur) or [a for a, _ in sur] != sorted(a for a, _ in sur):
+        raise HTTPException(422, [{"loc": ["body", f"{field}.surcharge"], "type": "value_error",
+                                   "msg": "Rising income limits, rates between 0 and 1"}])
     return out
 
 
 @router.put("/rules")
 def put_rules(payload: RulesIn, request: Request, fy: Optional[str] = None, db: Session = Depends(get_db),
-              current_user: Employee = Depends(require_pay_hr)):
+              if_match: Optional[str] = Header(None, alias="If-Match"), current_user: Employee = Depends(require_pay_hr)):
     fy = _fy(db, current_user, fy)
+    if isinstance(if_match, str) and if_match.strip('"') != income_tax.rules_version(db):
+        from app.core.errors import AppError
+        raise AppError(412, "The tax rules were changed by someone else after you opened them. Reload and try again.",
+                       code="edit_conflict")
     values = {}
     for k in ("new", "old"):
         v = getattr(payload, k)
@@ -264,8 +281,8 @@ def put_rules(payload: RulesIn, request: Request, fy: Optional[str] = None, db: 
                 lim[k] = float(v)
             except (TypeError, ValueError):
                 raise HTTPException(422, [{"loc": ["body", f"limits.{k}"], "msg": "A number", "type": "value_error"}]) from None
-            if lim[k] < 0:
-                raise HTTPException(422, [{"loc": ["body", f"limits.{k}"], "msg": "Not below 0", "type": "value_error"}])
+            if not math.isfinite(lim[k]) or lim[k] < 0 or lim[k] > 100_000_000:
+                raise HTTPException(422, [{"loc": ["body", f"limits.{k}"], "msg": "From 0 to 10,00,00,000", "type": "value_error"}])
         values["limits"] = {**income_tax.limits_for(db, fy), **lim}
     income_tax.save_year(db, fy, values)
     log_action(db, "tax_rules_confirmed", current_user.id, {"fy": fy, "parts": list(values)}, request=request)

@@ -11,7 +11,7 @@ The person (and a leaver, through alumni access):
 """
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -48,7 +48,7 @@ def _cert(db: Session, cid: int) -> TdsCertificate:
 
 
 @router.post("/certificates/upload", status_code=201)
-async def upload(tax_year: int, request: Request, entity_id: Optional[int] = None, file: UploadFile = File(...),
+async def upload(request: Request, tax_year: int = Query(ge=2000, le=2100), entity_id: Optional[int] = None, file: UploadFile = File(...),
                  db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
     data = await file.read(MAX_UPLOAD + 1)
     if not data:
@@ -59,7 +59,7 @@ async def upload(tax_year: int, request: Request, entity_id: Optional[int] = Non
 
 
 @router.get("/certificates")
-def listing(tax_year: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+def listing(tax_year: int = Query(ge=2000, le=2100), db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     return svc.listing(db, tax_year)
 
 

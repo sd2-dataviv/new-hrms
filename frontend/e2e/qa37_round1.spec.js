@@ -226,7 +226,7 @@ test('Log Attendance: a day on approved leave is refused, a day with times asks 
   await page.locator('#log-in').fill('09:30')
   await page.locator('#log-out').fill('18:30')
   await dlg.getByRole('button', { name: 'Log Attendance' }).click()
-  await expect(page.getByTestId('log-error')).toContainText('approved casual leave')
+  await expect(page.getByTestId('log-error')).toContainText(/approved casual leave/i)
   await expect(dlg).toBeVisible()
 
   await page.locator('#log-date').fill(relogDay)

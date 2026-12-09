@@ -11,10 +11,10 @@ Phase 11 A: journeys (onboarding and, later, pre-boarding, probation and exit).
 """
 import os
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import or_
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, is_manager_of, require_admin
+from app.core.versioning import check_version
 from app.models.employee import Employee
 from app.models.journey import (KINDS, OWNERS, ROLE_OWNERS, STEP_TYPES, Journey, JourneyOwner, JourneyStep,
                                 JourneyTask, JourneyTemplate)
@@ -151,6 +152,13 @@ class OwnerIn(BaseModel):
     person_id: int
 
 
+def _anchor(v: date | None) -> date | None:
+    from datetime import timedelta
+    if v is not None and not (date.today() - timedelta(days=730) <= v <= date.today() + timedelta(days=365)):
+        raise ValueError("A date within 2 years back and 1 year ahead")
+    return v
+
+
 class JourneyIn(BaseModel):
     employee_id: int
     kind: Literal[KINDS] = "onboarding"
@@ -159,11 +167,21 @@ class JourneyIn(BaseModel):
     buddy_id: Optional[int] = None
     note: Optional[str] = Field(None, max_length=300)
 
+    @field_validator("anchor_date")
+    @classmethod
+    def check_anchor(cls, v):
+        return _anchor(v)
+
 
 class JourneyUpdate(BaseModel):
     anchor_date: Optional[date] = None
     buddy_id: Optional[int] = None
     note: Optional[str] = Field(None, max_length=300)
+
+    @field_validator("anchor_date")
+    @classmethod
+    def check_anchor(cls, v):
+        return _anchor(v)
 
 
 class DoneIn(BaseModel):
@@ -226,6 +244,13 @@ def _may_see(db: Session, user: Employee, j: Journey) -> bool:
     return any(t.assignee_id == user.id for t in j.tasks) or j.buddy_id == user.id
 
 
+def _sees_evidence(db: Session, user: Employee, t: JourneyTask) -> bool:
+    """A task's evidence (its file): HR, the task's own assignee, or a journey owner (IT, admin, ...)."""
+    if user.role == "admin" or t.assignee_id == user.id:
+        return True
+    return db.query(JourneyOwner.id).filter(JourneyOwner.person_id == user.id).first() is not None
+
+
 def _person(db: Session, person_id: Optional[int], what: str) -> Optional[Employee]:
     if person_id is None:
         return None
@@ -277,8 +302,9 @@ def get_template(template_id: int, db: Session = Depends(get_db), _: Employee = 
 
 @router.put("/templates/{template_id}")
 def update_template(template_id: int, payload: TemplateUpdate, request: Request, db: Session = Depends(get_db),
-                    current_user: Employee = Depends(require_admin)):
+                    current_user: Employee = Depends(require_admin), if_match: Optional[str] = Header(None, alias="If-Match")):
     t = _template(db, template_id)
+    check_version(t, if_match, f"The template {t.name}")
     if payload.name is not None:
         t.name = payload.name.strip()
     if payload.description is not None:
@@ -291,6 +317,7 @@ def update_template(template_id: int, payload: TemplateUpdate, request: Request,
         _check_fields(db, payload.steps)
         # Running journeys keep their own copy of the steps; only new journeys see the change
         t.steps = [JourneyStep(sort=(i + 1) * 10, **s.model_dump()) for i, s in enumerate(payload.steps)]
+    t.updated_at = datetime.utcnow()                     # a steps-only change is a new version too
     db.commit()
     db.refresh(t)
     log_action(db, "journey_template_updated", current_user.id, {"name": t.name, "steps": len(t.steps)},
@@ -350,11 +377,22 @@ def preview(template_id: int, employee_id: int, anchor_date: Optional[date] = No
 
 # ─────────────────────────────────────────────────────────────── owners
 
+def _owner_rows(db: Session):
+    """An HR Head limited to some companies sees and sets only their sites' owners (Group HR: all)."""
+    from app.services import org_scope
+    q = db.query(JourneyOwner)
+    scope = org_scope.current(db)
+    if scope is not None:
+        q = q.filter(JourneyOwner.location_id.in_(scope.location_ids or [-1]))
+    return q, scope
+
+
 @router.get("/owners")
 def get_owners(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    q, _scope = _owner_rows(db)
     return [{"id": o.id, "owner": o.owner, "location_id": o.location_id,
              "person": {"id": o.person_id, "name": o.person.name if o.person else None}}
-            for o in db.query(JourneyOwner).order_by(JourneyOwner.owner, JourneyOwner.location_id)]
+            for o in q.order_by(JourneyOwner.owner, JourneyOwner.location_id)]
 
 
 @router.put("/owners")
@@ -366,7 +404,10 @@ def put_owners(payload: list[OwnerIn], request: Request, db: Session = Depends(g
             raise HTTPException(400, f"{LABELS['owners'][o.owner]} is listed twice for the same site")
         seen.add((o.owner, o.location_id))
         _person(db, o.person_id, "person")
-    db.query(JourneyOwner).delete()
+    q, scope = _owner_rows(db)
+    if scope is not None and any(o.location_id not in scope.location_ids for o in payload):
+        raise HTTPException(403, "Group HR sets the owners for every site and for sites outside the ones you manage")
+    q.delete(synchronize_session=False)
     for o in payload:
         db.add(JourneyOwner(owner=o.owner, location_id=o.location_id, person_id=o.person_id))
     db.flush()                                    # the session does not autoflush
@@ -469,7 +510,7 @@ async def task_file(task_id: int, request: Request, file: UploadFile = File(...)
 @router.get("/tasks/{task_id}/file")
 def task_file_get(task_id: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     t = _task(db, task_id)
-    if not _may_see(db, current_user, t.journey) or (_is_subject(current_user, t.journey) and t.assignee_id != current_user.id):
+    if not _may_see(db, current_user, t.journey) or not _sees_evidence(db, current_user, t):
         raise HTTPException(404, "Task not found")
     f = (t.evidence or {}).get("file")
     path = os.path.join(FILES_DIR, os.path.basename(f["stored"])) if f else None
@@ -513,6 +554,9 @@ def add_journey(payload: JourneyIn, request: Request, db: Session = Depends(get_
                 current_user: Employee = Depends(require_admin)):
     p = _person(db, payload.employee_id, "employee")
     _person(db, payload.buddy_id, "buddy")
+    if payload.buddy_id and payload.buddy_id == p.id:
+        raise HTTPException(422, [{"loc": ["body", "buddy_id"], "msg": "Choose someone else as the buddy",
+                                   "type": "value_error"}])
     tpl = _template(db, payload.template_id) if payload.template_id else None
     if tpl is not None and not tpl.is_active:
         raise HTTPException(409, "That template is switched off")
@@ -541,6 +585,8 @@ def get_journey(journey_id: int, db: Session = Depends(get_db), current_user: Em
         t["can_act"] = j.status == "active" and t["status"] == "open" and svc.can_act(db, current_user, db.get(JourneyTask, t["id"]))
         if own and (t.get("assignee") or {}).get("id") != current_user.id:
             t["note"], t["evidence"] = None, None
+        elif t.get("evidence") and not _sees_evidence(db, current_user, db.get(JourneyTask, t["id"])):
+            t["evidence"] = None                            # a buddy or another assignee: not others' files
     return v
 
 

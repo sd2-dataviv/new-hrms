@@ -55,7 +55,7 @@ def build(st: dict, company: str, address: str = "") -> bytes:
     pdf.cell(0, 6, "Month by month", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 9)
     for m in st["months"]:
-        pdf.cell(60, 5.5, m["month"], border="B")
+        pdf.cell(60, 5.5, m["month"] + (" (previous payroll)" if m.get("previous_payroll") else ""), border="B")
         pdf.cell(60, 5.5, _rs(m["gross"]), border="B", align="R")
         pdf.cell(0, 5.5, "TDS " + _rs(m["tds"]), border="B", align="R", new_x="LMARGIN", new_y="NEXT")
     if not st["months"]:

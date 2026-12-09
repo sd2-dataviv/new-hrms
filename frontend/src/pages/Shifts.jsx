@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarRange, ChevronLeft, ChevronRight, Clock4, Loader2, Moon, Pencil, Plus, Star, Trash2, Users, X,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 
@@ -33,6 +34,8 @@ const addDays = (s, n) => { const d = parseIso(s); d.setDate(d.getDate() + n); r
 const mondayOf = (s) => { const d = parseIso(s); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return iso(d) }
 const fmtDay = (s) => parseIso(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 const minutes = (m) => (m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`)
+// Shown on hover, on keyboard focus, and always on touch screens (no hover there)
+const REVEAL = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100'
 
 const EMPTY = {
   name: '', start_time: '09:00', end_time: '18:00', grace_minutes: 15,
@@ -83,6 +86,8 @@ function windowErrors(f) {
   const length = end - s
   if (Number(f.half_day_minutes) > length) errs.half_day_minutes = `The half-day threshold (${f.half_day_minutes} min) is longer than the shift (${length} min)`
   if (Number(f.auto_break_minutes) >= length) errs.auto_break_minutes = `The unpaid break (${f.auto_break_minutes} min) must be shorter than the shift (${length} min)`
+  const ot = Number(f.overtime_after_minutes)
+  if (ot <= 0 || ot < Number(f.half_day_minutes)) errs.overtime_after_minutes = `Overtime after must be more than 0 and at least the half-day threshold (${f.half_day_minutes} min)`
   return errs
 }
 
@@ -104,6 +109,12 @@ function ShiftModal({ shift, onClose }) {
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   useEffect(() => {
+    // focus moves into the dialog, and back to what opened it on close
+    const opener = document.activeElement
+    document.getElementById('sf-name')?.focus()
+    return () => { if (opener && typeof opener.focus === 'function') opener.focus() }
+  }, [])
+  useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') close() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -119,7 +130,7 @@ function ShiftModal({ shift, onClose }) {
   const night = form.end_time && form.start_time && form.end_time <= form.start_time
 
   const save = useMutation({
-    mutationFn: (body) => editing ? api.put(`/api/shifts/${shift.id}`, body) : api.post('/api/shifts', body),
+    mutationFn: (body) => editing ? api.put(`/api/shifts/${shift.id}`, body, ifMatch(shift.version)) : api.post('/api/shifts', body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['shifts'] })
       qc.invalidateQueries({ queryKey: ['roster'] })
@@ -129,6 +140,7 @@ function ShiftModal({ shift, onClose }) {
       onClose()
     },
     onError: (e) => {
+      if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['shifts'] })
       const r = splitErrors(e, [...Object.keys(SHIFT_RULES), 'weekly_offs'], 'Could not save the shift')
       setErrors(r.fields); setError(r.text); focusFirstError()
     },
@@ -173,14 +185,14 @@ function ShiftModal({ shift, onClose }) {
         </div>
 
         <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
-          {field('Shift name', 'name', { placeholder: 'e.g. Morning', maxLength: 100 })}
+          {field('Shift Name', 'name', { placeholder: 'e.g. Morning', maxLength: 100 })}
 
           <fieldset>
             <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Hours</legend>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {field('Starts', 'start_time', { type: 'time' })}
               {field('Ends', 'end_time', { type: 'time' })}
-              {field('Grace (minutes)', 'grace_minutes', { type: 'number', min: 0, max: 240 })}
+              {field('Grace (Minutes)', 'grace_minutes', { type: 'number', min: 0, max: 240 })}
             </div>
             {night && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-indigo-700">
@@ -192,9 +204,9 @@ function ShiftModal({ shift, onClose }) {
           <fieldset>
             <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Punch Windows</legend>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {field('Lunch from', 'lunch_start', { type: 'time' })}
-              {field('Lunch until', 'lunch_end', { type: 'time' })}
-              {field('Check-out from', 'checkout_from', { type: 'time' })}
+              {field('Lunch From', 'lunch_start', { type: 'time' })}
+              {field('Lunch Until', 'lunch_end', { type: 'time' })}
+              {field('Check-Out From', 'checkout_from', { type: 'time' })}
             </div>
             <p className="mt-2 text-xs text-slate-500">
               The first face sighting is the check-in; one in the lunch window is lunch; from "Check-out from" on, the latest is the check-out.
@@ -204,13 +216,13 @@ function ShiftModal({ shift, onClose }) {
           <fieldset>
             <legend className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Policies</legend>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {field('Half day below (min)', 'half_day_minutes', { type: 'number', min: 0, max: 1440 })}
-              {field('Overtime after (min)', 'overtime_after_minutes', { type: 'number', min: 0, max: 1440 })}
-              {field('Overtime pay ×', 'overtime_multiplier', { type: 'number', min: 1, max: 5, step: 0.25 })}
-              {field('Holiday overtime ×', 'holiday_ot_multiplier', { type: 'number', min: 1, max: 5, step: 0.25 })}
-              {field('Unpaid break (min)', 'auto_break_minutes', { type: 'number', min: 0, max: 240 })}
-              {field('Overtime counts from (min)', 'ot_min_minutes', { type: 'number', min: 0, max: 240 })}
-              {field('Overtime rounded down to (min)', 'ot_round_minutes', { type: 'number', min: 0, max: 120 })}
+              {field('Half Day Below (Min)', 'half_day_minutes', { type: 'number', min: 0, max: 1440 })}
+              {field('Overtime After (Min)', 'overtime_after_minutes', { type: 'number', min: 0, max: 1440 })}
+              {field('Overtime Pay ×', 'overtime_multiplier', { type: 'number', min: 1, max: 5, step: 0.25 })}
+              {field('Holiday Overtime ×', 'holiday_ot_multiplier', { type: 'number', min: 1, max: 5, step: 0.25 })}
+              {field('Unpaid Break (Min)', 'auto_break_minutes', { type: 'number', min: 0, max: 240 })}
+              {field('Overtime Counts From (Min)', 'ot_min_minutes', { type: 'number', min: 0, max: 240 })}
+              {field('Overtime Rounded Down To (Min)', 'ot_round_minutes', { type: 'number', min: 0, max: 120 })}
             </div>
             <p className="mt-2 text-xs text-slate-500">
               Unpaid break: taken off the time worked from punch in/out when the person punched no break (days of at least a half day).
@@ -252,7 +264,7 @@ function ShiftModal({ shift, onClose }) {
 
 function ShiftList({ onEdit, onNew }) {
   const qc = useQueryClient()
-  const { data: shifts = [], isLoading } = useQuery({
+  const { data: shifts = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['shifts'],
     queryFn: () => api.get('/api/shifts').then((r) => r.data),
   })
@@ -269,6 +281,7 @@ function ShiftList({ onEdit, onNew }) {
   })
 
   if (isLoading) return <LoadingSpinner />
+  if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} testId="shifts-load-error" />
   if (!shifts.length) {
     return (
       <div className="card">
@@ -305,7 +318,7 @@ function ShiftList({ onEdit, onNew }) {
                 </button>
               )}
               {!s.is_default && s.employee_count === 0 && (
-                <button onClick={() => remove.mutate(s.id)} className="p-1.5 rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${s.name}`}>
+                <button onClick={() => { if (window.confirm(`Delete the ${s.name} shift? This can't be undone.`)) remove.mutate(s.id) }} className="p-1.5 rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${s.name}`}>
                   <Trash2 size={15} />
                 </button>
               )}
@@ -313,14 +326,14 @@ function ShiftList({ onEdit, onNew }) {
           </div>
 
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
-            <dt className="text-slate-500">Late after</dt><dd className="text-slate-900 tabular-nums">{s.late_after}</dd>
+            <dt className="text-slate-500">Late After</dt><dd className="text-slate-900 tabular-nums">{s.late_after}</dd>
             <dt className="text-slate-500">Lunch</dt><dd className="text-slate-900 tabular-nums">{s.lunch_start}–{s.lunch_end}</dd>
-            <dt className="text-slate-500">Check-out from</dt><dd className="text-slate-900 tabular-nums">{s.checkout_from}</dd>
-            <dt className="text-slate-500">Half day below</dt><dd className="text-slate-900">{minutes(s.half_day_minutes)}</dd>
-            <dt className="text-slate-500">Overtime after</dt><dd className="text-slate-900">{minutes(s.overtime_after_minutes)} · {s.overtime_multiplier}×</dd>
-            <dt className="text-slate-500">Holiday overtime</dt><dd className="text-slate-900">{s.holiday_ot_multiplier}×</dd>
-            {s.auto_break_minutes > 0 && (<><dt className="text-slate-500">Unpaid break</dt><dd className="text-slate-900">{s.auto_break_minutes} min</dd></>)}
-            {(s.ot_min_minutes > 0 || s.ot_round_minutes > 0) && (<><dt className="text-slate-500">Overtime counted</dt><dd className="text-slate-900">{s.ot_min_minutes > 0 ? `from ${s.ot_min_minutes} min` : 'every minute'}{s.ot_round_minutes > 0 ? `, in ${s.ot_round_minutes}-min steps` : ''}</dd></>)}
+            <dt className="text-slate-500">Check-Out From</dt><dd className="text-slate-900 tabular-nums">{s.checkout_from}</dd>
+            <dt className="text-slate-500">Half Day Below</dt><dd className="text-slate-900">{minutes(s.half_day_minutes)}</dd>
+            <dt className="text-slate-500">Overtime After</dt><dd className="text-slate-900">{minutes(s.overtime_after_minutes)} · {s.overtime_multiplier}×</dd>
+            <dt className="text-slate-500">Holiday Overtime</dt><dd className="text-slate-900">{s.holiday_ot_multiplier}×</dd>
+            {s.auto_break_minutes > 0 && (<><dt className="text-slate-500">Unpaid Break</dt><dd className="text-slate-900">{s.auto_break_minutes} min</dd></>)}
+            {(s.ot_min_minutes > 0 || s.ot_round_minutes > 0) && (<><dt className="text-slate-500">Overtime Counted</dt><dd className="text-slate-900">{s.ot_min_minutes > 0 ? `from ${s.ot_min_minutes} min` : 'every minute'}{s.ot_round_minutes > 0 ? `, in ${s.ot_round_minutes}-min steps` : ''}</dd></>)}
           </dl>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -353,14 +366,22 @@ function ShiftList({ onEdit, onNew }) {
 function Roster() {
   const qc = useQueryClient()
   const [start, setStart] = useState(() => mondayOf(iso(new Date())))
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const typing = useRef(null)
+  const onSearch = (v) => {
+    setSearch(v)
+    clearTimeout(typing.current)
+    typing.current = setTimeout(() => setQuery(v.trim()), 300)
+  }
   const [selected, setSelected] = useState([])
   const [form, setForm] = useState({ shift_id: '', start_date: '', end_date: '' })
   const [errors, setErrors] = useState({})
   const setF = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['roster', start],
-    queryFn: () => api.get(`/api/shifts/roster?start=${start}&days=7`).then((r) => r.data),
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: ['roster', start, query],
+    queryFn: () => api.get('/api/shifts/roster', { params: { start, days: 7, ...(query ? { search: query } : {}) } }).then((r) => r.data),
   })
   const rows = data?.rows || []
   const allSelected = rows.length > 0 && selected.length === rows.length
@@ -382,7 +403,7 @@ function Roster() {
     },
     onError: (e) => {
       const r = splitErrors(e, ['shift_id', 'start_date', 'end_date'], 'Could not assign the shift')
-      setErrors(r.fields); toast.error(r.toast); focusFirstError()
+      setErrors(r.fields); if (r.toast) toast.error(r.toast); focusFirstError()
     },
   })
   const weeklyOff = useMutation({
@@ -396,32 +417,35 @@ function Roster() {
     onError: (e) => toast.error(errorText(e, 'Could not remove the roster entry')),
   })
 
+  const todayIso = iso(new Date())
+  // From starts at today (or the week shown, when it is ahead): past days are judged again only on purpose
+  const defaultFrom = start > todayIso ? start : todayIso
+
   const submit = (e) => {
     e.preventDefault()
     if (!selected.length) return toast.error('Select at least one person')
     if (selected.length > 500) return toast.error('Assign at most 500 people at a time')
-    const from = form.start_date || start
+    const from = form.start_date || defaultFrom
     const errs = checkForm({ ...form, start_date: from }, {
       shift_id: { required: true, requiredText: 'Choose a shift' },
       start_date: { required: true, label: 'From' },
       end_date: { minDate: from, minDateText: 'The end date is before the start date' },
     })
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    if (from < todayIso && !window.confirm(`From ${fmtDay(from)} is in the past: those days are judged again by the new shift (late, half day, overtime). Continue?`)) return
     assign.mutate({
       employee_ids: selected,
       shift_id: Number(form.shift_id),
-      start_date: form.start_date || start,
+      start_date: from,
       end_date: form.end_date || null,
     })
   }
-
-  const todayIso = iso(new Date())
 
   return (
     <div className="space-y-4">
       <form onSubmit={submit} noValidate className="card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_auto] items-start">
         <div>
-          <label htmlFor="ro-shift" className="label label-req">Assign shift</label>
+          <label htmlFor="ro-shift" className="label label-req">Assign Shift</label>
           <select id="ro-shift" value={form.shift_id} onChange={(e) => setF('shift_id', e.target.value)} className="input" {...invalidProps('ro-shift', errors.shift_id)}>
             <option value="">Choose a shift…</option>
             {(data?.shifts || []).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start}–{s.end})</option>)}
@@ -430,12 +454,12 @@ function Roster() {
         </div>
         <div>
           <label htmlFor="ro-from" className="label label-req">From</label>
-          <input id="ro-from" type="date" value={form.start_date || start} onChange={(e) => setF('start_date', e.target.value)} className="input" {...invalidProps('ro-from', errors.start_date)} />
+          <input id="ro-from" type="date" value={form.start_date || defaultFrom} onChange={(e) => setF('start_date', e.target.value)} className="input" {...invalidProps('ro-from', errors.start_date)} />
           {errors.start_date && <p id="ro-from-error" className="field-error" role="alert">{errors.start_date}</p>}
         </div>
         <div>
           <label htmlFor="ro-to" className="label">Until <span className="font-normal text-slate-400">(empty = ongoing)</span></label>
-          <input id="ro-to" type="date" value={form.end_date} min={form.start_date || start} onChange={(e) => setF('end_date', e.target.value)} className="input" {...invalidProps('ro-to', errors.end_date)} />
+          <input id="ro-to" type="date" value={form.end_date} min={form.start_date || defaultFrom} onChange={(e) => setF('end_date', e.target.value)} className="input" {...invalidProps('ro-to', errors.end_date)} />
           {errors.end_date && <p id="ro-to-error" className="field-error" role="alert">{errors.end_date}</p>}
         </div>
         <button type="submit" disabled={assign.isPending} className="btn-primary lg:mt-6">
@@ -459,12 +483,16 @@ function Roster() {
             <button onClick={() => setStart(mondayOf(todayIso))} className="text-sm text-brand-600 hover:text-brand-700 font-medium px-2">This Week</button>
           )}
         </div>
-        <p className="text-xs text-slate-500">Bold = rostered; plain = default shift. Grey = weekly off; dashed = moved for that person (hover a day to change it).</p>
+        <input type="search" value={search} onChange={(e) => onSearch(e.target.value)} maxLength={100}
+          placeholder="Search Name, Department or Code" aria-label="Search the roster" className="input w-full sm:w-64" data-testid="roster-search" />
+        <p className="text-xs text-slate-500 basis-full">Bold = rostered; plain = default shift. Grey = weekly off; dashed = moved for that person (use a day's buttons to change it).</p>
       </div>
 
       <div className="card overflow-x-auto scroll-thin">
-        {isLoading ? <LoadingSpinner /> : !rows.length ? (
-          <EmptyState icon={Users} title="No People to Roster" text="Active employees show here, a week at a time." />
+        {isLoading ? <LoadingSpinner /> : isError ? (
+          <LoadError error={error} onRetry={refetch} retrying={isFetching} testId="roster-load-error" />
+        ) : !rows.length ? (
+          <EmptyState icon={Users} title={query ? 'Nobody Matches' : 'No People to Roster'} text={query ? 'Try another name, department or code.' : 'Active employees show here, a week at a time.'} />
         ) : (
           <table className="w-full min-w-full sm:min-w-[760px] text-sm">
             <thead className="table-head">
@@ -498,7 +526,7 @@ function Roster() {
                         {c.work_block && <div className="text-[10px] font-semibold text-red-700 truncate" title={c.work_block} data-testid={`work-block-${r.employee_id}-${c.date}`}>⚠ {c.work_block}</div>}
                         {c.midday_ban && <div className="text-[10px] font-semibold text-orange-700 truncate" title={c.midday_ban} data-testid={`midday-ban-${r.employee_id}-${c.date}`}>☀ {c.midday_ban}</div>}
                         <div className="text-[10px] tabular-nums opacity-80">{c.is_off ? c.shift : c.hours}</div>
-                        <div className="hidden group-hover:flex gap-1 mt-0.5">
+                        <div className={`flex gap-1 mt-0.5 ${REVEAL}`}>
                           <button onClick={() => weeklyOff.mutate({ employee_id: r.employee_id, date: c.date, is_off: !c.is_off })}
                             className="text-[10px] underline text-slate-600 hover:text-brand-700"
                             aria-label={`Make ${c.date} ${c.is_off ? 'a working day' : 'an off day'} for ${r.name}`}>
@@ -510,8 +538,8 @@ function Roster() {
                           )}
                         </div>
                         {c.assignment_id && (
-                          <button onClick={() => unassign.mutate(c.assignment_id)}
-                            className="absolute -top-1.5 -right-1.5 hidden group-hover:flex items-center justify-center w-4 h-4 rounded-full bg-white border border-slate-300 text-slate-500 hover:text-red-600"
+                          <button onClick={() => { if (window.confirm(`Remove ${r.name}'s roster entry? All its days go back to the default shift.`)) unassign.mutate(c.assignment_id) }}
+                            className={`absolute -top-1.5 -right-1.5 flex items-center justify-center w-4 h-4 rounded-full bg-white border border-slate-300 text-slate-500 hover:text-red-600 ${REVEAL}`}
                             title="Remove this roster entry (all its days)" aria-label={`Remove roster entry for ${r.name}`}>
                             <X size={10} />
                           </button>

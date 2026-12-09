@@ -36,10 +36,14 @@ test.beforeAll(async () => {
   const session = (await (await admin.post(`/api/public/offer/${token}/verify`, { data: { code } })).json()).session
   const acc = await admin.post(`/api/public/offer/${token}/accept`, { headers: { 'X-Link-Session': session }, data: { full_name: joiner.name, drawing: SIGNATURE } })
   expect(acc.ok()).toBeTruthy()
-  let day = inDays(60 + Math.floor(Math.random() * 200))
-  if (day.getDay() === 0) day = inDays(61)
-  const l = await alice.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso(day), end_date: iso(day), reason: `Wedding ${TAG}` } })
-  leaveId = (await l.json()).id
+  // a free working day: alice has other specs' leaves in this window, so retry on a clash
+  for (let i = 0; i < 12 && !leaveId; i++) {
+    const day = inDays(60 + Math.floor(Math.random() * 200))
+    if (day.getDay() === 0) continue
+    const l = await alice.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso(day), end_date: iso(day), reason: `Wedding ${TAG}` } })
+    if (l.status() === 201) leaveId = (await l.json()).id
+  }
+  expect(leaveId).toBeTruthy()
 })
 
 test.afterAll(async () => {

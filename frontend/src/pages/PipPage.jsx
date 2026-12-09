@@ -33,7 +33,7 @@ function Decide({ p, path, approveLabel, rejectLabel, testid }) {
     <div className="space-y-2" data-testid={testid}>
       {rejecting && (
         <div>
-          <label htmlFor={`${testid}-note`} className="label">Why not? The manager sees this</label>
+          <label htmlFor={`${testid}-note`} className="label">Why Not? The Manager Sees This</label>
           <input id={`${testid}-note`} className="input min-h-11 sm:min-h-0" maxLength={500} value={note} autoFocus
             onChange={(e) => { setNote(e.target.value); setErr('') }} {...errProps(`${testid}-note`, err)} />
           <FieldError id={`${testid}-note-error`} text={err} />
@@ -87,13 +87,13 @@ function Checkin({ p }) {
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="ci-form" aria-labelledby="ci-title">
       <h2 id="ci-title" className="section-title mb-0">Record a Check-in</h2>
       <div>
-        <label htmlFor="ci-note" className="label">What you talked about</label>
+        <label htmlFor="ci-note" className="label">What You Talked About</label>
         <textarea id="ci-note" rows={3} className="input" maxLength={2000} value={note} disabled={save.isPending}
           onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: undefined })) }} {...errProps('ci-note', errors.note)} />
         <FieldError id="ci-note-error" text={errors.note} />
       </div>
       <div>
-        <p className="label">How it is going</p>
+        <p className="label">How It Is Going</p>
         <ChoicePicker id="ci-progress" name="Progress" value={progress} options={Object.entries(PIP_PROGRESS_LABEL)} error={errors.progress}
           onChange={(v) => { setProgress(v); setErrors((x) => ({ ...x, progress: undefined })) }} />
         <FieldError id="ci-progress-error" text={errors.progress} />
@@ -138,20 +138,20 @@ function Outcome({ p }) {
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="oc-form" aria-labelledby="oc-title">
       <h2 id="oc-title" className="section-title mb-0">The Outcome</h2>
-      <p className="text-xs text-slate-500">HR approves it. "Not successful" doesn't end anything by itself: HR decides what happens next.</p>
+      <p className="text-xs text-slate-500">HR approves it. "Not Successful" doesn't end anything by itself: HR decides what happens next.</p>
       <ChoicePicker id="oc-outcome" name="Outcome" value={outcome} options={Object.entries(PIP_OUTCOME_LABEL)} error={errors.outcome}
         onChange={(v) => { setOutcome(v); setErrors((x) => ({ ...x, outcome: undefined })) }} />
       <FieldError id="oc-outcome-error" text={errors.outcome} />
       {outcome === 'extended' && (
         <div>
-          <label htmlFor="oc-days" className="label">How many more days</label>
+          <label htmlFor="oc-days" className="label">How Many More Days</label>
           <input id="oc-days" type="number" inputMode="numeric" min={7} max={90} className="input min-h-11 sm:min-h-0 w-32" value={days}
             onChange={(e) => setDays(e.target.value)} {...errProps('oc-days', errors.extend_days)} />
           <FieldError id="oc-days-error" text={errors.extend_days} />
         </div>
       )}
       <div>
-        <label htmlFor="oc-note" className="label">How it went</label>
+        <label htmlFor="oc-note" className="label">How It Went</label>
         <textarea id="oc-note" rows={3} className="input" maxLength={3000} value={note}
           onChange={(e) => { setNote(e.target.value); setErrors((x) => ({ ...x, note: undefined })) }} {...errProps('oc-note', errors.note)} />
         <FieldError id="oc-note-error" text={errors.note} />
@@ -185,14 +185,14 @@ function ExitOffer({ p }) {
   }
   return (
     <section className="card p-4 space-y-3 border-amber-200" aria-labelledby="xo-title" data-testid="xo">
-      <h2 id="xo-title" className="section-title mb-0 flex items-center gap-1.5"><DoorOpen size={15} className="text-amber-700" aria-hidden="true" /> Open an exit case?</h2>
+      <h2 id="xo-title" className="section-title mb-0 flex items-center gap-1.5"><DoorOpen size={15} className="text-amber-700" aria-hidden="true" /> Open an Exit Case?</h2>
       <p className="text-sm text-slate-700">The plan was not successful. Nothing has changed for {firstName(p.employee?.name)}: they are still employed. If you decide they should leave, open the exit case here (it starts the notice, the clearance and the settlement).</p>
       {!open ? (
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => setOpen(true)} data-testid="xo-start">Open an Exit Case…</button>
       ) : (
         <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (!lastDay) { setErrors({ last_day: 'Pick their last working day' }); focusFirst(['xo-last']); return } start.mutate() }}>
           <div>
-            <label htmlFor="xo-last" className="label">Last working day (with the notice: {fmtDay(offer.suggested_last_day)})</label>
+            <label htmlFor="xo-last" className="label">Last Working Day (With the Notice: {fmtDay(offer.suggested_last_day)})</label>
             <input id="xo-last" type="date" className="input min-h-11 sm:min-h-0" value={lastDay} onChange={(e) => { setLastDay(e.target.value); setErrors({}) }} {...errProps('xo-last', errors.last_day)} />
             <FieldError id="xo-last-error" text={errors.last_day} />
           </div>
@@ -248,7 +248,7 @@ export default function PipPage() {
         {p.hr_note && <p className="text-xs text-slate-600">HR: {p.hr_note}</p>}
         {p.status === 'outcome_pending' && <p className="text-sm text-violet-800">Proposed outcome: <strong>{PIP_OUTCOME_LABEL[p.outcome]}</strong>{p.outcome_extend_days ? ` (+${p.outcome_extend_days} days)` : ''}. {p.outcome_note}</p>}
         {p.status === 'closed' && <p className="text-sm" data-testid="pip-outcome"><CheckCircle2 size={14} className="inline -mt-0.5 me-1 text-slate-600" aria-hidden="true" />Outcome: <strong>{PIP_OUTCOME_LABEL[p.outcome]}</strong>. {p.outcome_note}</p>}
-        {p.form_id && !self && <Link to={`/performance/forms/${p.form_id}`} className="text-sm text-brand-700 hover:underline inline-flex min-h-11 sm:min-h-0 items-center">The review it came from</Link>}
+        {p.form_id && !self && <Link to={`/performance/forms/${p.form_id}`} className="text-sm text-brand-700 hover:underline inline-flex min-h-11 sm:min-h-0 items-center">The Review It Came From</Link>}
       </section>
       {p.can.approve && <section className="card p-4" aria-label="HR's decision"><p className="text-sm mb-2">Approve the plan? It starts today and runs {p.length_days} days.</p><Decide p={p} path="" approveLabel="Approve" rejectLabel="Not Approved" testid="pip-decide" /></section>}
       {p.can.decide_outcome && <section className="card p-4" aria-label="HR's decision on the outcome"><p className="text-sm mb-2">Approve the outcome?</p><Decide p={p} path="/outcome" approveLabel="Approve Outcome" rejectLabel="Send Back" testid="pip-outcome-decide" /></section>}

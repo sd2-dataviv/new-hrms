@@ -21,7 +21,8 @@ Who sees what:
     full HR, auditor             everything
     HR assistant                 personal fields only (not pay, bank or tax ids)
     payroll officer              everything (pay, bank, tax ids, and the personal fields payroll needs)
-    managers, colleagues         none of it; the phone only when the person shows it in the directory
+    managers                     the phone of their direct reports; nothing else
+    colleagues                   none of it; the phone only when the person shows it in the directory
 """
 from __future__ import annotations
 
@@ -43,12 +44,18 @@ _KEEP_LAST4 = BANK_FIELDS | TAX_ID_FIELDS | frozenset({"id_number", "aadhaar", "
                                                        "phone_personal"})
 
 
-def _shows_phone(db: Session | None, subject_id: int | None) -> bool:
+def manager_sees_phone(viewer, emp) -> bool:
+    """Company policy: a manager sees the phone of their direct reports (one level, as is_manager_of)."""
+    return bool(viewer is not None and emp is not None and getattr(viewer, "role", None) in ("manager", "admin")
+                and emp.reporting_manager_id == getattr(viewer, "id", None))
+
+
+def _shows_phone(db: Session | None, subject_id: int | None, viewer=None) -> bool:
     if db is None or subject_id is None:
         return False
     from app.models.employee import Employee
     emp = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == subject_id).first()
-    return bool(emp and emp.is_active and emp.directory_show_phone)
+    return bool(emp and emp.is_active and (emp.directory_show_phone or manager_sees_phone(viewer, emp)))
 
 
 def can_see(db: Session | None, viewer, field: str, subject_id: int | None = None) -> bool:
@@ -67,9 +74,9 @@ def can_see(db: Session | None, viewer, field: str, subject_id: int | None = Non
     if r == "custom":                                  # 28 K: the role's sensitive-field switches
         return has_switch(viewer, _SWITCH_OF[field])
     # managers and everyone else: nothing sensitive of anyone else (as today: managers never see pay);
-    # a phone the person chose to show in the directory stays visible
+    # the phone: shown in the directory by the person, or to their own manager
     if field in ("phone", "phone_personal"):
-        return _shows_phone(db, subject_id)
+        return _shows_phone(db, subject_id, viewer)
     return False
 
 

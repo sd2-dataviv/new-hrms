@@ -18,7 +18,7 @@ Phase 11 B: joiners (selected candidates) and their offers, for HR.
   GET  /public/offer/{token}/letter      (X-Link-Session)    POST .../accept {full_name}   POST .../decline {reason}
 """
 import os
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
@@ -182,6 +182,16 @@ class CandidateUpdate(BaseModel):
     mentor_id: Optional[int] = None
     college: Optional[CollegeIn] = None
 
+    @field_validator("name", "designation")
+    @classmethod
+    def strip(cls, v):
+        if v is None:
+            return v
+        v = " ".join(v.split())
+        if len(v) < 2:
+            raise ValueError("At least 2 letters")
+        return v
+
 
 class ReasonIn(BaseModel):
     reason: str = Field("", max_length=300)
@@ -216,7 +226,8 @@ def _cand(db: Session, cid: int) -> Candidate:
 
 def _offer(db: Session, oid: int) -> Offer:
     o = db.get(Offer, oid)
-    if o is None:
+    # the joiner's scope applies: a scoped HR sees offers of their sites only
+    if o is None or db.query(Candidate).filter(Candidate.id == o.candidate_id).first() is None:
         raise HTTPException(404, "Offer not found")
     return o
 
@@ -243,6 +254,9 @@ def _check_joining(db: Session, location_id: Optional[int], day: Optional[date])
                                     else location_service.FALLBACK_TIMEZONE).date()
     if day < today:
         raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "Choose today or a later day", "type": "value_error"}])
+    if day > today + timedelta(days=366):
+        raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "Choose a day within the next year",
+                                   "type": "value_error"}])
 
 
 def _refuse_duplicates(db: Session, phone: str, email: Optional[str], exclude_id: Optional[int] = None,
@@ -335,6 +349,12 @@ def get_candidate(cid: int, db: Session = Depends(get_db), _: Employee = Depends
     return out
 
 
+ACCEPTED = ("accepted", "preboarding", "ready")
+OFFER_TERMS = {"designation", "department", "location_id", "pay_basis", "monthly_salary", "pay_rate",
+               "salary_structure_id", "ctc_annual", "internship_end", "mentor_id", "internship_track", "college",
+               "joining_date", "employment_type"}
+
+
 @router.put("/candidates/{cid}")
 def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
                      if_match: Optional[str] = Header(None, alias="If-Match"), db: Session = Depends(get_db),
@@ -346,6 +366,12 @@ def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
         raise AppError(412, f"{c.name}'s details were changed by someone else after you opened them. Reload and try again.",
                        code="edit_conflict")
     data = payload.model_dump(exclude_unset=True)
+    if c.status in ACCEPTED:
+        locked = sorted(k for k in OFFER_TERMS & set(data) if data[k] != getattr(c, k))
+        if locked:
+            raise HTTPException(409, f"{c.name} accepted the offer on these terms, so they can't change here "
+                                     f"({', '.join(k.replace('_', ' ') for k in locked)}). Move the joining day with "
+                                     "Postpone; change pay after joining with a pay revision.")
     _check_refs(db, data)
     if data.get("joining_date") is not None and data["joining_date"] != c.joining_date:
         _check_joining(db, data.get("location_id", c.location_id), data["joining_date"])

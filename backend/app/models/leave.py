@@ -5,10 +5,11 @@ from sqlalchemy.orm import relationship
 
 from app.core.database import Base
 
+# 38: the six built-in codes (the leave_types table holds them and HR's own; services/leave_types reads it).
 # comp_off: taken from comp-off credits (worked a holiday / weekly off);
 # short: hourly "short leave" from the monthly allowance, no day balance.
 LEAVE_TYPES = ("sick", "casual", "earned", "comp_off", "short", "wfh")   # wfh: work from home (no balance)
-DAY_LEAVE_TYPES = ("sick", "casual", "earned")      # the ones with a yearly day balance
+DAY_LEAVE_TYPES = ("sick", "casual", "earned")      # the built-ins with a yearly day balance
 # pending_hr: the manager approved; a long or unpaid leave also needs HR
 LEAVE_STATUSES = ("pending", "pending_hr", "approved", "rejected", "cancelled")   # 37 A1: cancelled
 HALF_DAYS = ("first", "second")   # a half-day leave: which half of the shift is taken off
@@ -18,6 +19,54 @@ LEAVE_DEFAULTS = {
     "casual":  12,
     "earned":  15,
 }
+
+# 38 A: what a leave type is (HR adds yearly / per_event / none; the other three are the built-ins' own flows)
+TYPE_KINDS = ("yearly", "per_event", "none", "comp_off", "short", "wfh")
+HR_KINDS = ("yearly", "per_event", "none")
+DAY_BASES = ("working", "calendar")
+PAY_RULES = {"full": 1.0, "half": 0.5, "unpaid": 0.0}
+OVER_BALANCE = ("refuse", "lop")
+# 38 C: eligibility and the event a request names
+HOLIDAY_RULES = ("charged", "skipped")
+GENDERS = ("female", "male")
+EVENTS = ("delivery", "birth", "adoption", "death", "marriage")
+REDUCED_REASONS = ("third_child", "adoption", "commissioning")
+
+
+class LeaveType(Base):
+    """38 A: a kind of leave, built-in or HR's own, for every entity or one."""
+    __tablename__ = "leave_types"
+
+    id               = Column(Integer, primary_key=True, index=True)
+    code             = Column(String(20), nullable=False, unique=True)     # fixed once used: history keeps it
+    names            = Column(JSON, nullable=False, default=dict)         # {"en": "Marriage Leave", "hi": ...}
+    entity_id        = Column(Integer, ForeignKey("legal_entities.id"), nullable=True, index=True)   # null: all
+    kind             = Column(String(10), nullable=False, default="yearly")
+    days             = Column(Float, nullable=True)                       # a year (yearly) / a time (per_event)
+    day_basis        = Column(String(10), nullable=False, default="working")
+    pay              = Column(String(10), nullable=False, default="full")  # after the tiers, if any
+    pay_tiers        = Column(JSON, nullable=True)                        # [{"days": 45, "share": 1}, ...] per request
+    over_balance     = Column(String(10), nullable=False, default="lop")
+    half_day_allowed = Column(Boolean, nullable=False, default=True)
+    carry_cap        = Column(Float, nullable=True)                       # null: built-ins follow the setting
+    encashable       = Column(Boolean, nullable=False, default=False)
+    needs_hr         = Column(Boolean, nullable=False, default=False)     # HR approves after the manager, always
+    muster_code      = Column(String(8), nullable=True)
+    hide_from_team   = Column(Boolean, nullable=False, default=False)
+    builtin          = Column(Boolean, nullable=False, default=False)
+    active           = Column(Boolean, nullable=False, default=True)
+    sort             = Column(Integer, nullable=False, default=100)
+    holidays         = Column(String(10), nullable=False, default="charged")    # 38 C: charged / skipped
+    gender           = Column(String(10), nullable=True)                         # female / male: who it is for
+    min_service_days = Column(Integer, nullable=True)
+    times_per_service = Column(Integer, nullable=True)                           # Hajj: once
+    worked_days_12m  = Column(Integer, nullable=True)                            # days worked in the 12 months before
+    event            = Column(String(12), nullable=True)                         # the request names its date
+    reduced_days     = Column(Float, nullable=True)                              # third child, adoption, commissioning
+    preset           = Column(String(30), nullable=True)                         # the statutory preset it came from
+    created_by       = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    created_at       = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at       = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class LeaveBalance(Base):
@@ -67,6 +116,10 @@ class LeaveRequest(Base):
     cancelled_by  = Column(Integer, ForeignKey("employees.id"), nullable=True)
     cancelled_at  = Column(DateTime, nullable=True)
     cancel_note   = Column(String(500), nullable=True)
+    # 38 C: the event's day, the shorter entitlement asked for, and warnings / HR's override
+    event_date     = Column(Date, nullable=True)
+    reduced_reason = Column(String(20), nullable=True)
+    eligibility    = Column(JSON, nullable=True)
 
     employee = relationship("Employee", foreign_keys=[employee_id], back_populates="leave_requests")
     approver = relationship("Employee", foreign_keys=[approved_by])

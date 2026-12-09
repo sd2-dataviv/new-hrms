@@ -11,11 +11,12 @@
 from datetime import date
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.errors import AppError
 from app.core.dependencies import get_current_user, hr_role, require_admin
 from app.core.langs import Lang
 from app.models.employee import Employee
@@ -103,8 +104,8 @@ class TemplateIn(BaseModel):
     rounds: Optional[list] = None
     experience_min: Optional[float] = Field(None, ge=0, le=50)
     education: Optional[str] = Field(None, max_length=200)
-    grade_id: Optional[int] = None
-    entity_id: Optional[int] = None
+    grade_id: Optional[int] = Field(None, ge=1, le=2_147_483_647)
+    entity_id: Optional[int] = Field(None, ge=1, le=2_147_483_647)
     is_active: Optional[bool] = None
 
 
@@ -282,9 +283,9 @@ class VacancyIn(BaseModel):
     shift_id: Optional[int] = None
     grade_id: Optional[int] = None
     pay_basis: Optional[Literal["monthly", "daily", "ctc_year"]] = None
-    pay_min: Optional[float] = Field(None, ge=0)
-    pay_target: Optional[float] = Field(None, ge=0)
-    pay_max: Optional[float] = Field(None, ge=0)
+    pay_min: Optional[float] = Field(None, ge=0, le=1_000_000_000)
+    pay_target: Optional[float] = Field(None, ge=0, le=1_000_000_000)
+    pay_max: Optional[float] = Field(None, ge=0, le=1_000_000_000)
     pay_disclosure: Optional[Literal["none", "up_to", "range"]] = None
     notice_max_days: Optional[int] = Field(None, ge=0, le=365)
     experience_min: Optional[float] = Field(None, ge=0, le=50)
@@ -298,7 +299,7 @@ class VacancyIn(BaseModel):
     hiring_manager_id: Optional[int] = None
     recruiter_id: Optional[int] = None
     posting_budget: Optional[dict] = None
-    referral_bonus: Optional[float] = Field(None, ge=0)
+    referral_bonus: Optional[float] = Field(None, ge=0, le=10_000_000)
 
 
 class StatusIn(BaseModel):
@@ -345,8 +346,12 @@ def get_vacancy(vid: int, db: Session = Depends(get_db), user: Employee = Depend
 
 
 @router.put("/vacancies/{vid}")
-def update_vacancy(vid: int, body: VacancyIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+def update_vacancy(vid: int, body: VacancyIn, if_match: Optional[str] = Header(None, alias="If-Match"),
+                   db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     v = get_or_404(db, Vacancy, vid, "Vacancy")
+    if isinstance(if_match, str) and if_match.strip('"') != vac_svc.iso(v.updated_at):
+        raise AppError(412, f"{v.code} was changed by someone else after you opened it. Reload and try again.",
+                       code="edit_conflict")
     data = _dump(body)
     data.pop("requisition_id", None)
     data.pop("template_id", None)
@@ -384,8 +389,8 @@ class ApplicantIn(BaseModel):
     city: Optional[str] = Field(None, max_length=100)
     experience_years: Optional[float] = Field(None, ge=0, le=60)
     current_employer: Optional[str] = Field(None, max_length=150)
-    current_pay: Optional[float] = Field(None, ge=0)
-    expected_pay: Optional[float] = Field(None, ge=0)
+    current_pay: Optional[float] = Field(None, ge=0, le=1_000_000_000)
+    expected_pay: Optional[float] = Field(None, ge=0, le=1_000_000_000)
     notice_days: Optional[int] = Field(None, ge=0, le=365)
     skills: Optional[list[str]] = None
     education: Optional[list] = None
@@ -432,9 +437,11 @@ def _view(db: Session, user: Employee, a: Applicant) -> dict:
 
 
 @router.get("/applicants")
-def list_applicants(q: Optional[str] = None, stage: Optional[str] = None, vacancy_id: Optional[int] = None,
-                    source: Optional[str] = None, pool: Optional[bool] = None, limit: int = Query(200, ge=1, le=500),
-                    offset: int = Query(0, ge=0), db: Session = Depends(get_db),
+def list_applicants(q: Optional[str] = Query(None, max_length=60), stage: Optional[str] = None,
+                    vacancy_id: Optional[int] = Query(None, ge=1, le=2_147_483_647),
+                    source: Optional[str] = Query(None, max_length=40), pool: Optional[bool] = None,
+                    limit: int = Query(200, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000),
+                    db: Session = Depends(get_db),
                     user: Employee = Depends(hr_or_manager)):
     if stage and stage not in STAGES:
         raise HTTPException(422, f"Stage: {', '.join(STAGES)}")
@@ -520,7 +527,7 @@ class ApplicationIn(BaseModel):
     vacancy_id: int
     answers: Optional[dict[str, Any]] = None
     source: Optional[Literal[CHANNELS]] = None
-    expected_pay: Optional[float] = Field(None, ge=0)
+    expected_pay: Optional[float] = Field(None, ge=0, le=1_000_000_000)
 
 
 class AnswersIn(BaseModel):

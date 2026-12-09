@@ -47,7 +47,7 @@ from app.models.shopfloor  import (CanteenMeal, EmployeeSkill, PieceRate, PPEIss
 from app.models.device     import BiometricDevice, Camera, DeviceOutage, FaceAlias, FaceServer, UnmatchedFace
 from app.models.document   import Document
 from app.models.audit_log  import AuditLog
-from app.models.leave      import CompOffCredit, LeaveBalance, LeaveRequest
+from app.models.leave      import CompOffCredit, LeaveBalance, LeaveRequest, LeaveType
 from app.models.hr_policy  import HRPolicy, PolicyAck
 from app.models.refresh_token import RefreshToken
 from app.models.task         import Task
@@ -172,6 +172,7 @@ __all__ = [
     "AuditLog",
     "LeaveBalance",
     "LeaveRequest",
+    "LeaveType",
     "HRPolicy",
     "PolicyAck",
 ]
@@ -189,4 +190,5 @@ from app.models.access_review import AccessReview, AccessReviewItem             
 from app.models.security_controls import (AuditDigest, ControlAttestation, ControlSnapshot,  # roadmap 35 B
                                         SecAction, SecReview, SecRisk, SecVendor)
 from app.models.hr_access_role import HRAccessRole                         # roadmap 28 K
-from app.models.contract_labour import ContractAlert, ContractWorker, ContractWorkOrder  # roadmap 36
+from app.models.contract_labour import (ContractAlert, ContractStatutoryFile, ContractWageCheck,  # roadmap 36
+                                        ContractWorker, ContractWorkOrder)

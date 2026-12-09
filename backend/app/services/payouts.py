@@ -242,7 +242,17 @@ def _candidates(db: Session, data: dict) -> tuple[list[PayrollRecord], str, int 
                                                PayrollRecord.released_at >= datetime.combine(start, datetime.min.time()),
                                                PayrollRecord.released_at < datetime.combine(end + timedelta(days=1),
                                                                                              datetime.min.time())).all())
-        return recs, f"Released salaries {start:%d %b} – {end:%d %b %Y}", data.get("entity_id") or None
+        entity_id = data.get("entity_id") or None
+        from app.services import india_compliance, org_scope
+        keep = []
+        for r in recs:                                       # like the month source: India only, this company only
+            ent = org_scope.entity_of(db, r.employee) if r.employee is not None else None
+            if ent is None and r.employee is None:
+                continue
+            if not india_compliance.is_indian(ent) or (entity_id and (ent is None or ent.id != int(entity_id))):
+                continue
+            keep.append(r)
+        return keep, f"Released salaries {start:%d %b} – {end:%d %b %Y}", entity_id
     raise _err(["source"], "A month's salaries, an off-cycle run, released salaries or bills")
 
 
@@ -271,6 +281,9 @@ def _prepare_bills(db: Session, hr: Employee, data: dict, mode: str, request=Non
         flags = []
         if p.bank_changed_at and p.bank_changed_at >= datetime.utcnow() - timedelta(days=45):
             flags.append("bank_changed")
+        if b.net is None or b.net <= 0:
+            left.append({"payee_id": p.id, "name": f"{p.name} ({b.number})", "why": "Nothing to pay (net 0 or less)"})
+            continue
         if b.net > limit + 0.004:
             flags.append("over_limit")
         lines.append(PayoutLine(bill_id=b.id, payee_id=p.id, employee_id=None, name=f"{p.name} · {b.number}"[:120],
@@ -636,6 +649,17 @@ def cancel(db: Session, hr: Employee, b: PayoutBatch, request=None) -> PayoutBat
 
 # ─────────────────────────────────────────────────────────────── the bank file
 
+def _account_changed(db: Session, ln: PayoutLine, stats: dict | None = None) -> bool:
+    """The line's bank account (payee or employee) is not the one hashed when the batch was made."""
+    if ln.payee_id:
+        from app.models.payee import Payee
+        s = db.get(Payee, ln.payee_id)
+    else:
+        s = (stats or {}).get(ln.employee_id) or db.query(EmployeeStatutory).filter(
+            EmployeeStatutory.employee_id == ln.employee_id).first()
+    return s is None or _hash(s.bank_account, s.bank_ifsc) != ln.account_hash
+
+
 def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[bytes, str]:
     from app.models.payout import BankFileLayout
     from app.services import bank_files
@@ -649,6 +673,11 @@ def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[
               else db.query(BankFileLayout).filter(BankFileLayout.preset == "generic").first())
     stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(
         EmployeeStatutory.employee_id.in_([ln.employee_id for ln in b.lines] or [-1]))}
+    changed = [ln.name for ln in b.lines if ln.status in ("ready", "processing") and _account_changed(db, ln, stats)]
+    if changed:
+        raise HTTPException(409, "The bank account changed after approval for " + ", ".join(changed[:10])
+                            + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
+                            + ": cancel this batch and prepare a new one, so it is approved again")
     rows = []
     text = b.label or "Salary"
     for ln in b.lines:
@@ -695,7 +724,15 @@ def mark_paid(db: Session, hr: Employee, b: PayoutBatch, failed: list[dict] | No
     if b.mode != "file" or b.status not in ("sent", "failures"):
         raise HTTPException(409, "Mark the batch sent to the bank first")
     before, failed_before = b.status, _failed(b)
-    bad = {int(f["line_id"]): str(f.get("reason") or "Failed at the bank")[:300] for f in (failed or [])}
+    bad = {}
+    for i, f in enumerate(failed or []):
+        try:
+            lid = int(f.get("line_id")) if isinstance(f, dict) and not isinstance(f.get("line_id"), bool) else None
+        except (TypeError, ValueError):
+            lid = None
+        if lid is None:
+            raise _err(["failed", i, "line_id"], "The failed line's id")
+        bad[lid] = str(f.get("reason") or "Failed at the bank")[:300]
     now = datetime.utcnow()
     for ln in b.lines:
         if ln.status != "processing":
@@ -778,8 +815,10 @@ def _tell_paid(db: Session, ln: PayoutLine) -> None:
     try:
         from app.services import messaging
         from app.services.notification_service import notify
+        from app.services import org_scope
         emp = db.get(Employee, ln.employee_id)
-        amount = f"INR {ln.amount:,.2f}"
+        ent = org_scope.entity_of(db, emp) if emp is not None else None
+        amount = f"{getattr(ent, 'currency', None) or 'INR'} {ln.amount:,.2f}"
         when = (ln.paid_at or datetime.utcnow()).strftime("%d %b %Y")
         notify(db, ln.employee_id, title="Salary credited", message=f"{amount} was credited to your bank account on {when}"
                + (f" (UTR {ln.utr})." if ln.utr else "."), category="payroll", link="/payroll",
@@ -926,9 +965,17 @@ def webhook(db: Session, raw: bytes, signature: str | None) -> dict:
         body = json.loads(raw.decode("utf-8"))
     except ValueError:
         raise HTTPException(400, "Not JSON") from None
-    payout = (((body.get("payload") or {}).get("payout") or {}).get("entity")) or {}
-    ln = db.query(PayoutLine).filter(PayoutLine.rzp_payout_id == payout.get("id")).first() if payout.get("id") else None
-    if ln is None:
+    def obj(v):                                            # each level must be an object
+        return v if isinstance(v, dict) else {}
+    payout = obj(obj(obj(obj(body).get("payload")).get("payout")).get("entity"))
+    pid = payout.get("id")
+    ok_id = isinstance(pid, str) and 0 < len(pid) <= 40
+    ln = db.query(PayoutLine).filter(PayoutLine.rzp_payout_id == pid).first() if ok_id else None
+    if ln is None:                                         # signed by one of our accounts, or refused (no probing)
+        secrets_ = [secretbox.open_(a.rzp_webhook_secret) for a in db.query(CompanyBankAccount)
+                    .filter(CompanyBankAccount.rzp_webhook_secret.isnot(None))]
+        if not any(verify_signature(raw, signature, x) for x in secrets_ if x):
+            raise HTTPException(401, "Bad signature")
         return {"ok": True, "matched": False}
     acct = account_for(db, ln.batch.entity_id)
     if not verify_signature(raw, signature, secretbox.open_(acct.rzp_webhook_secret) if acct else None):
@@ -964,23 +1011,26 @@ def poll(db: Session, now: datetime | None = None) -> int:
     return n
 
 
-def retry_line(db: Session, hr: Employee, ln: PayoutLine, request=None) -> PayoutBatch:
+def retry_line(db: Session, hr: Employee, ln: PayoutLine, code: str | None = None, method: str | None = None,
+               request=None) -> PayoutBatch:
+    """Pay a failed line again: like approving, another pay HR person's 2-step code; same bank account only."""
     b = ln.batch
     if ln.status not in ("failed", "reversed"):
         raise HTTPException(409, "Only a failed or reversed line is retried")
     if b.mode != "payout":
         raise HTTPException(409, "A bank-file line: pay it again in a new batch or mark it paid outside")
-    if ln.payee_id:
-        from app.models.payee import Payee
-        s = db.get(Payee, ln.payee_id)
-    else:
-        s = db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == ln.employee_id).first()
-    ln.account_hash = _hash(s.bank_account, s.bank_ifsc) if s else ln.account_hash
-    ln.account_masked = mask(s.bank_account) if s else ln.account_masked
+    if hr.id == b.created_by:
+        raise HTTPException(403, "Another pay HR person retries a payment (not who prepared the batch)")
+    if ln.employee_id and ln.employee_id == hr.id:
+        raise HTTPException(403, "Your own payment: another pay HR person retries it")
+    if _account_changed(db, ln):
+        raise HTTPException(409, f"{ln.name}: the bank account changed after approval. Cancel this line and pay it "
+                                 "in a new batch, so it is approved again")
+    used = _check_code(db, hr, code, method, request)
     ln.attempt += 1
     ln.status, ln.idempotency_key, ln.failure_reason, ln.rzp_payout_id = "ready", None, None, None
     db.commit()
-    _log(db, hr, "payout_line_retried", b, {"line_id": ln.id, "attempt": ln.attempt}, request)
+    _log(db, hr, "payout_line_retried", b, {"line_id": ln.id, "attempt": ln.attempt, "method": used}, request)
     return send(db, b)
 
 

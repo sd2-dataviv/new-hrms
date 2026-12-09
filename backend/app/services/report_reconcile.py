@@ -236,11 +236,12 @@ def attendance_vs_paid(db, viewer, aud, params, today, preview):
             if s in ats.NOT_EMPLOYED or d > today or s in ("upcoming", "not_checked_in"):
                 continue
             if st.half_leave:                     # payroll_service.day_value: the leave half, the other half
-                paid_leave = st.leave != ats.UNPAID_LEAVE
+                share = ats.pay_share(st)         # 38 B: a half-pay type pays a share of it
                 worked = s in ("present", "late")
-                c["leave_paid" if paid_leave else "leave_unpaid"] += 0.5
+                c["leave_paid"] += 0.5 * share
+                c["leave_unpaid"] += 0.5 * (1 - share)
                 c["present" if worked else "absent"] += 0.5
-                unpaid += (0.0 if paid_leave else 0.5) + (0.0 if worked else 0.5)
+                unpaid += 0.5 * (1 - share) + (0.0 if worked else 0.5)
                 continue
             if s in ("present", "late", ats.WFH):
                 c["present"] += 1
@@ -252,8 +253,11 @@ def attendance_vs_paid(db, viewer, aud, params, today, preview):
             elif s == ats.UNPAID_LEAVE:
                 c["leave_unpaid"] += 1
                 unpaid += 1
-            elif s in ats.LEAVE_STATUS.values():
-                c["leave_paid"] += 1
+            elif ats.is_leave_status(s):          # every type, by its pay share
+                share = ats.pay_share(st)
+                c["leave_paid"] += share
+                c["leave_unpaid"] += 1 - share
+                unpaid += 1 - share
             else:
                 c["absent"] += 1
                 unpaid += 1

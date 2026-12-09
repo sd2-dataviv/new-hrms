@@ -32,7 +32,9 @@ class Location(Base):
     # 36 A: the principal employer's registration here, and which contract labour rules apply (osh / clra)
     pe_registration_no = Column(String(60), nullable=True)
     labour_rules       = Column(String(10), nullable=True)
+    register_pack      = Column(String(20), nullable=True)   # 36 D: HR's pick; null = from the rules and state
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     # A factory's premises: the Factories Act rules (when the entity has them on) apply only here
     is_factory = Column(Boolean, default=False, nullable=False)
 

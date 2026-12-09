@@ -35,5 +35,6 @@ class Agency(Base):
     deposit_note        = Column(String(200), nullable=True)
     is_active        = Column(Boolean, nullable=False, default=True)
     created_at       = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at       = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     default_shift = relationship("Shift")

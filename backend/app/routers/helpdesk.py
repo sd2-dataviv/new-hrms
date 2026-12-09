@@ -29,6 +29,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -219,19 +220,21 @@ def deflect(payload: DeflectIn, db: Session = Depends(get_db), current_user: Emp
 def tickets(scope: Literal["mine", "queue"] = "mine", status: Optional[str] = None, category_id: Optional[int] = None,
             assigned: Literal["me", "unassigned", "any"] = "any", breaching: bool = False,
             db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    wanted = {s for s in status.split(",") if s in STATUSES} if status else None
+    if status and not wanted:
+        return []
     if scope == "mine":
-        rows = (db.query(HelpTicket).filter(HelpTicket.employee_id == current_user.id)
-                .order_by(HelpTicket.updated_at.desc()).limit(500).all())
+        q = db.query(HelpTicket).filter(HelpTicket.employee_id == current_user.id)
+        if wanted:
+            q = q.filter(HelpTicket.status.in_(wanted))
+        if category_id:
+            q = q.filter(HelpTicket.category_id == category_id)
+        rows = q.order_by(HelpTicket.updated_at.desc()).limit(500).all()
     else:
-        rows = svc.queue(db, current_user)
-    if status:
-        wanted = {s for s in status.split(",") if s in STATUSES}
-        rows = [t for t in rows if t.status in wanted]
-    if category_id:
-        rows = [t for t in rows if t.category_id == category_id]
-    if assigned == "me":
+        rows = svc.queue(db, current_user, wanted, category_id, assigned)
+    if scope == "mine" and assigned == "me":
         rows = [t for t in rows if t.assignee_id == current_user.id]
-    elif assigned == "unassigned":
+    elif scope == "mine" and assigned == "unassigned":
         rows = [t for t in rows if t.assignee_id is None]
     views = [svc.ticket_view(db, t, current_user, full=False) for t in rows]
     if breaching:
@@ -245,9 +248,9 @@ async def create_ticket(request: Request, category_id: int = Form(...), subject:
                         files: Optional[list[UploadFile]] = File(None), db: Session = Depends(get_db),
                         current_user: Employee = Depends(get_current_user)):
     t = svc.create(db, current_user, category_id, subject, description, priority, anonymous, await _files(files))
-    log_action(db, "help_ticket_raised", current_user.id,
+    log_action(db, "help_ticket_raised", None if t.anonymous else current_user.id,      # anonymous: no actor, no IP
                {"ticket": t.number, "category": t.category.name} if not t.category.confidential else {"ticket": t.number},
-               request=request, resource_type="help_ticket", resource_id=t.id)
+               request=None if t.anonymous else request, resource_type="help_ticket", resource_id=t.id)
     return svc.ticket_view(db, t, current_user)
 
 
@@ -291,11 +294,12 @@ def rate(ticket_id: int, payload: RateIn, db: Session = Depends(get_db), current
 
 
 @router.get("/files/{message_id}/{index}")
-def get_file(message_id: int, index: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+def get_file(message_id: int, index: int, request: Request, db: Session = Depends(get_db),
+             current_user: Employee = Depends(get_current_user)):
     m = db.get(HelpMessage, message_id)
     if m is None or not m.files or not 0 <= index < len(m.files):
         raise HTTPException(404, "File not found")
-    t = _ticket(db, current_user, m.ticket_id)
+    t = _ticket(db, current_user, m.ticket_id, request)                 # a grievance's file: logged as a view
     if m.kind == "note" and not svc.is_handler(db, current_user, t):
         raise HTTPException(404, "File not found")
     f = m.files[index]
@@ -315,6 +319,10 @@ def _apply_category(db: Session, c: HelpCategory, p: CategoryIn) -> None:
     if p.name is not None:
         if len(p.name.strip()) < 2:
             raise svc._err("name", "A name people understand")
+        same = (db.query(HelpCategory.id).filter(func.lower(HelpCategory.name) == p.name.strip().lower(),
+                                                 HelpCategory.id != (c.id or 0)).first())
+        if same is not None:
+            raise svc._err("name", "A category with this name already exists")
         c.name = p.name.strip()
     if p.description is not None:
         c.description = p.description.strip() or None
@@ -333,8 +341,12 @@ def _apply_category(db: Session, c: HelpCategory, p: CategoryIn) -> None:
         for k, ids in p.owners.items():
             if k != "all" and (not str(k).isdigit() or db.get(Location, int(k)) is None):
                 raise svc._err("owners", f"Unknown site: {k}")
+            if ids is not None and not isinstance(ids, list):
+                raise svc._err("owners", "A list of people for each site")
             ok = []
             for i in ids or []:
+                if isinstance(i, bool) or not str(i).isdigit():
+                    raise svc._err("owners", f"Unknown person: {i}")
                 e = db.get(Employee, int(i))
                 if e is None or not e.is_active:
                     raise svc._err("owners", f"Unknown person: {i}")
@@ -342,6 +354,10 @@ def _apply_category(db: Session, c: HelpCategory, p: CategoryIn) -> None:
             if ok:
                 clean[str(k)] = sorted(set(ok))
         c.owners = clean
+    if p.confidential is not None and c.id is not None and bool(p.confidential) != bool(c.confidential) and (
+            db.query(HelpTicket.id).execution_options(skip_scope=True).filter(HelpTicket.category_id == c.id).first()):
+        raise HTTPException(409, "This category has tickets: who may read them can't change now. "
+                                 "Make a new category instead.")
     for f in ("is_active", "confidential", "sort"):
         v = getattr(p, f)
         if v is not None:

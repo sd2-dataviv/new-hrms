@@ -213,6 +213,21 @@ def party_of(db: Session, d: dict) -> dict:
     return out
 
 
+COMPANY_KEYS = ("company", "company_address")
+PERSON_KEYS = ("name", "email", "phone", "designation", "department", "address", "employee_code", "joining_date")
+
+
+def _freeze(db: Session, r: SignRequest, person: SignSigner | None = None, only: tuple | None = None) -> None:
+    """The values filled in when the request is sent are kept on it: the signed copy shows what was signed,
+    not later changes to the employee or company record. `only`: refresh just these keys (a replaced signer)."""
+    if r.source != "template":
+        return
+    keys = set(fields_in(r.html or "")) | set(COMPANY_KEYS)
+    auto = {k: v for k, v in auto_values(db, r, person).items() if k in keys and (only is None or k in only)}
+    typed = {k: v for k, v in (r.fields or {}).items() if str(v).strip() and (only is None or k not in only)}
+    r.fields = {**auto, **typed} if only is None else {**typed, **auto}
+
+
 def _counterparty(r: SignRequest) -> SignSigner | None:
     return next((s for s in r.signers if s.role == "signer" and s.status != "replaced"), None)
 
@@ -297,6 +312,8 @@ def fill(db: Session, r: SignRequest, *, signed: dict[int, bytes] | None = None,
 
 def wrap(db: Session, r: SignRequest, body: str) -> str:
     c = _company(db, entity_of(db, r))
+    if r.sent_at is not None:                    # sent: the company as it was then
+        c.update({k: (r.fields or {})[k] for k in COMPANY_KEYS if (r.fields or {}).get(k)})
     e = html_lib.escape
     return ("<html><head><meta charset='utf-8'/><style>@page{size:A4;margin:2cm 2cm 2.2cm 2cm;"
             "@frame footer{-pdf-frame-content:foot;bottom:0.8cm;margin-left:2cm;margin-right:2cm;height:1cm}}"
@@ -389,6 +406,9 @@ def _apply(db: Session, r: SignRequest, d: dict) -> None:
             raise _err("kind", "Unknown kind")
         r.kind = d["kind"]
     if "entity_id" in d and d["entity_id"] is not None:
+        from app.models.org import LegalEntity
+        if db.get(LegalEntity, d["entity_id"]) is None:          # unknown, or outside a scoped HR's companies
+            raise _err("entity_id", "Choose one of your companies")
         r.entity_id = d["entity_id"]
     if d.get("fields") is not None:
         r.fields = {str(k)[:40]: str(v)[:2000] for k, v in d["fields"].items()}
@@ -419,7 +439,8 @@ def _set_signers(db: Session, r: SignRequest, rows: list[dict]) -> None:
         if role == "company" and (d.get("party") or "employee") != "employee":
             raise _err("signers", "The company signs through an employee (e.g. a director or HR)")
         p = party_of(db, {**d, "party": "employee" if role == "company" else d.get("party")})
-        key = (p["party"], p["employee_id"] or p["candidate_id"] or p["payee_id"] or p["email"] or p["phone"], role)
+        key = (p["party"], p["employee_id"] or p["candidate_id"] or p["payee_id"] or p["email"] or p["phone"],
+               "copy" if role == "copy" else "signs")          # one person never signs twice (e.g. as themselves and the company)
         if key in seen:
             raise _err("signers", f"{p['name']} is on the list twice")
         seen.add(key)
@@ -603,6 +624,7 @@ def _expire_if_due(db: Session, r: SignRequest) -> None:
 def send(db: Session, user: Employee, r: SignRequest, base: str) -> SignRequest:
     _draft(r)
     _check_ready(db, r)
+    _freeze(db, r)
     pdf = preview_pdf(db, r, strict=True)
     r.doc_file, r.doc_sha256 = _write("doc", pdf, "pdf"), sha(pdf)
     if r.source == "template":
@@ -723,7 +745,10 @@ def _notify_signer(db: Session, r: SignRequest, s: SignSigner, base: str, remind
 def _people(db: Session, d: dict) -> list[Employee]:
     q = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
     if d.get("employee_ids"):
-        q = q.filter(Employee.id.in_([int(i) for i in d["employee_ids"]][:MAX_MANY]))
+        ids = d["employee_ids"] if isinstance(d["employee_ids"], list) else [d["employee_ids"]]
+        if any(isinstance(i, bool) or not str(i).strip().isdigit() for i in ids):
+            raise _err("employee_ids", "Choose people from the list")
+        q = q.filter(Employee.id.in_([int(str(i).strip()) for i in ids][:MAX_MANY]))
     else:
         if not (d.get("department") or d.get("location_id") or d.get("entity_id")):
             raise _err("employee_ids", "Choose the people, a department, a site or a company")
@@ -830,6 +855,12 @@ def replace_signer(db: Session, user: Employee, r: SignRequest, s: SignSigner, d
     _event(db, r, "replaced", new, by=user.id, detail=f"{s.name} -> {new.name}")
     db.commit()
     db.refresh(r)
+    if (r.status in OPEN and r.source == "template" and s.role == "signer" and _counterparty(r) is new
+            and not any(x.status == "signed" for x in signing(r))):
+        _freeze(db, r, new, PERSON_KEYS)              # nobody signed yet: the document names the new person
+        pdf = preview_pdf(db, r)
+        r.doc_file, r.doc_sha256 = _write("doc", pdf, "pdf"), sha(pdf)
+        db.commit()
     if r.status in OPEN:
         _turn(db, r, base)
     return new
@@ -958,6 +989,10 @@ def _check_turn(db: Session, r: SignRequest, s: SignSigner) -> None:
 
 def sign(db: Session, r: SignRequest, s: SignSigner, full_name: str, drawing: bytes, *, ip: str | None,
          agent: str | None, verified_by: str, verified_at: datetime | None, base: str) -> SignRequest:
+    # one signature at a time: a double click (or two signers at once) can't complete the request twice
+    db.query(SignRequest).filter(SignRequest.id == r.id).with_for_update().populate_existing().one()
+    for x in r.signers:
+        db.refresh(x)
     _check_turn(db, r, s)
     if _norm(full_name) != _norm(s.name):
         raise _err("full_name", "Type your full name exactly as it is written on the request.")

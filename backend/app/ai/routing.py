@@ -36,6 +36,7 @@ EXAMPLES: dict[str, list[str]] = {
     "get_timeguard_exceptions": ["is hafte ke attendance exceptions", "suspicious punches", "kaun geofence ke bahar tha"],
     "get_leave_balance": ["meri kitni chhutti bachi hai", "Ansh's leave balance"],
     "request_leave": ["mujhe kal chhutti chahiye", "apply sick leave for Friday"],
+    "list_leave_types": ["kaun kaun si chhutti le sakta hoon", "how many days of maternity leave do I get"],
     "approve_leave": ["Sahil ki leave approve karo"],
     "get_pending_leaves": ["pending leave requests", "kiski chhutti pending hai"],
     "compute_payroll": ["is mahine ki salary calculate karo", "run payroll for November"],

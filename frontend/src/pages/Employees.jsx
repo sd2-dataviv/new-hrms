@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money, payText } from '../services/money'
 import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
 import { useAuth } from '../context/AuthContext'
 import { ROLES, ROLE_ORDER, RoleBadge, roleLabel, HR_ACCESS, HR_ACCESS_ORDER, hrAccessLabel, isMasked } from '../services/roles'
 import { usePortalConfig } from '../services/portal'
@@ -1186,13 +1187,14 @@ export default function Employees() {
   useEffect(() => { setPage(1) }, [q, showInactive, deptId, siteId])
   const size = 50
 
-  const { data: listed, isLoading } = useQuery({
+  const listQ = useQuery({
     queryKey: ['employees', 'page', { showInactive, page, q, deptId, siteId }],
     queryFn: () => api.get('/api/employees', { params: {
       page, size, include_inactive: showInactive || undefined, q: q || undefined,
       department_id: deptId || undefined, location_id: siteId || undefined } }).then((r) => r.data),
     placeholderData: keepPreviousData,
   })
+  const { data: listed, isLoading } = listQ
   const employees = listed?.items || []
   const total = listed?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / size))
@@ -1357,7 +1359,9 @@ export default function Employees() {
             ))}
             {filtered.length === 0 && (
               <tr><td colSpan={8}>
-                {q || deptId || siteId
+                {listQ.isError
+                  ? <LoadError error={listQ.error} onRetry={listQ.refetch} retrying={listQ.isFetching} fallback="Could not load the employees" testId="emp-load-error" />
+                  : q || deptId || siteId
                   ? <EmptyState icon={Search} title="No Employees Found" text="Nobody matches this search or filter. Try another name, code or department." testid="emp-empty" />
                   : <EmptyState icon={UserPlus} title="No Employees Found" testid="emp-empty"
                       text={user?.role === 'admin' ? 'Create a user, or add many at once with Bulk import.' : 'People you can see show here.'}

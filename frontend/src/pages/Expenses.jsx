@@ -100,43 +100,51 @@ function Empty({ text, sub, testid, icon = CheckCircle2, action }) {
 
 /* ─────────────────────────────────────────────────────────────── lists */
 
+const withTotal = (r) => ({ rows: r.data, total: Number(r.headers?.['x-total-count']) || r.data.length })
+function Showing({ shown, total }) {
+  if (!(total > shown)) return null
+  return <li className="text-xs text-slate-500 md:col-span-2" role="status" data-testid="exp-showing">Showing the latest {shown} of {total}. Pick a status to narrow it.</li>
+}
+
 function useClaims(scope, status) {
   return useQuery({
     queryKey: ['expense-claims', { scope, status }],
-    queryFn: () => api.get('/api/expenses/claims', { params: { scope, status: status || undefined } }).then((r) => r.data),
+    queryFn: () => api.get('/api/expenses/claims', { params: { scope, status: status || undefined } }).then(withTotal),
     placeholderData: (prev) => prev,
   })
 }
 function useTrips(scope, status) {
   return useQuery({
     queryKey: ['trips', { scope, status }],
-    queryFn: () => api.get('/api/expenses/travel', { params: { scope, status: status || undefined } }).then((r) => r.data),
+    queryFn: () => api.get('/api/expenses/travel', { params: { scope, status: status || undefined } }).then(withTotal),
     placeholderData: (prev) => prev,
   })
 }
 
 function ClaimList({ scope, status, meta, showPerson, showPay, empty, testid, action }) {
   const q = useClaims(scope, status)
-  const rows = q.data || []
+  const rows = q.data?.rows || []
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the claims" testId={`${testid}-load-error`} />
   if (!rows.length) return <Empty text={empty[0]} sub={empty[1]} testid={`${testid}-empty`} icon={Receipt} action={action} />
   return (
     <ul className={`grid grid-cols-1 md:grid-cols-2 gap-2 ${q.isFetching ? 'opacity-70' : ''}`} data-testid={testid}>
       {rows.map((c) => <ClaimCard key={c.id} c={c} meta={meta} showPerson={showPerson} showPay={showPay} />)}
+      <Showing shown={rows.length} total={q.data?.total} />
     </ul>
   )
 }
 
 function TripList({ scope, status, meta, showPerson, empty, testid, action }) {
   const q = useTrips(scope, status)
-  const rows = q.data || []
+  const rows = q.data?.rows || []
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the trips" testId={`${testid}-load-error`} />
   if (!rows.length) return <Empty text={empty[0]} sub={empty[1]} testid={`${testid}-empty`} icon={Plane} action={action} />
   return (
     <ul className={`grid grid-cols-1 md:grid-cols-2 gap-2 ${q.isFetching ? 'opacity-70' : ''}`} data-testid={testid}>
       {rows.map((t) => <TripCard key={t.id} t={t} meta={meta} showPerson={showPerson} />)}
+      <Showing shown={rows.length} total={q.data?.total} />
     </ul>
   )
 }
@@ -176,7 +184,7 @@ function NewClaimForm({ onClose, onDirty }) {
     setErrors({})
     create.mutate({ title: title.trim(), trip_id: trip ? Number(trip) : null })
   }
-  const rows = trips.data || []
+  const rows = trips.data?.rows || []
   return (
     <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="exp-claim-form" aria-labelledby="ec-form-title">
       <div className="flex items-start justify-between gap-2">
@@ -413,7 +421,7 @@ function ToPay({ meta }) {
   const navigate = useNavigate()
   const q = useClaims('all', 'approved')
   const [now, setNow] = useState(false)
-  const all = q.data || []
+  const all = q.data?.rows || []
   const nowCount = all.filter((c) => c.pay_now).length
   const rows = now ? all.filter((c) => c.pay_now) : all
   const totals = rows.reduce((t, c) => ({ ...t, [c.currency]: (t[c.currency] || 0) + (Number(c.payable) || 0) }), {})

@@ -593,7 +593,9 @@ def settings_of(db: Session) -> dict:
         saved = {}
     out = json.loads(json.dumps(DEFAULTS))
     for k, v in saved.items():
-        out[k] = {**out[k], **v} if isinstance(out.get(k), dict) and isinstance(v, dict) else v
+        if v is None or (isinstance(out.get(k), dict) and not isinstance(v, dict)):
+            continue                                    # a broken stored section: the defaults stand
+        out[k] = {**out[k], **v} if isinstance(out.get(k), dict) else v
     return out
 
 
@@ -609,7 +611,9 @@ def save_settings(db: Session, changes: dict, meta_token: str | None = None, twi
         import secrets as _secrets
         cur.setdefault("india", {})["report_secret"] = _secrets.token_urlsafe(24)
     for k, v in changes.items():
-        cur[k] = {**cur[k], **v} if isinstance(cur.get(k), dict) and isinstance(v, dict) else v
+        if v is None or (isinstance(cur.get(k), dict) and not isinstance(v, dict)):
+            continue                                    # null or a non-object section: nothing to change
+        cur[k] = {**cur[k], **v} if isinstance(cur.get(k), dict) else v
     for key, value in ((KEY, json.dumps(cur)), (META_TOKEN, secretbox.seal(meta_token) if meta_token else None),
                        (TWILIO_TOKEN, secretbox.seal(twilio_token) if twilio_token else None),
                        (ANDROID_PASSWORD, secretbox.seal(android_password) if android_password else None),
@@ -1112,7 +1116,7 @@ def in_app(db: Session, employee_id: int, event: str, title: str, message: str |
         return title, message
     p = {"name": (emp.name or "").split(" ")[0], **{k: v for k, v in params.items() if k != "note"}}
     if "kind" in p and event.startswith("leave_"):
-        p["kind"] = leave_kind(str(p["kind"]), lang)
+        p["kind"] = leave_kind(str(p["kind"]), lang, db)
     if "doc_kind" in p:
         p["doc"] = DOC_LABELS[lang].get(str(p["doc_kind"]), p.get("doc") or p["doc_kind"])
     if event in IN_APP[lang]:
@@ -1137,8 +1141,12 @@ def render(event: str, lang: str, params: dict) -> str:
     return text
 
 
-def leave_kind(kind: str, lang: str) -> str:
-    return LEAVE_KINDS.get(lang, LEAVE_KINDS["en"]).get(kind, kind)
+def leave_kind(kind: str, lang: str, db: Session | None = None) -> str:
+    words = LEAVE_KINDS.get(lang, LEAVE_KINDS["en"])
+    if kind in words or db is None:
+        return words.get(kind, kind)
+    from app.services import leave_types                   # 38 A: HR's own type, by its name there
+    return leave_types.short_label(db, kind, lang)
 
 
 # ─────────────────────────────────────────────────────────────── sending

@@ -16,7 +16,7 @@ class HRPolicy(Base):
     category       = Column(String(20), nullable=False, index=True)
     description    = Column(Text, nullable=False)
     effective_date = Column(Date, nullable=True)
-    is_active      = Column(Boolean, default=True, index=True)
+    is_active      = Column(Boolean, nullable=False, default=True, index=True)
     created_at     = Column(DateTime, default=datetime.utcnow)
     updated_at     = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     # Phase 14 D: published versions that people acknowledge

@@ -72,7 +72,7 @@ function PeerForm({ d }) {
   return (
     <form className="space-y-3" onSubmit={submit} noValidate data-testid="peer-form">
       <p className="card p-3 text-sm text-slate-700 flex items-start gap-2"><EyeOff size={15} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" />
-        {firstName(d.employee.name)} sees the answers only grouped, without names, once 3 or more colleagues answered. Their manager sees who said what.</p>
+        {firstName(d.employee.name)} sees the answers only after the review is released, grouped and without names, if 3 or more colleagues answered; not who answered. Their manager sees who said what.</p>
       {t.competencies.map((c) => (
         <div key={c.key} className="card p-3 space-y-2">
           <div><p className="font-medium text-slate-900">{c.name}</p>{c.description && <p className="text-xs text-slate-500">{c.description}</p>}</div>
@@ -312,7 +312,9 @@ function Peers({ d }) {
         </div>
       ) : (
         <p className="text-xs text-slate-500 flex items-center gap-1" data-testid="peers-hidden"><EyeOff size={12} aria-hidden="true" />
-          Answers are shown once 3 or more colleagues answered ({s.answered || 0} so far), so nobody can tell who said what.</p>
+          {s.released === false
+            ? 'The answers are shown after your review is released, together and without names, if 3 or more colleagues answered.'
+            : `Answers are shown once 3 or more colleagues answered (${s.answered || 0} answered), so nobody can tell who said what.`}</p>
       )) : (
         <ul className="space-y-2" data-testid="peers-named">
           {(s.items || []).filter((i) => i.status === 'answered').map((i) => (

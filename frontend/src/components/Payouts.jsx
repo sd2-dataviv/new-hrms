@@ -474,7 +474,7 @@ function BatchPage({ id, onBack }) {
               <th className={th}><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {lines.map((l) => <LineRow key={l.id} l={l} mode={b.mode} onChanged={changed} />)}
+              {lines.map((l) => <LineRow key={l.id} l={l} mode={b.mode} batchId={b.id} onChanged={changed} />)}
             </tbody>
           </table>
         )}
@@ -483,17 +483,12 @@ function BatchPage({ id, onBack }) {
   )
 }
 
-function LineRow({ l, mode, onChanged }) {
-  const [open, setOpen] = useState(null)               // 'outside' | 'cancel'
+function LineRow({ l, mode, batchId, onChanged }) {
+  const [open, setOpen] = useState(null)               // 'retry' | 'outside' | 'cancel'
   const [note, setNote] = useState('')
   const [err, setErr] = useState({ fields: {}, text: '' })
   const done = (v, msg) => { setOpen(null); setNote(''); onChanged(v); toast.success(msg) }
   const fail = (e, fb) => { const s = splitErrors(e, ['note'], fb); setErr({ fields: s.fields, text: s.text }); focusFirstError() }
-  const retry = useMutation({
-    mutationFn: () => api.post(`/api/payouts/lines/${l.id}/retry`).then((r) => r.data),
-    onSuccess: (v) => done(v, `Paying ${l.name} again`),
-    onError: (e) => toast.error(errorText(e, 'Could not retry it')),
-  })
   const outside = useMutation({
     mutationFn: () => api.post(`/api/payouts/lines/${l.id}/paid-outside`, { note: note.trim() }).then((r) => r.data),
     onSuccess: (v) => done(v, `${l.name}: marked paid outside the app`),
@@ -505,7 +500,7 @@ function LineRow({ l, mode, onChanged }) {
     onError: (e) => fail(e, 'Could not cancel the line'),
   })
   const failed = ['failed', 'reversed'].includes(l.status)
-  const busy = retry.isPending || outside.isPending || cancel.isPending
+  const busy = outside.isPending || cancel.isPending
   const toggle = (m) => { setOpen(open === m ? null : m); setErr({ fields: {}, text: '' }) }
   return (
     <>
@@ -529,8 +524,8 @@ function LineRow({ l, mode, onChanged }) {
         </td>
         <td className={`${td} text-end whitespace-nowrap`}>
           {failed && mode === 'payout' && (
-            <button type="button" className="btn-secondary text-xs me-1" disabled={busy} onClick={() => retry.mutate()} aria-label={`Retry ${l.name}`}>
-              {retry.isPending ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} Retry</button>
+            <button type="button" className="btn-secondary text-xs me-1" disabled={busy} aria-expanded={open === 'retry'} onClick={() => toggle('retry')} aria-label={`Retry ${l.name}`}>
+              <RotateCcw size={13} /> Retry</button>
           )}
           {failed && (
             <>
@@ -545,7 +540,13 @@ function LineRow({ l, mode, onChanged }) {
       {open && failed && (
         <tr>
           <td colSpan={9} className="px-3 pb-3">
-            {open === 'outside' ? (
+            {open === 'retry' ? (
+              <CodeForm batchId={batchId} idp={`pr-${l.id}`} label={`Retry ${l.name}`} testid="payout-retry"
+                title={`Pay ${l.name} Again`} note="Another pay HR person's 2-step code, like approving. The same bank account only."
+                submit="Pay Again" pending="Sending…" fallback="Could not retry it"
+                post={(body) => api.post(`/api/payouts/lines/${l.id}/retry`, body).then((r) => r.data)}
+                onDone={(v) => done(v, `Paying ${l.name} again`)} onCancel={() => setOpen(null)} />
+            ) : open === 'outside' ? (
               <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label={`Paid outside: ${l.name}`} noValidate
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -581,6 +582,78 @@ function LineRow({ l, mode, onChanged }) {
         </tr>
       )}
     </>
+  )
+}
+
+// A 2-step code for one money action (retrying a failed line)
+function CodeForm({ batchId, idp, label, testid, title, note, submit, pending, fallback, post, onDone, onCancel }) {
+  const me = useQuery({ queryKey: ['payout-me'], queryFn: () => api.get('/api/auth/me').then((r) => r.data), staleTime: 60_000 })
+  const methods = me.data?.mfa_methods || []
+  const [picked, setPicked] = useState(null)
+  const method = picked || methods[0] || 'app'
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(null)
+  const [err, setErr] = useState({ fields: {}, text: '' })
+  const clear = () => setErr({ fields: {}, text: '' })
+  const sendCode = useMutation({
+    mutationFn: () => api.post(`/api/payouts/batches/${batchId}/send-code`).then((r) => r.data),
+    onSuccess: setSent,
+    onError: (e) => setErr({ fields: {}, text: errorText(e, 'Could not send a code') }),
+  })
+  const run = useMutation({
+    mutationFn: () => post({ code: code.trim(), method }),
+    onSuccess: onDone,
+    onError: (e) => { const s = splitErrors(e, ['code', 'method'], fallback); setErr({ fields: s.fields, text: s.text }); focusFirstError() },
+  })
+  const busy = sendCode.isPending || run.isPending
+  if (me.isSuccess && methods.length === 0) {
+    return (
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-sm" data-testid={`${testid}-needs-2step`}>
+        <p className="text-slate-700">This needs a 2-step code. Set up 2-step sign-in first.</p>
+        <Link to="/security" className="btn-secondary text-xs inline-flex">Open Sign-in Security</Link>
+      </div>
+    )
+  }
+  return (
+    <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label={label} data-testid={testid} noValidate
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!code.trim()) { setErr({ fields: { code: 'Your 2-step code' }, text: '' }); focusFirstError(); return }
+        clear(); run.mutate()
+      }}>
+      <p className="font-semibold text-slate-900 text-sm flex items-center gap-1.5"><KeyRound size={14} aria-hidden="true" /> {title}</p>
+      {note && <p className="text-xs text-slate-500">{note}</p>}
+      {methods.length > 1 && (
+        <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="Your code from">
+          {[['app', 'Authenticator App'], ['code', 'Code by Email / Phone']].map(([k, t]) => (
+            <label key={k} className="flex items-center gap-2" htmlFor={`${idp}-method-${k}`}>
+              <input id={`${idp}-method-${k}`} type="radio" name={`${idp}-method`} value={k} checked={method === k} disabled={busy}
+                onChange={() => { setPicked(k); clear() }} /> {t}
+            </label>
+          ))}
+        </div>
+      )}
+      {method === 'code' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => { clear(); sendCode.mutate() }} data-testid={`${testid}-send-code`}>
+            {sendCode.isPending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} aria-hidden="true" />} {sent ? 'Send It Again' : 'Send Me a Code'}
+          </button>
+          {sent && <span className="text-xs text-slate-600">Sent to {(sent.to || []).join(', ') || 'you'}</span>}
+        </div>
+      )}
+      <div className="max-w-xs">
+        <label className="label label-req" htmlFor={`${idp}-code`}>Code</label>
+        <input id={`${idp}-code`} className="input tracking-widest" inputMode="numeric" autoComplete="one-time-code" maxLength={20} value={code}
+          onChange={(e) => { setCode(e.target.value); clear() }} disabled={busy} {...errProps(`${idp}-code`, err.fields.code)} />
+        <FieldMsg id={`${idp}-code-error`} text={err.fields.code} />
+      </div>
+      <FormError text={err.text} testid={`${testid}-error`} />
+      <div className="flex flex-wrap gap-2 justify-end">
+        <button type="button" className="btn-secondary text-xs" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="submit" className="btn-primary text-xs" disabled={busy} data-testid={`${testid}-submit`}>
+          {run.isPending ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} {run.isPending ? pending : submit}</button>
+      </div>
+    </form>
   )
 }
 
@@ -1010,7 +1083,7 @@ function Layouts() {
             <thead className="table-head"><tr>{['Layout', 'Kind', 'File', 'Columns', 'Note', ''].map((h, i) => <th key={i} className={th}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {q.data.layouts.map((l) => (
-                <tr key={l.id} className={l.is_active ? '' : 'opacity-60'}>
+                <tr key={l.id} className={l.is_active ? '' : 'is-off'}>
                   <td className={`${td} font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]`}>{l.name}{l.region === 'gulf' && <span className="ms-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[11px] font-semibold">Gulf{l.country ? ` · ${l.country}` : ''}</span>}</td>
                   <td className={td}><span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${l.preset ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>{l.preset ? 'Preset' : 'Custom'}</span></td>
                   <td className={`${td} uppercase text-xs`}>{l.file_type}{l.header_row ? '' : <span className="normal-case text-slate-400"> · no header</span>}</td>

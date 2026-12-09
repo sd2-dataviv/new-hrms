@@ -162,8 +162,8 @@ def _clean(db: Session, data: dict, rev: PayRevision | None) -> dict:
         val = float(data.get("budget_value", rev.budget_value if rev else 0) or 0)
     except (TypeError, ValueError):
         raise _err("budget_value", "A number") from None
-    if val < 0 or (kind == "percent" and val > 100):
-        raise _err("budget_value", "Between 0 and 100 %" if kind == "percent" else "0 or more")
+    if not val == val or val < 0 or val > (100 if kind == "percent" else 1e10):    # NaN, negative or too big
+        raise _err("budget_value", "Between 0 and 100 %" if kind == "percent" else "0 to 10,00,00,00,000")
     out["budget_value"] = val
     f = data.get("filters", rev.filters if rev else None) or {}
     filters = {"location_ids": [int(x) for x in f.get("location_ids") or [] if str(x).strip()],

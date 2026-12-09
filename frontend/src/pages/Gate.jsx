@@ -11,6 +11,7 @@ import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
+import { LANGS } from '../i18n/langs'
 import EmployeePick from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import { checkForm, checkField, focusFirstError } from '../services/validate'
@@ -31,8 +32,12 @@ const TONE = {
 const today = () => new Date().toLocaleDateString('en-CA')
 const plusDays = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA') }
 const toMin = (v) => { const [h, m] = String(v).split(':').map(Number); return h * 60 + m }
-// a phone is optional; given, it has at least 7 digits (services/gate.py)
-const phoneProblem = (v) => (v && v.replace(/\D/g, '').length < 7 ? 'A phone number, or leave it empty' : '')
+// a phone is optional; given: digits, +, - and spaces, 7 to 15 digits (services/gate.py)
+export const phoneProblem = (v) => {
+  if (!v) return ''
+  const n = v.replace(/\D/g, '').length
+  return !/^\+?[\d\s-]+$/.test(v.trim()) || n < 7 || n > 15 ? 'A phone number (7 to 15 digits), or leave it empty' : ''
+}
 
 export function Pill({ status, label, testid }) {
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${TONE[status] || 'bg-slate-100 text-slate-700'}`} data-testid={testid}>{label}</span>
@@ -205,9 +210,11 @@ export function HostAnswer({ v }) {
 }
 
 function InviteForm({ me }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const refresh = useInvalidate()
-  const blank = { name: '', phone: '', company: '', purpose: '', people: 1, vehicle: '', location_id: me.site?.id || '', expected_on: me.today }
+  // a host invites to their own site or a gate they keep (HR: any of their sites)
+  const sites = me.is_hr ? me.sites : me.sites.filter((s) => s.id === me.site?.id || me.desk_sites.some((d) => d.id === s.id))
+  const blank = { name: '', phone: '', company: '', purpose: '', people: 1, vehicle: '', location_id: me.site?.id || sites[0]?.id || '', expected_on: me.today, language: lang }
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
   const [code, setCode] = useState(null)
@@ -248,11 +255,18 @@ function InviteForm({ me }) {
         {input('vehicle', t('gate.v.vehicle'), { maxLength: 20 })}
         <div>
           <label htmlFor="gi-site" className="label">{t('gate.v.site')}</label>
-          <select id="gi-site" className="input min-h-11 sm:min-h-0" value={f.location_id} onChange={set('location_id')} data-testid="gate-invite-site">
-            {me.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <select id="gi-site" className="input min-h-11 sm:min-h-0" value={f.location_id} onChange={set('location_id')} {...errProps('gi-site', errors.location_id)} data-testid="gate-invite-site">
+            {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
+          <FieldError id="gi-site-error" text={errors.location_id} />
         </div>
         {input('expected_on', t('gate.v.date'), { type: 'date', min: me.today, max: plusDays(me.today, 60), required: true })}
+        <div>
+          <label htmlFor="gi-language" className="label">{t('common.language')}</label>
+          <select id="gi-language" className="input min-h-11 sm:min-h-0" value={f.language} onChange={set('language')} data-testid="gate-invite-language">
+            {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+          </select>
+        </div>
       </div>
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={send.isPending || f.name.trim().length < 2} data-testid="gate-invite-send">
         {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} {t('gate.v.send')}
@@ -346,7 +360,7 @@ function MaterialForm({ me }) {
     const errs = checkForm(f, {
       purpose: { required: true, label: t('gate.m.purpose'), min: 3, max: 300 },
       party: { max: 150 }, carrier: { max: 100 }, vehicle: { max: 20 },
-      ...(f.kind === 'returnable' ? { expected_back: { required: true, label: t('gate.m.back_by'), minDate: me.today, minDateText: 'Not in the past' } } : {}),
+      ...(f.kind === 'returnable' ? { expected_back: { required: true, label: t('gate.m.back_by'), minDate: me.today, minDateText: 'Not in the past', maxDate: plusDays(me.today, 366), maxDateText: 'Within a year from today' } } : {}),
     })
     f.items.forEach((it, i) => {
       const d = checkField(it.description, { required: true, label: t('gate.m.item'), max: 200 })
@@ -379,7 +393,7 @@ function MaterialForm({ me }) {
         {f.kind === 'returnable' && (
           <div>
             <label htmlFor="gm-back" className="label label-req">{t('gate.m.back_by')}</label>
-            <input id="gm-back" type="date" className="input min-h-11 sm:min-h-0" min={me.today} value={f.expected_back} onChange={set('expected_back')} {...errProps('gm-back', errors.expected_back)} data-testid="gate-m-back" />
+            <input id="gm-back" type="date" className="input min-h-11 sm:min-h-0" min={me.today} max={plusDays(me.today, 366)} value={f.expected_back} onChange={set('expected_back')} {...errProps('gm-back', errors.expected_back)} data-testid="gate-m-back" />
             <FieldError id="gm-back-error" text={errors.expected_back} />
           </div>
         )}
@@ -497,9 +511,12 @@ function Records({ me }) {
   const [f, setF] = useState({ kind: 'passes', start: '', end: today(), location_id: '', status: '', over: false })
   const [month, setMonth] = useState(today().slice(0, 7))
   const params = { ...f, start: f.start || undefined, location_id: f.location_id || undefined, status: f.status || undefined, over: f.over || undefined }
-  const q = useQuery({ queryKey: ['gate-records', params], queryFn: () => api.get('/api/gate/records', { params }).then((r) => r.data) })
+  const q = useQuery({
+    queryKey: ['gate-records', params],
+    queryFn: () => api.get('/api/gate/records', { params }).then((r) => ({ rows: r.data, total: Number(r.headers?.['x-total-count']) || r.data.length })),
+  })
   const rep = useQuery({
-    queryKey: ['gate-report', month, f.location_id], enabled: isHR && f.kind === 'passes',
+    queryKey: ['gate-report', month, f.location_id], enabled: isHR && f.kind === 'passes' && /^\d{4}-\d{2}$/.test(month),
     queryFn: () => api.get('/api/gate/report', { params: { year: Number(month.slice(0, 4)), month: Number(month.slice(5, 7)), location_id: f.location_id || undefined } }).then((r) => r.data),
   })
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
@@ -522,12 +539,19 @@ function Records({ me }) {
           {f.kind === 'material' ? 'Late only' : 'Past short-leave hours only'}</label>
       </div>
       <section className="card p-4">
-        {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : !q.data.length ? <EmptyState icon={ClipboardList} title="Nothing in This Period" text="Change the dates or the site to see more." compact /> : (
-          <ul className="divide-y divide-slate-100">
-            {f.kind === 'passes' && q.data.map((p) => <PassRow key={p.id} p={p} showName />)}
-            {f.kind === 'visitors' && q.data.map((v) => <VisitorRow key={v.id} v={v} />)}
-            {f.kind === 'material' && q.data.map((m) => <MaterialRow key={m.id} m={m} />)}
-          </ul>
+        {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : !q.data.rows.length ? <EmptyState icon={ClipboardList} title="Nothing in This Period" text="Change the dates or the site to see more." compact /> : (
+          <>
+            {q.data.total > q.data.rows.length && (
+              <p className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-2" role="status" data-testid="gate-records-capped">
+                Showing the newest {q.data.rows.length.toLocaleString()} of {q.data.total.toLocaleString()}. Narrow the dates or pick a site to see the rest.
+              </p>
+            )}
+            <ul className="divide-y divide-slate-100">
+              {f.kind === 'passes' && q.data.rows.map((p) => <PassRow key={p.id} p={p} showName />)}
+              {f.kind === 'visitors' && q.data.rows.map((v) => <VisitorRow key={v.id} v={v} />)}
+              {f.kind === 'material' && q.data.rows.map((m) => <MaterialRow key={m.id} m={m} />)}
+            </ul>
+          </>
         )}
       </section>
       {isHR && f.kind === 'passes' && (
@@ -537,7 +561,7 @@ function Records({ me }) {
             <label htmlFor="gr-month" className="sr-only">Month</label>
             <input id="gr-month" type="month" className="input w-full sm:w-44" value={month} onChange={(e) => setMonth(e.target.value)} data-testid="gate-report-month" />
           </div>
-          {rep.isLoading ? <LoadingSpinner size="sm" /> : !rep.data?.length ? <p className="text-sm text-slate-500">No gate passes used this month.</p> : (
+          {rep.isLoading ? <LoadingSpinner size="sm" /> : rep.isError ? <LoadError error={rep.error} onRetry={rep.refetch} retrying={rep.isFetching} compact fallback="Could not load the month report" testId="gate-report-error" /> : !rep.data?.length ? <p className="text-sm text-slate-500">No gate passes used this month.</p> : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-sm" data-testid="gate-report">
                 <thead><tr className="text-start text-xs text-slate-500">

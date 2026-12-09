@@ -22,6 +22,9 @@ First match wins:
                    without one it is that leave, for half the day.
                    An approved short leave (hours off) doesn't make a leave day: with a
                    check-in the day is present (not late, not a half day).
+                   38: HR's own types are "<code>_leave"; each leave day carries the type
+                   and its pay share (tiers per request). A calendar-day type covers its
+                   weekly offs and holidays too (it wins over them without a check-in).
   upcoming         a later day
   not_checked_in   the shift's check-out time has not come yet (office local time)
   absent           otherwise
@@ -47,6 +50,7 @@ PUNCH_STATUSES = ("present", "late", "half_day")
 LEAVE_STATUS = {"sick": "sick_leave", "casual": "casual_leave", "earned": "paid_leave",
                 "comp_off": "comp_off_leave"}
 UNPAID_LEAVE = "unpaid_leave"
+RESERVED_STATUSES = {"short_leave"}
 # An approved short leave (hours off) is not a leave day: it only excuses that
 # day's late and half-day marks when the employee came in.
 SHORT_LEAVE = "short_leave"
@@ -60,14 +64,43 @@ NOT_EMPLOYED = ("not_joined", "left")
 
 class LeaveMark(str):
     """A leave status ("casual_leave", "unpaid_leave", ...) that may cover only
-    half the day: `half` = "first" / "second", or None for the whole day."""
+    half the day: `half` = "first" / "second", or None for the whole day.
+    38 B: `code` the leave type, `share` the day's pay share (None: by status, as
+    before), `calendar` (covers weekly offs and holidays), `muster` its register code."""
     half: str | None = None
+    code: str | None = None
+    share: float | None = None
+    calendar: bool = False
+    muster: str | None = None
+    lop: float = 0.0                 # 0.5: half of this leave day is unpaid (a request's last half LOP day)
 
 
-def _mark(status: str, half: str | None = None) -> LeaveMark:
+def _mark(status: str, half: str | None = None, code: str | None = None, share: float | None = None,
+          calendar: bool = False, muster: str | None = None, lop: float = 0.0) -> LeaveMark:
     m = LeaveMark(status)
-    m.half = half
+    m.half, m.code, m.share, m.calendar, m.muster, m.lop = half, code, share, calendar, muster, lop
     return m
+
+
+def status_of(code: str) -> str:
+    """A leave type's day status: the built-ins' names, else "<code>_leave"."""
+    return LEAVE_STATUS.get(code, f"{code}_leave")
+
+
+def is_leave_status(status) -> bool:
+    """A leave day (any type, paid or not): what the on-leave counts and filters take."""
+    s = str(status or "")
+    return s in LEAVE_STATUSES or (s.endswith("_leave") and s not in RESERVED_STATUSES)
+
+
+def pay_share(st: "DayStatus") -> float:
+    """The paid part of a leave day (1 when the type pays in full, 0 unpaid)."""
+    if st.leave == UNPAID_LEAVE:
+        return 0.0
+    share = getattr(st.leave, "share", None)
+    if share is not None:
+        return float(share)
+    return 1.0 if str(st.leave) in (*LEAVE_STATUS.values(), WFH) else 0.0
 
 
 @dataclass
@@ -122,9 +155,11 @@ def resolve(day: date, log: AttendanceLog | None, *, holiday: str | None, leave:
             return DayStatus("not_joined")
         if left and day > left:
             return DayStatus("left")
-    if holiday or (log is not None and log.is_holiday):
+    # 38 B: a calendar-day leave covers the offs and holidays inside it (unless they came in)
+    cal = bool(getattr(leave, "calendar", False)) and not (log is not None and log.login_time)
+    if (holiday or (log is not None and log.is_holiday)) and not cal:
         return DayStatus("holiday", holiday=holiday or "Holiday")
-    if p.is_off(day):
+    if p.is_off(day) and not cal:
         return DayStatus("weekend")
     half = getattr(leave, "half", None)
     if leave == SHORT_LEAVE:
@@ -151,32 +186,93 @@ def resolve(day: date, log: AttendanceLog | None, *, holiday: str | None, leave:
     return DayStatus("absent")
 
 
-def leave_days(requests: list[LeaveRequest], shifts: ShiftResolver | None = None) -> dict[date, str]:
+def _lop_layout(req: LeaveRequest, weekdays: list[date]) -> dict[int, float]:
+    """{day index: unpaid part}: each year's LOP on that year's last days (the ledger's years);
+    a last half LOP day makes the day before them half paid."""
+    years = (req.ledger or {}).get("years") if isinstance(req.ledger, dict) else None
+    groups = ([([i for i, d in enumerate(weekdays) if d.year == int(p["year"])], float(p.get("lop") or 0))
+               for p in years] if years else [(list(range(len(weekdays))), float(req.lop_days or 0))])
+    out: dict[int, float] = {}
+    for idx, lop in groups:
+        whole = min(int(lop + 1e-9), len(idx))
+        for i in idx[len(idx) - whole:] if whole else []:
+            out[i] = 1.0
+        if lop - int(lop + 1e-9) >= 0.5 - 1e-9 and len(idx) > whole:
+            out[idx[len(idx) - whole - 1]] = 0.5
+    return out
+
+
+def leave_days(requests: list[LeaveRequest], shifts: ShiftResolver | None = None,
+               types: dict | None = None, offsets: dict[int, float] | None = None) -> dict[date, str]:
     """Approved leave -> {day: leave status}. Leave covers working days only
     (not the shift's weekly offs, as leaves.py counts them); the request's
-    lop_days are its last working days."""
+    lop_days are its last working days (per year of its ledger; a half LOP day is half paid).
+    38 B: `types` (leave_types.catalog): each day carries its type and pay share; a calendar-day
+    type covers every day. `offsets` {request id: days of the type taken before it that year}:
+    pay steps go on from there."""
+    from app.services import leave_types
+    types = types if types is not None else leave_types.BUILTINS
+    offsets = offsets or {}
     out: dict[date, str] = {}
     for req in requests:
         is_off = (lambda d, e=req.employee_id: shifts.is_off(e, d)) if shifts else DEFAULT_POLICY.is_off
-        weekdays = [d for d in _days(req.start_date, req.end_date) if not is_off(d)]
+        lt = types.get(req.leave_type)
+        cal = lt is not None and lt.calendar
+        weekdays = [d for d in _days(req.start_date, req.end_date) if cal or not is_off(d)]
         if req.leave_type == "short":            # hours off on one day; a day leave wins
             if not is_off(req.start_date):
                 out.setdefault(req.start_date, _mark(SHORT_LEAVE))
             continue
-        kind = WFH if req.leave_type == "wfh" else LEAVE_STATUS.get(req.leave_type, f"{req.leave_type}_leave")
+        kind = WFH if req.leave_type == "wfh" else status_of(req.leave_type)
+        muster = lt.muster_code if lt is not None else None
+        share = (lambda i: lt.share_at(i)) if lt is not None and lt.kind not in ("wfh",) else (lambda i: None)
         half = getattr(req, "half_day", None)
         if half:                                   # one day, half of it
             for d in weekdays[:1]:
-                out[d] = _mark(UNPAID_LEAVE if (req.lop_days or 0) > 0 else kind, half)
+                lop = (req.lop_days or 0) > 0
+                out[d] = _mark(UNPAID_LEAVE if lop else kind, half, req.leave_type,
+                               0.0 if lop else share(float(offsets.get(req.id, 0.0))), cal, None if lop else muster)
             continue
-        paid = len(weekdays) - (req.lop_days or 0)
+        lop_at = _lop_layout(req, weekdays)
+        step = float(offsets.get(req.id, 0.0))           # the pay-step ladder: earlier leave of the type first
         for i, d in enumerate(weekdays):
-            out[d] = _mark(UNPAID_LEAVE if i >= paid else kind)
+            lop = lop_at.get(i, 0.0)
+            if lop >= 1:
+                out[d] = _mark(UNPAID_LEAVE, None, req.leave_type, 0.0, cal, None)
+                continue
+            sh = share(step)
+            if lop:
+                sh = (1.0 if sh is None else sh) * (1 - lop)
+            out[d] = _mark(kind, None, req.leave_type, sh, cal, muster, lop)
+            step += 1
+    return out
+
+
+def step_offsets(db: Session, rows: list[LeaveRequest], types: dict) -> dict[int, float]:
+    """{request id: days of the same type approved before it in its year}, for types with pay steps."""
+    tiered = {c for c, t in types.items() if t.pay_tiers}
+    mine = [r for r in rows if r.leave_type in tiered]
+    if not mine:
+        return {}
+    first = min(date(r.start_date.year, 1, 1) for r in mine)
+    last = max(r.start_date for r in mine)
+    earlier = (db.query(LeaveRequest)
+               .filter(LeaveRequest.employee_id.in_({r.employee_id for r in mine}),
+                       LeaveRequest.leave_type.in_(tiered), LeaveRequest.status == "approved",
+                       LeaveRequest.start_date >= first, LeaveRequest.start_date <= last).all())
+    every = {r.id: r for r in [*earlier, *mine]}
+    run: dict[tuple, float] = {}
+    out: dict[int, float] = {}
+    for r in sorted(every.values(), key=lambda r: (r.start_date, r.id)):
+        key = (r.employee_id, r.leave_type, r.start_date.year)
+        out[r.id] = run.get(key, 0.0)
+        run[key] = out[r.id] + max(0.0, float(r.days_requested or 0) - float(r.lop_days or 0))
     return out
 
 
 def _approved_leaves(db: Session, employee_ids: list[int], start: date, end: date,
                      shifts: ShiftResolver | None = None) -> dict[int, dict[date, str]]:
+    from app.services import leave_types
     rows = (
         db.query(LeaveRequest)
         .filter(
@@ -191,7 +287,9 @@ def _approved_leaves(db: Session, employee_ids: list[int], start: date, end: dat
     for r in rows:
         by_emp.setdefault(r.employee_id, []).append(r)
     shifts = shifts or ShiftResolver(db)
-    return {emp_id: leave_days(reqs, shifts) for emp_id, reqs in by_emp.items()}
+    types = leave_types.catalog(db) if by_emp else None
+    offsets = step_offsets(db, rows, types) if by_emp else {}
+    return {emp_id: leave_days(reqs, shifts, types, offsets) for emp_id, reqs in by_emp.items()}
 
 
 def _holidays(db: Session, start: date, end: date) -> list[Holiday]:

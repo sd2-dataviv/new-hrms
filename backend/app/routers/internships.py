@@ -2,6 +2,7 @@
 
   GET  /internships                     ?status=open|ended|all&track=&ending_days=  (HR: all; mentor / manager: theirs)
   GET  /internships/me                  my internship (dates, mentor, goals, outcome; no ratings)
+  GET  /internships/me/can-list         {list}: whether GET /internships answers me
   POST /internships                     HR: start one for an employee {employee_id, track, start_date, end_date, ...}
   GET  /internships/{id}
   PUT  /internships/{id}                HR: dates (an extension needs a reason), mentor, stipend, college, contract
@@ -19,12 +20,12 @@
 from datetime import date, timedelta
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, require_admin
+from app.core.dependencies import ensure_hr_area, get_current_user, require_admin
 from app.models.employee import Employee
 from app.models.internship import ApprenticeSite, Internship
 from app.services import internship as svc
@@ -42,7 +43,7 @@ class CollegeIn(BaseModel):
 
 @router.get("")
 def list_internships(status: Literal["open", "ended", "all"] = "open", track: Optional[Literal["intern", "apprentice"]] = None,
-                     ending_days: Optional[int] = None, db: Session = Depends(get_db),
+                     ending_days: Optional[int] = Query(None, ge=0, le=3650), db: Session = Depends(get_db),
                      user: Employee = Depends(get_current_user)):
     q = db.query(Internship).join(Employee, Employee.id == Internship.employee_id)
     if not svc.is_hr(user):
@@ -77,6 +78,14 @@ def mine(db: Session = Depends(get_db), user: Employee = Depends(get_current_use
     return svc.view(db, i, user, full=False) if i else None
 
 
+@router.get("/me/can-list")
+def can_list(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    """Whether GET /internships may answer this person: /interns asks first and skips a refused call."""
+    if user.role != "employee" or svc.is_hr(user):
+        return {"list": True}
+    return {"list": db.query(Internship.id).filter(Internship.mentor_id == user.id).first() is not None}
+
+
 class StartIn(BaseModel):
     employee_id: int
     track: Literal["intern", "apprentice"] = "intern"
@@ -96,6 +105,8 @@ def start(payload: StartIn, request: Request, db: Session = Depends(get_db), use
     emp = db.get(Employee, payload.employee_id)
     if emp is None or not emp.is_active:
         raise HTTPException(404, "Employee not found")
+    if payload.stipend is not None:                         # the stipend is their pay
+        ensure_hr_area(user, "pay", db, request)
     data = payload.model_dump(exclude={"employee_id"})
     data["college"] = payload.college.model_dump() if payload.college else None
     i = svc.create(db, emp, by=user, **data)
@@ -134,6 +145,7 @@ class RulesIn(BaseModel):
 def set_rules(entity_id: int, payload: RulesIn, request: Request, db: Session = Depends(get_db),
               user: Employee = Depends(require_admin)):
     from app.models.org import LegalEntity
+    ensure_hr_area(user, "pay", db, request)                # PF / ESI / TDS on stipends are pay rules
     ent = db.get(LegalEntity, entity_id)
     if ent is None:
         raise HTTPException(404, "Company not found")
@@ -211,6 +223,8 @@ def update(iid: int, payload: UpdateIn, request: Request, db: Session = Depends(
            user: Employee = Depends(require_admin)):
     i = svc.get(db, iid, user)
     f = payload.model_dump(exclude_unset=True)
+    if "stipend" in f:
+        ensure_hr_area(user, "pay", db, request)
     if "college" in f:
         f["college"] = payload.college.model_dump() if payload.college else None
     i = svc.update(db, i, user, **f)

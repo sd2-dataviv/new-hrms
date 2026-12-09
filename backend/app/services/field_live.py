@@ -449,13 +449,34 @@ def zone_view(z: FieldZone, n: int | None = None) -> dict:
             "entity_id": z.entity_id, "is_active": z.is_active, **({"people": n} if n is not None else {})}
 
 
+def _zone_query(db: Session):
+    """Company-wide areas and a scoped HR Head's own entities' ones."""
+    from app.services import org_scope
+    q = db.query(FieldZone)
+    scope = org_scope.current(db)
+    if scope is not None:
+        q = q.filter(FieldZone.entity_id.is_(None) | FieldZone.entity_id.in_(scope.entity_ids or [-1]))
+    return q
+
+
+def ensure_zone_editable(db: Session, z: FieldZone) -> None:
+    from app.services import org_scope
+    scope = org_scope.current(db)
+    if scope is not None and (z.entity_id is None or z.entity_id not in scope.entity_ids):
+        raise HTTPException(403, "Only Group HR can change a company-wide area" if z.entity_id is None
+                            else "That area belongs to a company outside the ones you manage")
+
+
 def zones(db: Session) -> list[dict]:
     counts = dict(db.query(FieldStaff.zone_id, func.count(FieldStaff.id)).filter(FieldStaff.zone_id.isnot(None))
                   .group_by(FieldStaff.zone_id).all())
-    return [zone_view(z, counts.get(z.id, 0)) for z in db.query(FieldZone).order_by(FieldZone.name)]
+    return [zone_view(z, counts.get(z.id, 0)) for z in _zone_query(db).order_by(FieldZone.name)]
 
 
 def save_zone(db: Session, hr: Employee, d: dict, z: FieldZone | None = None) -> FieldZone:
+    from app.services import org_scope
+    if z is not None:
+        ensure_zone_editable(db, z)
     errors = []
     name = fs._clean(d.get("name"), 120) if "name" in d or z is None else z.name
     if not name:
@@ -469,12 +490,12 @@ def save_zone(db: Session, hr: Employee, d: dict, z: FieldZone | None = None) ->
         errors.append(("radius_m", f"A radius from 100 m to {MAX_ZONE_M // 1000} km"))
     if errors:
         raise HTTPException(422, [{"loc": ["body", k], "msg": m, "type": "value_error"} for k, m in errors])
+    entity_id = org_scope.ensure_entity(db, d.get("entity_id")) if z is None or "entity_id" in d else z.entity_id
     if z is None:
         z = FieldZone(created_by=hr.id)
         db.add(z)
     z.name, z.latitude, z.longitude, z.radius_m = name, float(lat), float(lng), r
-    if "entity_id" in d:
-        z.entity_id = d["entity_id"]
+    z.entity_id = entity_id
     if "is_active" in d and d["is_active"] is not None:
         z.is_active = bool(d["is_active"])
     db.commit()
@@ -482,7 +503,8 @@ def save_zone(db: Session, hr: Employee, d: dict, z: FieldZone | None = None) ->
 
 
 def set_zone(db: Session, employee_ids: list[int], zone_id: int | None) -> int:
-    if zone_id is not None and db.get(FieldZone, zone_id) is None:
+    z = _zone_query(db).filter(FieldZone.id == zone_id).first() if zone_id is not None else None
+    if zone_id is not None and z is None:
         raise fs._err("zone_id", "No such work area")
     rows = db.query(FieldStaff).filter(FieldStaff.employee_id.in_(employee_ids or [-1])).all()
     for r in rows:

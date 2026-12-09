@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 import secrets
 import zipfile
@@ -36,6 +37,7 @@ from app.models.agency import Agency
 from app.models.compliance import ALLOWANCE_LABELS, EmployeeAllowance, EmployeeLoan, EmployeeStatutory
 from app.models.employee import NO_EMAIL_DOMAIN, Employee
 from app.models.leave import LEAVE_DEFAULTS, LeaveBalance
+from app.services import leave_types
 from app.models.location import Location
 from app.models.org import Division
 from app.models.shift import Shift, ShiftAssignment
@@ -135,7 +137,7 @@ KINDS = {
         "description": "Opening leave balances: the year's total and what is already used. A re-upload replaces them.",
         "columns": [
             C("employee_code", "Employee code", True),
-            C("leave_type", "Leave type", True, ", ".join(LEAVE_DEFAULTS)),
+            C("leave_type", "Leave type", True, ", ".join(LEAVE_DEFAULTS) + " or a yearly type of your own (its code)"),
             C("year", "Year", True, "e.g. 2026"),
             C("total_days", "Total days", True, "The year's entitlement, including days carried over"),
             C("used_days", "Days used", help="Already taken this year (default 0)"),
@@ -325,8 +327,23 @@ def _num(v, what: str) -> float | None:
         x = float(s)
     except ValueError:
         raise ValueError(f"{what}: a number")
+    if not math.isfinite(x):                                # NaN / inf would be saved and break the screens
+        raise ValueError(f"{what}: a number")
     if x < 0:
         raise ValueError(f"{what}: 0 or more")
+    if x > NUM_MAX:
+        raise ValueError(f"{what}: at most {NUM_MAX:,}")
+    return x
+
+
+NUM_MAX = 1_000_000_000          # any amount or count in a sheet
+
+
+def _capped(x: float | None, what: str) -> float | None:
+    """The employee form's cap (1 crore a month), for salary and rate columns."""
+    from app.schemas.employee import MAX_MONTHLY_SALARY
+    if x is not None and x > MAX_MONTHLY_SALARY:
+        raise ValueError(f"{what}: at most {MAX_MONTHLY_SALARY:,}")
     return x
 
 
@@ -400,6 +417,12 @@ class Plan:
 class _Lookup:
     """Names in the file -> rows in the database, read once."""
 
+    def who(self, e: Employee) -> str:
+        """Their name, or "another person" when they are outside the importer's companies."""
+        if self.scope is not None and e.id not in self.scope.employee_ids:
+            return "another person"
+        return e.name
+
     def __init__(self, db: Session):
         self.db = db
         q = db.query(Employee).execution_options(skip_scope=True)
@@ -410,12 +433,14 @@ class _Lookup:
         self.default_site = next((l for l in self.sites.values() if l.is_default), None)
         from app.services import org_scope
         self.scoped_sites = org_scope.scoped_site_ids(db)        # an HR Head of some companies
+        self.scope = org_scope.current(db)
         self.divisions = {(d.entity_id, d.name.strip().lower()): d for d in db.query(Division).filter(Division.is_active == True)}  # noqa: E712
         self.shifts = {s.name.strip().lower(): s for s in db.query(Shift).filter(Shift.is_active == True)}  # noqa: E712
         self.lines = {l.name.strip().lower(): l for l in db.query(ProductionLine).filter(ProductionLine.is_active == True)}  # noqa: E712
         self.agencies = {a.name.strip().lower(): a for a in db.query(Agency).filter(Agency.is_active == True)}  # noqa: E712
         from app.models.department import Department
-        self.departments = {x.name.strip().lower() for x in db.query(Department)}   # 37 B3: no new ones by import
+        self.departments = {x.name.strip().lower() for x in db.query(Department)   # 37 B3: no new ones by import
+                            .filter(Department.is_active == True)}  # noqa: E712  (switched off: refused)
         from app.services import custom_fields
         self.custom_defs = custom_fields.definitions(db)
 
@@ -479,25 +504,30 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
         if existing is None and email:
             existing = look.by_email.get(email)
             if existing is not None and existing.employee_code and existing.employee_code != code:
-                bad(n, "email", f"Belongs to {existing.name} (code {existing.employee_code})")
+                bad(n, "email", f"Belongs to {look.who(existing)}"
+                                + (f" (code {existing.employee_code})" if look.who(existing) == existing.name else ""))
                 existing = None
             elif existing is not None and code:
                 # 39 BUG-03: a person without a code is matched by email only when the name agrees too
                 row_name = " ".join(_s(r.get("name")).split()).lower()
                 if row_name and row_name != " ".join((existing.name or "").split()).lower():
-                    bad(n, "email", f"Belongs to {existing.name}, who has no employee code: the name differs")
+                    bad(n, "email", f"Belongs to {look.who(existing)}, who has no employee code: the name differs")
                     existing = None
                 else:
                     plan.warn(n, "employee_code", f"{existing.name} is matched by email and gets the code {code}")
         if email:
             other = look.by_email.get(email)
             if other is not None and (existing is None or other.id != existing.id):
-                bad(n, "email", f"Already used by {other.name}")
+                bad(n, "email", f"Already used by {look.who(other)}")
             if email in seen_email:
                 bad(n, "email", f"Also on row {seen_email[email]}")
             seen_email[email] = n
         if email.endswith("@" + NO_EMAIL_DOMAIN):
             bad(n, "email", "Leave it blank instead")
+        if (email and existing is not None and (existing.email or "").lower() != email
+                and not (existing.email or "").lower().endswith("@" + NO_EMAIL_DOMAIN)):
+            bad(n, "email", "Change the email on the person's page (Change Email ends their sessions and tells "
+                            "the old address)")
         name = _s(r.get("name"))
         if not name and existing is None:
             bad(n, "name", "Required for a new employee")
@@ -533,6 +563,8 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
                 bad(n, "manager_code", "Can't be their own manager")
             elif mgr not in look.by_code and mgr not in file_codes:
                 bad(n, "manager_code", f"No employee with code {mgr} (here or in the file)")
+            elif mgr in look.by_code and not look.by_code[mgr].is_active and mgr not in file_codes:
+                bad(n, "manager_code", f"{mgr} is not active: choose an active manager")
             d["manager_code"] = mgr
         shift_name = _s(r.get("shift")).lower()
         if shift_name:
@@ -554,8 +586,9 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
         d["pay_basis"] = field_("pay_basis", lambda: _choice(r.get("pay_basis"), ("monthly", "daily", "hourly", "piece",
                                                                                "stipend", "unpaid"),
                                                              "Pay basis"))
-        d["monthly_salary"] = field_("monthly_salary", lambda: _num(r.get("monthly_salary"), "Monthly salary"))
-        d["pay_rate"] = field_("pay_rate", lambda: _num(r.get("pay_rate"), "Rate"))
+        d["monthly_salary"] = field_("monthly_salary", lambda: _capped(_num(r.get("monthly_salary"), "Monthly salary"),
+                                                                      "Monthly salary"))
+        d["pay_rate"] = field_("pay_rate", lambda: _capped(_num(r.get("pay_rate"), "Rate"), "Rate"))
         basis = d["pay_basis"] or (existing.pay_basis if existing is not None else "monthly")
         if basis in ("daily", "hourly") and not (d["pay_rate"] or (existing is not None and existing.pay_rate)):
             bad(n, "pay_rate", f"Give the {basis} rate for {basis} pay")
@@ -658,7 +691,7 @@ def _check_opening(db: Session, plan: Plan, look: _Lookup, kind: str, rows):
         d = {"employee": emp}
         try:
             if kind == "leave_balances":
-                d["leave_type"] = _choice(r.get("leave_type"), tuple(LEAVE_DEFAULTS), "Leave type")
+                d["leave_type"] = _choice(r.get("leave_type"), tuple(leave_types.yearly_codes(db)), "Leave type")
                 if d["leave_type"] is None:
                     raise ValueError("Leave type: required")
                 year = _num(r.get("year"), "Year")
@@ -824,7 +857,7 @@ def apply(db: Session, plan: Plan, by_id: int) -> dict:
     """Save the plan's good rows (one transaction). Returns counts and, for new
     accounts, [{code, name, login, password}] for the one-time login sheet."""
     if plan.kind == "employees":
-        return _apply_employees(db, plan)
+        return _apply_employees(db, plan, by_id)
     if plan.kind == "assets":                     # Phase 14 C
         from app.services import assets
         return assets.import_apply(db, plan, by_id)
@@ -861,7 +894,23 @@ def apply(db: Session, plan: Plan, by_id: int) -> dict:
     return {"created": created, "updated": updated, "credentials": []}
 
 
-def _apply_employees(db: Session, plan: Plan) -> dict:
+AUDIT_FIELDS = ("name", "email", "employee_code", "role", "employment_type", "pay_basis", "monthly_salary",
+                "pay_rate", "phone", "designation", "department", "nationality", "skill_grade", "device_user_id",
+                "language", "location_id", "division_id", "line_id", "agency_id", "join_date", "reporting_manager_id",
+                "outdoor", "ramadan_hours", "multi_site")
+
+
+def _audit_view(e: Employee) -> dict:
+    out = {}
+    for k in AUDIT_FIELDS:
+        v = getattr(e, k, None)
+        v = getattr(v, "value", v)
+        out[k] = v.isoformat() if hasattr(v, "isoformat") else (float(v) if k in ("monthly_salary", "pay_rate") and v is not None else v)
+    return out
+
+
+def _apply_employees(db: Session, plan: Plan, by_id: int | None = None) -> dict:
+    from app.services import job_changes
     taken = {e for (e,) in db.query(Employee.email).execution_options(skip_scope=True)}
     new = [(n, d) for n, a, d in plan.items if a == "create"]
     passwords = [temp_password() for _ in new]
@@ -886,10 +935,12 @@ def _apply_employees(db: Session, plan: Plan) -> dict:
         credentials.append({"code": d["code"], "name": d["name"], "login": d["email"] or d["code"],
                             "password": pw, "_d": d})
         created += 1
+    before: dict[int, tuple[dict, dict]] = {}
     for n, a, d in plan.items:
         if a != "update":
             continue
         e = d["existing"]
+        before[e.id] = (_audit_view(e), job_changes.snapshot(e))
         if d["name"]:
             e.name = d["name"]
         if d["email"]:
@@ -915,7 +966,7 @@ def _apply_employees(db: Session, plan: Plan) -> dict:
         if d.get("manager_code"):
             e.reporting_manager_id = known[d["manager_code"]].id
         if d.get("department"):
-            department_service.assign_by_name(db, e, d["department"], commit=False)
+            department_service.assign_by_name(db, e, d["department"], commit=False, create=False)
         if d.get("shift") is not None:
             start = d["join_date"] if a == "create" and d["join_date"] else today
             current = (db.query(ShiftAssignment).filter(ShiftAssignment.employee_id == e.id)
@@ -934,13 +985,30 @@ def _apply_employees(db: Session, plan: Plan) -> dict:
             on = d["join_date"] or today
             db.add(EmployeeStructure(employee_id=e.id, structure_id=d["_structure_id"], from_year=on.year,
                                      from_month=on.month, overrides={}, note="Bulk import"))
+        if a == "create":                                   # probation from the joining day, as Create User does
+            from app.services import probation
+            try:
+                probation.start_for_new_hire(db, e, commit=False)
+            except HTTPException:
+                pass
+    db.flush()
+    changes = []                                    # one audit line and job history entry per person changed
+    for e in {d["existing"].id: d["existing"] for n, a, d in plan.items if a == "update"}.values():
+        old, job_old = before[e.id]
+        now = _audit_view(e)
+        diff = {k: {"from": old[k], "to": now[k]} for k in AUDIT_FIELDS if old[k] != now[k]}
+        if diff:
+            changes.append({"id": e.id, "name": e.name, "changes": diff})
+        jc = job_changes.record_edit(db, e, job_old, by_id)
+        if jc is not None:
+            jc.reason = "Bulk import"
     db.flush()
     for c in credentials:
         c.pop("_d")
     new_ids = [by_code[c["code"]].id for c in credentials]
     updated_ids = [by_code[d["code"]].id for n, a, d in plan.items if a == "update"]
     return {"created": created, "updated": updated, "credentials": credentials, "new_ids": new_ids,
-            "updated_ids": updated_ids}
+            "updated_ids": updated_ids, "changes": changes}
 
 
 def _set_fields(e: Employee, d: dict) -> None:

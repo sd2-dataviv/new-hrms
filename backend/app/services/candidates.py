@@ -314,7 +314,14 @@ def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days
 
 
 def public_base(request_base: str | None) -> str:
-    return (settings.PUBLIC_APP_URL or request_base or "").rstrip("/")
+    """The app address for links: PUBLIC_APP_URL; else the caller's Origin / address only when CORS allows
+    it (2026-12-08 sweep: a public signer's Origin can't move the next person's link), else the last
+    address HR used."""
+    if (settings.PUBLIC_APP_URL or "").strip():
+        return settings.PUBLIC_APP_URL.strip().rstrip("/")
+    from app.core.config import trusted_origin
+    from app.services.recruit_core import LAST_BASE
+    return (trusted_origin(request_base) or LAST_BASE["url"] or "").rstrip("/")
 
 
 def send_offer(db: Session, o: Offer, user: Employee, base: str) -> dict:

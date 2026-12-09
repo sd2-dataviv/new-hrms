@@ -6,7 +6,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -99,9 +99,31 @@ def _base(request: Request) -> str:
     return candidates.public_base(request.headers.get("origin") or str(request.base_url))
 
 
+def _outside_scope(db: Session, s) -> list[int]:
+    """Requests a scoped HR Head may not see: someone outside their entities signs as the person."""
+    return [i for (i,) in db.query(SignSigner.request_id).execution_options(skip_scope=True).filter(
+        SignSigner.employee_id.isnot(None), SignSigner.role == "signer",
+        SignSigner.employee_id.notin_(sorted(s.employee_ids) or [-1])).distinct()]
+
+
+def _scoped(db: Session, q):
+    """A scoped HR Head: their entities' requests only (no entity = the default entity's)."""
+    from app.services import org_scope
+    s = org_scope.current(db)
+    if s is None:
+        return q
+    d = org_scope.default_entity(db)
+    cond = SignRequest.entity_id.in_(sorted(s.entity_ids) or [-1])
+    if d is not None and d.id in s.entity_ids:
+        cond = or_(cond, SignRequest.entity_id.is_(None))
+    outside = _outside_scope(db, s)
+    q = q.filter(cond)
+    return q.filter(SignRequest.id.notin_(outside)) if outside else q
+
+
 def _req(db: Session, rid: int) -> SignRequest:
     r = db.get(SignRequest, rid)
-    if r is None:
+    if r is None or _scoped(db, db.query(SignRequest.id).filter(SignRequest.id == rid)).first() is None:
         raise HTTPException(404, "Request not found")
     return r
 
@@ -186,12 +208,16 @@ def edit_template(tid: int, payload: TemplateIn, request: Request, db: Session =
 # ─────────────────────────────────────────────────────────────── HR: requests
 
 @router.get("")
-def list_requests(status: Optional[str] = None, kind: Optional[str] = None, q: Optional[str] = Query(None, max_length=60),
+def list_requests(request: Request, status: Optional[str] = None, kind: Optional[str] = None,
+                  q: Optional[str] = Query(None, max_length=60),
                   batch: Optional[str] = None, employee_id: Optional[int] = None, candidate_id: Optional[int] = None,
                   payee_id: Optional[int] = None, limit: int = Query(200, ge=1, le=500),
                   db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     base = db.query(SignRequest)
-    if current_user.role != "admin":
+    if current_user.role == "admin":
+        hr(request=request, current_user=current_user, db=db)          # HR with the documents permission
+        base = _scoped(db, base)
+    else:
         if current_user.role != "manager":
             raise HTTPException(403, "HR and managers only")
         team = db.query(Employee.id).filter(Employee.reporting_manager_id == current_user.id)
@@ -213,8 +239,10 @@ def list_requests(status: Optional[str] = None, kind: Optional[str] = None, q: O
         base = base.filter(or_(SignRequest.title.ilike(like), SignRequest.signers.any(SignSigner.name.ilike(like))))
     rows = base.order_by(SignRequest.id.desc()).limit(limit).all()
     counts = {s: 0 for s in STATUSES}
-    for st, in db.query(SignRequest.status).all() if current_user.role == "admin" else []:
-        counts[st] = counts.get(st, 0) + 1
+    if current_user.role == "admin":
+        for st, n in (_scoped(db, db.query(SignRequest.status, func.count(SignRequest.id)))
+                      .group_by(SignRequest.status)):
+            counts[st] = n
     return {"items": [svc.view(r) for r in rows], "counts": counts}
 
 
@@ -263,7 +291,10 @@ async def check(file: UploadFile = File(...), db: Session = Depends(get_db), _: 
 
 
 @router.get("/{rid}")
-def get_request(rid: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+def get_request(rid: int, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(get_current_user)):
+    if current_user.role == "admin":
+        hr(request=request, current_user=current_user, db=db)
     r = _req(db, rid)
     if current_user.role != "admin":
         team = {e for e, in db.query(Employee.id).filter(Employee.reporting_manager_id == current_user.id)}
@@ -274,8 +305,12 @@ def get_request(rid: int, db: Session = Depends(get_db), current_user: Employee 
 
 
 @router.put("/{rid}")
-def update(rid: int, payload: RequestIn, db: Session = Depends(get_db), current_user: Employee = Depends(hr)):
-    r = svc.update(db, current_user, _req(db, rid), payload.model_dump(exclude_unset=True))
+def update(rid: int, payload: RequestIn, request: Request, db: Session = Depends(get_db),
+           current_user: Employee = Depends(hr)):
+    changes = payload.model_dump(exclude_unset=True)
+    r = svc.update(db, current_user, _req(db, rid), changes)
+    log_action(db, "sign_request_changed", current_user.id, {"request_id": r.id, "fields": sorted(changes)},
+               request=request, resource_type="sign_request", resource_id=r.id)
     return svc.view(r, True)
 
 
@@ -291,15 +326,21 @@ def delete_draft(rid: int, request: Request, db: Session = Depends(get_db), curr
 
 
 @router.post("/{rid}/estamp")
-async def estamp(rid: int, file: UploadFile = File(...), db: Session = Depends(get_db),
+async def estamp(rid: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
                  current_user: Employee = Depends(hr)):
     data = await file.read(svc.MAX_PDF + 1)
-    return svc.view(svc.set_estamp(db, _req(db, rid), data), True)
+    r = svc.set_estamp(db, _req(db, rid), data)
+    log_action(db, "sign_estamp_added", current_user.id, {"request_id": rid, "file": (file.filename or "")[:100]},
+               request=request, resource_type="sign_request", resource_id=rid)
+    return svc.view(r, True)
 
 
 @router.delete("/{rid}/estamp")
-def no_estamp(rid: int, db: Session = Depends(get_db), current_user: Employee = Depends(hr)):
-    return svc.view(svc.set_estamp(db, _req(db, rid), None), True)
+def no_estamp(rid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(hr)):
+    r = svc.set_estamp(db, _req(db, rid), None)
+    log_action(db, "sign_estamp_removed", current_user.id, {"request_id": rid}, request=request,
+               resource_type="sign_request", resource_id=rid)
+    return svc.view(r, True)
 
 
 def _hr_pdf(db: Session, r: SignRequest) -> bytes:
@@ -361,6 +402,8 @@ def replace(rid: int, sid: int, payload: SignerIn, request: Request, db: Session
 def resend(rid: int, sid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(hr)):
     r = _req(db, rid)
     svc.resend(db, current_user, r, _signer_of(r, sid), _base(request))
+    log_action(db, "sign_link_resent", current_user.id, {"request_id": rid, "signer_id": sid}, request=request,
+               resource_type="sign_request", resource_id=rid)
     return {"ok": True}
 
 

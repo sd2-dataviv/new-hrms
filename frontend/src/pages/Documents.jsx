@@ -5,7 +5,8 @@ import { FileText, Download, Loader2, PenLine, ShieldCheck, CheckCircle2, XCircl
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
-import { errorText } from '../services/errors'
+import LoadError from '../components/LoadError'
+import { errorText, fieldErrors } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { splitErrors, FormError, blobError } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
@@ -100,21 +101,34 @@ export default function Documents() {
   // Whose documents to list: the admin's selected employee, or the user themselves.
   const targetId = form.employee_id || (user?.role !== 'admin' ? String(user?.id) : '')
 
-  const { data: pastDocs = [], isFetching: docsLoading } = useQuery({
+  const docsQ = useQuery({
     queryKey: ['documents', targetId],
     queryFn: () => api.get(`/api/documents/list/${targetId}`).then((r) => r.data),
     enabled: !!targetId,
   })
+  const { data: pastDocs = [], isFetching: docsLoading } = docsQ
+  // Revoke needs a reason: { id, reason, error }
+  const [revoking, setRevoking] = useState(null)
 
   const lifecycle = useMutation({
-    mutationFn: ({ id, action }) =>
-      api.post(`/api/documents/${id}/${action}`, action === 'revoke' ? { reason: null } : {}),
+    mutationFn: ({ id, action, reason }) =>
+      api.post(`/api/documents/${id}/${action}`, action === 'revoke' ? { reason } : {}),
     onSuccess: (_, { action }) => {
       qc.invalidateQueries({ queryKey: ['documents'] })
+      if (action === 'revoke') setRevoking(null)
       toast.success(action === 'publish' ? 'Released to the employee' : `Document ${action}d`)
     },
-    onError: (e, { action }) => toast.error(errorText(e, action === 'publish' ? 'Could not publish the document' : 'Could not revoke the document')),
+    onError: (e, { action }) => {
+      const msg = errorText(e, action === 'publish' ? 'Could not publish the document' : 'Could not revoke the document')
+      if (action === 'revoke' && fieldErrors(e).reason) setRevoking((r) => r && { ...r, error: fieldErrors(e).reason })
+      else toast.error(msg)
+    },
   })
+  const confirmRevoke = () => {
+    const reason = (revoking?.reason || '').trim()
+    if (reason.length < 3) { setRevoking((r) => ({ ...r, error: 'Say why it is withdrawn (3 characters or more)' })); return }
+    lifecycle.mutate({ id: revoking.id, action: 'revoke', reason })
+  }
 
   const signDoc = useMutation({
     mutationFn: (id) => api.post(`/api/documents/${id}/sign`).then((r) => r.data),
@@ -360,7 +374,7 @@ export default function Documents() {
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="label label-req" htmlFor="doc-revised_salary">Revised Monthly Salary (₹)</label>
+                <label className="label label-req" htmlFor="doc-revised_salary">Revised Monthly Salary</label>
                 <input type="number" {...fp('revised_salary')} placeholder="85000" className={inputCls} min="1" step="any" inputMode="decimal" />
                 <Err k="revised_salary" />
               </div>
@@ -411,7 +425,9 @@ export default function Documents() {
             {docsLoading && <Loader2 size={15} className="animate-spin text-slate-400" />}
           </div>
 
-          {pastDocs.length === 0 && !docsLoading ? (
+          {docsQ.isError ? (
+            <LoadError compact error={docsQ.error} onRetry={docsQ.refetch} retrying={docsQ.isFetching} fallback="Could not load the documents" testId="documents-load-error" />
+          ) : pastDocs.length === 0 && !docsLoading ? (
             <EmptyState compact icon={FileText} title="No Documents Yet" text={canGenerate ? 'No documents generated yet for this employee. Generate one above.' : 'Documents HR issues to you show here.'} />
           ) : (
             <ul className="divide-y divide-slate-50">
@@ -440,6 +456,24 @@ export default function Documents() {
                         </p>
                       )}
                       {checks[d.id] && <CheckResult r={checks[d.id]} testid={`doc-check-result-${d.id}`} />}
+                      {revoking?.id === d.id && (
+                        <div className="mt-2 flex flex-wrap items-start gap-2" data-testid={`doc-revoke-form-${d.id}`}>
+                          <div className="min-w-0">
+                            <label className="sr-only" htmlFor={`doc-revoke-reason-${d.id}`}>Reason For Revoking</label>
+                            <input id={`doc-revoke-reason-${d.id}`} className="input text-sm py-1.5 w-64 max-w-full" maxLength={300} autoFocus
+                              placeholder="Why is it withdrawn?" value={revoking.reason}
+                              aria-invalid={revoking.error ? 'true' : undefined} aria-describedby={revoking.error ? `doc-revoke-err-${d.id}` : undefined}
+                              onChange={(e) => setRevoking({ ...revoking, reason: e.target.value, error: null })}
+                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmRevoke() } }} />
+                            {revoking.error && <p id={`doc-revoke-err-${d.id}`} className="text-xs text-rose-600 mt-1">{revoking.error}</p>}
+                          </div>
+                          <button type="button" className="text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded px-3 py-1.5"
+                            disabled={lifecycle.isPending} onClick={confirmRevoke} data-testid={`doc-revoke-confirm-${d.id}`}>
+                            {lifecycle.isPending ? 'Revoking…' : 'Revoke'}
+                          </button>
+                          <button type="button" className="text-xs font-medium text-slate-600 hover:text-slate-800 px-2 py-1.5" onClick={() => setRevoking(null)}>Cancel</button>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -468,8 +502,8 @@ export default function Documents() {
                       </button>
                     )}
                     {user?.role === 'admin' && d.status === 'published' && (
-                      <button type="button" onClick={() => lifecycle.mutate({ id: d.id, action: 'revoke' })}
-                        disabled={lifecycle.isPending}
+                      <button type="button" onClick={() => setRevoking({ id: d.id, reason: '', error: null })}
+                        disabled={lifecycle.isPending || revoking?.id === d.id} data-testid={`doc-revoke-${d.id}`}
                         className="text-xs font-medium text-rose-600 hover:text-rose-700 min-h-11 sm:min-h-0">
                         Revoke
                       </button>

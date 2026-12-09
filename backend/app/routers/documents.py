@@ -2,9 +2,9 @@ import os
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -13,7 +13,7 @@ from app.core.dependencies import ensure_hr_area, ensure_self_or_admin, get_curr
 from app.core.permissions import DOCUMENT_GENERATE, DOCUMENT_MANAGE
 from app.models.document import DOCUMENT_STATUSES, EMPLOYEE_DOWNLOADABLE, Document
 from app.models.employee import Employee
-from app.models.leave import LeaveBalance, LEAVE_DEFAULTS
+from app.models.leave import LeaveBalance
 from app.models.payroll import PayrollRecord
 from app.services import document_service, org_scope, signature_service
 from app.services.audit_service import (
@@ -47,11 +47,25 @@ DOCS_DIR = os.path.join(
 os.makedirs(DOCS_DIR, exist_ok=True)
 
 
+def _letter_date(v):
+    """A YYYY-MM-DD date in a sensible window (kept as text for the letter)."""
+    from datetime import date
+    if v is None or not str(v).strip():
+        return None
+    try:
+        d = date.fromisoformat(str(v).strip())
+    except ValueError:
+        raise ValueError("A date (YYYY-MM-DD)")
+    if not (date(1950, 1, 1) <= d <= date.today() + timedelta(days=730)):
+        raise ValueError("A date between 1950 and 2 years from today")
+    return d.isoformat()
+
+
 class DocumentRequest(BaseModel):
     employee_id:      int
     document_type:    str
-    month:            Optional[int]  = None
-    year:             Optional[int]  = None
+    month:            Optional[int]  = Field(None, ge=1, le=12)
+    year:             Optional[int]  = Field(None, ge=2000, le=2100)
     message:          Optional[str]  = None
     subject:          Optional[str]  = None
     note:             Optional[str]  = None
@@ -64,13 +78,37 @@ class DocumentRequest(BaseModel):
     last_working_day: Optional[str]  = None   # relieving_letter
 
 
+class DocumentRequestIn(DocumentRequest):
+    """What HR sends from the screen (the app's own letters pass display text, e.g. "09 October 2026")."""
+
+    @field_validator("start_date", "effective_date", "last_working_day")
+    @classmethod
+    def check_dates(cls, v):
+        return _letter_date(v)
+
+    @field_validator("revised_salary")
+    @classmethod
+    def check_revised(cls, v):
+        import math
+        from app.schemas.employee import MAX_MONTHLY_SALARY
+        if v is None or not str(v).strip():
+            return None
+        try:
+            n = float(str(v).replace(",", "").strip())
+        except ValueError:
+            raise ValueError("A monthly amount")
+        if not math.isfinite(n) or not 0 < n <= MAX_MONTHLY_SALARY:
+            raise ValueError(f"A monthly amount from 1 to {MAX_MONTHLY_SALARY:,}")
+        return str(int(n)) if n.is_integer() else f"{n:.2f}"
+
+
 class HTMLDocRequest(BaseModel):
     html: str = Field(..., max_length=1_000_000)   # a letter is ~10 KB: no multi-MB HTML into xhtml2pdf
 
 
 @router.post("/generate")
 def generate_document(
-    payload: DocumentRequest,
+    payload: DocumentRequestIn,
     request: Request,
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(DOCUMENT_GENERATE)),
@@ -128,10 +166,11 @@ def generate_document(
             "used":      b.used_days,
             "remaining": b.total_days - b.used_days,
         }
-    # Fill defaults for any missing leave types
-    for lt, default_days in LEAVE_DEFAULTS.items():
-        if lt not in leave_balance:
-            leave_balance[lt] = {"total": default_days, "used": 0, "remaining": default_days}
+    # Fill defaults for any missing leave types (38 A: every yearly type of theirs)
+    from app.services import leave_types
+    for t in leave_types.available(db, employee):
+        if t.yearly and t.code not in leave_balance:
+            leave_balance[t.code] = {"total": t.days or 0, "used": 0, "remaining": t.days or 0}
 
     # Phase 6 A: the employee's entity decides the currency (and the company name on letters)
     from app.services import org_scope
@@ -189,6 +228,9 @@ def generate_document(
         b = float(employee.monthly_salary or 0)
         context["today_rule"] = {"basic": b, "hra": round(b * 0.4, 2), "gross": round(b * 1.4, 2)}
 
+    if payload.document_type == "payslip" and not (payload.month and payload.year):
+        raise HTTPException(422, [{"loc": ["body", "month" if not payload.month else "year"], "type": "value_error",
+                                   "msg": "Choose the month and year of the payslip"}])
     if payload.document_type == "payslip" and payload.month and payload.year:
         record = (
             db.query(PayrollRecord)
@@ -480,7 +522,21 @@ def _serialise_document(d: Document, is_admin: bool) -> dict:
 # ── Admin: lifecycle ─────────────────────────────────────────────────────────
 
 class RevokeRequest(BaseModel):
-    reason: Optional[str] = None
+    reason: Optional[str] = Field(None, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def needs_reason(cls, v):
+        v = (v or "").strip()
+        if len(v) < 3:
+            raise ValueError("Say why it is withdrawn")
+        return v
+
+
+def _pay_doc_guard(doc, user: Employee, db: Session, request: Request) -> None:
+    """Pay letters and payslips: only HR with pay access releases, withdraws or signs them."""
+    if doc.document_type in PAY_DOC_TYPES:
+        ensure_hr_area(user, "pay", db, request, subject_id=doc.employee_id)
 
 
 @router.get("")
@@ -488,10 +544,14 @@ def list_all_documents(
     status: Optional[str] = None,
     employee_id: Optional[int] = None,
     document_type: Optional[str] = None,
+    limit: int = Query(500, ge=1, le=2000),
+    offset: int = Query(0, ge=0, le=10_000_000),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(DOCUMENT_MANAGE)),
 ):
-    """Organisation-wide document register, for the admin document console."""
+    """Organisation-wide document register, for the admin document console (newest first, a page at a time)."""
+    from sqlalchemy import func as sa_func
+    from sqlalchemy.orm import joinedload
     q = db.query(Document)
     if status:
         if status not in DOCUMENT_STATUSES:
@@ -502,13 +562,21 @@ def list_all_documents(
     if document_type:
         q = q.filter(Document.document_type == document_type)
 
-    docs = q.order_by(Document.created_at.desc()).all()
-    counts = {s: db.query(Document).filter(Document.status == s).count() for s in DOCUMENT_STATUSES}
+    total = q.count()
+    now = datetime.utcnow()
+    expired = q.filter(Document.expires_at.isnot(None), Document.expires_at <= now).count()
+    signed = q.filter(Document.signature.isnot(None), Document.signature != "").count()
+    downloads = q.with_entities(sa_func.coalesce(sa_func.sum(Document.download_count), 0)).scalar() or 0
+    docs = (q.options(joinedload(Document.employee), joinedload(Document.creator), joinedload(Document.publisher),
+                      joinedload(Document.signer))
+            .order_by(Document.created_at.desc(), Document.id.desc()).offset(offset).limit(limit).all())
+    counts = dict(db.query(Document.status, sa_func.count(Document.id)).group_by(Document.status).all())
     return {
-        "counts": counts,
-        "expired": sum(1 for d in docs if d.is_expired),
-        "signed": sum(1 for d in docs if d.signature),
-        "total_downloads": sum(d.download_count for d in docs),
+        "counts": {s: counts.get(s, 0) for s in DOCUMENT_STATUSES},
+        "expired": expired,
+        "signed": signed,
+        "total_downloads": int(downloads),
+        "total": total, "limit": limit, "offset": offset, "has_more": offset + len(docs) < total,
         "documents": [_serialise_document(d, True) for d in docs],
     }
 
@@ -526,6 +594,9 @@ def publish_document(
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.status == "revoked":
         raise HTTPException(status_code=400, detail="A revoked document cannot be republished — generate a new one")
+    if doc.status != "draft":                               # archived = a newer version replaced it
+        raise HTTPException(status_code=409, detail=f"This document is already {doc.status}: only a draft is published")
+    _pay_doc_guard(doc, current_user, db, request)
 
     doc.status = "published"
     doc.published_at = datetime.utcnow()
@@ -564,6 +635,9 @@ def revoke_document(
     doc = db.query(Document).filter(Document.id == document_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
+    if doc.status == "revoked":
+        raise HTTPException(status_code=409, detail="This document is already withdrawn")
+    _pay_doc_guard(doc, current_user, db, request)
 
     doc.status = "revoked"
     doc.revoked_at = datetime.utcnow()
@@ -621,6 +695,7 @@ def sign_document(
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.status == "revoked":
         raise HTTPException(status_code=400, detail="A revoked document cannot be signed")
+    _pay_doc_guard(doc, current_user, db, request)
     if not doc.content_hash:
         raise HTTPException(
             status_code=400,

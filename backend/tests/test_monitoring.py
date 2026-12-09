@@ -189,11 +189,11 @@ def test_health_endpoint(db, mon, monkeypatch):
     monitoring.job_finished("device_health", True)
     r = client.get("/api/health")
     body = r.json()
-    assert r.status_code == 200 and body["status"] == "ok" and body["db"] == "ok"
-    assert body["scheduler"]["status"] == "ok" and body["disk"]["free_pct"] == 55.0
-    assert body["face_model"] == {"configured": False, "reachable": None}
+    assert r.status_code == 200 and body == {"status": "ok"}                   # 2026-12-08: only the status in public
+    h = monitoring.health()
+    assert h["db"] == "ok" and h["scheduler"]["status"] == "ok" and h["disk"]["free_pct"] == 55.0
+    assert h["face_model"] == {"configured": False, "reachable": None}
     assert r.headers["cache-control"] == "no-store"
-    assert "jobs" not in body                                                  # the details are HR's
 
     mon.tick(hours=3)                                                          # nothing ran for 3 h
     assert client.get("/api/health").json()["status"] == "degraded"
@@ -211,7 +211,7 @@ def test_health_endpoint(db, mon, monkeypatch):
         raise RuntimeError("connection refused")
     monkeypatch.setattr(monitoring, "_open", down)
     r = client.get("/api/health")
-    assert r.status_code == 503 and r.json()["status"] == "down" and r.json()["db"] == "error"
+    assert r.status_code == 503 and r.json() == {"status": "down"}
 
 
 def test_face_model_reachability_is_cached(db, mon, monkeypatch):

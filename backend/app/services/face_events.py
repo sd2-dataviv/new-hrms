@@ -23,10 +23,23 @@ from app.core.security import hash_password
 from app.models.device import UnmatchedFace
 from app.models.employee import Employee
 from app.services import device_service, liveness, location_service
-from app.services.attendance_punch import PunchExtra, record_sighting
+from app.services.attendance_punch import PunchExtra, punch_context, record_sighting
 
 MAX_SEEN_AGE = timedelta(hours=48)       # the model keeps unidentified faces for a day; older is not a punch
 CLOCK_DRIFT = timedelta(minutes=5)       # the model's clock may run a little ahead of this server's
+MIN_SCORE = 0.45                         # the bar the selfie and kiosk punches use
+
+
+def _outside_server(db: Session, server, employee: Employee) -> bool:
+    """A plant's face server punches its own entities' people only (another site of theirs is flagged)."""
+    from app.models.location import Location
+    from app.services import org_scope
+    ids = list(getattr(server, "location_ids", None) or []) if server is not None else []
+    if not ids:
+        return False
+    ents = {loc.entity_id for loc in db.query(Location).execution_options(skip_scope=True).filter(Location.id.in_(ids))}
+    ent = org_scope.entity_of(db, employee)
+    return ent is not None and None not in ents and ent.id not in ents
 
 
 class SeenAtError(ValueError):
@@ -62,6 +75,9 @@ def process(db: Session, server, d: dict, *, via: str = "webhook", seen_at: date
     """d: email, name, camera_id, camera_name, liveness, photo. `seen_at` already parsed (None = now).
     via "webhook" or "link". Returns the webhook's answer (recorded / punch / reason ...)."""
     email = (d.get("email") or "").strip().lower()
+    score = d.get("score")
+    if score is not None and score < MIN_SCORE:
+        return {"recorded": False, "reason": f"Match too low ({score:.2f}, needs {MIN_SCORE})", "email": email}
     camera = device_service.camera_for(db, server, d.get("camera_id"), also_default=also_default)
     if camera is not None and camera.direction == "watch":
         return {"recorded": False, "reason": f"{camera.name} is a watch-only camera", "email": email}
@@ -104,13 +120,19 @@ def process(db: Session, server, d: dict, *, via: str = "webhook", seen_at: date
         db.refresh(employee)
         created = True
 
+    if not created and _outside_server(db, server, employee):
+        return {"recorded": False, "reason": "Not one of this face server's companies' people", "email": email}
+    from app.services import timesheet_service
+    ctx = punch_context(db, employee, seen_at)
+    if timesheet_service.is_locked(db, employee.id, ctx.day):
+        return {"recorded": False, "reason": f"{ctx.day:%B %Y} is signed off for {employee.name}", "email": email}
     flags = list(verdict.flags)
     if camera is not None and camera.location_id and not employee.multi_site:
         home = location_service.location_for(db, employee)
         if home is not None and home.id != camera.location_id:
             flags.append(("other_site", f"Seen on {camera.name}, a camera at another site"))
     photo = device_service.save_photo(d.get("photo"), f"e{employee.id}")
-    result = record_sighting(db, employee, seen_at,
+    result = record_sighting(db, employee, seen_at, ctx=ctx,
                              direction=device_service.direction_of(camera.direction) if camera else None,
                              device_id=(camera.name if camera else d.get("camera_name")),
                              face_score=d.get("score"),

@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Calculator, Plus, Pencil, Save, Loader2, ArrowUp, ArrowDown, Trash2, Eye, EyeOff } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import { errorText } from '../services/errors'
+import { errorCode, errorText } from '../services/errors'
 import { money } from '../services/money'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
@@ -16,6 +16,9 @@ import {
   CALC_LABELS, STATUTORY_CODES, useStructures, useIndianEntities, useSalaryRefresh, linesSummary, Modal, WarnBox, BreakupTable, TakeHome,
 } from '../components/salaryCommon'
 import { useOfferCheck, OfferMarket } from '../components/benchmarkCommon'
+
+// The version the screen shows; the server says 412 if someone saved in between
+const ifMatch = (s) => (s?.updated_at ? { headers: { 'If-Match': s.updated_at } } : undefined)
 
 const TABS = [['structures', 'Structures'], ['calculator', 'CTC Calculator']]
 const PCT = ['pct_ctc', 'pct_basic', 'pct_wages']
@@ -197,10 +200,12 @@ function StructureEditor({ structure, onClose }) {
   const save = useMutation({
     mutationFn: () => {
       const body = { name: v.name.trim(), entity_id: v.entity_id ? Number(v.entity_id) : null, description: v.description.trim() || null, components: toComponents(lines) }
-      return (editing ? api.put(`/api/salary/structures/${structure.id}`, body) : api.post('/api/salary/structures', body)).then((r) => r.data)
+      return (editing ? api.put(`/api/salary/structures/${structure.id}`, body, ifMatch(structure)) : api.post('/api/salary/structures', body)).then((r) => r.data)
     },
     onSuccess: (s) => { toast.success(`${s.name} saved`); refresh(); onClose() },
     onError: (e) => {
+      // Someone saved it after this form opened: reload theirs
+      if (errorCode(e) === 'edit_conflict') { refresh(); toast.error(errorText(e), { duration: 8000 }); onClose(); return }
       const x = splitErrors(e, (k) => ['name', 'entity_id', 'description'].includes(k) || k.startsWith('components'), 'Could not save the structure')
       setErrs(x.fields)
       setFormErr(x.text)
@@ -347,9 +352,9 @@ function Structures() {
   const refresh = useSalaryRefresh()
   const [editing, setEditing] = useState(null)        // 'new' | structure
   const toggle = useMutation({
-    mutationFn: (s) => api.put(`/api/salary/structures/${s.id}`, { is_active: !s.is_active }).then((r) => r.data),
+    mutationFn: (s) => api.put(`/api/salary/structures/${s.id}`, { is_active: !s.is_active }, ifMatch(s)).then((r) => r.data),
     onSuccess: (s) => { toast.success(s.is_active ? `${s.name} is active` : `${s.name} is inactive`); refresh() },
-    onError: (e) => toast.error(errorText(e, 'Could not change it')),
+    onError: (e) => { if (errorCode(e) === 'edit_conflict') refresh(); toast.error(errorText(e, 'Could not change it')) },
   })
   const entName = (id) => (ents.data || []).find((e) => e.id === id)?.name
   return (
@@ -368,7 +373,7 @@ function Structures() {
       ) : (
         <ul className="grid gap-3 md:grid-cols-2" data-testid="ss-list">
           {q.data.map((s) => (
-            <li key={s.id} className={`card p-4 space-y-2 ${s.is_active ? '' : 'opacity-75'}`} data-testid={`ss-card-${s.id}`}>
+            <li key={s.id} className={`card p-4 space-y-2 ${s.is_active ? '' : 'is-off'}`} data-testid={`ss-card-${s.id}`}>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 me-auto">
                   <p className="font-semibold text-slate-900 break-words">{s.name}</p>

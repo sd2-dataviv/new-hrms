@@ -5,10 +5,11 @@ no endpoint that returns another employee's notifications — not even for
 admins, who send them but do not read other people's feeds.
 """
 
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -24,14 +25,21 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 
 class NotificationSend(BaseModel):
-    employee_id: int | None = None      # omit to broadcast
+    employee_id: StrictInt | None = None    # omit to broadcast
     department: str | None = None       # scope a broadcast to one department
-    location_id: int | None = None      # ... or to one site
+    location_id: StrictInt | None = None    # ... or to one site
     email_copy: bool = False            # also e-mail it (when SMTP is set up)
     title: str = Field(min_length=1, max_length=200)
-    message: str | None = None
+    message: str | None = Field(None, max_length=2000)
     category: str = "announcement"
     link: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_words(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Write the title")
+        return v.strip()
 
 
 def _serialise(n: Notification) -> dict:
@@ -123,6 +131,19 @@ def mark_all_read(
 
 # ── Admin: send ──────────────────────────────────────────────────────────────
 
+def _email_later(addresses: list[str], subject: str, body: str) -> None:
+    """The e-mail copies go out after the answer, one by one: 5,000 of them never hold the request open."""
+    from app.services.alert_service import _send_email
+
+    def work():
+        for to in addresses:
+            try:
+                _send_email(to, subject, body)
+            except Exception as err:  # noqa: BLE001  (one bad address never stops the rest)
+                print(f"[ANNOUNCEMENT] e-mail to {to[:3]}… failed: {err}")
+    threading.Thread(target=work, daemon=True, name="announcement-mail").start()
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def send_notification(
     payload: NotificationSend,
@@ -141,18 +162,24 @@ def send_notification(
     if payload.link and safe_link(payload.link) is None:        # also "//host" and "/(backslash)host": other sites
         raise HTTPException(status_code=400, detail="link must be a relative path starting with /")
 
+    message = (payload.message or "").strip() or None
+    # a double click or a retry without the same Idempotency-Key: the same message once
+    if db.query(Notification.id).filter(Notification.created_by == current_user.id, Notification.title == payload.title,
+                                        Notification.message == message if message else Notification.message.is_(None),
+                                        Notification.created_at >= datetime.utcnow() - timedelta(minutes=2)).first():
+        raise HTTPException(status_code=409, detail="This was just sent. Wait two minutes to send it again.")
     if payload.employee_id is not None:
         recipient = db.query(Employee).filter(Employee.id == payload.employee_id).first()
-        if not recipient:
+        if not recipient or not recipient.is_active:
             raise HTTPException(status_code=404, detail="Employee not found")
         notify(
-            db, recipient.id, payload.title, payload.message,
+            db, recipient.id, payload.title, message,
             payload.category, payload.link, created_by=current_user.id,
         )
         sent = 1
     else:
         sent = broadcast(
-            db, payload.title, payload.message, payload.category,
+            db, payload.title, message, payload.category,
             payload.link, created_by=current_user.id, department=payload.department,
             location_id=payload.location_id,
         )
@@ -160,7 +187,8 @@ def send_notification(
     if payload.email_copy:
         from html import escape
 
-        from app.services.alert_service import _send_email
+        from app.core.config import settings
+        from app.models.employee import NO_EMAIL_DOMAIN
         q = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
         if payload.employee_id is not None:
             q = q.filter(Employee.id == payload.employee_id)
@@ -170,8 +198,12 @@ def send_notification(
             q = q.filter((Employee.location_id == payload.location_id) | (Employee.location_id.is_(None))
                          if getattr(db.get(Location, payload.location_id), "is_default", False)
                          else Employee.location_id == payload.location_id)
-        body = f"<h3>{escape(payload.title)}</h3><p>{escape(payload.message or '')}</p>"
-        emailed = sum(1 for e in q.all() if e.email and e.has_email and _send_email(e.email, payload.title, body))
+        body = f"<h3>{escape(payload.title)}</h3><p>{escape(message or '')}</p>"
+        addresses = [e for (e,) in q.with_entities(Employee.email).filter(Employee.email.isnot(None))
+                     if e and not e.lower().endswith("@" + NO_EMAIL_DOMAIN)]
+        if addresses and settings.SMTP_USER and settings.SMTP_PASSWORD:
+            _email_later(addresses, payload.title, body)
+            emailed = len(addresses)                    # on their way
 
     log_action(
         db, "notification_sent", current_user.id,

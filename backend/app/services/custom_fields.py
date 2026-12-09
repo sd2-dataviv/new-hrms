@@ -7,6 +7,7 @@ Phase 10 B: checking custom field values.
                                      Errors come back as FastAPI-style 422 details on
                                      body.custom.<key>, so forms show them on the field.
 """
+import math
 import re
 from datetime import date
 
@@ -40,6 +41,8 @@ def coerce(f: CustomField, value):
         try:
             n = float(str(value).replace(",", ""))
         except ValueError:
+            raise ValueError("A number")
+        if not math.isfinite(n) or abs(n) > 1e12:            # NaN / Infinity can't be stored
             raise ValueError("A number")
         return int(n) if n.is_integer() else n
     if f.type == "date":

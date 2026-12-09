@@ -31,7 +31,7 @@ export const ROUND_KINDS = { phone: 'Phone screen', trade_test: 'Trade test', te
 export const MODES = { in_person: 'In person', phone: 'Phone', video: 'Video' }
 export const CHANNELS = {
   careers: 'Careers page', google: 'Google', meera: 'Meera chat', whatsapp: 'WhatsApp', qr: 'QR poster', referral: 'Referral',
-  agency: 'Agency', email: 'E-mail', walk_in: 'Walk-in', talent_pool: 'Talent pool', naukri: 'Naukri', naukrigulf: 'Naukrigulf',
+  agency: 'Agency', email: 'E-mail', walk_in: 'Walk-in', talent_pool: 'Talent Pool', naukri: 'Naukri', naukrigulf: 'Naukrigulf',
   indeed: 'Indeed', linkedin: 'LinkedIn', bayt: 'Bayt', apna: 'Apna', workindia: 'WorkIndia', other: 'Other',
 }
 export const SCREENING = {

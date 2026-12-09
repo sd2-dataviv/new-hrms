@@ -99,6 +99,7 @@ def root_refresh(request: Request, root: SystemUser = Depends(Root)):
 
 @router.post("/auth/logout", status_code=204)
 def root_logout(request: Request, db: Session = Depends(get_db), root: SystemUser = Depends(Root)):
+    system_root.sign_out(db, root)
     _audit(db, root, "system_logout", {}, request, "system_user", root.id)
 
 

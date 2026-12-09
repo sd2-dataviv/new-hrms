@@ -140,7 +140,7 @@ export default function Templates() {
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((t) => (
-                <tr key={t.id} className={t.is_active ? '' : 'opacity-60'} data-testid="template-row">
+                <tr key={t.id} className={t.is_active ? '' : 'is-off'} data-testid="template-row">
                   <td className="px-4 py-3 font-medium text-slate-900 max-w-[16rem] [overflow-wrap:anywhere]">{t.name} {!t.is_active && <Badge>archived</Badge>}</td>
                   <td className="px-4 py-3 text-slate-600 max-w-[14rem] [overflow-wrap:anywhere]">{t.designation}</td>
                   <td className="px-4 py-3 tabular-nums">{t.questions.length}{t.questions.some((q) => q.knockout) ? ` (${t.questions.filter((q) => q.knockout).length} knock-out)` : ''}</td>

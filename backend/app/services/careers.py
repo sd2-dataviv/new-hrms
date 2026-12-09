@@ -35,6 +35,7 @@ from app.models.recruit import CHANNELS, ApplicantFile, Application, Interview, 
 from app.services import recruit_core as rc
 from app.services import recruit_texts
 from app.services.recruit_texts import t
+from app.schemas.employee import FORMULA_START
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +80,8 @@ recruit_texts.add({
         "e_too_many": "Too many messages. Please try again later.",
         "e_token_bad": "This token is not valid", "e_no_interview": "You have no interview booked",
         "status_link": "You can see your application for {job} ({code}) and its next steps here: {link}",
+        "applied_known": "We have your application for {job} ({code}). We will send the next steps to your phone.",
+        "e_name_formula": "A name can't start with = + - or @",
     },
     "hi": {
         "e_page": "यह करियर पेज मौजूद नहीं है", "e_job_closed": "यह नौकरी अब खुली नहीं है",
@@ -339,6 +342,12 @@ recruit_texts.add({
         "e_no_interview": "آپ کا کوئی انٹرویو بک نہیں",
         "status_link": "آپ {job} ({code}) کے لیے اپنی درخواست اور اس کے اگلے قدم یہاں دیکھ سکتے ہیں: {link}",
     },
+})
+recruit_texts.add({
+    "hi": {"applied_known": "{job} ({code}) के लिए आपका आवेदन हमारे पास है। अगले कदम हम आपके फ़ोन पर भेजेंगे।",
+           "e_name_formula": "नाम = + - या @ से शुरू नहीं हो सकता"},
+    "ar": {"applied_known": "لدينا طلبك لوظيفة {job} ({code}). سنرسل الخطوات التالية إلى هاتفك.",
+           "e_name_formula": "لا يمكن أن يبدأ الاسم بـ = أو + أو - أو @"},
 })
 
 
@@ -734,7 +743,7 @@ def normal_answer(q: dict, raw, lang: str = "en"):
     if kind == "choice":
         _, opts = _q_text(q, lang)
         s = str(raw or "").strip()
-        if s.isdigit() and 1 <= int(s) <= len(opts):
+        if s.isdecimal() and 1 <= int(s) <= len(opts):
             return opts[int(s) - 1]["value"]
         for o in opts:
             if s.lower() in (str(o["value"]).lower(), str(o["label"]).lower()):
@@ -872,6 +881,8 @@ def apply_form(db: Session, entity_id: int, *, name: str, phone: str, code: str 
     name = re.sub(r"\s+", " ", name or "").strip()
     if len(name) < 2 or len(name) > 120:
         raise tx_err(lang, "name", "e_name")
+    if name.startswith(FORMULA_START):
+        raise tx_err(lang, "name", "e_name_formula")
     if not consent:
         raise tx_err(lang, "consent", "e_consent")
     if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()):
@@ -894,27 +905,34 @@ def apply_form(db: Session, entity_id: int, *, name: str, phone: str, code: str 
     phone = normal_phone(db, entity_id, phone, lang)
     verified = verify_otp(db, entity_id, phone, code, lang)
     source = src if src in CHANNELS else "careers"
+    # QA-01: only the phone finds an existing person; without a code their record is not changed or shown
+    trusted = verified or rc.find_applicant(db, entity_id, phone, None) is None
     a, made = rc.upsert_applicant(db, entity_id, name=name, phone=phone, email=email, language=lang, source=source,
                                   source_detail=None if src in CHANNELS or not src else str(src)[:150],
-                                  consent=True, pool_consent=bool(pool_consent))
+                                  consent=True, pool_consent=bool(pool_consent), match_email=False, trusted=trusted)
     if verified:
         a.phone_verified_at = datetime.utcnow()
-    a.language = lang
-    app, new = rc.apply(db, a, v, source=source, answers=clean, expected_pay=expected_pay)
-    if resume is not None:
+    if trusted:
+        a.language = lang
+    app, new = rc.apply(db, a, v, source=source, answers=clean, expected_pay=expected_pay, update=trusted)
+    if resume is not None and trusted:
         store_resume(db, a, *resume, lang=lang)
     outcome = screen(db, app) if new else "already"
     job = localized(v, lang)["title"]
-    text = t(lang, "applied", name=a.name.split(" ")[0], job=job, code=v.code)
+    text = (t(lang, "applied", name=a.name.split(" ")[0], job=job, code=v.code) if trusted
+            else t(lang, "applied_known", job=job, code=v.code))
     rc.add_message(db, a, text, "meera", channel="web", application=app)
-    token = rc.new_link(db, a, "status", days=180)
+    token = rc.new_link(db, a, "status", days=180) if trusted or (new and a.phone) else None
     db.commit()
     if new and a.phone:
         url = rc.public_url(f"/careers/link/{token}")
-        rc.tell(db, a, t(lang, "status_link", job=job, code=v.code, link=url), application=app, author="meera")
+        rc.tell(db, a, t(a.language or lang, "status_link", job=job, code=v.code, link=url), application=app,
+                author="meera")
         db.commit()
-    return {"ok": True, "code": v.code, "new": new, "outcome": outcome, "stage": app.stage, "message": text,
-            "status_token": token, "status_url": rc.public_url(f"/careers/link/{token}")}
+    out = {"ok": True, "code": v.code, "new": new, "outcome": outcome, "stage": app.stage, "message": text}
+    if trusted:
+        out.update(status_token=token, status_url=rc.public_url(f"/careers/link/{token}"))
+    return out
 
 
 # ─────────────────────────────────────────────── the candidate's link

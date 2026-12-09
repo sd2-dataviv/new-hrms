@@ -42,7 +42,7 @@ test.afterAll(async () => {
   await alice.dispose()
 })
 
-test('HR chats as Alice: the menu, the leave balance and a leave request', async ({ page, loginAs }) => {
+test('HR chats as Alice: the menu, the leave balance and a leave request that is never sent', async ({ page, loginAs }) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await loginAs('admin', '/messaging')
@@ -84,7 +84,8 @@ test('HR chats as Alice: the menu, the leave balance and a leave request', async
   await reply(() => opt('Skip').click())
   await expect(log.getByTestId('wa-bubble-bot').last()).toContainText('Send the request?')
   await reply(() => opt('Confirm').click())
-  await expect(log.getByTestId('wa-bubble-bot').last()).toContainText('Sent:')
+  // HR's test chat never acts as the employee (2026-12-08 sweep)
+  await expect(log.getByTestId('wa-bubble-bot').last()).toContainText('The test chat shows replies only')
 
   await page.getByTestId('wa-conv-refresh').click()
   await expect(page.getByTestId(`wa-conv-test-${aliceId}`)).toContainText('Alice Johnson')

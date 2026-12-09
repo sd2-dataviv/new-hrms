@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_pay_hr
+from app.core.params import Month, Year
 from app.models.employee import Employee
 from app.models.pay_inputs import PayInput
 from app.models.payroll import PayrollRun
@@ -81,13 +82,13 @@ async def _file(file: UploadFile) -> bytes:
 
 
 @router.get("")
-def month_inputs(year: int, month: int, entity_id: Optional[int] = None, location_id: Optional[int] = None,
+def month_inputs(year: Year, month: Month, entity_id: Optional[int] = None, location_id: Optional[int] = None,
                  db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     return svc.month_view(db, year, month, entity_id, location_id)
 
 
 @router.get("/sheet.xlsx")
-def sheet(year: int, month: int, entity_id: Optional[int] = None, location_id: Optional[int] = None,
+def sheet(year: Year, month: Month, entity_id: Optional[int] = None, location_id: Optional[int] = None,
           db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     return Response(svc.template(db, year, month, entity_id, location_id), media_type=excel.XLSX,
                     headers={"Content-Disposition": f'attachment; filename="Monthly_inputs_{year}_{month:02d}.xlsx"'})
@@ -107,7 +108,7 @@ def _checked(db: Session, current_user: Employee, year: int, month: int, entity_
 
 
 @router.post("/check")
-async def check_sheet(year: int, month: int, entity_id: Optional[int] = None, location_id: Optional[int] = None,
+async def check_sheet(year: Year, month: Month, entity_id: Optional[int] = None, location_id: Optional[int] = None,
                       file: UploadFile = File(...), db: Session = Depends(get_db),
                       current_user: Employee = Depends(require_pay_hr)):
     data = await _file(file)
@@ -115,7 +116,7 @@ async def check_sheet(year: int, month: int, entity_id: Optional[int] = None, lo
 
 
 @router.post("/import")
-async def import_sheet(request: Request, year: int, month: int, entity_id: Optional[int] = None,
+async def import_sheet(request: Request, year: Year, month: Month, entity_id: Optional[int] = None,
                        location_id: Optional[int] = None,
                        mode: Literal["all_or_nothing", "valid_only"] = "all_or_nothing",
                        file: UploadFile = File(...), db: Session = Depends(get_db),
@@ -143,13 +144,13 @@ async def import_sheet(request: Request, year: int, month: int, entity_id: Optio
 
 
 @router.get("/register.xlsx")
-def register(year: int, month: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+def register(year: Year, month: Month, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     return Response(svc.register(db, year, month), media_type=excel.XLSX,
                     headers={"Content-Disposition": f'attachment; filename="Monthly_inputs_register_{year}_{month:02d}.xlsx"'})
 
 
 @router.get("/employee/{employee_id}")
-def person(employee_id: int, year: int, month: int, db: Session = Depends(get_db),
+def person(employee_id: int, year: Year, month: Month, db: Session = Depends(get_db),
            current_user: Employee = Depends(require_pay_hr)):
     emp = db.query(Employee).filter(Employee.id == employee_id).first()
     if emp is None:

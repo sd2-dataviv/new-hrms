@@ -86,7 +86,7 @@ class TestLifecycleStates:
         assert "revoked" in r.text.lower()
 
     def test_revoked_cannot_be_republished(self, client, admin_token, draft_doc):
-        client.post(f"/api/documents/{draft_doc['id']}/revoke", headers=auth(admin_token), json={})
+        client.post(f"/api/documents/{draft_doc['id']}/revoke", headers=auth(admin_token), json={"reason": "issued in error"})
         r = client.post(f"/api/documents/{draft_doc['id']}/publish", headers=auth(admin_token))
         assert r.status_code == 400
 

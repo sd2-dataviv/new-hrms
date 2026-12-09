@@ -324,8 +324,11 @@ def minimum_wage_check(db: Session, employee: Employee, on: date, days_in_month:
     state, grade = state_of(db, employee), employee.skill_grade
     if not state or not grade:
         return None
+    from sqlalchemy import or_
+    full = state_name(state)[0] or state
     mw = (db.query(MinimumWage)
-          .filter(MinimumWage.state.ilike(state), MinimumWage.skill_grade == grade, MinimumWage.effective_from <= on)
+          .filter(or_(MinimumWage.state.ilike(state), MinimumWage.state.ilike(full)), MinimumWage.skill_grade == grade,
+                  MinimumWage.effective_from <= on)
           .order_by(MinimumWage.effective_from.desc()).first())
     if mw is None:
         return None
@@ -571,20 +574,28 @@ def gratuity(monthly_basic: float, join: date | None, last_day: date, reason: st
 
 
 def leave_encashment(db: Session, employee: Employee, year: int, rules: dict) -> tuple[float, float, str]:
-    """(amount, days, detail): the unused earned leave this year at monthly salary / divisor a day."""
-    from app.models.leave import LEAVE_DEFAULTS, LeaveBalance
-    b = (db.query(LeaveBalance).filter(LeaveBalance.employee_id == employee.id, LeaveBalance.leave_type == "earned",
-                                       LeaveBalance.year == year).first())
-    # No row yet: nothing taken this year, so the year's entitlement (as the Leaves page would create it)
+    """(amount, days, detail): the unused earned leave this year at monthly salary / divisor a day.
+    38 A: every encashable yearly type (earned by default)."""
+    from app.models.leave import LeaveBalance
+    from app.services import leave_types
     from app.services.leave_policy import entitled_days
-    days = (max(0.0, float(b.total_days or 0) - float(b.used_days or 0)) if b
-            else entitled_days(db, employee.id, "earned", year))
+    cat = leave_types.catalog(db)
+    eid = leave_types.entity_id_of(db, employee) if any(t.entity_id for t in cat.values()) else None
+    kinds = [t.code for t in cat.values() if t.yearly and t.encashable and t.entity_id in (None, eid)]
+    days = 0.0
+    for kind in kinds:
+        b = (db.query(LeaveBalance).filter(LeaveBalance.employee_id == employee.id, LeaveBalance.leave_type == kind,
+                                           LeaveBalance.year == year).first())
+        # No row yet: nothing taken this year, so the year's entitlement (as the Leaves page would create it)
+        days += (max(0.0, float(b.total_days or 0) - float(b.used_days or 0)) if b
+                 else entitled_days(db, employee.id, kind, year))
+    what = "earned-leave" if kinds == ["earned"] else "leave"
     if (employee.pay_basis or "monthly") == "daily":
         per_day = float(employee.pay_rate or 0)
     else:
         from app.services import salary_structure        # 26 D: on a structure, the wages (Basic + DA)
         per_day = salary_structure.wages_monthly(db, employee) / float(rules.get("encashment_divisor") or 26)
-    return round(days * per_day, 2), days, f"{days:g} earned-leave day(s) × {per_day:,.2f}"
+    return round(days * per_day, 2), days, f"{days:g} {what} day(s) × {per_day:,.2f}"
 
 
 def to_date(v) -> date | None:

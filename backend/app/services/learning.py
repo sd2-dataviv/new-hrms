@@ -532,6 +532,9 @@ def _clean_item(raw: dict, i: int) -> dict:
            "tr": _clean_tr(raw.get("tr"), ("title", "body", "url", "options"))}
     if out["url"] and not re.match(r"^https?://", out["url"]):
         raise _err(f"items.{i}.url", "A link starting with https://")
+    for lang, vals in out["tr"].items():                 # a translated link: the same rule
+        if vals.get("url") and not re.match(r"^https?://", vals["url"]):
+            raise _err(f"items.{i}.url", f"The {lang} link must start with https://")
     if kind == "text" and not out["body"]:
         raise _err(f"items.{i}.body", "Write the text")
     if kind == "link" and not out["url"]:
@@ -924,7 +927,7 @@ def assign(db: Session, actor: Employee, c: Course, employee_ids: list, due_on=N
     if len(ids) > 5000:
         raise _err("employee_ids", "At most 5000 people at once")
     if not is_hr(actor):
-        team = set(team_member_ids(actor, db))
+        team = set(team_member_ids(actor, db, stand_in=False))
         if not team or not set(ids) <= team:
             raise HTTPException(403, "You can assign courses to your own team only")
     found = {i for (i,) in db.query(Employee.id).filter(Employee.id.in_(ids), Employee.is_active == True)}  # noqa: E712
@@ -979,7 +982,7 @@ def cancel(db: Session, hr: Employee, a: CourseAssignment, request=None) -> Cour
 def allow_retry(db: Session, actor: Employee, a: CourseAssignment, request=None) -> CourseAssignment:
     """After the last attempt a manager or HR can allow one more."""
     from app.core.dependencies import is_manager_of
-    if not (is_hr(actor) or is_manager_of(actor, a.employee_id, db)):
+    if not (is_hr(actor) or is_manager_of(actor, a.employee_id, db, stand_in=False)):
         raise HTTPException(403, "Only their manager or HR can allow another attempt")
     if a.status != "failed":
         raise HTTPException(409, "Only a failed course can get another attempt")
@@ -1280,7 +1283,7 @@ def cert_url(number: str) -> str:
 def check_certificate(db: Session, number: str, key: str | None = None, hr: bool = False) -> dict:
     """By number (HR), or with the QR's key (anyone)."""
     number = (number or "").strip().upper()[:30]
-    if not hr and not hmac.compare_digest(cert_key(number), (key or "").strip().lower()):
+    if not hr and not hmac.compare_digest(cert_key(number).encode(), (key or "").strip().lower().encode()):
         return {"found": False, "number": number}
     a = (db.query(CourseAssignment).execution_options(skip_scope=True)
          .filter(CourseAssignment.certificate_no == number).first())
@@ -1415,8 +1418,8 @@ def save_session(db: Session, hr: Employee, s: TrainingSession | None, d: dict, 
     tname = (str(d.get("trainer_name", s.trainer_name) or "").strip()[:120]) or None
     if tid is None and not tname:
         raise _err("trainer_id", "Pick the trainer, or type an outside trainer's name")
-    if tid is not None and db.get(Employee, tid) is None:
-        raise _err("trainer_id", "Not an employee")
+    if tid is not None and getattr(db.get(Employee, tid), "is_active", False) is not True:
+        raise _err("trainer_id", "Pick an active employee")
     mins = d.get("minutes")
     mins = int(mins if mins not in (None, "") else s.minutes or 60)
     if not 5 <= mins <= 1440:
@@ -1470,32 +1473,63 @@ def may_mark(db: Session, user: Employee, s: TrainingSession) -> bool:
 
 
 def mark_session(db: Session, actor: Employee, s: TrainingSession, marks: list, request=None) -> dict:
-    """The trainer (or HR) marks who came; present = passed (with an optional score), for everyone present."""
+    """The trainer (or HR) marks who came, once it has started; present = passed (with an optional score at or above
+    the pass mark). The trainer marks the list once; HR may add walk-ins and correct it afterwards."""
     if not may_mark(db, actor, s):
         raise HTTPException(403, "Only the trainer or HR can mark this session")
     if s.status == "cancelled":
         raise HTTPException(409, "This session was cancelled")
+    hr = is_hr(actor)
+    if s.status == "done" and not hr:
+        raise HTTPException(409, "This session is already marked: HR corrects it if needed")
+    from app.models.location import Location
+    from app.services.location_service import now_in
+    place = db.get(Location, s.location_id) if s.location_id else None
+    if s.starts_at > now_in(place.timezone if place is not None and place.timezone else "Asia/Kolkata"):
+        raise HTTPException(409, "Mark who came once the session has started")
     by = {x.employee_id: x for x in s.attendees}
     c = db.get(Course, s.course_id)
+    mark = c.pass_mark if c.pass_mark is not None else 70
+    clean = []
+    for i, m in enumerate(marks or []):
+        if not isinstance(m, dict):
+            raise _err("marks", "Each mark needs the person and whether they came")
+        raw = m.get("employee_id")
+        if isinstance(raw, bool) or not str(raw or "").strip().isdigit():
+            raise _err(f"marks.{i}.employee_id", "Choose the person")
+        eid = int(str(raw).strip())
+        sc = m.get("score")
+        if sc not in (None, ""):
+            try:
+                if isinstance(sc, bool) or (isinstance(sc, float) and not sc.is_integer()):
+                    raise ValueError(sc)
+                sc = int(sc) if isinstance(sc, float) else int(str(sc).strip())
+            except (TypeError, ValueError):
+                raise _err(f"marks.{i}.score", "A whole number, 0 to 100") from None
+            if not 0 <= sc <= 100:
+                raise _err(f"marks.{i}.score", "A score is 0 to 100")
+        else:
+            sc = None
+        if eid not in by:
+            e = db.get(Employee, eid)
+            if e is None or not e.is_active:
+                raise _err(f"marks.{i}.employee_id", "Not an active employee")
+            if not hr:
+                raise _err(f"marks.{i}.employee_id", "Not on this session's list: HR adds walk-ins")
+        if s.trainer_id is not None and eid == s.trainer_id:
+            raise _err(f"marks.{i}.employee_id", "The trainer doesn't mark themselves")
+        clean.append((eid, bool(m.get("present")), sc))
     passed = 0
     when = datetime.utcnow()
-    for m in marks or []:
-        eid = int(m.get("employee_id") or 0)
+    for eid, present, sc in clean:
         x = by.get(eid)
         if x is None:
-            e = db.get(Employee, eid)
-            if e is None:
-                continue
             x = SessionAttendee(employee_id=eid)
             s.attendees.append(x)
             by[eid] = x
-        sc = m.get("score")
-        sc = int(sc) if sc not in (None, "") else None
-        if sc is not None and not 0 <= sc <= 100:
-            raise _err("marks", "A score is 0 to 100")
-        x.present, x.score = bool(m.get("present")), sc
+        x.present, x.score = present, sc
         done = db.get(CourseAssignment, x.assignment_id) if x.assignment_id else None
-        if not x.present or (done is not None and done.status == "passed"):
+        if not x.present or (done is not None and done.status == "passed") or (sc is not None and sc < mark):
             continue
         e = db.get(Employee, eid)
         a = _current(db, eid, c.id)
@@ -1579,7 +1613,7 @@ def attendance_sheet_pdf(db: Session, s: TrainingSession) -> bytes:
 
 def team_view(db: Session, manager: Employee) -> list[dict]:
     from app.core.dependencies import team_member_ids
-    ids = team_member_ids(manager, db)
+    ids = team_member_ids(manager, db, stand_in=False)
     if not ids:
         return []
     today = date.today()

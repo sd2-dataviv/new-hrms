@@ -207,7 +207,14 @@ def test_payouts_paid_with_utr_contacts_kept_and_retry(db, sync_send):
     st = db.query(EmployeeStatutory).filter_by(employee_id=people[0].id).one()
     assert st.rzp_contact_id.startswith("cont_") and st.rzp_fund_account_id.startswith("fa_")
     contacts = len(face_stub._rzp["contacts"])
-    svc.retry_line(db, maker, bad)
+    with pytest.raises(HTTPException) as e:
+        svc.retry_line(db, maker, bad)                                       # the maker: refused
+    assert e.value.status_code == 403
+    with pytest.raises(HTTPException) as e:
+        svc.retry_line(db, checker, bad)                                     # no 2-step code
+    assert e.value.status_code == 422
+    other = make_employee(db, "Checker2", role="admin")                     # a fresh code (no reuse)
+    svc.retry_line(db, other, bad, mfa.totp(with_2step(db, other)), "app")
     assert bad.status == "paid" and bad.attempt == 1 and b.status == "done"
     assert len(face_stub._rzp["contacts"]) == contacts                       # made once a person
     st.bank_account, st.bank_ifsc = "77700000001", "ICIC0000001"            # a new bank account
@@ -242,7 +249,11 @@ def test_idempotent_key_and_signed_webhook(db, sync_send):
     assert svc.webhook(db, body, sig)["status"] == "reversed"
     db.refresh(rec)
     assert rec.paid_at is None and ln.failure_reason == "Beneficiary account is closed"
-    assert svc.webhook(db, json.dumps({"payload": {"payout": {"entity": {"id": "pout_unknown"}}}}).encode(), sig) == \
+    unknown = json.dumps({"payload": {"payout": {"entity": {"id": "pout_unknown"}}}}).encode()
+    with pytest.raises(HTTPException) as e:                                  # not signed for this body: refused
+        svc.webhook(db, unknown, sig)
+    assert e.value.status_code == 401
+    assert svc.webhook(db, unknown, hmac.new(b"whsec", unknown, hashlib.sha256).hexdigest()) == \
         {"ok": True, "matched": False}
 
 

@@ -284,6 +284,11 @@ def test_classroom_session_marks_a_pass(db, hr):
     assert len(s.attendees) == 2
     with pytest.raises(HTTPException):
         learning.mark_session(db, other, s, [{"employee_id": w1.id, "present": True}])
+    with pytest.raises(HTTPException) as e:
+        learning.mark_session(db, trainer, s, [{"employee_id": w1.id, "present": True}])
+    assert e.value.status_code == 409                                       # not started yet
+    s.starts_at = datetime.now() - timedelta(hours=2)
+    db.commit()
     out = learning.mark_session(db, trainer, s, [{"employee_id": w1.id, "present": True, "score": 75},
                                                  {"employee_id": w2.id, "present": False}])
     assert out["passed"] == 1 and s.status == "done"

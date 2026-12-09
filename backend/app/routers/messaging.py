@@ -172,8 +172,8 @@ def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(ge
     not_own_password(current_user, {"Meta access token": payload.meta_token, "Twilio auth token": payload.twilio_token,
                                     "SMS gateway password": payload.android_password,
                                     "SMS provider key": payload.india_key})
-    data = payload.model_dump(exclude_unset=True, exclude={"meta_token", "twilio_token", "android_password",
-                                                           "india_key"})
+    data = {k: v for k, v in payload.model_dump(exclude_unset=True, exclude={
+        "meta_token", "twilio_token", "android_password", "india_key"}).items() if v is not None}
     if data.get("india") is not None:
         india = {k: v for k, v in data["india"].items() if v is not None}
         if isinstance(india.get("generic"), dict):
@@ -278,7 +278,7 @@ async def sms_report(secret: str, request: Request, db: Session = Depends(get_db
     for a known secret, so the aggregator never pauses the webhook over one odd report."""
     import hmac as _hmac
     want = (messaging.settings_of(db).get("india") or {}).get("report_secret") or ""
-    if not want or not _hmac.compare_digest(want, secret):
+    if not want or not _hmac.compare_digest(want.encode(), (secret or "").encode()):        # bytes: any text
         raise HTTPException(404, "Not found")
     try:
         payload = await request.json()

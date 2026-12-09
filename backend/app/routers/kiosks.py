@@ -26,7 +26,7 @@ from datetime import timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -68,10 +68,22 @@ class KioskIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=60)
     location_id: int
 
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        from app.schemas.employee import check_person_name
+        return check_person_name(v)
+
 
 class KioskUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=60)
     location_id: Optional[int] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        from app.schemas.employee import check_person_name
+        return check_person_name(v)
 
 
 def _kiosk_or_404(db: Session, kiosk_id: int) -> KioskDevice:

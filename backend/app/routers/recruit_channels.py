@@ -303,8 +303,10 @@ def _agency_page(db: Session, p: ChannelPost, v: Vacancy, link: dict) -> dict:
                         "openings": v.openings, "employment_type": v.employment_type,
                         "experience_min": v.experience_min, "education": v.education, "pay": rc.pay_text(v, "en"),
                         "closes_on": v.closes_on.isoformat() if v.closes_on else None},
-            "submissions": [{"id": app.id, "name": a.name, "where": referrals.STAGE_WORDS.get(app.stage, "Received"),
-                             "submitted_on": app.applied_at.date().isoformat()} for app, a in subs]}
+            "submissions": sorted([{"id": app.id, "name": a.name, "where": referrals.STAGE_WORDS.get(app.stage, "Received"),
+                                    "submitted_on": app.applied_at.date().isoformat()} for app, a in subs]
+                                  + svc.held_submissions(p, link["agency_id"]),
+                                  key=lambda s: s["submitted_on"], reverse=True)}
 
 
 @public.get("/agency/{token}")
@@ -334,13 +336,15 @@ async def agency_submit(token: str, request: Request, name: str = Form(..., min_
     phone, mail = rc.check_contact(phone, email)
     mail = mail.lower() if mail else None
     found = rc.find_applicant(db, v.entity_id, phone, mail)
-    if found is not None and found.agency_id != link["agency_id"]:
-        raise HTTPException(409, "This person can't be submitted: they are already in touch with the company")
+    employee = rc.current_employee(db, phone, mail) is not None
+    if (found is not None and found.agency_id != link["agency_id"]) or employee:
+        # the same answer as a new person: the agency never learns who the company knows
+        svc.hold_agency_submission(db, p, v, link, name, phone, found, employee)
+        db.commit()
+        return _agency_page(db, p, v, link)
     if found is not None and db.query(Application.id).filter(Application.applicant_id == found.id,
                                                              Application.vacancy_id == v.id).first():
         raise HTTPException(409, "You have already submitted this person for this job")
-    if rc.current_employee(db, phone, mail) is not None:
-        raise HTTPException(409, "This person can't be submitted: they are already in touch with the company")
     a, _ = rc.upsert_applicant(db, v.entity_id, name=name, phone=phone, email=mail, source="agency",
                                source_detail=f"Agency: {link.get('agency')}"[:150], agency_id=link["agency_id"],
                                consent=True)

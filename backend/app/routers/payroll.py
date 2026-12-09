@@ -1,8 +1,8 @@
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session, defer, joinedload
 
 from app.core.database import get_db
@@ -29,8 +29,8 @@ def compute_payroll(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_pay_hr),
 ):
-    if not (1 <= month <= 12):
-        raise HTTPException(status_code=400, detail="Month must be between 1 and 12")
+    if not (1 <= month <= 12) or not (2000 <= year <= 2100):
+        raise HTTPException(status_code=400, detail="Month must be between 1 and 12 and the year 2000-2100")
     if payload.bonus or payload.deductions:                     # 26 G: kept as the month's inputs
         emp = db.query(Employee).filter(Employee.id == employee_id).first()
         if emp is None:
@@ -74,15 +74,21 @@ def compute_payroll(
 
 # ─────────────────────────────────────────────────────────────── Run payroll
 
+# a database id: a real integer (not true / "3"), within the column
+DbId = Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]
+
+
 class RunIn(BaseModel):
     year: int = Field(ge=2000, le=2100)
     month: int = Field(ge=1, le=12)
-    entity_id: Optional[int] = None
-    location_id: Optional[int] = None
+    entity_id: Optional[DbId] = None
+    location_id: Optional[DbId] = None
 
 
 class FinaliseIn(BaseModel):
-    record_ids: list[int] = Field(min_length=1, max_length=5000)
+    record_ids: list[DbId] = Field(min_length=1, max_length=5000)
+    early: bool = False                                   # before the month has ended: needs a reason
+    reason: Optional[str] = Field(None, max_length=300)
 
 
 def _run_view(r: PayrollRun, with_results: bool = True) -> dict:
@@ -185,10 +191,17 @@ def get_run(run_id: int, db: Session = Depends(get_db), current_user: Employee =
 def finalise(payload: FinaliseIn, request: Request, db: Session = Depends(get_db),
              current_user: Employee = Depends(require_pay_hr)):
     """Draft -> final: locked, shown to the employee, used by the monthly files."""
+    from app.core.errors import AppError
+    reason = (payload.reason or "").strip()
+    if payload.early and len(reason) < 5:
+        raise HTTPException(422, [{"loc": ["body", "reason"], "msg": "Say why the month is finalised early "
+                                   "(at least 5 characters)", "type": "value_error"}])
     try:
-        done = payroll_run.finalise(db, payload.record_ids, current_user)
+        done = payroll_run.finalise(db, payload.record_ids, current_user, early=payload.early)
     except payroll_run.NegativeNet as e:
         raise HTTPException(status_code=409, detail=str(e))
+    except payroll_run.MonthNotOver as e:
+        raise AppError(409, str(e), code="month_not_over")
     from app.services import messaging
     for r in done:
         from app.services.notification_service import notify
@@ -201,7 +214,9 @@ def finalise(payload: FinaliseIn, request: Request, db: Session = Depends(get_db
         messaging.notify_employee(db, r.employee, "payslip_ready", month=f"{r.month:02d}/{r.year}",
                                   net=f"{r.currency or 'INR'} {float(r.net_salary or 0):,.2f}")
     log_action(db, "payroll_finalised", current_user.id,
-               {"record_ids": [r.id for r in done], "count": len(done)}, request=request, resource_type="payroll")
+               {"record_ids": [r.id for r in done], "count": len(done),
+                **({"early": True, "reason": reason} if payload.early else {})},
+               request=request, resource_type="payroll")
     return {"finalised": len(done), "record_ids": [r.id for r in done]}
 
 

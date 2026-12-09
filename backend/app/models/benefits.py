@@ -58,6 +58,7 @@ class BenefitPlan(Base):
     renewed_from_id = Column(Integer, ForeignKey("benefit_plans.id", ondelete="SET NULL"), nullable=True)
     created_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class Dependant(Base):

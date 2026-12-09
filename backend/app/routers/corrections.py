@@ -102,12 +102,14 @@ def _get(db: Session, correction_id: int) -> AttendanceCorrection:
 
 
 def _approvers(db: Session, employee: Employee) -> list[Employee]:
+    """Their manager, else the HR Heads of their entity (never the requester)."""
+    from app.services.device_service import hr_heads_for_employee
     if employee.reporting_manager_id:
         mgr = (db.query(Employee)
                .filter(Employee.id == employee.reporting_manager_id, Employee.is_active == True).first())  # noqa: E712
         if mgr is not None:
             return [mgr]
-    return db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True).all()  # noqa: E712
+    return hr_heads_for_employee(db, employee)
 
 
 def _times_text(d: dict) -> str:

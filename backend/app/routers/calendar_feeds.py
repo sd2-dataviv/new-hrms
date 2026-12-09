@@ -43,8 +43,13 @@ def new_feed(payload: KindIn, request: Request, db: Session = Depends(get_db),
 
 
 @router.delete("/{kind}")
-def stop_feed(kind: str, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
-    return {"stopped": svc.revoke(db, current_user, kind)}
+def stop_feed(kind: str, request: Request, db: Session = Depends(get_db),
+              current_user: Employee = Depends(get_current_user)):
+    from app.services.audit_service import log_action
+    stopped = svc.revoke(db, current_user, kind)
+    log_action(db, "calendar_feed_stopped", current_user.id, {"kind": kind, "stopped": stopped}, request=request,
+               resource_type="employee", resource_id=current_user.id)
+    return {"stopped": stopped}
 
 
 @public.get("/{token}.ics")

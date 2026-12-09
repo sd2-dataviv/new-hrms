@@ -45,11 +45,11 @@ def server_for_secret(db: Session, secret: str | None, default_secret: str | Non
     if not secret:
         return False, None
     default_secret = settings.ATTENDANCE_WEBHOOK_SECRET if default_secret is None else default_secret
-    if default_secret and secrets.compare_digest(secret, default_secret):
+    if default_secret and secrets.compare_digest(secret.encode(), default_secret.encode()):
         return True, None
     for srv in db.query(FaceServer).execution_options(skip_scope=True).filter(FaceServer.is_active == True):  # noqa: E712
         value = secretbox.open_(srv.secret_enc)
-        if value and secrets.compare_digest(secret, value):
+        if value and secrets.compare_digest(secret.encode(), value.encode()):     # bytes: a non-ASCII header can't 500
             return True, srv
     return False, None
 
@@ -162,6 +162,13 @@ def _hr_heads_for(db: Session, location_id: int | None) -> list[Employee]:
         if hr.id not in scopes or (ent is not None and ent.id in scopes[hr.id]):
             out.append(hr)
     return out
+
+
+def hr_heads_for_employee(db: Session, emp: Employee, exclude_id: int | None = None) -> list[Employee]:
+    """The HR Heads who look after this person's entity (Group HR too), never `exclude_id` or the person."""
+    loc = location_service.location_for(db, emp)
+    return [hr for hr in _hr_heads_for(db, loc.id if loc is not None else None)
+            if hr.id not in (emp.id, exclude_id) and getattr(hr, "hr_role", None) != "auditor"]
 
 
 def _tell_hr(db: Session, location_id: int | None, title: str, message: str) -> None:
@@ -337,13 +344,17 @@ def parse_csv(text: str) -> tuple[list[dict], list[str]]:
     return rows, problems
 
 
+MACHINE_MAX_AGE_DAYS = 62      # a machine resending old memory: older punches are left out
+
+
 def machine_punch(db: Session, machine: BiometricDevice | None, pin: str, at_local: datetime,
                   status_dir: str | None, by_code: bool | None = None) -> dict:
     """One punch from a machine (or an imported file): `at_local` is the machine's site time.
     by_code: an imported file's id is an employee code (True) or a device user id (False): the other is tried next."""
     from zoneinfo import ZoneInfo
 
-    from app.services.attendance_punch import PunchExtra, record_sighting
+    from app.services import org_scope, timesheet_service
+    from app.services.attendance_punch import PunchExtra, punch_context, record_sighting
     q = db.query(Employee).execution_options(skip_scope=True)
     if by_code is None:                                      # a machine sends its own user ids
         order = [Employee.device_user_id]
@@ -357,12 +368,22 @@ def machine_punch(db: Session, machine: BiometricDevice | None, pin: str, at_loc
                 else f"No employee has device user ID {pin}"}
     if not emp.is_active:                              # Phase 13: they have left (remove them from the machine)
         return {"recorded": False, "reason": f"{emp.name} (user ID {pin}) has left: remove them from the machine"}
+    scope = org_scope.current(db)
+    if scope is not None and emp.id not in scope.employee_ids:
+        return {"recorded": False, "reason": f"User ID {pin}: {org_scope.OUTSIDE}"}
     tz = (machine.location.timezone if machine is not None and machine.location is not None
           else location_service.timezone_for(db, emp))
     seen = at_local.replace(tzinfo=ZoneInfo(tz))
     now = location_service.utc_now()
     if seen > now + timedelta(minutes=5):
         return {"recorded": False, "reason": "The time is in the future (check the machine's clock)"}
+    if machine is not None and seen < now - timedelta(days=MACHINE_MAX_AGE_DAYS):
+        return {"recorded": False, "reason": f"Older than {MACHINE_MAX_AGE_DAYS} days: import it from a file if it is needed"}
+    if at_local.year < timesheet_service.MIN_DAY.year:
+        return {"recorded": False, "reason": timesheet_service.DAY_RANGE_TEXT}
+    ctx = punch_context(db, emp, seen)
+    if timesheet_service.is_locked(db, emp.id, ctx.day):
+        return {"recorded": False, "reason": f"{ctx.day:%B %Y} is signed off for {emp.name}: not recorded"}
     direction = direction_of(machine.direction) if machine is not None else None
     if direction is None and (machine is None or machine.direction == "both"):
         direction = status_dir
@@ -371,7 +392,7 @@ def machine_punch(db: Session, machine: BiometricDevice | None, pin: str, at_loc
             and not emp.multi_site:
         flags.append(("other_site", f"Punched on {machine.name or machine.serial}, another site's machine"))
     try:
-        result = record_sighting(db, emp, seen, source="biometric", device_id=machine.serial if machine else "import",
+        result = record_sighting(db, emp, seen, ctx=ctx, source="biometric", device_id=machine.serial if machine else "import",
                                  direction=direction,
                                  extra=PunchExtra(flags=flags, biometric_id=machine.id if machine else None,
                                                   location_id=machine.location_id if machine else None))

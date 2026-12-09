@@ -471,9 +471,13 @@ def submit(db: Session, c: Candidate) -> Preboarding:
 
 
 def _tell_hr(db: Session, title: str, message: str, c: Candidate) -> None:
+    from types import SimpleNamespace
+
+    from app.services import org_scope
     from app.services.notification_service import notify
-    for hr in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True):  # noqa: E712
-        notify(db, hr.id, title=title, message=message, category="approval", link=f"/joiners/{c.id}", commit=False)
+    joiner = SimpleNamespace(id=0, location=c.location, division_id=None)    # the HR covering the joiner's site
+    for hr_id in org_scope.hr_covering(db, joiner):
+        notify(db, hr_id, title=title, message=message, category="approval", link=f"/joiners/{c.id}", commit=False)
     db.commit()
 
 

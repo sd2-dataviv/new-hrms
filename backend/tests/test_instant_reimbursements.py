@@ -21,7 +21,7 @@ from app.models.attendance import AttendanceLog
 from app.models.compliance import EmployeeStatutory
 from app.models.notification import Notification
 from app.services import expenses as svc
-from app.services import location_service, payouts, payroll_service
+from app.services import location_service, mfa, payouts, payroll_service
 from test_payouts import approve as approve_batch, razorpayx, with_2step
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
@@ -140,7 +140,8 @@ def test_razorpayx_paid_then_reversed_back_to_pay_now(db, sync_send):
     db.commit()
     assert c.status == "approved" and c.pay_now is True and c.paid_via is None
     assert svc.payroll_items(db, ravi.id, 2026, 11)[2] == []                  # still with its batch, not the payroll
-    payouts.retry_line(db, hr, ln)                                           # retried in its batch
+    other = make_employee(db, "Other", role="admin")                       # not who prepared it, with a 2-step code
+    payouts.retry_line(db, other, ln, mfa.totp(with_2step(db, other)), "app")  # retried in its batch
     assert ln.status == "paid" and c.status == "paid" and c.paid_via == "now"
 
 

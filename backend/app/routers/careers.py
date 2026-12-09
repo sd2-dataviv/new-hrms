@@ -28,7 +28,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -69,6 +69,14 @@ class ChatIn(BaseModel):
 class TextIn(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
     application_id: Optional[int] = None
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Write a message")
+        return v
 
 
 class TakeIn(BaseModel):
@@ -185,7 +193,7 @@ async def apply(entity_id: int, request: Request, name: str = Form("", max_lengt
                 email: Optional[str] = Form(None, max_length=120), vacancy: str = Form(..., max_length=20),
                 answers: Optional[str] = Form(None, max_length=20000), consent: bool = Form(False),
                 pool_consent: bool = Form(False), language: Optional[str] = Form(None, max_length=5),
-                src: Optional[str] = Form(None, max_length=150), expected_pay: Optional[float] = Form(None, ge=0),
+                src: Optional[str] = Form(None, max_length=150), expected_pay: Optional[float] = Form(None, ge=0, le=1_000_000_000),
                 resume: Optional[UploadFile] = File(None), db: Session = Depends(get_db)):
     lang = _lang(request, language)
     svc.entity_or_404(db, entity_id, lang)
@@ -352,11 +360,13 @@ def session_send(sid: int, payload: TextIn, request: Request, db: Session = Depe
 
 
 @router.post("/sessions/{sid}/note")
-def session_note(sid: int, payload: TextIn, db: Session = Depends(get_db),
+def session_note(sid: int, payload: TextIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
     s = _session(db, sid)
     m = rc.add_message(db, None, payload.text.strip(), "hr", channel="note", session=s, hr_id=current_user.id)
     db.commit()
+    log_action(db, "recruit_note_added", current_user.id, {"session_id": s.id, "message_id": m.id}, request=request,
+               resource_type="meera_session", resource_id=s.id)
     return _msg(m, {current_user.id: current_user.name})
 
 
@@ -446,12 +456,14 @@ def send(applicant_id: int, payload: TextIn, request: Request, db: Session = Dep
 
 
 @router.post("/{applicant_id}/note")
-def note(applicant_id: int, payload: TextIn, db: Session = Depends(get_db),
+def note(applicant_id: int, payload: TextIn, request: Request, db: Session = Depends(get_db),
          current_user: Employee = Depends(require_admin)):
     a = _applicant(db, applicant_id)
     app = _app_of(db, a, payload.application_id)
     m = rc.add_message(db, a, payload.text.strip(), "hr", channel="note", application=app, hr_id=current_user.id)
     db.commit()
+    log_action(db, "recruit_note_added", current_user.id, {"applicant_id": a.id, "message_id": m.id},
+               request=request, resource_type="applicant", resource_id=a.id)
     return _msg(m, {current_user.id: current_user.name})
 
 

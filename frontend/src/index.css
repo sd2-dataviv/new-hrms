@@ -81,6 +81,11 @@
     @apply bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase tracking-wider;
   }
 
+  /* An inactive row or card: a grey tint, not opacity (faded text fell below 4.5:1) */
+  .is-off {
+    @apply bg-slate-50;
+  }
+
   .modal-backdrop {
     /* !m-0: modals are rendered inside pages' `space-y-*` stacks, which would
        otherwise push this fixed overlay down by the stack gap. */

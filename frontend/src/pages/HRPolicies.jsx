@@ -552,12 +552,17 @@ export default function HRPolicies() {
 
   const deleteMutation = useMutation({
     mutationFn: (id) => api.delete(`/api/hr-policies/${id}`),
-    onSuccess: () => { qc.invalidateQueries(['hr-policies']); toast.success('Policy deleted') },
+    onSuccess: (res) => {
+      qc.invalidateQueries(['hr-policies'])
+      // people have accepted it: kept as evidence and switched off instead
+      if (res?.status === 200 && res.data?.archived) toast.success(`Switched off and kept: ${res.data.acceptances} acceptance${res.data.acceptances === 1 ? '' : 's'} on record`)
+      else toast.success('Policy deleted')
+    },
     onError:   (e) => toast.error(errorText(e, 'Could not delete the policy')),
   })
 
   const confirmDelete = (p) => {
-    if (window.confirm(`Delete "${p.policy_name}"?`)) deleteMutation.mutate(p.id)
+    if (window.confirm(`Delete "${p.policy_name}"? If people have accepted it, it is switched off and kept instead.`)) deleteMutation.mutate(p.id)
   }
 
   if (isLoading) return <LoadingSpinner />
@@ -618,7 +623,7 @@ export default function HRPolicies() {
       {/* Policy Cards */}
       <div className="grid grid-cols-1 gap-4">
         {policies.map((p) => (
-          <div key={p.id} className={`bg-white rounded-xl border shadow-sm p-5 ${!p.is_active ? 'opacity-50' : 'border-slate-100'}`}>
+          <div key={p.id} className={`rounded-xl border shadow-sm p-5 ${!p.is_active ? 'is-off' : 'bg-white border-slate-100'}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-2 flex-wrap">

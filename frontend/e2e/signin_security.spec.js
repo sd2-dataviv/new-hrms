@@ -32,7 +32,7 @@ async function person(kind, role) {
 async function rawLogin(creds, extra = {}) {
   const ctx = await request.newContext({ baseURL: API_URL })
   const r = await ctx.post('/api/auth/login', { data: { email: creds.email, password: creds.password, ...extra } })
-  const out = { status: r.status(), body: await r.json().catch(() => ({})) }
+  const out = { status: r.status(), body: await r.json().catch(() => ({})), wait: Number(r.headers()['retry-after']) || 0 }
   await ctx.dispose()
   return out
 }
@@ -102,8 +102,18 @@ test('the HR user signs in again: password, then the code', async ({ page }) => 
 })
 
 test('5 wrong passwords lock an employee for 15 minutes', async () => {
-  for (let i = 0; i < 4; i++) expect((await rawLogin({ ...locky, password: `wrong-${i}-password` })).status).toBe(401)
-  const fifth = await rawLogin({ ...locky, password: 'wrong-5-password' })
+  // from the 3rd wrong try a short wait (2, 4 ... seconds) comes before the next one
+  const wrong = async (i) => {
+    for (;;) {
+      const r = await rawLogin({ ...locky, password: `wrong-${i}-password` })
+      if (r.status !== 429) return r
+      expect(i).toBeGreaterThanOrEqual(3)
+      expect(r.wait).toBeGreaterThan(0)
+      await new Promise((ok) => setTimeout(ok, r.wait * 1000 + 300))
+    }
+  }
+  for (let i = 0; i < 4; i++) expect((await wrong(i)).status).toBe(401)
+  const fifth = await wrong(5)
   expect(fifth.status).toBe(423)
   expect(JSON.stringify(fifth.body)).toContain('15 more minutes')
   expect((await rawLogin(locky)).status).toBe(423)                       // even with the right password

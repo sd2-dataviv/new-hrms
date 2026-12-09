@@ -320,6 +320,7 @@ def hr_return(cid: int, key: str, payload: NoteIn, request: Request, db: Session
 @router.get("/candidates/{cid}/files/{file_id}")
 def hr_file(cid: int, file_id: int, request: Request, db: Session = Depends(get_db),
             current_user: Employee = Depends(require_admin)):
+    _cand(db, cid)                                          # a joiner outside the HR's sites: 404
     f = db.get(CandidateFile, file_id)
     if f is None or f.candidate_id != cid:
         raise HTTPException(404, "File not found")

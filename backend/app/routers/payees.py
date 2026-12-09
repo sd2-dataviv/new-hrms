@@ -12,11 +12,12 @@ Roadmap 28 H: contractors and freelancers (pay HR).
   GET /payees/tds-certificates/{id}/file
 The payee (no login, the emailed link): GET /public/payee-certificates/{token}
 """
+import math
 import os
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -28,6 +29,7 @@ from app.models.employee import Employee
 from app.models.payee import LowerDeductionCertificate, Payee, PayeeBill, TdsRate
 from app.services import payee_certificates as certs
 from app.services import payee_tds as svc
+from app.services import contract_wages
 from app.services import filestore                    # 28 O: files decrypted when sent
 
 router = APIRouter(prefix="/payees", tags=["Contractors and freelancers"])
@@ -162,9 +164,10 @@ def add_certificate(pid: int, payload: CertificateIn, db: Session = Depends(get_
 
 
 @router.delete("/certificates/{cid}")
-def delete_certificate(cid: int, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
+def delete_certificate(cid: int, request: Request, db: Session = Depends(get_db),
+                       current_user: Employee = Depends(require_pay_hr)):
     c = db.get(LowerDeductionCertificate, cid)
-    if c is None:
+    if c is None or c.payee is None or not _seen(db, c.payee.entity_id):
         raise HTTPException(404, "Certificate not found")
     used = any((b.tds_working or {}).get("certificate") == c.number
                for b in db.query(PayeeBill).filter(PayeeBill.payee_id == c.payee_id,
@@ -172,16 +175,20 @@ def delete_certificate(cid: int, db: Session = Depends(get_db), current_user: Em
     if used:
         raise HTTPException(409, "Bills already used this certificate: it stays (it ends on its date)")
     p = c.payee
+    gone = {"payee_id": p.id, "number": c.number, "rate": c.rate, "limit": c.limit}
     db.delete(c)
     db.commit()
     db.refresh(p)
+    from app.services.audit_service import log_action
+    log_action(db, "payee_certificate_deleted", current_user.id, gone, request=request,
+               resource_type="payee", resource_id=p.id)
     return svc.payee_view(p, db)
 
 
 # ─────────────────────────────────────────────────────────────── rates, preview
 
 @router.get("/tds-rates")
-def tds_rates(tax_year: Optional[int] = None, db: Session = Depends(get_db),
+def tds_rates(tax_year: Optional[int] = Query(None, ge=2000, le=2100), db: Session = Depends(get_db),
               current_user: Employee = Depends(require_pay_hr)):
     ty = tax_year or svc.tax_year_of(date.today())
     if not 2000 <= ty <= 2100:
@@ -216,7 +223,7 @@ def tds_preview(payee_id: int, amount: float, bill_date: date, category: Optiona
                 current_user: Employee = Depends(require_pay_hr)):
     p = _payee(db, payee_id)
     cat = category or p.category
-    if cat not in svc.CATEGORIES or amount <= 0:
+    if cat not in svc.CATEGORIES or not math.isfinite(amount) or amount <= 0 or amount > 1_000_000_000:
         raise HTTPException(400, "A category and an amount over 0")
     return svc.compute_tds(db, p, cat, round(amount, 2), bill_date, bill_id)
 
@@ -237,6 +244,7 @@ def list_bills(status: Optional[str] = None, payee_id: Optional[int] = None, db:
             continue
         v = svc.bill_view(b)
         v["can_approve"] = b.status == "draft" and b.created_by != current_user.id
+        v["compliance"] = contract_wages.bill_compliance(db, b) if b.status in ("draft", "approved") else None
         rows.append(v)
     return rows
 
@@ -253,10 +261,16 @@ def update_bill(bid: int, payload: BillIn, request: Request, db: Session = Depen
     return svc.bill_view(svc.save_bill(db, current_user, _given(payload), _bill(db, bid), request))
 
 
+class ApproveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    compliance_reason: Optional[str] = Field(None, max_length=300)    # 36 C: the HR Head's reason
+
+
 @router.post("/bills/{bid}/approve")
-def approve_bill(bid: int, request: Request, db: Session = Depends(get_db),
+def approve_bill(bid: int, request: Request, payload: Optional[ApproveIn] = Body(None), db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):
-    return svc.bill_view(svc.approve(db, current_user, _bill(db, bid), request))
+    return svc.bill_view(svc.approve(db, current_user, _bill(db, bid), request,
+                                     payload.compliance_reason if payload else None))
 
 
 @router.post("/bills/{bid}/cancel")
@@ -266,7 +280,7 @@ def cancel_bill(bid: int, payload: ReasonIn, request: Request, db: Session = Dep
 
 
 @router.post("/bills/{bid}/file")
-async def upload_bill_file(bid: int, file: UploadFile = File(...), db: Session = Depends(get_db),
+async def upload_bill_file(bid: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
                            current_user: Employee = Depends(require_pay_hr)):
     from app.routers.employees import EMPLOYEE_DOCS_DIR
     b = _bill(db, bid)
@@ -278,13 +292,21 @@ async def upload_bill_file(bid: int, file: UploadFile = File(...), db: Session =
     ext = {b"%PDF": ".pdf", b"\x89PNG": ".png"}.get(data[:4]) or (".jpg" if data[:3] == b"\xff\xd8\xff" else None)
     if ext is None:
         raise HTTPException(400, "A PDF, PNG or JPG of the bill")
+    if b.status == "cancelled" or (b.status != "draft" and b.file_path):
+        raise HTTPException(409, f"This bill is {b.status}: its file stays as it is")
     d = os.path.join(EMPLOYEE_DOCS_DIR, "_payee_bills")
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"bill_{b.id}{ext}")
     from app.services import filestore            # 28 O: encrypted at rest
+    old_path = b.file_path
     filestore.write(path, data)
+    if old_path and old_path != path and os.path.exists(old_path):
+        os.remove(old_path)                                 # a PDF replaced by a photo: no orphan left
     b.file_path, b.file_name = path, os.path.basename(file.filename or f"bill_{b.id}{ext}")[:200]
     db.commit()
+    from app.services.audit_service import log_action
+    log_action(db, "payee_bill_file_saved", current_user.id, {"bill_id": b.id, "file": b.file_name, "size": len(data)},
+               request=request, resource_type="payee_bill", resource_id=b.id)
     return svc.bill_view(b)
 
 
@@ -297,7 +319,7 @@ def bill_file(bid: int, db: Session = Depends(get_db), current_user: Employee = 
 
 
 @router.get("/ledger")
-def ledger(tax_year: Optional[int] = None, db: Session = Depends(get_db),
+def ledger(tax_year: Optional[int] = Query(None, ge=2000, le=2100), db: Session = Depends(get_db),
            current_user: Employee = Depends(require_pay_hr)):
     ty = tax_year or svc.tax_year_of(date.today())
     return {"tax_year": ty, "rows": svc.ledger(db, ty)}
@@ -313,7 +335,7 @@ def _payee_cert(db: Session, cid: int) -> TdsCertificate:
 
 
 @router.post("/tds-certificates/upload", status_code=201)
-async def upload_certificates(tax_year: int, quarter: int, request: Request, entity_id: Optional[int] = None,
+async def upload_certificates(request: Request, tax_year: int = Query(ge=2000, le=2100), quarter: int = Query(ge=1, le=4), entity_id: Optional[int] = None,
                               file: UploadFile = File(...), db: Session = Depends(get_db),
                               current_user: Employee = Depends(require_pay_hr)):
     data = await file.read(MAX_UPLOAD + 1)
@@ -325,7 +347,7 @@ async def upload_certificates(tax_year: int, quarter: int, request: Request, ent
 
 
 @router.get("/tds-certificates")
-def list_certificates(tax_year: int, quarter: int, db: Session = Depends(get_db),
+def list_certificates(tax_year: int = Query(ge=2000, le=2100), quarter: int = Query(ge=1, le=4), db: Session = Depends(get_db),
                       current_user: Employee = Depends(require_pay_hr)):
     return certs.listing(db, tax_year, quarter)
 

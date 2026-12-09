@@ -502,7 +502,31 @@ def open_slots(db: Session, application: Application, *, now: datetime | None = 
                                            InterviewSlot.booked < InterviewSlot.capacity)
             .execution_options(skip_scope=True).order_by(InterviewSlot.starts_at).limit(200).all())
     lang = lang or app.applicant.language
-    return [{**slot_view(s, tz, lang), "mine": bool(mine and mine.slot_id == s.id)} for s in rows]
+    busy = _busy_slots(db, rows, round_of(app.vacancy, n), except_id=mine.id if mine else None)
+    return [{**slot_view(s, tz, lang), "mine": bool(mine and mine.slot_id == s.id)} for s in rows if s.id not in busy]
+
+
+def _busy_slots(db: Session, slots, r: dict, except_id: int | None = None) -> set[int]:
+    """Slots whose interviewers have another interview then (booking them is refused, so they aren't offered)."""
+    if not slots:
+        return set()
+    lo = min(x.starts_at for x in slots) - timedelta(hours=12)
+    hi = max(x.starts_at + timedelta(minutes=x.minutes or 30) for x in slots)
+    ivs = (db.query(Interview).filter(Interview.status == "scheduled", Interview.starts_at < hi, Interview.starts_at > lo)
+           .execution_options(skip_scope=True).all())
+    out = set()
+    for x in slots:
+        ids = {int(i) for i in (x.interviewer_ids or r.get("interviewer_ids") or [])}
+        end = x.starts_at + timedelta(minutes=x.minutes or 30)
+        for o in ivs:
+            if o.id == except_id or o.slot_id == x.id or o.starts_at >= end:
+                continue
+            if o.starts_at + timedelta(minutes=o.minutes or 30) <= x.starts_at:
+                continue
+            if ids & {int(i) for i in o.interviewer_ids or []}:
+                out.add(x.id)
+                break
+    return out
 
 
 def _days(first: date, last: date):
@@ -729,6 +753,35 @@ def notify(db: Session, iv: Interview, key: str, **extra) -> None:
     rc.tell(db, a, text, application=app)
 
 
+def check_clash(db: Session, ids, starts_at: datetime, minutes: int | None, *, tz: str | None = None,
+                except_id: int | None = None, slot_id: int | None = None) -> None:
+    """QA-28: an interviewer can't be in two interviews at once (people booked on one slot share it)."""
+    ids = {int(i) for i in ids or []}
+    if not ids or starts_at is None:
+        return
+    end = starts_at + timedelta(minutes=minutes or 30)
+    q = (db.query(Interview).filter(Interview.status == "scheduled", Interview.starts_at < end,
+                                    Interview.starts_at > starts_at - timedelta(hours=12))
+         .execution_options(skip_scope=True))
+    for o in q:
+        if o.id == except_id or (slot_id and o.slot_id == slot_id):
+            continue
+        if o.starts_at + timedelta(minutes=o.minutes or 30) <= starts_at:
+            continue
+        both = ids & {int(i) for i in o.interviewer_ids or []}
+        if both:
+            who = ", ".join(sorted(names_of(db, both).values())) or "An interviewer"
+            at = to_local(o.starts_at, tz) if tz else o.starts_at
+            raise HTTPException(409, f"Clash: {who} already has an interview at {at:%d %b %H:%M}")
+
+
+def _check_when(starts_at: datetime, now: datetime) -> None:
+    if starts_at <= now:
+        raise field_error("starts_at", "Pick a time in the future")
+    if starts_at > now + timedelta(days=366):
+        raise field_error("starts_at", "Pick a time within the next year")
+
+
 def _closed_check(app: Application, lang: str | None = None) -> None:
     if app.stage in CLOSED:
         raise HTTPException(409, t(lang or app.applicant.language, "app_closed"))
@@ -754,6 +807,13 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
         return iv
     if iv is not None and by != "hr" and iv.reschedules >= MAX_CANDIDATE_MOVES:
         raise HTTPException(409, t(lang, "book_too_many", n=iv.reschedules))
+    try:
+        check_clash(db, slot.interviewer_ids or r["interviewer_ids"], slot.starts_at, slot.minutes,
+                    tz=vacancy_tz(db, app.vacancy), except_id=iv.id if iv else None, slot_id=slot.id)
+    except HTTPException:
+        if by != "hr":
+            raise field_error("slot_id", t(lang, "slot_full"), 409) from None
+        raise
     if not _take(db, slot.id):
         raise field_error("slot_id", t(lang, "slot_full"), 409)
     if iv is not None:
@@ -796,10 +856,10 @@ def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetim
     r = round_of(app.vacancy, round_no)
     if scheduled(db, app, round_no) is not None:
         raise HTTPException(409, "This round is already scheduled: change its time instead")
-    if starts_at <= now:
-        raise field_error("starts_at", "Pick a time in the future")
+    _check_when(starts_at, now)
     ids = interviewer_ids if interviewer_ids is not None else r["interviewer_ids"]
     _check_people(db, ids)
+    check_clash(db, ids, starts_at, minutes or r["minutes"], tz=vacancy_tz(db, app.vacancy))
     iv = Interview(application_id=app.id, entity_id=app.entity_id, round_no=round_no, round_name=r["name"],
                    kind=r["kind"], mode=mode or r["mode"], starts_at=starts_at, minutes=minutes or r["minutes"],
                    place=place, interviewer_ids=sorted({int(i) for i in ids}), booked_by="hr", created_by=hr_id)
@@ -828,9 +888,14 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
             raise field_error("slot_id", "That time is for another round")
         return book(db, iv.application, slot_id, by="hr", hr_id=hr_id, now=now, send=send)
     moved = False
-    if starts_at is not None and starts_at != iv.starts_at:
-        if starts_at <= now:
-            raise field_error("starts_at", "Pick a time in the future")
+    new_at = starts_at if starts_at is not None and starts_at != iv.starts_at else None
+    if new_at is not None:
+        _check_when(new_at, now)
+    if new_at is not None or minutes or interviewer_ids is not None:
+        check_clash(db, interviewer_ids if interviewer_ids is not None else iv.interviewer_ids, new_at or iv.starts_at,
+                    minutes or iv.minutes, tz=vacancy_tz(db, iv.application.vacancy), except_id=iv.id,
+                    slot_id=None if new_at is not None else iv.slot_id)
+    if new_at is not None:
         _free(db, iv.slot_id)
         iv.slot_id, iv.starts_at, moved = None, starts_at, True
         iv.reschedules = (iv.reschedules or 0) + 1
@@ -882,6 +947,8 @@ def set_status(db: Session, iv: Interview, status: str, *, result: str | None = 
         raise field_error("result", "pass, fail or hold")
     if iv.status == "cancelled":
         raise HTTPException(409, "This interview was cancelled")
+    if iv.starts_at and iv.starts_at > utcnow():
+        raise HTTPException(409, "This interview hasn't started yet: mark it after its start time")
     iv.status, iv.result = status, (result if status == "done" else None)
     rc.add_message(db, iv.application.applicant, f"Interview {iv.round_name}: {status.replace('_', ' ')}"
                    + (f" ({result})" if iv.result else ""), "system", application=iv.application, hr_id=hr_id)
@@ -1009,6 +1076,11 @@ def save_scorecard(db: Session, iv: Interview, user: Employee, *, ratings: list[
         raise HTTPException(403, "Only the interviewers on this interview (or HR) fill its scorecard")
     if iv.status == "cancelled":
         raise HTTPException(409, "This interview was cancelled")
+    if iv.starts_at and iv.starts_at > utcnow():
+        raise HTTPException(409, "The scorecard opens when the interview starts")
+    mine = my_card(db, iv, user)
+    if mine is not None and mine.submitted_at is not None:
+        raise HTTPException(409, "This scorecard was submitted and can't be changed")
     allowed = {c.lower(): c for c in criteria_of(iv.application.vacancy, iv.round_no)}
     clean = []
     for i, r in enumerate(ratings or []):
@@ -1026,7 +1098,7 @@ def save_scorecard(db: Session, iv: Interview, user: Employee, *, ratings: list[
         raise field_error("recommendation", ", ".join(RECOMMENDATIONS))
     if submit and (overall is None or recommendation is None):
         raise field_error("overall" if overall is None else "recommendation", "Needed to submit")
-    sc = my_card(db, iv, user)
+    sc = mine
     if sc is None:
         sc = Scorecard(interview_id=iv.id, interviewer_id=user.id)
         db.add(sc)
@@ -1274,6 +1346,14 @@ def band_warning(v: Vacancy, d: dict) -> str | None:
     return None
 
 
+def openings_taken(db: Session, v: Vacancy) -> int:
+    """Joiners made from this vacancy, less the dropped ones."""
+    from app.models.candidate import Candidate
+    return (db.query(func.count(Application.id)).join(Candidate, Candidate.id == Application.candidate_id)
+            .filter(Application.vacancy_id == v.id, Candidate.status != "dropped")
+            .execution_options(skip_scope=True).scalar() or 0)
+
+
 def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
     """The existing Candidate (offer flow), with the same checks as adding a joiner by hand.
     Returns (candidate, duplicates, vacancy filled, band warning or None)."""
@@ -1287,6 +1367,10 @@ def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
     if app.stage in ("rejected", "withdrawn"):
         raise HTTPException(409, f"This application is {app.stage}")
     a, v = app.applicant, app.vacancy
+    if v.status in ("closed", "filled"):
+        raise HTTPException(409, f"This vacancy is {v.status}: reopen it (and raise its openings) first")
+    if openings_taken(db, v) >= (v.openings or 1):
+        raise HTTPException(409, f"All {v.openings or 1} openings of this vacancy are taken: raise its openings first")
     if not a.phone:
         raise field_error("phone", "The applicant has no phone number: add it first")
     emp_type = data.get("employment_type") or (v.employment_type if v.employment_type in cr.EMPLOYMENT else "full_time")
@@ -1321,6 +1405,7 @@ def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
     cr._check_pay(d["pay_basis"], d["monthly_salary"], d["pay_rate"], emp_type)
     cr._check_intern(emp_type, d["joining_date"], d["internship_end"], d["internship_track"])
     cr._check_refs(db, d)
+    cr._check_joining(db, d["location_id"], d["joining_date"])          # 37 B7
     d.update(cr._intern_fields(d, emp_type))
     d["phone"] = csvc.phone_e164(db, d["location_id"], a.phone)
     d["email"] = (a.email or "").lower() or None

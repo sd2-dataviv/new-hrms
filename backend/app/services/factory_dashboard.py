@@ -7,7 +7,8 @@ Phase 8 C: the factory on one screen, for a day.
   machines (online / offline) with today's unmatched faces.
 
 HR sees their scope (org_scope); a manager sees their direct reports. Cameras,
-machines and safety are site-wide.
+machines and safety are site-wide. Overtime money (actual and estimated pay) only
+with the pay area; everyone else sees the hours.
 """
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -75,7 +76,7 @@ def dashboard(db: Session, user: Employee, day: date, location_id: int | None = 
                 lg = logs.get(e.id)
                 late_list.append({"employee_id": e.id, "name": e.name, "site": site_name,
                                   "login_time": lg.login_time.strftime("%H:%M") if lg and lg.login_time else None})
-        elif status in attendance_status.LEAVE_STATUSES or (st and st.leave and status not in OFF):
+        elif attendance_status.is_leave_status(status) or (st and st.leave and status not in OFF):
             s["on_leave"] += 1
         elif status in OFF:
             s["off"] += 1
@@ -93,11 +94,13 @@ def dashboard(db: Session, user: Employee, day: date, location_id: int | None = 
     month_logs = (db.query(AttendanceLog.employee_id, AttendanceLog.date, AttendanceLog.overtime_minutes)
                   .filter(AttendanceLog.employee_id.in_(ids or [-1]), AttendanceLog.date >= first,
                           AttendanceLog.date <= day, AttendanceLog.overtime_minutes > 0).all())
+    from app.core.dependencies import hr_may
+    sees_pay = hr_may(user, "pay")
     shifts = ShiftResolver(db).prefetch(ids) if ids else None
     by_id = {e.id: e for e in staff}
     cur_of = {}
     ents = {}
-    for e in staff:
+    for e in (staff if sees_pay else []):
         ent = org_scope.entity_of(db, e)
         cur_of[e.id] = ent.currency if ent else "INR"
         ents[e.id] = ent
@@ -105,8 +108,8 @@ def dashboard(db: Session, user: Employee, day: date, location_id: int | None = 
     # actual figure; the others are estimated
     from app.models.payroll import PayrollRecord
     paid = {r.employee_id: float(r.overtime_pay or 0) for r in db.query(PayrollRecord).filter(
-        PayrollRecord.employee_id.in_(ids or [-1]), PayrollRecord.year == day.year, PayrollRecord.month == day.month,
-        PayrollRecord.run_kind == "regular")}
+        PayrollRecord.employee_id.in_(ids if sees_pay and ids else [-1]), PayrollRecord.year == day.year,
+        PayrollRecord.month == day.month, PayrollRecord.run_kind == "regular")}
     actual, estimate = defaultdict(float), defaultdict(float)
     for emp_id, amount in paid.items():
         actual[cur_of[emp_id]] += amount
@@ -117,7 +120,7 @@ def dashboard(db: Session, user: Employee, day: date, location_id: int | None = 
         ot_month += minutes
         if d == day:
             ot_today += minutes
-        if emp_id in paid:
+        if not sees_pay or emp_id in paid:
             continue
         mult = shifts.policy(emp_id, d).overtime_multiplier if shifts else 1.5
         if emp_id not in wages_of:                        # 26 D: overtime is on Basic + DA
@@ -188,6 +191,7 @@ def dashboard(db: Session, user: Employee, day: date, location_id: int | None = 
             "ot_cost_month": [{"currency": c, "amount": round(actual[c] + estimate[c], 2),
                                "actual": round(actual[c], 2), "estimate": round(estimate[c], 2)}
                               for c in sorted(set(actual) | set(estimate)) if actual[c] or estimate[c]],
+            "ot_cost_hidden": not sees_pay,
             "sites": site_rows, "lines": lines,
             "production": {"good": good, "rejected": bad,
                            "reject_percent": round(100 * bad / (good + bad), 1) if good + bad else 0.0},

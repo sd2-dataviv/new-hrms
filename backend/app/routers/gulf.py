@@ -20,6 +20,7 @@ The SIF and Mudad layouts follow the public formats; check them with the
 client's bank / Mudad before go-live (banks differ).
 """
 import calendar
+import re
 from datetime import date, datetime
 from typing import Literal, Optional
 
@@ -32,6 +33,7 @@ from app.core.dependencies import ensure_hr_area, ensure_self_or_admin, get_curr
 from app.models.compliance import ALLOWANCE_LABELS, AirTicketPayout, EmployeeAllowance
 from app.models.employee import Employee
 from app.models.org import LegalEntity
+from app.models.payroll import PayrollRecord
 from app.services import excel, gulf_payroll, india_compliance, statutory_files
 from app.services.audit_service import log_action
 
@@ -42,7 +44,7 @@ router = APIRouter(prefix="/gulf", tags=["Gulf payroll"])
 
 class AllowanceIn(BaseModel):
     kind: Literal["housing", "transport", "food", "other", "air_ticket"]
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, le=10_000_000, allow_inf_nan=False)
     effective_from: date
     effective_to: Optional[date] = None
     note: Optional[str] = Field(None, max_length=200)
@@ -56,7 +58,7 @@ class AllowanceIn(BaseModel):
 
 class TicketIn(BaseModel):
     date: date
-    amount: Optional[float] = Field(None, ge=0)     # default: what has accrued
+    amount: Optional[float] = Field(None, ge=0, le=10_000_000, allow_inf_nan=False)     # default: what has accrued
     note: Optional[str] = Field(None, max_length=200)
 
 
@@ -97,7 +99,22 @@ def list_allowances(employee_id: int, request: Request, db: Session = Depends(ge
 @router.post("/employees/{employee_id}/allowances", status_code=201)
 def add_allowance(employee_id: int, payload: AllowanceIn, request: Request, db: Session = Depends(get_db),
                   current_user: Employee = Depends(require_pay_hr)):
-    _emp(db, employee_id)
+    emp = _emp(db, employee_id)
+    from app.services import monthly_inputs, org_scope
+    from app.services.india_compliance import to_date
+    if not gulf_payroll.is_gulf(org_scope.entity_of(db, emp)):
+        raise HTTPException(409, f"{emp.name} is not in a Gulf company: allowances are part of Gulf pay")
+    eff = payload.effective_from
+    joined = to_date(emp.join_date)
+    if joined and eff < joined:
+        raise HTTPException(422, [{"loc": ["body", "effective_from"], "type": "value_error",
+                                   "msg": f"Before they joined ({joined:%d %b %Y})"}])
+    monthly_inputs.refuse_final(db, emp, eff.year, eff.month)
+    if db.query(EmployeeAllowance.id).filter(EmployeeAllowance.employee_id == employee_id,
+                                             EmployeeAllowance.kind == payload.kind,
+                                             EmployeeAllowance.effective_from == eff).first():
+        raise HTTPException(422, [{"loc": ["body", "effective_from"], "type": "value_error",
+                                   "msg": "This allowance already starts on that day: delete or end that one first"}])
     a = EmployeeAllowance(employee_id=employee_id, created_by=current_user.id, **payload.model_dump())
     a.note = (a.note or "").strip() or None
     db.add(a)
@@ -112,8 +129,14 @@ def add_allowance(employee_id: int, payload: AllowanceIn, request: Request, db: 
 def delete_allowance(allowance_id: int, request: Request, db: Session = Depends(get_db),
                      current_user: Employee = Depends(require_pay_hr)):
     a = db.get(EmployeeAllowance, allowance_id)
-    if a is None:
+    if a is None or db.query(Employee.id).filter(Employee.id == a.employee_id).first() is None:
         raise HTTPException(404, "Allowance not found")
+    end = min(a.effective_to or date.today(), date.today())
+    used = (db.query(PayrollRecord.id).filter(PayrollRecord.employee_id == a.employee_id, PayrollRecord.status == "final",
+                                              PayrollRecord.year * 100 + PayrollRecord.month >= a.effective_from.year * 100 + a.effective_from.month,
+                                              PayrollRecord.year * 100 + PayrollRecord.month <= end.year * 100 + end.month).first())
+    if used:
+        raise HTTPException(409, "Final payslips already pay this allowance: give it an end date instead (add the new amount)")
     view = {"employee_id": a.employee_id, **_allow_view(a)}
     db.delete(a)
     db.commit()
@@ -125,10 +148,13 @@ def delete_allowance(allowance_id: int, request: Request, db: Session = Depends(
 @router.post("/employees/{employee_id}/air-ticket", status_code=201)
 def give_air_ticket(employee_id: int, payload: TicketIn, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(require_pay_hr)):
-    _emp(db, employee_id)
+    emp = _emp(db, employee_id)
     accrued, _ = gulf_payroll.air_ticket_accrued(db, employee_id, payload.date)
     amount = payload.amount if payload.amount is not None else accrued
-    t = AirTicketPayout(employee_id=employee_id, date=payload.date, amount=round(amount, 2),
+    from app.services import org_scope
+    ent = org_scope.entity_of(db, emp)
+    t = AirTicketPayout(employee_id=employee_id, date=payload.date,
+                        amount=round(amount, gulf_payroll.money_dp(ent.currency if ent else None)),
                         note=(payload.note or "").strip() or None, created_by=current_user.id)
     db.add(t)
     db.commit()
@@ -186,8 +212,17 @@ def _amt(x, dp: int) -> str:
     return f"{round(float(x or 0), dp):.{dp}f}"
 
 
+_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+
+
+def _cell(v) -> str:
+    """Text that would start a spreadsheet formula (= + - @, a tab or CR) is shown as text; numbers stay."""
+    t = "" if v is None else str(v)
+    return t if _NUMBER.fullmatch(t) else str(excel.csv_safe(t))
+
+
 def _csv(cells) -> str:
-    return ",".join(str(c).replace(",", " ").replace("\n", " ") for c in cells)
+    return ",".join(_cell(c).replace(",", " ").replace("\n", " ") for c in cells)
 
 
 def _rows(db: Session, ent: LegalEntity, year: int, month: int, pay: bool = True):
@@ -230,7 +265,7 @@ def sif_text(ent: LegalEntity, rows, year: int, month: int, now: datetime) -> tu
     employer = (rules.get("wps_employer_id") or "").zfill(13) if rules.get("wps_employer_id") else ""
     lines.append(",".join(["SCR", employer, rules.get("wps_bank_routing_code") or "", now.date().isoformat(),
                            now.strftime("%H%M"), f"{month:02d}{year}", str(edrs), f"{total:.2f}", "AED",
-                           ent.name[:35].replace(",", " ")]))
+                           _cell(ent.name[:35]).replace(",", " ")]))
     name = f"{employer or 'EMPLOYER'}{now:%y%m%d%H%M%S}.SIF"
     return name, "\n".join(lines) + "\n", missing
 
@@ -294,7 +329,7 @@ def _rfc4180(rows: list[list]) -> str:
     import csv
     import io as _io
     buf = _io.StringIO()
-    csv.writer(buf, lineterminator="\r\n").writerows(rows)
+    csv.writer(buf, lineterminator="\r\n").writerows([[_cell(c) for c in row] for row in rows])
     return buf.getvalue()
 
 

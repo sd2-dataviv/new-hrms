@@ -431,8 +431,77 @@ def on_success(db: Session, emp: Employee, request: Request | None, method: str 
 
 
 # ─────────────────────────────────────────────────────────────── lockout
+# 2026-12-08 sweep: counted per account (or the login id typed, for no account) AND address, from
+# login_events, so failures from one address never lock the person out elsewhere; a growing wait
+# between tries; a wider net over every address (new addresses only) for a spread-out attack.
+# AccountSecurity.locked_until: the latest lock on any address (HR's card); last_failed_at: the
+# time failures count from (HR unlock, a new password).
 
-def locked_minutes(db: Session, emp: Employee) -> int | None:
+BAD_LOGIN = "Invalid email or password. If you have not set a password yet, use Forgot Password."
+FAIL_REASONS = ("wrong_password", "wrong_code", "invalid_credentials", "domain_not_allowed", "password_not_set",
+                "locked_now")
+WIDE_FACTOR = 4
+DELAY_FROM = 3
+DELAY_MAX = 60
+
+
+def _who(q, emp: Employee | None, login_id: str | None):
+    if emp is not None:
+        return q.filter(LoginEvent.employee_id == emp.id)
+    from sqlalchemy import func
+    return q.filter(LoginEvent.employee_id.is_(None),
+                    func.lower(LoginEvent.login_id) == (login_id or "")[:100].lower())
+
+
+def _lock_state(db: Session, emp: Employee | None, login_id: str | None, ip: str | None) -> dict:
+    """{locked: minutes or None, wait: seconds, count: failures from this address}."""
+    from sqlalchemy import func
+    pol = policy(db)
+    now = _now()
+    window = timedelta(minutes=int(pol["lockout_minutes"]))
+    since = now - window
+    st = db.get(AccountSecurity, emp.id) if emp is not None else None
+    if st is not None and st.last_failed_at and st.last_failed_at > since:
+        since = st.last_failed_at
+    rows = (_who(db.query(LoginEvent.at, LoginEvent.reason, LoginEvent.ip_address), emp, login_id)
+            .filter(LoginEvent.ok == False, LoginEvent.reason.in_(FAIL_REASONS), LoginEvent.at > since)  # noqa: E712
+            .order_by(LoginEvent.at).all())
+    ok_here = None
+    if emp is not None:
+        q = db.query(func.max(LoginEvent.at)).filter(LoginEvent.employee_id == emp.id, LoginEvent.ok == True)  # noqa: E712
+        ok_here = (q.filter(LoginEvent.ip_address == ip) if ip else q.filter(LoginEvent.ip_address.is_(None))).scalar()
+    here = [(at, r) for at, r, a in rows if a == ip and (ok_here is None or at > ok_here)]
+    out = {"locked": None, "wait": 0, "count": len(here)}
+    locks = [at for at, r in here if r == "locked_now"]
+    if locks:
+        out["locked"] = max(1, math.ceil((locks[-1] + window - now).total_seconds() / 60))
+        return out
+    wide = int(pol["lockout_attempts"]) * WIDE_FACTOR
+    if len(rows) >= wide:
+        known = emp is not None and ip is not None and db.query(LoginEvent.id).filter(
+            LoginEvent.employee_id == emp.id, LoginEvent.ok == True, LoginEvent.ip_address == ip,  # noqa: E712
+            LoginEvent.at >= now - timedelta(days=HISTORY_DAYS)).first() is not None
+        if not known:
+            out["locked"] = max(1, math.ceil((rows[-wide][0] + window - now).total_seconds() / 60))
+            return out
+    if len(here) >= DELAY_FROM:
+        need = min(2 ** (len(here) - DELAY_FROM + 1), DELAY_MAX)
+        out["wait"] = max(0, math.ceil(need - (now - here[-1][0]).total_seconds()))
+    return out
+
+
+def check_lock(db: Session, emp: Employee | None, request: Request | None,
+               login_id: str | None = None) -> tuple[int | None, int]:
+    """(lock minutes or None, seconds to wait before the next try) for this account and address."""
+    s = _lock_state(db, emp, login_id, client_ip(request))
+    return s["locked"], s["wait"]
+
+
+def locked_minutes(db: Session, emp: Employee, request: Request | None = None,
+                   login_id: str | None = None) -> int | None:
+    """With a request: locked for its address. Without one (HR's view): locked on any address."""
+    if request is not None:
+        return check_lock(db, emp, request, login_id)[0]
     st = db.get(AccountSecurity, emp.id)
     if st and st.locked_until and st.locked_until > _now():
         return max(1, math.ceil((st.locked_until - _now()).total_seconds() / 60))
@@ -444,26 +513,25 @@ def locked_text(minutes: int) -> str:
             "Try again later, or ask HR to unlock it.")
 
 
-def record_failure(db: Session, emp: Employee, request: Request | None, login_id: str | None,
+def wait_text(seconds: int) -> str:
+    return f"Too many wrong tries. Wait {seconds} second{'s' if seconds != 1 else ''}, then try again."
+
+
+def record_failure(db: Session, emp: Employee | None, request: Request | None, login_id: str | None,
                    reason: str, method: str = "password") -> int | None:
-    """One wrong password or code. Returns the lock minutes when this try locked the account."""
+    """One wrong password or code (emp None: a login id with no account, counted the same way).
+    Returns the lock minutes when this try locked the account on this address."""
     from app.services import mfa
     pol = policy(db)
-    window = timedelta(minutes=int(pol["lockout_minutes"]))
-    st = mfa.state(db, emp)
     now = _now()
-    if st.last_failed_at is None or st.last_failed_at < now - window or (st.locked_until and st.locked_until <= now):
-        st.failed_count = 0                  # an old run of mistakes doesn't count
-    st.locked_until = None if st.locked_until and st.locked_until <= now else st.locked_until
-    st.failed_count = (st.failed_count or 0) + 1
-    st.last_failed_at = now
-    locked = None
-    if st.failed_count >= int(pol["lockout_attempts"]):
-        st.locked_until, st.failed_count = now + window, 0
-        locked = int(pol["lockout_minutes"])
-    db.commit()
+    n = _lock_state(db, emp, login_id, client_ip(request))["count"] + 1
+    locked = int(pol["lockout_minutes"]) if n >= int(pol["lockout_attempts"]) else None
     log_event(db, emp, login_id, False, reason="locked_now" if locked else reason, method=method, request=request)
-    if locked:
+    if locked and emp is not None:
+        st = mfa.state(db, emp)
+        until = now + timedelta(minutes=locked)
+        st.locked_until = max(st.locked_until, until) if st.locked_until and st.locked_until > now else until
+        db.commit()
         w = where(request)
         _tell(db, emp, "Your account was locked",
               f"There were {pol['lockout_attempts']} wrong tries to sign in to your account, so it is locked for "
@@ -479,6 +547,7 @@ def record_failure(db: Session, emp: Employee, request: Request | None, login_id
 
 
 def unlock(db: Session, emp: Employee) -> None:
-    st = db.get(AccountSecurity, emp.id)
-    if st:
-        st.failed_count, st.locked_until = 0, None
+    """Every address unlocked: failures before now no longer count. The caller commits."""
+    from app.services import mfa
+    st = mfa.state(db, emp)
+    st.failed_count, st.locked_until, st.last_failed_at = 0, None, _now()

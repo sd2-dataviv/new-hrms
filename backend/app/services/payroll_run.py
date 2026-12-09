@@ -184,7 +184,17 @@ class NegativeNet(ValueError):
     """37 A6: a payslip whose deductions are more than its pay."""
 
 
-def finalise(db: Session, record_ids: list[int], user: Employee) -> list[PayrollRecord]:
+class MonthNotOver(ValueError):
+    """A month's payslip finalised before the month has ended (where the person works)."""
+
+
+def _month_open(db: Session, r: PayrollRecord) -> bool:
+    today = location_service.now_in(location_service.timezone_for(db, r.employee)).date() if r.employee else         location_service.now_in(location_service.FALLBACK_TIMEZONE).date()
+    return today <= date(r.year, r.month, calendar.monthrange(r.year, r.month)[1])
+
+
+def finalise(db: Session, record_ids: list[int], user: Employee, early: bool = False) -> list[PayrollRecord]:
+    """Draft -> final. A month's own payslips (not off-cycle) only once the month is over, unless `early`."""
     now = datetime.utcnow()
     done = []
     rows = db.query(PayrollRecord).filter(PayrollRecord.id.in_(record_ids or [-1])).all()
@@ -193,6 +203,13 @@ def finalise(db: Session, record_ids: list[int], user: Employee) -> list[Payroll
         names = ", ".join(f"{r.employee.name if r.employee else r.employee_id} ({r.net_salary:,.2f})" for r in negative[:5])
         raise NegativeNet(f"Net pay is negative for {len(negative)} payslip(s): {names}. "
                           "Fix the deductions or hold the salary, then finalise.")
+    if not early:
+        still = [r for r in rows if r.status != "final" and (r.run_kind or "regular") == "regular"
+                 and _month_open(db, r)]
+        if still:
+            months = ", ".join(sorted({f"{calendar.month_name[r.month]} {r.year}" for r in still}))
+            raise MonthNotOver(f"{months} has not ended yet ({len(still)} payslip(s)): leave or attendance can still "
+                               "change. Finalise early only with a reason.")
     for r in rows:
         if r.status != "final":
             r.status, r.finalized_at, r.finalized_by = "final", now, user.id

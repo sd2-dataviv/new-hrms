@@ -19,7 +19,7 @@ import os
 from datetime import date, datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -48,8 +48,19 @@ class ReviewIn(BaseModel):
     note: Optional[str] = Field(None, max_length=300)
 
 
+def file_kind(data: bytes) -> str | None:
+    """PDF, PNG or JPEG by the file's first bytes (not its name)."""
+    if data[:4] == b"%PDF":
+        return "pdf"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    return None
+
+
 def _due(db: Session, did: int) -> StatutoryDue:
-    d = db.get(StatutoryDue, did)
+    d = db.query(StatutoryDue).filter(StatutoryDue.id == did).first()
     if d is None:
         raise HTTPException(404, "Due not found")
     return d
@@ -86,9 +97,11 @@ async def add_challan(did: int, request: Request, amount: Optional[float] = Form
         ext = os.path.splitext(file.filename)[1].lower()
         if ext not in ALLOWED_EXT:
             raise HTTPException(400, "Upload the challan as PDF, JPG or PNG")
-        raw = await file.read()
+        raw = await file.read(MAX_SIZE_BYTES + 1)              # never more than the cap in memory
         if len(raw) > MAX_SIZE_BYTES:
             raise HTTPException(400, "File size must be under 5 MB")
+        if file_kind(raw) is None:
+            raise HTTPException(400, "Upload the challan as PDF, JPG or PNG")
         path = os.path.join(_challan_dir(), f"due{d.id}_{d.kind}_{datetime.utcnow():%Y%m%d%H%M%S}{ext}")
         from app.services import filestore            # 28 O: encrypted at rest
         filestore.write(path, raw)
@@ -96,25 +109,30 @@ async def add_challan(did: int, request: Request, amount: Optional[float] = Form
     return svc.add_challan(db, current_user, d, data, name, path, request)
 
 
+def _challan(db: Session, cid: int) -> StatutoryChallan:
+    """A challan of a due this HR sees (dues are scoped by company)."""
+    c = db.get(StatutoryChallan, cid)
+    if c is None or db.query(StatutoryDue.id).filter(StatutoryDue.id == c.due_id).first() is None:
+        raise HTTPException(404, "Challan not found")
+    return c
+
+
 @router.delete("/dues/challans/{cid}")
 def delete_challan(cid: int, request: Request, db: Session = Depends(get_db),
                    current_user: Employee = Depends(require_pay_hr)):
-    c = db.get(StatutoryChallan, cid)
-    if c is None:
-        raise HTTPException(404, "Challan not found")
-    return svc.delete_challan(db, current_user, c, request)
+    return svc.delete_challan(db, current_user, _challan(db, cid), request)
 
 
 @router.get("/dues/challans/{cid}/file")
 def challan_file(cid: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    c = db.get(StatutoryChallan, cid)
-    if c is None or not c.file_path or not os.path.exists(c.file_path):
+    c = _challan(db, cid)
+    if not c.file_path or not os.path.exists(c.file_path):
         raise HTTPException(404, "No file for this challan")
     return filestore.send(c.file_path, filename=c.file_name or os.path.basename(c.file_path))
 
 
 @router.get("/calendar")
-def calendar(year: int, month: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+def calendar(year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12), db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     if not 1 <= month <= 12:
         raise HTTPException(400, "A month 1-12")
     return svc.calendar_month(db, year, month)
@@ -331,7 +349,7 @@ def cross_checks_ns(fy_start: int, quarter: int, db: Session = Depends(get_db),
 
 
 @router.get("/pt-summary.xlsx")
-def pt_summary(year: int, month: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+def pt_summary(year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12), db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     if not 1 <= month <= 12:
         raise HTTPException(400, "A month 1-12")
     return Response(svc.pt_summary(db, year, month), media_type=excel.XLSX,

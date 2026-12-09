@@ -8,6 +8,7 @@ import {
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { focusFirstError, invalidProps } from '../services/validate'
 
@@ -440,11 +441,12 @@ function FaceImport() {
 /* ─────────────────────────────────────── Recent imports */
 function RecentImports() {
   const qc = useQueryClient()
-  const { data: rows = [], isLoading } = useQuery({
+  const batchesQ = useQuery({
     queryKey: ['import-batches'],
     queryFn: () => api.get('/api/imports/batches').then((r) => r.data),
     refetchInterval: (q) => ((q.state.data || []).some((b) => b.status === 'running') ? 5000 : false),
   })
+  const { data: rows = [], isLoading } = batchesQ
   const [busy, setBusy] = useState(null)
   const sheet = async (b) => {
     setBusy(b.id)
@@ -456,7 +458,9 @@ function RecentImports() {
   return (
     <section className="space-y-2">
       <h2 className="font-semibold text-slate-800 flex items-center gap-2"><History size={16} aria-hidden="true" /> Recent Imports</h2>
-      {isLoading ? <LoadingSpinner /> : (
+      {isLoading ? <LoadingSpinner /> : batchesQ.isError ? (
+        <LoadError error={batchesQ.error} onRetry={batchesQ.refetch} retrying={batchesQ.isFetching} fallback="Could not load the recent imports" testId="import-batches-load-error" />
+      ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm min-w-[820px]" data-testid="import-batches">
             <thead className="table-head"><tr>{['When', 'What', 'File', 'Added', 'Updated', 'Skipped', 'Errors', 'Status', ''].map((h, i) => <th key={i} className={th}>{h}</th>)}</tr></thead>
@@ -496,11 +500,12 @@ function RecentImports() {
 export default function BulkImport() {
   const [params, setParams] = useSearchParams()
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'employees'
-  const { data: kinds = [], isLoading } = useQuery({
+  const kindsQ = useQuery({
     queryKey: ['import-kinds'],
     queryFn: () => api.get('/api/imports/kinds').then((r) => r.data),
     staleTime: 5 * 60_000,
   })
+  const { data: kinds = [], isLoading } = kindsQ
   const info = kinds.find((k) => k.kind === tab)
   return (
     <div className="space-y-5">
@@ -517,7 +522,9 @@ export default function BulkImport() {
           </button>
         ))}
       </div>
-      {tab === 'faces' ? <FaceImport /> : isLoading ? <LoadingSpinner /> : <DataImport key={tab} kind={tab} info={info} />}
+      {tab === 'faces' ? <FaceImport /> : isLoading ? <LoadingSpinner /> : kindsQ.isError
+        ? <LoadError error={kindsQ.error} onRetry={kindsQ.refetch} retrying={kindsQ.isFetching} fallback="Could not load the import types" testId="import-kinds-load-error" />
+        : <DataImport key={tab} kind={tab} info={info} />}
       <RecentImports />
     </div>
   )

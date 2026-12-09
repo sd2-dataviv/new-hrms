@@ -216,7 +216,7 @@ def test_company_factory_and_its_admin_who_sees_only_that_company(client, db, mo
         assert text in html
     # no sign-in before the password is set
     r = client.post("/api/auth/login", json={"email": "te2@company.com", "password": PW})
-    assert r.status_code == 403 and "Set your password first" in r.json()["detail"]
+    assert r.status_code == 401 and "Forgot Password" in r.json()["detail"]   # 2026-12-08: the same answer as a wrong password
     view = client.get("/api/auth/password-link", params={"token": token_of(html)}).json()
     assert view == {"state": "ok", "name": "Sahil Gupta", "login": "te2@company.com", "kind": "employee",
                     "expires_at": view["expires_at"]}

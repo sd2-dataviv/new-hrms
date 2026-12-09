@@ -119,6 +119,8 @@ test('the manager signs off last month; it is locked until HR reopens it', async
   await hr.goto('/timesheets')
   await hr.getByRole('tab', { name: 'Sign-off' }).click()
   await hr.getByTestId(`ts-row-${worker.id}`).getByLabel(`Select ${worker.name}`).check()
+  await hr.locator('#ts-reason').fill('Late overtime correction')         // a reason and a yes since the sweep
+  hr.once('dialog', (d) => d.accept())
   await hr.getByRole('button', { name: /Reopen 1/ }).click()
   await expect(hr.getByText('Reopened 1 timesheet')).toBeVisible()
   await expect(hr.getByTestId(`ts-row-${worker.id}`)).toContainText('Open')

@@ -42,6 +42,8 @@ function ResignForm({ me, labels, reasons }) {
   const [error, setError] = useState('')
   // a past day gets its own error; the "days before your notice ends" hint would only confuse
   const early = day && earliest && day >= today && day < earliest ? daysBetween(day, earliest) : 0
+  // the server takes at most 180 days after the notice ends
+  const latest = earliest ? new Date(Date.parse(`${earliest}T00:00:00Z`) + 180 * 864e5).toISOString().slice(0, 10) : undefined
   const send = useMutation({
     mutationFn: (body) => api.post('/api/exits/resign', body).then((r) => r.data),
     onSuccess: (data) => { setExit(data); toast.success('Resignation sent. Your manager and HR have been told.') },
@@ -60,7 +62,8 @@ function ResignForm({ me, labels, reasons }) {
     // ResignIn: reason up to 2000; the day not in the past (empty = the earliest by the notice)
     const errs = checkForm({ reason, requested_last_day: day }, {
       reason: { max: 2000, label: 'Reason' },
-      requested_last_day: { minDate: today, minDateText: "The last day can't be in the past." },
+      requested_last_day: { minDate: today, minDateText: "The last day can't be in the past.",
+        maxDate: latest, maxDateText: latest ? `At most 180 days after your notice ends (${fmtDay(latest)})` : undefined },
     })
     setErrors(errs)
     setError('')
@@ -102,7 +105,7 @@ function ResignForm({ me, labels, reasons }) {
         </p>
       </div>
       <div>
-        <label htmlFor="rs-reason-code" className="label">Main reason <span className="font-normal text-slate-400">(optional)</span></label>
+        <label htmlFor="rs-reason-code" className="label">Main Reason <span className="font-normal text-slate-400">(optional)</span></label>
         <select id="rs-reason-code" className="input min-h-11 sm:min-h-0" value={code} onChange={(e) => { setCode(e.target.value); setErrors((er) => ({ ...er, reason_code: undefined })) }}
           {...errProps('rs-reason-code', errors.reason_code)}>
           <option value="">Choose a reason</option>
@@ -111,13 +114,13 @@ function ResignForm({ me, labels, reasons }) {
         <FieldError id="rs-reason-code-error" text={errors.reason_code} />
       </div>
       <div>
-        <label htmlFor="rs-reason" className="label">In your words <span className="font-normal text-slate-400">(optional; your manager does not see this)</span></label>
+        <label htmlFor="rs-reason" className="label">In Your Words <span className="font-normal text-slate-400">(optional; your manager does not see this)</span></label>
         <textarea id="rs-reason" rows={3} className="input" maxLength={2000} value={reason} onChange={(e) => { setReason(e.target.value); setErrors((er) => ({ ...er, reason: undefined })) }} {...errProps('rs-reason', errors.reason)} />
         <FieldError id="rs-reason-error" text={errors.reason} />
       </div>
       <div className="max-w-xs">
-        <label htmlFor="rs-last-day" className="label">Last day you would like <span className="font-normal text-slate-400">(empty = the earliest)</span></label>
-        <input id="rs-last-day" type="date" className="input min-h-11 sm:min-h-0" min={today} value={day}
+        <label htmlFor="rs-last-day" className="label">Last Day You Would Like <span className="font-normal text-slate-400">(empty = the earliest)</span></label>
+        <input id="rs-last-day" type="date" className="input min-h-11 sm:min-h-0" min={today} max={latest} value={day}
           onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, requested_last_day: undefined })) }} {...errProps('rs-last-day', errors.requested_last_day)} />
         <FieldError id="rs-last-day-error" text={errors.requested_last_day} />
       </div>
@@ -321,7 +324,7 @@ function InterviewForm({ x, labels, reasons }) {
         <p className="text-sm text-slate-500 mt-0.5">Optional, a minute or two. It helps us keep good people. Your manager never sees your answers.</p>
       </div>
       <div>
-        <label htmlFor="iv-main" className="label">The main reason you are leaving</label>
+        <label htmlFor="iv-main" className="label">The Main Reason You Are Leaving</label>
         <select id="iv-main" className="input min-h-11 sm:min-h-0" value={main} disabled={send.isPending}
           onChange={(e) => { setMain(e.target.value); setErrors((er) => ({ ...er, main_reason: undefined })) }} {...errProps('iv-main', errors.main_reason)}>
           <option value="">Choose a reason</option>
@@ -339,7 +342,7 @@ function InterviewForm({ x, labels, reasons }) {
         </div>
       </div>
       <div className="max-w-xs">
-        <label htmlFor="iv-return" className="label">Would you come back to work here?</label>
+        <label htmlFor="iv-return" className="label">Would You Come Back To Work Here?</label>
         <select id="iv-return" className="input min-h-11 sm:min-h-0" value={back} disabled={send.isPending} onChange={(e) => setBack(e.target.value)}>
           <option value="">Rather not say</option>
           <option value="yes">Yes</option>
@@ -347,7 +350,7 @@ function InterviewForm({ x, labels, reasons }) {
         </select>
       </div>
       <div>
-        <label htmlFor="iv-comments" className="label">Anything else <span className="font-normal text-slate-400">(optional)</span></label>
+        <label htmlFor="iv-comments" className="label">Anything Else <span className="font-normal text-slate-400">(optional)</span></label>
         <textarea id="iv-comments" rows={3} className="input" maxLength={2000} value={comments} disabled={send.isPending}
           onChange={(e) => { setComments(e.target.value); setErrors((er) => ({ ...er, comments: undefined })) }} {...errProps('iv-comments', errors.comments)} />
         <FieldError id="iv-comments-error" text={errors.comments} />

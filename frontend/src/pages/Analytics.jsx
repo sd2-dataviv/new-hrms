@@ -95,12 +95,12 @@ export default function Analytics() {
                   {anomalies.absent_today.map((e) => (
                     <li key={e.id} className="flex items-center justify-between gap-2 text-sm bg-red-50 border border-red-100 rounded-lg px-3 py-2">
                       <span className="font-medium text-red-800 truncate min-w-0" title={e.name}>{e.name}</span>
-                      <span className="text-red-500 text-xs truncate max-w-[45%]" title={e.department}>{e.department}</span>
+                      <span className="text-red-700 text-xs truncate max-w-[45%]" title={e.department}>{e.department}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-green-600 bg-green-50 border border-green-100 rounded-lg px-3 py-2">
+                <p className="text-sm text-green-700 bg-green-50 border border-green-100 rounded-lg px-3 py-2">
                   All employees present today
                 </p>
               )}
@@ -115,12 +115,12 @@ export default function Analytics() {
                   {anomalies.low_productivity_this_month.map((e) => (
                     <li key={e.id} className="flex items-center justify-between gap-2 text-sm bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
                       <span className="font-medium text-amber-800 truncate min-w-0" title={e.name}>{e.name}</span>
-                      <span className="text-amber-600 text-xs font-semibold shrink-0">{e.productivity_score}%</span>
+                      <span className="text-amber-700 text-xs font-semibold shrink-0">{e.productivity_score}%</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-green-600 bg-green-50 border border-green-100 rounded-lg px-3 py-2">
+                <p className="text-sm text-green-700 bg-green-50 border border-green-100 rounded-lg px-3 py-2">
                   No low-productivity employees this month
                 </p>
               )}
@@ -148,9 +148,9 @@ export default function Analytics() {
                   <td className="px-4 py-3 text-slate-500 max-w-[12rem] truncate" title={e.department || undefined}>{e.department || '—'}</td>
                   <td className="px-4 py-3 text-slate-700">{e.days_present}</td>
                   <td className="px-4 py-3 text-green-700">{(e.active_minutes / 60).toFixed(1)}h</td>
-                  <td className="px-4 py-3 text-amber-600">{(e.idle_minutes / 60).toFixed(1)}h</td>
+                  <td className="px-4 py-3 text-amber-700">{(e.idle_minutes / 60).toFixed(1)}h</td>
                   <td className="px-4 py-3">
-                    <span className={`font-semibold ${e.productivity_score >= 70 ? 'text-green-600' : e.productivity_score >= 50 ? 'text-amber-500' : 'text-red-500'}`}>
+                    <span className={`font-semibold ${e.productivity_score >= 70 ? 'text-green-700' : e.productivity_score >= 50 ? 'text-amber-700' : 'text-red-700'}`}>
                       {e.productivity_score}%
                     </span>
                   </td>

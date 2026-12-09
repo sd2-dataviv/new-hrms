@@ -111,7 +111,7 @@ class EmployeeCreate(BaseModel):
     # Contract staff: the agency, and "monthly" (monthly_salary) / "daily" / "hourly" (pay_rate)
     agency_id: Optional[int] = None
     pay_basis: Literal["monthly", "daily", "hourly", "piece", "stipend", "unpaid"] = "monthly"
-    pay_rate: Optional[float] = Field(None, ge=0)
+    pay_rate: Optional[float] = Field(None, ge=0, le=MAX_MONTHLY_SALARY)
     division_id: Optional[int] = None   # a business unit of their site's entity
     skill_grade: Optional[Literal["unskilled", "semi_skilled", "skilled", "highly_skilled"]] = None
     join_date: Optional[date] = None    # date of joining (gratuity); default today
@@ -145,6 +145,13 @@ class EmployeeCreate(BaseModel):
     def validate_salary(cls, v):
         return check_salary(v)
 
+    @field_validator("nationality")
+    @classmethod
+    def upper_nat(cls, v):
+        if v and not re.fullmatch(r"[A-Za-z]{2}", v):
+            raise ValueError("A 2-letter country code, e.g. IN")
+        return v.upper() if v else v
+
     @field_validator("name")
     @classmethod
     def validate_name(cls, v):
@@ -175,7 +182,7 @@ class EmployeeUpdate(BaseModel):
     location_id: Optional[int] = None   # null = the default location
     agency_id: Optional[int] = None     # null = not agency staff
     pay_basis: Optional[Literal["monthly", "daily", "hourly", "piece", "stipend", "unpaid"]] = None
-    pay_rate: Optional[float] = Field(None, ge=0)
+    pay_rate: Optional[float] = Field(None, ge=0, le=MAX_MONTHLY_SALARY)
     division_id: Optional[int] = None
     skill_grade: Optional[Literal["unskilled", "semi_skilled", "skilled", "highly_skilled"]] = None
     join_date: Optional[date] = None
@@ -228,6 +235,8 @@ class EmployeeUpdate(BaseModel):
     @field_validator("nationality")
     @classmethod
     def upper_nat(cls, v):
+        if v and not re.fullmatch(r"[A-Za-z]{2}", v):
+            raise ValueError("A 2-letter country code, e.g. IN")
         return v.upper() if v else v
 
     @field_validator("phone")

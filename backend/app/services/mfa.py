@@ -260,11 +260,17 @@ def confirm_setup(db: Session, emp: Employee, code: str) -> list[str]:
     return codes
 
 
-def check(db: Session, emp: Employee, code: str | None = None, recovery_code: str | None = None) -> str | None:
-    """'mfa' or 'recovery' when the code is right (and spent), else None. Commits."""
+def check(db: Session, emp: Employee, code: str | None = None, recovery_code: str | None = None,
+          request=None, count: bool = True) -> str | None:
+    """'mfa' or 'recovery' when the code is right (and spent), else None. Commits.
+    `count` (2026-12-08: a re-check, e.g. approving a payout): refused while locked (423) or too soon
+    after wrong ones (429), and a wrong code counts towards the sign-in lock. Sign-in passes False
+    (it counts on its own)."""
     st = state(db, emp, create=False)
     if not st or not st.mfa_secret:
         return None
+    if count:
+        _recheck_guard(db, emp, request)
     if code:
         secret = secretbox.open_(st.mfa_secret)
         step = match_step(secret, code, last_step=st.mfa_last_step) if secret else None
@@ -275,7 +281,26 @@ def check(db: Session, emp: Employee, code: str | None = None, recovery_code: st
     if recovery_code and use_recovery_code(db, emp, recovery_code):
         db.commit()
         return "recovery"
+    if count:
+        recheck_failed(db, emp, request)
     return None
+
+
+def _recheck_guard(db: Session, emp: Employee, request=None) -> None:
+    from app.services import login_security
+    minutes, wait = login_security.check_lock(db, emp, request, emp.email or emp.employee_code)
+    if minutes:
+        raise HTTPException(423, login_security.locked_text(minutes))
+    if wait:
+        raise HTTPException(429, login_security.wait_text(wait), headers={"Retry-After": str(wait)})
+
+
+def recheck_failed(db: Session, emp: Employee, request=None, reason: str = "wrong_code") -> None:
+    """A wrong code or password on a re-check: counted like a wrong sign-in (423 when it locks)."""
+    from app.services import login_security
+    locked = login_security.record_failure(db, emp, request, emp.email or emp.employee_code, reason, method="recheck")
+    if locked:
+        raise HTTPException(423, login_security.locked_text(locked))
 
 
 def turn_off(db: Session, emp: Employee) -> None:
@@ -303,7 +328,7 @@ def check_any(db: Session, emp: Employee, code: str | None = None, recovery_code
     """check() when the authenticator is set up; a recovery code alone otherwise (roadmap 18: the
     recovery codes work with either method). Commits."""
     if has_app(db, emp):
-        return check(db, emp, code=code, recovery_code=recovery_code)
+        return check(db, emp, code=code, recovery_code=recovery_code, count=False)
     if recovery_code and use_recovery_code(db, emp, recovery_code):
         db.commit()
         return "recovery"

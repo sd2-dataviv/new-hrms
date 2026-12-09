@@ -5,7 +5,7 @@ import {
   Plus, Pencil, Copy, Trash2, Loader2, X, AlertTriangle, ArrowUp, ArrowDown, ListChecks, Eye, Milestone,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
@@ -477,7 +477,7 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
   }, [])
 
   const save = useMutation({
-    mutationFn: (body) => (isNew ? api.post('/api/journeys/templates', body) : api.put(`/api/journeys/templates/${template.id}`, body)).then((r) => r.data),
+    mutationFn: (body) => (isNew ? api.post('/api/journeys/templates', body) : api.put(`/api/journeys/templates/${template.id}`, body, ifMatch(template.version))).then((r) => r.data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['journey-templates'] })
       qc.invalidateQueries({ queryKey: ['journey-template-preview'] })
@@ -485,6 +485,7 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
       onClose()
     },
     onError: (e) => {
+      if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['journey-templates'] })
       const fe = fieldErrors(e)
       setErrors(fe)
       const text = errorText(e, 'Could not save the template')

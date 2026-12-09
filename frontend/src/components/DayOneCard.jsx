@@ -13,7 +13,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import { fmtDay, FieldError, errProps } from './journeyCommon'
-import { focusFirstError } from '../services/validate'
+import { focusFirstError, isoDaysFromToday } from '../services/validate'
 import { splitErrors, FormError } from './expenseCommon'
 
 const todayIso = () => {
@@ -62,6 +62,7 @@ function Postpone({ c, onDone }) {
     const errs = {}
     if (!day) errs.joining_date = 'Choose the new joining day.'
     else if (day < todayIso()) errs.joining_date = 'Choose today or a later day.'
+    else if (day > isoDaysFromToday(366)) errs.joining_date = 'Choose a day within the next year.'
     else if (day === c.joining_date) errs.joining_date = 'That is already the joining day.'
     if (!reason.trim()) errs.reason = 'Say why the day moves.'
     setErrors(errs)
@@ -73,7 +74,7 @@ function Postpone({ c, onDone }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label htmlFor="d1-day" className="label label-req">New joining day</label>
-          <input id="d1-day" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} value={day}
+          <input id="d1-day" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} max={isoDaysFromToday(366)} value={day}
             onChange={(e) => { setDay(e.target.value); setErrors((x) => ({ ...x, joining_date: undefined, form: undefined })) }}
             {...errProps('d1-day', errors.joining_date)} />
           <FieldError id="d1-day-error" text={errors.joining_date} />

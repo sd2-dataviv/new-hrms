@@ -21,6 +21,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.app_setting import AppSetting
@@ -52,13 +53,27 @@ def settings_of(db: Session) -> dict:
             "alumni_days": int(saved.get("alumni_days") or ALUMNI_DAYS)}
 
 
+LAST_DAY_SLACK = 180          # a resignation's last day: at most this long after the notice ends
+
+
 def save_settings(db: Session, changes: dict) -> dict:
     cur = settings_of(db)
+    errs = []
     for k, v in (changes.get("notice_days") or {}).items():
-        if k in NOTICE_DEFAULTS:
-            cur["notice_days"][k] = max(0, min(int(v), 180))
+        if k not in NOTICE_DEFAULTS:
+            errs.append({"loc": ["body", "notice_days", k], "msg": "Not a known employee type", "type": "value_error"})
+        elif isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 180:
+            errs.append({"loc": ["body", "notice_days", k], "msg": "0 to 180 days", "type": "value_error"})
+        else:
+            cur["notice_days"][k] = v
     if changes.get("alumni_days") is not None:
-        cur["alumni_days"] = max(0, min(int(changes["alumni_days"]), 3 * 365))
+        v = changes["alumni_days"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 3 * 365:
+            errs.append({"loc": ["body", "alumni_days"], "msg": "0 to 1095 days", "type": "value_error"})
+        else:
+            cur["alumni_days"] = v
+    if errs:                                                # refused, never changed in silence
+        raise HTTPException(422, errs)
     row = db.get(AppSetting, SETTINGS_KEY)
     if row is None:
         db.add(AppSetting(key=SETTINGS_KEY, value=json.dumps(cur)))
@@ -92,8 +107,15 @@ def open_case(db: Session, emp_id: int) -> ExitCase | None:
             .order_by(ExitCase.id.desc()).first())
 
 
-def _hr(db: Session) -> list[Employee]:
-    return db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True).all()  # noqa: E712
+def _hr(db: Session, emp: Employee | None = None) -> list[Employee]:
+    """Active HR; with emp, only the HR whose companies cover that person."""
+    rows = (db.query(Employee).execution_options(skip_scope=True)
+            .filter(Employee.role == "admin", Employee.is_active == True).all())  # noqa: E712
+    if emp is None:
+        return rows
+    from app.services import org_scope
+    ids = set(org_scope.hr_covering(db, emp))
+    return [h for h in rows if h.id in ids]
 
 
 def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None) -> None:
@@ -123,16 +145,23 @@ def resign(db: Session, emp: Employee, reason_code: str | None, reason: str | No
         raise _err("requested_last_day", "The last day can't be in the past")
     days = notice_for(db, emp)
     earliest = today + timedelta(days=days)
+    if requested_last_day is not None and requested_last_day > earliest + timedelta(days=LAST_DAY_SLACK):
+        raise _err("requested_last_day", f"At most {LAST_DAY_SLACK} days after the notice ends "
+                                         f"({earliest + timedelta(days=LAST_DAY_SLACK):%d %b %Y})")
     case = ExitCase(employee_id=emp.id, kind="resignation", started_by="employee", reason_code=reason_code,
                     reason=(reason or "").strip()[:2000] or None, status="requested", notice_days=days,
                     requested_last_day=requested_last_day or earliest, earliest_last_day=earliest,
                     manager_id=emp.reporting_manager_id, created_by=emp.id)
     db.add(case)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:                                # another tab resigned at the same moment
+        db.rollback()
+        raise HTTPException(409, "You already have a resignation in progress")
     db.refresh(case)
     _emit(db, "resignation.submitted", case)
     who = [emp.reporting_manager_id] if emp.reporting_manager_id else []
-    _tell(db, who + [h.id for h in _hr(db)], "Resignation", f"{emp.name} resigned; wants {case.requested_last_day:%d %b %Y} "
+    _tell(db, who + [h.id for h in _hr(db, emp)], "Resignation", f"{emp.name} resigned; wants {case.requested_last_day:%d %b %Y} "
           f"as the last day (notice: {days} days, earliest {earliest:%d %b %Y}).", f"/exits/{case.id}", emp.id)
     return case
 
@@ -145,7 +174,7 @@ def withdraw(db: Session, case: ExitCase, user: Employee, note: str | None) -> E
         raise HTTPException(403, "Only the employee (or HR) can withdraw it")
     case.status, case.closed_note = "withdrawn", (note or "").strip()[:300] or None
     db.commit()
-    _tell(db, [case.manager_id] + [h.id for h in _hr(db)], "Resignation withdrawn",
+    _tell(db, [case.manager_id] + [h.id for h in _hr(db, case.employee)], "Resignation withdrawn",
           f"{case.employee.name} withdrew their resignation.", f"/exits/{case.id}", user.id)
     return case
 
@@ -160,11 +189,13 @@ def acknowledge(db: Session, case: ExitCase, user: Employee, note: str | None, p
         raise HTTPException(403, "You can't acknowledge your own resignation")
     if proposed_last_day is not None and proposed_last_day < today_for(db, case.employee):
         raise _err("proposed_last_day", "The last day can't be in the past")
+    if proposed_last_day is not None and proposed_last_day > today_for(db, case.employee) + timedelta(days=365):
+        raise _err("proposed_last_day", "At most a year from today")
     case.status, case.manager_note, case.manager_last_day, case.manager_at = \
         "acknowledged", (note or "").strip()[:500] or None, proposed_last_day, datetime.utcnow()
     case.manager_id = user.id if user.role != "admin" else case.manager_id
     db.commit()
-    _tell(db, [h.id for h in _hr(db)], "Resignation acknowledged",
+    _tell(db, [h.id for h in _hr(db, case.employee)], "Resignation acknowledged",
           f"{case.employee.name}'s manager acknowledged it" + (f" and proposes {proposed_last_day:%d %b %Y}" if proposed_last_day else "")
           + ". HR approves the last day.", f"/exits/{case.id}", user.id)
     return case
@@ -197,6 +228,8 @@ def _check_last_day(db: Session, case: ExitCase, last_day: date) -> None:
     payroll stops at the last day, so days they worked would go unpaid."""
     if last_day < today_for(db, case.employee) - timedelta(days=60):
         raise _err("last_day", "More than 60 days in the past: check the date")
+    if last_day > today_for(db, case.employee) + timedelta(days=365):
+        raise _err("last_day", "At most a year from today")
     joined = case.employee.join_date
     joined = joined.date() if isinstance(joined, datetime) else joined
     if joined and last_day < joined:                                   # 37 B4
@@ -282,7 +315,11 @@ def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str
                     status="requested", notice_days=notice_for(db, emp), manager_id=emp.reporting_manager_id,
                     created_by=hr.id)
     db.add(case)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, f"{emp.name} already has an exit in progress")
     return approve(db, case, hr, last_day, "none", note, reports_to_id)
 
 
@@ -551,7 +588,7 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     _emit(db, "employee.exited", case)
     from app.services import webhooks
     webhooks.emit(db, "employee.deactivated", webhooks.employee_data(emp))
-    _tell(db, [h.id for h in _hr(db)], "Access ended", f"{emp.name}'s login and access ended (last day "
+    _tell(db, [h.id for h in _hr(db, emp)], "Access ended", f"{emp.name}'s login and access ended (last day "
           f"{case.last_day:%d %b %Y}).", f"/exits/{case.id}", by.id if by else None)
     return case
 
@@ -652,7 +689,9 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
         if case.settlement_id:
             from app.models.compliance import FinalSettlement
             s = db.get(FinalSettlement, case.settlement_id)
-            out["settlement_summary"] = ({"id": s.id, "status": s.status, "total": s.total, "currency": s.currency}
+            from app.core.dependencies import hr_may         # the amount is pay: HR with pay access only
+            out["settlement_summary"] = ({"id": s.id, "status": s.status, "currency": s.currency,
+                                          "total": s.total if hr_may(viewer, "pay") else None}
                                          if s is not None else None)
     return out
 
@@ -694,7 +733,7 @@ def cancel(db: Session, case: ExitCase, hr: Employee, reason: str | None) -> Exi
                 t.status, t.done_at, t.done_by, t.note = "skipped", now, hr.id, "The exit was cancelled"
         j.status = "cancelled"
     db.commit()
-    _tell(db, [emp.id, case.manager_id] + [h.id for h in _hr(db) if h.id != hr.id], "Exit cancelled",
+    _tell(db, [emp.id, case.manager_id] + [h.id for h in _hr(db, emp) if h.id != hr.id], "Exit cancelled",
           f"{emp.name}'s exit was cancelled: they stay. {reason[:200]}", f"/exits/{case.id}", hr.id)
     from app.services import webhooks
     webhooks.emit(db, "employee.updated", {**webhooks.employee_data(emp),
@@ -740,15 +779,25 @@ def rehire(db: Session, emp: Employee, hr: Employee, *, join_date: date | None =
                        code="rehire_confirm")
     today = today_for(db, emp)
     joined = join_date or today
+    last = emp.last_working_day or (case.last_day if case is not None else None)
+    if last is not None and joined < last:                  # never before the old stint ended
+        raise _err("join_date", f"On or after their last working day ({last:%d %b %Y})")
+    if joined > today + timedelta(days=365):
+        raise _err("join_date", "At most a year from today")
+    if monthly_salary is not None:
+        from app.schemas.employee import MAX_MONTHLY_SALARY
+        if not 0 <= monthly_salary <= MAX_MONTHLY_SALARY:
+            raise _err("monthly_salary", f"0 to {MAX_MONTHLY_SALARY:,} a month")
     if location_id is not None:
         loc = db.query(Location).filter(Location.id == location_id).first()
         if loc is None or not loc.is_active:
             raise _err("location_id", "Choose an active site")
         emp.location_id = loc.id
-    code = (employee_code or "").strip()
-    if code and code != emp.employee_code:
+    code = (employee_code or "").strip().upper()
+    if code and code != (emp.employee_code or "").upper():
+        from sqlalchemy import func
         taken = (db.query(Employee.id).execution_options(skip_scope=True)
-                 .filter(Employee.employee_code == code, Employee.id != emp.id).first())
+                 .filter(func.upper(Employee.employee_code) == code, Employee.id != emp.id).first())
         if taken:
             raise _err("employee_code", f"Employee code {code} is already taken")
         emp.employee_code = code
@@ -797,7 +846,7 @@ def rehire(db: Session, emp: Employee, hr: Employee, *, join_date: date | None =
         out = password_links.issue(db, emp, "invite", request=request, by_employee=hr.id)
         invite = {"emailed": out["emailed"], "url": None if out["emailed"] else out["url"],
                   "expires_at": out["expires_at"]}
-    for h in _hr(db):
+    for h in _hr(db, emp):
         notification_service.notify(db, h.id, "Enrol a face again",
                                     f"{emp.name} was rehired. Their face was removed when they left: enrol it "
                                     "again so the cameras know them.", category="attendance",

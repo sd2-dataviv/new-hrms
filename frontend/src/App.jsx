@@ -13,14 +13,12 @@ import MyDashboard from './pages/MyDashboard'
 import ManagerDashboard from './pages/ManagerDashboard'
 import { useAuth } from './context/AuthContext'
 import Employees from './pages/Employees'
-import BulkImport from './pages/BulkImport'
 import EmployeeDetail from './pages/EmployeeDetail'
 import Attendance from './pages/Attendance'
 import CameraLog from './pages/CameraLog'
 import Payroll from './pages/Payroll'
 import Documents from './pages/Documents'
 import Analytics from './pages/Analytics'
-import LLMQuery from './pages/LLMQuery'
 import AuditLogs from './pages/AuditLogs'
 import Attrition from './pages/Attrition'
 import Leaves from './pages/Leaves'
@@ -31,20 +29,15 @@ import Shifts from './pages/Shifts'
 import Punch from './pages/Punch'
 import Kiosk from './pages/Kiosk'
 import Agencies from './pages/Agencies'
-import ContractLabour from './pages/ContractLabour'
 import Reports from './pages/Reports'
 import Organisation from './pages/Organisation'
-import Compliance from './pages/Compliance'
-import Devices from './pages/Devices'
 import Messaging from './pages/Messaging'
 import ShopFloor from './pages/ShopFloor'
 import Timesheets from './pages/Timesheets'
-import Integrations from './pages/Integrations'
 import OAuthConsent from './pages/OAuthConsent'   // AI-3
 import AiInsights from './pages/AiInsights'       // AI-4
 import FactoryDashboard from './pages/FactoryDashboard'
 import Inbox from './pages/Inbox'
-import Workflow from './pages/Workflow'
 import Journeys, { JourneyDetail } from './pages/Journeys'
 import Probation, { ProbationReview, ProbationPerson } from './pages/Probation'
 import Interns, { InternDetail } from './pages/Interns'
@@ -85,21 +78,16 @@ import PayGrades from './pages/PayGrades'
 import SalaryStructures from './pages/SalaryStructures'
 import PayRevisions from './pages/PayRevisions'
 import PayRevision from './pages/PayRevision'
-import SalaryBenchmarks from './pages/SalaryBenchmarks'
 import Surveys from './pages/Surveys'                     // Phase 16 A
 import SurveyAnswer from './pages/SurveyAnswer'
-import SurveysAdmin from './pages/SurveysAdmin'
-import SurveyResults from './pages/SurveyResults'
 import Feed from './pages/Feed'                           // Phase 16 B
 import Awards from './pages/Awards'
 import SsoSettings from './pages/SsoSettings'             // Phase 17 B
 import SsoCallback from './pages/SsoCallback'
 import ReportBuilder from './pages/ReportBuilder'         // Phase 17 D
-import ReportEditor from './pages/ReportEditor'
 import ReportCheck from './pages/ReportCheck'           // 35 A
 import Security from './pages/Security'                   // Phase 17 A
 import Privacy from './pages/Privacy'                     // Phase 17 C
-import PrivacyAdmin from './pages/PrivacyAdmin'
 import Okrs from './pages/Okrs'                           // Phase 15 C
 import OkrDetail from './pages/OkrDetail'
 import Feedback from './pages/Feedback'
@@ -154,6 +142,19 @@ const HRAccessRoles = lazy(() => import('./pages/HRAccessRoles'))   // 28 K
 const SecurityRegisters = lazy(() => import('./pages/SecurityRegisters'))
 const CertificateCheck = lazy(() => import('./pages/CertificateCheck'))
 const AgencyLink = lazy(() => import('./pages/AgencyLink'))
+// big HR pages load when first opened (offline cache size limit)
+const ContractLabour = lazy(() => import('./pages/ContractLabour'))
+const Integrations = lazy(() => import('./pages/Integrations'))
+const Compliance = lazy(() => import('./pages/Compliance'))
+const SalaryBenchmarks = lazy(() => import('./pages/SalaryBenchmarks'))
+const ReportEditor = lazy(() => import('./pages/ReportEditor'))
+const PrivacyAdmin = lazy(() => import('./pages/PrivacyAdmin'))
+const SurveysAdmin = lazy(() => import('./pages/SurveysAdmin'))
+const SurveyResults = lazy(() => import('./pages/SurveyResults'))
+const Devices = lazy(() => import('./pages/Devices'))
+const BulkImport = lazy(() => import('./pages/BulkImport'))
+const LLMQuery = lazy(() => import('./pages/LLMQuery'))
+const Workflow = lazy(() => import('./pages/Workflow'))
 const later = (el) => <Suspense fallback={<LoadingSpinner />}>{el}</Suspense>
 
 /**
@@ -224,10 +225,10 @@ export default function App() {
 
           {/* Organisation-wide — admin only. */}
           <Route path="employees" element={<ProtectedRoute adminOnly><Employees /></ProtectedRoute>} />
-          <Route path="employees/import" element={<ProtectedRoute adminOnly><BulkImport /></ProtectedRoute>} />
+          <Route path="employees/import" element={<ProtectedRoute adminOnly>{later(<BulkImport />)}</ProtectedRoute>} />
           <Route path="employees/:id" element={<ProtectedRoute adminOnly><EmployeeDetail /></ProtectedRoute>} />
           <Route path="analytics" element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
-          <Route path="llm-query" element={<ProtectedRoute adminOnly><LLMQuery /></ProtectedRoute>} />
+          <Route path="llm-query" element={<ProtectedRoute adminOnly>{later(<LLMQuery />)}</ProtectedRoute>} />
           <Route path="ai-insights" element={<ProtectedRoute adminOnly><AiInsights /></ProtectedRoute>} />
           <Route path="attrition" element={<ProtectedRoute adminOnly><Attrition /></ProtectedRoute>} />
           <Route path="audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
@@ -236,30 +237,30 @@ export default function App() {
           <Route path="face-attendance" element={<ProtectedRoute adminOnly><FaceAttendance /></ProtectedRoute>} />
           <Route path="shifts" element={<ProtectedRoute adminOnly><Shifts /></ProtectedRoute>} />
           <Route path="agencies" element={<ProtectedRoute adminOnly><Agencies /></ProtectedRoute>} />
-          <Route path="contract-labour" element={<ProtectedRoute adminOnly><ContractLabour /></ProtectedRoute>} />
+          <Route path="contract-labour" element={<ProtectedRoute adminOnly>{later(<ContractLabour />)}</ProtectedRoute>} />
           <Route path="reports" element={<ProtectedRoute adminOnly><Reports /></ProtectedRoute>} />
           <Route path="organisation" element={<ProtectedRoute adminOnly><Organisation /></ProtectedRoute>} />
-          <Route path="devices" element={<ProtectedRoute adminOnly><Devices /></ProtectedRoute>} />
+          <Route path="devices" element={<ProtectedRoute adminOnly>{later(<Devices />)}</ProtectedRoute>} />
           <Route path="messaging" element={<ProtectedRoute adminOnly><Messaging /></ProtectedRoute>} />
-          <Route path="integrations" element={<ProtectedRoute adminOnly><Integrations /></ProtectedRoute>} />
-          <Route path="report-builder/new" element={<ProtectedRoute adminOnly><ReportEditor /></ProtectedRoute>} />
+          <Route path="integrations" element={<ProtectedRoute adminOnly>{later(<Integrations />)}</ProtectedRoute>} />
+          <Route path="report-builder/new" element={<ProtectedRoute adminOnly>{later(<ReportEditor />)}</ProtectedRoute>} />
           <Route path="report-builder/check/:key" element={<ProtectedRoute adminOnly><ReportCheck /></ProtectedRoute>} />
           <Route path="report-builder" element={<ProtectedRoute roles={['admin', 'manager']}><ReportBuilder /></ProtectedRoute>} />
-          <Route path="report-builder/:id" element={<ProtectedRoute roles={['admin', 'manager']}><ReportEditor /></ProtectedRoute>} />
+          <Route path="report-builder/:id" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<ReportEditor />)}</ProtectedRoute>} />
           <Route path="security" element={<Security />} />
           <Route path="security/controls" element={<ProtectedRoute adminOnly>{later(<SecurityControls />)}</ProtectedRoute>} />{/* 35 B */}
           <Route path="security/registers" element={<ProtectedRoute adminOnly>{later(<SecurityRegisters />)}</ProtectedRoute>} />
           <Route path="settings/roles" element={<ProtectedRoute adminOnly>{later(<HRAccessRoles />)}</ProtectedRoute>} />{/* 28 K */}
-          <Route path="privacy/admin" element={<ProtectedRoute adminOnly><PrivacyAdmin /></ProtectedRoute>} />
+          <Route path="privacy/admin" element={<ProtectedRoute adminOnly>{later(<PrivacyAdmin />)}</ProtectedRoute>} />
           <Route path="privacy" element={<Privacy />} />
           <Route path="sso-settings" element={<ProtectedRoute adminOnly><SsoSettings /></ProtectedRoute>} />
           {/* Managers (their direct reports) and HR. */}
           <Route path="timesheets" element={<ProtectedRoute roles={['admin', 'manager']}><Timesheets /></ProtectedRoute>} />
-          <Route path="compliance" element={<ProtectedRoute roles={['admin', 'manager']}><Compliance /></ProtectedRoute>} />
+          <Route path="compliance" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Compliance />)}</ProtectedRoute>} />
           <Route path="shop-floor" element={<ProtectedRoute roles={['admin', 'manager']}><ShopFloor /></ProtectedRoute>} />
           <Route path="factory" element={<ProtectedRoute roles={['admin', 'manager']}><FactoryDashboard /></ProtectedRoute>} />
           {/* Phase 10 C: stand-ins (managers + HR); reminders and automations (HR) */}
-          <Route path="workflow" element={<ProtectedRoute roles={['admin', 'manager']}><Workflow /></ProtectedRoute>} />
+          <Route path="workflow" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Workflow />)}</ProtectedRoute>} />
           {/* Phase 11 A: journeys. Everyone signed in (my tasks); people / templates / owners by role, checked server-side */}
           <Route path="journeys" element={<Journeys />} />
           <Route path="journeys/:id" element={<JourneyDetail />} />
@@ -328,11 +329,11 @@ export default function App() {
           <Route path="salary-structures" element={<ProtectedRoute adminOnly><SalaryStructures /></ProtectedRoute>} />
           <Route path="pay-revisions" element={<ProtectedRoute roles={['admin', 'manager']}><PayRevisions /></ProtectedRoute>} />
           <Route path="pay-revisions/:id" element={<ProtectedRoute roles={['admin', 'manager']}><PayRevision /></ProtectedRoute>} />
-          <Route path="salary-benchmarks" element={<ProtectedRoute adminOnly><SalaryBenchmarks /></ProtectedRoute>} />
+          <Route path="salary-benchmarks" element={<ProtectedRoute adminOnly>{later(<SalaryBenchmarks />)}</ProtectedRoute>} />
           {/* 34 B: HR; managers who approve a plan open it from the Inbox */}
           <Route path="manpower" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Manpower />)}</ProtectedRoute>} />
-          <Route path="surveys/admin" element={<ProtectedRoute adminOnly><SurveysAdmin /></ProtectedRoute>} />
-          <Route path="surveys/admin/:id" element={<ProtectedRoute adminOnly><SurveyResults /></ProtectedRoute>} />
+          <Route path="surveys/admin" element={<ProtectedRoute adminOnly>{later(<SurveysAdmin />)}</ProtectedRoute>} />
+          <Route path="surveys/admin/:id" element={<ProtectedRoute adminOnly>{later(<SurveyResults />)}</ProtectedRoute>} />
           <Route path="surveys" element={<Surveys />} />
           <Route path="surveys/:id" element={<SurveyAnswer />} />
           <Route path="learning" element={later(<Learning />)} />{/* 34 J */}

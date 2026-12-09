@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Network, Plus, Pencil, Loader2, X, ShieldCheck, IdCard, Flag, ListPlus, BadgeCheck, GraduationCap, Building2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
 import { EXPIRY_TONE } from '../components/IdDocuments'
 import GulfRules, { GULF_COUNTRIES, NATIONALS, gulfRulesBody } from '../components/GulfRules'
 import { errorText, fieldErrors } from '../services/errors'
@@ -61,6 +62,15 @@ function EntityModal({ entity, countries, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
+  const closeRef = useRef(close)
+  closeRef.current = close
+  useEffect(() => {
+    const before = document.activeElement
+    document.getElementById('en-name')?.focus()
+    const onKey = (e) => { if (e.key === 'Escape') closeRef.current() }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
+  }, [])
   const set = (k, v) => { setForm({ ...form, [k]: v }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const setRule = (k, v) => { setForm({ ...form, rules: { ...rules, [k]: v } }); setErrors((er) => ({ ...er, [`rule_${k}`]: undefined, rules: undefined })) }
   const pack = countries.find((c) => c.code === form.country)
@@ -68,9 +78,10 @@ function EntityModal({ entity, countries, onClose }) {
   const weekend = form.weekend_days ?? pack?.weekend ?? []
   const currencies = [...new Set([...countries.map((c) => c.currency).filter(Boolean), ...EXTRA_CURRENCIES])].sort()
   const save = useMutation({
-    mutationFn: (body) => (entity ? api.put(`/api/org/entities/${entity.id}`, body) : api.post('/api/org/entities', body)).then((r) => r.data),
+    mutationFn: (body) => (entity ? api.put(`/api/org/entities/${entity.id}`, body, ifMatch(entity.version)) : api.post('/api/org/entities', body)).then((r) => r.data),
     onSuccess: (e) => { qc.invalidateQueries({ queryKey: ['entities'] }); qc.invalidateQueries({ queryKey: ['shifts'] }); toast.success(`${e.name} saved`); onClose() },
     onError: (e) => {
+      if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['entities'] })
       const r = splitErrors(e, ['name', 'legal_name', 'currency', 'timezone', 'registration', 'weekend_days'], 'Could not save the entity')
       setErrors(r.fields); setError(r.text); focusFirstError()
     },
@@ -109,10 +120,11 @@ function EntityModal({ entity, countries, onClose }) {
   }
   const toggleDay = (d) => set('weekend_days', weekend.includes(d) ? weekend.filter((x) => x !== d) : [...weekend, d].sort())
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="entity-modal-title" className="w-full max-w-lg">
       <form onSubmit={submit} noValidate className="bg-white rounded-2xl shadow-pop w-full max-w-lg p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="entity-modal">
         <div className="flex justify-between items-center gap-3">
-          <h2 className="text-base font-semibold min-w-0 [overflow-wrap:anywhere]">{entity ? `Edit ${entity.name}` : 'New Entity'}</h2>
+          <h2 id="entity-modal-title" className="text-base font-semibold min-w-0 [overflow-wrap:anywhere]">{entity ? `Edit ${entity.name}` : 'New Entity'}</h2>
           <button type="button" onClick={close} aria-label="Close" className="p-1 text-slate-400"><X size={18} /></button>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -179,6 +191,7 @@ function EntityModal({ entity, countries, onClose }) {
           <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
+      </div>
     </div>
   )
 }
@@ -188,8 +201,14 @@ function Entities({ groupHR }) {
   const [editing, setEditing] = useState(null)
   const [division, setDivision] = useState({})          // entity id -> new division name
   const [divErr, setDivErr] = useState({})               // entity id -> message
-  const { data: entities = [], isLoading } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
+  const entQ = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
+  const { data: entities = [], isLoading } = entQ
   const { data: countries = [] } = useQuery({ queryKey: ['countries'], queryFn: () => api.get('/api/org/countries').then((r) => r.data) })
+  const switchDivision = useMutation({
+    mutationFn: (d) => api.put(`/api/org/divisions/${d.id}`, { is_active: !d.is_active }).then((r) => r.data),
+    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['entities'] }); toast.success(`${d.name} ${d.is_active ? 'switched on' : 'switched off'}`) },
+    onError: (e) => toast.error(errorText(e, 'Could not change the division')),
+  })
   const addDivision = useMutation({
     mutationFn: ({ id, name }) => api.post(`/api/org/entities/${id}/divisions`, { name }).then((r) => r.data),
     onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['entities'] }); setDivision({}); toast.success(`Division ${d.name} added`) },
@@ -202,6 +221,7 @@ function Entities({ groupHR }) {
     addDivision.mutate({ id, name: division[id].trim() })
   }
   if (isLoading) return <LoadingSpinner />
+  if (entQ.isError) return <LoadError error={entQ.error} onRetry={entQ.refetch} retrying={entQ.isFetching} fallback="Could not load the entities" testId="entities-load-error" />
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -216,7 +236,7 @@ function Entities({ groupHR }) {
         <div key={e.id} className={`card p-4 space-y-2 ${e.is_active ? '' : 'border-dashed bg-slate-50'}`} data-testid={`entity-${e.id}`}>
           <div className="flex flex-wrap items-center gap-3">
             <p className="font-semibold text-slate-900 flex-1 min-w-0 [overflow-wrap:anywhere]">{e.name}{e.is_default && <span className="ml-2 text-xs text-brand-600">default</span>}
-              {!e.is_active && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">inactive</span>}
+              {!e.is_active && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
               <span className="block text-xs font-normal text-slate-500">{e.legal_name || ''} · {e.country_name} · {e.currency} · {e.timezone} · weekend {e.weekend_days.map((d) => DAYS[d]).join('–') || 'none'}</span>
               {e.factory && <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-medium" data-testid={`factory-${e.id}`}>
                 Factory · overtime ≥ {e.rules.ot_multiplier_min}× · {e.rules.max_daily_hours} h a day, {e.rules.max_weekly_hours} h a week{e.rules.ot_requires_approval ? ' · overtime approved first' : ''}</span>}</p>
@@ -225,7 +245,18 @@ function Entities({ groupHR }) {
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-xs text-slate-500">Divisions:</span>
             {e.divisions.length === 0 && <span className="text-xs text-slate-400">none</span>}
-            {e.divisions.map((d) => <span key={d.id} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs">{d.name}</span>)}
+            {e.divisions.map((d) => (
+              <span key={d.id} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ${d.is_active ? 'bg-slate-100 text-slate-700' : 'border border-dashed border-slate-300 text-slate-400'}`}
+                data-testid={`division-${d.id}`}>
+                {d.name}{!d.is_active && <span className="sr-only sm:not-sr-only"> (Inactive)</span>}
+                {groupHR && (
+                  <button type="button" className="text-[11px] font-medium text-brand-700 hover:underline disabled:opacity-50" disabled={switchDivision.isPending}
+                    aria-label={`${d.is_active ? 'Switch off' : 'Switch on'} ${d.name}`} onClick={() => switchDivision.mutate(d)} data-testid={`division-switch-${d.id}`}>
+                    {d.is_active ? 'Switch Off' : 'Switch On'}
+                  </button>
+                )}
+              </span>
+            ))}
             {groupHR && (
               <form className="flex flex-wrap items-start gap-1" noValidate onSubmit={(ev) => submitDivision(ev, e.id)}>
                 <div className="w-40">
@@ -249,7 +280,8 @@ function Entities({ groupHR }) {
 function HRAccess() {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)        // {employee_id, name, picks: Set("e:1" / "d:3")}
-  const { data: heads = [], isLoading } = useQuery({ queryKey: ['hr-access'], queryFn: () => api.get('/api/org/hr-access').then((r) => r.data) })
+  const headsQ = useQuery({ queryKey: ['hr-access'], queryFn: () => api.get('/api/org/hr-access').then((r) => r.data) })
+  const { data: heads = [], isLoading } = headsQ
   const { data: entities = [] } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
   const save = useMutation({
     mutationFn: ({ id, scopes }) => api.put(`/api/org/hr-access/${id}`, { scopes }).then((r) => r.data),
@@ -265,7 +297,17 @@ function HRAccess() {
     }
     save.mutate({ id: editing.employee_id, scopes })
   }
+  const open = !!editing
+  useEffect(() => {
+    if (!open) return undefined
+    const before = document.activeElement
+    document.querySelector('[data-testid="hr-access-modal"] :is(input:not([disabled]), button)')?.focus()
+    const onKey = (e) => { if (e.key === 'Escape') setEditing(null) }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
+  }, [open])
   if (isLoading) return <LoadingSpinner />
+  if (headsQ.isError) return <LoadError error={headsQ.error} onRetry={headsQ.refetch} retrying={headsQ.isFetching} fallback="Could not load the HR Heads" testId="hr-access-load-error" />
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-500">An HR Head sees everything (Group HR) unless limited here to some entities or divisions; then every screen, report, export and AI answer shows only their people.</p>
@@ -285,9 +327,10 @@ function HRAccess() {
         ))}
       </div>
       {editing && (
-        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setEditing(null)} onKeyDown={(e) => e.key === 'Escape' && setEditing(null)}>
-          <div className="bg-white rounded-2xl shadow-pop w-full max-w-md p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="hr-access-modal">
-            <h2 className="text-base font-semibold [overflow-wrap:anywhere]">What {editing.name} sees</h2>
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setEditing(null)}>
+          <div className="bg-white rounded-2xl shadow-pop w-full max-w-md p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="hr-access-modal"
+            role="dialog" aria-modal="true" aria-labelledby="hr-access-title">
+            <h2 id="hr-access-title" className="text-base font-semibold [overflow-wrap:anywhere]">What {editing.name} sees</h2>
             <p className="text-xs text-slate-500">Nothing ticked = Group HR, every entity.</p>
             {entities.filter((e) => e.is_active || editing.picks.has(`e:${e.id}`)).map((e) => (
               <div key={e.id} className="space-y-1">
@@ -311,8 +354,10 @@ function HRAccess() {
 }
 
 function Nationals() {
-  const { data: rows = [], isLoading } = useQuery({ queryKey: ['nationals'], queryFn: () => api.get('/api/org/nationals').then((r) => r.data) })
+  const q = useQuery({ queryKey: ['nationals'], queryFn: () => api.get('/api/org/nationals').then((r) => r.data) })
+  const { data: rows = [], isLoading } = q
   if (isLoading) return <LoadingSpinner />
+  if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the nationals" testId="nationals-load-error" />
   if (!rows.length) return <div className="card"><EmptyState icon={Flag} title="No Gulf Entities Yet" text="Add a UAE or Saudi entity under Entities & Divisions to track nationals here." /></div>
   return (
     <div className="space-y-3">
@@ -340,7 +385,8 @@ function Nationals() {
 
 function Expiring() {
   const [days, setDays] = useState(90)
-  const { data: rows = [], isLoading } = useQuery({ queryKey: ['expiring', days], queryFn: () => api.get(`/api/org/expiring?days=${days}`).then((r) => r.data) })
+  const q = useQuery({ queryKey: ['expiring', days], queryFn: () => api.get(`/api/org/expiring?days=${days}`).then((r) => r.data) })
+  const { data: rows = [], isLoading } = q
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -349,7 +395,9 @@ function Expiring() {
           {[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}
         </select>
       </div>
-      {isLoading ? <LoadingSpinner /> : rows.length === 0 ? <div className="card"><EmptyState icon={IdCard} title="Nothing Expiring" text={`No staff document expires within ${days} days. Pick a longer window to look further.`} /></div> : (
+      {isLoading ? <LoadingSpinner /> : q.isError
+        ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the expiring documents" testId="expiring-load-error" />
+        : rows.length === 0 ? <div className="card"><EmptyState icon={IdCard} title="Nothing Expiring" text={`No staff document expires within ${days} days. Pick a longer window to look further.`} /></div> : (
         <div className="card overflow-x-auto">
           <table className="min-w-full w-full text-sm" data-testid="expiring-table">
             <thead className="table-head"><tr>{['Employee', 'Document', 'Number', 'Expires', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>

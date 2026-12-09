@@ -9,6 +9,7 @@ import { CameraBadge, CameraProblem } from '../components/CameraStatus'
 import EmployeePick from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import LoadingSpinner from '../components/LoadingSpinner'
+import { splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 
 const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
@@ -62,7 +63,13 @@ function Connection() {
       qc.invalidateQueries({ queryKey: ['face-status'] })
       data.error ? toast.error('Saved, but the model did not answer') : toast.success('Connected to the face model')
     },
-    onError: (e) => toast.error(errorText(e, 'Could not save')),
+    onError: (e) => {
+      // an address the server refuses (a private or metadata address, the masked camera password) shows under it
+      const r = splitErrors(e, ['url', 'camera_url'], 'Could not save')
+      setErrors(r.fields)
+      if (Object.keys(r.fields).length) focusFirstError()
+      else toast.error(r.toast)
+    },
   })
 
   const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
@@ -77,21 +84,23 @@ function Connection() {
       hint="Where the face-attendance model runs (its own server, reached by URL) and its API key. Greyed out when set in the HRMS's .env (FACE_MODEL_URL, FACE_MODEL_API_KEY).">
       <form id="face-conn" noValidate onSubmit={submit} className="grid gap-3 md:grid-cols-2">
         <div className="min-w-0">
-          <label className="label label-req" htmlFor="face-url">Model address</label>
+          <label className="label label-req" htmlFor="face-url">Model Address</label>
           <input id="face-url" className="input" placeholder="http://face-server:5091" value={form.url} onChange={set('url')} inputMode="url"
             disabled={settings?.url_from_env} title={settings?.url_from_env ? "Set by FACE_MODEL_URL in the HRMS's .env" : undefined} {...invalidProps('face-url', errors.url)} />
           <Msg id="face-url" text={errors.url} />
         </div>
         <div className="min-w-0">
-          <label className="label" htmlFor="face-key">API key <span className="font-normal text-slate-400">(API_KEY in the model's .env)</span></label>
+          <label className="label" htmlFor="face-key">API Key <span className="font-normal text-slate-400">(API_KEY in the model's .env)</span></label>
           <input id="face-key" className="input font-mono" type="password" autoComplete="new-password" value={form.api_key} onChange={set('api_key')}
             disabled={settings?.api_key_from_env} title={settings?.api_key_from_env ? "Set by FACE_MODEL_API_KEY in the HRMS's .env" : undefined}
             placeholder={settings?.api_key_set ? `saved ${settings.api_key_hint} — leave empty to keep` : 'not set'} />
         </div>
         <div className="md:col-span-2 min-w-0">
-          <label className="label" htmlFor="face-cam">Default camera <span className="font-normal text-slate-400">(optional; empty = the model's own CAMERA_URL)</span></label>
+          <label className="label" htmlFor="face-cam">Default Camera <span className="font-normal text-slate-400">(optional; empty = the model's own CAMERA_URL)</span></label>
           <input id="face-cam" className="input font-mono" placeholder="rtsp://user:password@192.168.0.141:554/Streaming/Channels/101"
-            value={form.camera_url} onChange={set('camera_url')} />
+            value={form.camera_url} onChange={set('camera_url')} {...invalidProps('face-cam', errors.camera_url)} />
+          <Msg id="face-cam" text={errors.camera_url} />
+          {form.camera_url.includes(':***@') && <p className="text-xs text-slate-500 mt-1">The password is hidden (***): leave it to keep the saved one, or type the full address.</p>}
         </div>
       </form>
       <div className="flex flex-wrap items-center gap-3">
@@ -173,7 +182,10 @@ function Liveness() {
           <label key={mode} className={`rounded-lg border px-3 py-2 text-sm cursor-pointer ${cfg.mode === mode ? 'border-brand-400 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}`}>
             <span className="flex items-center gap-2 font-medium text-slate-900">
               <input type="radio" name="liveness-mode" checked={cfg.mode === mode} disabled={save.isPending}
-                onChange={() => save.mutate({ liveness_mode: mode })} /> {label}
+                onChange={() => {
+                  if (mode === 'off' && !window.confirm('Turn the liveness check off? A photo or a screen held up to a camera would then punch for everyone.')) return
+                  save.mutate({ liveness_mode: mode })
+                }} /> {label}
             </span>
             <span className="block text-xs text-slate-500 mt-0.5">{text}</span>
           </label>
@@ -328,7 +340,7 @@ function CctvCameras() {
                     </button>
                     {c.source !== 'env' && (
                       <button type="button" className="p-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Remove this camera" aria-label={`Remove ${c.name}`}
-                        disabled={remove.isPending} onClick={() => remove.mutate(c.id)}>
+                        disabled={remove.isPending} onClick={() => { if (window.confirm(`Remove the camera ${c.name} from the face model? It stops marking attendance.`)) remove.mutate(c.id) }}>
                         <Trash2 size={15} />
                       </button>
                     )}
@@ -519,8 +531,8 @@ function People() {
       <Section title="Register a Face" hint="3 or more clear photos of one employee: front, slightly left, slightly right. On a phone this opens the camera. Or capture the employee straight from a CCTV camera.">
         <div className="grid gap-3 md:grid-cols-[1fr_auto] items-end">
           <div className="min-w-0">
-            <label className="label label-req">Employee</label>
-            <EmployeePick value={empId} onChange={(e) => setEmpId(e.target.value)} placeholder="Select an employee…"
+            <label className="label label-req" htmlFor="fr-employee">Employee</label>
+            <EmployeePick id="fr-employee" value={empId} onChange={(e) => setEmpId(e.target.value)} placeholder="Select an employee…"
               optionLabel={(e) => `${e.name} · ${e.email}`} />
           </div>
           <div>
@@ -601,7 +613,7 @@ function People() {
                   <td className="text-right">
                     {p.employee_id && (
                       <button type="button" className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Remove this face" aria-label={`Remove the face ${p.label}`}
-                        disabled={remove.isPending} onClick={() => remove.mutate(p.employee_id)}>
+                        disabled={remove.isPending} onClick={() => { if (window.confirm(`Remove ${p.employee?.name || p.label}'s face? They can't punch by face until it is registered again.`)) remove.mutate(p.employee_id) }}>
                         <Trash2 size={15} />
                       </button>
                     )}

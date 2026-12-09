@@ -37,6 +37,8 @@ def env(monkeypatch):
     db.add_all([hr, worker])
     db.commit()
     from app.main import app
+    from app.core.rate_limit import limiter
+    limiter.reset()                                       # 2026-12-08: registrations are limited per address
     who = {"user": hr}
 
     def _db():

@@ -1,9 +1,9 @@
 """
 Go-live Stage 4: health checks (services/monitoring.py).
 
-  GET /health           public, cheap, no personal data: {status: ok|degraded|down, db, version,
-                        scheduler, disk, face_model, time}. 200 for ok / degraded, 503 when the
-                        database cannot be reached. Rate limited lightly (per address).
+  GET /health           public, cheap: {status: ok|degraded|down} only (2026-12-08 sweep: the version,
+                        backups, disk and face model are in /details). 200 for ok / degraded, 503 when
+                        the database cannot be reached. Rate limited lightly (per address).
   GET /health/details   HR: every scheduled job's heartbeat, recent server errors, the disk, counts
 """
 from fastapi import APIRouter, Depends, Request
@@ -24,8 +24,8 @@ HEALTH_RATE_LIMIT = "60/minute"
 @router.get("")
 @limiter.limit(HEALTH_RATE_LIMIT)
 def health(request: Request):
-    body = monitoring.health()
-    return JSONResponse(body, status_code=503 if body["status"] == "down" else 200,
+    status = monitoring.health()["status"]
+    return JSONResponse({"status": status}, status_code=503 if status == "down" else 200,
                         headers={"Cache-Control": "no-store"})
 
 

@@ -85,6 +85,70 @@ class RequestIdMiddleware:
             request_id_var.reset(token)
 
 
+_NON_FINITE_KEY = re.compile(rb'"([^"\\]{1,80})"\s*:\s*(?:-?Infinity|NaN)\b')
+
+
+class _NonFinite(ValueError):
+    pass
+
+
+def _refuse_constant(name):
+    raise _NonFinite(name)
+
+
+def non_finite_field(body: bytes) -> str | None:
+    """The field holding a bare NaN / Infinity in a JSON body ("" if not found by name), else None."""
+    if b"NaN" not in body and b"Infinity" not in body:
+        return None
+    import json
+    try:
+        json.loads(body, parse_constant=_refuse_constant)
+    except _NonFinite:
+        m = _NON_FINITE_KEY.search(body)
+        return m.group(1).decode("utf-8", "replace") if m else ""
+    except ValueError:
+        return None
+    return None
+
+
+class NonFiniteJsonGuard:
+    """Python's JSON reader takes NaN / Infinity, which then break every response: refuse them with a 422."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
+            return await self.app(scope, receive, send)
+        ctype = dict(scope.get("headers") or []).get(b"content-type", b"").lower()
+        if b"json" not in ctype:
+            return await self.app(scope, receive, send)
+        chunks, more = [], True
+        while more:
+            msg = await receive()
+            if msg["type"] != "http.request":
+                return await self.app(scope, receive, send)
+            chunks.append(msg.get("body", b""))
+            more = msg.get("more_body", False)
+        body = b"".join(chunks)
+        field = non_finite_field(body)
+        if field is not None:
+            words = "Enter a real number (NaN and Infinity are not allowed)"
+            resp = problem(Request(scope), 422, [{"loc": ["body", *([field] if field else [])], "msg": words,
+                                                  "type": "value_error"}], "validation_error",
+                           errors=[{"field": field or None, "message": words}])
+            return await resp(scope, receive, send)
+        done = False
+
+        async def replay():
+            nonlocal done
+            if not done:
+                done = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+        await self.app(scope, replay, send)
+
+
 def _code_for(status: int, detail) -> str:
     text = (detail if isinstance(detail, str) else (detail or {}).get("message", "") if isinstance(detail, dict) else "")
     for start, code in DETAIL_CODES.items():
@@ -142,6 +206,14 @@ def known_db_error(exc: Exception) -> tuple[int, str, str] | None:
         return 400, "bad_characters", "The request has a character that is not allowed (NUL)."
     if getattr(getattr(exc, "orig", None), "pgcode", None) == "22001" or "value too long" in text:   # 37 B3
         return 422, "too_long", "A value is longer than allowed. Shorten it and try again."
+    from sqlalchemy.exc import DBAPIError
+    pgcode = getattr(getattr(exc, "orig", None), "pgcode", None) if isinstance(exc, DBAPIError) else None
+    if pgcode == "22003":                                  # a number too large for its column
+        return 422, "out_of_range", "A number is too large. Check the numbers and try again."
+    if pgcode in ("22P02", "22007", "22008"):              # e.g. NaN in a JSON value, a bad date
+        return 422, "bad_value", "A value is not in the right format. Check it and try again."
+    if pgcode in ("2201W", "2201X"):                       # a negative page size or offset
+        return 422, "bad_paging", "The page size and offset must be 0 or more."
     if isinstance(exc, IntegrityError):
         pg = getattr(exc.orig, "pgcode", None) or next((c for k, c in _SQLITE.items() if f"{k} constraint" in text), None)
         return _DB_REFUSED.get(pg)
@@ -162,7 +234,9 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        return problem(request, 422, jsonable_encoder(exc.errors()), "validation_error", errors=_field_errors(exc))
+        # 2026-12-08 sweep: never echo what was sent (a password, a token); nothing reads it
+        items = [{k: v for k, v in e.items() if k != "input"} if isinstance(e, dict) else e for e in exc.errors()]
+        return problem(request, 422, jsonable_encoder(items), "validation_error", errors=_field_errors(exc))
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception):

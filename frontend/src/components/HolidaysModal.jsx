@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import EmptyState from './EmptyState'
+import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
 import { FormError, splitErrors } from './expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
@@ -28,12 +29,18 @@ export default function HolidaysModal({ onClose }) {
   const close = () => { if (confirmDiscard(dirty)) onClose() }
 
   useEffect(() => {
+    // focus moves into the dialog, and back to what opened it on close
+    const opener = document.activeElement
+    document.getElementById('hol-date')?.focus()
+    return () => { if (opener && typeof opener.focus === 'function') opener.focus() }
+  }, [])
+  useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') close() }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   })
 
-  const { data: holidays = [], isLoading } = useQuery({
+  const { data: holidays = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['holidays', year],
     queryFn: () => api.get(`/api/holidays?year=${year}`).then((r) => r.data),
   })
@@ -62,6 +69,10 @@ export default function HolidaysModal({ onClose }) {
     onSuccess: () => { refresh(); toast.success('Holiday removed') },
     onError: (e) => toast.error(errorText(e, 'Could not remove the holiday')),
   })
+  const removeOne = (h) => {
+    const when = new Date(`${h.date}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+    if (window.confirm(`Remove ${h.name} (${when})? Everyone it covers is judged again for that day.`)) remove.mutate(h.id)
+  }
 
   const set = (k) => (e) => { setDraft({ ...draft, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const submit = (e) => {
@@ -94,13 +105,15 @@ export default function HolidaysModal({ onClose }) {
               className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"><ChevronRight size={15} /></button>
           </div>
 
-          {isLoading ? <LoadingSpinner size="sm" /> : holidays.length === 0 ? (
+          {isLoading ? <LoadingSpinner size="sm" /> : isError ? (
+            <LoadError error={error} onRetry={refetch} retrying={isFetching} compact testId="holidays-load-error" />
+          ) : holidays.length === 0 ? (
             <EmptyState icon={CalendarDays} title={`No Holidays in ${year} Yet`} text="Add one below." compact />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-full text-sm">
                 <thead className="table-head">
-                  <tr>{['Date', 'Holiday', 'Applies to', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr>
+                  <tr>{['Date', 'Holiday', 'Applies To', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {holidays.map((h) => (
@@ -109,9 +122,9 @@ export default function HolidaysModal({ onClose }) {
                         {new Date(`${h.date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
                       </td>
                       <td className="px-3 py-2 font-medium text-slate-900 max-w-[14rem] [overflow-wrap:anywhere]">{h.name}</td>
-                      <td className="px-3 py-2 text-slate-600 max-w-[10rem] truncate" title={h.location || 'All offices'}>{h.location || 'All offices'}</td>
+                      <td className="px-3 py-2 text-slate-600 max-w-[10rem] truncate" title={h.location || 'All Offices'}>{h.location || 'All Offices'}</td>
                       <td className="px-3 py-2 text-right">
-                        <button type="button" onClick={() => remove.mutate(h.id)} disabled={remove.isPending}
+                        <button type="button" onClick={() => removeOne(h)} disabled={remove.isPending}
                           className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50" title="Remove" aria-label={`Remove ${h.name}`}>
                           <Trash2 size={15} />
                         </button>
@@ -137,9 +150,9 @@ export default function HolidaysModal({ onClose }) {
               <Msg id="hol-name" text={errors.name} />
             </div>
             <div className="min-w-0">
-              <label htmlFor="hol-loc" className="label">Applies to</label>
+              <label htmlFor="hol-loc" className="label">Applies To</label>
               <select id="hol-loc" value={draft.location_id} onChange={set('location_id')} className="input" {...invalidProps('hol-loc', errors.location_id)}>
-                <option value="">All offices</option>
+                <option value="">All Offices</option>
                 {locations.filter((l) => l.is_active).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
               <Msg id="hol-loc" text={errors.location_id} />

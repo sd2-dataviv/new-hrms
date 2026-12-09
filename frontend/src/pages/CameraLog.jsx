@@ -45,8 +45,12 @@ function Photo({ id }) {
 }
 
 function csv(rows, date) {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const lines = [['Date', 'Employee', 'Email', 'Time', 'Device', 'What it did', 'Face score', 'Flagged'].map(esc).join(',')]
+  // a cell a spreadsheet would run as a formula (= + - @ tab CR) gets a leading ' (as services/excel.py csv_safe)
+  const esc = (v) => {
+    const t = String(v ?? '')
+    return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`
+  }
+  const lines = [['Date', 'Employee', 'Email', 'Time', 'Device', 'What It Did', 'Face Score', 'Flagged'].map(esc).join(',')]
   rows.forEach((r) => r.sightings.forEach((s) => lines.push([date, r.name, r.email, s.time, s.device?.name,
     (OUTCOME[s.outcome] || [s.label])[0], s.face_score != null ? s.face_score.toFixed(2) : '', s.flagged ? s.flag_reason || 'yes' : '']
     .map(esc).join(','))))

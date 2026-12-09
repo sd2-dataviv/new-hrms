@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Save, Check, X, Ban, Plus, Pencil, RefreshCw, Users, Download, Upload, Send, Trash2, UserPlus, FileText, HeartPulse, ClipboardList, BarChart3 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import { money, currencySymbol } from '../services/money'
 import { errorText } from '../services/errors'
 import LoadError from './LoadError'
@@ -445,10 +445,10 @@ function PlanForm({ plan, companies, currency, onDone }) {
       }
       for (const k of ['insurer', 'policy_no', 'tpa_name', 'tpa_helpline', 'claim_url']) body[k] = f[k].trim() || null
       if (companies.length > 1) body.entity_id = f.entity_id ? Number(f.entity_id) : null
-      return (plan ? api.put(`/api/benefits/plans/${plan.id}`, body) : api.post('/api/benefits/plans', body)).then((r) => r.data)
+      return (plan ? api.put(`/api/benefits/plans/${plan.id}`, body, ifMatch(plan.version)) : api.post('/api/benefits/plans', body)).then((r) => r.data)
     },
     onSuccess: (p) => { refreshAll(qc); toast.success(`${p.name} saved`); onDone() },
-    onError: (e) => { setErrs(splitErrors(e, (k) => SHOWN.has(k), 'Could not save the plan')); focusFirstError() },
+    onError: (e) => { if (e?.response?.status === 412) refreshAll(qc); setErrs(splitErrors(e, (k) => SHOWN.has(k), 'Could not save the plan')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()

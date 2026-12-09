@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 
-from app.core.config import settings
+from app.core.config import CORS_FIXED_ORIGINS, settings
 from app.core.rate_limit import limiter
 
 from app.routers import analytics, attendance, auth, audit, documents, employees, hr_policies, leaves, llm, payroll, reviews, platform_sso
@@ -13,6 +13,7 @@ from app.routers import holidays, locations, shifts, corrections, timesheets, ti
 from app.routers import compliance, overtime, gulf, devices, adms, messaging, shopfloor, imports, integrations, public_api, factory
 from app.routers import inbox, custom_fields  # noqa: E402  Phase 10 B
 from app.routers import workflow  # noqa: E402  Phase 10 C
+from app.routers import leave_types as leave_types_router  # noqa: E402  38 A
 from app.routers import journeys  # noqa: E402  Phase 11 A
 from app.routers import candidates  # noqa: E402  Phase 11 B
 from app.routers import app_info  # noqa: E402  34 E2
@@ -61,6 +62,9 @@ async def lifespan(app: FastAPI):
     gc.collect()
     gc.freeze()                                 # what startup loaded is never scanned again
     gc.set_threshold(50_000, 10, 10)
+    if settings.is_production and not (settings.PUBLIC_APP_URL or "").strip():
+        print("[SECURITY] PUBLIC_APP_URL is not set: links in messages use only an address CORS allows "
+              "(CORS_ORIGIN_REGEX). Set PUBLIC_APP_URL to the address people open, e.g. https://hrms.example.com")
     start_scheduler()
     # Run the MCP session-manager lifespan alongside the scheduler so the
     # mounted /mcp app is fully initialised.
@@ -84,20 +88,16 @@ from app.core.idempotency import IdempotencyMiddleware  # noqa: E402
 
 app_errors.install(app)
 app.add_exception_handler(RateLimitExceeded, app_errors.rate_limited)
-# Middleware order (the last added runs first): request id -> CORS -> idempotency -> the app
+# Middleware order (the last added runs first): request id -> CORS -> NaN guard -> idempotency -> the app
 from app.core.plan_gate import PlanGateMiddleware  # noqa: E402  34 D: cloud plan (no-op standalone)
 app.add_middleware(PlanGateMiddleware)
 app.add_middleware(IdempotencyMiddleware)
+app.add_middleware(app_errors.NonFiniteJsonGuard)   # NaN / Infinity in JSON bodies are a 422
 
 app.add_middleware(
     CORSMiddleware,
 
-    allow_origins=[
-        "http://192.168.0.84:5175",   # LAN access (primary)
-        "http://localhost:5175",      # from the server itself
-        "http://localhost:5173",      # vite dev server fallback ports
-        "http://localhost:5174",
-    ],
+    allow_origins=list(CORS_FIXED_ORIGINS),     # LAN access, the server itself, vite dev ports (core/config.py)
     # The frontend calls the backend on whichever host served it, so any
     # localhost / private-LAN origin must be accepted — not one hard-coded IP.
     allow_origin_regex=settings.CORS_ORIGIN_REGEX,
@@ -105,7 +105,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # The browser may read these on cross-origin calls (the reference shown on errors, edit versions, ...)
-    expose_headers=["X-Request-ID", "ETag", "Retry-After", "Content-Disposition", "Idempotency-Replayed", "X-Reason"],
+    expose_headers=["X-Request-ID", "ETag", "Retry-After", "Content-Disposition", "Idempotency-Replayed", "X-Reason",
+                    "X-Total-Count"],
 )
 app.add_middleware(app_errors.RequestIdMiddleware)
 from app.services.recruit_core import RememberBase  # noqa: E402  29: link address without PUBLIC_APP_URL
@@ -178,6 +179,10 @@ from app.routers import hr_access_roles as hr_access_roles_router  # noqa: E402 
 app.include_router(hr_access_roles_router.router, prefix="/api")
 from app.routers import contract_labour as contract_labour_router  # noqa: E402  36
 app.include_router(contract_labour_router.router, prefix="/api")
+from app.routers import contract_wages as contract_wages_router  # noqa: E402  36 C
+app.include_router(contract_wages_router.router, prefix="/api")
+from app.routers import contract_registers as contract_registers_router  # noqa: E402  36 D
+app.include_router(contract_registers_router.router, prefix="/api")
 app.include_router(payroll.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
@@ -187,6 +192,7 @@ app.include_router(analytics_me.router, prefix="/api")
 app.include_router(llm.router, prefix="/api")
 app.include_router(audit.router, prefix="/api")
 app.include_router(alerts.router, prefix="/api")
+app.include_router(leave_types_router.router, prefix="/api")   # 38 A: before /leaves/{id}
 app.include_router(leaves.router,       prefix="/api")
 app.include_router(hr_policies.router,  prefix="/api")
 app.include_router(reviews.router,      prefix="/api")
@@ -287,6 +293,8 @@ class _McpNoSlash:
 
 
 app.add_middleware(_McpNoSlash)
+from app.services.mcp_oauth import RegisterLimit  # noqa: E402  2026-12-08: app registrations per address
+app.add_middleware(RegisterLimit)
 
 
 @app.get("/")

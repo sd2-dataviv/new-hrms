@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_pay_hr
+from app.core.params import Month, Year
 from app.models.advance import SalaryAdvance
 from app.models.employee import Employee
 from app.services import salary_advances as svc
@@ -100,7 +101,7 @@ def outstanding(db: Session = Depends(get_db), current_user: Employee = Depends(
 
 
 @router.get("/not-computed")
-def not_computed(year: int, month: int, db: Session = Depends(get_db),
+def not_computed(year: Year, month: Month, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):
     return svc.not_computed(db, year, month)
 

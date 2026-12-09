@@ -270,7 +270,7 @@ def test_duplicate_holiday_rejected(db, admin):
     holidays_router.create_holiday(payload, request=None, db=db, current_user=admin)
     with pytest.raises(HTTPException) as exc:
         holidays_router.create_holiday(payload, request=None, db=db, current_user=admin)
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 422          # a field error under the date
 
 
 def test_removing_a_holiday_restores_the_normal_status(db, admin, clock):

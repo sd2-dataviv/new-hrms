@@ -96,8 +96,8 @@ def dashboard(
 
 @fast_get(router, "/productivity")
 def productivity(
-    month: int = None,
-    year: int = None,
+    month: int = Query(None, ge=1, le=12),
+    year: int = Query(None, ge=2000, le=2100),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(ANALYTICS_ORG_READ)),
 ):

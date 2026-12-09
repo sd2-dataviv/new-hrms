@@ -1,8 +1,8 @@
 // Roadmap 29: HR makes a vacancy in the form, opens and posts it (manual kit with a tracked link); a candidate
 // applies on the careers page with a phone code and a resume; HR shortlists, opens interview times, sends the
 // booking link; the candidate books; HR scores the interview and selects (a joiner); reports; agency link.
-import { test, expect, apiAs } from './fixtures.js'
-import { ENTITY, CAROL, tag, newPhone, dayAfter, resumeFile, closeVacancy, applicantCode, lastLogId, pathOf } from './recruit.js'
+import { test, expect, apiAs, dbValue } from './fixtures.js'
+import { ENTITY, CAROL, tag, newPhone, dayAfter, resumeFile, closeVacancy, freeDay, applicantCode, lastLogId, pathOf } from './recruit.js'
 
 const TAG = tag()
 const TITLE = `CNC Operator ${TAG}`
@@ -198,7 +198,7 @@ test('the match score counts the resume read in the background', async ({ page, 
 })
 
 test('HR: interview times in bulk, then the booking link is sent', async ({ page, loginAs }) => {
-  s.day = dayAfter(1)
+  s.day = freeDay()
   await loginAs('admin', `/hiring/interviews/slots?vacancy=${s.vacancyId}`)
   await expect(page.getByTestId('slots-page')).toBeVisible()
   await expect(page.getByTestId('slots-round')).toContainText('Trade test')
@@ -237,9 +237,11 @@ test('the candidate books a time on the public booking page', async ({ browser }
 })
 
 test('HR: the agenda shows the interview; the scorecard is submitted; the panel shows the scores', async ({ page, loginAs }) => {
+  // the scorecard opens once the interview has started (QA-27): it starts now
+  dbValue(`UPDATE interviews SET starts_at = (now() at time zone 'utc') - interval '5 minutes' WHERE status = 'scheduled' AND application_id = ${s.applicationId}`)
   await loginAs('admin', '/hiring/interviews')
   await expect(page.getByTestId('interviews-page')).toBeVisible()
-  await page.getByTestId('interviews-from').fill(s.day)
+  await page.getByTestId('interviews-from').fill(dayAfter(-1))
   await page.getByTestId('interviews-to').fill(s.day)
   const row = page.getByTestId('interview-row').filter({ hasText: NAME })
   await expect(row).toBeVisible()

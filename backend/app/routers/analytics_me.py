@@ -83,12 +83,22 @@ def _metrics(logs) -> dict:
     }
 
 
+def _today(db: Session, user: Employee) -> date:
+    from app.services import location_service
+    return location_service.now_in(location_service.timezone_for(db, user)).date()
+
+
 def _leave_utilisation(db: Session, employee_id: int, year: int) -> dict:
-    balances = (
-        db.query(LeaveBalance)
+    from app.services import leave_types
+    cat = leave_types.catalog(db)
+    balances = [
+        b for b in db.query(LeaveBalance)
         .filter(LeaveBalance.employee_id == employee_id, LeaveBalance.year == year)
         .all()
-    )
+        # a switched-off type counts only while it still has days or use
+        if (cat.get(b.leave_type) is None or cat[b.leave_type].active or (b.used_days or 0) > 0
+            or (b.lop_days or 0) > 0 or (b.total_days or 0) > 0)
+    ]
     total = sum(b.total_days or 0 for b in balances)
     used = sum(b.used_days or 0 for b in balances)
     lop = sum(b.lop_days or 0 for b in balances)
@@ -104,6 +114,7 @@ def _leave_utilisation(db: Session, employee_id: int, year: int) -> dict:
                 "total": b.total_days or 0,
                 "used": b.used_days or 0,
                 "remaining": max((b.total_days or 0) - (b.used_days or 0), 0),
+                "active": cat.get(b.leave_type) is None or cat[b.leave_type].active,
             }
             for b in balances
         ],
@@ -119,7 +130,7 @@ def my_summary(
     current_user: Employee = Depends(get_current_user),
 ):
     """Headline figures for the employee dashboard — current month."""
-    today = date.today()
+    today = _today(db, current_user)
     logs = _month_logs(db, current_user.id, today.month, today.year)
     metrics = _metrics(logs)
 
@@ -202,7 +213,7 @@ def my_attendance(
     current_user: Employee = Depends(get_current_user),
 ):
     """Day-by-day attendance for one month, plus that month's totals."""
-    today = date.today()
+    today = _today(db, current_user)
     month = month or today.month
     year = year or today.year
 
@@ -248,7 +259,7 @@ def my_trend(
     current_user: Employee = Depends(get_current_user),
 ):
     """Month-by-month performance series — the employee's own history only."""
-    today = date.today()
+    today = _today(db, current_user)
     series = []
 
     # Walk backwards from the current month.
@@ -289,7 +300,7 @@ def my_leave(
     current_user: Employee = Depends(get_current_user),
 ):
     """Leave balance, utilisation and this employee's own request history."""
-    year = year or date.today().year
+    year = year or _today(db, current_user).year
 
     requests = (
         db.query(LeaveRequest)

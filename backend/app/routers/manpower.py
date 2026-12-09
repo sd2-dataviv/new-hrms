@@ -146,6 +146,19 @@ def delete_plan(pid: int, db: Session = Depends(get_db), user: Employee = Depend
     return {"ok": True}
 
 
+@router.post("/plans/{pid}/import")         # before /{action}, which would take "import"
+async def import_plan(pid: int, file: UploadFile = File(...), db: Session = Depends(get_db),
+                      user: Employee = Depends(require_admin)):
+    data = await file.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        raise HTTPException(413, "The file is over 5 MB")
+    if not data.startswith(b"PK\x03\x04"):          # an .xlsx is a zip
+        raise svc.err("file", "Not an Excel file (.xlsx)")
+    p = svc.get_plan(db, pid)
+    out = svc.import_xlsx(db, user, p, data)
+    return {**out, "plan": svc.plan_view(db, p, user=user)}
+
+
 @router.post("/plans/{pid}/{action}")
 def act_plan(pid: int, action: Literal["submit", "recall", "revise", "approve", "reject"],
              body: Optional[NoteIn] = None, db: Session = Depends(get_db),
@@ -167,17 +180,6 @@ def export_plan(pid: int, db: Session = Depends(get_db), user: Employee = Depend
     name = f"headcount_plan_{p.fy_start}_v{p.version}.xlsx"
     return Response(svc.export_xlsx(db, p), media_type=excel.XLSX,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
-
-
-@router.post("/plans/{pid}/import")
-async def import_plan(pid: int, file: UploadFile = File(...), db: Session = Depends(get_db),
-                      user: Employee = Depends(require_admin)):
-    data = await file.read()
-    if len(data) > MAX_FILE:
-        raise HTTPException(413, "The file is over 5 MB")
-    p = svc.get_plan(db, pid)
-    out = svc.import_xlsx(db, user, p, data)
-    return {**out, "plan": svc.plan_view(db, p, user=user)}
 
 
 def _no_pay(out: dict) -> dict:

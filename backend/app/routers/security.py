@@ -19,8 +19,10 @@ from jwt import PyJWTError as JWTError
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import ensure_may_manage_hr_access, get_current_user, require_admin
+from app.core.rate_limit import limiter
 from app.core.security import decode_token, verify_password
 from app.models.employee import Employee
 from app.models.refresh_token import RefreshToken
@@ -142,12 +144,15 @@ def _mfa_out(db: Session, emp: Employee) -> dict:
             "recovery_codes_left": mfa.codes_left(db, emp) if enabled else 0}
 
 
-def _reauth(db: Session, emp: Employee, body: ReauthBody) -> None:
-    """Turning MFA off or getting new codes asks for the password (or a code) again."""
+def _reauth(db: Session, emp: Employee, body: ReauthBody, request: Request | None = None) -> None:
+    """Turning MFA off or getting new codes asks for the password (or a code) again. 2026-12-08: a wrong
+    one counts towards the sign-in lock, and a locked account is refused."""
+    mfa._recheck_guard(db, emp, request)
     if body.password and verify_password(body.password, emp.hashed_password):
         return
-    if body.code and mfa.check(db, emp, code=body.code):
+    if body.code and mfa.check(db, emp, code=body.code, request=request, count=False):
         return
+    mfa.recheck_failed(db, emp, request, "wrong_code" if body.code and not body.password else "wrong_password")
     field = "code" if body.code and not body.password else "password"
     raise login_security._err(field, "That is not right. Enter your current password." if field == "password"
                               else "That code is not right.")
@@ -191,6 +196,7 @@ def my_mfa_setup_confirm(body: CodeBody, request: Request, db: Session = Depends
 
 
 @router.post("/mfa/disable")
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
 def my_mfa_disable(body: ReauthBody, request: Request, db: Session = Depends(get_db),
                    me: Employee = Depends(get_current_user)):
     if not mfa.is_enabled(db, me):
@@ -198,7 +204,7 @@ def my_mfa_disable(body: ReauthBody, request: Request, db: Session = Depends(get
     if login_security.requirement(db, me)["required"]:
         raise HTTPException(409, "Two-step sign-in is required for HR accounts, so it can't be turned off. "
                                  "To move it to a new phone, ask another HR person to reset it.")
-    _reauth(db, me, body)
+    _reauth(db, me, body, request)
     mfa.turn_off(db, me)
     db.commit()
     log_action(db, "mfa_disabled", me.id, {}, request=request, resource_type="employee", resource_id=me.id)
@@ -206,12 +212,13 @@ def my_mfa_disable(body: ReauthBody, request: Request, db: Session = Depends(get
 
 
 @router.post("/mfa/recovery-codes")
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
 def my_new_recovery_codes(body: ReauthBody, request: Request, db: Session = Depends(get_db),
                           me: Employee = Depends(get_current_user)):
     """Ten new codes; the old ones stop working."""
     if not mfa.is_enabled(db, me):
         raise HTTPException(409, "Two-step sign-in is not on.")
-    _reauth(db, me, body)
+    _reauth(db, me, body, request)
     codes = mfa.new_recovery_codes(db, me)
     db.commit()
     log_action(db, "mfa_recovery_codes_regenerated", me.id, {}, request=request,
@@ -250,6 +257,7 @@ def my_code_enable(request: Request, db: Session = Depends(get_db), me: Employee
 
 
 @router.post("/mfa/{method}/disable")
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
 def my_method_disable(method: str, body: ReauthBody, request: Request, db: Session = Depends(get_db),
                       me: Employee = Depends(get_current_user)):
     """Remove one way (app / code), with the password again. The last way off = two-step sign-in off."""
@@ -258,7 +266,7 @@ def my_method_disable(method: str, body: ReauthBody, request: Request, db: Sessi
     if method not in mfa.methods(db, me):
         raise HTTPException(409, "That way is not set up.")
     _keeps_requirement(db, me, method)
-    _reauth(db, me, body)
+    _reauth(db, me, body, request)
     mfa.turn_off_method(db, me, method)
     db.commit()
     log_action(db, "mfa_disabled", me.id, {"method": method}, request=request, resource_type="employee", resource_id=me.id)

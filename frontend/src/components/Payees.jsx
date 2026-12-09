@@ -185,10 +185,19 @@ function BillRow({ b, payee, onEdit }) {
   const [reason, setReason] = useState('')
   const [cancelError, setCancelError] = useState('')
   const [opening, setOpening] = useState(false)
+  const [overriding, setOverriding] = useState(false)
+  const [why, setWhy] = useState('')
+  const [whyError, setWhyError] = useState('')
+  const cp = b.compliance
+  const lacking = !!cp && cp.missing.length > 0 && !b.compliance_override
   const approve = useMutation({
-    mutationFn: () => api.post(`/api/payees/bills/${b.id}/approve`).then((r) => r.data),
-    onSuccess: () => { refreshAll(qc); toast.success(`Bill ${b.number} approved`) },
-    onError: (e) => toast.error(e?.response?.status === 403 ? 'Another person approves a bill' : errorText(e, 'Could not approve the bill')),
+    mutationFn: (reason) => api.post(`/api/payees/bills/${b.id}/approve`, reason ? { compliance_reason: reason } : undefined).then((r) => r.data),
+    onSuccess: () => { setOverriding(false); setWhy(''); refreshAll(qc); toast.success(`Bill ${b.number} approved`) },
+    onError: (e) => {
+      const r = splitErrors(e, ['compliance_reason'], 'Could not approve the bill')
+      if (overriding) setWhyError(r.fields.compliance_reason || r.toast)
+      else toast.error(e?.response?.status === 403 ? errorText(e, 'Another person approves a bill') : r.toast)
+    },
   })
   const cancel = useMutation({
     mutationFn: () => api.post(`/api/payees/bills/${b.id}/cancel`, { reason: reason.trim() || null }).then((r) => r.data),
@@ -248,7 +257,8 @@ function BillRow({ b, payee, onEdit }) {
         </td>
         <td className={`${td} text-end whitespace-nowrap`}>
           {b.can_approve && (
-            <button type="button" className="btn-primary text-xs me-1" disabled={busy} onClick={() => approve.mutate()} aria-label={`Approve bill ${b.number}`} data-testid={`payee-bill-approve-${b.id}`}>
+            <button type="button" className="btn-primary text-xs me-1" disabled={busy || overriding} aria-label={`Approve bill ${b.number}`} data-testid={`payee-bill-approve-${b.id}`}
+              onClick={() => { if (lacking) { setWhyError(''); setOverriding(true) } else approve.mutate() }} aria-expanded={lacking ? overriding : undefined}>
               {approve.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Approve</button>
           )}
           {b.status === 'draft' && (
@@ -268,7 +278,7 @@ function BillRow({ b, payee, onEdit }) {
           )}
         </td>
       </tr>
-      {(w.text || ac || b.note) && (
+      {(w.text || ac || b.note || (cp && cp.missing.length > 0) || b.compliance_override) && (
         <tr className="!border-t-0">
           <td colSpan={9} className="px-3 pb-2 pt-0 text-xs text-slate-500 space-y-0.5">
             {w.text && <p className="break-words">TDS: {w.text}{w.section_code ? ` · section code ${w.section_code}${OLD_SECTION[w.section_code] ? ` (was ${OLD_SECTION[w.section_code]})` : ''}` : ''}</p>}
@@ -281,7 +291,35 @@ function BillRow({ b, payee, onEdit }) {
                 {ac.expected != null && !ac.service_charge_pct && ac.flag && <span className="block font-normal text-slate-500">No service charge is set for this agency (Agencies → edit).</span>}
               </p>
             )}
+            {cp && cp.missing.length > 0 && (
+              <p className={b.compliance_override ? 'text-amber-800' : 'text-red-700 font-medium'} data-testid={`payee-bill-compliance-${b.id}`}>
+                <AlertTriangle size={12} className="inline me-1 -mt-0.5" aria-hidden="true" />
+                Compliance ({cp.label}): missing {cp.missing.join(', ')}. Check them under Contract Labour → Wages and Compliance → Challans.
+              </p>
+            )}
+            {b.compliance_override && (
+              <p className="text-amber-800" data-testid={`payee-bill-override-${b.id}`}>Approved anyway by {b.compliance_override.by_name}: {b.compliance_override.reason}</p>
+            )}
             {b.note && <p className="break-words">{b.note}</p>}
+          </td>
+        </tr>
+      )}
+      {overriding && lacking && b.can_approve && (
+        <tr>
+          <td colSpan={9} className="px-3 pb-3">
+            <form className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2" aria-label={`Approve bill ${b.number} with compliance missing`} noValidate
+              onSubmit={(e) => { e.preventDefault(); if (why.trim().length < 5) { setWhyError('Say why it is approved anyway (5 characters or more)'); return } setWhyError(''); approve.mutate(why.trim()) }}>
+              <p className="text-sm text-amber-900">Compliance for {cp.label} is missing ({cp.missing.join(', ')}). Only the HR Head (Full HR) can approve this bill anyway; the reason is kept in the log.</p>
+              <label className="label" htmlFor={`pb-why-${b.id}`}>Why approve it anyway?</label>
+              <input id={`pb-why-${b.id}`} className="input" maxLength={300} value={why} disabled={approve.isPending} aria-invalid={whyError ? true : undefined}
+                aria-describedby={whyError ? `pb-why-${b.id}-error` : undefined} onChange={(e) => { setWhy(e.target.value); setWhyError('') }} data-testid={`payee-bill-why-${b.id}`} />
+              {whyError && <p id={`pb-why-${b.id}-error`} className="field-error" role="alert">{whyError}</p>}
+              <div className="flex flex-wrap gap-2 justify-end">
+                <button type="button" className="btn-secondary text-xs" onClick={() => setOverriding(false)} disabled={approve.isPending}>Back</button>
+                <button type="submit" className="btn-primary text-xs" disabled={approve.isPending} data-testid={`payee-bill-approve-anyway-${b.id}`}>
+                  {approve.isPending ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Approve Anyway</button>
+              </div>
+            </form>
           </td>
         </tr>
       )}
@@ -492,7 +530,7 @@ function PayeeList() {
             <tbody className="divide-y divide-slate-100">
               {list.data.map((p) => (
                 <Fragment key={p.id}>
-                  <tr className={p.is_active ? '' : 'opacity-60'} data-testid={`payee-${p.id}`}>
+                  <tr className={p.is_active ? '' : 'is-off'} data-testid={`payee-${p.id}`}>
                     <td className={td}>
                       <span className="font-medium text-slate-900 break-words">{p.name}</span>
                       <span className={`ms-1 text-[11px] font-semibold rounded-full px-1.5 py-0.5 ${p.kind === 'agency' ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-700'}`}>{p.kind === 'agency' ? 'Agency' : 'Freelancer'}</span>

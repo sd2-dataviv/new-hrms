@@ -77,7 +77,7 @@ def test_work_order_rules(db, hr, agency):
     assert e.value.status_code == 409
     with pytest.raises(HTTPException) as e:
         order(db, hr, agency, number="WO-2", core=True, core_reason="short")
-    assert "listed cases" in e.value.detail
+    assert "listed cases" in svc._detail(e.value)
     with pytest.raises(HTTPException):
         order(db, hr, agency, number="WO-3", ends_on=(T0 - timedelta(days=60)).isoformat())
     other = Agency(name="Other Co")
@@ -91,7 +91,8 @@ def test_work_order_rules(db, hr, agency):
 
 def test_register_fields_and_checks(db, hr, agency):
     o = order(db, hr, agency)
-    w = worker(db, agency, "Ramu", "W1", gender="male", date_of_birth=date(1990, 1, 1))
+    w = worker(db, agency, "Ramu", "W1", gender="male", date_of_birth=date(1990, 1, 1),
+               join_date=T0 - timedelta(days=10))
     v = svc.workers(db)[0]
     assert "Father's / spouse's name" in v["missing"] and "Work order" in v["missing"]
     with pytest.raises(HTTPException):
@@ -104,8 +105,10 @@ def test_register_fields_and_checks(db, hr, agency):
         svc.save_worker(db, hr, w, {"work_order_id": o2.id})
     with pytest.raises(HTTPException):
         svc.save_worker(db, hr, w, {"joined_site_on": (T0 + timedelta(days=3)).isoformat()})
+    with pytest.raises(HTTPException):
+        svc.save_worker(db, hr, w, {"aadhaar_last4": "xx12-34"})              # sweep: exactly 4 digits
     v = svc.save_worker(db, hr, w, {"work_order_id": o.id, "relative_name": "Shyam", "relation": "father",
-                                    "aadhaar_last4": "xx12-34", "permanent_address": "Rampur"})
+                                    "aadhaar_last4": "1234", "permanent_address": "Rampur"})
     assert v["aadhaar_last4"] == "1234" and v["nature_of_work"] == "Loading"       # from the order
     assert v["missing"] == ["UAN"]                                                # join date: the employee's
     assert svc.workers(db, work_order_id=o.id)[0]["employee_id"] == w.id
@@ -143,11 +146,13 @@ def test_import_takes_the_good_rows(db, hr, agency):
 
 
 def test_alerts_raise_resolve_and_stay(db, hr, agency):
-    o = order(db, hr, agency, ends_on=(T0 - timedelta(days=1)).isoformat(), max_workers=1)
+    o = order(db, hr, agency, max_workers=1)
     ws = [worker(db, agency, f"W{i}", f"C{i}") for i in range(4)]
     for w in ws:
         svc.save_worker(db, hr, w, {"work_order_id": o.id})
         present(db, w, T0)
+    o.ends_on = T0 - timedelta(days=1)                                           # it ended after they joined it
+    db.commit()
     agency.licence_expiry = T0 + timedelta(days=30)
     db.commit()
     out = svc.daily_check(db)
@@ -194,8 +199,10 @@ def test_card_and_certificate(db, hr, agency):
     o = order(db, hr, agency)
     w = worker(db, agency, "Ramu", "W1", pay_basis="daily", pay_rate=650)
     svc.save_worker(db, hr, w, {"work_order_id": o.id, "relative_name": "Shyam"})
+    opened = svc._version(svc._row(db, w))
     pdf = svc.card_pdf(db, w, "en")
     assert pdf[:4] == b"%PDF"
+    svc.check_version(svc._row(db, w), f'"{opened}"', "Ramu")      # the card number is not an edit: no 412
     no = db.query(ContractWorker).filter_by(employee_id=w.id).one().card_no
     assert no.startswith("EC-")
     assert svc.card_pdf(db, w, "hi")[:4] == b"%PDF"
@@ -300,3 +307,111 @@ def test_licence_valid_to_not_before_valid_from(db, hr, agency):
     assert c.post("/api/agencies", headers=auth(hr), json={"name": "Late Crew", **bad}).status_code == 422
     ok = c.put(f"/api/agencies/{agency.id}", headers=auth(hr), json={"licence_from": (T0 - timedelta(days=30)).isoformat()})
     assert ok.status_code == 200 and ok.json()["licence_from"] == (T0 - timedelta(days=30)).isoformat()
+
+
+# ─────────────────────────────────────────────── 36 G: search, the cap rule, work orders ending
+
+def test_cap_refuse_and_warn(db, hr, agency, client):
+    o = order(db, hr, agency, max_workers=1, over_cap="refuse")
+    assert o.over_cap == "refuse" and svc.order_view(o)["over_cap"] == "refuse"
+    a, b, c = (worker(db, agency, n, f"K{i}") for i, n in enumerate(("Anil", "Babu", "Chandu")))
+    svc.save_worker(db, hr, a, {"work_order_id": o.id})
+    svc.save_worker(db, hr, a, {"work_order_id": o.id, "relative_name": "Shyam"})     # already on it: no check
+    with pytest.raises(HTTPException) as e:
+        svc.save_worker(db, hr, b, {"work_order_id": o.id})
+    assert e.value.status_code == 422 and e.value.detail[0]["loc"] == ["body", "work_order_id"]
+    assert "This work order allows 1 worker and has 1" in e.value.detail[0]["msg"]
+    db.rollback()
+    r = client.put(f"/api/contract-labour/workers/{b.id}", headers=auth(hr), json={"work_order_id": o.id})
+    assert r.status_code == 422 and r.json()["detail"][0]["loc"] == ["body", "work_order_id"], r.text
+    other = order(db, hr, agency, number="WO-2", max_workers=None)
+    svc.save_worker(db, hr, b, {"work_order_id": other.id})
+    with pytest.raises(HTTPException):                                            # moving onto the full order
+        svc.save_worker(db, hr, b, {"work_order_id": o.id})
+    db.rollback()
+    svc.save_worker(db, hr, a, {"left_site_on": T0.isoformat()})                  # left today: a free place
+    assert svc.save_worker(db, hr, b, {"work_order_id": o.id})["work_order_id"] == o.id
+    out = svc.import_workers(db, hr, _sheet([["K2", "WO-1", "", "", "", "", "", "", ""]]))
+    assert out["updated"] == 0 and "allows 1 worker and has 1" in out["errors"][0]["error"]
+    for w in (a, b):
+        present(db, w, T0)                                                        # punches are never refused
+    assert db.query(AttendanceLog).filter_by(employee_id=b.id).count() == 1
+    with pytest.raises(HTTPException) as e:
+        svc.save_order(db, hr, {"over_cap": "block"}, o)
+    assert e.value.detail[0]["loc"] == ["body", "over_cap"]
+    db.rollback()
+    svc.save_order(db, hr, {"over_cap": "warn"}, o)                               # warn: today's behaviour
+    assert svc.save_worker(db, hr, c, {"work_order_id": o.id})["work_order_id"] == o.id
+    row = next(v for v in svc.orders(db) if v["id"] == o.id)
+    assert (row["assigned"], row["max_workers"], row["over_cap"]) == (2, 1, "warn")
+    assert order(db, hr, agency, number="WO-3").over_cap == "warn"               # the default
+
+
+def test_work_order_ending_alerts(db, hr, agency):
+    from app.models.notification import Notification
+    o = order(db, hr, agency, ends_on=(T0 + timedelta(days=45)).isoformat())
+    svc.daily_check(db)
+    assert db.query(ContractAlert).filter_by(kind="order_ending").count() == 0
+    note = lambda: db.query(Notification).filter(Notification.employee_id == hr.id,             # noqa: E731
+                                                  Notification.message.contains("WO-1")).count()
+    svc.daily_check(db, T0 + timedelta(days=15))                                 # 30 days left
+    a = db.query(ContractAlert).filter_by(kind="order_ending").one()
+    assert a.resolved_at is None and "(30 days)" in a.message and a.link == "/contract-labour?tab=orders"
+    assert a.work_order_id == o.id and note() == 1
+    svc.daily_check(db, T0 + timedelta(days=20))                                 # 25 days: same alert, no new note
+    assert db.query(ContractAlert).filter_by(kind="order_ending").count() == 1 and note() == 1
+    svc.daily_check(db, T0 + timedelta(days=38))                                 # 7 days: told again
+    assert "(7 days)" in db.get(ContractAlert, a.id).message and note() == 2
+    assert db.query(ContractAlert).filter_by(kind="order_ending").count() == 1
+
+    o.ends_on = T0 + timedelta(days=20)                                           # the end date moves
+    db.commit()
+    svc.sync_order_alert(db, o)
+    db.refresh(a)
+    assert a.resolved_at is not None
+    now = db.query(ContractAlert).filter_by(kind="order_ending", resolved_at=None).one()
+    assert now.ref == f"{o.id}:{o.ends_on}" and "(20 days)" in now.message
+    svc.daily_check(db)
+    assert db.query(ContractAlert).filter_by(kind="order_ending", resolved_at=None).count() == 1   # no duplicate
+    svc.save_order(db, hr, {"is_active": False}, o)                              # closed: cleared at once
+    assert db.query(ContractAlert).filter_by(kind="order_ending", resolved_at=None).count() == 0
+    svc.save_order(db, hr, {"is_active": True}, o)
+    assert db.query(ContractAlert).filter_by(kind="order_ending", resolved_at=None).count() == 1
+    svc.save_order(db, hr, {"ends_on": (T0 + timedelta(days=90)).isoformat()}, o)
+    svc.daily_check(db)
+    assert db.query(ContractAlert).filter_by(kind="order_ending", resolved_at=None).count() == 0
+    o2 = order(db, hr, agency, number="WO-2", ends_on=(T0 + timedelta(days=60)).isoformat())
+    svc.daily_check(db, T0 + timedelta(days=61))                                 # ended: no longer "ending"
+    assert db.query(ContractAlert).filter_by(kind="order_ending", work_order_id=o2.id).count() == 0
+
+
+def test_search_and_filters(db, hr, agency, client):
+    from app.models.compliance import EmployeeStatutory
+    o1, o2 = order(db, hr, agency), order(db, hr, agency, number="PK-7", nature_of_work="Packing")
+    other = Agency(name="Om Labour")
+    db.add(other)
+    db.commit()
+    o3 = order(db, hr, other, number="OM-1", nature_of_work="Housekeeping")
+    ramu, gopi = worker(db, agency, "Ramu Yadav", "W101"), worker(db, agency, "Gopi Nath", "W202")
+    hari = worker(db, other, "Hari Lal", "OM9")
+    svc.save_worker(db, hr, ramu, {"work_order_id": o1.id, "aadhaar_last4": "4321"})
+    svc.save_worker(db, hr, gopi, {"work_order_id": o2.id})
+    svc.save_worker(db, hr, hari, {"work_order_id": o3.id})
+    db.add(EmployeeStatutory(employee_id=gopi.id, uan="100200300400"))
+    db.commit()
+    names = lambda **kw: [v["name"] for v in svc.workers(db, **kw)]             # noqa: E731
+    assert names(q="ramu") == ["Ramu Yadav"] and names(q="w202") == ["Gopi Nath"]
+    assert names(q="4321") == ["Ramu Yadav"] and names(q="2003004") == ["Gopi Nath"]
+    assert names(q="  ") == ["Gopi Nath", "Hari Lal", "Ramu Yadav"]
+    assert names(agency_id=other.id) == ["Hari Lal"] and names(work_order_id=o2.id) == ["Gopi Nath"]
+    assert names(agency_id=agency.id, q="hari") == []
+    nums = lambda **kw: [v["number"] for v in svc.orders(db, **kw)]             # noqa: E731
+    assert sorted(nums(q="om labour")) == ["OM-1"] and nums(q="packing") == ["PK-7"]
+    assert sorted(nums(agency_id=agency.id)) == ["PK-7", "WO-1"] and nums(agency_id=agency.id, q="om") == []
+    assert sorted(nums(q="head office")) == ["OM-1", "PK-7", "WO-1"]
+    r = client.get("/api/contract-labour/workers", headers=auth(hr),
+                   params={"agency_id": agency.id, "work_order_id": o1.id, "q": "yadav"})
+    assert [v["employee_id"] for v in r.json()["rows"]] == [ramu.id]
+    r = client.get("/api/contract-labour/work-orders", headers=auth(hr), params={"q": "pk-"})
+    assert [v["id"] for v in r.json()["rows"]] == [o2.id]
+    assert client.get("/api/contract-labour/workers", headers=auth(hr), params={"q": "x" * 101}).status_code == 422

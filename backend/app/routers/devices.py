@@ -21,7 +21,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -38,7 +38,8 @@ from app.models.device import (
 )
 from app.models.employee import Employee
 from app.models.location import Location
-from app.services import device_service, face_model, org_scope, secretbox
+from app.schemas.employee import check_person_name
+from app.services import device_service, face_model, location_service, org_scope, secretbox, timesheet_service
 from app.services.audit_service import log_action
 from app.services import filestore                    # 28 O: files decrypted when sent
 
@@ -67,14 +68,21 @@ def _iso(dt):
 
 # ─────────────────────────────────────────────────────────────── servers
 
-class ServerIn(BaseModel):
+class _Named(BaseModel):
+    @field_validator("name", check_fields=False)
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
+
+class ServerIn(_Named):
     name: str = Field(..., min_length=2, max_length=100)
     url: str = Field(..., min_length=8, max_length=300)
     api_key: Optional[str] = Field(None, max_length=200)
     location_ids: list[int] = []
 
 
-class ServerUpdate(BaseModel):
+class ServerUpdate(_Named):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     url: Optional[str] = Field(None, min_length=8, max_length=300)
     api_key: Optional[str] = Field(None, max_length=200)     # "" clears it
@@ -187,7 +195,7 @@ def delete_server(server_id: int, request: Request, db: Session = Depends(get_db
 
 # ─────────────────────────────────────────────────────────────── cameras
 
-class CameraIn(BaseModel):
+class CameraIn(_Named):
     name: str = Field(..., min_length=2, max_length=100)
     server_id: Optional[int] = None                 # None: the default server
     location_id: int
@@ -195,7 +203,7 @@ class CameraIn(BaseModel):
     url: str = Field(..., min_length=8, max_length=500)   # rtsp://user:password@host:554/...
 
 
-class CameraUpdate(BaseModel):
+class CameraUpdate(_Named):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     location_id: Optional[int] = None
     direction: Optional[Direction] = None
@@ -242,9 +250,9 @@ def _rtsp(url: str) -> str:
 
 
 @router.get("/cameras")
-def list_cameras(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def list_cameras(db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     from sqlalchemy import func
-    today = date.today()
+    today = location_service.now_in(location_service.timezone_for(db, current_user)).date()   # the site's day, not UTC's
     counts = dict(db.query(AttendancePunch.camera_id, func.count(AttendancePunch.id))
                   .filter(AttendancePunch.camera_id.isnot(None),
                           AttendancePunch.punched_at >= datetime.combine(today, datetime.min.time()))
@@ -392,7 +400,7 @@ def camera_snapshot(camera_id: int, db: Session = Depends(get_db), _: Employee =
 
 # ─────────────────────────────────────────────────────────────── biometric machines
 
-class MachineUpdate(BaseModel):
+class MachineUpdate(_Named):
     name: Optional[str] = Field(None, max_length=100)
     kind: Optional[Literal["zkteco", "essl", "turnstile", "other"]] = None
     location_id: Optional[int] = None
@@ -429,7 +437,7 @@ def update_machine(machine_id: int, payload: MachineUpdate, request: Request, db
     if data.get("is_active") and not (data.get("location_id") or m.location_id):
         raise HTTPException(400, "Give the machine its site before turning it on")
     for k, v in data.items():
-        if v is not None or k == "name":
+        if v is not None:          # a name is changed, never cleared
             setattr(m, k, v)
     if data.get("is_active") is False:
         m.offline_since = None
@@ -494,7 +502,7 @@ def _unmatched(db: Session, uid: int) -> UnmatchedFace:
 
 
 class LinkIn(BaseModel):
-    employee_id: int
+    employee_id: StrictInt       # true / false are not ids
 
 
 @router.post("/unmatched/{uid}/link")
@@ -502,19 +510,26 @@ def link_unmatched(uid: int, payload: LinkIn, request: Request, db: Session = De
                    current_user: Employee = Depends(require_admin)):
     """This face e-mail is that employee: from now on, and every open detection of it is recorded."""
     u = _unmatched(db, uid)
-    emp = db.get(Employee, payload.employee_id)
+    emp = db.query(Employee).filter(Employee.id == payload.employee_id).first()
     if emp is None:
         raise HTTPException(404, "Employee not found")
+    if not emp.is_active:
+        raise HTTPException(422, [{"loc": ["body", "employee_id"], "msg": f"{emp.name} has left", "type": "value_error"}])
     if not db.query(FaceAlias).execution_options(skip_scope=True).filter(FaceAlias.email == u.email).first():
         db.add(FaceAlias(email=u.email, employee_id=emp.id, created_by=current_user.id))
-    from app.services.attendance_punch import PunchExtra, record_sighting
-    recorded = 0
+    from app.services.attendance_punch import PunchExtra, punch_context, record_sighting
+    recorded = skipped = 0
     for o in (db.query(UnmatchedFace).execution_options(skip_scope=True)
               .filter(UnmatchedFace.email == u.email, UnmatchedFace.status == "open").order_by(UnmatchedFace.seen_at)):
         cam = o.camera
         when = o.seen_at if o.seen_at.tzinfo else o.seen_at.replace(tzinfo=timezone.utc)   # stored as UTC
+        ctx = punch_context(db, emp, when)
+        if timesheet_service.is_locked(db, emp.id, ctx.day):
+            skipped += 1                  # a signed-off month is not re-judged
+            o.status, o.linked_employee_id, o.decided_by = "linked", emp.id, current_user.id
+            continue
         try:
-            record_sighting(db, emp, when, direction=device_service.direction_of(cam.direction) if cam else None,
+            record_sighting(db, emp, when, ctx=ctx, direction=device_service.direction_of(cam.direction) if cam else None,
                             device_id=cam.name if cam else None,
                             extra=PunchExtra(camera_id=cam.id if cam else None, location_id=o.location_id,
                                              photo_path=o.photo_path))
@@ -523,9 +538,10 @@ def link_unmatched(uid: int, payload: LinkIn, request: Request, db: Session = De
             pass
         o.status, o.linked_employee_id, o.decided_by = "linked", emp.id, current_user.id
     db.commit()
-    log_action(db, "face_linked", current_user.id, {"email": u.email, "employee_id": emp.id, "recorded": recorded},
+    log_action(db, "face_linked", current_user.id,
+               {"email": u.email, "employee_id": emp.id, "recorded": recorded, "skipped_signed_off": skipped},
                request=request, resource_type="employee", resource_id=emp.id)
-    return {"linked": u.email, "employee_id": emp.id, "recorded": recorded}
+    return {"linked": u.email, "employee_id": emp.id, "recorded": recorded, "skipped_signed_off": skipped}
 
 
 @router.post("/unmatched/{uid}/ignore")
@@ -561,11 +577,11 @@ def _outage_view(o: DeviceOutage) -> dict:
 def list_outages(day: Optional[date] = None, db: Session = Depends(get_db),
                  current_user: Employee = Depends(get_current_user)):
     """A day's outages; staff see their own site's (the Attendance page explains a missing punch)."""
-    day = day or date.today()
+    timesheet_service.ensure_day_in_range(day, "day")
+    day = day or location_service.now_in(location_service.timezone_for(db, current_user)).date()
     if current_user.role == "admin":
         rows = device_service.outages_on(db, day)
     else:
-        from app.services import location_service
         loc = location_service.location_for(db, current_user)
         rows = device_service.outages_on(db, day, [loc.id] if loc else [])
     return [_outage_view(o) for o in rows]

@@ -4,7 +4,7 @@ requisitions (one extra level), replacements, no plan = as before, plan vs actua
     pytest tests/test_manpower.py -v
 """
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -22,6 +22,7 @@ from test_punches import db, make_employee  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.unit
 NEED = date(2026, 6, 15)          # in FY 2026-27 (April to March)
+REQ_NEED = max(NEED, date.today() + timedelta(days=1))    # a requisition is not needed in the past (QA-37)
 
 
 @pytest.fixture
@@ -82,7 +83,7 @@ def worker(db, w, name, dept=None, loc=None, desig="Welder", active=True, joined
     return e
 
 
-def req(db, w, by, heads=1, reason="new", desig="Welder", needed=NEED, **kw):
+def req(db, w, by, heads=1, reason="new", desig="Welder", needed=REQ_NEED, **kw):
     r = vac_svc.requisition_save(db, by, {"location_id": w.ho.id, "department_id": w.prod.id, "designation": desig,
                                           "headcount": heads, "reason": reason, "needed_by": needed, **kw})
     vac_svc.requisition_act(db, by, r, "submit")

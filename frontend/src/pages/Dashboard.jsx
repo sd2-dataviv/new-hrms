@@ -105,7 +105,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 card p-6">
-          <h2 className="section-title">Attendance Overview (Active vs Idle hrs)</h2>
+          <h2 className="section-title">Attendance Overview (Active vs Idle Hours)</h2>
           {chartData.length > 0 ? (
             <ResponsiveContainer width="100%" height={260}>
               <LineChart data={chartData}>

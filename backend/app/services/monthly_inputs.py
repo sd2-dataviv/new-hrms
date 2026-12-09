@@ -11,6 +11,7 @@ They are stored, so every compute and every Run payroll pays them.
 from __future__ import annotations
 
 import calendar
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -64,7 +65,7 @@ def _amount(v, loc: list, allow_zero: bool = False) -> float:
         x = round(float(v), 2)
     except (TypeError, ValueError):
         raise _err(loc, "A number") from None
-    if x < 0 or (x == 0 and not allow_zero) or x > MAX_AMOUNT:
+    if not math.isfinite(x) or x < 0 or (x == 0 and not allow_zero) or x > MAX_AMOUNT:
         raise _err(loc, "More than 0" if not allow_zero else "0 or more")
     return x
 
@@ -74,6 +75,8 @@ def _days(v, loc: list) -> float:
         x = float(v)
     except (TypeError, ValueError):
         raise _err(loc, "Days, e.g. 1, -0.5") from None
+    if not math.isfinite(x):
+        raise _err(loc, "Days, e.g. 1, -0.5")
     if abs(x * 2 - round(x * 2)) > 1e-9:
         raise _err(loc, "Whole or half days (e.g. 1, 0.5, -1.5)")
     if abs(x) > 31:
@@ -164,6 +167,16 @@ def _log(db, action: str, hr: Employee, details: dict, request=None, emp_id: int
     log_action(db, action, hr.id, details, request=request, resource_type="employee", resource_id=emp_id)
 
 
+def _in_employment(emp: Employee, year: int, month: int) -> None:
+    """A month they worked in: not before the joining month, not after the last working day's month."""
+    from app.services.india_compliance import to_date
+    joined, last = to_date(emp.join_date), emp.last_working_day
+    if joined and (year, month) < (joined.year, joined.month):
+        raise _err(["month"], f"Before they joined ({joined:%d %b %Y})")
+    if last and (year, month) > (last.year, last.month):
+        raise _err(["month"], f"After their last working day ({last:%d %b %Y})")
+
+
 def add_input(db: Session, hr: Employee, emp: Employee, year: int, month: int, kind: str, amount, label=None,
               note=None, request=None) -> dict:
     check_month(year, month)
@@ -174,6 +187,13 @@ def add_input(db: Session, hr: Employee, emp: Employee, year: int, month: int, k
     label = (str(label or "").strip()[:80]) or None
     if kind == "other" and not label:
         raise _err(["label"], "What is it for (shown on the payslip)?")
+    _in_employment(emp, year, month)
+    same = (db.query(PayInput.id).filter(PayInput.employee_id == emp.id, PayInput.year == year, PayInput.month == month,
+                                         PayInput.kind == kind, PayInput.amount == amt,
+                                         (PayInput.label.is_(None) if label is None else PayInput.label == label)).first())
+    if same:                                                 # a double click, or entered twice
+        raise _err(["amount"], f"The same {INPUT_LABELS.get(kind, kind).lower()} of {amt:,.2f} is already entered "
+                               "for this month: change that one instead")
     r = PayInput(employee_id=emp.id, year=year, month=month, kind=kind, label=label, amount=amt,
                  note=(str(note or "").strip()[:300]) or None, source="screen", created_by=hr.id)
     db.add(r)

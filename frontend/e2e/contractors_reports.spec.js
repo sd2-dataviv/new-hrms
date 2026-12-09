@@ -87,7 +87,7 @@ test('HR schedules a weekly report, sends it now and downloads it', async ({ pag
   const form = page.getByTestId('schedule-form')
   await form.locator('#rs-name').fill(`Weekly HQ ${tag}`)
   await form.locator('#rs-freq').selectOption('weekly')
-  await form.locator('#rs-to').fill('hr@company.com, ops@company.com')
+  await form.locator('#rs-to').fill('admin@company.com, alice@company.com')       // employees: reports never go outside
   await form.getByRole('button', { name: 'Save schedule' }).click()
   await expect(page.getByText(`Weekly HQ ${tag} scheduled`)).toBeVisible()
   await page.getByRole('button', { name: `Send Weekly HQ ${tag} now` }).click()

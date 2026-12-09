@@ -110,7 +110,7 @@ class TestIntegrityVerification:
         assert body["reason"] == "content_modified"
 
     def test_revoked_document_cannot_be_signed(self, client, admin_token, signed_doc):
-        client.post(f"/api/documents/{signed_doc['id']}/revoke", headers=auth(admin_token), json={})
+        client.post(f"/api/documents/{signed_doc['id']}/revoke", headers=auth(admin_token), json={"reason": "issued in error"})
         r = client.post(f"/api/documents/{signed_doc['id']}/sign", headers=auth(admin_token))
         assert r.status_code == 400
 

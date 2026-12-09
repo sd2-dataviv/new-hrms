@@ -125,14 +125,26 @@ export default function Interns() {
   const [starting, setStarting] = useState(false)
   const asked = params.get('tab')
   const tab = TABS.some(([k]) => k === asked) ? asked : 'open'
+  // An employee sees the list only as a mentor: ask first instead of taking a 403
+  const plain = user?.role === 'employee'
+  const access = useQuery({
+    queryKey: ['internships', 'can-list'],
+    queryFn: () => api.get('/api/internships/me/can-list').then((r) => r.data),
+    enabled: plain,
+    staleTime: 60_000,
+    retry: false,
+  })
+  const listOk = !plain || access.data?.list === true || access.isError
   const q = useQuery({
     queryKey: ['internships', 'list', tab],
     queryFn: () => api.get('/api/internships', { params: TAB_PARAMS[tab] }).then((r) => r.data),
     placeholderData: (prev) => prev,
     retry: (n, e) => e?.response?.status !== 403 && n < 2,
+    enabled: listOk,
   })
   const all = useInternshipsAll(q.isSuccess)
-  if (q.error?.response?.status === 403) return <OwnInternshipPage />
+  if (plain && access.isLoading) return <LoadingSpinner />
+  if (access.data?.list === false || q.error?.response?.status === 403) return <OwnInternshipPage />
   const counts = all.data ? counted(all.data) : {}
   const items = q.data || []
   const stale = q.isPlaceholderData
@@ -167,7 +179,7 @@ export default function Interns() {
             className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
             <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
             {counts[key] > 0 && (
-              <span className={`min-w-[1.25rem] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none ${key === 'ending' ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-600'}`}
+              <span className={`min-w-[1.25rem] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none ${key === 'ending' ? 'bg-amber-700 text-white' : 'bg-slate-100 text-slate-600'}`}
                 data-testid={`intern-count-${key}`}>{counts[key]}</span>
             )}
           </button>

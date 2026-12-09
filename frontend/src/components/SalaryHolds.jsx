@@ -84,7 +84,7 @@ function NewHold({ refresh }) {
           <label className="label label-req" htmlFor="hold-employee">Employee</label>
           <EmployeePick id="hold-employee" value={form.employee_id} onChange={(e) => set('employee_id', e.target.value)}
             disabled={create.isPending} {...errProps('hold-employee', errors.employee_id)} placeholder="Select employee…"
-            optionLabel={(e) => `${e.name}${e.employee_code ? ` (${e.employee_code})` : ''} — ${e.department}`} />
+            optionLabel={(e) => `${e.name}${e.employee_code ? ` (${e.employee_code})` : ''}${e.department ? ` — ${e.department}` : ''}`} />
           <FieldMsg id="hold-employee-error" text={errors.employee_id} />
         </div>
         <div>

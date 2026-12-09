@@ -62,6 +62,9 @@ class ProductionEntry(Base):
     piece_rate_id = Column(Integer, ForeignKey("piece_rates.id", ondelete="RESTRICT"), nullable=False)
     quantity      = Column(Float, nullable=False, default=0)       # good pieces
     rejected      = Column(Float, nullable=False, default=0)
+    rate          = Column(Float, nullable=True)                   # rates as entered: past pay stays
+    target_per_day = Column(Float, nullable=True)
+    incentive_rate = Column(Float, nullable=True)
     line_id       = Column(Integer, ForeignKey("production_lines.id", ondelete="SET NULL"), nullable=True)
     entered_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)

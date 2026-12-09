@@ -117,6 +117,11 @@ def _callback(payload: CallbackIn, request: Request, db: Session):
                     resource_id=who.id if who else None, details=details)
         raise _fail(e)
     log_action(db, "sso_login", emp.id, audit, request=request, resource_type="session", resource_id=emp.id)
+    if emp.role == "admin":                       # 2026-12-08 sweep: HR's two-step rule after the provider too
+        from app.routers.auth import second_step
+        step = second_step(db, emp, request)
+        if step is not None:
+            return {**step.model_dump(), "next": next_path, "provider": provider.name}
     # Phase 17 A labels sessions by how they began ("sso"); older _issue() takes no method
     kw = {"method": "sso"} if "method" in inspect.signature(_issue).parameters else {}
     tok = _issue(db, emp, request, **kw)

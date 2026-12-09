@@ -1,9 +1,9 @@
 import threading
-from typing import List
+from typing import List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -68,14 +68,30 @@ def _token(request: Request) -> str:
     return (request.headers.get("authorization") or "").split(" ")[-1]
 
 
+# 2026-12-08 sweep: bounded input (the agent uses the last 10 turns anyway)
+MAX_QUESTION = 4000
+MAX_HISTORY = 20
+MAX_HISTORY_TEXT = 8000
+
+
 class HistoryMessage(BaseModel):
-    role: str     # "user" or "assistant"
+    role: Literal["user", "assistant"]
     content: str
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def _cut(cls, v):
+        return v[:MAX_HISTORY_TEXT] if isinstance(v, str) else v
 
 
 class LLMQueryRequest(BaseModel):
-    question: str
+    question: str = Field(..., max_length=MAX_QUESTION)
     history: List[HistoryMessage] = []
+
+    @field_validator("history", mode="before")
+    @classmethod
+    def _last(cls, v):
+        return v[-MAX_HISTORY:] if isinstance(v, list) else v
 
 
 @router.post("/query")

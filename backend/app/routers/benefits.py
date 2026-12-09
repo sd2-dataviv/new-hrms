@@ -13,13 +13,14 @@ The person: GET /benefits/me   POST/PUT /benefits/me/dependants   POST /benefits
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_pay_hr
+from app.core.versioning import check_version
 from app.models.benefits import BenefitCard, BenefitChange, BenefitEndorsement, BenefitEnrolment, BenefitPlan, Dependant
 from app.models.employee import Employee
 from app.services import benefits as svc
@@ -148,8 +149,10 @@ def create_plan(payload: PlanIn, request: Request, db: Session = Depends(get_db)
 
 @router.put("/plans/{pid}")
 def update_plan(pid: int, payload: PlanIn, request: Request, db: Session = Depends(get_db),
-                current_user: Employee = Depends(require_pay_hr)):
-    return svc.plan_view(db, svc.save_plan(db, current_user, _given(payload), _plan(db, pid), request))
+                current_user: Employee = Depends(require_pay_hr), if_match: Optional[str] = Header(None, alias="If-Match")):
+    p = _plan(db, pid)
+    check_version(p, if_match, f"The plan {p.name}")
+    return svc.plan_view(db, svc.save_plan(db, current_user, _given(payload), p, request))
 
 
 @router.post("/plans/{pid}/renew", status_code=201)
@@ -225,7 +228,7 @@ def reject(cid: int, payload: ReasonIn, request: Request, db: Session = Depends(
 
 
 @router.get("/endorsements")
-def endorsements(plan_id: int, year: int, month: int, db: Session = Depends(get_db),
+def endorsements(plan_id: int, year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12), db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):
     p = _plan(db, plan_id)
     data = svc.endorsement(db, p, year, month)
@@ -235,7 +238,7 @@ def endorsements(plan_id: int, year: int, month: int, db: Session = Depends(get_
 
 
 @router.get("/endorsements.xlsx")
-def endorsements_xlsx(plan_id: int, year: int, month: int, db: Session = Depends(get_db),
+def endorsements_xlsx(plan_id: int, year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12), db: Session = Depends(get_db),
                       current_user: Employee = Depends(require_pay_hr)):
     p = _plan(db, plan_id)
     return Response(svc.endorsement_xlsx(db, p, year, month), media_type=excel.XLSX,
@@ -305,6 +308,10 @@ def report(plan_id: int, year: Optional[int] = None, month: Optional[int] = None
     """The plan's premium by department: the year's (or a month's) employer and employee shares."""
     import calendar
     p = _plan(db, plan_id)
+    if month is not None and not 1 <= month <= 12:
+        raise HTTPException(422, [{"loc": ["query", "month"], "msg": "A month from 1 to 12", "type": "value_error"}])
+    if year is not None and not 2000 <= year <= 2100:
+        raise HTTPException(422, [{"loc": ["query", "year"], "msg": "A year from 2000 to 2100", "type": "value_error"}])
     first, last = (date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])) if year and month \
         else (p.valid_from, p.valid_to)
     by: dict[str, dict] = {}

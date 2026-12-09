@@ -10,6 +10,7 @@ the Form 140 section codes 1023 / 1024 contract work, 1026 technical, 1027 profe
 """
 from __future__ import annotations
 
+import math
 import re
 from datetime import date, datetime
 
@@ -177,11 +178,17 @@ def add_certificate(db: Session, hr: Employee, p: Payee, data: dict) -> dict:
         vf, vt = date.fromisoformat(str(data.get("valid_from"))), date.fromisoformat(str(data.get("valid_to")))
     except (TypeError, ValueError):
         raise _err(["rate"], "The rate, the amount it covers and its dates") from None
-    if not 0 <= rate <= 30 or limit <= 0 or vt < vf:
+    if not math.isfinite(rate) or not math.isfinite(limit) or not 0 <= rate <= 30 or not 0 < limit <= 1_000_000_000 or vt < vf:
         raise _err(["rate"], "A rate 0-30 %, an amount over 0, and an end on or after the start")
+    if any(c.number == number for c in p.certificates or []):
+        raise _err(["number"], "This certificate is already added")
     db.add(LowerDeductionCertificate(payee_id=p.id, number=number, rate=rate, limit=limit, valid_from=vf, valid_to=vt))
     db.commit()
     db.refresh(p)
+    from app.services.audit_service import log_action
+    log_action(db, "payee_certificate_added", hr.id, {"payee_id": p.id, "number": number, "rate": rate, "limit": limit,
+                                                      "valid_from": vf.isoformat(), "valid_to": vt.isoformat()},
+               resource_type="payee", resource_id=p.id)
     return payee_view(p, db)
 
 
@@ -243,6 +250,7 @@ def bill_view(b: PayeeBill) -> dict:
             "category": b.category, "amount": b.amount, "gst": b.gst, "tds_rate": b.tds_rate, "tds": b.tds,
             "tds_working": b.tds_working or {}, "override_reason": b.override_reason, "net": b.net,
             "department": b.department, "location_id": b.location_id, "agency_check": b.agency_check,
+            "compliance_override": b.compliance_override,
             "has_file": bool(b.file_path), "file_name": b.file_name, "status": b.status, "note": b.note,
             "created_by": b.created_by, "approved_by": b.approved_by,
             "approved_at": b.approved_at.isoformat() if b.approved_at else None,
@@ -254,7 +262,7 @@ def _money(v, field: str, allow_zero: bool = False) -> float:
         x = round(float(v), 2)
     except (TypeError, ValueError):
         raise _err([field], "An amount") from None
-    if x < 0 or (x == 0 and not allow_zero) or x > 1_000_000_000:
+    if not math.isfinite(x) or x < 0 or (x == 0 and not allow_zero) or x > 1_000_000_000:
         raise _err([field], "An amount more than 0" if not allow_zero else "0 or more")
     return x
 
@@ -278,12 +286,19 @@ def save_bill(db: Session, hr: Employee, data: dict, b: PayeeBill | None = None,
         raise _err(["bill_date"], "The bill's date") from None
     if b.bill_date > date.today():
         raise _err(["bill_date"], "Not a day in the future")
+    from app.services.location_service import utc_now
+    if tax_year_of(b.bill_date) < tax_year_of(utc_now().date()) - 1:
+        raise _err(["bill_date"], "Before last tax year: check the date")
     b.category = data.get("category") or b.category or p.category
     if b.category not in CATEGORIES:
         raise _err(["category"], "Contract work, professional or technical fees")
     b.amount = _money(data.get("amount", b.amount), "amount")
     b.gst = _money(data.get("gst", b.gst) or 0, "gst", allow_zero=True)        # decision 6: TDS before GST
     b.entity_id = data.get("entity_id", b.entity_id) or p.entity_id
+    from app.services.org_scope import visible_entity_ids
+    ids = visible_entity_ids(db)
+    if ids is not None and b.entity_id is not None and int(b.entity_id) not in ids:
+        raise _err(["entity_id"], "That company was not found")
     b.department = (str(data.get("department", b.department) or "").strip()[:100]) or None
     b.location_id = data.get("location_id", b.location_id) or None
     b.note = (str(data.get("note", b.note) or "").strip()[:300]) or None
@@ -298,6 +313,8 @@ def save_bill(db: Session, hr: Employee, data: dict, b: PayeeBill | None = None,
         if len(reason) < 5:
             raise _err(["override_reason"], "Why the TDS differs from the worked-out amount")
         b.tds = _money(override, "tds_override", allow_zero=True)
+        if b.tds > round(b.amount + b.gst, 2):
+            raise _err(["tds_override"], f"At most the bill's amount with GST ({b.amount + b.gst:,.2f})")
         b.override_reason = reason[:300]
         w["text"] = f"Set by HR: {reason[:120]} (worked out: {w['tds']:,.2f})"
     else:
@@ -344,11 +361,13 @@ def agency_check(db: Session, p: Payee, month: str, amount: float) -> dict:
             "flag": bool(expected) and abs(diff) > max(1000.0, 0.05 * expected)}
 
 
-def approve(db: Session, hr: Employee, b: PayeeBill, request=None) -> PayeeBill:
+def approve(db: Session, hr: Employee, b: PayeeBill, request=None, compliance_reason: str | None = None) -> PayeeBill:
     if b.status != "draft":
         raise HTTPException(409, f"This bill is {b.status}")
     if b.created_by == hr.id:
         raise HTTPException(403, "Another person approves a bill (not who entered it)")
+    from app.services import contract_wages                 # 36 C: warn only; the HR Head approves anyway, logged
+    override = contract_wages.approve_override(db, hr, b, compliance_reason)
     w = compute_tds(db, b.payee, b.category, b.amount, b.bill_date, b.id)     # the year may have moved on
     if not b.override_reason and abs(w["tds"] - b.tds) > 0.004:
         b.tds, b.tds_rate, b.tds_working = w["tds"], w["rate"], w
@@ -358,6 +377,11 @@ def approve(db: Session, hr: Employee, b: PayeeBill, request=None) -> PayeeBill:
     from app.services.audit_service import log_action
     log_action(db, "payee_bill_approved", hr.id, {"bill_id": b.id, "tds": b.tds, "net": b.net}, request=request,
                resource_type="payee_bill", resource_id=b.id)
+    if override:
+        log_action(db, "payee_bill_compliance_override", hr.id,
+                   {"bill_id": b.id, "missing": override["missing"], "reason": override["reason"],
+                    "year": override["year"], "month": override["month"]},
+                   request=request, resource_type="payee_bill", resource_id=b.id)
     bill_hook(db, "bill.approved", b)
     return b
 
@@ -375,6 +399,8 @@ def cancel(db: Session, hr: Employee, b: PayeeBill, reason: str | None, request=
     from app.models.payout import PayoutLine
     if b.status == "paid":
         raise HTTPException(409, "A paid bill can't be cancelled")
+    if b.status == "cancelled":
+        raise HTTPException(409, "This bill is already cancelled")
     live = db.query(PayoutLine.id).filter(PayoutLine.bill_id == b.id,
                                           PayoutLine.status.in_(("ready", "processing", "paid", "outside"))).first()
     if live:

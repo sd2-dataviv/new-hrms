@@ -18,10 +18,10 @@ import { checkField } from '../services/validate'
 
 export const STATUS = {
   fail: { label: 'Fails', chip: 'bg-red-50 text-red-700 ring-red-200', color: '#ec4647' },
-  warn: { label: 'Needs a look', chip: 'bg-amber-50 text-amber-800 ring-amber-200', color: '#f2a600' },
+  warn: { label: 'Needs a look', chip: 'bg-amber-50 text-amber-800 ring-amber-200', color: '#f2a600', ink: '#b45309' },
   manual: { label: 'Confirm by hand', chip: 'bg-sky-50 text-sky-800 ring-sky-200', color: '#257de0' },
   pass: { label: 'Passes', chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200', color: '#008a17' },
-  na: { label: 'Not used', chip: 'bg-slate-100 text-slate-600 ring-slate-200', color: '#9ca3af' },
+  na: { label: 'Not used', chip: 'bg-slate-100 text-slate-600 ring-slate-200', color: '#9ca3af', ink: '#6b7280' },
 }
 const ORDER = ['fail', 'warn', 'manual', 'pass', 'na']
 
@@ -202,7 +202,7 @@ export default function SecurityControls() {
         {['fail', 'warn', 'manual', 'pass'].map((k) => (
           <button key={k} type="button" onClick={() => setShow(show === k ? 'open' : k)}
             className={`card p-3.5 text-left ${show === k ? 'ring-2 ring-sky-400' : ''}`} aria-pressed={show === k}>
-            <p className="text-2xl font-semibold" style={{ color: STATUS[k].color }}>{n[k]}</p>
+            <p className="text-2xl font-semibold" style={{ color: STATUS[k].ink || STATUS[k].color }}>{n[k]}</p>
             <p className="text-sm text-slate-600">{STATUS[k].label}</p>
           </button>
         ))}

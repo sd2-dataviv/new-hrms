@@ -85,7 +85,8 @@ def team_summary(
     # (they stay in _scope for access, e.g. their last leave request or final timesheet).
     if ids:
         ids = [i for (i,) in db.query(Employee.id).filter(Employee.id.in_(ids), Employee.is_active == True)]  # noqa: E712
-    today = date.today()
+    from app.services import location_service
+    today = location_service.now_in(location_service.timezone_for(db, current_user)).date()   # the manager's today
 
     if not ids:
         return {"team_size": 0, "pending_leave_requests": 0, "attendance": {}, "tasks": {}, "goals": {}}
@@ -267,21 +268,27 @@ def team_tasks(
 
 @router.get("/leaves/pending")
 def team_pending_leaves(
+    page: int | None = Query(None, ge=1, le=100000),
+    size: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(TEAM_ANALYTICS_READ)),
 ):
-    """Leave requests from direct reports awaiting a decision."""
+    """Leave requests from direct reports awaiting a decision (page: `size` at a time, with the total)."""
+    page, size = (page if isinstance(page, int) else None), (size if isinstance(size, int) else 50)
     ids = _scope(current_user, db)
     if not ids:
-        return {"pending": []}
+        return {"pending": [], "total": 0, "page": page or 1, "size": size}
 
-    requests = (
+    q = (
         db.query(LeaveRequest)
         .options(joinedload(LeaveRequest.employee))
         .filter(LeaveRequest.employee_id.in_(ids), LeaveRequest.status == "pending")
-        .order_by(LeaveRequest.created_at.asc())
-        .all()
+        .order_by(LeaveRequest.created_at.asc(), LeaveRequest.id.asc())
     )
+    total = q.order_by(None).count()
+    requests = q.offset((page - 1) * size).limit(size).all() if page else q.all()
+    from app.services import leave_types
+    cat = leave_types.catalog(db)                  # 38 A: names; a hidden type is "Leave" to non-approvers
     return {
         "pending": [
             {
@@ -289,14 +296,18 @@ def team_pending_leaves(
                 "employee_id": r.employee_id,
                 "employee_name": r.employee.name if r.employee else None,
                 "leave_type": r.leave_type,
+                "leave_type_name": leave_types.label_for(db, r.leave_type, current_user, r.employee_id, cat=cat),
                 "start_date": r.start_date.isoformat(),
                 "end_date": r.end_date.isoformat(),
                 "days_requested": r.days_requested,
                 "reason": r.reason,
+                "event_date": r.event_date.isoformat() if r.event_date else None,      # 38 C
+                "eligibility": r.eligibility,
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in requests
-        ]
+        ],
+        "total": total, "page": page or 1, "size": size,
     }
 
 

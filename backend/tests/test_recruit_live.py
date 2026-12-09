@@ -462,6 +462,8 @@ def test_14_scorecard_panel_select(client, hr, carol):
     mine = ok(client.get("/api/recruit/interviews", headers=carol, params={
         "from": S["day"].isoformat(), "to": S["day"].isoformat(), "mine": "true"}))
     assert S["iv"] in [i["id"] for i in mine], "the round's interviewer sees it"
+    # the scorecard and Done open once the interview has started (QA-26, QA-27): it starts now
+    sql(f"UPDATE interviews SET starts_at = (now() at time zone 'utc') - interval '5 minutes' WHERE id = {S['iv']}")
     sc = ok(client.get(f"/api/recruit/interviews/{S['iv']}/scorecard", headers=carol))
     crit = sc["criteria"]
     assert crit[:2] == ["Weld quality", "Safety"], crit

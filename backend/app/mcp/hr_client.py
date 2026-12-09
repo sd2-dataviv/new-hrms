@@ -104,6 +104,9 @@ class HRClient:
     async def request_leave(self, access_token: str, payload: dict):
         return await self._request("POST", "/leaves/request", access_token, json=payload)
 
+    async def list_leave_types(self, access_token: str):
+        return await self._request("GET", "/leaves/types", access_token)
+
     async def approve_leave(self, access_token: str, leave_id: int):
         return await self._request("PUT", f"/leaves/{leave_id}/approve", access_token)
 

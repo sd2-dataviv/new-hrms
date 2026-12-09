@@ -714,7 +714,7 @@ export default function SystemConsole() {
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="h-8 w-8 shrink-0 rounded-lg bg-indigo-500 flex items-center justify-center"><ShieldCheck size={16} aria-hidden="true" /></div>
-            <div className="min-w-0"><p className="font-semibold leading-tight">System Console</p><p className="truncate text-xs text-slate-400" title={me?.name || ''}>{me?.name || ''}</p></div>
+            <div className="min-w-0"><p className="font-semibold leading-tight">System Console</p><p className="truncate text-xs text-slate-300" title={me?.name || ''}>{me?.name || ''}</p></div>
           </div>
           <button type="button" onClick={signOut} className="flex items-center gap-1.5 text-sm text-slate-300 hover:text-white min-h-11 px-2" data-testid="sys-signout">
             <LogOut size={15} /> Sign Out</button>
@@ -722,7 +722,7 @@ export default function SystemConsole() {
         <nav className="mx-auto max-w-6xl px-2 flex gap-1 overflow-x-auto" aria-label="System console">
           {TABS.map(([k, label, Icon]) => (
             <button key={k} type="button" onClick={() => setParams({ tab: k })} aria-current={tab === k ? 'page' : undefined}
-              className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm border-b-2 ${tab === k ? 'border-indigo-400 text-white' : 'border-transparent text-slate-400 hover:text-white'}`}
+              className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm border-b-2 ${tab === k ? 'border-indigo-400 text-white' : 'border-transparent text-slate-300 hover:text-white'}`}
               data-testid={`sys-tab-${k}`}>
               <Icon size={15} aria-hidden="true" /> {label}</button>
           ))}

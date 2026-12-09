@@ -150,6 +150,8 @@ def test_approve_today_applies_now_like_the_employee_form(db, no_letters, novemb
     hr, boss, ravi, other = team(db)
     g = PayGrade(name="G3", currency="INR", min_pay=25_000, mid_pay=32_000, max_pay=40_000)
     db.add(g)
+    from app.models.department import Department
+    db.add(Department(name="Assembly", is_active=True))      # sweep: a transfer goes to an existing department
     db.commit()
     jc = svc.propose(db, boss, ravi, "promotion", TODAY,
                      {"designation": "Line Lead", "department": "Assembly", "grade_id": g.id, "reporting_manager_id": hr.id})

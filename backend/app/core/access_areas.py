@@ -78,7 +78,8 @@ SWITCHES: dict[str, str] = {
 _APPROVE = re.compile(r"^/api/(payroll/finalise$|payroll/off-cycle/[^/]+/(finalise|bank\.csv)$"
                       r"|payouts/batches/[^/]+/(approve|send-code)$|payroll/holds/[^/]+/release$"
                       r"|expenses/claims/[^/]+/pay-now$|advances/[^/]+/approve$"
-                      r"|compliance/bank-file\.csv$|gulf/(bank-salary\.csv|bank-file)$)")
+                      r"|compliance/bank-file\.csv$|gulf/(bank-salary\.csv|bank-file)$"
+                      r"|payouts/lines/[^/]+/retry$|expenses/travel/[^/]+/(advance-paid|recover)$)")
 # a POST that only reads (a preview, a search, a question)
 _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"
                         r"|llm/query(/stream)?|recruit/pool/search|benchmarks/offer-check"

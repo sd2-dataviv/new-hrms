@@ -7,7 +7,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
-import { focusFirstError } from '../services/validate'
+import { checkForm, confirmDiscard, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { money } from '../services/money'
@@ -58,15 +58,15 @@ function Decision({ t }) {
   const doApprove = () => {
     setError('')
     const body = { note: note.trim() || null }
+    const errs = checkForm({ note }, { note: { max: 500 } })
     if (hr && t.advance_amount > 0) {
       const a = Number(advance)
-      if (String(advance).trim() === '' || !Number.isFinite(a) || a < 0 || a > t.advance_amount + 0.004) {
-        setErrors({ advance: `0 to ${money(t.advance_amount, t.currency)} (what they asked for)` })
-        focusFirstError()
-        return
+      if (checkForm({ advance }, { advance: { required: true, minNum: 0, maxNum: t.advance_amount + 0.004 } }).advance) {
+        errs.advance = `0 to ${money(t.advance_amount, t.currency)} (what they asked for)`
       }
       body.advance = a
     }
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     setErrors({})
     approve.mutate(body)
   }
@@ -144,7 +144,9 @@ function AmountAction({ t, path, open, onOpen, onClose, label, icon: Icon, testi
   const submit = (e) => {
     e.preventDefault()
     const a = Number(amount)
-    if (!(a > 0) || a > max + 0.004) { setErr(`More than 0, at most ${money(max, t.currency)}`); focusFirstError(); return }
+    if (checkForm({ amount }, { amount: { required: true, minNum: 0.01, maxNum: max + 0.004 } }).amount) {
+      setErr(`More than 0, at most ${money(max, t.currency)}`); focusFirstError(); return
+    }
     setErr('')
     setError('')
     run.mutate({ amount: a })
@@ -160,7 +162,8 @@ function AmountAction({ t, path, open, onOpen, onClose, label, icon: Icon, testi
       </div>
       <FormError text={error} testid={`${testid}-error`} />
       <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={run.isPending}>Go Back</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={run.isPending}
+          onClick={() => { if (confirmDiscard(String(amount) !== String(initial ?? ''))) onClose() }}>Go Back</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={run.isPending} data-testid={`${testid}-yes`}>
           {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {run.isPending ? 'Saving…' : `Yes, ${label}`}
         </button>

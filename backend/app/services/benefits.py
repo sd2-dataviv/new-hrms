@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import math
 import os
 import re
 from datetime import date, datetime, timedelta
@@ -76,13 +77,25 @@ def plan_days(plan: BenefitPlan) -> int:
 
 # ─────────────────────────────────────────────────────────────── plans
 
-def _money(v, field: str) -> float:
+def _money(v, field: str, hi: float = 1_000_000_000) -> float:
     try:
         x = round(float(v), 2)
     except (TypeError, ValueError):
         raise _err([field], "An amount") from None
-    if x < 0:
+    if not math.isfinite(x) or x < 0:
         raise _err([field], "0 or more")
+    if x > hi:
+        raise _err([field], f"At most {hi:,.0f}")
+    return x
+
+
+def _int(v, loc: list, msg: str, lo: int = 0, hi: int = 10**9) -> int:
+    try:
+        x = int(v) if not isinstance(v, bool) else None
+    except (TypeError, ValueError):
+        x = None
+    if x is None or not lo <= x <= hi:
+        raise _err(loc, msg)
     return x
 
 
@@ -104,7 +117,8 @@ def clean_premium(data: dict) -> dict:
         for b in data.get("bands") or []:
             up = b.get("age_upto")
             tops += up is None
-            bands.append({"age_upto": None if up is None else int(up), "amount": _money(b.get("amount"), "bands.amount")})
+            bands.append({"age_upto": None if up is None else _int(up, ["premium", "bands", "age_upto"], "An age, 0 to 120", 0, 120),
+                          "amount": _money(b.get("amount"), "bands.amount")})
         if not bands or tops != 1:
             raise _err(["premium", "bands"], "Age bands, the last with no upper age")
         out["bands"] = sorted(bands, key=lambda b: 999 if b["age_upto"] is None else b["age_upto"])
@@ -163,19 +177,25 @@ def save_plan(db: Session, hr: Employee, data: dict, plan: BenefitPlan | None = 
             setattr(plan, k, bool(data[k]))
     if new or "eligibility" in data:
         e = data.get("eligibility") or {}
+        if not isinstance(e, dict):
+            raise _err(["eligibility"], "Who the plan is for")
         plan.eligibility = {"employment_types": [str(x) for x in e.get("employment_types") or []],
-                            "grade_ids": [int(x) for x in e.get("grade_ids") or []],
-                            "location_ids": [int(x) for x in e.get("location_ids") or []],
+                            "grade_ids": [_int(x, ["eligibility", "grade_ids"], "Pick the grades") for x in e.get("grade_ids") or []],
+                            "location_ids": [_int(x, ["eligibility", "location_ids"], "Pick the sites") for x in e.get("location_ids") or []],
                             "after_probation": bool(e.get("after_probation", False)),
                             "exclude_esi": bool(e.get("exclude_esi", plan.kind == "health"))}
     if new or "dependants" in data:
+        if not isinstance(data.get("dependants") or {}, dict):
+            raise _err(["dependants"], "Who else is covered")
         dd = {**DEFAULT_DEPENDANTS, **(data.get("dependants") or {})}
         if plan.kind in ("life", "accident") and "dependants" not in data:
             dd = {"spouse": False, "children": 0, "child_age": 25, "parents": "none"}
         if dd["parents"] not in ("none", "either", "both"):
             raise _err(["dependants", "parents"], "None, parents or parents-in-law, or both")
-        plan.dependants = {"spouse": bool(dd["spouse"]), "children": max(0, min(10, int(dd["children"]))),
-                           "child_age": max(0, min(40, int(dd["child_age"]))), "parents": dd["parents"]}
+        plan.dependants = {"spouse": bool(dd["spouse"]),
+                           "children": _int(dd["children"], ["dependants", "children"], "0 to 10 children", 0, 10),
+                           "child_age": _int(dd["child_age"], ["dependants", "child_age"], "An age, 0 to 40", 0, 40),
+                           "parents": dd["parents"]}
     if new or "premium" in data:
         plan.premium = clean_premium(data.get("premium") or {})
     if "top_ups" in data:
@@ -195,12 +215,15 @@ def save_plan(db: Session, hr: Employee, data: dict, plan: BenefitPlan | None = 
         plan.recovery = r
     for k, lo, hi in (("join_days", 0, 365), ("life_event_days", 0, 365)):
         if k in data and data[k] is not None:
-            v = int(data[k])
-            if not lo <= v <= hi:
-                raise _err([k], f"{lo} to {hi} days")
-            setattr(plan, k, v)
-    if "entity_id" in data:
-        plan.entity_id = data["entity_id"] or None
+            setattr(plan, k, _int(data[k], [k], f"{lo} to {hi} days", lo, hi))
+    if "entity_id" in data or new:
+        from app.services.org_scope import visible_entity_ids
+        ids = visible_entity_ids(db)
+        ent_id = data.get("entity_id") or None
+        if ids is not None and (ent_id is None or int(ent_id) not in ids):
+            raise _err(["entity_id"], "Choose your company")
+        if "entity_id" in data:
+            plan.entity_id = ent_id
     if "file_layout" in data:
         cols = [c for c in (data.get("file_layout") or []) if c in LAYOUT]
         plan.file_layout = cols or None
@@ -228,6 +251,7 @@ def plan_view(db: Session, p: BenefitPlan) -> dict:
             "window_to": p.window_to.isoformat() if p.window_to else None, "life_event_days": p.life_event_days,
             "file_layout": p.file_layout or LAYOUT, "is_active": p.is_active, "renewed_from_id": p.renewed_from_id,
             "members": members, "current": p.valid_from <= t <= p.valid_to,
+            "version": p.updated_at.isoformat() if p.updated_at else None,
             "window_open": bool(p.window_from and p.window_from <= t <= p.window_to)}
 
 
@@ -255,7 +279,7 @@ def eligible(db: Session, plan: BenefitPlan, emp: Employee, on: date | None = No
     on = on or today_for(db, emp)
     if not plan.is_active:
         return "The plan is closed"
-    if not plan.valid_from <= on <= plan.valid_to and on < plan.valid_from - timedelta(days=60):
+    if on > plan.valid_to or on < plan.valid_from - timedelta(days=60):     # ended, or more than 60 days ahead
         return "The plan is not running"
     if not emp.is_active:
         return "Not active"
@@ -463,12 +487,11 @@ def ask(db: Session, emp: Employee, plan: BenefitPlan, data: dict, by: Employee 
 
 def _tell_hr(db: Session, emp: Employee, plan: BenefitPlan) -> None:
     try:
-        from app.core.dependencies import hr_area_allowed
         from app.services.notification_service import notify
-        for hr in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True):  # noqa: E712
-            if hr.id != emp.id and hr_area_allowed(hr, "pay"):
-                notify(db, hr.id, title="Benefits change asked", message=f"{emp.name}: {plan.name}",
-                       category="payroll", link="/payroll?tab=benefits")
+        from app.services.org_scope import hr_covering
+        for hid in hr_covering(db, emp, "pay"):              # only pay HR of the person's company
+            notify(db, hid, title="Benefits change asked", message=f"{emp.name}: {plan.name}",
+                   category="payroll", link="/payroll?tab=benefits")
     except Exception:  # noqa: BLE001
         pass
 

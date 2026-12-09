@@ -71,7 +71,14 @@ def test_scopes_pick_the_right_people(db, alice, bob):
         timesheet_report.scope_people(db, "agency", None, None)
 
 
+def ours(db):
+    """Reports go only to employees or the company's own domains (2026-12-08); these are ours here."""
+    from app.services import login_security
+    login_security.save_policy(db, {"allowed_domains": ["company.com", "x.com"]})
+
+
 def test_a_run_without_smtp_is_kept_to_download(db, alice, monkeypatch):
+    ours(db)
     monkeypatch.setattr(timesheet_report.settings, "SMTP_USER", "")
     r = timesheet_report.run(db, name="Daily HQ", start=date(2026, 11, 17), end=date(2026, 11, 17),
                              recipients=["hr@company.com"])
@@ -80,6 +87,7 @@ def test_a_run_without_smtp_is_kept_to_download(db, alice, monkeypatch):
 
 
 def test_a_run_is_emailed_with_the_file_attached(db, alice, monkeypatch):
+    ours(db)
     monkeypatch.setattr(timesheet_report.settings, "SMTP_USER", "hrms@company.com")
     monkeypatch.setattr(timesheet_report.settings, "SMTP_PASSWORD", "x")
     sent = []

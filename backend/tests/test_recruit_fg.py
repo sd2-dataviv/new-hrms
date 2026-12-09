@@ -312,7 +312,7 @@ def test_the_mail_webhook_needs_the_secret(db):
     raw2 = _eml("Gita <gita@gmail.com>", f"jobs+{v.code}@x.test", "CV", "9811100022", mid="<w2@mail.test>")
     r = c.post(f"/api/public/hiring/mail/{secret}", data={"email": raw2.decode()})     # SendGrid's "email" field
     assert r.status_code == 200 and r.json()["status"] == "made"
-    assert email_in.account_for_secret(db, secret[:-1] + "x") is None
+    assert email_in.account_for_secret(db, secret[:-1] + ("y" if secret.endswith("x") else "x")) is None
     ch.save_account(db, v.entity_id, "email", False, {})                              # turned off: no mail in
     db.commit()
     assert c.post(f"/api/public/hiring/mail/{secret}", content=raw, headers={"content-type": "message/rfc822"}).status_code == 404
@@ -427,7 +427,10 @@ def test_agency_links_submit_and_see_only_their_own(db):
     a = db.query(Applicant).filter_by(name="Mohan Lal").one()
     assert a.source == "agency" and a.agency_id == a1.id and a.consent_at is not None and len(a.files) == 1
     assert c.get(f"/api/public/hiring/agency/{t2}").json()["submissions"] == []
-    assert c.post(f"/api/public/hiring/agency/{t2}", data=form).status_code == 409        # someone else's person
+    r = c.post(f"/api/public/hiring/agency/{t2}", data=form)                               # someone else's person
+    assert r.status_code == 200 and [(s["name"], s["where"]) for s in r.json()["submissions"]] == [("Mohan Lal", "Received")]
+    assert db.query(Applicant).filter_by(name="Mohan Lal").one().agency_id == a1.id
+    assert c.post(f"/api/public/hiring/agency/{t2}", data=form).status_code == 409        # the same one twice
     assert c.post(f"/api/public/hiring/agency/{t1}", data=form).status_code == 409        # already submitted
     assert c.post(f"/api/public/hiring/agency/{t1}", data={**form, "phone": "9833000004", "email": ""},
                   files={"resume": ("cv.exe", b"MZ", "application/octet-stream")}).status_code == 422

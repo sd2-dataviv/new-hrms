@@ -199,8 +199,8 @@ function ByRole({ goMarket }) {
             <caption className="sr-only">Our pay against the market, by role and {by}. Choose a role to see its people.</caption>
             <thead className="bg-slate-50 text-xs text-slate-500">
               <tr>
-                {['Role', by === 'site' ? 'Site' : 'Grade', 'People', 'Our P25 · median · P75', 'Band min · mid · max', 'Compa (median)',
-                  'Market P25 · P50 · P75', 'Ours vs market', 'Below market P25', 'Legal minimum'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}
+                {['Role', by === 'site' ? 'Site' : 'Grade', 'People', 'Our P25 · Median · P75', 'Band Min · Mid · Max', 'Compa (Median)',
+                  'Market P25 · P50 · P75', 'Ours vs Market', 'Below Market P25', 'Legal Minimum'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -439,7 +439,7 @@ function SourceItem({ s, ageing }) {
   })
   const busy = toggle.isPending || del.isPending
   return (
-    <li className={`card p-4 space-y-2 ${s.is_active ? '' : 'opacity-80'}`} data-testid={`bm-source-${s.id}`}>
+    <li className={`card p-4 space-y-2 ${s.is_active ? '' : 'is-off'}`} data-testid={`bm-source-${s.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 me-auto">
           <p className="font-semibold text-slate-900 [overflow-wrap:anywhere] flex flex-wrap items-center gap-2">
@@ -767,7 +767,7 @@ function Equity() {
             <div className="card overflow-x-auto">
               <table className="w-full min-w-full text-sm sm:min-w-[40rem]" data-testid="bm-equity">
                 <thead className="bg-slate-50 text-xs text-slate-500">
-                  <tr>{[by === 'role' ? 'Role · grade' : by === 'site' ? 'Site' : 'Employment type', 'Women', 'Men', "Women's median", "Men's median", 'Gap'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
+                  <tr>{[by === 'role' ? 'Role · Grade' : by === 'site' ? 'Site' : 'Employment Type', 'Women', 'Men', "Women's Median", "Men's Median", 'Gap'].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {d.rows.map((r) => (

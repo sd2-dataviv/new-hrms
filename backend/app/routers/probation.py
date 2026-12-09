@@ -17,7 +17,7 @@
 from datetime import date, timedelta
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,7 @@ def _scope(db: Session, user: Employee):
 
 
 @router.get("")
-def list_probation(view: Literal["ending", "overdue", "extended", "decisions", "all"] = "all", days: int = 30,
+def list_probation(view: Literal["ending", "overdue", "extended", "decisions", "all"] = "all", days: int = Query(30, ge=1, le=365),
                    db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     q = _scope(db, user)
     if q is None:

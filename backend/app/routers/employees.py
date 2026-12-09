@@ -3,7 +3,7 @@ import os
 import secrets
 
 from pydantic import BaseModel, EmailStr, TypeAdapter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
@@ -130,12 +130,18 @@ def _audit_value(v):
 
 
 def record_version(view: dict) -> str:
-    """Phase 10 A: a short hash of what the employee record looks like now (an ETag)."""
+    """Phase 10 A: a short keyed hash of what the employee record looks like now (an ETag).
+    Keyed (HMAC with a key from SECRET_KEY): a plain hash would let someone who can't see the pay
+    guess the salary by trying values until the hash matches."""
     import hashlib
+    import hmac
     import json
+
+    from app.core.config import settings
     clean = {k: v for k, v in view.items()
              if k not in ("version", "masked_fields", "email_verified_at", "phone_verified_at", "warnings")}
-    return hashlib.sha256(json.dumps(clean, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    key = hashlib.sha256(b"record-version:" + settings.SECRET_KEY.encode()).digest()
+    return hmac.new(key, json.dumps(clean, sort_keys=True, default=str).encode(), hashlib.sha256).hexdigest()[:16]
 
 
 def with_entity(db: Session, employees, viewer: Employee | None = None):
@@ -269,7 +275,7 @@ def at_site(query, db: Session, location_id: int | None):
 @router.get("", response_model=list[EmployeeResponse])
 def list_employees(
     include_inactive: bool = False,
-    page: Annotated[Optional[int], Query(ge=1, description="34 S: with a page, {items, total, ...}")] = None,
+    page: Annotated[Optional[int], Query(ge=1, le=100_000, description="34 S: with a page, {items, total, ...}")] = None,
     size: Annotated[int, Query(ge=1, le=200)] = 50,
     q: Annotated[Optional[str], Query(max_length=100)] = None,
     department_id: Optional[int] = None,
@@ -559,6 +565,10 @@ def update_employee(
         raise HTTPException(422, [{"loc": ["body", "email"], "type": "value_error",
                                    "msg": "Change the sign-in email with Change email (it ends sessions and tells "
                                           "the old address)"}])
+    empty = [k for k in ("name", "role", "employment_type", "is_active", "profile_complete")
+             if k in update_data and update_data[k] is None]
+    if empty:                                               # a required value sent as null: a field error, not a 500
+        raise HTTPException(422, [{"loc": ["body", k], "type": "value_error", "msg": "Can't be empty"} for k in empty])
     old_values = {k: _audit_value(getattr(employee, k, None)) for k in update_data}
     # Self-service edits are limited to personal details. Everything that
     # places a person in the organisation — role, pay, status, department,
@@ -593,6 +603,12 @@ def update_employee(
         from app.services import exits as exits_svc
         if exits_svc.needs_rehire(employee):
             raise HTTPException(409, f"{employee.name} left through an exit: use Rehire to bring them back.")
+    if update_data.get("is_active") is False and was_active:
+        n = (db.query(Employee).execution_options(skip_scope=True)
+             .filter(Employee.reporting_manager_id == employee.id, Employee.is_active == True).count())  # noqa: E712
+        if n:                                               # their reports would point at an inactive manager
+            raise HTTPException(409, f"Move their {n} report{'s' if n != 1 else ''} to another manager first, "
+                                     "then deactivate them.")
     hr_role_change = None
     if current_user.role == "admin":
         hr_role_change = _hr_access_rules(db, current_user, employee, update_data)
@@ -718,6 +734,8 @@ def delete_employee(
         raise HTTPException(status_code=404, detail="Employee not found")
     if employee.id == current_user.id:
         raise HTTPException(status_code=400, detail="You cannot delete your own account")
+    if employee.role == "admin":                            # deleting an HR account is full Group HR's call
+        ensure_may_manage_hr_access(current_user, db, request, reason="hr_account_delete")
 
     # Detach subordinates so their reporting_manager_id doesn't dangle at a
     # deleted row (the edit form and org chart read this).
@@ -750,6 +768,24 @@ def delete_employee(
     )
 
 
+_MAGIC = {".pdf": b"%PDF", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff", ".png": b"\x89PNG\r\n\x1a\n"}
+
+
+def _looks_like(ext: str, contents: bytes) -> bool:
+    """The first bytes match the extension (a renamed .exe is refused)."""
+    return bool(_MAGIC.get(ext)) and contents.startswith(_MAGIC[ext])
+
+
+def _free_name(folder: str, label: str, ext: str) -> str:
+    """label_YYYYMMDD_HHMMSSffffff.ext, never one that exists (two uploads in a second both kept)."""
+    now = datetime.utcnow()
+    while True:
+        name = f"{label}_{now:%Y%m%d}_{now:%H%M%S%f}{ext}"
+        if not os.path.exists(os.path.join(folder, name)):
+            return name
+        now += timedelta(microseconds=1)
+
+
 @router.post("/{employee_id}/upload-document")
 async def upload_employee_document(
     employee_id: int,
@@ -757,6 +793,7 @@ async def upload_employee_document(
     document_label: str = Form(...),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
+    request: Request = None,
 ):
     # Stage 3: self or HR, and an HR Head limited to some entities only for their people (these are files
     # on disk, so the query-level HR scope never applied)
@@ -776,16 +813,20 @@ async def upload_employee_document(
     contents = await file.read()
     if len(contents) > MAX_SIZE_BYTES:
         raise HTTPException(status_code=400, detail="File size must be under 5 MB")
+    if not _looks_like(ext, contents):
+        raise HTTPException(status_code=400, detail="The file is not a real PDF, JPG or PNG")
 
     emp_dir = os.path.join(EMPLOYEE_DOCS_DIR, str(employee_id))
     os.makedirs(emp_dir, exist_ok=True)
 
-    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    safe_name = f"{document_label}_{timestamp}{ext}"
+    safe_name = _free_name(emp_dir, document_label, ext)
     file_path = os.path.join(emp_dir, safe_name)
 
     from app.services import filestore            # 28 O: encrypted at rest
     filestore.write(file_path, contents)
+    audit_service.log_action(db, "employee_document_uploaded", current_user.id,
+                             {"employee_id": employee_id, "label": document_label, "file": safe_name},
+                             request=request, resource_type="employee", resource_id=employee_id)
 
     return {
         "filename":       safe_name,

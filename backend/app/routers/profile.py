@@ -140,7 +140,7 @@ def proof(rid: int, request: Request, db: Session = Depends(get_db), current_use
 @fast_get(router, "/directory")
 def directory(q: Optional[str] = None, department: Optional[str] = None, location_id: Optional[int] = None,
               db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user),
-              page: Annotated[Optional[int], Query(ge=1)] = None,
+              page: Annotated[Optional[int], Query(ge=1, le=svc.DIRECTORY_PAGE_LAST)] = None,
               page_size: Annotated[int, Query(ge=1, le=svc.DIRECTORY_PAGE_MAX)] = 60):
     """With ?page=: {items, total, page, page_size, has_more, departments (page 1)}. Without: the old list
     (the first 1,000), for older callers."""

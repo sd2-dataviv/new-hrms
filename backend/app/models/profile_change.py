@@ -7,7 +7,7 @@ The old values are kept for the record (a bank account masked to its last 4 digi
 """
 from datetime import datetime
 
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -18,6 +18,8 @@ STATUSES = ("pending", "approved", "rejected", "cancelled")
 
 class ProfileChangeRequest(Base):
     __tablename__ = "profile_change_requests"
+    __table_args__ = (Index("uq_profile_change_open", "employee_id", "group", unique=True,   # one waiting per group
+                            postgresql_where=text("status = 'pending'"), sqlite_where=text("status = 'pending'")),)
 
     id            = Column(Integer, primary_key=True, index=True)
     employee_id   = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)

@@ -73,18 +73,31 @@ def ensure_hr_not_deciding_own(db: Session, actor: Employee, subject_id: int, wh
                resource_type="employee", resource_id=actor.id)
 
 
+def session_ended(db: Session, sid, employee_id: int) -> bool:
+    """The access token's session was signed out. A rotated session is followed to its newest token
+    (2026-12-08: "sign out everywhere" also ends the access tokens of its earlier rotations)."""
+    if not sid:
+        return False
+    from app.models.refresh_token import RefreshToken
+    try:
+        rt = db.get(RefreshToken, int(sid))
+    except (TypeError, ValueError):
+        return False
+    hops = 0
+    while rt is not None and rt.replaced_by is not None and hops < 20:
+        if rt.employee_id != employee_id:
+            return True
+        rt, hops = db.get(RefreshToken, rt.replaced_by), hops + 1
+    if rt is None:
+        return hops > 0
+    return rt.employee_id != employee_id or (rt.revoked_at is not None and rt.replaced_by is None) or hops >= 20
+
+
 def session_still_valid(db: Session, payload: dict, employee: Employee) -> bool:
     """The checks get_current_user makes beyond the token's signature, for callers that can't use it
     (the camera WebSocket): the session wasn't signed out, and SCIM hasn't blocked the person."""
-    sid = payload.get("sid")
-    if sid:
-        from app.models.refresh_token import RefreshToken
-        try:
-            rt = db.get(RefreshToken, int(sid))
-        except (TypeError, ValueError):
-            rt = None
-        if rt is not None and (rt.employee_id != employee.id or (rt.revoked_at is not None and rt.replaced_by is None)):
-            return False
+    if session_ended(db, payload.get("sid"), employee.id):
+        return False
     try:
         from app.services import sso as sso_svc
     except ImportError:
@@ -116,15 +129,8 @@ def get_current_user(
     _unnarrow(db, employee)
     # Phase 17 A: a signed-out session (not one rotated by a refresh) ends at once, not at the token's expiry.
     # Tokens without a session id (older tokens, tests) carry on.
-    sid = payload.get("sid")
-    if sid:
-        from app.models.refresh_token import RefreshToken
-        try:
-            rt = db.get(RefreshToken, int(sid))
-        except (TypeError, ValueError):
-            rt = None
-        if rt is not None and (rt.employee_id != employee.id or (rt.revoked_at is not None and rt.replaced_by is None)):
-            raise credentials_exception
+    if session_ended(db, payload.get("sid"), employee.id):
+        raise credentials_exception
     # Phase 17 B: deactivated by the identity provider (SCIM): blocked at once
     try:
         from app.services import sso as sso_svc
@@ -301,6 +307,17 @@ def require_admin(
     return current_user
 
 
+GROUP_HR_ONLY = "Only Group HR can change company-wide settings"
+
+
+def require_group_hr(db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)) -> Employee:
+    """An HR Head with no entity limits (Group HR)."""
+    from app.services import org_scope
+    if not org_scope.is_group_hr(db, current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GROUP_HR_ONLY)
+    return current_user
+
+
 _LEVEL_WORD = {"view": "see", "change": "change"}
 
 
@@ -379,12 +396,13 @@ def current_permissions(current_user: Employee = Depends(get_current_user)) -> l
     return sorted(permissions_for_user(current_user))
 
 
-def is_manager_of(manager: Employee, employee_id: int, db: Session) -> bool:
+def is_manager_of(manager: Employee, employee_id: int, db: Session, stand_in: bool = True) -> bool:
     """True if employee_id reports DIRECTLY to this manager.
 
     Deliberately one level, not a recursive tree walk. A skip-level manager
     seeing their reports' reports is a policy decision nobody has made here,
     and silently implementing it would widen access without anyone asking.
+    `stand_in=False`: the person's own team only (a delegation covers approvals, not reviews or PIPs).
     """
     if manager.role not in ("manager", "admin"):
         return False
@@ -395,17 +413,20 @@ def is_manager_of(manager: Employee, employee_id: int, db: Session) -> bool:
         return False                                 # record pointing at itself grants nothing)
     if report.reporting_manager_id == manager.id:
         return True
+    if not stand_in:
+        return False
     # Phase 10 C: standing in for an away manager (an active delegation to this person)
     from app.services.workflow import delegators_for
     return report.reporting_manager_id is not None and report.reporting_manager_id in delegators_for(db, manager)
 
 
-def team_member_ids(manager: Employee, db: Session) -> list[int]:
-    """Ids of a manager's direct reports (Phase 10 C: and of the managers they stand in for today)."""
+def team_member_ids(manager: Employee, db: Session, stand_in: bool = True) -> list[int]:
+    """Ids of a manager's direct reports (Phase 10 C: and of the managers they stand in for today).
+    `stand_in=False`: their own reports only."""
     if manager.role not in ("manager", "admin"):     # Stage 3: same rule as is_manager_of
         return []
     from app.services.workflow import delegators_for
-    managers = [manager.id, *delegators_for(db, manager)]
+    managers = [manager.id, *(delegators_for(db, manager) if stand_in else [])]
     rows = db.query(Employee.id).filter(Employee.reporting_manager_id.in_(managers), Employee.id != manager.id).all()
     return [r[0] for r in rows]
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -148,7 +149,7 @@ def _num(v, field: str, lo: float = 0.0, hi: float = 10_000_000, allow_none: boo
         x = float(v)
     except (TypeError, ValueError):
         raise _err(field, "Enter a number") from None
-    if x < lo or x > hi:
+    if not math.isfinite(x) or x < lo or x > hi:
         raise _err(field, f"Between {lo:g} and {hi:,.0f}")
     return x
 
@@ -189,10 +190,17 @@ def save_policy(db: Session, entity, values: dict) -> dict:
         clean["pay_now_default"] = bool(values["pay_now_default"])
     if "km_rates" in values:
         kr = values["km_rates"] or {}
+        if not isinstance(kr, dict):
+            raise _err("km_rates", "A rate per km for each vehicle")
         clean["km_rates"] = {v: _num(kr.get(v), f"km_rates.{v}", 0, 1000, allow_none=False) for v in VEHICLES if v in kr}
     if "overrides" in values:
         ovs = []
-        for i, o in enumerate(values["overrides"] or []):
+        raw = values["overrides"] or []
+        if not isinstance(raw, list) or len(raw) > 200:
+            raise _err("overrides", "A list of up to 200 limits")
+        for i, o in enumerate(raw):
+            if not isinstance(o, dict):
+                raise _err(f"overrides.{i}.match", "A limit for a designation or grade")
             if o.get("match") not in ("designation", "grade"):
                 raise _err(f"overrides.{i}.match", "Designation or grade")
             if not str(o.get("value") or "").strip():
@@ -368,6 +376,16 @@ def update_claim(db: Session, claim: ExpenseClaim, title: str | None, trip_id: i
     return claim
 
 
+# ISO 4217 codes in use (a typo like XYZ is refused)
+CURRENCY_CODES = frozenset("""AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP
+BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD
+HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL
+MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB
+RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES
+VND VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWL""".split())
+MAX_BASE = 10_000_000
+
+
 def _line_values(db: Session, claim: ExpenseClaim, d: dict, line: ExpenseLine | None = None) -> dict:
     emp = claim.employee
     p = policy_for(db, emp)
@@ -390,6 +408,9 @@ def _line_values(db: Session, claim: ExpenseClaim, d: dict, line: ExpenseLine | 
         raise _err("date", "The date can't be in the future")
     if day < today_for(db, emp) - timedelta(days=366):
         raise _err("date", "More than a year ago: check the date")
+    joined = emp.join_date.date() if isinstance(emp.join_date, datetime) else emp.join_date
+    if joined and day < joined:
+        raise _err("date", f"Before they joined ({joined:%d %b %Y})")
     v["date"] = day
     desc = str(d.get("description", line.description if line else "") or "").strip()
     if len(desc) < 2:
@@ -409,7 +430,10 @@ def _line_values(db: Session, claim: ExpenseClaim, d: dict, line: ExpenseLine | 
         return v
     v.update(km=None, vehicle=None)
     days = d.get("days", line.days if line else None)       # stage 7: a 4-night hotel on one line
-    days = int(days) if days not in (None, "") else None
+    try:
+        days = int(days) if days not in (None, "") else None
+    except (TypeError, ValueError):
+        raise _err("days", "1 to 60 days") from None
     if days is not None and not 1 <= days <= 60:
         raise _err("days", "1 to 60 days")
     if days and day + timedelta(days=days - 1) > today_for(db, emp):
@@ -417,13 +441,16 @@ def _line_values(db: Session, claim: ExpenseClaim, d: dict, line: ExpenseLine | 
     v["days"] = days if days and days > 1 else None
     amount = _num(d.get("amount", line.amount if line else None), "amount", 0.01, allow_none=False)
     cur = str(d.get("currency", line.currency if line else claim.currency) or claim.currency).strip().upper()
-    if not re.fullmatch(r"[A-Z]{3}", cur):
+    if not re.fullmatch(r"[A-Z]{3}", cur) or (cur != claim.currency and cur not in CURRENCY_CODES):
         raise _err("currency", "A 3-letter currency code, e.g. USD")
     if cur == claim.currency:
         rate = 1.0
     else:
         rate = _num(d.get("rate", line.rate if line and line.currency == cur else None), "rate", 0.000001, 100_000,
                     allow_none=False)
+    if amount * rate > MAX_BASE:
+        raise _err("rate" if cur != claim.currency else "amount",
+                   f"That comes to more than {MAX_BASE:,} {claim.currency}: check the amount and the rate")
     v.update(amount=round(amount, 2), currency=cur, rate=rate, base_amount=round(amount * rate, 2))
     return v
 
@@ -571,8 +598,10 @@ def submit(db: Session, claim: ExpenseClaim, by: Employee, pay_now: bool | None 
 
 
 def _hr_ids(db: Session, not_id: int | None = None) -> list[int]:
-    return [h.id for h in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)  # noqa: E712
-            if h.id != not_id]
+    """HR whose companies cover this person (not the person)."""
+    from app.services.org_scope import hr_covering
+    emp = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == not_id).first() if not_id else None
+    return hr_covering(db, emp)
 
 
 def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None) -> None:
@@ -938,10 +967,18 @@ def _trip_values(db: Session, emp: Employee, d: dict) -> dict:
     today = today_for(db, emp)
     if start < today - timedelta(days=30):
         raise _err("start_date", "More than 30 days ago: claim the expenses instead")
+    if start > today + timedelta(days=366):
+        raise _err("start_date", "More than a year ahead: check the date")
     if end < start:
         raise _err("end_date", "The last day can't be before the first day")
     if (end - start).days > 180:
         raise _err("end_date", "A trip of at most 180 days")
+    clash = (db.query(TravelRequest).filter(TravelRequest.employee_id == emp.id,
+                                            TravelRequest.status.in_(("submitted", "pending_hr", "approved")),
+                                            TravelRequest.start_date <= end, TravelRequest.end_date >= start).first())
+    if clash is not None:
+        raise _err("start_date", f"These days overlap your trip to {clash.to_place} "
+                                 f"({clash.start_date:%d %b} – {clash.end_date:%d %b %Y})")
     v["start_date"], v["end_date"] = start, end
     purpose = str(d.get("purpose") or "").strip()
     if len(purpose) < 3:
@@ -1019,11 +1056,22 @@ def trip_hr_decide(db: Session, t: TravelRequest, user: Employee, approve: bool,
     return t
 
 
+def _trip_in_batch(db: Session, t: TravelRequest) -> bool:
+    """The trip's advance is in a live payment batch (being paid there)."""
+    from app.models.payout import PayoutLine
+    from app.services.payouts import live_lines
+    return live_lines(db, PayoutLine.trip_id, [t.id]).first() is not None
+
+
 def pay_advance(db: Session, t: TravelRequest, user: Employee, amount: float) -> TravelRequest:
     if t.status != "approved":
         raise HTTPException(409, "Only an approved trip's advance can be paid")
     if t.advance_paid > 0:
         raise HTTPException(409, "The advance is already paid")
+    if user.id == t.employee_id:
+        raise HTTPException(403, "Another HR person records your own travel advance")
+    if _trip_in_batch(db, t):
+        raise HTTPException(409, "This advance is in a payment batch: it is paid there")
     a = _num(amount, "amount", 0.01, t.advance_amount or 0, allow_none=False)
     t.advance_paid, t.advance_paid_at, t.advance_paid_by = round(a, 2), datetime.utcnow(), user.id
     # claims of this trip approved before the advance was paid are set against it now? No: they are
@@ -1056,6 +1104,10 @@ def recover_advance(db: Session, t: TravelRequest, by: Employee | None = None, t
     if left <= 0 or t.recovery_loan_id:
         raise HTTPException(409, "Nothing of the advance is open")
     today = today or date.today()
+    if by is not None and by.id == t.employee_id:
+        raise HTTPException(403, "Another HR person recovers your own travel advance")
+    if t.end_date and t.end_date >= today:
+        raise HTTPException(409, f"The trip ends on {t.end_date:%d %b %Y}: recover what is open after it is over")
     loan = EmployeeLoan(employee_id=t.employee_id, kind="advance", amount=left, instalment=left,
                         start_year=today.year, start_month=today.month, status="active",
                         reason=f"Travel advance #{t.id} ({t.to_place}) not settled", created_by=by.id if by else None)
@@ -1087,6 +1139,8 @@ def cancel_trip(db: Session, t: TravelRequest, user: Employee) -> TravelRequest:
         raise HTTPException(403, "Only the person who asked, or HR")
     if t.status not in ("submitted", "pending_hr", "approved") or t.advance_paid > 0:
         raise HTTPException(409, "This trip can't be cancelled" + (" (the advance is paid)" if t.advance_paid > 0 else ""))
+    if _trip_in_batch(db, t):
+        raise HTTPException(409, "This trip's advance is in a payment batch: cancel that batch first")
     if any(c.status not in ("cancelled", "rejected") for c in t.claims):
         raise HTTPException(409, "This trip has claims: cancel them first")
     t.status = "cancelled"

@@ -76,6 +76,8 @@ def assign_by_name(db: Session, employee: Employee, name: str | None, commit: bo
                 or db.query(Department).filter(func.lower(Department.name) == name.lower()).first())
         if dept is None and not create:
             raise UnknownDepartment(f"No department '{name}': add it under Organisation → Departments first")
+        if dept is not None and not dept.is_active and not create:     # never switched back on in silence
+            raise UnknownDepartment(f"{dept.name} is switched off: switch it on under Organisation → Departments first")
         if dept is None:
             dept = Department(name=name, is_active=True)
             db.add(dept)

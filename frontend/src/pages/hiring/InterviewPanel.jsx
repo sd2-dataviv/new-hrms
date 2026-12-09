@@ -131,8 +131,12 @@ export default function ApplicationInterviews({ app, applicantName, hr }) {
                 <Link to={`/hiring/interviews/${iv.id}`} className={small}><ClipboardCheck size={12} aria-hidden="true" /> Scorecard</Link>
                 {hr && iv.status === 'scheduled' && (
                   <>
-                    <button type="button" className={small} onClick={() => setAct({ iv, a: 'done' })}><CheckCircle2 size={12} aria-hidden="true" /> Done…</button>
-                    <button type="button" className={small} onClick={() => setAct({ iv, a: 'no_show' })}>No-show</button>
+                    {new Date(iv.starts_at) <= new Date() && (
+                      <>
+                        <button type="button" className={small} onClick={() => setAct({ iv, a: 'done' })}><CheckCircle2 size={12} aria-hidden="true" /> Done…</button>
+                        <button type="button" className={small} onClick={() => setAct({ iv, a: 'no_show' })}>No-show</button>
+                      </>
+                    )}
                     <button type="button" className={small} onClick={() => setAct({ iv, a: 'move' })}><CalendarClock size={12} aria-hidden="true" /> Reschedule…</button>
                     <button type="button" className={`${small} text-red-700`} onClick={() => setAct({ iv, a: 'cancelled' })}><XCircle size={12} aria-hidden="true" /> Cancel…</button>
                   </>

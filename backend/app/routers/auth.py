@@ -166,14 +166,19 @@ def _issue(db: Session, employee: Employee, request: Request | None = None, *,
 _ASK_VERIFY = ("password", "mfa", "mfa_code", "recovery", "device", "code")
 
 
-def _locked(db: Session, employee: Employee, request: Request, login_id: str | None, method: str = "password"):
-    """Refuse a locked account (423) before looking at the password or the code."""
-    minutes = login_security.locked_minutes(db, employee)
+def _locked(db: Session, employee: Employee | None, request: Request, login_id: str | None, method: str = "password",
+            wait: bool = False):
+    """Refuse a locked account on this address (423), or with `wait` a try too soon after the last wrong
+    ones (429), before looking at the password or the code. No account: the same answers."""
+    minutes, seconds = login_security.check_lock(db, employee, request, login_id)
     if minutes:
-        log_failure(db, LOGIN_FAILED, employee.id, request=request, resource_type="session",
+        log_failure(db, LOGIN_FAILED, employee.id if employee else None, request=request, resource_type="session",
                     details={"email": login_id, "reason": "locked"})
         login_security.log_event(db, employee, login_id, False, reason="locked", method=method, request=request)
         raise HTTPException(status_code=status.HTTP_423_LOCKED, detail=login_security.locked_text(minutes))
+    if wait and seconds:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=login_security.wait_text(seconds),
+                            headers={"Retry-After": str(seconds)})
 
 
 def _after_password(db: Session, employee: Employee, request: Request, device_token: str | None):
@@ -278,6 +283,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     # dependencies.AGENT_ONLY_PATHS), so this header grants no portal access.
     is_agent = request.headers.get("x-client") == "desktop-agent"
 
+    def _wrong(reason: str):
+        # 2026-12-08 sweep: one answer for every failed sign-in, an account or not (also the lock)
+        locked = login_security.record_failure(db, employee, request, payload.email, reason)
+        if locked:
+            _deny("locked_now", status.HTTP_423_LOCKED, login_security.locked_text(locked), event=False)
+        _deny(reason, status.HTTP_401_UNAUTHORIZED, login_security.BAD_LOGIN, event=False)
+
+    _locked(db, employee, request, payload.email, wait=True)
+
     # Roadmap 18 C: sign-in by email only for accounts on the allowed email domains. Others get the
     # answer of a wrong password (the password is still checked: the same time, and HR is told only
     # when it was the person). The employee code is not an email sign-in: unaffected.
@@ -287,7 +301,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             right = verify_password(payload.password, employee.hashed_password if employee else _DUMMY_HASH)
             if employee is not None and right:
                 login_security.tell_hr_outside_domain(db, employee)
-            _deny("domain_not_allowed", status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+            _wrong("domain_not_allowed")
 
     def _portal_gate(emp: Employee):
         from app.services import exits
@@ -305,19 +319,13 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     #    the HR one. Someone who only ever had a random password (face-enrolled
     #    or SSO-created) gets a real one from an HR Head: PUT /employees/{id}/password.
     if employee is not None:
-        # Phase 17 A: 5 wrong tries lock the account for 15 minutes; a locked
-        # account is refused even with the right password.
-        _locked(db, employee, request, payload.email)
-        if employee.password_pending_at is not None and employee.is_active:   # roadmap 20: invited, no password yet
-            verify_password(payload.password, _DUMMY_HASH)
-            _deny("password_not_set", status.HTTP_403_FORBIDDEN,
-                  "Set your password first: open the link in the email we sent you. "
-                  "If the link has expired, open it and ask for a new one.")
-        if not verify_password(payload.password, employee.hashed_password):
-            locked = login_security.record_failure(db, employee, request, payload.email, "wrong_password")
-            if locked:
-                _deny("locked_now", status.HTTP_423_LOCKED, login_security.locked_text(locked), event=False)
-            _deny("invalid_credentials", status.HTTP_401_UNAUTHORIZED, "Invalid email or password", event=False)
+        # Phase 17 A: 5 wrong tries lock the account (on that address, 2026-12-08) for 15 minutes; a
+        # locked account is refused even with the right password (checked above).
+        # Roadmap 20: invited, no password yet: the same answer as a wrong password (the words say what to do)
+        pending = employee.password_pending_at is not None and employee.is_active
+        right = verify_password(payload.password, _DUMMY_HASH if pending else employee.hashed_password)
+        if pending or not right:
+            _wrong("password_not_set" if pending else "wrong_password")
         from app.services import sso as sso_svc                    # Phase 17 B (after the password: no email probing)
         if sso_svc.sign_in_blocked(db, employee):
             _deny("scim_blocked", status.HTTP_403_FORBIDDEN, "Your account was turned off by your company's identity provider. Ask HR.")
@@ -332,10 +340,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     # emails / employee codes have an account
     verify_password(payload.password, _DUMMY_HASH)
     if "@" not in payload.email:                       # an unknown employee code
-        _deny("invalid_credentials", status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+        _wrong("invalid_credentials")
     platform = _platform_login(payload.email, payload.password)
     if platform is None:
-        _deny("invalid_credentials", status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+        _wrong("invalid_credentials")
 
     if settings.hr_only:
         # A platform account alone is not HR access: nothing is created.
@@ -377,7 +385,7 @@ def mfa_verify(payload: MfaVerifyRequest, request: Request, db: Session = Depend
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Set up two-step sign-in first.")
     _still_allowed(db, employee)
     login_id = employee.email or employee.employee_code
-    _locked(db, employee, request, login_id, method="mfa")
+    _locked(db, employee, request, login_id, method="mfa", wait=True)
     if not mfa.is_enabled(db, employee):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Set up two-step sign-in first.")
     code, recovery = (payload.code or "").strip(), (payload.recovery_code or "").strip()
@@ -782,6 +790,38 @@ def me(
     }
 
 
+REFRESH_GRACE_SECONDS = 10
+
+
+def _just_rotated(db: Session, presented: RefreshToken, request: Request) -> bool:
+    """A token rotated seconds ago, from the same address, whose session is still live: another tab of
+    the same browser refreshed first. Refused (409) without ending the person's sessions."""
+    if presented.replaced_by is None or presented.revoked_at is None:
+        return False
+    if (datetime.utcnow() - presented.revoked_at).total_seconds() > REFRESH_GRACE_SECONDS:
+        return False
+    successor = db.get(RefreshToken, presented.replaced_by)
+    if successor is None or successor.ip_address != login_security.client_ip(request):
+        return False
+    head, hops = successor, 0
+    while head is not None and head.replaced_by is not None and hops < 10:
+        head, hops = db.get(RefreshToken, head.replaced_by), hops + 1
+    return head is not None and head.revoked_at is None
+
+
+def second_step(db: Session, employee: Employee, request: Request | None) -> MfaChallenge | None:
+    """2026-12-08 sweep: single sign-on keeps HR's two-step rule. When the policy asks HR for two-step
+    sign-in: the code (or its set-up, once enforced) after the identity provider. None: tokens next."""
+    need = login_security.requirement(db, employee, start=True)
+    if not need["required"]:
+        return None
+    if mfa.is_enabled(db, employee):
+        return _challenge(db, employee, request)
+    if need["enforced"]:
+        return _setup_challenge(db, employee, need)
+    return None
+
+
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit(settings.REFRESH_RATE_LIMIT)
 def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get_db)):
@@ -809,6 +849,9 @@ def refresh(payload: RefreshRequest, request: Request, db: Session = Depends(get
 
     # Reuse of a rotated token — treat as compromise, not as a mistake.
     if presented.revoked_at is not None:
+        if _just_rotated(db, presented, request):           # two tabs at once: not theft
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail="This session was just refreshed in another tab")
         live = db.query(RefreshToken).filter(
             RefreshToken.employee_id == presented.employee_id,
             RefreshToken.revoked_at.is_(None),

@@ -180,7 +180,7 @@ function Schedules() {
       ) : (
         <div className="card divide-y divide-slate-100">
           {schedules.map((s) => (
-            <div key={s.id} className={`flex flex-wrap items-center gap-3 p-4 ${s.is_active ? '' : 'opacity-60'}`} data-testid={`schedule-${s.id}`}>
+            <div key={s.id} className={`flex flex-wrap items-center gap-3 p-4 ${s.is_active ? '' : 'is-off'}`} data-testid={`schedule-${s.id}`}>
               <div className="flex-1 min-w-0 basis-56">
                 <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{s.name}{!s.is_active && <span className="ml-2 text-xs text-slate-400">paused</span>}</p>
                 <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{FREQ[s.frequency]} at {s.send_time} · {s.scope === 'all' ? 'Everyone' : s.scope} · {s.recipients.length ? s.recipients.join(', ') : 'no recipients'}{s.last_run_on ? ` · last ${s.last_run_on}` : ''}</p>
@@ -300,7 +300,7 @@ function Broadcast() {
       email_copy: form.email_copy,
     }).then((r) => r.data),
     onSuccess: (r) => {
-      toast.success(`Sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}${form.email_copy ? `, ${r.emailed} e-mailed` : ''}`)
+      toast.success(`Sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}${form.email_copy ? `, ${r.emailed} queued for e-mail` : ''}`)
       setForm({ ...form, title: '', message: '' })
     },
     onError: (e) => {
@@ -327,7 +327,7 @@ function Broadcast() {
         <input id="bc-title" className="input" required maxLength={200} value={form.title} onChange={(e) => change({ title: e.target.value })} {...invalidProps('bc-title', errors.title)} />
         <FieldError id="bc-title-error" text={errors.title} /></div>
       <div><label className="label" htmlFor="bc-message">Message</label>
-        <textarea id="bc-message" className="input" rows={3} value={form.message} onChange={(e) => change({ message: e.target.value })} {...invalidProps('bc-message', errors.message)} />
+        <textarea id="bc-message" className="input" rows={3} maxLength={2000} value={form.message} onChange={(e) => change({ message: e.target.value })} {...invalidProps('bc-message', errors.message)} />
         <FieldError id="bc-message-error" text={errors.message} /></div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div className="min-w-0">

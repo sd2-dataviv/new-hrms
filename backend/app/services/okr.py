@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import math
 import re
 from datetime import date, datetime, time, timedelta
 
@@ -137,7 +138,7 @@ class Access:
         from app.core.dependencies import team_member_ids
         self.db, self.user = db, user
         self.hr = user.role == "admin"
-        self.direct = set(team_member_ids(user, db))
+        self.direct = set(team_member_ids(user, db, stand_in=False))
         self.skip = ({r[0] for r in db.query(Employee.id).filter(Employee.reporting_manager_id.in_(self.direct))}
                      if self.direct else set())
         self.skip.discard(user.id)
@@ -472,7 +473,10 @@ def _kr_objective(db: Session, user: Employee, gid: int) -> tuple[Goal, Objectiv
 
 def update_key_result(db: Session, user: Employee, gid: int, data: dict, request=None) -> Goal:
     g, o, _ = _kr_objective(db, user, gid)
-    if data.get("current_value") is not None and float(data["current_value"]) != float(g.current_value or 0):
+    if o.status == "closed":
+        raise HTTPException(409, "This objective is closed: its key results stay as they were")
+    cv = data.get("current_value")
+    if cv is not None and _num(cv, "current_value", "A number") != float(g.current_value or 0):
         raise _err("current_value", "Use a check-in to update progress")
     if data.get("title") is not None:
         g.title = _clean_text(data["title"], "title", 3, 200, "What will you measure? (at least 3 letters)")
@@ -492,6 +496,8 @@ def update_key_result(db: Session, user: Employee, gid: int, data: dict, request
         g.status = data["status"]
     if g.status == "active" and g.current_value >= g.target_value:
         g.status, g.achieved_at = "achieved", g.achieved_at or datetime.utcnow()
+    elif g.status == "achieved" and (g.current_value or 0) < g.target_value:      # a higher target: not reached yet
+        g.status, g.achieved_at = "active", None
     db.commit()
     db.refresh(g)
     _audit(db, "key_result_updated", user.id, {"objective_id": o.id, "goal_id": g.id}, "goal", g.id, request)
@@ -501,6 +507,8 @@ def update_key_result(db: Session, user: Employee, gid: int, data: dict, request
 def remove_key_result(db: Session, user: Employee, gid: int, request=None) -> dict:
     """No progress yet: gone. With progress: cancelled, so the history stays."""
     g, o, _ = _kr_objective(db, user, gid)
+    if o.status == "closed":
+        raise HTTPException(409, "This objective is closed: its key results stay as they were")
     removed = not g.current_value
     if removed:
         db.delete(g)
@@ -714,7 +722,7 @@ def create_one_on_one(db: Session, user: Employee, data: dict, request=None) -> 
     report = db.get(Employee, rid) if rid else None
     if report is None or not report.is_active:
         raise _err("report_id", "Choose who you are meeting")
-    if report.id == user.id or not is_manager_of(user, report.id, db):
+    if report.id == user.id or not is_manager_of(user, report.id, db, stand_in=False):
         raise _err("report_id", "1:1s are with your direct reports")
     if not data.get("scheduled_at"):
         raise _err("scheduled_at", "Pick the day and time")
@@ -724,8 +732,7 @@ def create_one_on_one(db: Session, user: Employee, data: dict, request=None) -> 
     cadence = data.get("cadence") or "none"
     if cadence not in CADENCES:
         raise _err("cadence", "Once, weekly, fortnightly or monthly")
-    dur = data.get("duration_minutes")
-    dur = int(dur if dur not in (None, "") else 30)
+    dur = _minutes(data.get("duration_minutes"))
     if not 10 <= dur <= 240:
         raise _err("duration_minutes", "10 minutes to 4 hours")
     _clash(db, None, user.id, report.id, at, dur)
@@ -745,6 +752,18 @@ def create_one_on_one(db: Session, user: Employee, data: dict, request=None) -> 
     return o
 
 
+def _minutes(v, default=30) -> int:
+    if v in (None, ""):
+        return default
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise _err("duration_minutes", "10 minutes to 4 hours")
+    if not math.isfinite(f) or f != int(f):
+        raise _err("duration_minutes", "Whole minutes, 10 to 240")
+    return int(f)
+
+
 def update_one_on_one(db: Session, user: Employee, o: OneOnOne, data: dict) -> OneOnOne:
     if "shared_notes" in data:
         s = str(data.get("shared_notes") or "").strip()
@@ -755,7 +774,10 @@ def update_one_on_one(db: Session, user: Employee, o: OneOnOne, data: dict) -> O
         if o.status != "scheduled":
             raise _err("scheduled_at", "This 1:1 is over")
         if data.get("scheduled_at"):
-            o.scheduled_at = _when(data["scheduled_at"])
+            at = _when(data["scheduled_at"])
+            if at.date() < date.today():
+                raise _err("scheduled_at", "Pick today or a day ahead")
+            o.scheduled_at = at
         if data.get("cadence"):
             if data["cadence"] not in CADENCES:
                 raise _err("cadence", "Once, weekly, fortnightly or monthly")
@@ -763,7 +785,7 @@ def update_one_on_one(db: Session, user: Employee, o: OneOnOne, data: dict) -> O
                 raise HTTPException(403, "The manager sets how often you meet")
             o.cadence = data["cadence"]
         if data.get("duration_minutes") is not None:
-            dur = int(data["duration_minutes"])
+            dur = _minutes(data["duration_minutes"])
             if not 10 <= dur <= 240:
                 raise _err("duration_minutes", "10 minutes to 4 hours")
             o.duration_minutes = dur
@@ -822,6 +844,9 @@ def _item(db: Session, user: Employee, item_id: int) -> tuple[OneOnOneItem, OneO
 
 def update_item(db: Session, user: Employee, item_id: int, data: dict) -> OneOnOneItem:
     i, o = _item(db, user, item_id)
+    if o.status == "cancelled" or (o.status != "scheduled" and (data.get("text") is not None
+                                                               or data.get("owner_id") is not None)):
+        raise HTTPException(409, f"This 1:1 was {o.status}: its points stay as they were")
     if data.get("done") is not None:
         i.done = bool(data["done"])
         i.done_at = datetime.utcnow() if i.done else None
@@ -840,6 +865,8 @@ def update_item(db: Session, user: Employee, item_id: int, data: dict) -> OneOnO
 
 def delete_item(db: Session, user: Employee, item_id: int) -> None:
     i, o = _item(db, user, item_id)
+    if o.status != "scheduled":
+        raise HTTPException(409, f"This 1:1 was {o.status}: its points stay as they were")
     if i.added_by != user.id and user.id != o.manager_id:
         raise HTTPException(403, "Only who added it, or the manager, removes it")
     db.delete(i)
@@ -849,7 +876,7 @@ def delete_item(db: Session, user: Employee, item_id: int) -> None:
 def _book_next(db: Session, o: OneOnOne) -> OneOnOne | None:
     from app.core.dependencies import is_manager_of
     at = _next_at(o.scheduled_at, o.cadence)
-    if at is None or o.manager is None or not is_manager_of(o.manager, o.report_id, db):
+    if at is None or o.manager is None or not is_manager_of(o.manager, o.report_id, db, stand_in=False):
         return None                                           # the report moved on: the series stops
     nxt = OneOnOne(manager_id=o.manager_id, report_id=o.report_id, scheduled_at=at, duration_minutes=o.duration_minutes,
                    cadence=o.cadence, status="scheduled", previous_id=o.id, created_by=o.manager_id)
@@ -905,7 +932,7 @@ def list_one_on_ones(db: Session, user: Employee) -> dict:
     reports = []
     if acc.direct:
         for e in db.query(Employee).filter(Employee.id.in_(acc.direct), Employee.is_active == True).order_by(Employee.name):  # noqa: E712
-            if is_manager_of(user, e.id, db):
+            if is_manager_of(user, e.id, db, stand_in=False):
                 nxt = next((o for o in up if o.report_id == e.id and o.manager_id == user.id), None)
                 last = next((o for o in rows if o.report_id == e.id and o.status == "completed"), None)
                 reports.append({**_emp(e), "next_id": nxt.id if nxt else None,
@@ -954,10 +981,14 @@ def save_settings(db: Session, values: list) -> dict:
 # ─────────────────────────────────────────────────────────────── feedback
 
 def can_see_feedback(acc: Access, f: Feedback) -> bool:
-    if acc.hr or acc.user.id in (f.from_id, f.to_id):
+    if acc.user.id in (f.from_id, f.to_id):
         return True
     if f.kind == "praise" and f.is_public:
         return True
+    if acc.hr:                                       # a scoped HR Head: about people in their entities only
+        from app.services import org_scope
+        s = org_scope.current(acc.db)
+        return s is None or f.to_id in s.employee_ids
     return f.to_id in acc.direct                    # the receiver's manager
 
 

@@ -243,10 +243,13 @@ def test_the_factory_dashboard(db):
     assert (t["staff"], t["present"], t["late"], t["on_leave"], t["absent"]) == (4, 2, 1, 1, 1)
     assert t["present_percent"] == 50.0
     assert (t["ot_hours_today"], t["ot_hours_month"]) == (2.0, 3.0)
-    assert d["ot_cost_month"] == [{"currency": "INR", "amount": 675.0, "actual": 0.0, "estimate": 675.0}]   # 3 h x 150 x 1.5
+    # money only with the pay area: the manager sees the hours (2026-12-08 sweep M17)
+    assert d["ot_cost_month"] == [] and d["ot_cost_hidden"] is True
+    assert factory_dashboard.dashboard(db, hr, day)["ot_cost_month"] == [
+        {"currency": "INR", "amount": 675.0, "actual": 0.0, "estimate": 675.0}]   # 3 h x 150 x 1.5
     # once Ontime's October... November payroll is computed, its overtime pay is the actual figure
     record(db, on_time, month=11, year=2026, overtime_pay=500, status="draft")
-    d2 = factory_dashboard.dashboard(db, boss, day)
+    d2 = factory_dashboard.dashboard(db, hr, day)
     assert d2["ot_cost_month"] == [{"currency": "INR", "amount": 500.0, "actual": 500.0, "estimate": 0.0}]
     assert [a["name"] for a in d["absent_list"]] == ["Away"] and d["late_list"][0]["login_time"] == "10:45"
     s = d["sites"][0]

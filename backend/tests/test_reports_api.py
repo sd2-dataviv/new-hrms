@@ -19,14 +19,14 @@ from conftest import auth, unique_name
 def schedule(client, admin_token):
     r = client.post("/api/reports/schedules", headers=auth(admin_token), json={
         "name": unique_name("Weekly timesheet"), "frequency": "weekly", "send_time": "08:30",
-        "recipients": ["hr@company.com", " ops@company.com "]})
+        "recipients": ["admin@company.com", " alice@company.com "]})
     assert r.status_code == 201, r.text
     yield r.json()
     client.delete(f"/api/reports/schedules/{r.json()['id']}", headers=auth(admin_token))
 
 
 def _send_now_and_download(client, admin_token, schedule):
-    assert schedule["recipients"] == ["hr@company.com", "ops@company.com"]
+    assert schedule["recipients"] == ["admin@company.com", "alice@company.com"]
     r = client.post(f"/api/reports/schedules/{schedule['id']}/run", headers=auth(admin_token))
     assert r.status_code == 200, r.text
     run = r.json()
@@ -70,6 +70,9 @@ def test_schedules_are_validated_and_hr_only(client, admin_token, alice_token):
     assert bad.status_code == 422
     assert client.post("/api/reports/schedules", headers=auth(admin_token),
                        json={"name": "Dept", "frequency": "daily", "scope": "department"}).status_code == 400
+    outside = client.post("/api/reports/schedules", headers=auth(admin_token),
+                          json={"name": "Outside", "frequency": "daily", "recipients": ["someone@gmail.com"]})
+    assert outside.status_code == 422 and "someone@gmail.com" in outside.text
     assert client.get("/api/reports/schedules", headers=auth(alice_token)).status_code == 403
     assert client.get("/api/reports/runs", headers=auth(alice_token)).status_code == 403
 

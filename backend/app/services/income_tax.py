@@ -87,6 +87,13 @@ def limits_for(db: Session, fy: str) -> dict:
     return {**LIMITS, **(ys[fy].get("limits") or {})}
 
 
+def rules_version(db: Session) -> str:
+    """When the saved rules last changed (the If-Match check of a rules edit)."""
+    from app.models.app_setting import AppSetting
+    row = db.get(AppSetting, KEY)
+    return row.updated_at.isoformat() if row is not None and row.updated_at else "defaults"
+
+
 def save_year(db: Session, fy: str, values: dict) -> dict:
     from app.models.app_setting import AppSetting
     saved = _saved(db)

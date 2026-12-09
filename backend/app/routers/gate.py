@@ -2,13 +2,14 @@
 from datetime import date, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.rate_limit import limiter
 from app.models.employee import Employee
 from app.models.gate import GatePass, MaterialPass, Visitor
 from app.models.location import Location
@@ -39,6 +40,7 @@ class InviteIn(BaseModel):
     vehicle: Optional[str] = Field(None, max_length=20)
     location_id: Optional[int] = None
     expected_on: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=5)
 
 
 class CodeIn(BaseModel):
@@ -215,6 +217,7 @@ async def register_visitor(request: Request, location_id: int = Form(...), name:
 
 
 @router.post("/visitors/invite", status_code=201)
+@limiter.limit("20/minute")
 def invite(body: InviteIn, request: Request, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     v, code = svc.invite_visitor(db, user, body.model_dump())
     log_action(db, "visitor_invited", user.id, {"expected_on": v.expected_on.isoformat()}, request=request,
@@ -323,9 +326,18 @@ def material_cancel(mp_id: int, db: Session = Depends(get_db), user: Employee = 
 
 # ─────────────────────────────────────────────── records (HR; managers see their team's passes)
 
+RECORDS_CAP = 2000
+
+
+def _capped(response: Response, q, order, view, *load) -> list[dict]:
+    """The newest RECORDS_CAP rows; X-Total-Count says how many matched."""
+    response.headers["X-Total-Count"] = str(q.order_by(None).count())
+    return [view(r) for r in q.options(*load).order_by(*order).limit(RECORDS_CAP)]
+
+
 @router.get("/records")
-def records(kind: str = "passes", start: Optional[date] = None, end: Optional[date] = None,
-            location_id: Optional[int] = None, status: Optional[str] = None, over: bool = False,
+def records(response: Response, kind: str = "passes", start: Optional[date] = None, end: Optional[date] = None,
+            location_id: Optional[int] = None, status: Optional[str] = Query(None, max_length=12), over: bool = False,
             db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     end = end or date.today()
     start = start or end - timedelta(days=30)
@@ -343,7 +355,8 @@ def records(kind: str = "passes", start: Optional[date] = None, end: Optional[da
             q = q.filter(GatePass.status == status)
         if over:
             q = q.filter(GatePass.over_allowance == True)  # noqa: E712
-        return [svc.pass_view(db, p) for p in q.order_by(GatePass.day.desc(), GatePass.out_time).limit(2000)]
+        return _capped(response, q, (GatePass.day.desc(), GatePass.out_time), lambda p: svc.pass_view(db, p),
+                       selectinload(GatePass.employee), selectinload(GatePass.approver), selectinload(GatePass.location))
     _hr(user)
     if kind == "visitors":
         from datetime import datetime, time
@@ -353,24 +366,31 @@ def records(kind: str = "passes", start: Optional[date] = None, end: Optional[da
             q = q.filter(Visitor.location_id == location_id)
         if status:
             q = q.filter(Visitor.status == status)
-        return [svc.visitor_view(db, v) for v in q.order_by(Visitor.id.desc()).limit(2000)]
+        return _capped(response, q, (Visitor.id.desc(),), lambda v: svc.visitor_view(db, v),
+                       selectinload(Visitor.host), selectinload(Visitor.location))
     if kind == "material":
         q = db.query(MaterialPass)
         if location_id:
             q = q.filter(MaterialPass.location_id == location_id)
         if status:
             q = q.filter(MaterialPass.status == status)
-        rows = q.order_by(MaterialPass.id.desc()).limit(2000).all()
-        return [svc.material_view(db, m) for m in rows if over is False or svc.material_view(db, m)["overdue"]]
+        load = (selectinload(MaterialPass.items), selectinload(MaterialPass.requester), selectinload(MaterialPass.location))
+        if over:
+            # a day's margin for site time; is_overdue is exact
+            q = q.filter(MaterialPass.kind == "returnable", MaterialPass.status.in_(("out", "part_back")),
+                         MaterialPass.expected_back < date.today() + timedelta(days=1))
+            late = [m for m in q.options(*load).order_by(MaterialPass.id.desc()) if svc.is_overdue(m)]
+            response.headers["X-Total-Count"] = str(len(late))
+            return [svc.material_view(db, m) for m in late[:RECORDS_CAP]]
+        return _capped(response, q, (MaterialPass.id.desc(),), lambda m: svc.material_view(db, m), *load)
     raise HTTPException(422, "kind: passes, visitors or material")
 
 
 @router.get("/report")
-def report(year: int, month: int, location_id: Optional[int] = None, db: Session = Depends(get_db),
+def report(year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12),
+           location_id: Optional[int] = None, db: Session = Depends(get_db),
            user: Employee = Depends(get_current_user)):
     _hr(user)
-    if not 1 <= month <= 12:
-        raise HTTPException(422, "month 1-12")
     return svc.month_report(db, year, month, location_id)
 
 

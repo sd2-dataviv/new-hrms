@@ -9,8 +9,8 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
-import { focusFirstError } from '../services/validate'
-import { errorText } from '../services/errors'
+import { checkField, confirmDiscard, focusFirstError } from '../services/validate'
+import { errorCode, errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError, ReceiptViewer } from '../components/expenseCommon'
 import {
@@ -234,21 +234,29 @@ function Rules({ fy, setFy }) {
   const qc = useQueryClient()
   const rules = useQuery({ queryKey: ['tax-rules', fy], queryFn: () => api.get('/api/tax/rules', { params: { fy: fy || undefined } }).then((r) => r.data) })
   const [f, setF] = useState(null)
+  const [start, setStart] = useState('')
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   useEffect(() => {
     if (!rules.data) return
     const l = rules.data.limits || {}
-    setF({
+    const next = {
       new: toRegimeForm(rules.data.new), old: toRegimeForm(rules.data.old),
       limits: Object.fromEntries([...LIMIT_FIELDS.map(([k]) => [k, String(l[k] ?? '')]), ...PCT_FIELDS.map(([k]) => [k, String(Math.round((l[k] ?? 0) * 10000) / 100)])]),
-    })
+    }
+    setF(next); setStart(JSON.stringify(next))
     setErrors({}); setError('')
   }, [rules.data])
+  const pickFy = (x) => { if (confirmDiscard(!!f && JSON.stringify(f) !== start)) setFy(x) }
   const save = useMutation({
-    mutationFn: (body) => api.put('/api/tax/rules', body, { params: { fy: rules.data.fy } }).then((r) => r.data),
+    mutationFn: (body) => api.put('/api/tax/rules', body, {
+      params: { fy: rules.data.fy }, headers: rules.data.version ? { 'If-Match': rules.data.version } : undefined,
+    }).then((r) => r.data),
     onSuccess: (data) => { qc.setQueryData(['tax-rules', fy], data); qc.invalidateQueries({ queryKey: ['tax-me'] }); toast.success(`${fyText(data.fy)} saved and confirmed`) },
-    onError: (e) => { const r = splitErrors(e, (k) => k.startsWith('new') || k.startsWith('old') || k.startsWith('limits'), 'Could not save the tax rules'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
+    onError: (e) => {
+      // Someone saved the rules after this page opened: load theirs
+      if (errorCode(e) === 'edit_conflict') { qc.invalidateQueries({ queryKey: ['tax-rules'] }); toast.error(errorText(e), { duration: 8000 }); return }
+      const r = splitErrors(e, (k) => k.startsWith('new') || k.startsWith('old') || k.startsWith('limits'), 'Could not save the tax rules'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
   if (rules.isLoading || !f) return rules.isError ? <LoadError error={rules.error} onRetry={rules.refetch} fallback="Could not load the tax rules" /> : <LoadingSpinner />
   const regimeBody = (name) => {
@@ -266,12 +274,18 @@ function Rules({ fy, setFy }) {
       const bad = r.slabs.some((s, i) => !(i === r.slabs.length - 1 && String(s.limit).trim() === '') && !(Number(s.limit) > 0))
         || r.slabs.some((s) => String(s.rate).trim() === '' || Number.isNaN(Number(s.rate)) || Number(s.rate) < 0 || Number(s.rate) > 100)
       const lims = r.slabs.map((s, i) => (i === r.slabs.length - 1 && String(s.limit).trim() === '' ? Infinity : Number(s.limit)))
-      if (bad) errs[`${name}.slabs`] = 'Each slab needs an income limit (the last may be empty: and above) and a rate from 0 to 100'
+      if (bad) errs[`${name}.slabs`] = 'Each slab needs an income limit (the last one empty: and above) and a rate from 0 to 100'
       else if (lims.some((x, i) => i > 0 && x < lims[i - 1])) errs[`${name}.slabs`] = 'The income limits must rise from slab to slab'
-      for (const k of ['standard_deduction', 'rebate_limit', 'rebate_max', 'cess']) if (String(r[k]).trim() === '' || Number.isNaN(Number(r[k])) || Number(r[k]) < 0) errs[`${name}.${k}`] = 'A number, 0 or more'
-      if (!errs[`${name}.cess`] && Number(r.cess) > 20) errs[`${name}.cess`] = 'At most 20 %'
+      else if (lims[lims.length - 1] !== Infinity) errs[`${name}.slabs`] = 'The last slab is for all income above: leave its limit empty'
+      for (const k of ['standard_deduction', 'rebate_limit', 'rebate_max', 'cess']) {
+        const m = checkField(String(r[k]), { required: true, requiredText: 'A number, 0 or more', minNum: 0, maxNum: k === 'cess' ? 20 : 100_000_000 })
+        if (m) errs[`${name}.${k}`] = k === 'cess' && Number(r.cess) > 20 ? 'At most 20 %' : m
+      }
     }
-    for (const [k] of [...LIMIT_FIELDS, ...PCT_FIELDS]) if (String(f.limits[k]).trim() === '' || Number.isNaN(Number(f.limits[k])) || Number(f.limits[k]) < 0) errs[`limits.${k}`] = 'A number, 0 or more'
+    for (const [k] of [...LIMIT_FIELDS, ...PCT_FIELDS]) {
+      const m = checkField(String(f.limits[k]), { required: true, requiredText: 'A number, 0 or more', minNum: 0, maxNum: PCT_FIELDS.some(([p]) => p === k) ? 100 : 100_000_000 })
+      if (m) errs[`limits.${k}`] = m
+    }
     setErrors(errs)
     if (Object.keys(errs).length) { setError('Check the highlighted fields.'); focusFirstError(); return }
     setError('')
@@ -281,7 +295,7 @@ function Rules({ fy, setFy }) {
   return (
     <form className="space-y-3" onSubmit={submit} noValidate data-testid="taxadmin-rules">
       <div className="flex flex-wrap items-end gap-3">
-        <FyPicker fy={fy} setFy={setFy} current={rules.data.years?.includes(rules.data.fy) ? rules.data.fy : rules.data.fy} id="tr-fy" />
+        <FyPicker fy={fy} setFy={pickFy} current={rules.data.years?.includes(rules.data.fy) ? rules.data.fy : rules.data.fy} id="tr-fy" />
       </div>
       {rules.data.to_confirm ? (
         <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="tr-to-confirm">
@@ -423,7 +437,9 @@ function ProofReview({ p, declId, onView }) {
   const submit = () => {
     const errs = {}
     const amt = Number(amount)
-    if (mode === 'accept' && (!(amt > 0) || amt > Number(p.amount) + 0.004)) errs.accepted_amount = `More than 0, at most ${rupees(p.amount)}`
+    if (mode === 'accept' && (!Number.isFinite(amt) || !(amt > 0) || amt > Number(p.amount) + 0.004)) errs.accepted_amount = `More than 0, at most ${rupees(p.amount)}`
+    const nm = checkField(note, { max: 300 })
+    if (nm) errs.note = nm
     const part = mode === 'accept' && amt < Number(p.amount) - 0.004
     if ((mode === 'reject' || part) && note.trim().length < 3) errs.note = mode === 'reject' ? 'Say why, so they can send a better proof' : 'Say why only part is accepted'
     setErrors(errs)
@@ -480,7 +496,8 @@ function ProofReview({ p, declId, onView }) {
               {review.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : mode === 'accept' ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />}
               {review.isPending ? ' Saving…' : mode === 'accept' ? ' Accept' : ' Reject'}
             </button>
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => { setMode(null); setErrors({}); setError('') }}>Cancel</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm"
+              onClick={() => { if (confirmDiscard(!!note.trim())) { setMode(null); setNote(''); setErrors({}); setError('') } }}>Cancel</button>
           </div>
         </div>
       )}

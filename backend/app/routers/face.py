@@ -1,17 +1,17 @@
 """
 Face attendance from inside the HRMS, through the face-attendance model's API.
 
-  GET/PUT /face/settings          model address, API key, default camera (HR Head)
+  GET/PUT /face/settings          model address, API key, default camera (change: Group HR)
   GET     /face/status            is the model up, who is enrolled (HR Head)
   GET     /face/watchdog          the model watchdog: up/down, restarts on the AI Ecosystem (HR Head)
   POST    /face/employees/{id}    register an employee's face from photos (HR Head)
   DELETE  /face/employees/{id}    remove an employee's face (HR Head)
   POST    /face/checkin           punch with a photo (+ kind, GPS) (any signed-in user)
-  WS      /face/stream?token=...  live camera with names, relayed from the model (HR Head)
-  GET/POST /face/cameras          always-on CCTV cameras the model reads by itself (HR Head)
-  DELETE  /face/cameras/{id}      stop and remove one (HR Head)
-  POST    /face/cameras/{id}/retry   try a camera that won't open again, now (HR Head; roadmap 25)
-  GET     /face/cameras/{id}/snapshot   its latest picture with names (HR Head)
+  WS      /face/stream?token=...  live camera with names, relayed from the model (Group HR)
+  GET/POST /face/cameras          always-on CCTV cameras the model reads by itself (Group HR)
+  DELETE  /face/cameras/{id}      stop and remove one (Group HR)
+  POST    /face/cameras/{id}/retry   try a camera that won't open again, now (Group HR; roadmap 25)
+  GET     /face/cameras/{id}/snapshot   its latest picture with names (Group HR)
 
 The browser only ever talks to the HRMS; the model's address and API key stay here.
 """
@@ -28,11 +28,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
-from app.core.dependencies import get_current_user, require_admin
+from app.core.dependencies import get_current_user, require_admin, require_group_hr
 from app.core.security import decode_token
 from app.models.attendance import AttendancePunch
 from app.models.employee import Employee
-from app.services import face_model, face_watchdog, geofence, liveness, offline_punch
+from app.services import face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, secretbox
 from app.services.attendance_punch import (
     EXPLICIT_KINDS,
     KIND_LABEL,
@@ -87,7 +87,7 @@ def _settings_view(db: Session) -> dict:
         "url": cfg["url"],
         "api_key_set": bool(key),
         "api_key_hint": f"…{key[-4:]}" if len(key) >= 8 else ("set" if key else ""),
-        "camera_url": cfg["camera_url"],
+        "camera_url": secretbox.hide_password(cfg["camera_url"]),     # the camera's password never leaves
         # Set in .env: the page shows them but can't change them
         "url_from_env": bool(settings.FACE_MODEL_URL),
         "api_key_from_env": bool(settings.FACE_MODEL_API_KEY),
@@ -115,20 +115,60 @@ def get_settings(db: Session = Depends(get_db), _: Employee = Depends(require_ad
     return _settings_view(db)
 
 
+def _url_error(msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", "url"], "msg": msg, "type": "value_error"}])
+
+
+def _check_model_url(url: str) -> str:
+    """Plants run the model on their LAN, so private addresses are fine; cloud metadata and link-local are not."""
+    import ipaddress
+    from urllib.parse import urlparse
+    u = urlparse(url.strip())
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise _url_error("Give the full address, starting with https://")
+    if u.username or u.password:
+        raise _url_error("Don't put a user name or password in the address")
+    host = u.hostname.lower()
+    try:
+        ip = ipaddress.ip_address(host)
+        bad = ip.is_link_local or ip.is_multicast or ip.is_unspecified
+    except ValueError:
+        bad = host in ("metadata.google.internal", "metadata")
+    if bad:
+        raise _url_error("That address is not allowed (a link-local or cloud metadata address)")
+    return url.strip().rstrip("/")
+
+
 @router.put("/settings")
 def put_settings(payload: FaceSettingsIn, request: Request, db: Session = Depends(get_db),
-                 current_user: Employee = Depends(require_admin)):
-    if payload.url is not None and payload.url.strip() and not payload.url.strip().startswith(("http://", "https://")):
-        raise HTTPException(400, "The model address must start with http:// or https://, e.g. https://project-212.instaviv.in")
+                 current_user: Employee = Depends(require_group_hr)):
+    url, api_key = payload.url, payload.api_key
+    if url is not None and url.strip():
+        if not url.strip().startswith(("http://", "https://")):
+            raise _url_error("The model address must start with http:// or https://, e.g. https://project-212.instaviv.in")
+        url = _check_model_url(url)
     if payload.liveness_mode is not None and payload.liveness_mode not in liveness.MODES:
         raise HTTPException(422, f"liveness_mode must be one of {', '.join(liveness.MODES)}")
     from app.services.login_security import not_own_password
-    not_own_password(current_user, {"model's API key": payload.api_key})
-    face_model.save_config(db, url=payload.url, api_key=payload.api_key, camera_url=payload.camera_url)
+    not_own_password(current_user, {"model's API key": api_key})
+    old = face_model.get_config(db)
+    old_url, camera_url = old["url"], payload.camera_url
+    if camera_url is not None and ":***@" in camera_url:
+        # the page sent back the masked address: unchanged, or the password must be typed again
+        if camera_url.strip() != secretbox.hide_password(old["camera_url"]):
+            raise HTTPException(422, [{"loc": ["body", "camera_url"], "type": "value_error",
+                                       "msg": "Type the camera's password again (it is hidden as ***)"}])
+        camera_url = None
+    if url is not None and not settings.FACE_MODEL_URL and url.strip().rstrip("/") != old_url and api_key is None:
+        # the stored key is never sent to a new address
+        if settings.FACE_MODEL_API_KEY:
+            raise _url_error("The API key is set in .env: change the model address there too")
+        api_key = ""
+    face_model.save_config(db, url=url, api_key=api_key, camera_url=camera_url)
     liveness.save_config(db, mode=payload.liveness_mode, threshold=payload.liveness_threshold)
     log_action(db, "face_settings_updated", current_user.id,
-               {"url": payload.url, "api_key_changed": payload.api_key is not None,
-                "camera_changed": payload.camera_url is not None,
+               {"url": url, "api_key_changed": api_key is not None,
+                "camera_changed": camera_url is not None,
                 "liveness_mode": payload.liveness_mode, "liveness_threshold": payload.liveness_threshold},
                request=request, resource_type="settings", resource_id="face_model")
     view = _settings_view(db)
@@ -149,6 +189,9 @@ def status(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
         email = ((person.get("employee") or {}).get("email") or "").lower()
         emp = by_email.get(email)
         person["employee_id"] = emp.id if emp else None
+    if org_scope.current(db) is not None:
+        # a scoped HR Head sees only their own entities' people
+        enrolled = [p for p in enrolled if p["employee_id"] is not None]
     return {"health": health, "people": enrolled}
 
 
@@ -335,7 +378,7 @@ class CameraIn(BaseModel):
 
 
 @router.get("/cameras")
-def list_cameras(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def list_cameras(db: Session = Depends(get_db), _: Employee = Depends(require_group_hr)):
     """The model's cameras, each with `status` (label, tone, what is wrong, what to do) and `same_as`
     (other entries reading the same camera, e.g. Channels/101 and channels/101). Roadmap 25."""
     from app.services import camera_status
@@ -351,7 +394,7 @@ def list_cameras(db: Session = Depends(get_db), _: Employee = Depends(require_ad
 
 @router.post("/cameras/{camera_id}/retry")
 def retry_camera(camera_id: str, request: Request, db: Session = Depends(get_db),
-                 current_user: Employee = Depends(require_admin)):
+                 current_user: Employee = Depends(require_group_hr)):
     result = _model_call(face_model.retry_camera, db, camera_id)
     log_action(db, "face_camera_retry", current_user.id, {"camera_id": camera_id, "retried": result.get("retried")},
                request=request, resource_type="camera", resource_id=camera_id)
@@ -360,7 +403,7 @@ def retry_camera(camera_id: str, request: Request, db: Session = Depends(get_db)
 
 @router.post("/cameras", status_code=201)
 def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db),
-               current_user: Employee = Depends(require_admin)):
+               current_user: Employee = Depends(require_group_hr)):
     result = _model_call(face_model.add_camera, db, payload.name, payload.url)
     log_action(db, "face_camera_added", current_user.id, {"name": result.get("name"), "url": result.get("url")},
                request=request, resource_type="camera", resource_id=result.get("id"))
@@ -369,7 +412,7 @@ def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db
 
 @router.delete("/cameras/{camera_id}")
 def remove_camera(camera_id: str, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(require_admin)):
+                  current_user: Employee = Depends(require_group_hr)):
     result = _model_call(face_model.remove_camera, db, camera_id)
     log_action(db, "face_camera_removed", current_user.id, {"camera_id": camera_id},
                request=request, resource_type="camera", resource_id=camera_id)
@@ -377,7 +420,7 @@ def remove_camera(camera_id: str, request: Request, db: Session = Depends(get_db
 
 
 @router.get("/cameras/{camera_id}/snapshot")
-def camera_snapshot(camera_id: str, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def camera_snapshot(camera_id: str, db: Session = Depends(get_db), _: Employee = Depends(require_group_hr)):
     jpeg = _model_call(face_model.camera_snapshot, db, camera_id)
     return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
@@ -410,23 +453,33 @@ def _stream_error(err: Exception, url: str) -> dict:
     return {"error": text, "error_kind": "model"}
 
 
+def _role_may_watch(db: Session, user: Employee) -> bool:
+    """A custom HR role (28 K) needs the camera area, as the HTTP routes do."""
+    from types import SimpleNamespace
+    from app.core.dependencies import custom_role_guard
+    try:
+        custom_role_guard(SimpleNamespace(method="GET", url=SimpleNamespace(path="/api/face/stream")), user, db, log=False)
+    except HTTPException:
+        return False
+    return True
+
+
 @router.websocket("/stream")
 async def stream(websocket: WebSocket):
     """Relays the model's live camera to an HR Head's browser.
 
     Browsers can't set headers on a WebSocket, so the access token comes in the first message
-    ({"token": ...}), not in the URL (it would be logged); ?token= still works for older pages. The camera is the
+    ({"token": ...}), never in the URL (it would be logged). Group HR only, and a custom HR role needs
+    the area the camera pages belong to. The camera is the
     one saved in the settings (go-live Stage 3: a ?camera= override let any
     HR user point the model at an arbitrary address, and the page never used it).
     """
     await websocket.accept()
-    token = websocket.query_params.get("token", "")
-    if not token:
-        try:
-            first = await asyncio.wait_for(websocket.receive_json(), timeout=10)
-            token = str((first or {}).get("token") or "") if isinstance(first, dict) else ""
-        except Exception:  # noqa: BLE001  (no message, not JSON, or closed)
-            token = ""
+    try:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=10)
+        token = str((first or {}).get("token") or "") if isinstance(first, dict) else ""
+    except Exception:  # noqa: BLE001  (no message, not JSON, or closed)
+        token = ""
     db = SessionLocal()
     try:
         try:
@@ -438,8 +491,11 @@ async def stream(websocket: WebSocket):
         from app.core.dependencies import session_still_valid
         if user is not None and not session_still_valid(db, claims, user):     # signed out / blocked by SCIM
             await websocket.send_json({"error": "Sign in again."}); await websocket.close(code=4401); return
-        if user is None or not user.is_active or user.role != "admin":
-            await websocket.send_json({"error": "Only an HR Head can watch the camera."}); await websocket.close(code=4403); return
+        if user is None or not user.is_active or user.role != "admin" or not org_scope.is_group_hr(db, user):
+            await websocket.send_json({"error": "Only Group HR can watch the camera."}); await websocket.close(code=4403); return
+        if not _role_may_watch(db, user):
+            await websocket.send_json({"error": "Your HR role does not let you watch the camera."})
+            await websocket.close(code=4403); return
         try:
             url = face_model.stream_url(db)
         except face_model.FaceModelError as err:

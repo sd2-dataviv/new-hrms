@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import secrets
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -140,7 +141,8 @@ def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes) -
                              file_name=f["name"], file_type=f["type"], file_size=f["size"])
     db.add(doc)
     db.commit()
-    _tell(db, _hr_ids(db, user.id), "Document to check", f"{user.name}: {ID_DOCUMENT_LABELS[kind]}"
+    from app.services import org_scope
+    _tell(db, org_scope.hr_covering(db, user), "Document to check", f"{user.name}: {ID_DOCUMENT_LABELS[kind]}"
           + (f", expires {expiry:%d %b %Y}" if expiry else ""), "/documents/check", user.id)
     return doc
 
@@ -154,11 +156,20 @@ def attach(db: Session, user: Employee, doc: EmployeeIdDocument, filename: str, 
     return doc
 
 
+def _check_open(doc: EmployeeIdDocument, to: str) -> None:
+    """Not a replaced document, and not already in that state (a stale tab or a double click gets a 409)."""
+    if doc.superseded:
+        raise HTTPException(409, "A newer document replaced this one")
+    if doc.status == to:
+        raise HTTPException(409, f"This document is already {to}")
+
+
 def verify(db: Session, user: Employee, doc: EmployeeIdDocument) -> EmployeeIdDocument:
     if user.role != "admin":
         raise HTTPException(403, "HR checks documents")
     if user.id == doc.employee_id:
         raise HTTPException(403, "Another HR person checks your own documents")
+    _check_open(doc, "verified")
     doc.status, doc.reject_reason, doc.verified_by, doc.verified_at = "verified", None, user.id, datetime.utcnow()
     db.commit()
     _tell(db, [doc.employee_id], "Document checked", f"{ID_DOCUMENT_LABELS[doc.kind]}: verified by HR.", "/my-documents", user.id,
@@ -171,6 +182,7 @@ def reject(db: Session, user: Employee, doc: EmployeeIdDocument, reason: str | N
         raise HTTPException(403, "HR checks documents")
     if user.id == doc.employee_id:
         raise HTTPException(403, "Another HR person checks your own documents")
+    _check_open(doc, "rejected")
     reason = (reason or "").strip()
     if len(reason) < 3:
         raise _err("reason", "Say what is wrong, so they can send a better one")
@@ -242,7 +254,7 @@ def mine(db: Session, user: Employee) -> dict:
             "history": [doc_view(d, user) for d in rows if d.superseded],
             "letters": [{"id": x.id, "type": x.document_type, "name": x.filename,
                          "published_at": x.published_at.isoformat() + "Z" if x.published_at else None,
-                         "url": f"/api/documents/download/{x.id}"} for x in letters],
+                         "url": f"/api/documents/download/{quote(x.filename or '')}"} for x in letters],
             "preboarding": pre}
 
 
@@ -263,7 +275,8 @@ def run_daily(db: Session, today: date | None = None) -> dict:
             .filter(Employee.is_active == True, EmployeeIdDocument.superseded == False,  # noqa: E712
                     EmployeeIdDocument.status != "rejected", EmployeeIdDocument.expiry_date.isnot(None),
                     EmployeeIdDocument.expiry_date <= today + timedelta(days=max(REMIND_AT))).all())
-    hr = _hr_ids(db)
+    from app.services import org_scope
+    hr_of: dict = {}
     for d, e in rows:
         left = (d.expiry_date - today).days
         due = [lvl for lvl in REMIND_AT if left <= lvl and (d.id, lvl) not in done]
@@ -274,7 +287,9 @@ def run_daily(db: Session, today: date | None = None) -> dict:
         when = "today" if left == 0 else f"on {d.expiry_date:%d %b %Y}" if left > 0 else f"on {d.expiry_date:%d %b %Y} (expired)"
         _tell(db, [e.id], f"Your {label.lower()} expires {('today' if left == 0 else 'soon') if left >= 0 else 'has expired'}",
               f"{label} expires {when}. Renew it and add the new one in My documents.", "/my-documents")
-        _tell(db, [i for i in hr if i != e.id], f"{e.name}: {label} expires {when}",
+        if e.id not in hr_of:
+            hr_of[e.id] = org_scope.hr_covering(db, e)
+        _tell(db, hr_of[e.id], f"{e.name}: {label} expires {when}",
               f"{e.name}{f' ({e.employee_code})' if e.employee_code else ''}: {label} expires {when}.", f"/employees/{e.id}")
         _whatsapp(db, e, f"your {label.lower()} expires {when}. Please renew it and add the new one in the app.")
         for x in [x for x in REMIND_AT if x >= lvl]:   # the earlier steps are covered by this one

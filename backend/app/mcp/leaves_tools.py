@@ -15,25 +15,45 @@ async def request_leave(
     end_date: str,
     ctx: Context,
     reason: str | None = None,
+    event_date: str | None = None,
+    reduced_reason: str | None = None,
 ):
     """Submit a leave request for the calling user. Working days are counted
     automatically; days beyond the remaining balance become LOP (loss of pay).
 
     Args:
-        leave_type: One of 'sick', 'casual', 'earned'.
+        leave_type: A leave type code: 'casual', 'sick', 'earned', 'comp_off', 'wfh', or one of
+            the company's own types such as maternity or bereavement (list_leave_types gives the codes
+            this person can use and each type's rules).
         start_date: First day as YYYY-MM-DD (up to 31 days back, while that month is open).
         end_date: Last day as YYYY-MM-DD (>= start_date).
         reason: Optional reason for the leave.
+        event_date: YYYY-MM-DD of the delivery, birth, adoption, death or marriage, when the type asks for it.
+        reduced_reason: 'third_child', 'adoption' or 'commissioning' for a type with a shorter entitlement.
     """
     payload = {
         "leave_type": leave_type,
         "start_date": start_date,
         "end_date": end_date,
         "reason": reason,
+        **({"event_date": event_date} if event_date else {}),
+        **({"reduced_reason": reduced_reason} if reduced_reason else {}),
     }
     try:
         data = await client.request_leave(_get_access_token(ctx), payload)
         return _ok(data, message="Leave request submitted", status_code=201)
+    except Exception as exc:
+        return _error(exc)
+
+
+@mcp.tool(annotations=annotations_for("list_leave_types"))
+async def list_leave_types(ctx: Context):
+    """The leave types the calling user can ask for, with each one's rules: days (a year or at a time),
+    working or calendar days, pay (full, half, unpaid, or steps such as 45 days full then 15 half), who it
+    is for, the service needed, how often in service, and whether the request names an event date."""
+    try:
+        data = await client.list_leave_types(_get_access_token(ctx))
+        return _ok(data, message=f"{len(data)} leave type(s)")
     except Exception as exc:
         return _error(exc)
 
@@ -68,8 +88,8 @@ async def reject_leave(leave_id: int, ctx: Context):
 
 @mcp.tool(annotations=annotations_for("get_leave_balance"))
 async def get_leave_balance(employee_id: int, ctx: Context):
-    """Leave balances (earned/casual/sick — total, used, remaining, LOP) for an
-    employee. Self or admin.
+    """Leave balances (earned/casual/sick and the company's own yearly types — total,
+    used, remaining, LOP) for an employee. Self or admin.
 
     Args:
         employee_id: The employee's numeric id.

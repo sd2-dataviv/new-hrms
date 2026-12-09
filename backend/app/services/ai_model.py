@@ -50,10 +50,13 @@ def _get(db: Session, key: str) -> str:
 
 
 def get_config(db: Session) -> dict:
-    """{"url", "api_key", "model"}: saved values first, then .env; model "" = auto."""
+    """{"url", "api_key", "model"}: saved values first, then .env; model "" = auto. The .env key goes
+    only to the .env address (2026-12-08 sweep: never to an address HR typed)."""
+    env_url = (settings.OLLAMA_URL or "").strip().rstrip("/")
+    url = (_get(db, URL_KEY) or env_url).strip().rstrip("/")
     return {
-        "url": (_get(db, URL_KEY) or settings.OLLAMA_URL or "").strip().rstrip("/"),
-        "api_key": _get(db, API_KEY_KEY) or settings.OLLAMA_API_KEY or "",
+        "url": url,
+        "api_key": _get(db, API_KEY_KEY) or ((settings.OLLAMA_API_KEY or "") if url == env_url else ""),
         "model": _get(db, MODEL_KEY),
         "env_model": (settings.OLLAMA_MODEL or "").strip(),
     }

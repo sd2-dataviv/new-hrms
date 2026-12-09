@@ -427,3 +427,54 @@ def test_at_hash_is_checked_when_present():
     _check_at_hash({}, "tok", "RS256")                          # no claim: nothing to check
     with pytest.raises(JWTClaimsError):
         _check_at_hash({"at_hash": good}, "other", "RS256")
+
+
+# ─────────────────────────────────────────────────────────────── 2026-12-08 sweep (M7)
+
+def test_sweep_the_provider_account_is_pinned_to_its_first_employee(db, idp, client):
+    p = provider(db)
+    ravi = person(db)
+    sita = person(db, name="Sita", email="sita@acme.test")
+    state, nonce, _q = begin(client, p)
+    idp.id_token = idp.mint(nonce, sub="acct-1")
+    assert client.post("/api/sso/callback", json={"code": "good-code", "state": state}).json()["employee_id"] == ravi.id
+    state, nonce, _q = begin(client, p)                         # another account of the provider, Ravi's email
+    idp.id_token = idp.mint(nonce, sub="acct-2")
+    _refused(client, state, "already_linked")
+    state, nonce, _q = begin(client, p)                         # acct-1's email changed to Sita's at the provider
+    idp.id_token = idp.mint(nonce, sub="acct-1", email="sita@acme.test")
+    r = client.post("/api/sso/callback", json={"code": "good-code", "state": state})
+    assert r.status_code == 200 and r.json()["employee_id"] == ravi.id != sita.id
+    assert db.query(SsoIdentity).filter_by(provider_id=p.id).count() == 1
+
+
+def test_sweep_an_unverified_email_or_domain_is_refused(db, idp, client):
+    p = provider(db)
+    person(db)
+    for claim in ({"email_verified": "false"}, {"xms_edov": False}, {"xms_edov": 0}):
+        state, nonce, _q = begin(client, p)
+        idp.id_token = idp.mint(nonce, **claim)
+        _refused(client, state, "email_not_verified")
+    state, nonce, _q = begin(client, p)
+    idp.id_token = idp.mint(nonce, email_verified=True, xms_edov=True)
+    assert client.post("/api/sso/callback", json={"code": "good-code", "state": state}).status_code == 200
+
+
+def test_sweep_hr_with_two_step_still_types_the_code_after_sso(db, idp, client, monkeypatch):
+    from app.core.config import settings
+    from app.services import mfa
+    monkeypatch.setattr(settings, "MFA_REQUIRED_FOR_HR", True)
+    monkeypatch.setattr(settings, "DEMO_MODE", False)
+    p = provider(db)
+    hr = person(db, name="Hema", email="hema@acme.test", role="admin")
+    secret = mfa.start_setup(db, hr)["secret"]
+    mfa.confirm_setup(db, hr, mfa.totp(secret))
+    state, nonce, _q = begin(client, p, next_path="/employees")
+    idp.id_token = idp.mint(nonce, sub="hema-1", email="hema@acme.test")
+    body = client.post("/api/sso/callback", json={"code": "good-code", "state": state}).json()
+    assert body["mfa_required"] and body["mfa_token"] and "access_token" not in body and body["next"] == "/employees"
+    assert db.query(RefreshToken).filter_by(employee_id=hr.id).count() == 0
+    worker = person(db, name="Wasim", email="wasim@acme.test")
+    state, nonce, _q = begin(client, p)
+    idp.id_token = idp.mint(nonce, sub="wasim-1", email="wasim@acme.test")
+    assert client.post("/api/sso/callback", json={"code": "good-code", "state": state}).json()["employee_id"] == worker.id

@@ -16,12 +16,12 @@ from datetime import date, datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, is_manager_of, require_admin, require_permission
+from app.core.dependencies import get_current_user, is_manager_of, require_admin, require_permission, team_member_ids
 from app.core.permissions import TEAM_TIMESHEET_APPROVE
 from app.models.employee import Employee
 from app.models.shopfloor import (
@@ -37,11 +37,36 @@ from app.models.shopfloor import (
     SafetyIncident,
     Skill,
 )
-from app.services import shopfloor, timesheet_service
+from app.schemas.employee import check_person_name, check_plain
+from app.services import location_service, shopfloor, timesheet_service
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/shopfloor", tags=["Shop floor"])
 supervisor = require_permission(TEAM_TIMESHEET_APPROVE)
+MAX_RATE = 1_000_000          # per piece; a typo like 1e9 is refused
+
+
+def _bad(field: str, msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", field], "msg": msg, "type": "value_error"}])
+
+
+def _today(db: Session, user: Employee) -> date:
+    return location_service.now_in(location_service.timezone_for(db, user)).date()
+
+
+def _team(db: Session, user: Employee) -> set[int] | None:
+    """Whose shop-floor records a user sees: None = everyone (HR), else their direct reports."""
+    return None if user.role == "admin" else set(team_member_ids(user, db))
+
+
+def _in_range(v):
+    if v is not None and not (timesheet_service.MIN_DAY <= v <= timesheet_service.MAX_DAY):
+        raise ValueError(timesheet_service.DAY_RANGE_TEXT)
+    return v
+
+
+YEAR = Query(..., ge=2000, le=2100)
+MONTH = Query(..., ge=1, le=12)
 
 
 def _may_manage(db: Session, user: Employee, employee_id: int) -> None:
@@ -67,18 +92,41 @@ class RateIn(BaseModel):
     code: str = Field(..., min_length=1, max_length=30)
     name: str = Field(..., min_length=2, max_length=120)
     unit: str = Field("piece", max_length=20)
-    rate: float = Field(ge=0)
-    target_per_day: Optional[float] = Field(None, ge=0)
-    incentive_rate: Optional[float] = Field(None, ge=0)
+    rate: float = Field(ge=0, le=MAX_RATE)
+    target_per_day: Optional[float] = Field(None, ge=0, le=1_000_000)
+    incentive_rate: Optional[float] = Field(None, ge=0, le=MAX_RATE)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
+    @field_validator("code", "unit")
+    @classmethod
+    def _plain(cls, v):
+        v = check_plain((v or "").strip())
+        if not v:
+            raise ValueError("Cannot be empty")
+        return v
 
 
 class RateUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     unit: Optional[str] = Field(None, max_length=20)
-    rate: Optional[float] = Field(None, ge=0)
-    target_per_day: Optional[float] = Field(None, ge=0)
-    incentive_rate: Optional[float] = Field(None, ge=0)
+    rate: Optional[float] = Field(None, ge=0, le=MAX_RATE)
+    target_per_day: Optional[float] = Field(None, ge=0, le=1_000_000)
+    incentive_rate: Optional[float] = Field(None, ge=0, le=MAX_RATE)
     is_active: Optional[bool] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
+    @field_validator("unit")
+    @classmethod
+    def _plain(cls, v):
+        return check_plain(v.strip()) if v is not None else v
 
 
 def _rate_view(r: PieceRate) -> dict:
@@ -112,7 +160,8 @@ def update_rate(rate_id: int, payload: RateUpdate, request: Request, db: Session
     if r is None:
         raise HTTPException(404, "Operation not found")
     for k, v in payload.model_dump(exclude_unset=True).items():
-        setattr(r, k, v)
+        if v is not None or k in ("target_per_day", "incentive_rate"):     # those two may be cleared
+            setattr(r, k, v)
     db.commit()
     log_action(db, "piece_rate_updated", current_user.id, _rate_view(r), request=request,
                resource_type="piece_rate", resource_id=r.id)
@@ -133,9 +182,20 @@ class LineIn(BaseModel):
     headcount: int = Field(0, ge=0, le=1000)
     requirements: list[Requirement] = []
 
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
 
 class LineUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
     location_id: Optional[int] = None
     headcount: Optional[int] = Field(None, ge=0, le=1000)
     requirements: Optional[list[Requirement]] = None
@@ -186,8 +246,10 @@ def update_line(line_id: int, payload: LineUpdate, request: Request, db: Session
 
 @router.get("/staffing")
 def staffing(day: Optional[date] = Query(None, alias="date"), location_id: Optional[int] = None,
-             db: Session = Depends(get_db), _: Employee = Depends(supervisor)):
-    return {"date": (day or date.today()).isoformat(), "lines": shopfloor.staffing(db, day or date.today(), location_id)}
+             db: Session = Depends(get_db), current_user: Employee = Depends(supervisor)):
+    timesheet_service.ensure_day_in_range(day, "date")
+    day = day or _today(db, current_user)
+    return {"date": day.isoformat(), "lines": shopfloor.staffing(db, day, location_id)}
 
 
 # ─────────────────────────────────────────────────────────────── production
@@ -204,11 +266,14 @@ class ProductionIn(BaseModel):
     line_id: Optional[int] = None
     entries: list[EntryIn] = Field(min_length=1, max_length=2000)
 
+    check_date = field_validator("date")(_in_range)
+
 
 @router.get("/production")
 def get_production(day: date = Query(..., alias="date"), line_id: Optional[int] = None,
                    db: Session = Depends(get_db), current_user: Employee = Depends(supervisor)):
-    people = _people(db, current_user, line_id)
+    timesheet_service.ensure_day_in_range(day, "date")
+    people = [p for p in _people(db, current_user, line_id) if p.id != current_user.id]     # nobody enters their own
     entries = (db.query(ProductionEntry).filter(ProductionEntry.date == day,
                                                 ProductionEntry.employee_id.in_([p.id for p in people] or [-1])).all())
     return {"date": day.isoformat(), "rates": [_rate_view(r) for r in db.query(PieceRate).filter(PieceRate.is_active == True)  # noqa: E712
@@ -221,24 +286,50 @@ def get_production(day: date = Query(..., alias="date"), line_id: Optional[int] 
 @router.put("/production")
 def save_production(payload: ProductionIn, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(supervisor)):
-    """Set the day's pieces (an entry with 0 good and 0 rejected is removed)."""
+    """Set the day's pieces (an entry with 0 good and 0 rejected is removed). Checks run once for
+    the whole grid: the people, their months, the operations and the day's rows are read in batches."""
+    if payload.date > _today(db, current_user):
+        raise _bad("date", "Production is entered for today or a past day")
+    ids = {e.employee_id for e in payload.entries}
+    if current_user.id in ids:
+        raise HTTPException(403, "Someone else enters your own production")
+    people = {p.id: p for p in db.query(Employee).filter(Employee.id.in_(ids))}
+    team = _team(db, current_user)
+    for i in sorted(ids):
+        if i not in people:
+            raise HTTPException(404, f"Employee {i} not found")
+        if not people[i].is_active:
+            raise _bad("entries", f"{people[i].name} has left")
+        if team is not None and i not in team:
+            raise HTTPException(403, "Only their supervisor (manager) or HR can do this")
+    for emp_id, y, m in timesheet_service.locked_months(db, list(ids)):
+        if (y, m) == (payload.date.year, payload.date.month):
+            raise HTTPException(409, f"{payload.date:%B %Y} is signed off for {people[emp_id].name}. "
+                                     "Ask HR to reopen it first.")
+    rates = {r.id: r for r in db.query(PieceRate).filter(PieceRate.id.in_({e.piece_rate_id for e in payload.entries}))}
+    existing = {(r.employee_id, r.piece_rate_id): r for r in db.query(ProductionEntry).filter(
+        ProductionEntry.date == payload.date, ProductionEntry.employee_id.in_(ids))}
     saved = removed = 0
     for e in payload.entries:
-        _may_manage(db, current_user, e.employee_id)
-        timesheet_service.ensure_unlocked(db, e.employee_id, payload.date)
-        if db.get(PieceRate, e.piece_rate_id) is None:
+        rate = rates.get(e.piece_rate_id)
+        if rate is None:
             raise HTTPException(404, f"Operation {e.piece_rate_id} not found")
-        row = (db.query(ProductionEntry).filter(ProductionEntry.employee_id == e.employee_id,
-                                                ProductionEntry.date == payload.date,
-                                                ProductionEntry.piece_rate_id == e.piece_rate_id).first())
+        row = existing.get((e.employee_id, e.piece_rate_id))
+        if not rate.is_active and (e.quantity or e.rejected):
+            raise _bad("entries", f"Operation {rate.code} is inactive")
         if e.quantity == 0 and e.rejected == 0:
             if row is not None:
                 db.delete(row)
+                existing.pop((e.employee_id, e.piece_rate_id))
                 removed += 1
             continue
         if row is None:
             row = ProductionEntry(employee_id=e.employee_id, date=payload.date, piece_rate_id=e.piece_rate_id)
+            shopfloor.snapshot_rates(row, rate)
             db.add(row)
+            existing[(e.employee_id, e.piece_rate_id)] = row
+        elif row.rate is None:
+            shopfloor.snapshot_rates(row, rate)
         row.quantity, row.rejected, row.line_id, row.entered_by = e.quantity, e.rejected, payload.line_id, current_user.id
         saved += 1
     db.commit()
@@ -249,7 +340,7 @@ def save_production(payload: ProductionIn, request: Request, db: Session = Depen
 
 
 @router.get("/production/mine")
-def my_production(year: int, month: int, db: Session = Depends(get_db),
+def my_production(year: int = YEAR, month: int = MONTH, db: Session = Depends(get_db),
                   current_user: Employee = Depends(get_current_user)):
     amount, items = shopfloor.production_pay(db, current_user, year, month)
     return {"year": year, "month": month, "pay": amount, "items": items, "pay_basis": current_user.pay_basis}
@@ -262,12 +353,24 @@ class SkillIn(BaseModel):
     category: Optional[str] = Field(None, max_length=60)
     needs_certificate: bool = False
 
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
+    @field_validator("category")
+    @classmethod
+    def _plain(cls, v):
+        return check_plain(v)
+
 
 class SkillCellIn(BaseModel):
     employee_id: int
     skill_id: int
     level: int = Field(ge=0, le=4)                       # 0 = remove
     certified_until: Optional[date] = None
+
+    check_until = field_validator("certified_until")(_in_range)
 
 
 @router.get("/skills")
@@ -315,6 +418,8 @@ def set_skill(payload: SkillCellIn, request: Request, db: Session = Depends(get_
         if row is not None:
             db.delete(row)
             db.commit()
+            log_action(db, "skill_removed", current_user.id, payload.model_dump(mode="json"), request=request,
+                       resource_type="employee", resource_id=payload.employee_id)
         return {"removed": True}
     if skill.needs_certificate and payload.certified_until is None:
         raise HTTPException(400, f"{skill.name} needs a certificate: give its valid-until date")
@@ -330,8 +435,11 @@ def set_skill(payload: SkillCellIn, request: Request, db: Session = Depends(get_
 
 
 @router.get("/skills/expiring")
-def expiring(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db), _: Employee = Depends(supervisor)):
-    return shopfloor.expiring_skills(db, days)
+def expiring(days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db),
+             current_user: Employee = Depends(supervisor)):
+    team = _team(db, current_user)
+    return [r for r in shopfloor.expiring_skills(db, days, _today(db, current_user))
+            if team is None or r["employee_id"] in team]
 
 
 # ─────────────────────────────────────────────────────────────── canteen
@@ -342,10 +450,13 @@ class CanteenIn(BaseModel):
     price: float = Field(ge=0, le=100000)
     employee_ids: list[int] = Field(max_length=5000)     # everyone who had this meal that day
 
+    check_date = field_validator("date")(_in_range)
+
 
 @router.get("/canteen")
 def canteen_day(day: date = Query(..., alias="date"), meal: Literal["breakfast", "lunch", "dinner", "snack"] = "lunch",
                 db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    timesheet_service.ensure_day_in_range(day, "date")
     rows = db.query(CanteenMeal).filter(CanteenMeal.date == day, CanteenMeal.meal == meal).all()
     return {"date": day.isoformat(), "meal": meal, "meals": MEALS,
             "employee_ids": [r.employee_id for r in rows], "price": rows[0].price if rows else None}
@@ -356,10 +467,13 @@ def save_canteen(payload: CanteenIn, request: Request, db: Session = Depends(get
                  current_user: Employee = Depends(require_admin)):
     """Who had this meal that day, at this price (the list replaces the day's list)."""
     want = set(payload.employee_ids)
-    for e_id in want:
-        timesheet_service.ensure_unlocked(db, e_id, payload.date)
     rows = {r.employee_id: r for r in db.query(CanteenMeal).filter(CanteenMeal.date == payload.date,
                                                                    CanteenMeal.meal == payload.meal)}
+    # every person whose meals change: those ticked and those taken off the list
+    for emp_id, y, m in timesheet_service.locked_months(db, list(want | rows.keys())):
+        if (y, m) == (payload.date.year, payload.date.month):
+            timesheet_service.ensure_unlocked(db, emp_id, payload.date)
+    known = {i for (i,) in db.query(Employee.id).filter(Employee.id.in_(want - rows.keys() or {-1}))}
     added = removed = 0
     for e_id, r in rows.items():
         if e_id not in want:
@@ -368,7 +482,7 @@ def save_canteen(payload: CanteenIn, request: Request, db: Session = Depends(get
         else:
             r.price = payload.price
     for e_id in want - rows.keys():
-        if db.get(Employee, e_id) is None:
+        if e_id not in known:
             raise HTTPException(404, f"Employee {e_id} not found")
         db.add(CanteenMeal(employee_id=e_id, date=payload.date, meal=payload.meal, price=payload.price,
                            entered_by=current_user.id))
@@ -382,14 +496,23 @@ def save_canteen(payload: CanteenIn, request: Request, db: Session = Depends(get
 
 
 @router.get("/canteen/month")
-def canteen_month(year: int, month: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def canteen_month(year: int = YEAR, month: int = MONTH, db: Session = Depends(get_db),
+                  _: Employee = Depends(require_admin)):
+    from app.services import expenses
     first, last = shopfloor.month_range(year, month)
     rows = (db.query(CanteenMeal.employee_id, func.count(CanteenMeal.id), func.sum(CanteenMeal.price))
             .filter(CanteenMeal.date >= first, CanteenMeal.date <= last).group_by(CanteenMeal.employee_id).all())
-    names = {e.id: e.name for e in db.query(Employee).filter(Employee.id.in_([r[0] for r in rows] or [-1]))}
+    people = {e.id: e for e in db.query(Employee).filter(Employee.id.in_([r[0] for r in rows] or [-1]))}
+    cur_by_site: dict = {}
+
+    def currency(e):          # the entity's currency (a Gulf site's AED), one lookup per site
+        if e.location_id not in cur_by_site:
+            cur_by_site[e.location_id] = expenses.currency_of(db, e)
+        return cur_by_site[e.location_id]
     return {"year": year, "month": month,
-            "rows": sorted([{"employee_id": e, "name": names.get(e), "meals": n, "amount": round(float(s or 0), 2)}
-                            for e, n, s in rows if e in names], key=lambda r: r["name"] or "")}
+            "rows": sorted([{"employee_id": e, "name": people[e].name, "meals": n, "amount": round(float(s or 0), 2),
+                             "currency": currency(people[e])}
+                            for e, n, s in rows if e in people], key=lambda r: r["name"] or "")}
 
 
 # ─────────────────────────────────────────────────────────────── safety
@@ -401,8 +524,14 @@ class IncidentIn(BaseModel):
     kind: Literal["near_miss", "first_aid", "medical", "lost_time", "property"]
     description: str = Field(..., min_length=5, max_length=4000)
     actions: Optional[str] = Field(None, max_length=4000)
-    people: list[int] = []
+    people: list[int] = Field(default_factory=list, max_length=100)
     days_lost: float = Field(0, ge=0, le=3650)
+
+    @field_validator("occurred_at")
+    @classmethod
+    def _when(cls, v):
+        _in_range(v.date())
+        return v
 
 
 class IncidentUpdate(BaseModel):
@@ -423,11 +552,18 @@ def _incident_view(db: Session, i: SafetyIncident) -> dict:
 
 @router.get("/incidents")
 def list_incidents(status: Optional[Literal["open", "closed"]] = None, db: Session = Depends(get_db),
-                   _: Employee = Depends(supervisor)):
+                   current_user: Employee = Depends(supervisor)):
+    """HR: every incident. A manager: those they reported or that involve their direct reports."""
     q = db.query(SafetyIncident).options(joinedload(SafetyIncident.location))
     if status:
         q = q.filter(SafetyIncident.status == status)
-    return [_incident_view(db, i) for i in q.order_by(SafetyIncident.occurred_at.desc()).limit(300)]
+    team = _team(db, current_user)
+    q = q.order_by(SafetyIncident.occurred_at.desc())
+    if team is None:
+        return [_incident_view(db, i) for i in q.limit(300)]
+    mine = [i for i in q.limit(3000)
+            if i.reported_by == current_user.id or team.intersection(i.people or [])]
+    return [_incident_view(db, i) for i in mine[:300]]
 
 
 @router.post("/incidents", status_code=201)
@@ -446,13 +582,22 @@ def report_incident(payload: IncidentIn, request: Request, db: Session = Depends
         when = location_service.local_time(when, tz).replace(tzinfo=None)
     if (when - now_local).total_seconds() > 3600:
         raise HTTPException(400, "The time is in the future")
-    i = SafetyIncident(**{**payload.model_dump(exclude={"occurred_at"}), "location_id": loc_id}, reported_by=current_user.id,
-                       occurred_at=when)
+    data = payload.model_dump(exclude={"occurred_at"})
+    found = {i for (i,) in db.query(Employee.id).filter(Employee.id.in_(set(payload.people) or {-1}))}
+    if unknown := [p for p in payload.people if p not in found]:
+        raise _bad("people", f"Unknown people: {', '.join(map(str, unknown[:10]))}")
+    data["people"] = list(dict.fromkeys(payload.people))
+    if current_user.role != "admin":         # follow-up actions and days lost are HR's to record
+        data["actions"], data["days_lost"] = None, 0
+    i = SafetyIncident(**{**data, "location_id": loc_id}, reported_by=current_user.id, occurred_at=when)
     db.add(i)
     db.commit()
     db.refresh(i)
+    from app.services.device_service import _hr_heads_for
     from app.services.notification_service import notify
-    for hr in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True).all():  # noqa: E712
+    for hr in _hr_heads_for(db, loc_id):     # the HR of that site's entity (and Group HR), not every HR Head
+        if hr.id == current_user.id:
+            continue
         notify(db, hr.id, title=f"Safety: {INCIDENT_LABELS[i.kind]} reported",
                message=f"{current_user.name}: {i.description[:140]}", category="general", link="/shop-floor?tab=safety",
                created_by=current_user.id, commit=False)
@@ -495,10 +640,28 @@ class PPEIn(BaseModel):
     replace_by: Optional[date] = None
     notes: Optional[str] = Field(None, max_length=200)
 
+    check_dates = field_validator("issued_on", "replace_by")(_in_range)
+
+    @field_validator("item")
+    @classmethod
+    def _item(cls, v):
+        return check_person_name(v)
+
+    @field_validator("size", "notes")
+    @classmethod
+    def _plain(cls, v):
+        return check_plain(v)
+
 
 @router.get("/ppe")
-def list_ppe(employee_id: Optional[int] = None, db: Session = Depends(get_db), _: Employee = Depends(supervisor)):
+def list_ppe(employee_id: Optional[int] = None, db: Session = Depends(get_db),
+             current_user: Employee = Depends(supervisor)):
     q = db.query(PPEIssue).options(joinedload(PPEIssue.employee))
+    team = _team(db, current_user)
+    if team is not None:
+        if employee_id and employee_id not in team:
+            raise HTTPException(403, "This employee is not one of your direct reports")
+        q = q.filter(PPEIssue.employee_id.in_(team or {-1}))
     if employee_id:
         q = q.filter(PPEIssue.employee_id == employee_id)
     return [{"id": p.id, "employee_id": p.employee_id, "name": p.employee.name if p.employee else None,
@@ -511,6 +674,8 @@ def list_ppe(employee_id: Optional[int] = None, db: Session = Depends(get_db), _
 def issue_ppe(payload: PPEIn, request: Request, db: Session = Depends(get_db),
               current_user: Employee = Depends(supervisor)):
     _may_manage(db, current_user, payload.employee_id)
+    if payload.issued_on > _today(db, current_user):
+        raise _bad("issued_on", "The issue date can't be ahead of today")
     if payload.replace_by and payload.replace_by < payload.issued_on:
         raise HTTPException(400, "The replacement date is before the issue date")
     p = PPEIssue(**payload.model_dump(), issued_by=current_user.id)
@@ -524,5 +689,9 @@ def issue_ppe(payload: PPEIn, request: Request, db: Session = Depends(get_db),
 
 
 @router.get("/safety")
-def safety(db: Session = Depends(get_db), _: Employee = Depends(supervisor)):
-    return shopfloor.safety_summary(db)
+def safety(db: Session = Depends(get_db), current_user: Employee = Depends(supervisor)):
+    out = shopfloor.safety_summary(db, _today(db, current_user))
+    team = _team(db, current_user)
+    if team is not None:                     # counts stay; names only of their own people
+        out["ppe_due"] = [p for p in out["ppe_due"] if p["employee_id"] in team]
+    return out

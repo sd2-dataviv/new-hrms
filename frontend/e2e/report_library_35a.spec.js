@@ -6,7 +6,12 @@ const TAG = Math.random().toString(36).slice(2, 7)
 let admin, reportId
 
 test.describe.configure({ mode: 'serial' })
-test.beforeAll(async () => { admin = await apiAs('admin') })
+test.beforeAll(async () => {
+  admin = await apiAs('admin')
+  // start with no favourites (a crawl or a tester may have starred some)
+  const lib = await (await admin.get('/api/report-builder/library')).json()
+  for (const key of lib.favourites || []) await admin.delete(`/api/report-builder/favourites/${key}`)
+})
 test.afterAll(async () => {
   if (reportId) await admin.delete(`/api/report-builder/reports/${reportId}`)
   await admin.delete('/api/report-builder/favourites/builtin:salary_variance')

@@ -14,6 +14,9 @@ import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { downloadFile } from '../components/taxCommon'
 import { FieldMap } from '../components/fieldCommon'
 
+// a UTC time as this browser's calendar day (YYYY-MM-DD), not UTC's
+const localDay = (utc) => (utc ? new Date(utc).toLocaleDateString('en-CA') : '')
+
 /* Roadmap 34 I1 + 35 C: field staff for managers and HR. /field/team
  *   Live (map every 30 s), Alerts, Last seen (the team's latest location, on duty or not), Day map (one person's route, visits and km),
  *   Visits (a report, Excel), and for HR: Places, Field staff (who is on) and Settings.
@@ -301,7 +304,7 @@ function Places({ settings }) {
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-2 text-start">Place</th><th className="p-2 text-start">Radius</th><th className="p-2 text-start">Added</th><th className="p-2" /></tr></thead>
             <tbody>
               {rows.map((p) => (
-                <tr key={p.id} className={`border-t border-slate-100 ${p.is_active ? '' : 'opacity-50'}`}>
+                <tr key={p.id} className={`border-t border-slate-100 ${p.is_active ? '' : 'is-off'}`}>
                   <td className="p-2 font-medium text-slate-900 max-w-[18rem] [overflow-wrap:anywhere]">{p.name}{p.address && <span className="block text-xs text-slate-400">{p.address}</span>}</td>
                   <td className="p-2 tabular-nums">{p.radius_m} m</td>
                   <td className="p-2 text-xs text-slate-500">{p.source === 'spot' ? 'On the spot' : 'HR'}</td>
@@ -499,7 +502,7 @@ function Zones({ settings }) {
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-2 text-start">Area</th><th className="p-2 text-end">Radius</th><th className="p-2 text-end">People</th><th className="p-2" /></tr></thead>
             <tbody>
               {rows.map((z) => (
-                <tr key={z.id} className={`border-t border-slate-100 ${z.is_active ? '' : 'opacity-50'}`}>
+                <tr key={z.id} className={`border-t border-slate-100 ${z.is_active ? '' : 'is-off'}`}>
                   <td className="p-2 font-medium text-slate-900 max-w-[16rem] [overflow-wrap:anywhere]">{z.name}</td>
                   <td className="p-2 text-end tabular-nums">{z.radius_m >= 1000 ? `${(z.radius_m / 1000).toFixed(1)} km` : `${z.radius_m} m`}</td>
                   <td className="p-2 text-end tabular-nums">{z.people}</td>
@@ -554,9 +557,9 @@ function Staff() {
             <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-2 text-start">Person</th><th className="p-2 text-start">Consent</th><th className="p-2 text-start">Vehicle</th><th className="p-2 text-start">Work Area</th><th className="p-2" /></tr></thead>
             <tbody>
               {q.data.map((s) => (
-                <tr key={s.employee.id} className={`border-t border-slate-100 ${s.enabled ? '' : 'opacity-60'}`}>
+                <tr key={s.employee.id} className={`border-t border-slate-100 ${s.enabled ? '' : 'is-off'}`}>
                   <td className="p-2 font-medium text-slate-900 max-w-[14rem] truncate" title={s.employee.name}>{s.employee.name}<span className="block text-xs text-slate-400">{s.employee.code}</span></td>
-                  <td className="p-2">{s.consent ? <span className="text-emerald-700">Agreed {s.consent_at?.slice(0, 10)}</span> : s.withdrawn_at ? <span className="text-red-700">Withdrawn {s.withdrawn_at.slice(0, 10)}</span> : <span className="text-amber-700">Not yet</span>}</td>
+                  <td className="p-2">{s.consent ? <span className="text-emerald-700">Agreed {localDay(s.consent_at)}</span> : s.withdrawn_at ? <span className="text-red-700">Withdrawn {localDay(s.withdrawn_at)}</span> : <span className="text-amber-700">Not yet</span>}</td>
                   <td className="p-2">
                     <select aria-label={`Vehicle of ${s.employee.name}`} className="input py-1" value={s.vehicle || ''} onChange={(e) => e.target.value && save.mutate({ id: s.employee.id, enabled: s.enabled, vehicle: e.target.value })}>
                       <option value="">—</option>{Object.entries(VEHICLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

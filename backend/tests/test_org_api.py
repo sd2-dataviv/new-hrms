@@ -122,7 +122,7 @@ def test_id_documents_expiry_and_masking(general):
                                             expiry_date=today + timedelta(days=400)),
                    request=None, db=db, current_user=general.group)
     mine = O.list_documents(general.omar.id, db=db, current_user=general.omar)
-    assert mine[0]["number"].endswith("67-1") and mine[0]["number"].startswith("•")    # masked for the employee
+    assert mine[0]["number"] == "784-1990-1234567-1"    # their own number in full, as the vault shows it
     with pytest.raises(HTTPException):
         O.list_documents(general.omar.id, db=db, current_user=general.fatima)
     exp = O.expiring(days=90, db=db, _=general.group)

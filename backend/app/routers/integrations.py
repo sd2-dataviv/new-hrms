@@ -144,6 +144,39 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+# 2026-12-08 sweep: a key gets only the scopes its maker holds. Scope: (custom-role area, level, switches)
+SCOPE_NEEDS = {
+    "employees": ("employees", "view", ("download", "sens_personal")),
+    "employees_write": ("employees", "change", ("sens_bank", "sens_tax", "sens_personal")),
+    "attendance": ("attendance", "view", ("download",)),
+    "leaves": ("leave", "view", ("download",)),
+    "payroll": ("payroll", "view", ("download", "sens_pay")),
+    "punches_write": ("attendance", "change", ()),
+    "leaves_write": ("leave", "change", ()),
+}
+PAY_SCOPES = ("payroll", "employees_write")          # pay, bank and tax: the pay area
+
+
+def scope_refusal(user: Employee, scope: str) -> str | None:
+    """What this HR user lacks to give a key `scope` (in words), or None. SCIM is checked on its own."""
+    from app.core import access_areas as aa
+    from app.core.permissions import area_level, has_switch, hr_area_allowed, hr_role_of
+    if user is None or user.role != "admin" or not user.is_active:
+        return "HR access"
+    if scope in PAY_SCOPES and not hr_area_allowed(user, "pay"):
+        return "pay, bank and tax"
+    if hr_role_of(user) != "custom":
+        return None
+    need = SCOPE_NEEDS.get(scope)
+    if need is None:
+        return f"the {scope} scope"
+    area, level, switches = need
+    if not aa.level_ok(area_level(user, area), level):
+        return f"{'changing' if level == 'change' else 'seeing'} {aa.AREAS[area][0]}"
+    missing = [aa.SWITCHES[s] for s in switches if not has_switch(user, s)]
+    return "; ".join(missing) or None
+
+
 @router.get("/api-keys")
 def list_keys(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     rows = db.query(ApiKey).order_by(ApiKey.revoked_at.isnot(None), ApiKey.created_at.desc()).all()
@@ -157,12 +190,18 @@ def add_key(payload: KeyIn, request: Request, db: Session = Depends(get_db),
     # Stage 3: a key is not limited by the sub-role or the entities of the HR user who made it, so:
     # pay data only from someone with pay access; SCIM (it manages every person's sign-in) from full
     # Group HR; and no key at all from an HR Head limited to some entities.
-    from app.core.dependencies import ensure_hr_area, ensure_may_manage_hr_access
+    from app.core.dependencies import ensure_may_manage_hr_access
     from app.services import org_scope
+    from app.services.audit_service import AUTHZ_DENIED, log_failure
     if "scim" in payload.scopes:
         ensure_may_manage_hr_access(current_user, db, request, reason="scim_key")
-    if "payroll" in payload.scopes:
-        ensure_hr_area(current_user, "pay", db, request)
+    for scope in payload.scopes:
+        lacks = scope_refusal(current_user, scope) if scope != "scim" else None
+        if lacks:
+            log_failure(db, AUTHZ_DENIED, current_user.id, request=request,
+                        details={"reason": "api_key_scope", "scope": scope, "lacks": lacks})
+            raise HTTPException(403, f"A key can't do more than you: the '{scope}' scope needs {lacks}, "
+                                     "which your HR access does not include")
     if not org_scope.is_group_hr(db, current_user):
         raise HTTPException(403, "An API key reaches every entity: only Group HR (an HR Head not limited to "
                                  "some entities) can make one")

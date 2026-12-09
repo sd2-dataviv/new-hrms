@@ -5,7 +5,9 @@ departments exist is not sensitive, and the UI needs it for filters. Changing
 it requires DEPARTMENT_MANAGE (admin).
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
@@ -13,6 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_permission
 from app.core.permissions import DEPARTMENT_MANAGE
+from app.core.versioning import check_version, version_of
 from app.models.department import Department, Team
 from app.models.employee import Employee
 from app.services import department_service
@@ -52,11 +55,54 @@ class DepartmentUpdate(BaseModel):
     _name = field_validator("name")(_clean_name)
 
 
+def _clean_team(v):
+    from app.schemas.employee import check_plain
+    v = " ".join(str(v or "").split())
+    if not v:
+        raise ValueError("Give the team a name")
+    return check_plain(v)
+
+
 class TeamIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     department_id: int
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=500)
     lead_id: int | None = None
+
+    _name = field_validator("name")(_clean_team)
+
+
+def _field_error(field: str, msg: str, status_code: int = 422) -> HTTPException:
+    return HTTPException(status_code, [{"loc": ["body", field], "msg": msg, "type": "value_error"}])
+
+
+def _check_refs(db: Session, data: dict, dept_id: int | None = None) -> dict:
+    """Code trimmed and unique, the parent an active department, the head an active person."""
+    from app.schemas.employee import check_plain
+    if "code" in data:
+        code = (data["code"] or "").strip() or None
+        try:
+            check_plain(code)
+        except ValueError as e:
+            raise _field_error("code", str(e))
+        if code and db.query(Department.id).filter(func.lower(Department.code) == code.lower(),
+                                                   Department.id != (dept_id or -1)).first():
+            raise _field_error("code", "Another department has this code", 409)
+        data["code"] = code
+    if "description" in data:
+        data["description"] = (data["description"] or "").strip() or None
+    if data.get("parent_id") is not None:
+        parent = db.query(Department).filter(Department.id == data["parent_id"]).first()
+        if parent is None:
+            raise _field_error("parent_id", "Choose an existing department")
+        if not parent.is_active:
+            raise _field_error("parent_id", f"{parent.name} is switched off: choose an active department")
+    if data.get("head_id") is not None:
+        head = (db.query(Employee).filter(Employee.id == data["head_id"]).first()
+                if 0 < data["head_id"] < 2**31 else None)
+        if head is None or not head.is_active:
+            raise _field_error("head_id", "Choose an active employee as the head")
+    return data
 
 
 class AssignIn(BaseModel):
@@ -72,7 +118,14 @@ def _headcount(db: Session, dept_id: int) -> int:
     )
 
 
-def _serialise(db: Session, d: Department) -> dict:
+def _headcounts(db: Session) -> dict[int, int]:
+    """Active staff per department, in one query (lists)."""
+    return dict(db.query(Employee.department_id, func.count(Employee.id))
+                .filter(Employee.department_id.isnot(None), Employee.is_active == True)  # noqa: E712
+                .group_by(Employee.department_id).all())
+
+
+def _serialise(db: Session, d: Department, counts: dict[int, int] | None = None) -> dict:
     return {
         "id": d.id,
         "name": d.name,
@@ -83,7 +136,8 @@ def _serialise(db: Session, d: Department) -> dict:
         "head_id": d.head_id,
         "head_name": d.head.name if d.head else None,
         "is_active": d.is_active,
-        "headcount": _headcount(db, d.id),
+        "version": version_of(d),
+        "headcount": counts.get(d.id, 0) if counts is not None else _headcount(db, d.id),
         "teams": [
             {"id": t.id, "name": t.name, "lead_id": t.lead_id,
              "lead_name": t.lead.name if t.lead else None}
@@ -104,9 +158,10 @@ def list_departments(
     if not include_inactive:
         q = q.filter(Department.is_active == True)  # noqa: E712
     departments = q.order_by(Department.name).all()
+    counts = _headcounts(db)
     return {
         "total": len(departments),
-        "departments": [_serialise(db, d) for d in departments],
+        "departments": [_serialise(db, d, counts) for d in departments],
     }
 
 
@@ -118,7 +173,8 @@ def department_tree(
     """Nested org chart. Built in Python from a single flat read — a recursive
     query would be more elegant but these trees are tiny."""
     departments = db.query(Department).filter(Department.is_active == True).all()  # noqa: E712
-    nodes = {d.id: {**_serialise(db, d), "children": []} for d in departments}
+    counts = _headcounts(db)
+    nodes = {d.id: {**_serialise(db, d, counts), "children": []} for d in departments}
 
     roots = []
     for d in departments:
@@ -166,8 +222,7 @@ def create_department(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(DEPARTMENT_MANAGE)),
 ):
-    if payload.parent_id and not db.query(Department).filter(Department.id == payload.parent_id).first():
-        raise HTTPException(status_code=404, detail="Parent department not found")
+    data = _check_refs(db, payload.model_dump())
 
     # the employee form matches a department in any case, so names are unique in any case
     existing = db.query(Department).filter(func.lower(Department.name) == payload.name.lower()).first()
@@ -181,9 +236,9 @@ def create_department(
         # references (documents, analytics) pointing at the right department
         # instead of splitting its history across two ids.
         existing.is_active = True
-        for field, value in payload.model_dump(exclude_unset=True).items():
-            if value is not None:
-                setattr(existing, field, value)
+        for field in payload.model_dump(exclude_unset=True):
+            if data.get(field) is not None:
+                setattr(existing, field, data[field])
         db.commit()
         db.refresh(existing)
         log_action(db, "department_reactivated", current_user.id,
@@ -191,7 +246,7 @@ def create_department(
                    request=request, resource_type="department", resource_id=existing.id)
         return _serialise(db, existing)
 
-    dept = Department(**payload.model_dump())
+    dept = Department(**data)
     db.add(dept)
     db.commit()
     db.refresh(dept)
@@ -209,10 +264,12 @@ def update_department(
     request: Request,
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(DEPARTMENT_MANAGE)),
+    if_match: Optional[str] = Header(None, alias="If-Match"),
 ):
     dept = db.query(Department).filter(Department.id == department_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
+    check_version(dept, if_match, f"The {dept.name} department")
 
     if payload.parent_id is not None:
         if payload.parent_id == department_id:
@@ -236,10 +293,18 @@ def update_department(
         # Renames must propagate to the cached copy on every employee row.
         department_service.rename_department(db, dept, payload.name)
 
-    for field in ("code", "description", "head_id", "parent_id", "is_active"):
-        value = getattr(payload, field)
-        if value is not None:
-            setattr(dept, field, value)
+    # sent as null: cleared (top level, no code, no head); is_active null: unchanged
+    data = _check_refs(db, {k: v for k, v in payload.model_dump(exclude_unset=True).items()
+                            if k in ("code", "description", "head_id", "parent_id")}, department_id)
+    if payload.is_active is False and dept.is_active:
+        n = _headcount(db, department_id)
+        if n:
+            raise HTTPException(status_code=400,
+                                detail=f"{n} active employee(s) are still in this department — reassign them first")
+    for field, value in data.items():
+        setattr(dept, field, value)
+    if payload.is_active is not None:
+        dept.is_active = payload.is_active
     db.commit()
     db.refresh(dept)
 
@@ -287,10 +352,19 @@ def create_team(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(DEPARTMENT_MANAGE)),
 ):
-    if not db.query(Department).filter(Department.id == payload.department_id).first():
+    dept = db.query(Department).filter(Department.id == payload.department_id).first()
+    if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
+    if not dept.is_active:
+        raise _field_error("department_id", f"{dept.name} is switched off")
+    if db.query(Team.id).filter(Team.department_id == dept.id, func.lower(Team.name) == payload.name.lower()).first():
+        raise _field_error("name", f"{dept.name} already has a team called {payload.name}", 409)
+    if payload.lead_id is not None:
+        lead = db.query(Employee).filter(Employee.id == payload.lead_id).first() if 0 < payload.lead_id < 2**31 else None
+        if lead is None or not lead.is_active:
+            raise _field_error("lead_id", "Choose an active employee as the lead")
 
-    team = Team(**payload.model_dump())
+    team = Team(**{**payload.model_dump(), "description": (payload.description or "").strip() or None})
     db.add(team)
     db.commit()
     db.refresh(team)

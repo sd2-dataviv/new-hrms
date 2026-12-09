@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -27,12 +27,34 @@ from app.services.notification_service import notify
 
 router = APIRouter(prefix="/overtime", tags=["Overtime"])
 
+MIN_HOURS = 0.25
+PAST_DAYS = 62          # how far back a manager / HR may approve worked overtime
+
 
 class OvertimeIn(BaseModel):
     employee_id: Optional[int] = None          # default: yourself
     date: date
     hours: float = Field(gt=0, le=12)
     reason: Optional[str] = Field(None, max_length=300)
+
+    @field_validator("hours")
+    @classmethod
+    def _hours(cls, v):
+        v = round(v, 2)
+        if v < MIN_HOURS:
+            raise ValueError("At least 0.25 h (15 minutes)")
+        return v
+
+    @field_validator("date")
+    @classmethod
+    def _date(cls, v):
+        if not (timesheet_service.MIN_DAY <= v <= timesheet_service.MAX_DAY):
+            raise ValueError(timesheet_service.DAY_RANGE_TEXT)
+        return v
+
+
+def _date_error(msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", "date"], "msg": msg, "type": "value_error"}])
 
 
 class DecisionIn(BaseModel):
@@ -54,13 +76,14 @@ def _today(db: Session, employee: Employee) -> date:
 
 
 def _approvers(db: Session, employee: Employee) -> list[Employee]:
+    """Their manager, else the HR Heads of their entity (never the person)."""
+    from app.services.device_service import hr_heads_for_employee
     if employee.reporting_manager_id:
         mgr = db.query(Employee).filter(Employee.id == employee.reporting_manager_id,
                                         Employee.is_active == True).first()  # noqa: E712
         if mgr is not None:
             return [mgr]
-    return db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True,  # noqa: E712
-                                     Employee.id != employee.id).all()
+    return hr_heads_for_employee(db, employee)
 
 
 def _get(db: Session, ot_id: int) -> OvertimeApproval:
@@ -84,9 +107,16 @@ def ask_overtime(payload: OvertimeIn, request: Request, db: Session = Depends(ge
     else:
         if not (current_user.role == "admin" or is_manager_of(current_user, emp_id, db)):
             raise HTTPException(403, "Only their manager or HR can approve overtime for someone else")
-        emp = db.get(Employee, emp_id)
+        emp = db.query(Employee).filter(Employee.id == emp_id).first()
         if emp is None:
             raise HTTPException(404, "Employee not found")
+        if not emp.is_active:
+            raise HTTPException(422, [{"loc": ["body", "employee_id"], "msg": f"{emp.name} has left",
+                                       "type": "value_error"}])
+        if payload.date < _today(db, emp) - timedelta(days=PAST_DAYS):
+            raise _date_error(f"Approve worked overtime within {PAST_DAYS} days of the day")
+    if emp.join_date is not None and payload.date < emp.join_date.date():
+        raise _date_error(f"{emp.name} joined on {emp.join_date:%d %b %Y}")
     if payload.date > _today(db, emp) + timedelta(days=31):
         raise HTTPException(400, "Overtime can be asked at most 31 days ahead")
     timesheet_service.ensure_unlocked(db, emp.id, payload.date)
@@ -97,7 +127,7 @@ def ask_overtime(payload: OvertimeIn, request: Request, db: Session = Depends(ge
         raise HTTPException(409, f"{emp.name} already has {existing.status} overtime on {payload.date:%d %b}. "
                                  "Cancel it first to change the hours.")
     now = datetime.utcnow()
-    r = OvertimeApproval(employee_id=emp.id, date=payload.date, hours=round(payload.hours, 2),
+    r = OvertimeApproval(employee_id=emp.id, date=payload.date, hours=payload.hours,
                          reason=(payload.reason or "").strip() or None, requested_by=current_user.id,
                          status="pending" if for_self else "approved",
                          decided_by=None if for_self else current_user.id, decided_at=None if for_self else now)
@@ -156,9 +186,8 @@ def list_overtime(scope: Literal["mine", "team"] = "mine",
 
 def _decide(ot_id: int, approve: bool, payload: DecisionIn, request: Request, db: Session, actor: Employee):
     r = _get(db, ot_id)
+    # one rule for own requests: a manager never, HR only when there is no other HR (audited)
     timesheet_service.ensure_can_decide(actor, r.employee_id, db, "overtime request")
-    if r.employee_id == actor.id:
-        raise HTTPException(403, "You cannot decide on your own overtime request")
     if r.status != "pending":
         raise HTTPException(400, f"This request is already {r.status}")
     timesheet_service.ensure_unlocked(db, r.employee_id, r.date)

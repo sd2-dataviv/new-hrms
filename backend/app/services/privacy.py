@@ -229,6 +229,9 @@ def save_notice(db: Session, user: Employee, data: dict, notice: ConsentNotice |
     body = _clean_text(data.get("body", base["body"]), "body", 6000)
     purposes = _clean_purposes(data.get("purposes", base["purposes"]))
     if notice is None:
+        open_ = db.query(ConsentNotice).filter(ConsentNotice.status == "draft").first()
+        if open_ is not None:
+            raise HTTPException(409, f"Version {open_.version} is still a draft: edit, publish or delete it first")
         top = db.query(func.max(ConsentNotice.version)).scalar() or 0
         notice = ConsentNotice(version=top + 1, status="draft", created_by=user.id)
         db.add(notice)
@@ -726,6 +729,8 @@ def save_breach(db: Session, user: Employee, data: dict, b: DataBreach | None = 
             raise _err("people_count", "A number")
         if n < 0:
             raise _err("people_count", "Not negative")
+        if n > 100_000_000:
+            raise _err("people_count", "At most 100,000,000")
         b.people_count = max(n, len(b.people_ids or []))
     if "severity" in data:
         if data["severity"] not in SEVERITIES:

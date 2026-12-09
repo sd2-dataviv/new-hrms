@@ -12,11 +12,14 @@ day the same way:
   - late / half-day / overtime are re-derived from the new times; worked time
     is check-out minus check-in again (the punch pairs no longer describe the
     day; the punch rows stay as evidence)
+  - the Log Attendance rules: within employment, no future time, at most 24 h,
+    not on a full day of approved leave, not in a month whose payroll is final
 
 Signed-off months (timesheet_service) refuse both.
 """
 from datetime import date, datetime, time, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.attendance import AttendanceLog
@@ -26,6 +29,8 @@ from app.services.attendance_punch import attendance_flags
 from app.services.shift_service import policy_for
 
 TIME_KEYS = ("login_time", "lunch_time", "logout_time")
+TIME_LABEL = {"login_time": "check-in", "lunch_time": "lunch", "logout_time": "check-out"}
+FUTURE_LEEWAY = timedelta(minutes=5)       # clock drift, as on Log Attendance
 
 
 class DayEditError(ValueError):
@@ -56,7 +61,36 @@ def resolve_times(db: Session, employee_id: int, day: date, login, lunch, logout
         raise DayEditError("Check-out must be after check-in")
     if lunch and ((login and lunch <= login) or (logout and lunch >= logout)):
         raise DayEditError("Lunch must be between check-in and check-out")
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    if employee is not None:
+        check_day(db, employee, day, login, lunch, logout)
     return login, lunch, logout, policy
+
+
+def check_day(db: Session, employee: Employee, day: date, login, lunch, logout) -> None:
+    """The rules Log Attendance applies (routers/attendance.py), for a day set by hand."""
+    from app.models.leave import LeaveRequest
+    from app.services import timesheet_service
+    join = employee.join_date.date() if isinstance(employee.join_date, datetime) else employee.join_date
+    if join and day < join:
+        raise DayEditError(f"{employee.name} joined on {join:%d %b %Y}: no attendance before that")
+    if employee.last_working_day and day > employee.last_working_day:
+        raise DayEditError(f"{employee.name}'s last working day was {employee.last_working_day:%d %b %Y}")
+    now = location_service.now_in(location_service.timezone_for(db, employee)).replace(tzinfo=None)
+    for key, t in zip(TIME_KEYS, (login, lunch, logout)):
+        if t is not None and t > now + FUTURE_LEEWAY:
+            raise DayEditError(f"The {TIME_LABEL[key]} time ({t:%H:%M}) hasn't happened yet")
+    if login and logout and logout - login > timedelta(hours=24):
+        raise DayEditError("A day can't be longer than 24 hours")
+    timesheet_service.ensure_payroll_open(db, employee.id, day)
+    if login or logout:
+        leave = (db.query(LeaveRequest)
+                 .filter(LeaveRequest.employee_id == employee.id, LeaveRequest.status == "approved",
+                         LeaveRequest.leave_type.notin_(("wfh", "short")), LeaveRequest.half_day.is_(None),
+                         LeaveRequest.start_date <= day, LeaveRequest.end_date >= day).first())
+        if leave is not None:
+            raise HTTPException(409, f"{employee.name} is on approved {leave.leave_type} leave that day: "
+                                     "cancel the leave first")
 
 
 def current_times(db: Session, employee_id: int, day: date) -> dict:

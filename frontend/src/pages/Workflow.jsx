@@ -214,7 +214,7 @@ function StandIn({ user, isHR }) {
               const ending = end.isPending && end.variables?.id === d.id
               const delegateName = d.delegate?.name || 'Someone'
               return (
-                <li key={d.id} className={`flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 ${['ended', 'revoked'].includes(d.status) ? 'opacity-70' : ''}`}
+                <li key={d.id} className={`flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 ${['ended', 'revoked'].includes(d.status) ? 'is-off' : ''}`}
                   data-testid={`delegation-${d.id}`}>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">

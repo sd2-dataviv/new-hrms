@@ -445,6 +445,14 @@ def list_drives(status: Optional[str] = None, from_: Optional[date] = Query(None
     return [svc.drive_view(db, d) for d in q.order_by(WalkInDrive.day.desc(), WalkInDrive.id.desc()).limit(200)]
 
 
+def _check_drive_day(db: Session, location_id: int, entity_id: int, day: date) -> None:
+    today = svc.to_local(svc.utcnow(), svc.tz_of(db, location_id, entity_id)).date()
+    if day < today:
+        raise svc.field_error("day", "Pick today or a later day")
+    if day > today + timedelta(days=366):
+        raise svc.field_error("day", "Pick a day within the next year")
+
+
 @router.post("/drives", status_code=201)
 def make_drive(payload: DriveIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     from app.models.location import Location
@@ -457,6 +465,7 @@ def make_drive(payload: DriveIn, db: Session = Depends(get_db), user: Employee =
         raise svc.field_error("location_id", "This site has no company")
     if svc.hhmm(payload.ends, "ends") <= svc.hhmm(payload.starts, "starts"):
         raise svc.field_error("ends", "The end must be after the start")
+    _check_drive_day(db, loc.id, ent.id, payload.day)
     d = WalkInDrive(entity_id=ent.id, location_id=loc.id, title=payload.title.strip(),
                     vacancy_ids=_drive_vacancies(db, ent.id, payload.vacancy_ids), day=payload.day,
                     starts=payload.starts, ends=payload.ends, capacity=payload.capacity, venue=payload.venue,
@@ -477,6 +486,10 @@ def update_drive(did: int, payload: DriveUpdate, db: Session = Depends(get_db), 
         data["vacancy_ids"] = _drive_vacancies(db, d.entity_id, data["vacancy_ids"])
     if svc.hhmm(data.get("ends", d.ends), "ends") <= svc.hhmm(data.get("starts", d.starts), "starts"):
         raise svc.field_error("ends", "The end must be after the start")
+    if data.get("day") is not None and data["day"] != d.day:
+        _check_drive_day(db, d.location_id, d.entity_id, data["day"])
+    elif "day" in data and data["day"] is None:
+        data.pop("day")
     if "capacity" in data:
         n = db.query(DriveToken).filter(DriveToken.drive_id == d.id).count()
         if data["capacity"] < n:
@@ -505,6 +518,8 @@ def give_token(did: int, payload: TokenIn, db: Session = Depends(get_db), user: 
                                    source="walk_in", source_detail=d.title, consent=True, by=user.id)
     else:
         raise svc.field_error("applicant_id", "Pick the applicant (or type the name and phone)")
+    if a.erased_at:
+        raise svc.field_error("applicant_id", "This applicant's data was deleted", 409)
     if a.entity_id != d.entity_id:
         raise svc.field_error("applicant_id", "This person applied to another company")
     if app is None:
@@ -512,7 +527,10 @@ def give_token(did: int, payload: TokenIn, db: Session = Depends(get_db), user: 
         if vid is not None:
             if vid not in (d.vacancy_ids or []):
                 raise svc.field_error("vacancy_id", "This job is not part of the drive")
-            app, _ = rc.apply(db, a, _one(db, Vacancy, vid, "Vacancy"), source="walk_in", by=user.id)
+            vac = _one(db, Vacancy, vid, "Vacancy")
+            if vac.status in ("closed", "filled"):
+                raise svc.field_error("vacancy_id", f"This job is {vac.status}: no new applications", 409)
+            app, _ = rc.apply(db, a, vac, source="walk_in", by=user.id)
     tok = svc.issue_token(db, d, a, app, send=payload.notify, by=user.id)
     return svc.token_view(db, tok)
 

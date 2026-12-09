@@ -441,21 +441,22 @@ function Calibration({ cid }) {
       </section>
       <section className="card p-4" aria-labelledby="cal-box-title" data-testid="cal-ninebox">
         <h2 id="cal-box-title" className="section-title flex items-center gap-1.5"><Grid3x3 size={15} className="text-brand-600" aria-hidden="true" /> 9-Box: Potential (Rows) Against Rating (Columns)</h2>
-        <div className="grid grid-cols-3 gap-1.5" role="table" aria-label="9-box">
+        {/* each box names its potential and rating band, so a list (not a table) */}
+        <ul className="grid grid-cols-3 gap-1.5" aria-label="9-box">
           {['high', 'medium', 'low'].map((p) => ['low', 'medium', 'high'].map((b) => {
             const key = `${p}-${b}`
             const people = d.nine_box[key] || []
             return (
-              <div key={key} role="cell" className={`rounded-lg p-2 min-h-20 min-w-0 ${key === 'high-high' ? 'bg-emerald-50' : key === 'low-low' ? 'bg-rose-50' : 'bg-slate-50'}`} data-testid={`cal-box-${key}`}>
+              <li key={key} className={`rounded-lg p-2 min-h-20 min-w-0 ${key === 'high-high' ? 'bg-emerald-50' : key === 'low-low' ? 'bg-rose-50' : 'bg-slate-50'}`} data-testid={`cal-box-${key}`}>
                 <p className="text-[10px] sm:text-[11px] font-semibold text-slate-600 leading-tight">{BOX_TITLE[key]}</p>
                 <p className="text-[10px] text-slate-500 leading-tight">{POTENTIAL_LABEL[p]} potential · {b === 'low' ? 'rating 1–2' : b === 'medium' ? 'rating 3' : 'rating 4–5'}</p>
                 <ul className="mt-1 space-y-0.5">
                   {people.map((x) => <li key={x.form_id} className="text-xs text-slate-800 truncate" title={x.name}>{x.name} <span className="text-slate-500">({x.rating})</span></li>)}
                 </ul>
-              </div>
+              </li>
             )
           }))}
-        </div>
+        </ul>
       </section>
       <section className="space-y-2" aria-labelledby="cal-people-title">
         <h2 id="cal-people-title" className="section-title mb-0 flex items-center gap-1.5"><Scale size={15} className="text-brand-600" aria-hidden="true" /> People</h2>

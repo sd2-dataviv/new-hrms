@@ -103,7 +103,7 @@ function PlanGrid({ plan, look, onSaved }) {
   return (
     <div className="card overflow-hidden" data-testid="mp-grid">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100">
-        <h2 className="font-semibold text-slate-900 me-auto">Plan Lines <span className="text-sm font-normal text-slate-500">· budget {money(total, plan.currency)} a year</span></h2>
+        <div className="me-auto"><h2 className="inline font-semibold text-slate-900">Plan Lines</h2> <span className="text-sm text-slate-500">· budget {money(total, plan.currency)} a year</span></div>
         <button type="button" className="btn-secondary text-sm" onClick={download} data-testid="mp-export"><Download size={15} /> Excel</button>
         {editable && <>
           <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="Excel file to import"

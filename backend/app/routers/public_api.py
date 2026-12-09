@@ -207,6 +207,10 @@ class EmployeeIn(BaseModel):
     model_config = {"extra": "forbid"}                  # e.g. monthly_salary or role: refused, not ignored
 
 
+SENSITIVE_WRITE = frozenset({"email", "bank_name", "bank_account", "bank_ifsc", "iban", "bank_routing_code",
+                             "payment_mode", "wps_person_id", "pan", "uan", "pf_number", "esic_ip"})
+
+
 @router.put("/employees/{code}")
 def upsert_employee(code: str, payload: EmployeeIn, request: Request, db: Session = Depends(get_db),
                     key: ApiKey = Depends(api_key("employees_write"))):
@@ -215,6 +219,15 @@ def upsert_employee(code: str, payload: EmployeeIn, request: Request, db: Sessio
     from app.models.imports import ImportBatch
     from app.services import bulk_import, secretbox, webhooks
     data = payload.model_dump(exclude_unset=True)
+    # 2026-12-08 sweep: bank, tax ids and the sign-in email only while the key's maker still has pay access
+    touched = sorted(k for k in data if k in SENSITIVE_WRITE and data[k] is not None)
+    if touched:
+        from app.routers.integrations import scope_refusal
+        maker = db.get(Employee, key.created_by) if key.created_by else None
+        lacks = scope_refusal(maker, "employees_write")
+        if lacks:
+            raise HTTPException(403, f"This key can't change {', '.join(touched)}: the HR person who made it "
+                                     f"has no access to {lacks} now. Ask HR to make a new key, or change them in the HRMS.")
     # Stage 3: an ERP key never changes an HR account (its sign-in email, name, bank details, or turning it off)
     from sqlalchemy import func, or_
     keys = [func.upper(Employee.employee_code) == code.strip().upper()]

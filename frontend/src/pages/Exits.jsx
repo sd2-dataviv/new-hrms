@@ -990,7 +990,10 @@ function Settlement({ x }) {
         <div className="space-y-2" data-testid="ex-settlement-made">
           <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5"><CheckCircle2 size={15} aria-hidden="true" /> F&F made{
             result ? ' (a draft to approve)' : x.settlement_summary ? ` (${x.settlement_summary.status === 'approved' ? 'approved' : 'a draft to approve'})` : ''}</p>
-          {shown && (
+          {shown && shown.total == null && (
+            <p className="text-sm text-slate-500" data-testid="ex-settlement-hidden">The amount is shown to HR with pay access.</p>
+          )}
+          {shown && shown.total != null && (
             <p className="text-sm text-slate-700">{Number(shown.total) < 0 ? 'They owe the company: ' : 'Total payable: '}<b className={`text-lg tabular-nums ${Number(shown.total) < 0 ? 'text-red-700' : 'text-brand-700'}`} dir="ltr" data-testid="ex-settlement-total">{money(Math.abs(Number(shown.total) || 0), shown.currency)}</b> <span className="text-xs text-slate-500">{shown.currency}</span></p>
           )}
           {(result?.warnings || []).map((w) => <p key={w} className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="shrink-0 mt-0.5" aria-hidden="true" /> {w}</p>)}
@@ -1099,7 +1102,7 @@ function Interview({ x, isHR, labels }) {
         <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5" data-testid="ex-interview-done"><CheckCircle2 size={15} aria-hidden="true" /> Done. The answers are for HR only.</p>
       ) : iv.anonymous ? (
         <p className="text-sm text-slate-700" data-testid="ex-interview-anonymous">Anonymous: shown only in the totals{iv.at ? ` (sent ${fmtWhen(iv.at)})` : ''}.</p>
-      ) : (
+      ) : (<>
         <dl className="space-y-1.5 text-sm" data-testid="ex-interview-answers">
           <div><dt className="text-xs text-slate-500">Main reason</dt><dd className="text-slate-900">{iv.main_reason ? labels.reasons[iv.main_reason] || iv.main_reason : '—'}</dd></div>
           <div>
@@ -1112,9 +1115,9 @@ function Interview({ x, isHR, labels }) {
           </div>
           <div><dt className="text-xs text-slate-500">Would come back</dt><dd className="text-slate-900">{iv.would_return === true ? 'Yes' : iv.would_return === false ? 'No' : '—'}</dd></div>
           {iv.comments && <div><dt className="text-xs text-slate-500">Comments</dt><dd className="text-slate-900 whitespace-pre-line break-words">{iv.comments}</dd></div>}
-          {iv.at && <p className="text-xs text-slate-400">Sent {fmtWhen(iv.at)}</p>}
         </dl>
-      )}
+        {iv.at && <p className="text-xs text-slate-400">Sent {fmtWhen(iv.at)}</p>}
+      </>)}
     </section>
   )
 }

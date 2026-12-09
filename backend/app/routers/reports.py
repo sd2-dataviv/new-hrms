@@ -27,13 +27,14 @@ from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_ID = 2_147_483_647
 
 
 class ScheduleFields(BaseModel):
     send_time: Optional[time] = None
     recipients: Optional[list[str]] = None
     scope: Optional[Literal["all", "location", "department", "agency"]] = None
-    scope_id: Optional[int] = None
+    scope_id: Optional[int] = Field(None, ge=1, le=MAX_ID)
     scope_value: Optional[str] = Field(None, max_length=100)
 
     @field_validator("recipients")
@@ -80,11 +81,26 @@ def _run_view(r: ReportRun) -> dict:
             "created_at": r.created_at.isoformat() + "Z" if r.created_at else None}
 
 
-def _check_scope(db: Session, scope: str, scope_id: int | None, scope_value: str | None) -> None:
+def _check_scope(db: Session, scope: str, scope_id: int | None, scope_value: str | None) -> dict:
+    """The scope as stored: only the field the scope uses (2026-12-08 fuzz: "all" kept any scope_id)."""
+    clean = {"scope": scope, "scope_id": scope_id if scope in ("location", "agency") else None,
+             "scope_value": scope_value if scope == "department" else None}
     try:
-        timesheet_report.scope_people(db, scope, scope_id, scope_value)
+        timesheet_report.scope_people(db, scope, clean["scope_id"], clean["scope_value"])
     except ValueError as err:
         raise HTTPException(400, str(err))
+    return clean
+
+
+def _check_recipients(db: Session, user: Employee, recipients: list[str] | None) -> None:
+    """Same rule as saved reports: e-mailing the file is a download, and only to the company's own addresses."""
+    from app.services.report_builder import may_email_files, outside_recipients
+    if recipients and not may_email_files(user):
+        raise HTTPException(403, "Your HR role does not let you download files, so it can't schedule reports to be sent")
+    outside = outside_recipients(db, recipients or [])
+    if outside:
+        raise HTTPException(422, [{"loc": ["body", "recipients"], "type": "value_error",
+                                   "msg": "Only employees' e-mails or the company's own domains: " + ", ".join(outside)}])
 
 
 def _schedule_or_404(db: Session, schedule_id: int) -> ReportSchedule:
@@ -102,8 +118,9 @@ def list_schedules(db: Session = Depends(get_db), _: Employee = Depends(require_
 @router.post("/schedules", status_code=201)
 def add_schedule(payload: ScheduleIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
-    _check_scope(db, payload.scope, payload.scope_id, payload.scope_value)
-    s = ReportSchedule(**payload.model_dump(), created_by=current_user.id)
+    clean = _check_scope(db, payload.scope, payload.scope_id, payload.scope_value)
+    _check_recipients(db, current_user, payload.recipients)
+    s = ReportSchedule(**{**payload.model_dump(), **clean}, created_by=current_user.id)
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -119,7 +136,11 @@ def update_schedule(schedule_id: int, payload: ScheduleUpdate, request: Request,
     s = _schedule_or_404(db, schedule_id)
     changes = payload.model_dump(exclude_unset=True)
     merged = {k: changes.get(k, getattr(s, k)) for k in ("scope", "scope_id", "scope_value")}
-    _check_scope(db, merged["scope"], merged["scope_id"], merged["scope_value"])
+    clean = _check_scope(db, merged["scope"], merged["scope_id"], merged["scope_value"])
+    if "recipients" in changes:
+        _check_recipients(db, current_user, changes["recipients"])
+    if changes.keys() & clean.keys():
+        changes.update(clean)
     for k, v in changes.items():
         setattr(s, k, v)
     db.commit()
@@ -184,7 +205,8 @@ def download_run(run_id: int, request: Request, db: Session = Depends(get_db),
 @router.get("/timesheet.xlsx")
 def download_timesheet(request: Request, start: date = Query(...), end: date = Query(...),
                        scope: Literal["all", "location", "department", "agency"] = "all",
-                       scope_id: int | None = None, scope_value: str | None = None,
+                       scope_id: int | None = Query(None, ge=1, le=MAX_ID),
+                       scope_value: str | None = Query(None, max_length=100),
                        db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     try:
         people, label = timesheet_report.scope_people(db, scope, scope_id, scope_value)

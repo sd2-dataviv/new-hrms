@@ -100,6 +100,7 @@ class PayeeBill(Base):
     department    = Column(String(100), nullable=True)
     location_id   = Column(Integer, ForeignKey("locations.id", ondelete="SET NULL"), nullable=True)
     agency_check  = Column(JSON, nullable=True)              # {"year", "month", "ours", "difference"}
+    compliance_override = Column(JSON, nullable=True)        # 36 C: {"by", "by_name", "at", "reason", "missing", "year", "month"}
     file_name     = Column(String(200), nullable=True)
     file_path     = Column(String(400), nullable=True)
     status        = Column(String(10), nullable=False, default="draft")

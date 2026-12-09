@@ -5,7 +5,7 @@ import { Plus, Loader2, Send, Check, X, Ban, Pencil, Briefcase, ChevronDown, Che
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
-import { checkForm, confirmDiscard, focusFirstError } from '../../services/validate'
+import { checkForm, confirmDiscard, focusFirstError, isoDaysFromToday, todayISO } from '../../services/validate'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
@@ -66,7 +66,7 @@ function ReqForm({ req, hr, sites, onClose }) {
   })
   const go = (andSubmit) => (e) => {
     e?.preventDefault?.()
-    const local = checkForm(v, RULES)
+    const local = checkForm(v, { ...RULES, needed_by: { ...(v.needed_by !== start.needed_by ? { minDate: todayISO(), minDateText: 'Pick today or a later day' } : {}), maxDate: isoDaysFromToday(731), maxDateText: 'Pick a day within the next 2 years' } })
     if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate(andSubmit)
   }
@@ -106,7 +106,7 @@ function ReqForm({ req, hr, sites, onClose }) {
             <select {...inp('grade_id')}><option value="">—</option>{(grades.data || []).map((g) => <option key={g.id} value={g.id}>{g.name} ({g.currency})</option>)}</select>
           </Field>
           <Field id={f('budget_monthly')} label="Budget a month (per person)" error={errs.budget_monthly}><input {...inp('budget_monthly')} type="number" min="0" max="100000000" step="any" inputMode="decimal" /></Field>
-          <Field id={f('needed_by')} label="Needed by" error={errs.needed_by}><input {...inp('needed_by')} type="date" /></Field>
+          <Field id={f('needed_by')} label="Needed by" error={errs.needed_by}><input {...inp('needed_by')} type="date" min={v.needed_by !== start.needed_by ? todayISO() : undefined} max={isoDaysFromToday(731)} /></Field>
           <Field id={f('reason')} label="Why" error={errs.reason}>
             <select {...inp('reason')}>{Object.entries(REQ_REASONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </Field>

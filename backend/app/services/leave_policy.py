@@ -11,9 +11,9 @@ Phase 5 leave rules: short leave, comp-off, carry-forward, HR's second approval.
                   COMP_OFF_EXPIRY_DAYS after the day worked, and is used FIFO by
                   expiry by a "comp_off" leave.
   carry-forward   at the new year, each type's unused days carry over up to a cap
-                  (LEAVE_CARRY_FORWARD: earned 30, casual 0, sick 0).
+                  (LEAVE_CARRY_FORWARD: earned 30, casual 0, sick 0; 38: a type's own cap).
   HR approval     a leave longer than LEAVE_HR_APPROVAL_DAYS (3), or unpaid (LOP),
-                  needs HR after the manager approves ("pending_hr").
+                  needs HR after the manager approves ("pending_hr"); 38: a type may always need HR.
 """
 from datetime import date, datetime, time, timedelta
 
@@ -24,8 +24,8 @@ from app.core.config import settings
 from app.models.attendance import AttendanceLog
 from app.models.employee import Employee
 from app.models.holiday import Holiday
-from app.models.leave import DAY_LEAVE_TYPES, LEAVE_DEFAULTS, CompOffCredit, LeaveBalance, LeaveRequest
-from app.services import location_service
+from app.models.leave import DAY_LEAVE_TYPES, CompOffCredit, LeaveBalance, LeaveRequest
+from app.services import leave_types, location_service
 from app.services.shift_service import ShiftResolver
 
 SHORT_MIN_HOURS, SHORT_MAX_HOURS = 0.5, 4.0
@@ -33,10 +33,18 @@ SHORT_MIN_HOURS, SHORT_MAX_HOURS = 0.5, 4.0
 
 # ─────────────────────────────────────────────────────────────── HR approval
 
-def needs_hr(req: LeaveRequest) -> bool:
-    if req.leave_type in ("short", "wfh"):              # the manager's approval is enough
-        return False
-    return (req.days_requested or 0) > settings.LEAVE_HR_APPROVAL_DAYS or bool(req.is_lop)
+def needs_hr(req: LeaveRequest, db: Session | None = None) -> bool:
+    from sqlalchemy.orm import object_session
+    lt = leave_types.get(db or object_session(req), req.leave_type)
+    if lt is not None and lt.needs_hr:
+        return True
+    elig = req.eligibility or {}
+    if elig.get("warnings") and not elig.get("override"):     # 38 C: HR checks a warning (gender)
+        return True
+    if req.leave_type in ("short", "wfh") or (lt is not None and lt.kind in ("short", "wfh")):
+        return False                                    # the manager's approval is enough
+    return ((req.days_requested or 0) > settings.LEAVE_HR_APPROVAL_DAYS or bool(req.is_lop)
+            or (lt is not None and lt.pays_less))
 
 
 # ─────────────────────────────────────────────────────────────── short leave
@@ -212,7 +220,7 @@ def prorated(db: Session, employee_id: int, year: int, days: float) -> float:
 
 def _full_year_days(db: Session, employee_id: int, kind: str, year: int) -> float:
     if kind != "earned":
-        return float(LEAVE_DEFAULTS[kind])
+        return leave_types.days_of(db, kind)
     from app.models.employee import Employee
     from app.services import probation                     # Phase 12: earned leave only once confirmed
     if probation.blocks_earned_leave(db, db.get(Employee, employee_id)):
@@ -221,14 +229,15 @@ def _full_year_days(db: Session, employee_id: int, kind: str, year: int) -> floa
     emp = db.get(Employee, employee_id)
     ent = org_scope.entity_of(db, emp) if emp is not None else None
     if not gulf_payroll.is_gulf(ent):
-        return float(LEAVE_DEFAULTS[kind])
+        return leave_types.days_of(db, kind)
     rules = india_compliance.rules_of(ent)
     join = india_compliance.to_date(emp.join_date)
     long = join is not None and (date(year, 1, 1) - join).days >= 5 * 365
     return float(rules["annual_leave_days_after_5y"] if long else rules["annual_leave_days"])
 
 
-def carry_caps() -> dict[str, float]:
+def carry_caps(db: Session | None = None) -> dict[str, float]:
+    """The built-ins' caps from LEAVE_CARRY_FORWARD; with db, every switched-on yearly type (38: its own cap first)."""
     caps = {t: 0.0 for t in DAY_LEAVE_TYPES}
     for part in (settings.LEAVE_CARRY_FORWARD or "").split(","):
         if ":" in part:
@@ -238,28 +247,37 @@ def carry_caps() -> dict[str, float]:
                     caps[kind.strip()] = max(0.0, float(n))
                 except ValueError:
                     pass
-    return caps
+    return leave_types.carry_caps(db, caps) if db is not None else caps
 
 
 def run_year_end(db: Session, year: int) -> dict:
     """Carry each active employee's unused days from `year - 1` into `year`, up
     to the cap per type. Safe to run again: a balance's carried part is
     replaced, not added twice."""
-    caps = carry_caps()
+    caps = carry_caps(db)
+    cat = leave_types.catalog(db)
     moved, people = 0.0, 0
-    for emp in db.query(Employee).filter(Employee.is_active == True).all():  # noqa: E712
+    emps = db.query(Employee).filter(Employee.is_active == True).all()  # noqa: E712
+    ids = [e.id for e in emps]
+    bals = {(b.employee_id, b.leave_type, b.year): b for b in db.query(LeaveBalance).filter(
+        LeaveBalance.employee_id.in_(ids or [-1]), LeaveBalance.year.in_((year - 1, year)))}
+    for emp in emps:
         touched = False
-        for kind in DAY_LEAVE_TYPES:
-            prev = (db.query(LeaveBalance)
-                    .filter_by(employee_id=emp.id, leave_type=kind, year=year - 1).first())
+        mine = {t.code for t in leave_types.available(db, emp, cat) if t.yearly}
+        off = {c for c, t in cat.items() if t.yearly and not t.active}          # switched off: still carried
+        for kind in [c for c in cat if c in mine or c in off]:
+            prev = bals.get((emp.id, kind, year - 1))
             unused = max(0.0, (prev.total_days or 0) - (prev.used_days or 0)) if prev else 0.0
-            carry = round(min(unused, caps[kind]), 2)
-            cur = db.query(LeaveBalance).filter_by(employee_id=emp.id, leave_type=kind, year=year).first()
+            carry = round(min(unused, caps.get(kind, 0.0)), 2)
+            cur = bals.get((emp.id, kind, year))
             if cur is None:
+                if kind not in mine and carry <= 0:
+                    continue
                 cur = LeaveBalance(employee_id=emp.id, leave_type=kind, year=year,
-                                   total_days=entitled_days(db, emp.id, kind, year), used_days=0, lop_days=0,
-                                   carried_days=0)
+                                   total_days=entitled_days(db, emp.id, kind, year) if kind in mine else 0.0,
+                                   used_days=0, lop_days=0, carried_days=0)
                 db.add(cur)
+                bals[(emp.id, kind, year)] = cur
             if (cur.carried_days or 0) != carry:
                 cur.total_days = (cur.total_days or 0) - (cur.carried_days or 0) + carry
                 cur.carried_days = carry
@@ -273,10 +291,10 @@ def run_year_end(db: Session, year: int) -> dict:
 
 # ─────────────────────────────────────────────────────────────── cancel (37 A1)
 
-def balance_for(db: Session, employee_id: int, kind: str, year: int) -> LeaveBalance:
-    bal = (db.query(LeaveBalance)
-           .filter(LeaveBalance.employee_id == employee_id, LeaveBalance.leave_type == kind, LeaveBalance.year == year)
-           .first())
+def balance_for(db: Session, employee_id: int, kind: str, year: int, lock: bool = False) -> LeaveBalance:
+    q = (db.query(LeaveBalance)
+         .filter(LeaveBalance.employee_id == employee_id, LeaveBalance.leave_type == kind, LeaveBalance.year == year))
+    bal = (q.with_for_update() if lock else q).first()
     if bal is None:
         bal = LeaveBalance(employee_id=employee_id, leave_type=kind, year=year,
                            total_days=entitled_days(db, employee_id, kind, year), used_days=0, lop_days=0)
@@ -297,7 +315,7 @@ def cancel(db: Session, req: LeaveRequest, by_id: int | None, note: str | None) 
     """Mark it cancelled; an approved leave gives its days back. Returns the status it had. No commit."""
     was = req.status
     if was == "approved":
-        if req.leave_type in DAY_LEAVE_TYPES:
+        if (req.ledger or {}).get("years") or leave_types.kind_of(db, req.leave_type) == "yearly":
             for part in ledger_years(req):
                 bal = balance_for(db, req.employee_id, req.leave_type, part["year"])
                 bal.used_days = max(0.0, (bal.used_days or 0) - (part["days"] - part["lop"]))

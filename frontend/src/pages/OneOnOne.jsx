@@ -12,7 +12,7 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
-import { checkField } from '../services/validate'
+import { checkField, todayISO } from '../services/validate'
 import { CADENCE_LABELS, OneOnOneStatus, fmtSlot, useRefresh } from '../components/okrCommon'
 
 /* Phase 15 C: one 1:1. Both add to the agenda and the action items and tick them off; the shared notes are
@@ -47,9 +47,10 @@ function ItemRow({ o, i, me }) {
           {i.carried && <> · <CornerDownRight size={11} className="inline rtl:-scale-x-100" aria-hidden="true" /> from the last 1:1</>}
         </p>
       </div>
-      {canRemove && o.status !== 'cancelled' && (
+      {canRemove && o.status === 'scheduled' && (
         <button type="button" className="min-h-11 min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-red-600 shrink-0"
-          onClick={() => remove.mutate()} disabled={remove.isPending} aria-label={`Remove: ${i.text}`}>
+          onClick={() => { if (window.confirm(`Remove "${i.text}"?`)) remove.mutate() }} disabled={remove.isPending}
+          aria-label={`Remove: ${i.text}`} data-testid={`o3-remove-${i.id}`}>
           <Trash2 size={15} aria-hidden="true" />
         </button>
       )}
@@ -160,12 +161,18 @@ function Reschedule({ o, onDone }) {
     },
   })
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (!date || !time) { setErr('Pick the day and time'); return } save.mutate() }} noValidate
+    <form onSubmit={(e) => {
+      e.preventDefault()
+      if (!date || !time) { setErr('Pick the day and time'); return }
+      if (date < todayISO()) { setErr('Pick today or a day ahead'); return }
+      save.mutate()
+    }} noValidate
       className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="o3-move-form">
       <div className="grid grid-cols-2 gap-2">
         <div>
           <label htmlFor="o3-move-date" className="text-xs text-slate-600">Day</label>
-          <input id="o3-move-date" type="date" className="input min-h-11" value={date} onChange={(e) => setDate(e.target.value)} {...errProps('o3-move-date', err)} />
+          <input id="o3-move-date" type="date" className="input min-h-11" min={todayISO()} value={date}
+            onChange={(e) => { setDate(e.target.value); setErr('') }} {...errProps('o3-move-date', err)} />
         </div>
         <div>
           <label htmlFor="o3-move-time" className="text-xs text-slate-600">Time</label>

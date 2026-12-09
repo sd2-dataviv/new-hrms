@@ -14,7 +14,7 @@ The intern sees their dates, mentor, goals and the outcome, never the ratings.
 """
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -27,6 +27,8 @@ GOAL_OUTCOMES = ("achieved", "partly", "not_achieved")
 
 class Internship(Base):
     __tablename__ = "internships"
+    __table_args__ = (Index("uq_internship_current", "employee_id", unique=True,               # one not finished
+                            postgresql_where=text("status IN ('planned', 'active')"), sqlite_where=text("status IN ('planned', 'active')")),)
 
     id            = Column(Integer, primary_key=True, index=True)
     employee_id   = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)

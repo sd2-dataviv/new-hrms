@@ -153,6 +153,7 @@ function Notices({ canEdit }) {
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the notices" />
   const d = q.data
+  const openDraft = d.notices.find((n) => n.status === 'draft')
   return (
     <div className="space-y-3" data-testid="pa-notices">
       <p className="text-sm text-slate-600">
@@ -160,9 +161,13 @@ function Notices({ canEdit }) {
           : 'No notice is in force: nobody is asked. Make a draft from the ready-made text (English, Hindi, Arabic), check it, then publish.'}
       </p>
       {canEdit && (
-        <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => create.mutate()} disabled={create.isPending} data-testid="pa-new">
-          {create.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} New Draft
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => create.mutate()} disabled={create.isPending || !!openDraft}
+            aria-describedby={openDraft ? 'pa-new-hint' : undefined} data-testid="pa-new">
+            {create.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />} New Draft
+          </button>
+          {openDraft && <span id="pa-new-hint" className="text-xs text-slate-600">Version {openDraft.version} is still a draft: edit, publish or delete it first.</span>}
+        </div>
       )}
       {editing && <NoticeEditor key={editing.id} notice={editing} onClose={() => setEditing(null)} />}
       <ul className="card divide-y divide-slate-100">
@@ -184,17 +189,18 @@ function Notices({ canEdit }) {
               {canEdit && n.status === 'draft' && (
                 <>
                   <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setEditing(n)}><Pencil size={14} aria-hidden="true" /> Edit</button>
-                  <button type="button" className="btn-primary min-h-11 sm:min-h-0" data-testid={`pa-publish-${n.version}`}
+                  <button type="button" className="btn-primary min-h-11 sm:min-h-0" data-testid={`pa-publish-${n.version}`} disabled={act.isPending}
                     onClick={() => window.confirm(`Publish version ${n.version}? Everyone is asked to agree at their next visit.`) && act.mutate({ id: n.id, what: 'publish' })}>
                     <Send size={14} aria-hidden="true" /> Publish
                   </button>
-                  <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" onClick={() => act.mutate({ id: n.id, what: 'delete' })}>
+                  <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" disabled={act.isPending}
+                    onClick={() => window.confirm(`Delete the draft of version ${n.version}?`) && act.mutate({ id: n.id, what: 'delete' })}>
                     <Trash2 size={14} aria-hidden="true" /> Delete
                   </button>
                 </>
               )}
               {canEdit && n.status === 'published' && (
-                <button type="button" className="btn-secondary min-h-11 sm:min-h-0" data-testid={`pa-archive-${n.version}`}
+                <button type="button" className="btn-secondary min-h-11 sm:min-h-0" data-testid={`pa-archive-${n.version}`} disabled={act.isPending}
                   onClick={() => window.confirm('Take this notice down? Nobody will be asked any more; the answers given are kept.') && act.mutate({ id: n.id, what: 'archive' })}>
                   <Archive size={14} aria-hidden="true" /> Take Down
                 </button>
@@ -419,7 +425,7 @@ function Holds({ canEdit }) {
             <span className="font-medium flex-1 min-w-0 break-words">{h.name || `#${h.employee_id}`}: <span className="font-normal">{h.reason}</span></span>
             <span className="text-xs text-slate-500">{fmtDay(h.placed_at)}{h.released_at ? ` → released ${fmtDay(h.released_at)}` : ''}</span>
             {h.active && canEdit && (
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => release.mutate(h.id)}><Unlock size={14} aria-hidden="true" /> Release</button>
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={release.isPending} onClick={() => release.mutate(h.id)}><Unlock size={14} aria-hidden="true" /> Release</button>
             )}
           </li>
         ))}
@@ -458,7 +464,7 @@ function BreachForm({ breach, onClose }) {
       found_at: { required: true, requiredText: 'When it was found', maxDate: tomorrow, maxDateText: 'Not in the future' },
       title: { required: true, requiredText: 'A short title, e.g. Laptop with payslips lost', min: 3, max: 200 },
       description: { required: true, requiredText: 'What happened (at least a sentence)', min: 10, max: 5000 },
-      people_count: { number: true, integer: true, minNum: 0 },
+      people_count: { number: true, integer: true, minNum: 0, maxNum: 100_000_000 },
       actions: { max: 5000 },
     }
     for (const [k, r] of Object.entries(rules)) {

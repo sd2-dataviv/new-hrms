@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Loader2, X, ArrowUp, ArrowDown, ListPlus } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
@@ -146,9 +146,9 @@ function EditField({ field, onClose }) {
     || form.required !== !!field.required || form.show_in_list !== !!field.show_in_list || form.employee_editable !== !!field.employee_editable
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   const save = useMutation({
-    mutationFn: (body) => api.put(`/api/custom-fields/${field.id}`, body).then((r) => r.data),
+    mutationFn: (body) => api.put(`/api/custom-fields/${field.id}`, body, ifMatch(field.version)).then((r) => r.data),
     onSuccess: (f) => { qc.invalidateQueries({ queryKey: ['custom-fields'] }); toast.success(`Field ${f?.label || form.label} saved`); onClose() },
-    onError: (e) => { setErrors(fieldErrors(e)); toast.error(errorText(e, 'Could not save the field')) },
+    onError: (e) => { if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['custom-fields'] }); setErrors(fieldErrors(e)); toast.error(errorText(e, 'Could not save the field')) },
   })
   const submit = (e) => {
     e.preventDefault()
@@ -242,7 +242,7 @@ export default function CustomFieldsAdmin() {
         <div className="card divide-y divide-slate-100" data-testid="custom-fields">
           {fields.length === 0 && <EmptyState icon={ListPlus} title="No custom fields yet" text="Add the first one below." testid="custom-fields-empty" compact />}
           {fields.map((f, i) => (
-            <div key={f.id} className={`flex flex-wrap items-center gap-3 p-4 ${f.is_active ? '' : 'opacity-60'}`} data-testid={`custom-field-${f.key}`}>
+            <div key={f.id} className={`flex flex-wrap items-center gap-3 p-4 ${f.is_active ? '' : 'is-off'}`} data-testid={`custom-field-${f.key}`}>
               <div className="flex flex-col">
                 <button type="button" className="p-0.5 text-slate-400 hover:text-brand-600 disabled:opacity-30" disabled={i === 0}
                   aria-label={`Move ${f.label} up`} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>

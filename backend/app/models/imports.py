@@ -31,5 +31,6 @@ class ImportBatch(Base):
     credentials     = Column(Text, nullable=True)        # sealed JSON [{code, name, login, password}]; null once taken
     credentials_downloaded_at = Column(DateTime, nullable=True)
     created_by      = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    entity_id       = Column(Integer, ForeignKey("legal_entities.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at      = Column(DateTime, nullable=False, default=datetime.utcnow)
     finished_at     = Column(DateTime, nullable=True)

@@ -82,6 +82,9 @@ def refer(db: Session, emp: Employee, *, vacancy_id: int, name: str, phone: str 
             if other.referrer_id == emp.id:
                 return other
             raise HTTPException(409, "A colleague has already referred this person for this job")
+        if (db.query(Application.id).execution_options(skip_scope=True)
+                .filter(Application.vacancy_id == v.id, Application.applicant_id == found.id).first()):
+            raise HTTPException(409, "Already applied: this person applied for this job before the referral")
     a, made = rc.upsert_applicant(db, v.entity_id, name=name, phone=phone, email=email, source="referral",
                                   referrer_id=emp.id, by=emp.id, source_detail=f"Referred by {emp.name}"[:150])
     if not made and a.referrer_id is None:

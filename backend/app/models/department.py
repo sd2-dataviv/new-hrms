@@ -28,6 +28,7 @@ class Department(Base):
 
     is_active  = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     head     = relationship("Employee", foreign_keys=[head_id])
     parent   = relationship("Department", remote_side=[id], backref="children")

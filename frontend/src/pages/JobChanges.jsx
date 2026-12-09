@@ -26,8 +26,8 @@ const num = (v) => (v === '' || v == null ? null : Number(v))
 const AFTER_RULES = {
   designation: { required: true, requiredText: 'The new designation', min: 2, max: 100 },
   department: { required: true, requiredText: 'The new department', min: 2, max: 100 },
-  monthly_salary: { required: true, requiredText: 'The monthly salary (0 if none)', number: true, minNum: 0, maxNum: 100_000_000 },
-  pay_rate: { number: true, minNum: 0, maxNum: 100_000_000 },
+  monthly_salary: { required: true, requiredText: 'The monthly salary (0 if none)', number: true, minNum: 0, maxNum: 10_000_000 },
+  pay_rate: { number: true, minNum: 0, maxNum: 10_000_000 },
 }
 
 function shownFields(kind, basis) {

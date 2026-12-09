@@ -7,7 +7,7 @@ import api from '../../services/api'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import EmptyState from '../../components/EmptyState'
-import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../../services/validate'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard, isoDaysFromToday } from '../../services/validate'
 import { Modal } from '../../components/salaryCommon'
 import { fmtDay, todayIso } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
@@ -22,10 +22,10 @@ export function DriveBadge({ status, testid }) {
 
 const FIELDS = ['location_id', 'title', 'vacancy_ids', 'day', 'starts', 'ends', 'capacity', 'venue', 'status']
 // DriveIn / DriveUpdate limits (routers/interviews.py)
-const driveRules = (v, isNew) => ({
+const driveRules = (v, isNew, dayChanged = true) => ({
   ...(isNew ? { location_id: { required: true, requiredText: 'Choose a site' } } : {}),
   title: { required: true, requiredText: 'Give the drive a title', min: 2, max: 150 },
-  day: { required: true, requiredText: 'Pick the day' },
+  day: { required: true, requiredText: 'Pick the day', ...(dayChanged ? { minDate: todayIso(), minDateText: 'Pick today or a later day' } : {}), maxDate: isoDaysFromToday(366), maxDateText: 'Pick a day within the next year' },
   starts: { required: true, requiredText: 'Pick the start time' },
   ends: { required: true, requiredText: 'Pick the end time', after: [v.starts, 'The end must be after the start'] },
   capacity: { number: true, integer: true, minNum: 1, maxNum: 5000 },
@@ -50,7 +50,7 @@ export function DriveDialog({ drive, onClose, onSaved }) {
   const close = () => confirmDiscard(JSON.stringify(v) !== JSON.stringify(start)) && onClose()
   const submit = (e) => {
     e.preventDefault()
-    const es = checkForm(v, driveRules(v, !drive))
+    const es = checkForm(v, driveRules(v, !drive, !drive || v.day !== drive.day))
     if (Object.keys(es).length) { setErrs(es); focusFirstError(); return }
     save.mutate()
   }
@@ -75,7 +75,7 @@ export function DriveDialog({ drive, onClose, onSaved }) {
             </select>
           ), drive ? 'fixed' : undefined)}
           <div className="sm:col-span-2">{f('title', req('Title'), <input id="dr-title" className="input" minLength={2} maxLength={150} value={v.title} onChange={set('title')} placeholder="CNC operators walk-in" data-testid="drive-title" {...invalidProps('dr-title', errs.title)} />)}</div>
-          {f('day', req('Day'), <input id="dr-day" type="date" className="input" value={v.day} onChange={set('day')} data-testid="drive-day" {...invalidProps('dr-day', errs.day)} />)}
+          {f('day', req('Day'), <input id="dr-day" type="date" className="input" min={!drive || v.day !== drive.day ? todayIso() : undefined} max={isoDaysFromToday(366)} value={v.day} onChange={set('day')} data-testid="drive-day" {...invalidProps('dr-day', errs.day)} />)}
           {f('starts', req('Starts'), <input id="dr-starts" type="time" className="input" value={v.starts} onChange={set('starts')} {...invalidProps('dr-starts', errs.starts)} />, 'site time')}
           {f('ends', req('Ends'), <input id="dr-ends" type="time" className="input" value={v.ends} onChange={set('ends')} {...invalidProps('dr-ends', errs.ends)} />, 'site time')}
           {f('capacity', 'Tokens at most', <input id="dr-capacity" type="number" min="1" max="5000" step="1" inputMode="numeric" className="input" value={v.capacity} onChange={set('capacity')} {...invalidProps('dr-capacity', errs.capacity)} />)}

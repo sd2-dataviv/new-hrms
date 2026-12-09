@@ -19,7 +19,7 @@ export default {
     'app.push.not_ready': 'Phone notifications are not set up on the server yet. Ask HR.',
     'app.push.devices': 'Devices signed up: {n}',
     'app.push.how_install': 'How to install the app',
-    'app.install.title': 'Install the App', 'app.install.button': 'Install App', 'app.native.title': 'This phone app', 'app.native.company': 'Company', 'app.native.change': 'Change Company', 'app.native.version': 'App version', 'app.native.lock': 'Unlock with fingerprint or face', 'app.native.lock_hint': 'Asked when you open the app, and after 5 minutes away.', 'app.native.lock_none': 'Set up a fingerprint or screen lock on this phone first.', 'app.native.file_error': 'Could not open the file on this phone', 'app.native.get': 'The Android app', 'app.native.get_hint': 'In the HR Manager app, scan this code or type this address:', 'app.lock.title': 'HR Manager is locked', 'app.lock.reason': 'Unlock HR Manager', 'app.lock.unlock': 'Unlock', 'app.lock.signout': 'Sign Out Instead',
+    'app.install.title': 'Install the App', 'app.install.button': 'Install App', 'app.native.title': 'This Phone App', 'app.native.company': 'Company', 'app.native.change': 'Change Company', 'app.native.version': 'App version', 'app.native.lock': 'Unlock with fingerprint or face', 'app.native.lock_hint': 'Asked when you open the app, and after 5 minutes away.', 'app.native.lock_none': 'Set up a fingerprint or screen lock on this phone first.', 'app.native.file_error': 'Could not open the file on this phone', 'app.native.get': 'The Android App', 'app.native.get_hint': 'In the HR Manager app, scan this code or type this address:', 'app.lock.title': 'HR Manager is locked', 'app.lock.reason': 'Unlock HR Manager', 'app.lock.unlock': 'Unlock', 'app.lock.signout': 'Sign Out Instead',
     'app.install.intro': "Add HR Manager to your phone's home screen. It opens like an app, copes with a weak connection and can send you notifications.",
     'app.install.installed': "You're using the installed app.",
     'app.install.now': 'Install Now',
@@ -36,7 +36,7 @@ export default {
     'app.install.desktop': 'Computer (Chrome or Edge)',
     'app.install.desktop_1': 'Click the install icon at the right end of the address bar (or the menu), then "Install".',
     'app.install.desktop_2': 'The app opens in its own window. Pin it to the taskbar or the dock.',
-    'app.install.then': 'Then turn on notifications',
+    'app.install.then': 'Then Turn On Notifications',
     'app.install.offline': 'Your last payslip and your leave balance stay readable without a connection, as a saved copy.',
   },
   hi: {

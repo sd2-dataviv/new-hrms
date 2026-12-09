@@ -266,10 +266,10 @@ def remind(db: Session, now: datetime | None = None) -> int:
                                        SalaryHold.created_at <= now - timedelta(days=REMIND_AFTER_DAYS)).all())
     if not due:
         return 0
-    hr = [e.id for e in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True)]  # noqa: E712
+    from app.services.org_scope import hr_covering
     for h in due:
         name = h.employee.name if h.employee else f"#{h.employee_id}"
-        for uid in hr:
+        for uid in hr_covering(db, h.employee, "pay"):
             if uid == h.employee_id:
                 continue
             notify(db, uid, title="Salary on hold for 60 days",

@@ -758,8 +758,8 @@ async function phonePeople() {
   return memo.phone
 }
 
-test('SCOPE-11 Directory and Org chart: a colleague\'s mobile only when they opted in; HR still sees it', async () => {
-  const { target, viewer, other, digits } = await phonePeople()
+test('SCOPE-11 Directory and Org chart: a colleague\'s mobile only when they opted in; HR and their own manager still see it', async () => {
+  const { lead, target, viewer, other, digits } = await phonePeople()
   const phoneOf = async (api) => {
     const page = await (await api.get(`/api/directory?page=1&q=${encodeURIComponent(target.name)}`)).json()
     const list = await (await api.get(`/api/directory?q=${encodeURIComponent(target.name)}`)).json()
@@ -773,6 +773,9 @@ test('SCOPE-11 Directory and Org chart: a colleague\'s mobile only when they opt
   expect(await phoneOf(peer)).toEqual([null, null, null])
   expect(await phoneOf(boss)).toEqual([null, null, null])          // a manager who isn't theirs
   expect(await phoneOf(admin)).toEqual([digits, digits, digits])   // HR
+  const theirs = await apiAs(lead.creds)                            // company policy: their own manager
+  expect(await phoneOf(theirs)).toEqual([digits, digits, digits])
+  await theirs.dispose()
 
   const me = await apiAs(target.creds)
   expect((await me.put('/api/profile/me/settings', { data: { directory_show_phone: true } })).status()).toBe(200)

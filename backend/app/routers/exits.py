@@ -22,7 +22,7 @@ from datetime import date, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -252,6 +252,24 @@ class RehireIn(BaseModel):
     probation: bool = True
     employee_code: Optional[str] = Field(None, max_length=30)
     confirm: bool = False                        # after absconding / termination
+
+    @field_validator("monthly_salary")
+    @classmethod
+    def cap_salary(cls, v):
+        from app.schemas.employee import check_salary
+        return check_salary(v)
+
+    @field_validator("designation")
+    @classmethod
+    def plain_designation(cls, v):
+        from app.schemas.employee import check_plain
+        return check_plain(v)
+
+    @field_validator("employee_code")
+    @classmethod
+    def clean_code(cls, v):
+        from app.schemas.employee import _clean_code
+        return _clean_code(v)
 
 
 @router.post("/rehire/{employee_id}")

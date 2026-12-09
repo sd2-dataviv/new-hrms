@@ -786,7 +786,7 @@ def _gate(db: Session, emp: Employee, purpose: str, request: Request | None, log
 
 def _locked(db: Session, emp: Employee, request: Request | None, login_id: str) -> None:
     from app.services import login_security
-    minutes = login_security.locked_minutes(db, emp)
+    minutes = login_security.locked_minutes(db, emp, request, login_id)
     if minutes:
         login_security.log_event(db, emp, login_id, False, reason="locked", method="code", request=request)
         raise HTTPException(423, login_security.locked_text(minutes))
@@ -838,7 +838,7 @@ def verify(db: Session, login: str, code: str, purpose: str, request: Request | 
     # The code is right
     if len(people) > 1:
         ok = [p for p in people if refusal(db, p, purpose) is None and p.role != "admin"
-              and not (purpose == "login" and login_security.locked_minutes(db, p))]
+              and not (purpose == "login" and login_security.locked_minutes(db, p, request))]
         row.used_at = now
         db.commit()
         if not ok:

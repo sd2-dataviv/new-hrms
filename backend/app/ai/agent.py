@@ -50,9 +50,10 @@ DOMAINS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
      ("get_timesheet_status", "list_corrections")),
     (("exception", "suspicious", "fraud", "geofence", "timeguard", "flagged"),
      ("get_timeguard_exceptions",)),
-    (("leave", "chhutti", "chutti", "holiday", "vacation", "sick", "casual"),
+    (("leave", "chhutti", "chutti", "holiday", "vacation", "sick", "casual", "maternity", "paternity",
+      "bereavement", "marriage", "hajj"),
      ("get_leave_balance", "get_leave_history", "get_pending_leaves", "get_my_leave", "get_team_pending_leaves",
-      "get_org_leave", "request_leave", "approve_leave", "reject_leave")),
+      "get_org_leave", "request_leave", "approve_leave", "reject_leave", "list_leave_types")),
     (("salary", "payroll", "payslip", "pay slip", "tankhwah", "ctc", "pf ", "tds", "pay ", "paid"),
      ("get_payroll_record", "get_payroll_history", "get_my_salary_structure", "get_employee_salary_structure",
       "preview_ctc_breakup", "list_payroll_runs", "compute_payroll")),
@@ -150,6 +151,7 @@ EMPLOYEE_TOOLS = {
     "get_my_summary", "get_my_attendance", "get_my_trend", "get_my_leave", "get_my_activity", "get_my_goals",
     "get_my_tasks", "get_my_notifications", "get_unread_notification_count", "mark_notification_read",
     "mark_all_notifications_read", "get_leave_balance", "get_leave_history", "request_leave", "search_hr_policies",
+    "list_leave_types",                                                                      # 38 D
     "update_task_status", "update_goal_progress", "get_attendance_summary",
     "get_camera_log", "request_correction", "list_corrections", "get_employee_shift",        # AI-2
     "get_my_salary_structure", "get_my_tax", "list_my_tax_certificates", "get_my_advances",   # §26 / §28

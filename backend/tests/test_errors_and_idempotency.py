@@ -213,3 +213,25 @@ def test_input_the_database_refuses_is_a_4xx_not_a_500():
     r = c.get("/pool")
     assert r.status_code == 503 and r.headers["retry-after"] == "5"
     assert "QueuePool" not in r.text
+
+
+def test_nan_and_infinity_in_json_are_a_422_with_the_field():
+    app = FastAPI()
+    errors.install(app)
+    app.add_middleware(errors.NonFiniteJsonGuard)
+    app.add_middleware(errors.RequestIdMiddleware)
+
+    @app.post("/api/pay")
+    def pay(body: dict):
+        return {"ok": True, "body": body}
+
+    c = TestClient(app, raise_server_exceptions=False)
+    hdr = {"Content-Type": "application/json"}
+    for raw, field in ((b'{"amount": NaN}', "amount"), (b'{"pay": {"max": -Infinity}}', "max"), (b"[Infinity]", None)):
+        r = c.post("/api/pay", content=raw, headers=hdr)
+        assert r.status_code == 422, raw
+        assert r.json()["errors"][0]["field"] == field
+        assert "NaN and Infinity" in r.json()["errors"][0]["message"]
+    ok = c.post("/api/pay", content=b'{"note": "NaN is a word here", "n": 1.5}', headers=hdr)
+    assert ok.status_code == 200 and ok.json()["body"]["n"] == 1.5
+    assert c.post("/api/pay", content=b'{"bad json', headers=hdr).status_code == 422

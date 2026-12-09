@@ -21,7 +21,7 @@ test.afterAll(async () => {
   await alice.dispose()
 })
 
-test('a file from the test chat goes to the employee\'s documents; another is cancelled', async ({ page, loginAs }) => {
+test('a file in the test chat is asked about but never saved for the employee; another is cancelled', async ({ page, loginAs }) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await loginAs('admin', '/messaging')
@@ -47,11 +47,12 @@ test('a file from the test chat goes to the employee\'s documents; another is ca
   ;[r] = await Promise.all([wait('/self-service/test'), opt('Other').click()])
   await expect(log.getByTestId('wa-bubble-bot').last()).toContainText('Its number')
   ;[r] = await Promise.all([wait('/self-service/test'), opt('Skip').click()])
-  await expect(log.getByTestId('wa-bubble-bot').last()).toContainText('Saved: your Other is with HR to check')
+  // HR's test chat never acts as the employee (2026-12-08 sweep)
+  await expect(log.getByTestId('wa-bubble-bot').last()).toContainText('The test chat shows replies only')
 
   const mine = await (await alice.get('/api/vault/me')).json()
   const docs = JSON.stringify(mine)
-  expect(docs).toContain(name.replace('.pdf', ''))
+  expect(docs).not.toContain(name.replace('.pdf', ''))
 
   ;[r] = await Promise.all([wait('/self-service/test-file'),
     page.getByTestId('wa-test-attach').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('not an image') })])

@@ -71,13 +71,14 @@ export function useAssetPeople(isHR, enabled = true) {
   })
 }
 
-// Sites (GET /api/locations is HR only): [] for everyone else
-export function useSites(isHR) {
+// Sites: asked only for an asset manager (HR or a category's owner); [] for everyone else
+export function useSites(isManager) {
   return useQuery({
     queryKey: ['asset-sites'],
     // GET /api/assets/sites: the sites, for any asset manager (GET /api/locations is HR only)
     queryFn: () => api.get('/api/assets/sites').then((r) => r.data).catch(() => []),
     staleTime: 300_000,
+    enabled: !!isManager,
   })
 }
 export function siteName(sites, id) {

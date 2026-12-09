@@ -1,6 +1,6 @@
 // Roadmap 29: helpers for the hiring specs (vacancies made through the API, resumes, codes from the test outbox).
 import { execFileSync } from 'node:child_process'
-import { expect } from './fixtures.js'
+import { dbValue, expect } from './fixtures.js'
 
 export const ENTITY = 1                     // Shreeji India (default company of the demo data)
 export const SITE = 1                       // Pune Plant
@@ -54,8 +54,14 @@ export async function openVacancy(admin, t, extra = {}) {
 }
 
 export async function closeVacancy(admin, id) {
-  if (id) await admin.post(`/api/recruit/vacancies/${id}/status`, { data: { status: 'closed' } }).catch(() => {})
+  if (!id) return
+  await admin.post(`/api/recruit/vacancies/${id}/status`, { data: { status: 'closed' } }).catch(() => {})
+  // the test's interviews would block Carol's later runs (an interviewer can't be in two at once)
+  try { dbValue(`UPDATE interviews SET status = 'cancelled' WHERE status = 'scheduled' AND application_id IN (SELECT id FROM applications WHERE vacancy_id = ${Number(id)})`) } catch { /* no db access */ }
 }
+
+/** A day 5-125 days ahead, so runs on one day don't share interview times. */
+export const freeDay = () => dayAfter(5 + Math.floor(Math.random() * 120))
 
 /** The newest applicant_otp code sent to this phone (test outbox, through HR's message log). */
 export async function applicantCode(admin, phone, afterId = 0) {

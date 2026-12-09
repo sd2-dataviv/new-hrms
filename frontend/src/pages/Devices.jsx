@@ -185,7 +185,7 @@ function Cameras() {
       )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {cams.map((c) => (
-          <div key={c.id} className={`card p-4 space-y-2 ${c.is_active ? '' : 'opacity-50'}`} data-testid={`camera-${c.id}`}>
+          <div key={c.id} className={`card p-4 space-y-2 ${c.is_active ? '' : 'is-off'}`} data-testid={`camera-${c.id}`}>
             <div className="flex items-start gap-2">
               <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
                 <p className="font-semibold text-slate-900">{c.name}</p>
@@ -207,7 +207,8 @@ function Cameras() {
               <button className="btn-secondary text-xs" onClick={() => setPeek(peek === c.id ? null : c.id)}><ImageIcon size={13} /> {peek === c.id ? 'Hide' : 'Picture'}</button>
               <button className="btn-secondary text-xs" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={13} /> Edit</button>
               <span className="flex-1" />
-              <button className="p-1.5 text-slate-400 hover:text-red-600" aria-label={`Remove ${c.name}`} onClick={() => remove.mutate(c.id)}><Trash2 size={14} /></button>
+              <button className="p-1.5 text-slate-400 hover:text-red-600" aria-label={`Remove ${c.name}`}
+                onClick={() => { if (window.confirm(`Remove the camera ${c.name}? Its outage history goes with it; past punches stay.`)) remove.mutate(c.id) }}><Trash2 size={14} /></button>
             </div>
           </div>
         ))}
@@ -269,7 +270,8 @@ function Servers() {
               {s.last_error && <p className="text-xs text-red-600">{s.last_error}</p>}</div>
             {s.default ? <span className="text-xs text-slate-400">Face Attendance page settings</span>
               : <>{s.online === false ? <Pill>Offline</Pill> : s.online ? <Pill ok>Online</Pill> : <Pill warn>Not checked</Pill>}
-                <button className="btn-secondary text-xs" onClick={() => rotate.mutate(s.id)} disabled={rotate.isPending}>New Secret</button></>}
+                <button className="btn-secondary text-xs" disabled={rotate.isPending}
+                  onClick={() => { if (window.confirm(`Make a new secret for ${s.name}? The old one stops at once: ${s.name}'s cameras stop punching until the new one is in its .env.`)) rotate.mutate(s.id) }}>New Secret</button></>}
           </div>
         ))}
       </div>
@@ -328,7 +330,7 @@ function Machines() {
                 return (
                   <tr key={m.id} data-testid={`machine-${m.serial}`}>
                     <td className="px-3 py-2 font-mono text-xs">{m.serial}</td>
-                    <td className="px-3 py-2"><input aria-label={`Name of ${m.serial}`} className="input py-1" maxLength={100} value={v.name} onChange={(e) => set('name', e.target.value)} /></td>
+                    <td className="px-3 py-2"><input id={`machine-name-${m.id}`} aria-label={`Name of ${m.serial}`} className="input py-1" maxLength={100} value={v.name} onChange={(e) => set('name', e.target.value)} /></td>
                     <td className="px-3 py-2"><select aria-label={`Site of ${m.serial}`} className="input py-1" value={v.location_id} onChange={(e) => set('location_id', e.target.value)}>
                       <option value="">—</option>{sites.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
                     <td className="px-3 py-2"><select aria-label={`Direction of ${m.serial}`} className="input py-1" value={v.direction} onChange={(e) => set('direction', e.target.value)}>
@@ -336,7 +338,11 @@ function Machines() {
                     <td className="px-3 py-2 text-xs">{!m.is_active ? <Pill warn>Waiting{m.info?.waiting_punches ? ` · ${m.info.waiting_punches} punch(es)` : ''}</Pill> : m.offline_since ? <Pill>Offline</Pill> : <Pill ok>Online</Pill>}
                       <span className="block text-slate-400 mt-0.5">last contact {ago(m.last_seen_at)}{m.last_ip ? ` · ${m.last_ip}` : ''}</span></td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <button className="btn-secondary text-xs mr-1" disabled={save.isPending} onClick={() => save.mutate({ id: m.id, body: { name: v.name || null, location_id: v.location_id ? Number(v.location_id) : null, direction: v.direction } })}>Save</button>
+                      <button className="btn-secondary text-xs mr-1" disabled={save.isPending} onClick={() => {
+                        // a name can be changed, not cleared
+                        if (m.name && !v.name.trim()) { toast.error(`Give ${m.serial} a name`); document.getElementById(`machine-name-${m.id}`)?.focus(); return }
+                        save.mutate({ id: m.id, body: { ...(v.name.trim() ? { name: v.name.trim() } : {}), location_id: v.location_id ? Number(v.location_id) : null, direction: v.direction } })
+                      }}>Save</button>
                       <button className={m.is_active ? 'btn-secondary text-xs' : 'btn-primary text-xs'} aria-label={`${m.is_active ? 'Turn off' : 'Turn on'} ${m.serial}`}
                         onClick={() => save.mutate({ id: m.id, body: { is_active: !m.is_active, ...(v.location_id ? { location_id: Number(v.location_id) } : {}), direction: v.direction } })}>{m.is_active ? 'Turn Off' : <><Check size={13} /> Turn On</>}</button>
                     </td>

@@ -592,6 +592,9 @@ def postpone(db: Session, c: Candidate, new_day: date, reason: str, by: Employee
     today = _today_at(db, c).date()
     if new_day < today:
         raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "Choose today or a later day", "type": "value_error"}])
+    if new_day > today + timedelta(days=366):
+        raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "Choose a day within the next year",
+                                   "type": "value_error"}])
     if c.joining_date and new_day == c.joining_date:
         raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "That is already the joining day", "type": "value_error"}])
     if not (reason or "").strip():

@@ -1,4 +1,5 @@
 """Roadmap 28 L: self-service on WhatsApp: the Meta / Twilio webhooks (public, signed) and HR's set-up."""
+import hmac
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings as app_settings
 from app.core.database import get_db
-from app.core.dependencies import require_admin
+from app.core.dependencies import require_admin, require_full_hr, require_group_hr
 from app.models.employee import Employee
 from app.models.messaging import MessageLog
 from app.services import messaging, wa_media
@@ -54,7 +55,7 @@ def get_settings(request: Request, db: Session = Depends(get_db), _: Employee = 
 
 @router.put("/self-service")
 def put_settings(body: SettingsIn, request: Request, db: Session = Depends(get_db),
-                 user: Employee = Depends(require_admin)):
+                 user: Employee = Depends(require_group_hr)):                    # company-wide: Group HR only
     svc.save_settings(db, body.model_dump(exclude={"app_secret"}), app_secret=(body.app_secret or "").strip() or None)
     log_action(db, "whatsapp_selfservice_settings", user.id,
                {"enabled": body.enabled, "features": body.features, "app_secret": bool(body.app_secret)},
@@ -63,8 +64,8 @@ def put_settings(body: SettingsIn, request: Request, db: Session = Depends(get_d
 
 
 @router.post("/self-service/test")
-def test_chat(body: TestIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
-    """HR types as an employee; the replies come back here and nothing leaves the server."""
+def test_chat(body: TestIn, db: Session = Depends(get_db), user: Employee = Depends(require_full_hr)):
+    """HR types as an employee; the replies come back here. A dry run: nothing is approved, applied or saved."""
     emp = db.get(Employee, body.employee_id)
     if emp is None:
         raise HTTPException(404, "No such employee")
@@ -75,7 +76,7 @@ def test_chat(body: TestIn, db: Session = Depends(get_db), user: Employee = Depe
 
 @router.post("/self-service/test-file")
 async def test_file(employee_id: int = Form(...), text: str = Form(""), file: UploadFile = File(...),
-                    db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+                    db: Session = Depends(get_db), user: Employee = Depends(require_full_hr)):
     """HR's test chat: a photo / file as the employee would send it on WhatsApp."""
     emp = db.get(Employee, employee_id)
     if emp is None:
@@ -118,7 +119,8 @@ def conversations(limit: int = 300, db: Session = Depends(get_db), _: Employee =
 def meta_verify(request: Request, db: Session = Depends(get_db)):
     q = request.query_params
     token = svc.settings_of(db).get("verify_token")
-    if q.get("hub.mode") == "subscribe" and token and q.get("hub.verify_token") == token:
+    if q.get("hub.mode") == "subscribe" and token and hmac.compare_digest(str(q.get("hub.verify_token") or "").encode(),
+                                                                       str(token).encode()):
         return PlainTextResponse(q.get("hub.challenge") or "")
     raise HTTPException(403, "Verification failed")
 

@@ -1,12 +1,14 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, CheckCircle2, XCircle, Clock3, AlertTriangle, Loader2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, XCircle, Clock3, AlertTriangle, Loader2, Users } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import { hijri, useHijri } from '../services/hijri'
 import { useI18n } from '../i18n'
 import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps, isoDaysFromToday, todayISO } from '../services/validate'
@@ -15,6 +17,8 @@ import { CompOffPanel, CompOffQueue, ExtrasCards, YearEndButton } from '../compo
 import SavedCopyNote from '../components/SavedCopyNote'
 import { withSavedCopy } from '../services/savedCopy'
 import EmployeePick, { usePick } from '../components/EmployeePick'
+import LeaveTypesAdmin from '../components/LeaveTypesAdmin'
+import { eligibilityText, leaveRulesText, leaveTypeName, paySplitText, useLeaveTypeNames, useLeaveTypes } from '../services/leaveTypes'
 
 const LEAVE_COLORS = {
   sick:    { bg: 'bg-red-50',    text: 'text-red-700',    bar: 'bg-red-400' },
@@ -25,7 +29,33 @@ const LEAVE_COLORS = {
   wfh:     { bg: 'bg-sky-50',    text: 'text-sky-700',    bar: 'bg-sky-400' },
 }
 
-const typeLabel = (t, k) => (LEAVE_COLORS[k] ? t(`lv.type.${k}`) : k)
+// 38 A: HR's own types get a colour of their own from these
+const MORE_COLORS = [
+  { bg: 'bg-rose-50', text: 'text-rose-700', bar: 'bg-rose-400' },
+  { bg: 'bg-emerald-50', text: 'text-emerald-700', bar: 'bg-emerald-400' },
+  { bg: 'bg-indigo-50', text: 'text-indigo-700', bar: 'bg-indigo-400' },
+  { bg: 'bg-teal-50', text: 'text-teal-700', bar: 'bg-teal-400' },
+  { bg: 'bg-fuchsia-50', text: 'text-fuchsia-700', bar: 'bg-fuchsia-400' },
+  { bg: 'bg-orange-50', text: 'text-orange-700', bar: 'bg-orange-400' },
+]
+const colorOf = (k) => LEAVE_COLORS[k] || MORE_COLORS[[...(k || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % MORE_COLORS.length]
+
+// The type's name in the person's language (38 A: HR's own names from the server)
+function useTypeLabel() {
+  const { t, lang } = useI18n()
+  const names = useLeaveTypeNames()
+  return (k) => leaveTypeName(t, lang, names[k], k)
+}
+// 38 C: "Delivery Date: 2026-12-20" for a request that names its event
+function useEventText() {
+  const { t } = useI18n()
+  const names = useLeaveTypeNames()
+  return (r) => {
+    if (!r?.event_date) return ''
+    const ev = names[r.leave_type]?.event
+    return ev ? t('lv.event_on', { label: t(`lt.event.${ev}`), date: r.event_date }) : r.event_date
+  }
+}
 const statusLabel = (t, s) => (['pending', 'pending_hr', 'approved', 'rejected', 'cancelled'].includes(s) ? t(`lv.st.${s}`) : s)
 
 const STATUS_BADGE = {
@@ -38,25 +68,33 @@ const STATUS_BADGE = {
 
 function BalanceCards({ employeeId }) {
   const { t } = useI18n()
+  const typeLabel = useTypeLabel()
   // 34 E1: kept for offline viewing
-  const { data: got, isLoading } = useQuery({
+  const { data: got, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['leave-balance', employeeId],
     queryFn: () => withSavedCopy('leave-balance', employeeId, () => api.get(`/api/leaves/balance/${employeeId}`).then((r) => r.data)),
   })
   const balances = got?.data || []
 
   if (isLoading) return <LoadingSpinner />
+  if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.balance_failed')} testId="leave-balance-error" />
 
   return (
     <div className="space-y-4">
     <SavedCopyNote at={got?.savedAt} testId="leave-balance-saved-copy" />
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
       {balances.map((b) => {
-        const c = LEAVE_COLORS[b.leave_type] || LEAVE_COLORS.casual
+        const c = colorOf(b.leave_type)
         const pct = b.total_days > 0 ? Math.round((b.remaining_days / b.total_days) * 100) : 0
         return (
-          <div key={b.leave_type} className={`rounded-xl p-5 ${c.bg} border border-white shadow-sm`}>
-            <p className={`text-xs font-semibold uppercase tracking-wide ${c.text} mb-3`}>{typeLabel(t, b.leave_type)}</p>
+          <div key={b.leave_type} className={`rounded-xl p-5 ${c.bg} border border-white shadow-sm`} data-testid={`leave-balance-${b.leave_type}`}>
+            <p className={`text-xs font-semibold uppercase tracking-wide ${c.text} mb-3 [overflow-wrap:anywhere]`}>
+              {typeLabel(b.leave_type)}
+              {b.active === false && (
+                <span className="ms-2 rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-medium normal-case text-slate-500"
+                  data-testid={`leave-balance-off-${b.leave_type}`}>{t('lv.switched_off')}</span>
+              )}
+            </p>
             <div className="flex items-end justify-between mb-2">
               <span className={`text-3xl font-bold ${c.text}`}>{b.remaining_days}</span>
               <span className="text-sm text-slate-500">{t('lv.of_days', { n: b.total_days })}</span>
@@ -68,6 +106,9 @@ function BalanceCards({ employeeId }) {
               <span>{t('lv.used', { n: b.used_days })}{b.carried_days > 0 ? t('lv.carried', { n: b.carried_days }) : ''}</span>
               {b.lop_days > 0 && <span className="text-red-500">{t('lv.lop', { n: b.lop_days })}</span>}
             </div>
+            {b.pending_days > 0 && (
+              <p className="mt-1 text-xs text-amber-700" data-testid={`leave-balance-pending-${b.leave_type}`}>{t('lv.pending_days', { n: b.pending_days })}</p>
+            )}
           </div>
         )
       })}
@@ -81,8 +122,12 @@ function BalanceCards({ employeeId }) {
 const daysText = (t, r) => (r.hours ? t('lv.hours', { n: r.hours, from: (r.start_time || '').slice(0, 5), to: (r.end_time || '').slice(0, 5) })
   : r.half_day ? t(r.half_day === 'first' ? 'lv.half_first' : 'lv.half_second') : `${+r.days_requested}`)
 
-const BLANK = { leave_type: 'casual', start_date: '', end_date: '', reason: '', half_day: '', start_time: '', end_time: '' }
-const LEAVE_FIELDS = ['employee_id', 'leave_type', 'start_date', 'end_date', 'reason', 'half_day', 'start_time', 'end_time']
+const BLANK = { leave_type: 'casual', start_date: '', end_date: '', reason: '', half_day: '', start_time: '', end_time: '',
+  event_date: '', reduced_reason: '', override_reason: '' }
+const LEAVE_FIELDS = ['employee_id', 'leave_type', 'start_date', 'end_date', 'reason', 'half_day', 'start_time', 'end_time',
+  'event_date', 'reduced_reason', 'override_reason']
+const REDUCED = ['third_child', 'adoption', 'commissioning']
+const dayCount = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1
 const toHours = (a, b) => { const m = (v) => { const [h, mi] = v.split(':').map(Number); return h * 60 + mi }; return (m(b) - m(a)) / 60 }
 
 function FieldMsg({ id, text }) {
@@ -90,17 +135,35 @@ function FieldMsg({ id, text }) {
 }
 
 function RequestForm({ onSuccess }) {
-  const { t } = useI18n()          // Phase 7 C: the worker's own form in their language
+  const { t, lang } = useI18n()          // Phase 7 C: the worker's own form in their language
   const [form, setForm] = useState(BLANK)
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const [forId, setForId] = useState('')
-  const isShort = form.leave_type === 'short'
+  // 38 A: the types this person can ask for, from the server
+  const typesQ = useLeaveTypes(forId)
+  const types = typesQ.data || []
+  const type = types.find((x) => x.code === form.leave_type)
+  const isShort = type ? type.kind === 'short' : form.leave_type === 'short'
+  const halfOk = !type || type.half_day_allowed
+  useEffect(() => {
+    if (types.length && !types.some((x) => x.code === form.leave_type)) {
+      const first = types.find((x) => x.code === 'casual') || types[0]
+      setForm((f) => ({ ...f, leave_type: first.code, ...(first.half_day_allowed ? {} : { half_day: '' }) }))
+    }
+  }, [types, form.leave_type])
   const qc = useQueryClient()
   const { user } = useAuth()
   // HR, or a manager for their team, can file leave for someone (e.g. sick leave after the absence)
   const canFileFor = user?.role === 'admin' || user?.role === 'manager'
   const people = usePick({ enabled: canFileFor, limit: 2 })      // 34 S: is there anyone to file for
+  // 38 C: rules this person doesn't meet; HR filing for them can go past one with a reason
+  const hints = type?.eligibility || []
+  const [askOverride, setAskOverride] = useState(false)
+  const canOverride = user?.role === 'admin' && !!forId && Number(forId) !== user?.id
+  const showOverride = canOverride && (hints.length > 0 || askOverride)
+  const calDays = type?.day_basis === 'calendar' && !form.half_day && form.start_date && form.end_date && form.end_date >= form.start_date
+    ? dayCount(form.start_date, form.end_date) : 0
   const change = (patch) => {
     setForm((f) => ({ ...f, ...patch }))
     setErrors((er) => { const n = { ...er }; for (const k of Object.keys(patch)) delete n[k]; return n })
@@ -111,12 +174,15 @@ function RequestForm({ onSuccess }) {
     onSuccess: () => {
       qc.invalidateQueries(['leave-balance', user.id])
       qc.invalidateQueries(['leave-history', user.id])
+      qc.invalidateQueries({ queryKey: ['leave-types'] })
       toast.success(t('leave.submitted'))
       setForm(BLANK)
+      setAskOverride(false)
       onSuccess?.()
     },
     onError: (e) => {
       const r = splitErrors(e, LEAVE_FIELDS, t('leave.failed'))
+      if (r.fields.override_reason && canOverride) setAskOverride(true)
       setErrors(r.fields); setError(r.text); focusFirstError()
     },
   })
@@ -150,8 +216,18 @@ function RequestForm({ onSuccess }) {
       if (!errs.start_date && !errs.end_date && form.end_date < form.start_date) errs.end_date = t('leave.end_before')
     }
     Object.assign(errs, checkForm(form, { reason: { max: 500 } }))
+    if (type?.event && !form.event_date) errs.event_date = t('lv.err.event', { label: t(`lt.event.${type.event}`) })
+    if (showOverride && (hints.length || form.override_reason.trim()) && form.override_reason.trim().length < 5) {
+      errs.override_reason = t('lv.err.override')
+    }
     return errs
   }
+  // only what this type asks for goes to the server
+  const extras = () => ({
+    event_date: type?.event ? form.event_date || null : null,
+    reduced_reason: type?.reduced_days ? form.reduced_reason || null : null,
+    override_reason: showOverride ? form.override_reason.trim() || null : null,
+  })
 
   const handle = (e) => {
     e.preventDefault()
@@ -160,10 +236,10 @@ function RequestForm({ onSuccess }) {
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     if (isShort) {
       const { half_day, ...rest } = form
-      return mutation.mutate({ ...rest, end_date: form.start_date })
+      return mutation.mutate({ ...rest, end_date: form.start_date, ...extras() })
     }
-    if (form.half_day) return mutation.mutate({ ...form, end_date: form.start_date, start_time: null, end_time: null })
-    mutation.mutate({ ...form, half_day: null, start_time: null, end_time: null })
+    if (form.half_day) return mutation.mutate({ ...form, end_date: form.start_date, start_time: null, end_time: null, ...extras() })
+    mutation.mutate({ ...form, half_day: null, start_time: null, end_time: null, ...extras() })
   }
 
   return (
@@ -184,21 +260,51 @@ function RequestForm({ onSuccess }) {
           <select
             id="leave-type"
             value={form.leave_type}
-            onChange={(e) => change({ leave_type: e.target.value })}
+            onChange={(e) => {
+              const next = types.find((x) => x.code === e.target.value)
+              change({ leave_type: e.target.value, ...(next && !next.half_day_allowed ? { half_day: '' } : {}) })
+            }}
             className="input"
             {...invalidProps('leave-type', errors.leave_type)}
           >
-            <option value="casual">{t('leave.casual')}</option>
-            <option value="sick">{t('leave.sick')}</option>
-            <option value="earned">{t('leave.earned')}</option>
-            <option value="comp_off">{t('leave.comp_off')}</option>
-            <option value="short">{t('leave.short')}</option>
-            <option value="wfh">{t('leave.wfh')}</option>
+            {!types.length && <option value={form.leave_type}>{typesQ.isError ? leaveTypeName(t, lang, null, form.leave_type, 'leave.') : t('lv.c.loading')}</option>}
+            {types.map((x) => <option key={x.code} value={x.code}>{leaveTypeName(t, lang, x, x.code, 'leave.')}</option>)}
           </select>
+          {type && !type.builtin ? <p className="mt-1 text-xs text-slate-600" data-testid="leave-type-rules">{leaveRulesText(t, type)}</p> : null}
+          {type?.day_basis === 'calendar' && <p className="mt-1 text-xs text-slate-500" data-testid="leave-type-calendar">{t('lt.calendar_days')}</p>}
+          {hints.length > 0 && (
+            <ul className="mt-2 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" data-testid="leave-elig-hints">
+              {hints.map((h) => (
+                <li key={h.check} className="flex items-start gap-1.5" data-testid={`leave-elig-${h.check}`}>
+                  <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> {eligibilityText(t, h)}
+                </li>
+              ))}
+            </ul>
+          )}
           <FieldMsg id="leave-type" text={errors.leave_type} />
         </div>
 
-        {!isShort && <div>
+        {type?.event && (
+          <div>
+            <label className="label label-req" htmlFor="leave-event">{t(`lt.event.${type.event}`)}</label>
+            <input id="leave-event" type="date" max={latest} value={form.event_date} className="input" data-testid="leave-event"
+              onChange={(e) => change({ event_date: e.target.value })} {...invalidProps('leave-event', errors.event_date)} />
+            <FieldMsg id="leave-event" text={errors.event_date} />
+          </div>
+        )}
+        {type?.reduced_days ? (
+          <div>
+            <label className="label" htmlFor="leave-reduced">{t('lv.f.reduced')}</label>
+            <select id="leave-reduced" className="input" value={form.reduced_reason} data-testid="leave-reduced"
+              onChange={(e) => change({ reduced_reason: e.target.value })} {...invalidProps('leave-reduced', errors.reduced_reason)}>
+              <option value="">{t('lv.reduced.none')}</option>
+              {REDUCED.map((k) => <option key={k} value={k}>{t(`lv.reduced.${k}`)}</option>)}
+            </select>
+            <FieldMsg id="leave-reduced" text={errors.reduced_reason} />
+          </div>
+        ) : null}
+
+        {!isShort && halfOk && <div>
           <label className="label" htmlFor="leave-duration">{t('leave.duration')}</label>
           <select id="leave-duration" value={form.half_day}
             onChange={(e) => change({ half_day: e.target.value, end_date: e.target.value ? form.start_date : form.end_date })}
@@ -254,6 +360,7 @@ function RequestForm({ onSuccess }) {
             <FieldMsg id="leave-end" text={errors.end_date} />
           </div>}
         </div>
+        {calDays > 0 && <p className="text-xs text-slate-600" data-testid="leave-pay-split">{paySplitText(t, type, calDays)}</p>}
 
         <div>
           <label className="label" htmlFor="leave-reason">{t('leave.reason')}</label>
@@ -269,6 +376,18 @@ function RequestForm({ onSuccess }) {
           />
           <FieldMsg id="leave-reason" text={errors.reason} />
         </div>
+
+        {showOverride && (
+          <div>
+            <label className="label label-req" htmlFor="leave-override">{t('lv.f.override')}</label>
+            <textarea id="leave-override" rows={2} maxLength={300} className="input resize-none" value={form.override_reason}
+              onChange={(e) => change({ override_reason: e.target.value })} data-testid="leave-override"
+              aria-describedby={errors.override_reason ? 'leave-override-error' : 'leave-override-hint'}
+              aria-invalid={errors.override_reason ? true : undefined} />
+            {errors.override_reason ? <FieldMsg id="leave-override" text={errors.override_reason} />
+              : <p id="leave-override-hint" className="mt-1 text-xs text-slate-500">{t('lv.f.override_hint')}</p>}
+          </div>
+        )}
 
         <FormError text={error} testid="leave-form-error" />
         <button
@@ -286,10 +405,12 @@ function RequestForm({ onSuccess }) {
 
 function HistoryTable({ employeeId, onRequest }) {
   const { t } = useI18n()
+  const typeLabel = useTypeLabel()
+  const eventText = useEventText()
   const { user } = useAuth()
   const qc = useQueryClient()
   const showHijri = useHijri()
-  const { data: requests = [], isLoading } = useQuery({
+  const { data: requests = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['leave-history', employeeId],
     queryFn: () => api.get(`/api/leaves/history/${employeeId}`).then((r) => r.data),
   })
@@ -312,6 +433,7 @@ function HistoryTable({ employeeId, onRequest }) {
   }
 
   if (isLoading) return <LoadingSpinner />
+  if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.history_failed')} testId="leave-history-error" />
 
   return (
     <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
@@ -326,7 +448,10 @@ function HistoryTable({ employeeId, onRequest }) {
         <tbody className="divide-y divide-slate-50">
           {requests.map((r) => (
             <tr key={r.id} className="hover:bg-slate-50">
-              <td className="px-4 py-3 font-medium text-slate-700">{typeLabel(t, r.leave_type)}</td>
+              <td className="px-4 py-3 font-medium text-slate-700 [overflow-wrap:anywhere]">
+                {typeLabel(r.leave_type)}
+                {r.event_date && <div className="text-xs font-normal text-slate-500" data-testid={`leave-event-${r.id}`}>{eventText(r)}</div>}
+              </td>
               <td className="px-4 py-3 text-slate-500">{r.start_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.start_date)}</div>}</td>
               <td className="px-4 py-3 text-slate-500">{r.end_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.end_date)}</div>}</td>
               <td className="px-4 py-3 text-slate-700">{daysText(t, r)}</td>
@@ -374,27 +499,56 @@ function HistoryTable({ employeeId, onRequest }) {
   )
 }
 
+const PAGE = 50
+
 function PendingApprovals({ orgWide }) {
   const { t } = useI18n()
+  const { user } = useAuth()
+  const typeLabel = useTypeLabel()
+  const eventText = useEventText()
   const showHijri = useHijri()
   const qc = useQueryClient()
 
   // Admins read the organisation-wide queue; managers read only their own
   // team's. Calling the org endpoint as a manager would 403 — the backend
   // keeps team scope and org scope deliberately separate.
-  const { data: pending = [], isLoading } = useQuery({
-    queryKey: ['leaves-pending', orgWide],
+  const [page, setPage] = useState(1)
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: ['leaves-pending', orgWide, page],
     queryFn: () =>
       orgWide
-        ? api.get('/api/leaves/pending').then((r) => r.data)
-        : api.get('/api/team/leaves/pending').then((r) => r.data.pending),
+        ? api.get('/api/leaves/pending', { params: { page, size: PAGE } }).then((r) => r.data)
+        : api.get('/api/team/leaves/pending', { params: { page, size: PAGE } })
+          .then((r) => ({ items: r.data.pending, total: r.data.total ?? r.data.pending.length })),
+    placeholderData: (prev) => prev,
   })
+  const pending = data?.items || []
+  const total = data?.total ?? pending.length
+  const pages = Math.max(1, Math.ceil(total / PAGE))
+  useEffect(() => { if (page > pages) setPage(pages) }, [page, pages])     // the last one on a page was decided
 
+  // 38 C: HR approving past a rule (e.g. the gender warning) gives a reason; it is logged
+  const [overriding, setOverriding] = useState(null)
+  const [why, setWhy] = useState('')
+  const [whyErr, setWhyErr] = useState('')
   const approve = useMutation({
-    mutationFn: (id) => api.put(`/api/leaves/${id}/approve`),
-    onSuccess: () => { qc.invalidateQueries(['leaves-pending']); toast.success(t('lv.approved')) },
-    onError: (e) => toast.error(errorText(e, t('lv.error'))),
+    mutationFn: ({ id, note }) => api.put(`/api/leaves/${id}/approve`, note ? { note } : {}),
+    onSuccess: () => {
+      qc.invalidateQueries(['leaves-pending']); toast.success(t('lv.approved'))
+      setOverriding(null); setWhy(''); setWhyErr('')
+    },
+    onError: (e, v) => {
+      const fe = splitErrors(e, ['note'], t('lv.error'))
+      if (v.note !== undefined && fe.fields.note) { setWhyErr(fe.fields.note); return }
+      toast.error(errorText(e, t('lv.error')))
+    },
   })
+  const openWarnings = (r) => (r.eligibility?.warnings?.length && !r.eligibility?.override ? r.eligibility.warnings : null)
+  const askWhy = (r) => user?.role === 'admin' && !!openWarnings(r)
+  const sendWhy = (r) => {
+    if (why.trim().length < 5) { setWhyErr(t('lv.err.override')); return }
+    approve.mutate({ id: r.id, note: why.trim() })
+  }
 
   // Phase 11 D: rejecting asks for an optional reason; the employee sees it
   const [rejecting, setRejecting] = useState(null)
@@ -406,12 +560,13 @@ function PendingApprovals({ orgWide }) {
   })
 
   if (isLoading) return <LoadingSpinner />
+  if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.pending_failed')} testId="leave-pending-error" />
 
   return (
     <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
-      {pending.length > 0 && (
+      {total > 0 && (
         <div className="px-4 py-2 bg-yellow-50 border-b border-yellow-100 text-xs font-medium text-yellow-700">
-          {pending.length === 1 ? t('lv.awaiting_one') : t('lv.awaiting', { n: pending.length })}
+          {total === 1 ? t('lv.awaiting_one') : t('lv.awaiting', { n: total })}
         </div>
       )}
       <table className="w-full min-w-full sm:min-w-[760px] text-sm">
@@ -430,8 +585,22 @@ function PendingApprovals({ orgWide }) {
                 <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={r.employee_email || undefined}>{r.employee_email || t('lv.id', { id: r.employee_id })}</div>
               </td>
               <td className="px-4 py-3 text-slate-700">
-                {typeLabel(t, r.leave_type)}
+                {typeLabel(r.leave_type)}
                 {r.status === 'pending_hr' && <div className="text-xs text-orange-700" data-testid={`pending-hr-${r.id}`}>{t('lv.mgr_ok')}</div>}
+                {r.event_date && <div className="text-xs text-slate-500" data-testid={`pending-event-${r.id}`}>{eventText(r)}</div>}
+                {openWarnings(r) && (
+                  <div className="mt-1 space-y-0.5" data-testid={`pending-warn-${r.id}`}>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                      <AlertTriangle size={11} aria-hidden="true" /> {t('lv.warn')}
+                    </span>
+                    {openWarnings(r).map((w) => <div key={w.check} className="max-w-[16rem] text-xs text-amber-800">{eligibilityText(t, w)}</div>)}
+                  </div>
+                )}
+                {r.eligibility?.override && (
+                  <div className="max-w-[16rem] text-xs text-slate-500" data-testid={`pending-override-${r.id}`}>
+                    {t('lv.override_by', { name: r.eligibility.override.by_name || '', reason: r.eligibility.override.reason || '' })}
+                  </div>
+                )}
               </td>
               <td className="px-4 py-3 text-slate-500">{r.start_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.start_date)}</div>}</td>
               <td className="px-4 py-3 text-slate-500">{r.end_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.end_date)}</div>}</td>
@@ -445,14 +614,19 @@ function PendingApprovals({ orgWide }) {
               <td className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => approve.mutate(r.id)}
+                    onClick={() => {
+                      if (askWhy(r)) { setOverriding(overriding === r.id ? null : r.id); setWhy(''); setWhyErr(''); setRejecting(null) }
+                      else approve.mutate({ id: r.id })
+                    }}
                     disabled={approve.isPending}
+                    aria-expanded={askWhy(r) ? overriding === r.id : undefined}
+                    data-testid={`leave-approve-${r.id}`}
                     className="flex items-center gap-1 text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
                   >
                     <CheckCircle2 size={13} /> {t('lv.approve')}
                   </button>
                   <button
-                    onClick={() => { setRejecting(rejecting === r.id ? null : r.id); setNote('') }}
+                    onClick={() => { setRejecting(rejecting === r.id ? null : r.id); setNote(''); setOverriding(null) }}
                     disabled={reject.isPending}
                     aria-expanded={rejecting === r.id}
                     data-testid={`leave-reject-open-${r.id}`}
@@ -461,6 +635,22 @@ function PendingApprovals({ orgWide }) {
                     <XCircle size={13} /> {t('lv.reject')}
                   </button>
                 </div>
+                {overriding === r.id && (
+                  <form className="mt-2 space-y-1.5 w-56" data-testid={`leave-approve-form-${r.id}`} noValidate
+                    onSubmit={(e) => { e.preventDefault(); sendWhy(r) }}>
+                    <label htmlFor={`leave-approve-why-${r.id}`} className="text-xs text-slate-600">{t('lv.approve_reason')}</label>
+                    <input id={`leave-approve-why-${r.id}`} className="input text-xs py-1.5" maxLength={500} autoFocus value={why}
+                      placeholder={t('lv.approve_reason_ph')} onChange={(e) => { setWhy(e.target.value); setWhyErr('') }}
+                      onKeyDown={(e) => { if (e.key === 'Escape') setOverriding(null) }} data-testid={`leave-approve-why-${r.id}`}
+                      {...invalidProps(`leave-approve-why-${r.id}`, whyErr)} />
+                    <FieldMsg id={`leave-approve-why-${r.id}`} text={whyErr} />
+                    <div className="flex gap-1.5">
+                      <button type="button" className="btn-secondary px-2.5 py-1 text-xs" onClick={() => setOverriding(null)}>{t('lv.cancel')}</button>
+                      <button type="submit" className="btn-primary px-2.5 py-1 text-xs" disabled={approve.isPending}
+                        data-testid={`leave-approve-confirm-${r.id}`}>{t('lv.approve_anyway')}</button>
+                    </div>
+                  </form>
+                )}
                 {rejecting === r.id && (
                   <form className="mt-2 space-y-1.5 w-56" data-testid={`leave-reject-form-${r.id}`} noValidate
                     onSubmit={(e) => { e.preventDefault(); reject.mutate({ id: r.id, note }) }}>
@@ -489,6 +679,75 @@ function PendingApprovals({ orgWide }) {
           )}
         </tbody>
       </table>
+      {pages > 1 && (
+        <nav className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-4 py-2 text-xs text-slate-600"
+          aria-label={t('lv.pages')} data-testid="leave-pending-pager">
+          <button type="button" className="btn-secondary px-2.5 py-1 text-xs" disabled={page <= 1 || isFetching}
+            onClick={() => setPage((p) => Math.max(1, p - 1))} data-testid="leave-pending-prev">{t('lv.prev')}</button>
+          <span>{t('lv.page_of', { page, pages })}</span>
+          <button type="button" className="btn-secondary px-2.5 py-1 text-xs" disabled={page >= pages || isFetching}
+            onClick={() => setPage((p) => Math.min(pages, p + 1))} data-testid="leave-pending-next">{t('lv.next')}</button>
+        </nav>
+      )}
+    </div>
+  )
+}
+
+// 38 D: approved leave of the people around me; a type hidden from the team shows as On Leave
+const monthOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); return monthOf(new Date(y, mo - 1 + n, 1)) }
+
+function TeamCalendar() {
+  const { t, lang } = useI18n()
+  const typeLabel = useTypeLabel()
+  const [month, setMonth] = useState(() => monthOf(new Date()))
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: ['leave-team-calendar', month],
+    queryFn: () => api.get('/api/leaves/team-calendar', { params: { month } }).then((r) => r.data),
+    placeholderData: (prev) => prev,
+  })
+  const items = data?.items || []
+  const [y, mo] = month.split('-').map(Number)
+  const title = new Date(y, mo - 1, 1).toLocaleDateString(lang === 'en' ? 'en-IN' : lang, { month: 'long', year: 'numeric' })
+  const typeOf = (x) => (x.leave_type ? typeLabel(x.leave_type) : t('lv.on_leave'))
+
+  return (
+    <div className="space-y-3" data-testid="leave-team-calendar">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-slate-500">{t('lv.team.hint')}</p>
+        <div className="flex items-center gap-1">
+          <button type="button" className="btn-secondary px-2 py-1.5" onClick={() => setMonth((m) => shiftMonth(m, -1))}
+            aria-label={t('lv.team.prev')} data-testid="leave-team-prev"><ChevronLeft size={16} className="rtl:rotate-180" /></button>
+          <span className="min-w-[9rem] text-center text-sm font-medium text-slate-700" aria-live="polite" data-testid="leave-team-month">{title}</span>
+          <button type="button" className="btn-secondary px-2 py-1.5" onClick={() => setMonth((m) => shiftMonth(m, 1))}
+            aria-label={t('lv.team.next')} data-testid="leave-team-next"><ChevronRight size={16} className="rtl:rotate-180" /></button>
+        </div>
+      </div>
+      {isLoading ? <LoadingSpinner /> : isError ? (
+        <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.team.failed')} testId="leave-team-error" />
+      ) : !items.length ? (
+        <EmptyState icon={Users} title={t('lv.team.none')} compact testid="leave-team-empty" />
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-white shadow-sm" data-testid="leave-team-list">
+          {items.map((x) => {
+            const c = x.leave_type ? colorOf(x.leave_type) : { bg: 'bg-slate-100', text: 'text-slate-700' }
+            return (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-testid={`leave-team-${x.id}`}>
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-800 [overflow-wrap:anywhere]">{x.mine ? t('lv.team.you') : x.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {x.start_date === x.end_date ? x.start_date : `${x.start_date} – ${x.end_date}`}
+                    {x.half_day ? ` · ${t('lv.team.half')}` : ''}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${c.bg} ${c.text}`} data-testid={`leave-team-type-${x.id}`}>
+                  {typeOf(x)}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }
@@ -500,17 +759,16 @@ export default function Leaves() {
   // hid the approvals queue from the very people expected to action it.
   const canApprove = can('team.leave.approve')
   const orgWide = can('leave.read.all')
-  const [tab, setTab] = useState(canApprove ? 'pending' : 'balance')
+  const hrTypes = can('leave.read.all')            // 38 A: HR keeps the leave types
   const [historyOf, setHistoryOf] = useState('')   // 37 A1: HR looks at (and cancels) someone's leave
-  // Permissions arrive after the first render: open the approvals for whoever can approve.
-  const opened = useRef(false)
-  useEffect(() => {
-    if (canApprove && !opened.current) { opened.current = true; setTab('pending') }
-  }, [canApprove])
-
   const tabs = [
-    ...(canApprove ? ['pending'] : []), 'balance', 'request', 'compoff', 'history',
+    ...(canApprove ? ['pending'] : []), 'balance', 'request', 'compoff', 'history', 'team', ...(hrTypes ? ['types'] : []),
   ]
+  // The tab is in the URL (?tab=), so refresh, Back and links keep it
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('tab')
+  const tab = tabs.includes(asked) ? asked : (canApprove ? 'pending' : 'balance')
+  const setTab = (id) => { const n = new URLSearchParams(params); n.set('tab', id); setParams(n) }
 
   return (
     <div className="space-y-5">
@@ -527,8 +785,9 @@ export default function Leaves() {
         {tabs.map((id) => (
           <button
             key={id}
-            onClick={() => { opened.current = true; setTab(id) }}
+            onClick={() => setTab(id)}
             aria-pressed={tab === id}
+            data-testid={`leave-tab-${id}`}
             className={`shrink-0 px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
               tab === id
                 ? 'bg-white text-brand-600 shadow-sm'
@@ -549,6 +808,8 @@ export default function Leaves() {
         </div>
       )}
       {tab === 'compoff' && <CompOffPanel />}
+      {tab === 'types' && hrTypes && <LeaveTypesAdmin />}
+      {tab === 'team' && <TeamCalendar />}
       {tab === 'balance' && <BalanceCards employeeId={user?.id} />}
       {tab === 'request' && <RequestForm onSuccess={() => setTab('history')} />}
       {tab === 'history' && (

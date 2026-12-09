@@ -9,7 +9,7 @@ import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { fmtPay, useJobRefresh, focusFirst } from '../components/jobCommon'
 import EmptyState from '../components/EmptyState'
-import { confirmDiscard } from '../services/validate'
+import { checkForm, confirmDiscard } from '../services/validate'
 
 // The currencies the server takes (services/job_changes.py CURRENCIES)
 const CURRENCIES = ['AED', 'BHD', 'EUR', 'GBP', 'INR', 'KWD', 'OMR', 'QAR', 'SAR', 'USD']
@@ -54,13 +54,10 @@ function GradeForm({ grade, entities, onDone }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const local = {}
+    const amt = { required: true, requiredText: 'A monthly amount', minNum: 0, maxNum: 100_000_000 }
+    const local = checkForm(v, { name: { max: 60 }, min_pay: amt, mid_pay: amt, max_pay: amt })
     if (!v.name.trim()) local.name = 'A name, e.g. G3 or Operator II'
     if (v.currency.trim() && !CURRENCIES.includes(v.currency.trim().toUpperCase())) local.currency = `One of ${CURRENCIES.join(', ')}`
-    for (const f of ['min_pay', 'mid_pay', 'max_pay']) {
-      if (v[f] === '' || !Number.isFinite(Number(v[f]))) local[f] = 'A monthly amount'
-      else if (Number(v[f]) < 0) local[f] = '0 or more'
-    }
     if (!local.min_pay && !local.mid_pay && !local.max_pay && !(Number(v.min_pay) <= Number(v.mid_pay) && Number(v.mid_pay) <= Number(v.max_pay))) local.mid_pay = 'Minimum ≤ mid-point ≤ maximum'
     if (!local.mid_pay && Number(v.mid_pay) <= 0) local.mid_pay = 'The mid-point (more than 0)'
     if (Object.keys(local).length) { setErrs(local); focusFirst(local, (f) => gid(f, id)); return }
@@ -167,7 +164,7 @@ export default function PayGrades() {
           {q.data.map((g) => (editing === g.id ? (
             <li key={g.id} className="sm:col-span-2"><GradeForm grade={g} entities={ents} onDone={() => setEditing(null)} /></li>
           ) : (
-            <li key={g.id} className={`card p-4 space-y-2 ${g.is_active ? '' : 'opacity-70'}`} data-testid={`pg-row-${g.id}`}>
+            <li key={g.id} className={`card p-4 space-y-2 ${g.is_active ? '' : 'is-off'}`} data-testid={`pg-row-${g.id}`}>
               <div className="flex flex-wrap items-start gap-2">
                 <div className="min-w-0 me-auto">
                   <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{g.name}</p>

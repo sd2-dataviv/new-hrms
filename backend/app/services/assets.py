@@ -14,6 +14,7 @@ Phase 14 C: assets register.
 from __future__ import annotations
 
 import io
+import math
 import re
 from datetime import date, datetime, timedelta
 
@@ -146,6 +147,11 @@ def _values(db: Session, d: dict, a: Asset | None) -> dict:
         if d["condition"] not in CONDITIONS:
             raise _err("condition", "New, good, fair or damaged")
         v["condition"] = d["condition"]
+    bought = v["purchase_date"] if "purchase_date" in d else (a.purchase_date if a is not None else None)
+    for f, label in (("warranty_end", "The warranty"), ("amc_end", "The AMC")):
+        end = v[f] if f in d else (getattr(a, f) if a is not None else None)
+        if bought and end and end < bought:
+            raise _err(f, f"{label} can't end before the purchase date ({bought:%d %b %Y})")
     if "purchase_date" not in d:
         v.pop("purchase_date")
     return v
@@ -192,6 +198,8 @@ def create(db: Session, user: Employee, d: dict) -> Asset:
 
 def update(db: Session, user: Employee, a: Asset, d: dict) -> Asset:
     _manage(user, a)
+    if a.status == "retired":
+        raise HTTPException(409, f"{a.tag} is retired: its record stays as it was")
     v = _values(db, d, a)
     cat = v.pop("category", None) or a.category
     if cat.id != a.category_id and not can_manage(user, cat):
@@ -377,8 +385,10 @@ def set_exit_charge(db: Session, user: Employee, a: Asset, amount, note: str | N
             x = round(float(amount), 2)
         except (TypeError, ValueError):
             raise _err("amount", "An amount (0 waives it)") from None
-        if x < 0:
+        if not math.isfinite(x) or x < 0:
             raise _err("amount", "Not below 0")
+        if x > 100_000_000:
+            raise _err("amount", "At most 10 crore")
         bv = book_value(a) or 0.0
         if x < bv - 0.004 and len(note) < 3:
             raise _err("note", "Say why it is less than the book value")
@@ -496,7 +506,8 @@ def view(db: Session, a: Asset, user: Employee | None = None, full: bool = False
            "holder": _person(a.holder), "assigned_at": _iso(a.assigned_at), "acknowledged_at": _iso(a.acknowledged_at),
            "expected_return": _iso(a.expected_return), "purchase_date": _iso(a.purchase_date), "cost": a.cost,
            "currency": a.currency, "book_value": bv, "warranty_end": _iso(a.warranty_end), "amc_end": _iso(a.amc_end),
-           "exit_charge": a.exit_charge, "exit_charge_note": a.exit_charge_note}
+           "exit_charge": a.exit_charge, "exit_charge_note": a.exit_charge_note,
+           "version": a.updated_at.isoformat() if a.updated_at else None}
     if not full:
         return out
     manage = user is not None and can_manage(user, a.category)
@@ -516,26 +527,37 @@ def view(db: Session, a: Asset, user: Employee | None = None, full: bool = False
 
 def report(db: Session, user: Employee) -> dict:
     rows = db.query(Asset).filter(Asset.category_id.in_(managed_ids(db, user) or [-1])).all()
-    by_cat: dict[str, dict] = {}
+    by_cat: dict[tuple, dict] = {}                         # money is never added across currencies
     for a in rows:
-        g = by_cat.setdefault(a.category.name, {"category": a.category.name, "total": 0, "cost": 0.0, "book_value": 0.0,
-                                                **{s: 0 for s in STATUSES}})
+        cur = (a.currency or "INR").upper()
+        g = by_cat.setdefault((a.category.name, cur), {"category": a.category.name, "currency": cur, "total": 0,
+                                                        "cost": 0.0, "book_value": 0.0, **{s: 0 for s in STATUSES}})
         g["total"] += 1
         g[a.status] += 1
         if a.status not in ("retired", "lost"):
             g["cost"] += float(a.cost or 0)
             g["book_value"] += float(book_value(a) or 0)
-    holders: dict[int, dict] = {}
+    holders: dict[tuple, dict] = {}
     for a in rows:
         if a.holder is not None and a.status == "assigned":
-            h = holders.setdefault(a.holder.id, {"person": _person(a.holder), "count": 0, "book_value": 0.0})
+            cur = (a.currency or "INR").upper()
+            h = holders.setdefault((a.holder.id, cur), {"person": _person(a.holder), "currency": cur, "count": 0,
+                                                        "book_value": 0.0})
             h["count"] += 1
             h["book_value"] += float(book_value(a) or 0)
-    cats = sorted(by_cat.values(), key=lambda g: g["category"])
+    cats = sorted(by_cat.values(), key=lambda g: (g["category"], g["currency"]))
+    totals: dict[str, dict] = {}
     for g in cats:
         g["cost"], g["book_value"] = round(g["cost"], 2), round(g["book_value"], 2)
+        t = totals.setdefault(g["currency"], {"currency": g["currency"], "cost": 0.0, "book_value": 0.0})
+        t["cost"], t["book_value"] = round(t["cost"] + g["cost"], 2), round(t["book_value"] + g["book_value"], 2)
+    for h in holders.values():
+        h["book_value"] = round(h["book_value"], 2)
+    tot = sorted(totals.values(), key=lambda t: t["currency"])
     return {"categories": cats, "holders": sorted(holders.values(), key=lambda h: -h["count"])[:200],
-            "total": len(rows), "book_value": round(sum(g["book_value"] for g in cats), 2)}
+            "total": len(rows), "totals": tot,
+            "book_value": tot[0]["book_value"] if len(tot) == 1 else None,
+            "currency": tot[0]["currency"] if len(tot) == 1 else None}
 
 
 def labels_pdf(rows: list[Asset], company: str, base_url: str | None) -> bytes:

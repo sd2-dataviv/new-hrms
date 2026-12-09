@@ -72,9 +72,10 @@ test.describe('HR Head', () => {
 
     // 3. 07:20 is fine under General (late after 10:30) but late under this shift (07:10).
     const logged = await admin.post('/api/attendance/log', { data: {
-      employee_id: alice.id, date: today(), login_time: `${today()}T07:20:00`, logout_time: `${today()}T16:00:00`,
+      employee_id: alice.id, date: today(), login_time: `${today()}T07:20:00`,
+      ...(new Date().getHours() >= 16 ? { logout_time: `${today()}T16:00:00` } : {}),   // no future check-out
       active_minutes: 0, idle_minutes: 0 } })
-    expect(logged.ok()).toBeTruthy()
+    expect(logged.ok(), await logged.text()).toBeTruthy()
 
     await page.goto('/attendance')
     const row = page.getByRole('row').filter({ hasText: 'alice@company.com' })

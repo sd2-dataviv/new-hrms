@@ -13,6 +13,8 @@ import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps, fmtDay, todayIso, usePeople, personText } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { checkForm, confirmDiscard } from '../services/validate'
+import { errorCode, errorText } from '../services/errors'
 import {
   useAssetMeta, useAssetRefresh, useSites, siteName, AssetStatusBadge, assetMoney, downloadLabels, STATUS_KEYS, CONDITION_KEYS,
   conditionLabel,
@@ -57,7 +59,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
 // Add (no asset) or edit (asset) one asset. onDone(savedAsset).
 export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
   const refresh = useAssetRefresh()
-  const sites = useSites(isHR)
+  const sites = useSites(isHR || meta.manager)
   const cats = meta.categories.filter((c) => c.manage && (c.is_active || c.id === asset?.category?.id))
   const editing = !!asset
   const [f, setF] = useState(() => ({
@@ -70,15 +72,21 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
     amc_end: asset?.amc_end ? String(asset.amc_end).slice(0, 10) : '',
     condition: asset?.condition || 'new', notes: asset?.notes || '',
   }))
+  const [start] = useState(() => JSON.stringify(f))
+  const cancel = () => { if (confirmDiscard(JSON.stringify(f) !== start)) onCancel?.() }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const firstRef = useRef(null)
   useEffect(() => { firstRef.current?.focus() }, [])
   const set = (k) => (e) => { const v = e.target.value; setF((o) => ({ ...o, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
-    mutationFn: (body) => (editing ? api.put(`/api/assets/${asset.id}`, body) : api.post('/api/assets', body)).then((r) => r.data),
+    mutationFn: (body) => (editing
+      ? api.put(`/api/assets/${asset.id}`, body, asset.version ? { headers: { 'If-Match': asset.version } } : undefined)
+      : api.post('/api/assets', body)).then((r) => r.data),
     onSuccess: (data) => { refresh(); toast.success(editing ? 'Saved' : `Added ${data?.tag || 'the asset'}`); onDone?.(data) },
     onError: (e) => {
+      // Someone saved it after this form opened: reload theirs
+      if (errorCode(e) === 'edit_conflict') { refresh(); toast.error(errorText(e), { duration: 8000 }); onCancel?.(); return }
       const r = splitErrors(e, Object.keys(fieldId), editing ? 'Could not save the asset' : 'Could not add the asset')
       setErrors(r.fields)
       setError(r.text)
@@ -89,7 +97,11 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
   const cat = cats.find((c) => String(c.id) === f.category_id)
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    const errs = checkForm(f, {
+      name: { max: 120 }, serial: { max: 80 }, supplier: { max: 120 }, invoice_no: { max: 60 }, notes: { max: 500 },
+      warranty_end: { minDate: DAY.test(f.purchase_date) ? f.purchase_date : undefined, minDateText: 'On or after the day it was bought' },
+      amc_end: { minDate: DAY.test(f.purchase_date) ? f.purchase_date : undefined, minDateText: 'On or after the day it was bought' },
+    })
     if (!f.category_id) errs.category_id = 'Choose what kind of asset it is'
     if (f.tag.trim() && !/^[A-Za-z0-9-]+$/.test(f.tag.trim())) errs.tag = 'Letters, digits and dashes, e.g. LAP-0042'
     if (f.name.trim().length < 2) errs.name = 'The model or a short description, e.g. Dell Latitude 5440'
@@ -131,7 +143,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
           <p className="text-xs text-slate-500 mt-0.5">{editing ? 'Change the details. Hand-overs and returns are separate buttons.' : 'It goes into stock. Hand it over from its page.'}</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
-          aria-label="Close the form" onClick={onCancel}><X size={16} /></button>
+          aria-label="Close the form" onClick={cancel}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
@@ -171,8 +183,8 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
           cat && <p className="text-xs text-slate-400 mt-1">{Number(cat.life_years) > 0 ? `Book value falls to 0 over ${cat.life_years} years.` : 'No book value for this kind.'}</p>)}
         {input('supplier', <>Supplier {opt}</>, { input: { maxLength: 120 } })}
         {input('invoice_no', <>Invoice number {opt}</>, { input: { maxLength: 60, dir: 'ltr' } })}
-        {input('warranty_end', <>Warranty ends {opt}</>, { input: { type: 'date' } })}
-        {input('amc_end', <>AMC ends {opt}</>, { input: { type: 'date' } })}
+        {input('warranty_end', <>Warranty ends {opt}</>, { input: { type: 'date', min: f.purchase_date || undefined } })}
+        {input('amc_end', <>AMC ends {opt}</>, { input: { type: 'date', min: f.purchase_date || undefined } })}
         <div className="sm:col-span-2">
           <label htmlFor="af-notes" className="label">Notes {opt}</label>
           <textarea id="af-notes" rows={2} className="input" maxLength={500} value={f.notes} onChange={set('notes')} disabled={busy}
@@ -182,7 +194,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
       </div>
       <FormError text={error} testid="af-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={cancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="af-save">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : editing ? 'Save' : 'Add to the Register'}
         </button>
@@ -242,7 +254,7 @@ function AssetRow({ a, meta, sites, isHR, picked, onPick, extra }) {
 const STATUS_FILTERS = [['in_stock,assigned,in_repair,lost', 'Not retired'], ['', 'Every status'], ...STATUS_KEYS.map((k) => [k, null])]
 
 function Register({ meta, isHR, adding, setAdding }) {
-  const sites = useSites(isHR)
+  const sites = useSites(isHR || meta.manager)
   const [text, setText] = useState('')
   const q = useDebounced(text.trim())
   const [category, setCategory] = useState('')
@@ -256,10 +268,11 @@ function Register({ meta, isHR, adding, setAdding }) {
     queryKey: ['assets', { q, category, status, site, soon }],
     queryFn: () => api.get('/api/assets', {
       params: { q: q || undefined, category_id: category || undefined, status: status || undefined, location_id: site || undefined, soon: soon ? 1 : undefined },
-    }).then((r) => r.data),
+    }).then((r) => ({ rows: r.data, total: Number(r.headers?.['x-total-count']) || r.data.length })),
     placeholderData: (prev) => prev,
   })
-  const rows = list.data || []
+  const rows = list.data?.rows || []
+  const total = list.data?.total || rows.length
   const chosen = rows.filter((a) => picks.has(a.id)).map((a) => a.id)
   const allPicked = rows.length > 0 && chosen.length === rows.length
   const pick = (id, on) => setPicks((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n })
@@ -351,7 +364,7 @@ function Register({ meta, isHR, adding, setAdding }) {
           <ul className={`card divide-y divide-slate-100 ${list.isFetching ? 'opacity-70' : ''}`} data-testid="as-list">
             {rows.map((a) => <AssetRow key={a.id} a={a} meta={meta} sites={sites.data} isHR={isHR} picked={picks.has(a.id)} onPick={pick} />)}
           </ul>
-          {rows.length >= 2000 && <p className="text-xs text-slate-500">Showing the first 2,000. Narrow the search to see the rest.</p>}
+          {total > rows.length && <p className="text-xs text-slate-500" role="status" data-testid="as-showing">Showing {num(rows.length)} of {num(total)}. Narrow the search to see the rest.</p>}
         </>
       )}
     </div>
@@ -405,6 +418,7 @@ function Reports({ meta, isHR }) {
   const d = q.data || {}
   const cats = d.categories || []
   const holders = d.holders || []
+  const totals = d.totals?.length ? d.totals : [{ currency: d.currency, book_value: d.book_value }]
   if (!d.total) return <Empty icon={BarChart3} text="No Assets Yet" sub="The report fills in as you add assets." testid="as-report-empty" />
   const th = 'px-3 py-2 text-start font-medium whitespace-nowrap'
   const td = 'px-3 py-2 text-end tabular-nums'
@@ -412,7 +426,11 @@ function Reports({ meta, isHR }) {
     <div className="space-y-4" data-testid="as-report">
       <div className="grid grid-cols-2 gap-3 max-w-md">
         <div className="card p-3"><p className="text-xs text-slate-500">Assets</p><p className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid="as-report-total">{num(d.total)}</p></div>
-        <div className="card p-3"><p className="text-xs text-slate-500">Book value (in use)</p><p className="text-2xl font-semibold text-slate-900 tabular-nums break-all" dir="ltr" data-testid="as-report-value">{assetMoney(d.book_value, d.currency)}</p></div>
+        <div className="card p-3"><p className="text-xs text-slate-500">Book Value (In Use)</p>
+          <div data-testid="as-report-value">
+            {totals.map((t) => <p key={t.currency || 'one'} className={`${totals.length > 1 ? 'text-lg' : 'text-2xl'} font-semibold text-slate-900 tabular-nums break-all`} dir="ltr">{assetMoney(t.book_value, t.currency)}</p>)}
+          </div>
+        </div>
       </div>
       <section className="space-y-2" aria-labelledby="as-rep-cat">
         <h2 id="as-rep-cat" className="section-title mb-0">By Kind</h2>
@@ -427,28 +445,28 @@ function Reports({ meta, isHR }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {cats.map((r) => (
-                <tr key={r.category}>
+                <tr key={`${r.category}-${r.currency || ''}`}>
                   <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">{r.category}</td>
                   <td className={td}>{r.total}</td>
                   {STATUS_KEYS.map((k) => <td key={k} className={td}>{r[k] || 0}</td>)}
-                  <td className={td} dir="ltr">{assetMoney(r.cost, d.currency)}</td>
-                  <td className={td} dir="ltr">{assetMoney(r.book_value, d.currency)}</td>
+                  <td className={td} dir="ltr">{assetMoney(r.cost, r.currency || d.currency)}</td>
+                  <td className={td} dir="ltr">{assetMoney(r.book_value, r.currency || d.currency)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="text-xs text-slate-500">Cost and book value count the assets still in use (not retired or lost).</p>
+        <p className="text-xs text-slate-500">Cost and book value count the assets still in use (not retired or lost), per currency.</p>
       </section>
       <section className="space-y-2" aria-labelledby="as-rep-holders">
         <h2 id="as-rep-holders" className="section-title mb-0">Who Holds the Most</h2>
         {!holders.length ? <p className="text-sm text-slate-500 card p-3">Nothing is handed over yet.</p> : (
           <ul className="card divide-y divide-slate-100" data-testid="as-report-holders">
             {holders.slice(0, 50).map((h) => (
-              <li key={h.person?.id} className="p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <li key={`${h.person?.id}-${h.currency || ''}`} className="p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <span className="me-auto min-w-0"><Holder h={h.person} isHR={isHR} /></span>
                 <span className="text-slate-700">{h.count} item{h.count === 1 ? '' : 's'}</span>
-                <span className="text-slate-700">Book value <b className="tabular-nums" dir="ltr">{assetMoney(h.book_value, d.currency)}</b></span>
+                <span className="text-slate-700">Book value <b className="tabular-nums" dir="ltr">{assetMoney(h.book_value, h.currency || d.currency)}</b></span>
                 {h.person?.id && isHR && (
                   <Link to={`/employees/${h.person.id}`} className="text-brand-700 hover:underline min-h-11 sm:min-h-0 inline-flex items-center">See Their Assets</Link>
                 )}
@@ -472,6 +490,8 @@ function CategoryForm({ cat, people, onClose }) {
     name: cat?.name || '', prefix: cat?.prefix || '', life_years: cat ? String(cat.life_years ?? '') : '3',
     owners: (cat?.owners || []).map(Number), is_active: cat ? cat.is_active !== false : true,
   }))
+  const [start] = useState(() => JSON.stringify(f))
+  const close = () => { if (confirmDiscard(JSON.stringify(f) !== start)) onClose() }
   const [find, setFind] = useState('')
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -496,7 +516,7 @@ function CategoryForm({ cat, people, onClose }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    const errs = checkForm(f, { name: { max: 60, name: true } })
     if (f.name.trim().length < 2) errs.name = 'A name, e.g. Laptop'
     if (!/^[A-Za-z0-9]{2,8}$/.test(f.prefix.trim())) errs.prefix = '2 to 8 letters or digits, e.g. LAP'
     const life = Number(f.life_years)
@@ -519,7 +539,7 @@ function CategoryForm({ cat, people, onClose }) {
           <p className="text-xs text-slate-500 mt-0.5">Owners (e.g. IT for laptops, Admin for cards) manage these assets. HR always can.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
-          aria-label="Close the form" onClick={onClose}><X size={16} /></button>
+          aria-label="Close the form" onClick={close}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
@@ -580,7 +600,7 @@ function CategoryForm({ cat, people, onClose }) {
       </label>
       <FormError text={error} testid="acf-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="acf-save">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save'}
         </button>

@@ -13,7 +13,7 @@ from datetime import date, datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -69,11 +69,11 @@ def _iso(d):
 # ─────────────────────────────────────────────────────────────── delegation
 
 class DelegationIn(BaseModel):
-    delegate_id: int
+    delegate_id: StrictInt
     start_date: date
     end_date: date
     note: Optional[str] = Field(None, max_length=200)
-    delegator_id: Optional[int] = None          # HR may set one up for a manager
+    delegator_id: Optional[StrictInt] = None    # HR may set one up for a manager
 
     @model_validator(mode="after")
     def dates(self):
@@ -102,11 +102,20 @@ def approvers(db: Session = Depends(get_db), current_user: Employee = Depends(ap
             for e in rows]
 
 
+def _scope_ids(db: Session) -> set | None:
+    """A scoped HR Head's people (None: no limit)."""
+    from app.services import org_scope
+    s = org_scope.current(db)
+    return None if s is None else set(s.employee_ids)
+
+
 @router.get("/delegations")
 def list_delegations(db: Session = Depends(get_db), current_user: Employee = Depends(approver)):
     q = db.query(ApprovalDelegation)
     if current_user.role != "admin":
         q = q.filter((ApprovalDelegation.delegator_id == current_user.id) | (ApprovalDelegation.delegate_id == current_user.id))
+    elif (ids := _scope_ids(db)) is not None:
+        q = q.filter(ApprovalDelegation.delegator_id.in_(sorted(ids) or [-1]))
     return [_delegation_view(d) for d in q.order_by(ApprovalDelegation.start_date.desc()).limit(200)]
 
 
@@ -118,8 +127,14 @@ def add_delegation(payload: DelegationIn, request: Request, db: Session = Depend
         raise HTTPException(403, "You can set up a stand-in only for yourself")
     if payload.delegate_id == delegator_id:
         raise HTTPException(400, "Choose someone else to stand in")
+    ids = _scope_ids(db)
+    delegator = db.get(Employee, delegator_id)
+    if delegator is None or not delegator.is_active or (ids is not None and delegator_id not in ids):
+        raise HTTPException(404, "That manager was not found")
+    if delegator.role not in ("manager", "admin"):
+        raise HTTPException(400, f"{delegator.name} is not a manager: there is nothing to approve for them")
     delegate = db.get(Employee, payload.delegate_id)
-    if delegate is None or not delegate.is_active:
+    if delegate is None or not delegate.is_active or (ids is not None and delegate.id not in ids):
         raise HTTPException(404, "That person was not found")
     if delegate.role not in ("manager", "admin"):
         raise HTTPException(400, f"{delegate.name} is not a manager or HR: only they can approve")
@@ -151,7 +166,8 @@ def add_delegation(payload: DelegationIn, request: Request, db: Session = Depend
 def revoke_delegation(delegation_id: int, request: Request, db: Session = Depends(get_db),
                       current_user: Employee = Depends(approver)):
     d = db.get(ApprovalDelegation, delegation_id)
-    if d is None:
+    ids = _scope_ids(db) if current_user.role == "admin" else None
+    if d is None or (ids is not None and d.delegator_id not in ids):
         raise HTTPException(404, "Not found")
     if current_user.role != "admin" and current_user.id not in (d.delegator_id, d.created_by):
         raise HTTPException(403, "Only the manager who set it up, or HR, can end it")

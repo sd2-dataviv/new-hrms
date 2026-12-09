@@ -26,8 +26,8 @@ def masked_details(db: Session, viewer: Employee, log: AuditLog):
 
 @router.get("/logs")
 def get_audit_logs(
-    limit: int = Query(50, le=200),
-    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=10_000_000),
     action: str | None = Query(None, description="Exact action name, e.g. login_failed"),
     status: str | None = Query(None, pattern="^(success|failure)$"),
     employee_id: int | None = Query(None, description="Filter by the actor"),
@@ -78,7 +78,7 @@ def get_audit_logs(
 
 @router.get("/security-events")
 def security_events(
-    limit: int = Query(50, le=200),
+    limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(AUDIT_READ)),
 ):

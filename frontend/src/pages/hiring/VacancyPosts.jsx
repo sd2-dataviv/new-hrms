@@ -242,7 +242,7 @@ function AgencyLinkDialog({ vacancyId, onClose }) {
         <div className="space-y-3 text-sm">
           <p>Send this link to the agency. They see the vacancy, submit candidates and follow only their own submissions.</p>
           <LinkBox url={made.url} label="Agency link" testid="agency-link-url" />
-          <p className="text-xs text-amber-800">Copy it now: it is shown only this once. A new link for the same agency stops the old one.</p>
+          <p className="text-xs text-amber-800">Copy it now: it is shown only this once. A new link for the same agency stops the old one.{made.expires_at ? ` It works until ${fmtDay(made.expires_at.slice(0, 10))}.` : ''}</p>
           <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}>Done</button></div>
         </div>
       ) : agencies.isLoading ? <LoadingSpinner /> : agencies.isError ? <LoadError error={agencies.error} onRetry={agencies.refetch} compact /> : (

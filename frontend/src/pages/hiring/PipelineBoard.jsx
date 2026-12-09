@@ -129,7 +129,7 @@ export default function PipelineBoard({ vacancyId, hr }) {
         </div>
       </div>
       {view === 'board' ? (
-        <div className="overflow-x-auto scroll-thin pb-2" data-testid="pipeline-board">
+        <div className="overflow-x-auto scroll-thin pb-2" data-testid="pipeline-board" tabIndex={0} role="region" aria-labelledby="pipeline-h">
           <div className="flex gap-3 min-w-max items-start">
             {STAGES.map((s) => (
               <section key={s} className="w-60 shrink-0 rounded-xl bg-slate-100/70 p-2" data-testid={`pipeline-col-${s}`} aria-label={`${STAGE_LABEL[s]}: ${counts[s] || 0}`}>

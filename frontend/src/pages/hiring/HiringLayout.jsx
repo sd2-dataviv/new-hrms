@@ -15,9 +15,9 @@ export const TABS = [
   { to: 'referrals', label: 'Referrals', icon: Gift, roles: ['admin'], order: 65 },
   { to: 'reports', label: 'Reports', icon: BarChart3, roles: ['admin'], order: 70 },
   { to: 'interviews', label: 'Interviews', icon: CalendarClock, roles: ['admin', 'manager'], order: 30 },
-  { to: 'drives', label: 'Walk-in drives', icon: Ticket, roles: ['admin'], order: 40 },
+  { to: 'drives', label: 'Walk-in Drives', icon: Ticket, roles: ['admin'], order: 40 },
   { to: 'templates', label: 'Templates', icon: FileStack, roles: ['admin'], order: 80 },
-  { to: 'pool', label: 'Talent pool', icon: UserSearch, roles: ['admin'], order: 85 },
+  { to: 'pool', label: 'Talent Pool', icon: UserSearch, roles: ['admin'], order: 85 },
   { to: 'settings', label: 'Settings', icon: Settings, roles: ['admin'], order: 100 },
 ]
 

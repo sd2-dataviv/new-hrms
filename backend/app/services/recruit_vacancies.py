@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -216,7 +216,7 @@ def validate_rounds(raw) -> list[dict]:
             raise err(["rounds", i, "minutes"], "Minutes: 5 to 480") from None
         if not 5 <= minutes <= 480:
             raise err(["rounds", i, "minutes"], "Minutes: 5 to 480")
-        ids = [int(x) for x in (r.get("interviewer_ids") or []) if str(x).isdigit()]
+        ids = [int(x) for x in (r.get("interviewer_ids") or []) if str(x).isdecimal()]
         card = [str(c).strip()[:120] for c in (r.get("scorecard") or []) if str(c).strip()][:20]
         out.append({"name": str(r["name"]).strip()[:100], "kind": kind, "minutes": minutes, "mode": mode,
                     "interviewer_ids": ids, "scorecard": card})
@@ -257,6 +257,8 @@ def template_save(db: Session, user: Employee, data: dict, t: JobTemplate | None
                 raise err("entity_id", "Choose one of your companies")
         else:
             org_scope.ensure_entity(db, data["entity_id"])
+            if db.get(LegalEntity, data["entity_id"]) is None:
+                raise err("entity_id", "Choose a company")
         t.entity_id = data["entity_id"]
     elif made and org_scope.current(db) is not None:
         t.entity_id = org_scope.ensure_entity(db, None)
@@ -335,6 +337,12 @@ def requisition_save(db: Session, user: Employee, data: dict, r: Requisition | N
         if not is_hr(user) and r.raised_by != user.id:
             raise HTTPException(403, "Only the person who raised it can change it")
     _check_req(db, r, data)
+    nb = data.get("needed_by")
+    if nb and (made or nb != r.needed_by):
+        if nb < date.today():
+            raise err("needed_by", "Pick today or a later day")
+        if nb > date.today() + timedelta(days=731):
+            raise err("needed_by", "Pick a day within the next 2 years")
     if made:
         if not data.get("location_id") or not (data.get("designation") or "").strip():
             raise err("designation", "A site and a designation")

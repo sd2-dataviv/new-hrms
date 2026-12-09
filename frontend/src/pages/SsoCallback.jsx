@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { API_BASE } from '../services/config'
 import { errorText, referenceOf } from '../services/errors'
 import { setRefresh } from '../native'   // 34 E2
+import MfaStep from '../components/MfaStep'
 
 /* Phase 17 B: the identity provider (Entra ID, Google Workspace, Okta, ...) sends the person back here with
  * ?code&state (or ?error). The code goes to the API once (a state is single-use: React's double effect
@@ -31,6 +32,7 @@ export default function SsoCallback() {
   const auth = useAuth()
   const navigate = useNavigate()
   const [failure, setFailure] = useState(null)
+  const [challenge, setChallenge] = useState(null)   // 2026-12-08 sweep (M7): HR's second step after SSO
   const started = useRef(false)
 
   useEffect(() => {
@@ -50,6 +52,7 @@ export default function SsoCallback() {
     axios.post(`${API_BASE}/api/sso/callback`, body, { timeout: 30_000 })
       .then(({ data }) => {
         const next = safeNext(data.next)
+        if (data.mfa_required) { setChallenge({ ...data, next }); return }
         toast.success(`Welcome, ${data.name}!`)
         if (typeof auth?.startSession === 'function') {
           auth.startSession(data)
@@ -65,7 +68,13 @@ export default function SsoCallback() {
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-50 p-4" data-testid="sso-callback">
       <div className="card w-full max-w-md p-6 space-y-4">
-        {failure ? (
+        {challenge && !failure ? (
+          <MfaStep
+            challenge={challenge}
+            onDone={(data) => { auth.finishLogin(data, ''); navigate(challenge.next, { replace: true }) }}
+            onCancel={() => navigate('/login', { replace: true })}
+          />
+        ) : failure ? (
           <div role="alert" className="space-y-4" data-testid="sso-callback-error">
             <h1 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
               <AlertTriangle size={20} className="text-red-600 shrink-0" aria-hidden="true" /> Single Sign-on Did Not Work

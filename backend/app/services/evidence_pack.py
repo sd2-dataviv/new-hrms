@@ -306,7 +306,7 @@ def security_controls(db: Session, start: date, end: date) -> dict[str, bytes]:
                                      ([d.day.isoformat(), d.rows, d.last_id, d.prev, d.digest] for d in
                                       _q(db, AuditDigest).filter(AuditDigest.day >= start, AuditDigest.day <= end)
                                       .order_by(AuditDigest.day))),
-           "controls_now.json": _json({"checks": controls.run_checks(db), "audit_chain": controls.verify_audit(db),
+           "controls_now.json": _json({"checks": controls.run_checks(db), "audit_chain": controls.quick_verify_audit(db),
                                        "snapshot_chain": controls.verify_snapshots(db)})}
     for kind in ("vendors", "risks", "actions", "reviews"):
         M = sec_registers.MODELS[kind]

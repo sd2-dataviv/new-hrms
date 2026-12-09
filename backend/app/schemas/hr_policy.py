@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 VALID_CATEGORIES = ("leave", "salary", "conduct", "benefits", "general", "security")
 
@@ -13,7 +13,7 @@ def _months(v):
 
 
 class HRPolicyCreate(BaseModel):
-    policy_name:    str
+    policy_name:    str = Field(max_length=200)
     category:       str
     description:    str
     effective_date: Optional[date] = None
@@ -41,7 +41,7 @@ class HRPolicyCreate(BaseModel):
 
 
 class HRPolicyUpdate(BaseModel):
-    policy_name:    Optional[str] = None
+    policy_name:    Optional[str] = Field(None, max_length=200)
     category:       Optional[str] = None
     description:    Optional[str] = None
     effective_date: Optional[date] = None
@@ -53,11 +53,25 @@ class HRPolicyUpdate(BaseModel):
     def validate_resign(cls, v: Optional[int]) -> Optional[int]:
         return _months(v)
 
+    @field_validator("policy_name")
+    @classmethod
+    def validate_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            raise ValueError("policy_name cannot be empty")
+        return v.strip()
+
     @field_validator("category")
     @classmethod
     def validate_category(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and v not in VALID_CATEGORIES:
             raise ValueError(f"category must be one of: {', '.join(VALID_CATEGORIES)}")
+        return v
+
+    @field_validator("category", "description", "is_active")
+    @classmethod
+    def not_null(cls, v):
+        if v is None:                                   # sent as null: these columns always have a value
+            raise ValueError("This can't be empty")
         return v
 
 
@@ -79,3 +93,8 @@ class HRPolicyResponse(BaseModel):
     resign_months:  Optional[int] = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("is_active", mode="before")
+    @classmethod
+    def null_is_active(cls, v):
+        return True if v is None else v

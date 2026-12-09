@@ -12,7 +12,8 @@ the JWT, so there is no parameter to tamper with.
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -31,20 +32,36 @@ from app.services.notification_service import notify
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
 
 
+def _words(v: str | None) -> str | None:
+    if v is not None and not v.strip():
+        raise ValueError("Write the task")
+    return v.strip() if v is not None else v
+
+
 class TaskCreate(BaseModel):
-    employee_id: int
+    employee_id: StrictInt                                  # true / "5" are not a person
     title: str = Field(min_length=1, max_length=200)
-    description: str | None = None
+    description: str | None = Field(None, max_length=5000)
     priority: str = "medium"
     due_date: date | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_words(cls, v):
+        return _words(v)
 
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
+    description: str | None = Field(None, max_length=5000)
     priority: str | None = None
     due_date: date | None = None
     status: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_words(cls, v):
+        return _words(v)
 
 
 class StatusUpdate(BaseModel):
@@ -79,6 +96,19 @@ def _stats(tasks: list[Task]) -> dict:
         "overdue": sum(1 for t in tasks if t.is_overdue),
         "completion_rate": round(completed / total * 100, 1) if total else 0.0,
     }
+
+
+def _sql_stats(q) -> dict:
+    """_stats counted in the database: the page shows at most `limit` rows, the numbers cover them all."""
+    today = datetime.utcnow().date()
+    open_late = case((Task.due_date.isnot(None) & Task.status.notin_(("completed", "cancelled")) & (Task.due_date < today), 1),
+                     else_=0)
+    row = q.with_entities(func.count(Task.id), func.sum(case((Task.status == "pending", 1), else_=0)),
+                          func.sum(case((Task.status == "in_progress", 1), else_=0)),
+                          func.sum(case((Task.status == "completed", 1), else_=0)), func.sum(open_late)).one()
+    total, pending, doing, completed, overdue = (int(x or 0) for x in row)
+    return {"total": total, "pending": pending, "in_progress": doing, "completed": completed, "overdue": overdue,
+            "completion_rate": round(completed / total * 100, 1) if total else 0.0}
 
 
 # ── Employee: my tasks ───────────────────────────────────────────────────────
@@ -132,6 +162,8 @@ def update_status(
             status_code=400,
             detail=f"Status must be one of {', '.join(allowed)}",
         )
+    if task.status == "cancelled" and not is_admin:
+        raise HTTPException(status_code=409, detail="This task was cancelled: ask whoever gave it to reopen it")
 
     previous = task.status
     task.status = payload.status
@@ -160,7 +192,7 @@ def create_task(
         raise HTTPException(status_code=400, detail=f"Priority must be one of {', '.join(TASK_PRIORITIES)}")
 
     assignee = db.query(Employee).filter(Employee.id == payload.employee_id).first()
-    if not assignee:
+    if not assignee or not assignee.is_active:
         raise HTTPException(status_code=404, detail="Employee not found")
 
     # TEAM_TASK_ASSIGN lets a manager assign, but only within their own team —
@@ -199,17 +231,19 @@ def create_task(
 def list_tasks(
     employee_id: int | None = None,
     status_filter: str | None = Query(None, alias="status"),
+    limit: int = Query(500, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(TASK_ASSIGN)),
 ):
-    q = db.query(Task).options(joinedload(Task.assignee), joinedload(Task.assigner))
+    base = db.query(Task)
     if employee_id is not None:
-        q = q.filter(Task.employee_id == employee_id)
+        base = base.filter(Task.employee_id == employee_id)
     if status_filter:
-        q = q.filter(Task.status == status_filter)
-
-    tasks = q.order_by(Task.created_at.desc()).all()
-    return {"stats": _stats(tasks), "tasks": [_serialise(t) for t in tasks]}
+        base = base.filter(Task.status == status_filter)
+    tasks = (base.options(joinedload(Task.assignee), joinedload(Task.assigner))
+             .order_by(Task.created_at.desc(), Task.id.desc()).offset(offset).limit(limit).all())
+    return {"stats": _sql_stats(base), "tasks": [_serialise(t) for t in tasks], "limit": limit, "offset": offset}
 
 
 @router.put("/{task_id}")

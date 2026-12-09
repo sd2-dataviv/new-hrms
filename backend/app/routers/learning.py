@@ -170,7 +170,7 @@ def quiz(aid: int, body: QuizIn, db: Session = Depends(get_db), current_user: Em
 def certificate(aid: int, lang: Optional[str] = None, db: Session = Depends(get_db),
                 current_user: Employee = Depends(get_current_user)):
     a = _assignment(db, aid)
-    if not (a.employee_id == current_user.id or svc.is_hr(current_user) or is_manager_of(current_user, a.employee_id, db)):
+    if not (a.employee_id == current_user.id or svc.is_hr(current_user) or is_manager_of(current_user, a.employee_id, db, stand_in=False)):
         raise HTTPException(404, "Course not found")
     return _pdf(svc.certificate_pdf(db, a, lang), f"certificate-{a.certificate_no}.pdf")
 

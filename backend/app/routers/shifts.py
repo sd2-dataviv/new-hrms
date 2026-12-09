@@ -17,9 +17,9 @@ derived on read), including past days; the stored flag columns of past rows
 follow the next time those rows are written.
 """
 from datetime import date, datetime, time, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -27,17 +27,25 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import ensure_self_or_admin, get_current_user, is_manager_of, require_permission
 from app.core.permissions import SHIFT_MANAGE
+from app.core.versioning import check_version, version_of
 from app.models.employee import Employee
 from app.models.shift import Shift, ShiftAssignment, WeeklyOffOverride
-from app.services import location_service
+from app.schemas.employee import check_person_name
+from app.services import location_service, org_scope, timesheet_service
 from app.services.audit_service import log_action
 from app.services.shift_service import ShiftResolver, policy_of
-from app.services.timesheet_service import ensure_unlocked
+from app.services.timesheet_service import ensure_day_in_range, ensure_unlocked
 
 router = APIRouter(prefix="/shifts", tags=["Shifts"])
 
 TIME_FIELDS = ("start_time", "end_time", "lunch_start", "lunch_end", "checkout_from")
 MAX_ROSTER_DAYS = 62
+WEEKLY_OFF_PAST_DAYS = 31        # how far back HR may move an off day (a manager: from today on)
+WEEKLY_OFF_AHEAD_DAYS = 366
+
+
+def _field_error(field: str, msg: str, where: str = "body") -> HTTPException:
+    return HTTPException(422, [{"loc": [where, field], "msg": msg, "type": "value_error"}])
 
 
 def _hhmm(t: time) -> str:
@@ -79,6 +87,11 @@ class ShiftFields(BaseModel):
     def _minute_precision(cls, v):
         return v.replace(second=0, microsecond=0) if v else v
 
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v):
+        return check_person_name(v)
+
 
 class ShiftIn(ShiftFields):
     name: str = Field(min_length=1, max_length=100)
@@ -117,6 +130,13 @@ class AssignIn(BaseModel):
             raise ValueError("The end date is before the start date")
         return self
 
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def _bounds(cls, v):
+        if v is not None and not (timesheet_service.MIN_DAY <= v <= timesheet_service.MAX_DAY):
+            raise ValueError(timesheet_service.DAY_RANGE_TEXT)
+        return v
+
 
 def _check_windows(s: Shift) -> None:
     """Lunch and check-out must fall inside the shift (a night shift's clock
@@ -138,6 +158,9 @@ def _check_windows(s: Shift) -> None:
         raise HTTPException(400, f"The half-day threshold ({p.half_day_minutes} min) is longer than the shift ({length} min)")
     if p.auto_break_minutes >= length:
         raise HTTPException(400, f"The unpaid break ({p.auto_break_minutes} min) must be shorter than the shift ({length} min)")
+    if p.overtime_after_minutes <= 0 or p.overtime_after_minutes < p.half_day_minutes:
+        raise _field_error("overtime_after_minutes",
+                           f"Overtime after must be more than 0 and at least the half-day threshold ({p.half_day_minutes} min)")
 
 
 def _today(db: Session, viewer: Employee) -> date:
@@ -151,6 +174,7 @@ def _serialise(s: Shift, headcount: int | None = None) -> dict:
         "is_default": s.is_default,
         "is_active": s.is_active,
         "entity_id": s.entity_id,         # null = every entity
+        "version": version_of(s),
     }
     out.pop("shift_id", None)
     if headcount is not None:
@@ -159,13 +183,12 @@ def _serialise(s: Shift, headcount: int | None = None) -> dict:
 
 
 def _headcounts(db: Session, day: date) -> dict[int | None, int]:
-    """{shift_id: active employees on it today}; None = on the default shift."""
+    """{shift_id: active employees on it today}: roster, agency, entity or company default."""
     ids = [r[0] for r in db.query(Employee.id).filter(Employee.is_active == True).all()]  # noqa: E712
     shifts = ShiftResolver(db).prefetch(ids)
     counts: dict[int | None, int] = {}
     for i in ids:
-        a = shifts.assignment(i, day)
-        key = a.shift_id if a else None
+        key = shifts.policy(i, day).shift_id
         counts[key] = counts.get(key, 0) + 1
     return counts
 
@@ -220,6 +243,31 @@ def _same_entity(entity_id):
     return Shift.entity_id.is_(None) if entity_id is None else Shift.entity_id == entity_id
 
 
+def _ensure_may_edit(db: Session, s: Shift) -> None:
+    """A scoped HR Head changes only their own entities' shifts; company-wide ones are Group HR's."""
+    scope = org_scope.current(db)
+    if scope is None:
+        return
+    if s.entity_id is None:
+        raise HTTPException(403, "Only Group HR can change a company-wide shift")
+    if s.entity_id not in scope.entity_ids:
+        raise HTTPException(403, "That shift belongs to a company outside the ones you manage")
+
+
+def _name_error() -> HTTPException:
+    return _field_error("name", "A shift with this name already exists")
+
+
+def _ensure_open_months(db: Session, employees: list, start: date, end: date | None) -> None:
+    """No roster change may re-judge a signed-off month."""
+    names = {e.id: e.name for e in employees}
+    lo, hi = (start.year, start.month), ((end.year, end.month) if end else (9999, 12))
+    for emp_id, y, m in sorted(timesheet_service.locked_months(db, list(names))):
+        if lo <= (y, m) <= hi:
+            raise HTTPException(409, f"{date(y, m, 1):%B %Y} is signed off for {names[emp_id]}. "
+                                     "Ask HR to reopen it first, or start the change after it.")
+
+
 def _make_default(db: Session, s: Shift) -> None:
     """The default of its entity (or the company-wide default when entity_id is null)."""
     db.query(Shift).filter(Shift.id != s.id, Shift.is_default == True, _same_entity(s.entity_id)).update(  # noqa: E712
@@ -237,19 +285,15 @@ def _snapshot(s: Shift) -> dict:
 def list_shifts(db: Session = Depends(get_db), current_user: Employee = Depends(require_permission(SHIFT_MANAGE))):
     rows = db.query(Shift).order_by(Shift.is_default.desc(), Shift.is_active.desc(), Shift.start_time, Shift.name).all()
     counts = _headcounts(db, _today(db, current_user))
-    default = next((s for s in rows if s.is_default and s.is_active), None)
-    out = []
-    for s in rows:
-        n = counts.get(s.id, 0) + (counts.get(None, 0) if default is not None and s.id == default.id else 0)
-        out.append(_serialise(s, n))
-    return out
+    return [_serialise(s, counts.get(s.id, 0)) for s in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_shift(payload: ShiftIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_permission(SHIFT_MANAGE))):
     if _name_taken(db, payload.name):
-        raise HTTPException(400, "A shift with this name already exists")
+        raise _name_error()
+    payload.entity_id = org_scope.ensure_entity(db, payload.entity_id)
     data = payload.model_dump(exclude={"is_default"})
     data["name"] = data["name"].strip()
     s = Shift(**data, is_active=True, is_default=False)
@@ -271,14 +315,16 @@ def create_shift(payload: ShiftIn, request: Request, db: Session = Depends(get_d
 
 @router.put("/{shift_id}")
 def update_shift(shift_id: int, payload: ShiftUpdate, request: Request, db: Session = Depends(get_db),
-                 current_user: Employee = Depends(require_permission(SHIFT_MANAGE))):
+                 current_user: Employee = Depends(require_permission(SHIFT_MANAGE)), if_match: Optional[str] = Header(None, alias="If-Match")):
     s = _get(db, shift_id)
+    _ensure_may_edit(db, s)
+    check_version(s, if_match, f"The shift {s.name}")
     before = _snapshot(s)
     data = payload.model_dump(exclude_unset=True)
 
     if data.get("name") is not None:
         if _name_taken(db, data["name"], exclude_id=s.id):
-            raise HTTPException(400, "A shift with this name already exists")
+            raise _name_error()
         s.name = data["name"].strip()
     for field in (*TIME_FIELDS, "grace_minutes", "half_day_minutes", "overtime_after_minutes",
                   "overtime_multiplier", "holiday_ot_multiplier", "auto_break_minutes", "ot_min_minutes",
@@ -316,12 +362,18 @@ def update_shift(shift_id: int, payload: ShiftUpdate, request: Request, db: Sess
 def delete_shift(shift_id: int, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_permission(SHIFT_MANAGE))):
     s = _get(db, shift_id)
+    _ensure_may_edit(db, s)
     if s.is_default:
         raise HTTPException(400, "The default shift can't be deleted")
     used = db.query(func.count(ShiftAssignment.id)).filter(ShiftAssignment.shift_id == s.id).scalar()
     if used:
         raise HTTPException(409, f"{used} roster entr{'y' if used == 1 else 'ies'} use this shift, so past days "
                                  "are judged by it. Deactivate it instead.")
+    from app.models.agency import Agency
+    agencies = [n for (n,) in db.query(Agency.name).filter(Agency.default_shift_id == s.id)]
+    if agencies:
+        raise HTTPException(409, f"This shift is the default shift of {', '.join(agencies)}. "
+                                 "Choose another shift for the agency first.")
     snapshot = _snapshot(s)
     db.delete(s)
     db.commit()
@@ -347,6 +399,10 @@ def assign_shift(payload: AssignIn, request: Request, db: Session = Depends(get_
     missing = [i for i in ids if i not in found]
     if missing:
         raise HTTPException(404, f"Employee(s) not found: {', '.join(map(str, missing))}")
+    gone = [found[i].name for i in ids if not found[i].is_active]
+    if gone:
+        raise _field_error("employee_ids", f"Not active: {', '.join(gone)}")
+    _ensure_open_months(db, list(found.values()), payload.start_date, payload.end_date)
 
     ban_warning = _midday_ban_check(db, [found[i] for i in ids], s, payload.start_date, payload.end_date)
     created = []
@@ -420,6 +476,9 @@ def remove_assignment(assignment_id: int, request: Request, db: Session = Depend
     a = db.query(ShiftAssignment).filter(ShiftAssignment.id == assignment_id).first()
     if not a:
         raise HTTPException(404, "Roster entry not found")
+    emp = db.query(Employee).filter(Employee.id == a.employee_id).first()
+    if emp is not None:
+        _ensure_open_months(db, [emp], a.start_date, a.end_date)
     details = {"employee_id": a.employee_id, "shift_id": a.shift_id, "start_date": a.start_date.isoformat(),
                "end_date": a.end_date.isoformat() if a.end_date else None}
     db.delete(a)
@@ -431,14 +490,21 @@ def remove_assignment(assignment_id: int, request: Request, db: Session = Depend
 @router.get("/roster")
 def roster(start: date | None = Query(None, description="First day (default: this week's Monday)"),
            days: int = Query(7, ge=1, le=MAX_ROSTER_DAYS),
+           search: Annotated[Optional[str], Query(max_length=100, description="Name, department or code")] = None,
            db: Session = Depends(get_db), current_user: Employee = Depends(require_permission(SHIFT_MANAGE))):
     """Who works which shift on each day of the range (active employees)."""
     if start is None:
         today = _today(db, current_user)
         start = today - timedelta(days=today.weekday())
+    ensure_day_in_range(start, "start")
     dates = [start + timedelta(days=i) for i in range(days)]
-    employees = (db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
-                 .order_by(Employee.department, Employee.name).all())
+    if dates[-1] > timesheet_service.MAX_DAY:
+        raise _field_error("start", timesheet_service.DAY_RANGE_TEXT, "query")
+    q = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(Employee.name.ilike(like) | Employee.department.ilike(like) | Employee.employee_code.ilike(like))
+    employees = q.order_by(Employee.department, Employee.name).all()
     shifts = ShiftResolver(db).prefetch([e.id for e in employees])
     # Phase 6 A: the earliest expired / expiring work authorisation (visa, residence ID,
     # work permit, labour card) per person: a day after it is flagged on the Roster.
@@ -451,7 +517,12 @@ def roster(start: date | None = Query(None, description="First day (default: thi
               .order_by(EmployeeIdDocument.expiry_date)):
         work_auth.setdefault(d.employee_id, d)
     from app.services import gulf_payroll
-    ban_rules = {e.id: _ban_rules(db, e) for e in employees if e.outdoor}
+    ban_rules, by_site = {}, {}
+    for e in employees:
+        if e.outdoor:       # one entity lookup per site, not per person
+            if e.location_id not in by_site:
+                by_site[e.location_id] = _ban_rules(db, e)
+            ban_rules[e.id] = by_site[e.location_id]
     rows = []
     for e in employees:
         cells = []
@@ -493,6 +564,11 @@ def set_weekly_off(payload: WeeklyOffIn, request: Request, db: Session = Depends
         raise HTTPException(404, "Employee not found")
     if current_user.role != "admin" and not is_manager_of(current_user, emp.id, db):
         raise HTTPException(403, "Only HR, or the employee's manager, can change their weekly offs")
+    today = _today(db, emp)
+    earliest = today if current_user.role != "admin" else today - timedelta(days=WEEKLY_OFF_PAST_DAYS)
+    if not (earliest <= payload.date <= today + timedelta(days=WEEKLY_OFF_AHEAD_DAYS)):
+        raise _field_error("date", f"Pick a date from {earliest:%d %b %Y} to {today + timedelta(days=WEEKLY_OFF_AHEAD_DAYS):%d %b %Y}"
+                           + ("" if current_user.role == "admin" else " (HR changes past days)"))
     ensure_unlocked(db, emp.id, payload.date)
     row = (db.query(WeeklyOffOverride)
            .filter(WeeklyOffOverride.employee_id == emp.id, WeeklyOffOverride.date == payload.date).first())
@@ -505,6 +581,13 @@ def set_weekly_off(payload: WeeklyOffIn, request: Request, db: Session = Depends
         db.add(WeeklyOffOverride(employee_id=emp.id, date=payload.date, is_off=payload.is_off, set_by=current_user.id))
     else:
         row.is_off, row.set_by = payload.is_off, current_user.id
+    db.flush()
+    if payload.is_off:
+        monday = payload.date - timedelta(days=payload.date.weekday())
+        check = ShiftResolver(db)
+        if all(check.policy(emp.id, monday + timedelta(days=i)).is_off(monday + timedelta(days=i)) for i in range(7)):
+            db.rollback()
+            raise _field_error("date", "That week would have no working day: keep at least one")
     db.commit()
     p = ShiftResolver(db).policy(emp.id, payload.date)
     log_action(db, "weekly_off_changed", current_user.id,
@@ -524,6 +607,7 @@ def employee_shift(employee_id: int, request: Request, day: date | None = Query(
     if not emp:
         raise HTTPException(404, "Employee not found")
     day = day or _today(db, emp)
+    ensure_day_in_range(day, "date")
     shifts = ShiftResolver(db)
     a = shifts.assignment(emp.id, day)
     p = shifts.policy(emp.id, day)

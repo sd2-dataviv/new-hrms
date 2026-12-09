@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 import app.models  # noqa: F401  (every table, before the db fixture's create_all)
+from app.models.employee import Employee
 from app.models.exit import ExitCase
 from app.models.expense import ExpenseClaim
 from app.models.leave import LeaveRequest
@@ -59,7 +60,11 @@ def test_a_managers_items_are_not_lost_behind_other_peoples(db, people):
     crowd(db, stranger, 310, lambda e, i: ExpenseClaim(employee_id=e.id, title="Taxi", status="submitted", total=10,
                                                        submitted_at=EARLY))
     db.add(ExpenseClaim(employee_id=ravi.id, title="Taxi", status="submitted", total=10, submitted_at=LATE))
-    crowd(db, stranger, 210, lambda e, i: ExitCase(employee_id=e.id, manager_id=other_boss.id, status="requested"))
+    leavers = [stranger] + [Employee(name=f"Leaver {i}", email=f"leaver{i}@example.test", hashed_password="x",
+                                     reporting_manager_id=other_boss.id) for i in range(209)]
+    db.add_all(leavers[1:])
+    db.commit()                                              # one open exit each (roadmap 41)
+    crowd(db, stranger, 210, lambda e, i: ExitCase(employee_id=leavers[i].id, manager_id=other_boss.id, status="requested"))
     db.add(ExitCase(employee_id=ravi.id, manager_id=boss.id, status="requested"))
     pip = lambda e, i, m: Pip(employee_id=e.id, manager_id=m.id, reason="r", status="active",  # noqa: E731
                               start_date=TODAY - timedelta(days=60), end_date=TODAY - timedelta(days=1))

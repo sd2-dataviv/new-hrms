@@ -16,14 +16,16 @@ import re
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin, require_pay_hr
+from app.core.versioning import check_version, version_of
 from app.models.agency import Agency
+from app.models.attendance import AttendanceLog
 from app.models.employee import Employee
 from app.models.shift import Shift
 from app.services import excel, payroll_service
@@ -75,17 +77,34 @@ class AgencyFields(BaseModel):
         return _validate_phone(v)
 
 
+def _clean_name(v) -> str:
+    v = " ".join(str(v or "").split())
+    if len(v) < 2:
+        raise ValueError("Give the agency a name (2 characters or more)")
+    return v
+
+
 class AgencyIn(AgencyFields):
     name: str = Field(..., min_length=2, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, v):
+        return _clean_name(v)
 
 
 class AgencyUpdate(AgencyFields):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     is_active: Optional[bool] = None
 
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, v):
+        return _clean_name(v)
 
-def _view(a: Agency, staff: int = 0) -> dict:
-    return {"id": a.id, "name": a.name, "contact_person": a.contact_person, "email": a.email, "phone": a.phone,
+
+def _view(a: Agency, staff: int = 0, open_orders: int = 0) -> dict:
+    return {"open_orders": open_orders, "id": a.id, "name": a.name, "contact_person": a.contact_person, "email": a.email, "phone": a.phone,
             "gstin": a.gstin, "default_shift_id": a.default_shift_id,
             "default_shift": a.default_shift.name if a.default_shift else None, "notes": a.notes,
             "licence_no": a.licence_no,
@@ -94,13 +113,20 @@ def _view(a: Agency, staff: int = 0) -> dict:
             "licence_from": a.licence_from.isoformat() if a.licence_from else None,
             "licence_max_workers": a.licence_max_workers, "licence_state": a.licence_state,
             "licence_work": a.licence_work, "pf_code": a.pf_code, "esic_code": a.esic_code,
-            "deposit_note": a.deposit_note}
+            "deposit_note": a.deposit_note, "version": version_of(a)}
 
 
 def _staff_counts(db: Session) -> dict[int, int]:
     return dict(db.query(Employee.agency_id, func.count(Employee.id))
                 .filter(Employee.agency_id.isnot(None), Employee.is_active == True)  # noqa: E712
                 .group_by(Employee.agency_id).all())
+
+
+def _open_orders(db: Session) -> dict[int, int]:
+    from app.models.contract_labour import ContractWorkOrder
+    return dict(db.query(ContractWorkOrder.agency_id, func.count(ContractWorkOrder.id))
+                .filter(ContractWorkOrder.is_active == True)  # noqa: E712
+                .group_by(ContractWorkOrder.agency_id).all())
 
 
 def _agency_or_404(db: Session, agency_id: int) -> Agency:
@@ -118,11 +144,10 @@ def _check_shift(db: Session, shift_id: int | None) -> None:
 
 
 def _unique_name(db: Session, name: str, except_id: int | None = None) -> None:
-    q = db.query(Agency).filter(func.lower(Agency.name) == name.lower())
-    if except_id:
-        q = q.filter(Agency.id != except_id)
-    if q.first():
-        raise HTTPException(400, f"An agency called {name} already exists")
+    key = " ".join(name.split()).lower()
+    for aid, other in db.query(Agency.id, Agency.name):
+        if aid != except_id and " ".join((other or "").split()).lower() == key:
+            raise HTTPException(400, f"An agency called {other} already exists")
 
 
 def _check_licence_dates(start, end) -> None:
@@ -133,14 +158,14 @@ def _check_licence_dates(start, end) -> None:
 
 @router.get("")
 def list_agencies(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
-    counts = _staff_counts(db)
-    return [_view(a, counts.get(a.id, 0)) for a in db.query(Agency).order_by(Agency.name).all()]
+    counts, orders = _staff_counts(db), _open_orders(db)
+    return [_view(a, counts.get(a.id, 0), orders.get(a.id, 0)) for a in db.query(Agency).order_by(Agency.name).all()]
 
 
 @router.post("", status_code=201)
 def add_agency(payload: AgencyIn, request: Request, db: Session = Depends(get_db),
                current_user: Employee = Depends(require_admin)):
-    name = payload.name.strip()
+    name = payload.name
     _unique_name(db, name)
     _check_shift(db, payload.default_shift_id)
     _check_licence_dates(payload.licence_from, payload.licence_expiry)
@@ -155,11 +180,13 @@ def add_agency(payload: AgencyIn, request: Request, db: Session = Depends(get_db
 
 @router.put("/{agency_id}")
 def update_agency(agency_id: int, payload: AgencyUpdate, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(require_admin)):
+                  current_user: Employee = Depends(require_admin), if_match: Optional[str] = Header(None, alias="If-Match")):
     a = _agency_or_404(db, agency_id)
+    check_version(a, if_match, f"The contractor {a.name}")
     changes = payload.model_dump(exclude_unset=True)
+    if changes.get("is_active", False) is None:
+        changes.pop("is_active")
     if "name" in changes:
-        changes["name"] = changes["name"].strip()
         _unique_name(db, changes["name"], a.id)
     if "default_shift_id" in changes:
         _check_shift(db, changes["default_shift_id"])
@@ -170,12 +197,17 @@ def update_agency(agency_id: int, payload: AgencyUpdate, request: Request, db: S
     db.refresh(a)
     log_action(db, "agency_updated", current_user.id, changes, request=request, resource_type="agency",
                resource_id=a.id)
-    return _view(a, _staff_counts(db).get(a.id, 0))
+    return _view(a, _staff_counts(db).get(a.id, 0), _open_orders(db).get(a.id, 0))
 
 
 def _summary(db: Session, a: Agency, year: int, month: int) -> dict:
-    staff = (db.query(Employee).filter(Employee.agency_id == a.id, Employee.is_active == True)  # noqa: E712
-             .order_by(Employee.name).all())
+    first, last_day = date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+    worked = (db.query(AttendanceLog.employee_id).filter(AttendanceLog.date >= first, AttendanceLog.date <= last_day,
+                                                         AttendanceLog.login_time.isnot(None)))
+    # active staff, and those who left but worked (or were still on the books) that month
+    staff = (db.query(Employee).filter(Employee.agency_id == a.id, or_(
+        Employee.is_active == True, Employee.last_working_day >= first, Employee.id.in_(worked)))  # noqa: E712
+        .order_by(Employee.name).all())
     rows, total = [], 0.0
     for e in staff:
         row = {"employee_id": e.id, "name": e.name, "email": e.email, "designation": e.designation,

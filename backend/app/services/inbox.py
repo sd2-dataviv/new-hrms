@@ -20,6 +20,13 @@ from app.models.leave import LeaveRequest
 OVERDUE_HOURS = 48          # a request waiting this long is shown as overdue
 
 
+def _leave_pay_note(r, lt) -> str:
+    """" · unpaid" (LOP days, or an unpaid type) or " · part paid" (half pay or pay steps)."""
+    if r.is_lop or (lt is not None and lt.pay == "unpaid" and not any(s > 0 for _, s in lt.pay_tiers)):
+        return " · unpaid"
+    return " · part paid" if lt is not None and lt.pays_less else ""
+
+
 def _day(d) -> str:
     """"14 Jun" this year, "14 Jun 2034" otherwise."""
     from datetime import date
@@ -58,6 +65,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
         return (col != user.id) if team is None else col.in_(sorted(team - {user.id}) or [-1])
 
     if has_permission(user.role, TEAM_LEAVE_APPROVE):
+        from app.services import leave_types
+        cat = leave_types.catalog(db)              # 38 A: the type's name (a hidden one: "Leave" to non-approvers)
         statuses = ("pending", "pending_hr") if hr else ("pending",)
         for r in (db.query(LeaveRequest).options(joinedload(LeaveRequest.employee))
                   .filter(LeaveRequest.status.in_(statuses), theirs(LeaveRequest.employee_id))
@@ -67,9 +76,9 @@ def items_for(db: Session, user: Employee) -> list[dict]:
             days = f"{r.days_requested:g} day(s)" if r.days_requested else f"{r.hours or 0:g} h"
             when = (f"{_day(r.start_date)}" if r.start_date == r.end_date else f"{_day(r.start_date)} – {_day(r.end_date)}")
             out.append({"kind": "leave", "id": r.id, "title": f"Leave: {r.employee.name if r.employee else ''}",
-                        "subtitle": f"{r.leave_type.replace('_', ' ')} · {days} · {when}"
+                        "subtitle": f"{leave_types.label_for(db, r.leave_type, user, r.employee_id, cat=cat)} · {days} · {when}"
                                     + (" · needs HR" if r.status == "pending_hr" else "")
-                                    + (" · unpaid" if r.is_lop else ""),
+                                    + _leave_pay_note(r, cat.get(r.leave_type)),
                         "employee": _emp(r.employee), "created_at": _iso(r.created_at), "overdue": _overdue(r.created_at),
                         "link": "/leaves", "actions": _decide("leave", "PUT", f"/api/leaves/{r.id}", True)})
 
@@ -355,17 +364,27 @@ def search(db: Session, user: Employee, q: str) -> dict:
     from app.services.candidates import _bare
     digits = "".join(ch for ch in q if ch.isdigit())
     phone_like = f"%{digits}%" if len(digits) >= 4 else None      # "98444" finds "+91 98444 12345"
-    emp_q = db.query(Employee).filter(Employee.is_active == True,  # noqa: E712
-                                      or_(Employee.name.ilike(like), Employee.employee_code.ilike(like),
-                                          Employee.email.ilike(like), Employee.phone.ilike(like),
-                                          *([_bare(Employee.phone).like(phone_like)] if phone_like else []),
-                                          Employee.designation.ilike(like)))
-    rows = emp_q.order_by(Employee.name).limit(8).all()
+    from sqlalchemy import and_
+
+    from app.services import field_security
     hr = user.role == "admin"
     team = set()
     if user.role == "manager":
         from app.services import timesheet_service
         team = set(timesheet_service.scope_ids(user, db) or [])
+    # the code, e-mail and phone are searched only where the viewer may see them (no guessing digit by digit)
+    contact = or_(Employee.employee_code.ilike(like), Employee.email.ilike(like))
+    if not hr:
+        contact = and_(contact, Employee.id.in_([user.id, *team]))
+    phone = or_(Employee.phone.ilike(like), *([_bare(Employee.phone).like(phone_like)] if phone_like else []))
+    if not field_security.can_see(db, user, "phone"):
+        shown = or_(Employee.id == user.id, Employee.directory_show_phone == True)  # noqa: E712
+        if user.role in ("manager", "admin"):
+            shown = or_(shown, Employee.reporting_manager_id == user.id)
+        phone = and_(phone, shown)
+    emp_q = db.query(Employee).filter(Employee.is_active == True,  # noqa: E712
+                                      or_(Employee.name.ilike(like), Employee.designation.ilike(like), contact, phone))
+    rows = emp_q.order_by(Employee.name).limit(8).all()
     employees = []
     for e in rows:
         full = hr or e.id in team or e.id == user.id

@@ -17,10 +17,12 @@ import secrets
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
 from app.models.profile_change import GROUPS, ProfileChangeRequest
+from app.services import field_security
 
 FILES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "stored_documents", "profile")
 MAX_FILE = 8 * 1024 * 1024
@@ -141,6 +143,18 @@ def _clean(db: Session, emp: Employee, group: str, v: dict) -> dict:
     raise _err("group", "Choose what to change")
 
 
+def _plain(new: dict, note: str | None) -> None:
+    """Names as on an ID (no < >), and no text a spreadsheet would run as a formula (phones start with +)."""
+    from app.schemas.employee import check_person_name, check_plain
+    for k, v in {**new, "note": note}.items():
+        if not isinstance(v, str) or k == "phone":
+            continue
+        try:
+            (check_person_name if k == "name" else check_plain)(v)
+        except ValueError as e:
+            raise _err(k, str(e)) from None
+
+
 def _store(prefix: str, filename: str, data: bytes) -> dict:
     if len(data) > MAX_FILE:
         raise HTTPException(413, "The file is over 8 MB. Take the photo again, or send a smaller PDF.")
@@ -179,6 +193,7 @@ def request(db: Session, emp: Employee, group: str, values: dict, note: str | No
                                                 ProfileChangeRequest.status == "pending").first():
         raise HTTPException(409, f"A change of your {LABELS[group].lower()} is already waiting for HR: cancel it first")
     new = _clean(db, emp, group, values)
+    _plain(new, note)
     if group in PROOF_NEEDED and not (proof and proof[1]):
         raise _err("proof", "A cancelled cheque or passbook photo" if group == "bank" else "A photo of your ID or the gazette")
     f = _store(f"e{emp.id}-{group}", proof[0], proof[1]) if proof and proof[1] else None
@@ -187,8 +202,13 @@ def request(db: Session, emp: Employee, group: str, values: dict, note: str | No
                              proof_stored=f["stored"] if f else None, proof_name=f["name"] if f else None,
                              proof_type=f["type"] if f else None)
     db.add(r)
-    db.commit()
-    _tell(db, _hr_ids(db, emp.id), "Profile change to approve", f"{emp.name}: {LABELS[group]}", "/profile-changes", emp.id)
+    try:
+        db.commit()
+    except IntegrityError:                                # another tab asked at the same moment
+        db.rollback()
+        raise HTTPException(409, f"A change of your {LABELS[group].lower()} is already waiting for HR: cancel it first")
+    from app.services import org_scope            # only HR covering them; bank details: HR with pay access
+    _tell(db, org_scope.hr_covering(db, emp, area="pay" if group == "bank" else None), "Profile change to approve", f"{emp.name}: {LABELS[group]}", "/profile-changes", emp.id)
     return r
 
 
@@ -344,7 +364,8 @@ def _card(e: Employee, viewer: Employee, managers: dict, sites: dict | None = No
             "location_id": e.location_id, "site": (sites or {}).get(e.location_id), "manager": {"id": m.id, "name": m.name} if m else None,
             "manager_id": e.reporting_manager_id, "employee_code": e.employee_code,
             "email": e.email if e.has_email else None,
-            "phone": e.phone if (hr or e.directory_show_phone or e.id == viewer.id) else None,
+            "phone": e.phone if (hr or e.directory_show_phone or e.id == viewer.id
+                                 or field_security.manager_sees_phone(viewer, e)) else None,
             "initials": "".join(p[0] for p in (e.name or "?").split()[:2]).upper()}
 
 
@@ -366,6 +387,7 @@ def directory(db: Session, viewer: Employee, q: str | None = None, department: s
 
 
 DIRECTORY_PAGE_MAX = 200
+DIRECTORY_PAGE_LAST = 100_000      # the highest page asked for (offset stays in range)
 
 
 def directory_page(db: Session, viewer: Employee, q: str | None = None, department: str | None = None,
@@ -375,7 +397,7 @@ def directory_page(db: Session, viewer: Employee, q: str | None = None, departme
     from sqlalchemy import or_
 
     from app.models.location import Location
-    page = max(1, int(page or 1))
+    page = max(1, min(DIRECTORY_PAGE_LAST, int(page or 1)))
     page_size = max(1, min(DIRECTORY_PAGE_MAX, int(page_size or 60)))
     rows = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
     if department:

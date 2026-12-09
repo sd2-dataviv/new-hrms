@@ -594,10 +594,17 @@ def test_a_saved_definition_is_checked_again_on_every_run(db):
 
 # ─────────────────────────────────────────────────────────────── schedules
 
+def ours(db):
+    """2026-12-08: scheduled reports go only to employees or the company's domains; x.test is ours here."""
+    from app.services import login_security
+    login_security.save_policy(db, {"allowed_domains": ["x.test"]})
+
+
 @pytest.fixture
-def mail(monkeypatch):
+def mail(db, monkeypatch):
     from app.core.config import settings
     from app.services import alert_service
+    ours(db)
     sent = []
     monkeypatch.setattr(settings, "SMTP_USER", "reports@x.test")
     monkeypatch.setattr(settings, "SMTP_PASSWORD", "not-a-real-one")
@@ -643,6 +650,7 @@ def test_weekly_and_monthly_schedules(db, mail):
 
 
 def test_without_smtp_the_file_is_kept_to_download(db, monkeypatch):
+    ours(db)
     from app.core.config import settings
     from app.services import alert_service
     monkeypatch.setattr(settings, "SMTP_USER", "")
@@ -721,6 +729,7 @@ def test_the_endpoints(db, fake_fs):
     from app.core.dependencies import get_current_user
     from app.routers import report_builder as router
     s = sample(db)
+    ours(db)
     who = {"user": s.hr}
     api = FastAPI()
     api.include_router(router.router, prefix="/api")

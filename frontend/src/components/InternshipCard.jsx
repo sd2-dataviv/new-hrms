@@ -127,7 +127,7 @@ export const endDateRule = (start, extra = {}) => ({
   ...extra,
 })
 export const STIPEND_RULE = { number: true, minNum: 0, maxNum: STIPEND_MAX }
-const STIPEND_TEXT = 'A number, 0 or more. Leave it empty for unpaid.'
+const STIPEND_TEXT = 'A number, 0 or more (0 = unpaid).'
 
 const EMPTY_START = {
   employee_id: '', track: 'intern', start_date: '', end_date: '', mentor_id: '', stipend: '',
@@ -194,7 +194,8 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
       ...(form.start_date ? { start_date: form.start_date } : {}),
       ...(form.end_date ? { end_date: form.end_date } : {}),
       ...(form.mentor_id ? { mentor_id: Number(form.mentor_id) } : {}),
-      stipend: stipend || null,
+      // empty keeps any pay they have now; 0 is unpaid
+      stipend: String(form.stipend ?? '').trim() === '' ? null : (stipend || 0),
       ...(Object.values(college).some(Boolean) ? { college } : {}),
       college_reports: !!form.college_reports,
       ...(form.track === 'apprentice' ? { trade: form.trade.trim() || null, contract_no: form.contract_no.trim() || null } : {}),
@@ -264,7 +265,8 @@ export function StartInternship({ employeeId, name, idPrefix = 'is', onDone, onC
           <input id={`${p}-stipend`} type="number" inputMode="decimal" min={0} max={STIPEND_MAX} step="any" className="input min-h-11 sm:min-h-0" value={form.stipend}
             placeholder="Unpaid" onChange={set('stipend')} data-testid={`${p}-stipend`}
             aria-invalid={errors.stipend ? true : undefined} aria-describedby={errors.stipend ? `${p}-stipend-error` : `${p}-stipend-hint`} />
-          {!errors.stipend && unpaid && <p id={`${p}-stipend-hint`} className="text-xs text-amber-700 mt-1" data-testid={`${p}-unpaid-hint`}>Unpaid: no payslip is made.</p>}
+          {!errors.stipend && unpaid && <p id={`${p}-stipend-hint`} className="text-xs text-amber-700 mt-1" data-testid={`${p}-unpaid-hint`}>
+            {String(form.stipend ?? '').trim() === '' ? 'Empty: no stipend; any pay they have now stays. Enter 0 for unpaid.' : 'Unpaid: no payslip is made.'}</p>}
           {msg('stipend')}
         </div>
         {!fixed && form.track === 'apprentice' && (

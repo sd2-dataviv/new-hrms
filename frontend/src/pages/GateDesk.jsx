@@ -11,7 +11,7 @@ import { splitErrors } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
 import { checkForm, focusFirstError } from '../services/validate'
 import { useI18n } from '../i18n'
-import { PassRow, VisitorRow, MaterialRow } from './Gate'
+import { PassRow, VisitorRow, MaterialRow, phoneProblem } from './Gate'
 
 /* Roadmap 33: the guard's gate desk, phone / tablet first. /gate/desk
  *   today's gate passes (Out / In), visitors (register and tell the host, an invited one's code, let in with the
@@ -89,7 +89,7 @@ function Register({ site }) {
     onSuccess: () => { toast.success(t('gate.desk.saved')); setF(blank); setHost(null); setPhoto(null); setErrors({}); qc.invalidateQueries({ queryKey: ['gate-desk', site] }) },
     onError: (e) => { const r = splitErrors(e, [...Object.keys(blank), 'host_id', 'photo'], 'Could not register the visitor'); setErrors(r.fields); toast.error(r.toast); focusFirstError() },
   })
-  // services/gate.py _visitor_fields: name 2-100, phone 7+ digits, 1-50 people; photo JPG / PNG / WebP under 5 MB
+  // services/gate.py _visitor_fields: name 2-100, phone 7-15 digits, ID 4 letters or digits, 1-50 people; photo JPG / PNG / WebP under 5 MB
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(f, {
@@ -97,7 +97,8 @@ function Register({ site }) {
       phone: { max: 20 }, company: { max: 120 }, purpose: { max: 200 }, vehicle: { max: 20 }, id_last4: { max: 4 },
       people: { label: t('gate.v.people'), integer: true, minNum: 1, maxNum: 50 },
     })
-    if (!errs.phone && f.phone && f.phone.replace(/\D/g, '').length < 7) errs.phone = 'A phone number, or leave it empty'
+    if (!errs.phone && phoneProblem(f.phone)) errs.phone = phoneProblem(f.phone)
+    if (!errs.id_last4 && f.id_last4 && f.id_last4.replace(/[^A-Za-z0-9]/g, '').length < 4) errs.id_last4 = 'The last 4 letters or digits of the ID, or leave it empty'
     if (!host) errs.host_id = 'Choose who they are meeting'
     if (photo && photo.size > 5 * 1024 * 1024) errs.photo = 'The photo is over 5 MB'
     else if (photo && !/^image\/(jpeg|png|webp)$/.test(photo.type)) errs.photo = 'A JPG, PNG or WebP photo'
@@ -244,7 +245,7 @@ export default function GateDesk() {
           <RefreshCw size={15} className={desk.isFetching ? 'animate-spin' : ''} aria-hidden="true" /> {t('gate.desk.refresh')}
         </button>
       </div>
-      {desk.isLoading || !d ? <LoadingSpinner /> : desk.isError ? <LoadError error={desk.error} onRetry={desk.refetch} /> : (
+      {desk.isError && !d ? <LoadError error={desk.error} onRetry={desk.refetch} retrying={desk.isFetching} testId="gate-desk-error" /> : desk.isLoading || !d ? <LoadingSpinner /> : (
         <>
           <section className="card p-4 border-s-4 border-red-400" aria-labelledby="gd-inside-h" data-testid="gate-inside">
             <h2 id="gd-inside-h" className="font-semibold text-slate-900 flex items-center gap-2"><Siren size={16} className="text-red-600" aria-hidden="true" /> {t('gate.desk.inside')}</h2>

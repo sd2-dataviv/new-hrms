@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class LeaveRequestCreate(BaseModel):
@@ -15,12 +15,17 @@ class LeaveRequestCreate(BaseModel):
     # A short leave ("short"): the hours off on that one day
     start_time: Optional[time] = None
     end_time: Optional[time] = None
+    # 38 C: the event's day (delivery, death ...), the shorter entitlement, HR going past a rule
+    event_date: Optional[date] = None
+    reduced_reason: Optional[Literal["third_child", "adoption", "commissioning"]] = None
+    override_reason: Optional[str] = Field(None, max_length=300)
 
     @field_validator("leave_type")
     @classmethod
     def validate_leave_type(cls, v: str) -> str:
-        if v not in ("sick", "casual", "earned", "comp_off", "short", "wfh"):
-            raise ValueError("leave_type must be sick, casual, earned, comp_off, short or wfh")
+        v = (v or "").strip().lower()          # 38 A: the router checks it against the leave types
+        if not v or len(v) > 20:
+            raise ValueError("Pick a leave type")
         return v
 
     @field_validator("end_date")
@@ -72,6 +77,9 @@ class LeaveRequestResponse(BaseModel):
     cancelled_by: Optional[int] = None     # 37 A1
     cancelled_at: Optional[datetime] = None
     cancel_note: Optional[str] = None
+    event_date: Optional[date] = None      # 38 C
+    reduced_reason: Optional[str] = None
+    eligibility: Optional[dict] = None     # {"warnings": [...], "override": {...}}
     created_at: datetime
 
     model_config = {"from_attributes": True}

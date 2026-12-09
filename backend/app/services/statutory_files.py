@@ -175,11 +175,29 @@ CODES = {"present": "P", "late": "P(L)", "half_day": "HD", "absent": "A", "weeke
          "wfh": "P(WFH)"}
 
 
+def _leave_code(mark) -> str:
+    """38 B: a leave day's register code: the type's muster code, else LV."""
+    return getattr(mark, "muster", None) or CODES.get(str(mark)) or "LV"
+
+
 def muster_code(st: attendance_status.DayStatus) -> str:
     code = CODES.get(st.status, "")
+    if st.leave and st.status == st.leave and str(st.leave) != attendance_status.UNPAID_LEAVE:
+        code = _leave_code(st.leave)
+        if getattr(st.leave, "lop", 0):                  # a half-paid last LOP day
+            code = f"{code}½/LOP½"
     if st.half_leave and st.leave:
-        code = f"{CODES.get(st.leave, 'LV')}½" + (f"/{CODES.get(st.status, '')}" if st.status in CODES else "")
+        code = f"{_leave_code(st.leave)}½" + (f"/{CODES.get(st.status, '')}" if st.status in CODES else "")
     return code
+
+
+def muster_present(st: attendance_status.DayStatus) -> float:
+    """Days present from the status (not the code's text): 1 at work or WFH, 0.5 a half day or a half leave worked."""
+    if st.status in ("present", "late"):
+        return 0.5 if st.half_leave else 1.0
+    if st.status == attendance_status.WFH:
+        return 1.0
+    return 0.5 if st.status == "half_day" else 0.0
 
 
 def registers(db: Session, year: int, month: int, entity_id: int | None = None) -> bytes:
@@ -192,10 +210,11 @@ def registers(db: Session, year: int, month: int, entity_id: int | None = None) 
                  if india_compliance.is_indian(org_scope.entity_of(db, e))]
     days = [first.replace(day=d) for d in range(1, last.day + 1)]
     muster = []
+    every = attendance_status.statuses_for_range_many(db, employees, first, last) if employees else {}
     for e in employees:
-        statuses = attendance_status.statuses_for_range(db, e, first, last)
+        statuses = every.get(e.id, {})
         codes = [muster_code(statuses[d][0]) if d in statuses else "" for d in days]
-        present = sum(1 for c in codes if c.startswith("P")) + 0.5 * sum(1 for c in codes if c == "HD")
+        present = sum(muster_present(statuses[d][0]) for d in days if d in statuses)
         muster.append([e.id, e.name, e.designation or "", *codes, present])
     book.sheet("Muster roll", ["Emp ID", "Name", "Designation", *[f"{d.day:02d}" for d in days], "Days present"],
                muster, note=f"Muster roll, {first:%B %Y}. P present, P(L) late, HD half day, A absent, WO weekly off, "

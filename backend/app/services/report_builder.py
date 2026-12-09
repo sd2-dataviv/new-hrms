@@ -56,7 +56,7 @@ from app.models.attendance import AttendanceLog, AttendancePunch
 from app.models.employee import Employee
 from app.models.expense import CLAIM_STATUSES, ExpenseClaim
 from app.models.helpdesk import ACTIVE as TICKET_ACTIVE, PRIORITIES, STATUSES as TICKET_STATUSES, HelpCategory, HelpTicket
-from app.models.leave import LEAVE_STATUSES, LEAVE_TYPES, LeaveRequest
+from app.models.leave import LEAVE_STATUSES, LeaveRequest
 from app.models.location import Location
 from app.models.org import LegalEntity
 from app.models.payroll import PayrollRecord
@@ -293,7 +293,7 @@ def _leave() -> Dataset:
     R = LeaveRequest
     g = "Leave"
     fields = _person_fields() + [
-        Field("leave_type", "Leave type", "text", lambda c: R.leave_type, g, options=LEAVE_TYPES),
+        Field("leave_type", "Leave type", "text", lambda c: R.leave_type, g, dynamic="leave_type"),   # 38 A
         Field("status", "Status", "text", lambda c: R.status, g, options=LEAVE_STATUSES),
         Field("start_date", "From", "date", lambda c: R.start_date, g),
         Field("end_date", "To", "date", lambda c: R.end_date, g),
@@ -1213,11 +1213,14 @@ def _options(db: Session, kind: str) -> list[str]:
         return sorted({r[0] for r in q})
     if kind == "site":
         return sorted(r[0] for r in db.query(Location.name).filter(Location.is_active == True))  # noqa: E712
+    if kind == "leave_type":
+        from app.services import leave_types
+        return list(leave_types.catalog(db))
     return sorted(r[0] for r in db.query(LegalEntity.name).filter(LegalEntity.is_active == True))  # noqa: E712
 
 
 def catalogue_view(db: Session, viewer: Employee) -> dict:
-    dyn = {k: _options(db, k) for k in ("department", "site", "entity")}
+    dyn = {k: _options(db, k) for k in ("department", "site", "entity", "leave_type")}
     out = []
     for ds in CATALOGUE.values():
         why = dataset_allowed(viewer, ds, not can_run_any(viewer))
@@ -1459,11 +1462,34 @@ def share_report(db: Session, viewer: Employee, r: SavedReport, employee_ids: li
     return r
 
 
+def may_email_files(user) -> bool:
+    """2026-12-08 sweep: e-mailing a report file is a download: a custom HR role needs its download switch."""
+    from app.core.permissions import has_switch
+    return hr_role_of(user) != "custom" or has_switch(user, "download")
+
+
+def outside_recipients(db: Session, emails: list[str]) -> list[str]:
+    """The addresses that are neither an active employee's e-mail nor on the company's official domains
+    (Sign-in security; none set: employees' e-mails only)."""
+    from app.models.employee import NO_EMAIL_DOMAIN
+    from app.services.login_security import allowed_domains, domain_of
+    if not emails:
+        return []
+    domains = allowed_domains(db)
+    low = {e.lower() for e in emails}
+    known = {(x or "").lower() for (x,) in db.query(Employee.email).execution_options(skip_scope=True)
+             .filter(func.lower(Employee.email).in_(low), Employee.is_active == True)}  # noqa: E712
+    return [e for e in emails if domain_of(e) == NO_EMAIL_DOMAIN
+            or (e.lower() not in known and domain_of(e) not in domains)]
+
+
 def schedule_report(db: Session, viewer: Employee, r: SavedReport, *, frequency, at=None, recipients=None,
                     fmt="xlsx", now: datetime | None = None, recipient_ids=None) -> SavedReport:
     _own(viewer, r)
     if frequency not in FREQUENCIES:
         raise _err(["frequency"], "Pick none, daily, weekly or monthly")
+    if frequency != "none" and not may_email_files(viewer):
+        raise HTTPException(403, "Your HR role does not let you download files, so it can't schedule reports to be sent")
     if frequency == "none":
         r.schedule, r.schedule_time, r.recipients, r.recipient_ids = "none", None, [], None
         db.commit()
@@ -1476,12 +1502,21 @@ def schedule_report(db: Session, viewer: Employee, r: SavedReport, *, frequency,
     if fmt not in ("xlsx", "csv", "pdf"):
         errors.append((["format"], "Excel, CSV or PDF"))
     rec = [x.strip() for x in (recipients or []) if isinstance(x, str) and x.strip()]
+    ids = list(dict.fromkeys(i for i in (recipient_ids or []) if isinstance(i, int) and not isinstance(i, bool)))
+    if len(rec) > MAX_RECIPIENTS or len(ids) > MAX_RECIPIENTS:
+        raise _errs([(["recipients"] if len(rec) > MAX_RECIPIENTS else ["recipient_ids"],
+                      f"At most {MAX_RECIPIENTS} addresses and {MAX_RECIPIENTS} people")])
     bad = [x for x in rec if not EMAIL.match(x)]
     if bad:
         errors.append((["recipients"], f"Not an e-mail address: {', '.join(bad[:5])}"))
-    ids = list(dict.fromkeys(i for i in (recipient_ids or []) if isinstance(i, int) and not isinstance(i, bool)))
+    outside = outside_recipients(db, [x for x in rec if x not in bad])
+    if outside:
+        errors.append((["recipients"], "Only employees' e-mails or the company's own domains: "
+                                       f"{', '.join(outside[:5])}"))
     if ids:
-        people = {e.id: e for e in db.query(Employee).execution_options(skip_scope=True).filter(Employee.id.in_(ids))}
+        sane = [i for i in ids if 0 < i <= 2_147_483_647]
+        people = {e.id: e for e in db.query(Employee).execution_options(skip_scope=True)
+                  .filter(Employee.id.in_(sane or [-1]))}
         # 35 A: each person gets the report run as them (their own rows), so it must be open to them
         cant = [people[i].name if i in people else str(i) for i in ids
                 if i not in people or not people[i].is_active or not can_open(people[i], r)]
@@ -1489,10 +1524,6 @@ def schedule_report(db: Session, viewer: Employee, r: SavedReport, *, frequency,
             errors.append((["recipient_ids"], f"Share the report with them first: {', '.join(cant[:5])}"))
     if not rec and not ids:
         errors.append((["recipients"], "Add at least one e-mail address or person"))
-    if len(rec) > MAX_RECIPIENTS:
-        errors.append((["recipients"], f"At most {MAX_RECIPIENTS} addresses"))
-    if len(ids) > MAX_RECIPIENTS:
-        errors.append((["recipient_ids"], f"At most {MAX_RECIPIENTS} people"))
     if errors:
         raise _errs(errors)
     r.schedule, r.schedule_time, r.schedule_format = frequency, at, fmt
@@ -1570,6 +1601,11 @@ def send_scheduled(db: Session, r: SavedReport, now_local: datetime) -> ReportBu
     if owner is None or not owner.is_active or not can_run_any(owner):
         return log_run(db, viewer_id=None, report=r, dataset=dataset, fmt=fmt, res=None, scheduled=True,
                        status="failed", error="The report's owner can no longer run reports", recipients=recipients)
+    if recipients and not may_email_files(owner):
+        return log_run(db, viewer_id=None, report=r, dataset=dataset, fmt=fmt, res=None, scheduled=True,
+                       status="failed", error="The report's owner may not download files any more", recipients=recipients)
+    outside = outside_recipients(db, recipients)
+    recipients = [x for x in recipients if x not in outside]
     try:
         res = execute(db, owner, r.definition, report=r, today=now_local.date())
     except HTTPException as err:
@@ -1595,6 +1631,8 @@ def send_scheduled(db: Session, r: SavedReport, now_local: datetime) -> ReportBu
                 error = f"Not delivered to: {', '.join(x for x in recipients if x not in sent)}"
         else:
             status, error = "failed", "The e-mail could not be sent (see the server log)"
+    if outside:
+        error = (f"{error}; " if error else "") + f"Not sent outside the company: {', '.join(outside[:5])}"
     return log_run(db, viewer_id=None, report=r, dataset=dataset, fmt=fmt, res=res, scheduled=True, status=status,
                    error=error, recipients=recipients, filename=filename, content=content)
 

@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Building2, CheckCircle2, Loader2, MapPin, Send, X } from 'lucide-react'
 import api from '../services/api'
+import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
@@ -154,7 +155,7 @@ export default function AgencyLink() {
         <Shell>
           <div className="card p-5 border-amber-200 bg-amber-50/60 space-y-2" role="alert" data-testid="agency-link-gone">
             <p className="flex items-start gap-2 text-lg font-medium text-amber-900"><AlertTriangle size={20} className="mt-1 shrink-0" aria-hidden="true" />
-              {s === 410 ? 'This link was replaced. Ask the company for the new one.' : 'This link is not valid. Check that you copied all of it, or ask the company for a new one.'}</p>
+              {s === 410 ? errorText(q.error, 'This link no longer works. Ask the company for a new one.') : 'This link is not valid. Check that you copied all of it, or ask the company for a new one.'}</p>
           </div>
         </Shell>
       )

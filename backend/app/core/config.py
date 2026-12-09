@@ -295,3 +295,22 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# CORS: these origins (main.py) and CORS_ORIGIN_REGEX
+CORS_FIXED_ORIGINS = ("http://192.168.0.84:5175", "http://localhost:5175", "http://localhost:5173",
+                      "http://localhost:5174")
+
+
+def trusted_origin(value: str | None) -> str | None:
+    """2026-12-08 sweep: scheme://host[:port] of an Origin / Referer / request address, only when CORS lets
+    that origin in (the list above or CORS_ORIGIN_REGEX); else None. Links are made only from these."""
+    m = re.match(r"^(https?://[^/?#\s]+)", (value or "").strip())
+    origin = m.group(1).rstrip("/") if m else ""
+    if not origin or "@" in origin:
+        return None
+    if origin in CORS_FIXED_ORIGINS:
+        return origin
+    try:
+        return origin if settings.CORS_ORIGIN_REGEX and re.fullmatch(settings.CORS_ORIGIN_REGEX, origin) else None
+    except re.error:
+        return None

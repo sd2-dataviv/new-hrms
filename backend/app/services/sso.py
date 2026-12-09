@@ -295,9 +295,13 @@ def email_of(provider: SsoProvider, claims: dict) -> str:
     email = (email or "").strip().lower()
     if "@" not in email:
         raise SsoError("no_email", "Your identity provider did not share your work email address. Ask HR.", 403)
-    verified = claims.get("email_verified")
-    if verified is not None and str(verified).lower() not in ("true", "1"):
-        raise SsoError("email_not_verified", "Your work email is not verified with your identity provider.", 403)
+    # When the provider sends it, it must say verified. Entra never sends email_verified: its optional
+    # xms_edov (the email's domain is verified by its owner) is checked when present. Google, Okta and
+    # most generic providers send email_verified.
+    for claim in ("email_verified", "xms_edov"):
+        verified = claims.get(claim)
+        if verified is not None and str(verified).lower() not in ("true", "1"):
+            raise SsoError("email_not_verified", "Your work email is not verified with your identity provider.", 403)
     return email
 
 
@@ -339,11 +343,20 @@ def finish(db: Session, code: str, state: str, browser: str | None = None) -> tu
     if not domain_allowed(provider, email):
         raise _with(SsoError("domain_not_allowed", f"Sign-in with {provider.name} is not set up for "
                                                    f"@{email.rsplit('@', 1)[-1]} addresses. Ask HR.", 403), audit)
-    emp = find_employee(db, email)
+    # 2026-12-08 sweep: the provider's account (sub) is pinned to the employee it first signed in as; the
+    # email finds the employee only the first time, and an employee already linked to another account
+    # of this provider is refused (an email changed at the provider can't take over someone else)
+    subject = str(claims["sub"])[:255]
+    ident = db.query(SsoIdentity).filter_by(provider_id=provider.id, subject=subject).first()
+    emp = db.get(Employee, ident.employee_id) if ident is not None else find_employee(db, email)
     if emp is None:
         raise _with(SsoError("unknown_email", f"There is no employee with the work email {email}. Ask HR to add "
                                               "you, or to put this email on your record.", 403), audit)
     audit["employee_id"] = emp.id
+    if ident is None and db.query(SsoIdentity.id).filter(SsoIdentity.provider_id == provider.id,
+                                                         SsoIdentity.employee_id == emp.id).first() is not None:
+        raise _with(SsoError("already_linked", f"This work email is linked to another {provider.name} account. "
+                                               "Ask HR.", 403), audit, emp)
     if not emp.is_active:
         raise _with(SsoError("inactive", "Your account is not active. Ask HR.", 403), audit, emp)
     if sign_in_blocked(db, emp):
@@ -353,11 +366,10 @@ def finish(db: Session, code: str, state: str, browser: str | None = None) -> tu
     blocked = portal_access_error(emp)
     if blocked:
         raise _with(SsoError("portal_access", blocked, 403), audit, emp)
-    ident = db.query(SsoIdentity).filter_by(provider_id=provider.id, subject=str(claims["sub"])).first()
     if ident is None:
-        ident = SsoIdentity(provider_id=provider.id, subject=str(claims["sub"])[:255], employee_id=emp.id)
+        ident = SsoIdentity(provider_id=provider.id, subject=subject, employee_id=emp.id)
         db.add(ident)
-    ident.employee_id, ident.email, ident.last_login_at = emp.id, email, now
+    ident.email, ident.last_login_at = email, now
     db.commit()
     return emp, provider, st.next_path or "/dashboard", audit
 

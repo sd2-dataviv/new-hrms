@@ -8,6 +8,7 @@ import { errorText } from '../services/errors'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
+import { splitErrors } from '../components/expenseCommon'
 import { useI18n, LanguagePicker } from '../i18n'
 import { useGeolocation } from './Punch'
 import { FieldMap, useFieldMe, useBackgroundState } from '../components/fieldCommon'
@@ -299,6 +300,7 @@ function Mileage({ me }) {
   const [day, setDay] = useState(me.today)
   const [km, setKm] = useState('')
   const [vehicle, setVehicle] = useState('')
+  const [errs, setErrs] = useState({})
   const q = useQuery({ queryKey: ['field-mileage', day], queryFn: () => api.get('/api/field/mileage', { params: { day } }).then((r) => r.data), enabled: !!day })
   const m = q.data
   const kmValue = km !== '' ? km : (m ? String(m.suggest_km || '') : '')
@@ -308,10 +310,17 @@ function Mileage({ me }) {
     onSuccess: (r) => {
       toast.success(t('field.km.added', { title: r.title }), { duration: 6000 })
       setKm('')
+      setErrs({})
       qc.invalidateQueries({ queryKey: ['field-mileage'] })
       qc.invalidateQueries({ queryKey: ['expense-claims'] })
     },
-    onError: (e) => toast.error(errorText(e, 'Could not add the distance'), { duration: 6000 }),
+    onError: (e) => {
+      // a limit the server checks (the GPS trail's unclaimed km, the day) shows under its field
+      const r = splitErrors(e, ['km', 'day'], 'Could not add the distance')
+      setErrs(r.fields)
+      if (r.fields.km || r.fields.day) document.getElementById(r.fields.km ? 'fk-km' : 'fk-day')?.focus()
+      else toast.error(r.toast, { duration: 6000 })
+    },
   })
   if (m && m.enabled === false) return null
   return (
@@ -320,9 +329,14 @@ function Mileage({ me }) {
       {m && <p className="text-sm text-slate-700">{t('field.km.text', { km: m.km, claimed: m.claimed_km })}</p>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
         <div><label htmlFor="fk-day" className="label">{t('field.km.day')}</label>
-          <input id="fk-day" type="date" className="input" value={day} max={me.today} aria-invalid={day > me.today ? true : undefined} onChange={(e) => { setDay(e.target.value); setKm('') }} /></div>
+          <input id="fk-day" type="date" className="input" value={day} max={me.today} aria-invalid={day > me.today || errs.day ? true : undefined}
+            aria-describedby={errs.day ? 'fk-day-error' : undefined} onChange={(e) => { setDay(e.target.value); setKm(''); setErrs({}) }} />
+          {errs.day && <p id="fk-day-error" className="field-error" role="alert">{errs.day}</p>}</div>
         <div><label htmlFor="fk-km" className="label">{t('field.km.km')}</label>
-          <input id="fk-km" type="number" inputMode="decimal" min={0.1} max={5000} step="any" dir="ltr" className="input" value={kmValue} onChange={(e) => setKm(e.target.value)} /></div>
+          <input id="fk-km" type="number" inputMode="decimal" min={0.1} max={5000} step="any" dir="ltr" className="input" value={kmValue}
+            aria-invalid={errs.km ? true : undefined} aria-describedby={errs.km ? 'fk-km-error' : undefined}
+            onChange={(e) => { setKm(e.target.value); setErrs((x) => ({ ...x, km: undefined })) }} />
+          {errs.km && <p id="fk-km-error" className="field-error" role="alert">{errs.km}</p>}</div>
         <div><label htmlFor="fk-vehicle" className="label">{t('field.km.vehicle')}</label>
           <select id="fk-vehicle" className="input" value={veh} onChange={(e) => setVehicle(e.target.value)}>
             <option value="car">{t('field.km.car')}</option>

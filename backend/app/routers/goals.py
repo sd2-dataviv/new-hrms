@@ -10,8 +10,8 @@ Access model mirrors tasks:
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status as http_status
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session, joinedload
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
+from sqlalchemy.orm import Session, joinedload, load_only
 
 from app.core.database import get_db
 from app.core.dependencies import (
@@ -30,16 +30,33 @@ from app.services.notification_service import notify
 router = APIRouter(prefix="/goals", tags=["Goals & KPIs"])
 
 
+def _title(v: str | None) -> str | None:
+    if v is not None and not v.strip():
+        raise ValueError("Write the goal")
+    return v.strip() if v is not None else v
+
+
 class GoalCreate(BaseModel):
-    employee_id: int
+    employee_id: StrictInt
     title: str = Field(min_length=1, max_length=200)
-    description: str | None = None
+    description: str | None = Field(None, max_length=5000)
     category: str = "performance"
     target_value: float = 100.0
-    unit: str | None = None
+    unit: str | None = Field(None, max_length=30)
     weight: float = Field(default=1.0, gt=0, le=10)
     start_date: date | None = None
     due_date: date | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_words(cls, v):
+        return _title(v)
+
+    @model_validator(mode="after")
+    def dates(self):
+        if self.start_date and self.due_date and self.due_date < self.start_date:
+            raise ValueError("The due date is before the start date")
+        return self
 
 
 class ProgressUpdate(BaseModel):
@@ -47,12 +64,17 @@ class ProgressUpdate(BaseModel):
 
 
 class GoalUpdate(BaseModel):
-    title: str | None = None
-    description: str | None = None
-    target_value: float | None = None
+    title: str | None = Field(None, min_length=1, max_length=200)
+    description: str | None = Field(None, max_length=5000)
+    target_value: float | None = Field(None, gt=0)
     weight: float | None = Field(default=None, gt=0, le=10)
     due_date: date | None = None
     status: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_words(cls, v):
+        return _title(v)
 
 
 def _serialise(g: Goal, include_admin: bool = False) -> dict:
@@ -147,6 +169,12 @@ def update_progress(
         ensure_self_or_admin(goal.employee_id, current_user, db, request, "goal", allow_manager=True)
     if goal.status == "cancelled":
         raise HTTPException(status_code=400, detail="This goal has been cancelled")
+    if goal.objective_id is not None:          # an OKR key result: only a check-in on its objective moves it
+        raise HTTPException(status_code=409, detail="This is a key result: update it with a check-in on its objective")
+    if goal.status == "missed":
+        raise HTTPException(status_code=409, detail="This goal is closed as missed")
+    if goal.status == "achieved" and payload.current_value < goal.target_value:
+        raise HTTPException(status_code=409, detail="This goal is achieved: ask your manager to reopen it first")
 
     previous = goal.current_value
     goal.current_value = payload.current_value
@@ -179,7 +207,7 @@ def create_goal(
         raise HTTPException(status_code=400, detail="target_value must be greater than zero")
 
     employee = db.query(Employee).filter(Employee.id == payload.employee_id).first()
-    if not employee:
+    if not employee or not employee.is_active:
         raise HTTPException(status_code=404, detail="Employee not found")
     # Same containment as tasks: the permission allows assignment, the
     # reporting line decides to whom.
@@ -226,6 +254,9 @@ def edit_goal(
     if payload.status is not None and payload.status not in GOAL_STATUSES:
         raise HTTPException(status_code=400, detail=f"status must be one of {', '.join(GOAL_STATUSES)}")
 
+    if payload.due_date and goal.start_date and payload.due_date < goal.start_date:
+        raise HTTPException(status_code=422, detail=[{"loc": ["body", "due_date"], "type": "value_error",
+                                                      "msg": "The due date is before the start date"}])
     for field in ("title", "description", "target_value", "weight", "due_date", "status"):
         value = getattr(payload, field)
         if value is not None:
@@ -275,11 +306,13 @@ def all_goals(
     employee_id: int | None = None,
     category: str | None = None,
     goal_status: str | None = Query(None, alias="status"),
+    limit: int = Query(500, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(ANALYTICS_ORG_READ)),
 ):
-    """Organisation-wide goal register — admin only."""
-    q = db.query(Goal).options(joinedload(Goal.employee), joinedload(Goal.assigner))
+    """Organisation-wide goal register — admin only. One page of goals; the score covers them all."""
+    q = db.query(Goal)
     if employee_id is not None:
         q = q.filter(Goal.employee_id == employee_id)
     if category:
@@ -287,5 +320,7 @@ def all_goals(
     if goal_status:
         q = q.filter(Goal.status == goal_status)
 
-    goals = q.order_by(Goal.created_at.desc()).all()
-    return {"score": score(goals), "goals": [_serialise(g, True) for g in goals]}
+    goals = (q.options(joinedload(Goal.employee), joinedload(Goal.assigner))
+             .order_by(Goal.created_at.desc(), Goal.id.desc()).offset(offset).limit(limit).all())
+    every = q.options(load_only(Goal.weight, Goal.current_value, Goal.target_value, Goal.status, Goal.due_date)).all()
+    return {"score": score(every), "goals": [_serialise(g, True) for g in goals], "limit": limit, "offset": offset}

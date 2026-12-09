@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_pay_hr
+from app.core.params import Month, Year
 from app.models.employee import Employee
 from app.models.payout import BankFileLayout, PayoutBatch, PayoutLine
 from app.services import bank_files, payouts as svc
@@ -161,8 +162,10 @@ def paid(bid: int, payload: PaidIn, request: Request, db: Session = Depends(get_
 
 
 @router.post("/lines/{lid}/retry")
-def retry(lid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
-    return svc.batch_view(db, svc.retry_line(db, current_user, _line(db, lid), request), current_user)
+def retry(lid: int, request: Request, payload: Optional[ApproveIn] = None, db: Session = Depends(get_db),
+          current_user: Employee = Depends(require_pay_hr)):
+    p = payload or ApproveIn()
+    return svc.batch_view(db, svc.retry_line(db, current_user, _line(db, lid), p.code, p.method, request), current_user)
 
 
 @router.post("/lines/{lid}/paid-outside")
@@ -227,7 +230,7 @@ def test_account(payload: NoteIn | None = None, entity_id: Optional[int] = None,
 
 
 @router.get("/reconciliation")
-def reconciliation(year: int, month: int, entity_id: Optional[int] = None, db: Session = Depends(get_db),
+def reconciliation(year: Year, month: Month, entity_id: Optional[int] = None, db: Session = Depends(get_db),
                    _: Employee = Depends(require_pay_hr)):
     return svc.reconciliation(db, year, month, entity_id)
 

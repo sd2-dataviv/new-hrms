@@ -78,7 +78,7 @@ function Courses() {
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {q.data.map((c) => (
-                <tr key={c.id} className={c.is_active ? '' : 'opacity-60'} data-testid={`lrn-course-${c.id}`}>
+                <tr key={c.id} className={c.is_active ? '' : 'is-off'} data-testid={`lrn-course-${c.id}`}>
                   <td className="p-2"><Link to={`/learning/admin/courses/${c.id}`} className="font-medium text-brand-700 hover:underline">{c.title}</Link>
                     {c.required_before_work && <span className="ms-2 text-[11px] font-semibold text-red-700">Before work</span>}
                     {!c.is_active && <span className="ms-2 text-[11px] text-slate-500">Off</span>}
@@ -219,7 +219,7 @@ function Rules() {
       ) : (
         <ul className="space-y-2">
           {rules.data.map((r) => (
-            <li key={r.id} className={`card p-3 flex flex-wrap items-center gap-2 text-sm ${r.is_active ? '' : 'opacity-60'}`} data-testid={`lrn-rule-${r.id}`}>
+            <li key={r.id} className={`card p-3 flex flex-wrap items-center gap-2 text-sm ${r.is_active ? '' : 'is-off'}`} data-testid={`lrn-rule-${r.id}`}>
               <div className="flex-1 min-w-0">
                 <p className="font-medium [overflow-wrap:anywhere]">{r.course}</p>
                 <p className="text-xs text-slate-500">

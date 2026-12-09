@@ -59,7 +59,7 @@ function Requests({ params, setParam, onSendMany }) {
         {CHIPS.map(([k, label]) => (
           <button key={k || 'all'} type="button" aria-pressed={status === k} onClick={() => setParam('status', k)} data-testid={`ag-chip-${k || 'all'}`}
             className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1 text-sm ${status === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
-            {label}{list.data && <span className="ms-1 text-xs opacity-80">{countOf(k)}</span>}
+            {label}{list.data && <span className="ms-1 text-xs opacity-90">{countOf(k)}</span>}
           </button>
         ))}
       </div>
@@ -254,7 +254,7 @@ function Templates() {
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="tp-list">
           {list.data.map((t) => (
-            <li key={t.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${t.is_active ? '' : 'opacity-60'}`} data-testid={`tp-${t.id}`}>
+            <li key={t.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${t.is_active ? '' : 'is-off'}`} data-testid={`tp-${t.id}`}>
               <div className="min-w-0 me-auto">
                 <p className="font-medium text-slate-900 break-words">{t.name}</p>
                 <p className="text-xs text-slate-500">

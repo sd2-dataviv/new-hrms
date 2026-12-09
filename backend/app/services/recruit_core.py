@@ -137,12 +137,14 @@ PROFILE_FIELDS = ("city", "experience_years", "current_employer", "current_pay",
 def upsert_applicant(db: Session, entity_id: int, *, name: str, phone: str | None = None, email: str | None = None,
                      language: str = "en", source: str = "careers", source_detail: str | None = None,
                      consent: bool = False, pool_consent: bool | None = None, agency_id: int | None = None,
-                     referrer_id: int | None = None, by: int | None = None, **profile) -> tuple[Applicant, bool]:
-    """The same person (phone / e-mail) is reused; new facts fill blanks, never overwrite what HR checked."""
+                     referrer_id: int | None = None, by: int | None = None, match_email: bool = True,
+                     trusted: bool = True, **profile) -> tuple[Applicant, bool]:
+    """The same person (phone / e-mail) is reused; new facts fill blanks, never overwrite what HR checked.
+    match_email=False: reuse only on the phone. trusted=False: an existing record's details are left alone."""
     if not phone and not email:
         raise HTTPException(422, [{"loc": ["body", "phone"], "msg": "A phone number or an e-mail, please",
                                    "type": "value_error"}])
-    a = find_applicant(db, entity_id, phone, email)
+    a = find_applicant(db, entity_id, phone, email if match_email else None)
     made = a is None
     now = datetime.utcnow()
     if made:
@@ -153,17 +155,17 @@ def upsert_applicant(db: Session, entity_id: int, *, name: str, phone: str | Non
         fe = former_employee(db, phone, email)
         a.former_employee_id = fe.id if fe else None
         db.add(a)
-    else:
+    elif trusted:
         a.phone = a.phone or phone
         a.email = a.email or ((email or "").strip().lower() or None)
     for k, v in profile.items():
         if k in PROFILE_FIELDS and v not in (None, "", []) and (made or a.parse_status != "checked" or
-                                                                getattr(a, k) in (None, "", [])):
+                                                                getattr(a, k) in (None, "", [])) and (made or trusted):
             setattr(a, k, v)
-    if consent:
+    if consent and (made or trusted):
         a.consent_at = now
         a.consent_version = settings_of(db)["consent_version"]
-    if pool_consent is not None:
+    if pool_consent is not None and (made or trusted):
         a.pool_consent = bool(pool_consent)
         a.pool_consent_at = now
     a.last_activity_at = now
@@ -174,11 +176,13 @@ def upsert_applicant(db: Session, entity_id: int, *, name: str, phone: str | Non
 
 def apply(db: Session, a: Applicant, v: Vacancy, *, source: str | None = None, answers: dict | None = None,
           channel_post_id: int | None = None, expected_pay: float | None = None,
-          by: int | None = None) -> tuple[Application, bool]:
+          by: int | None = None, update: bool = True) -> tuple[Application, bool]:
     if v.entity_id != a.entity_id:
         raise HTTPException(422, "This job belongs to another company")
     app = db.query(Application).filter(Application.applicant_id == a.id, Application.vacancy_id == v.id).first()
     if app is not None:
+        if not update:
+            return app, False
         if answers:
             app.answers = {**(app.answers or {}), **answers}
         if expected_pay:
@@ -396,9 +400,11 @@ LAST_BASE: dict = {"url": ""}
 
 
 def remember_base(origin: str | None) -> None:
-    """With no PUBLIC_APP_URL, links use the app address the browser last used (a checked origin)."""
+    """With no PUBLIC_APP_URL, links use the app address the browser last used (a checked origin).
+    2026-12-08 sweep: only an origin CORS allows (core/config.trusted_origin), never any site's."""
+    from app.core.config import trusted_origin
     from app.services.password_links import ORIGIN_RE
-    o = (origin or "").strip().rstrip("/")
+    o = trusted_origin(origin)
     if o and ORIGIN_RE.match(o):
         LAST_BASE["url"] = o
 
@@ -409,24 +415,33 @@ def public_url(path: str) -> str:
     return f"{base}{path}"
 
 
+def _staff_token(headers: dict) -> bool:
+    """A valid staff sign-in token on the call (checked: signature and expiry; nothing else)."""
+    auth = (headers.get(b"authorization") or b"").decode("latin-1")
+    if not auth.lower().startswith("bearer "):
+        return False
+    from app.core.security import decode_token
+    try:
+        return bool(decode_token(auth[7:].strip()).get("sub"))
+    except Exception:  # noqa: BLE001  not a valid token
+        return False
+
+
 class RememberBase:
-    """ASGI middleware: notes the browser's origin on hiring calls when PUBLIC_APP_URL is empty."""
+    """ASGI middleware: notes the browser's origin on HR's hiring calls when PUBLIC_APP_URL is empty.
+    2026-12-08 sweep: signed-in calls only (a candidate's public call can't move the links)."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") == "http" and str(scope.get("path", "")).startswith(("/api/recruit", "/api/public/careers",
-                                                                                  "/api/public/interview", "/api/public/hiring")):
+        if scope.get("type") == "http" and str(scope.get("path", "")).startswith("/api/recruit"):
             from app.core.config import settings
             if not (settings.PUBLIC_APP_URL or "").strip():
                 h = dict(scope.get("headers") or [])
-                origin = (h.get(b"origin") or b"").decode("latin-1")
-                if not origin:
-                    import re
-                    m = re.match(r"^(https?://[^/]+)", (h.get(b"referer") or b"").decode("latin-1"))
-                    origin = m.group(1) if m else ""
-                remember_base(origin)
+                if _staff_token(h):
+                    remember_base((h.get(b"origin") or b"").decode("latin-1")
+                                  or (h.get(b"referer") or b"").decode("latin-1"))
         await self.app(scope, receive, send)
 
 

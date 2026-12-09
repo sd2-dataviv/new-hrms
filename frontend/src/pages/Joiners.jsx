@@ -10,7 +10,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { errorCode, errorText, fieldErrors } from '../services/errors'
-import { checkField, confirmDiscard, todayISO } from '../services/validate'
+import { checkField, confirmDiscard, todayISO, isoDaysFromToday } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import { money } from '../services/money'
 import { useAuth } from '../context/AuthContext'
@@ -266,6 +266,7 @@ function validate(f, dup, joinedBefore) {
   if (f.designation.trim().length < 2) e.designation = 'Type the job, e.g. Machine operator.'
   if (!f.joining_date) e.joining_date = 'Pick the joining day.'
   else if (f.joining_date !== joinedBefore && f.joining_date < todayISO()) e.joining_date = 'Choose today or a later day.'
+  else if (f.joining_date !== joinedBefore && f.joining_date > isoDaysFromToday(366)) e.joining_date = 'Choose a day within the next year.'
   if (f.pay_basis === 'monthly' && f.salary_structure_id) {
     if (!(Number(f.ctc_annual) > 0)) e.ctc_annual = 'Enter the CTC a year.'
     else if (Number(f.ctc_annual) > 1_000_000_000) e.ctc_annual = '1,00,00,00,000 or less.'
@@ -481,7 +482,7 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
             <select id="jn-employment" className={sel} value={form.employment_type} onChange={set('employment_type')} {...ep('employment_type')}>
               {CHOICES.employment_type.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>)}
-          {field('joining_date', 'Joining day', <input id="jn-joining" type="date" className={sel} min={form.joining_date && form.joining_date === candidate?.joining_date ? undefined : todayISO()} value={form.joining_date} onChange={set('joining_date')} {...ep('joining_date')} />)}
+          {field('joining_date', 'Joining day', <input id="jn-joining" type="date" className={sel} min={form.joining_date && form.joining_date === candidate?.joining_date ? undefined : todayISO()} max={isoDaysFromToday(366)} value={form.joining_date} onChange={set('joining_date')} {...ep('joining_date')} />)}
         </div>
       </fieldset>
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { X, Loader2, Plus, Star, Pencil, Check, MapPinned } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import GeofenceEditor from './GeofenceEditor'
 import { fmtDistance } from '../services/geo'
 import { errorText } from '../services/errors'
@@ -81,14 +81,14 @@ export default function LocationsModal({ onClose }) {
     },
   })
   const update = useMutation({
-    mutationFn: ({ id, ...data }) => api.put(`/api/locations/${id}`, data),
+    mutationFn: ({ id, version, ...data }) => api.put(`/api/locations/${id}`, data, ifMatch(version)),
     onSuccess: () => { refresh(); setEditing(null); setEditErrors({}); toast.success('Location updated') },
-    onError: (e) => toast.error(errorText(e, 'Could not update the location')),
+    onError: (e) => { if (e?.response?.status === 412) refresh(); toast.error(errorText(e, 'Could not update the location')) },
   })
   const saveFence = useMutation({
-    mutationFn: ({ id, ...data }) => api.put(`/api/locations/${id}`, data),
+    mutationFn: ({ id, version, ...data }) => api.put(`/api/locations/${id}`, data, ifMatch(version)),
     onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ['punch-state'] }); setFenceFor(null); toast.success('Geofence saved') },
-    onError: (e) => toast.error(errorText(e, 'Could not save the geofence')),
+    onError: (e) => { if (e?.response?.status === 412) refresh(); toast.error(errorText(e, 'Could not save the geofence')) },
   })
 
   return (
@@ -146,7 +146,7 @@ export default function LocationsModal({ onClose }) {
                       <button type="button" onClick={() => {
                         const errs = checkForm({ ...editing, name: editing.name.trim(), timezone: editing.timezone.trim() }, RULES)
                         if (Object.keys(errs).length) { setEditErrors(errs); focusFirstError(); return }
-                        update.mutate({ id: loc.id, name: editing.name.trim(), timezone: editing.timezone.trim(), state: editing.state || null, is_factory: editing.is_factory })
+                        update.mutate({ id: loc.id, version: editing.version, name: editing.name.trim(), timezone: editing.timezone.trim(), state: editing.state || null, is_factory: editing.is_factory })
                       }}
                         disabled={update.isPending} className="p-1.5 rounded-md text-green-700 hover:bg-green-50" title="Save" aria-label="Save">
                         {update.isPending ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
@@ -157,7 +157,7 @@ export default function LocationsModal({ onClose }) {
                     </td>
                   </tr>
                 ) : (
-                  <tr key={loc.id} className={loc.is_active ? '' : 'opacity-50'}>
+                  <tr key={loc.id} className={loc.is_active ? '' : 'is-off'}>
                     <td className="px-3 py-2 max-w-[14rem] [overflow-wrap:anywhere]">
                       <span className="font-medium text-slate-900">{loc.name}</span>
                       {loc.is_default && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700">Default</span>}
@@ -173,7 +173,7 @@ export default function LocationsModal({ onClose }) {
                     </td>
                     <td className="px-3 py-2 text-slate-500">{loc.employee_count}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <button type="button" aria-label={`Edit ${loc.name}`} onClick={() => { setEditErrors({}); setEditing({ id: loc.id, name: loc.name, timezone: loc.timezone, state: loc.state || '', is_factory: Boolean(loc.is_factory) }) }}
+                      <button type="button" aria-label={`Edit ${loc.name}`} onClick={() => { setEditErrors({}); setEditing({ id: loc.id, version: loc.version, name: loc.name, timezone: loc.timezone, state: loc.state || '', is_factory: Boolean(loc.is_factory) }) }}
                         className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100" title="Edit">
                         <Pencil size={15} />
                       </button>
@@ -209,7 +209,7 @@ export default function LocationsModal({ onClose }) {
 
           {fenceFor && (
             <GeofenceEditor key={fenceFor.id} location={fenceFor} saving={saveFence.isPending}
-              onSave={(data) => saveFence.mutate({ id: fenceFor.id, ...data })} onCancel={() => setFenceFor(null)} />
+              onSave={(data) => saveFence.mutate({ id: fenceFor.id, version: fenceFor.version, ...data })} onCancel={() => setFenceFor(null)} />
           )}
 
           <datalist id="state-options">{INDIAN_STATES.map((st) => <option key={st} value={st} />)}</datalist>

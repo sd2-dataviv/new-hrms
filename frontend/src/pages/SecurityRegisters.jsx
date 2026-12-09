@@ -256,7 +256,7 @@ export default function SecurityRegisters() {
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-[16rem]">
           <h1 className="text-2xl font-semibold text-slate-900">Security Registers</h1>
-          <p className="text-sm text-slate-500">What an ISO 27001 or SOC 2 auditor asks for. Every change is in the audit log. <Link to="/security/controls" className="text-sky-700 hover:underline">Back to the controls</Link></p>
+          <p className="text-sm text-slate-500">What an ISO 27001 or SOC 2 auditor asks for. Every change is in the audit log. <Link to="/security/controls" className="text-sky-700 underline">Back to the controls</Link></p>
         </div>
       </div>
       <div role="tablist" aria-label="Registers" className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-200">

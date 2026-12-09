@@ -1,8 +1,8 @@
 // Roadmap 29 E: the candidate's booking page (Hindi: book, change, cancel, book again; Arabic view), Carol scores
 // from /my-interviews, HR marks done / no-show and rejects, and the applicant's conversation thread (reply, note,
 // take over, hand back).
-import { test, expect, apiAs } from './fixtures.js'
-import { tag, newPhone, dayAfter, openVacancy, closeVacancy, hrApplicant, openSlots, pathOf } from './recruit.js'
+import { test, expect, apiAs, dbValue } from './fixtures.js'
+import { tag, newPhone, dayAfter, freeDay, openVacancy, closeVacancy, hrApplicant, openSlots, pathOf } from './recruit.js'
 
 const TAG = tag()
 const A = { name: `Kiran ${TAG} Rao`, phone: newPhone() }       // books on the public page
@@ -17,7 +17,7 @@ test.beforeAll(async () => {
   const v = await openVacancy(admin, `IV${TAG}`, { questions: [] })
   s.vacancyId = v.id
   s.title = v.title
-  s.day = dayAfter(2)
+  s.day = freeDay()
   s.slots = await openSlots(admin, v.id, s.day)                   // 10:00, 10:30, 11:00, 11:30
   expect(s.slots.length).toBe(4)
   for (const x of [A, B]) {
@@ -78,12 +78,16 @@ test('booking page in Hindi: book, change the time, cancel, book again', async (
   await ctx.close()
 })
 
+// Done, no-show and the scorecard open once an interview has started (QA-26, QA-27): A's and B's start now
+const startNow = () => dbValue(`UPDATE interviews SET starts_at = (now() at time zone 'utc') - interval '5 minutes' WHERE status = 'scheduled' AND application_id IN (${A.app}, ${B.app})`)
+
 test('Carol fills the scorecard from My interviews', async ({ page, loginAs }) => {
+  startNow()
   await loginAs('carol', '/my-interviews')
   await expect(page.getByTestId('interviews-page')).toBeVisible()
-  await page.getByTestId('interviews-from').fill(s.day)
+  await page.getByTestId('interviews-from').fill(dayAfter(-1))
   await page.getByTestId('interviews-to').fill(s.day)
-  const row = page.getByTestId('interview-row').filter({ hasText: A.name }).filter({ hasText: '11:00' })   // the cancelled 10:30 is listed too
+  const row = page.getByTestId('interview-row').filter({ hasText: A.name }).filter({ hasNotText: 'Cancelled' })   // the cancelled 10:30 is listed too
   await expect(row).toBeVisible()
   await expect(row.getByTestId('interview-done')).toHaveCount(0)        // HR's buttons are not hers
   await row.getByTestId('interview-scorecard').click()
@@ -101,9 +105,9 @@ test('Carol fills the scorecard from My interviews', async ({ page, loginAs }) =
 
 test('HR: Done with a result, No-show, and Reject from the dialogs', async ({ page, loginAs }) => {
   await loginAs('admin', '/hiring/interviews')
-  await page.getByTestId('interviews-from').fill(s.day)
+  await page.getByTestId('interviews-from').fill(dayAfter(-1))
   await page.getByTestId('interviews-to').fill(s.day)
-  const rowA = page.getByTestId('interview-row').filter({ hasText: A.name }).filter({ hasText: '11:00' })
+  const rowA = page.getByTestId('interview-row').filter({ hasText: A.name }).filter({ hasNotText: 'Cancelled' })
   const rowB = page.getByTestId('interview-row').filter({ hasText: B.name })
   await expect(rowA).toBeVisible()
   await expect(rowB).toBeVisible()

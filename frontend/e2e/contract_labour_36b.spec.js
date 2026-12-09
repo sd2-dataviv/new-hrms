@@ -193,7 +193,7 @@ test('HR adds work orders; a number used twice for one contractor is refused', a
   await expect(page.getByTestId(`cl-order-${await orderId(WO_D)}`)).toContainText('Not started')
 
   await add(WO_A.toLowerCase(), inDays(-1), 2)
-  await expect(page.getByTestId('cl-order-error')).toContainText(`already has work order ${WO_A.toLowerCase()}`)
+  await expectFieldError(page, 'cl-o-number', `already has work order ${WO_A.toLowerCase()}`)   // a field error since the sweep
   await expect(page.getByTestId('cl-order-modal')).toBeVisible()
 })
 
@@ -237,7 +237,7 @@ test('the register form checks Aadhaar, the joining day and the leaving day', as
   await page.getByTestId(`cl-edit-${w1.id}`).click()
   const m = page.getByTestId('cl-worker-modal')
   await expect(m.getByRole('heading', { name: `${w1.name}: Register` })).toBeVisible()
-  await expect(m.locator('#cl-w-order option')).toHaveCount(5)    // None + this contractor's four orders
+  await expect(m.locator('#cl-w-order option')).toHaveCount(3)    // None + the running and the not-started order (sweep: no ended or closed ones)
   await field(page, 'cl-w-aadhaar').fill('12')
   await field(page, 'cl-w-joined').fill(inDays(3))
   await page.getByTestId('cl-worker-save').click()
@@ -263,6 +263,9 @@ test('the register form checks Aadhaar, the joining day and the leaving day', as
 
 test('a second worker on a one-person work order is shown over the cap', async ({ page, loginAs }) => {
   const [, w2, w3] = workers
+  // sweep: no one joins an ended order, so WO_B runs again while w3 joins it, then ends as before
+  const idB = await orderId(WO_B)
+  expect((await admin.put(`/api/contract-labour/work-orders/${idB}`, { data: { ends_on: inDays(30) } })).ok()).toBeTruthy()
   await loginAs('admin', '/contract-labour?tab=workers')
   for (const [w, wo] of [[w2, WO_A], [w3, WO_B]]) {
     await page.getByTestId(`cl-edit-${w.id}`).click()
@@ -271,6 +274,7 @@ test('a second worker on a one-person work order is shown over the cap', async (
     await expect(page.getByText(`${w.name} saved`)).toBeVisible()
     await expect(page.getByTestId(`cl-worker-${w.id}`)).toContainText(wo)
   }
+  expect((await admin.put(`/api/contract-labour/work-orders/${idB}`, { data: { ends_on: inDays(-1) } })).ok()).toBeTruthy()
   await page.getByTestId('cl-tab-orders').click()
   await expect(page.getByTestId(`cl-order-${await orderId(WO_A)}`).locator('td').nth(5)).toHaveText('2 / 1')
   await page.getByTestId('cl-tab-overview').click()
@@ -385,7 +389,7 @@ test('"Show those who left" brings back a worker who is no longer active', async
   await expect(page.getByTestId(`cl-worker-${w3.id}`)).toHaveCount(0)
   await page.getByLabel('Show those who left').check()
   await expect(page.getByTestId(`cl-worker-${w3.id}`)).toBeVisible()
-  await expect(page.getByTestId(`cl-worker-${w3.id}`)).toHaveClass(/opacity-70/)
+  await expect(page.getByTestId(`cl-worker-${w3.id}`)).toHaveClass(/is-off/)
   await page.getByLabel('Show those who left').uncheck()
   await expect(page.getByTestId(`cl-worker-${w3.id}`)).toHaveCount(0)
 })

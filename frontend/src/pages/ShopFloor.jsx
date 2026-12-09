@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
 import { splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
@@ -77,43 +78,58 @@ function Production() {
   const { data: lines = [] } = useLines()
   const [day, setDay] = useState(iso(new Date()))
   const [lineId, setLineId] = useState('')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['sf-production', day, lineId], refetchOnWindowFocus: false,
     queryFn: () => api.get(`/api/shopfloor/production?date=${day}${lineId ? `&line_id=${lineId}` : ''}`).then((r) => r.data),
   })
   const [cells, setCells] = useState({})
+  const [saved, setSaved] = useState({})        // what the server has, to send only the cells that changed
   useEffect(() => {
     if (!data) return
     const m = {}
     data.entries.forEach((e) => { m[`${e.employee_id}-${e.piece_rate_id}`] = { q: shown(e.quantity), r: shown(e.rejected) } })
     setCells(m)
+    setSaved(m)
   }, [data])
   const setCell = (k, f, v) => setCells((c) => ({ ...c, [k]: { q: '', r: '', ...c[k], [f]: v } }))
   const save = useMutation({
     mutationFn: (b) => api.put('/api/shopfloor/production', b).then((r) => r.data),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['sf-production'] }); toast.success(`Production saved: ${r.saved}`) },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['sf-production'] }); toast.success(`Production saved: ${r.saved}${r.removed ? `, ${r.removed} cleared` : ''}`) },
     onError: (e) => toast.error(errorText(e, 'Could not save')),
   })
   const rates = data?.rates || []
   const people = data?.people || []
   const submit = () => {
     const entries = []
-    people.forEach((p) => rates.forEach((r) => {
-      const c = cells[`${p.id}-${r.id}`] || {}
-      entries.push({ employee_id: p.id, piece_rate_id: r.id, quantity: num(c.q), rejected: num(c.r) })
-    }))
+    for (const p of people) {
+      for (const r of rates) {
+        const k = `${p.id}-${r.id}`
+        const c = cells[k] || {}
+        const was = saved[k] || {}
+        if (num(c.q) < 0 || num(c.r) < 0 || Number.isNaN(num(c.q)) || Number.isNaN(num(c.r))) {
+          toast.error(`${p.name}, ${r.code}: pieces are 0 or more`)
+          return
+        }
+        if (num(c.q) !== num(was.q) || num(c.r) !== num(was.r)) {
+          entries.push({ employee_id: p.id, piece_rate_id: r.id, quantity: num(c.q), rejected: num(c.r) })
+        }
+      }
+    }
+    if (!entries.length) { toast('Nothing changed'); return }
+    if (entries.length > 2000) { toast.error('Save at most 2,000 changed cells at a time: pick a line'); return }
     save.mutate({ date: day, line_id: lineId ? Number(lineId) : null, entries })
   }
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">Piece-rate workers (pay basis "piece") are paid per good piece; everyone else gets the incentive for each good piece above the day's target. Rejected pieces are not paid. Clear a cell (0 good, 0 rejected) to remove it.</p>
       <div className="card p-4 grid gap-3 md:grid-cols-[1fr_2fr_auto] items-end">
-        <div><label className="label" htmlFor="pr-date">Date</label><input id="pr-date" type="date" className="input" value={day} onChange={(e) => setDay(e.target.value)} /></div>
+        <div><label className="label" htmlFor="pr-date">Date</label><input id="pr-date" type="date" className="input" min="2000-01-01" max={iso(new Date())} value={day} onChange={(e) => setDay(e.target.value)} /></div>
         <LineSelect id="pr-line" value={lineId} onChange={setLineId} lines={lines} />
         <button className="btn-primary" disabled={save.isPending || !people.length || !rates.length} onClick={submit}>
           {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
-      {isLoading ? <LoadingSpinner /> : !rates.length ? <div className="card"><EmptyState icon={Settings2} title="No Active Operations" text="HR adds them on the Operations tab." compact /></div>
+      {isLoading ? <LoadingSpinner /> : isError ? <LoadError error={error} onRetry={refetch} retrying={isFetching} testId="production-load-error" />
+        : !rates.length ? <div className="card"><EmptyState icon={Settings2} title="No Active Operations" text="HR adds them on the Operations tab." compact /></div>
         : !people.length ? <div className="card"><EmptyState icon={Users} title="No One Here" text="Choose another line." compact /></div> : (
           <div className="card overflow-x-auto">
             <table className="w-full text-sm" data-testid="production-grid">
@@ -128,7 +144,7 @@ function Production() {
                 {people.map((p) => (
                   <tr key={p.id} data-testid={`production-row-${p.id}`}>
                     <td className="px-4 py-2 font-medium whitespace-nowrap">{p.name}
-                      {p.pay_basis === 'piece' && <span className="ms-2"><Badge tone="bg-blue-100 text-blue-700">piece</Badge></span>}</td>
+                      {p.pay_basis === 'piece' && <span className="ms-2"><Badge tone="bg-blue-100 text-blue-700">Piece</Badge></span>}</td>
                     {rates.map((r) => {
                       const k = `${p.id}-${r.id}`
                       const c = cells[k] || { q: '', r: '' }
@@ -181,8 +197,8 @@ function Operations() {
         <div className="min-w-0"><label className="label label-req" htmlFor="op-name">Operation</label><input id="op-name" className="input" maxLength={120} placeholder="e.g. Frame welding" value={form.name} onChange={set('name')} {...invalidProps('op-name', errors.name)} /><Msg id="op-name" text={errors.name} /></div>
         <div className="min-w-0"><label className="label" htmlFor="op-unit">Unit</label><input id="op-unit" className="input" maxLength={20} value={form.unit} onChange={set('unit')} {...invalidProps('op-unit', errors.unit)} /><Msg id="op-unit" text={errors.unit} /></div>
         <div className="min-w-0"><label className="label label-req" htmlFor="op-rate">Rate</label><input id="op-rate" type="number" min="0" step="0.01" inputMode="decimal" className="input" value={form.rate} onChange={set('rate')} {...invalidProps('op-rate', errors.rate)} /><Msg id="op-rate" text={errors.rate} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="op-target">Target a day</label><input id="op-target" type="number" min="0" step="any" inputMode="decimal" className="input" value={form.target} onChange={set('target')} {...invalidProps('op-target', errors.target)} /><Msg id="op-target" text={errors.target} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="op-incentive">Incentive a piece</label><input id="op-incentive" type="number" min="0" step="0.01" inputMode="decimal" className="input" value={form.incentive} onChange={set('incentive')} {...invalidProps('op-incentive', errors.incentive)} /><Msg id="op-incentive" text={errors.incentive} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="op-target">Target a Day</label><input id="op-target" type="number" min="0" step="any" inputMode="decimal" className="input" value={form.target} onChange={set('target')} {...invalidProps('op-target', errors.target)} /><Msg id="op-target" text={errors.target} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="op-incentive">Incentive a Piece</label><input id="op-incentive" type="number" min="0" step="0.01" inputMode="decimal" className="input" value={form.incentive} onChange={set('incentive')} {...invalidProps('op-incentive', errors.incentive)} /><Msg id="op-incentive" text={errors.incentive} /></div>
         <button className="btn-primary lg:mt-6 justify-center" disabled={add.isPending}>{add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add</button>
       </form>
       {isLoading ? <LoadingSpinner /> : (
@@ -310,7 +326,7 @@ function LinesAdmin() {
       )}
       <form className="card p-4 space-y-3" onSubmit={submit} noValidate data-testid="line-form">
         <div className="grid gap-3 md:grid-cols-3">
-          <div className="min-w-0"><label className="label label-req" htmlFor="ln-name">Line name</label><input id="ln-name" className="input" maxLength={100} placeholder="e.g. Assembly A" value={form.name}
+          <div className="min-w-0"><label className="label label-req" htmlFor="ln-name">Line Name</label><input id="ln-name" className="input" maxLength={100} placeholder="e.g. Assembly A" value={form.name}
             onChange={(e) => { setForm({ ...form, name: e.target.value }); setErrors((er) => ({ ...er, name: undefined })) }} {...invalidProps('ln-name', errors.name)} /><Msg id="ln-name" text={errors.name} /></div>
           <div><label className="label" htmlFor="ln-site">Site</label>
             <select id="ln-site" className="input" value={form.location_id} onChange={(e) => setForm({ ...form, location_id: e.target.value })}>
@@ -478,7 +494,10 @@ function Canteen() {
   const [ticked, setTicked] = useState(new Set())
   const [search, setSearch] = useState('')
   const [ym, setYm] = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() + 1 } })
-  const { data, isLoading } = useQuery({
+  const [priceErr, setPriceErr] = useState('')
+  const [yearText, setYearText] = useState(() => String(new Date().getFullYear()))
+  const yearOk = /^\d{4}$/.test(yearText) && Number(yearText) >= 2000 && Number(yearText) <= 2100
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['sf-canteen', day, meal], refetchOnWindowFocus: false,
     queryFn: () => api.get(`/api/shopfloor/canteen?date=${day}&meal=${meal}`).then((r) => r.data),
   })
@@ -487,7 +506,19 @@ function Canteen() {
     setTicked(new Set(data.employee_ids))
     if (data.price != null) setPrice(String(data.price))
   }, [data])
-  const month = useQuery({ queryKey: ['sf-canteen-month', ym], queryFn: () => api.get(`/api/shopfloor/canteen/month?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
+  const month = useQuery({ queryKey: ['sf-canteen-month', ym], enabled: yearOk,
+    queryFn: () => api.get(`/api/shopfloor/canteen/month?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
+  const saveDay = () => {
+    const p = price.trim()
+    if (p === '' || Number.isNaN(Number(p)) || Number(p) < 0 || Number(p) > 100000) {
+      setPriceErr(p === '' ? 'Price a Meal is required' : 'A price from 0 to 100,000')
+      document.getElementById('canteen-price')?.focus()
+      return
+    }
+    const removing = (data?.employee_ids || []).filter((id) => !ticked.has(id)).length
+    if (removing && !window.confirm(`${removing} ${removing === 1 ? 'person is' : 'people are'} taken off this meal's list for ${day}. Save?`)) return
+    save.mutate({ date: day, meal, price: Number(p), employee_ids: [...ticked] })
+  }
   const save = useMutation({
     mutationFn: (b) => api.put('/api/shopfloor/canteen', b).then((r) => r.data),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['sf-canteen'] }); qc.invalidateQueries({ queryKey: ['sf-canteen-month'] }); toast.success(`Canteen saved: ${r.count} meals`) },
@@ -504,9 +535,9 @@ function Canteen() {
         <div><label className="label" htmlFor="canteen-date">Date</label><input id="canteen-date" type="date" className="input" value={day} onChange={(e) => setDay(e.target.value)} /></div>
         <div><label className="label" htmlFor="canteen-meal">Meal</label>
           <select id="canteen-meal" className="input" value={meal} onChange={(e) => setMeal(e.target.value)}>{MEALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-        <div><label className="label" htmlFor="canteen-price">Price a meal</label><input id="canteen-price" type="number" min="0" step="0.01" className="input" required value={price} onChange={(e) => setPrice(e.target.value)} /></div>
-        <button className="btn-primary" disabled={save.isPending || isLoading}
-          onClick={() => save.mutate({ date: day, meal, price: num(price), employee_ids: [...ticked] })}>
+        <div><label className="label label-req" htmlFor="canteen-price">Price a Meal</label><input id="canteen-price" type="number" min="0" max="100000" step="0.01" inputMode="decimal" className="input" required value={price}
+          onChange={(e) => { setPrice(e.target.value); setPriceErr('') }} {...invalidProps('canteen-price', priceErr)} /><Msg id="canteen-price" text={priceErr} /></div>
+        <button className="btn-primary" disabled={save.isPending || isLoading || isError} onClick={saveDay}>
           {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {save.isPending ? 'Saving…' : 'Save'}</button>
       </div>
       <section className="space-y-2">
@@ -518,7 +549,7 @@ function Canteen() {
           <button type="button" className="btn-secondary text-xs" onClick={selectAll}>{allTicked ? <X size={13} /> : <Check size={13} />} {allTicked ? 'Clear All' : 'Select All'}</button>
           <span className="text-sm text-slate-500" data-testid="canteen-count">{ticked.size} ticked</span>
         </div>
-        {peopleLoading || isLoading ? <LoadingSpinner /> : (
+        {peopleLoading || isLoading ? <LoadingSpinner /> : isError ? <LoadError error={error} onRetry={refetch} retrying={isFetching} compact testId="canteen-load-error" /> : (
           <div className="card p-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3 max-h-96 overflow-y-auto" data-testid="canteen-list">
             {shownPeople.length === 0 && <p className="p-2 text-sm text-slate-400">No one found.</p>}
             {shownPeople.map((p) => (
@@ -536,18 +567,21 @@ function Canteen() {
             <select aria-label="Month" className="input w-36 py-1.5" value={ym.month} onChange={(e) => setYm({ ...ym, month: Number(e.target.value) })}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
-            <input aria-label="Year" type="number" className="input w-24 py-1.5" value={ym.year} onChange={(e) => setYm({ ...ym, year: Number(e.target.value) })} />
+            <input aria-label="Year" type="number" min="2000" max="2100" className="input w-24 py-1.5" value={yearText}
+              onChange={(e) => { const v = e.target.value; setYearText(v); if (/^\d{4}$/.test(v) && Number(v) >= 2000 && Number(v) <= 2100) setYm({ ...ym, year: Number(v) }) }}
+              {...invalidProps('canteen-year', yearOk ? '' : 'x')} id="canteen-year" />
           </div>
         </div>
+        {!yearOk && <p id="canteen-year-error" className="field-error" role="alert">Pick a year from 2000 to 2100</p>}
         <p className="text-xs text-slate-500">Deducted with that month's payroll.</p>
-        {month.isLoading ? <LoadingSpinner /> : !month.data ? null : (
+        {month.isLoading ? <LoadingSpinner /> : month.isError ? <LoadError error={month.error} onRetry={month.refetch} compact testId="canteen-month-error" /> : !month.data ? null : (
           <div className="card overflow-x-auto">
             <table className="w-full text-sm" data-testid="canteen-month">
               <thead className="table-head"><tr>{['Employee', 'Meals', 'Amount'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {month.data.rows.length === 0 && <tr><td colSpan={3} className="px-4 py-3 text-slate-400">No meals this month.</td></tr>}
                 {month.data.rows.map((r) => (
-                  <tr key={r.employee_id}><td className="px-4 py-3 font-medium">{r.name}</td><td className="px-4 py-3">{r.meals}</td><td className="px-4 py-3">{money(r.amount, 'INR')}</td></tr>
+                  <tr key={r.employee_id}><td className="px-4 py-3 font-medium">{r.name}</td><td className="px-4 py-3">{r.meals}</td><td className="px-4 py-3">{money(r.amount, r.currency || 'INR')}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -619,15 +653,15 @@ function IncidentForm({ isHR, people, lines }) {
           </select></div>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <div className="min-w-0"><label className="label label-req" htmlFor="inc-desc">What happened</label><textarea id="inc-desc" className="input" rows={3} maxLength={4000} value={form.description} onChange={set('description')} {...invalidProps('inc-desc', errors.description)} /><Msg id="inc-desc" text={errors.description} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="inc-actions">Actions taken</label><textarea id="inc-actions" className="input" rows={3} maxLength={4000} value={form.actions} onChange={set('actions')} {...invalidProps('inc-actions', errors.actions)} /><Msg id="inc-actions" text={errors.actions} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="inc-desc">What Happened</label><textarea id="inc-desc" className="input" rows={3} maxLength={4000} value={form.description} onChange={set('description')} {...invalidProps('inc-desc', errors.description)} /><Msg id="inc-desc" text={errors.description} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="inc-actions">Actions Taken</label><textarea id="inc-actions" className="input" rows={3} maxLength={4000} value={form.actions} onChange={set('actions')} {...invalidProps('inc-actions', errors.actions)} /><Msg id="inc-actions" text={errors.actions} /></div>
       </div>
       <div className="grid gap-3 md:grid-cols-[3fr_1fr] items-start">
-        <div><label className="label" htmlFor="inc-people">People involved</label>
+        <div><label className="label" htmlFor="inc-people">People Involved</label>
           <select id="inc-people" multiple className="input h-28" value={form.people} onChange={(e) => setForm({ ...form, people: [...e.target.selectedOptions].map((o) => o.value) })}>
             {people.map((p) => <option key={p.id} value={String(p.id)}>{p.name}</option>)}
           </select></div>
-        <div className="min-w-0"><label className="label" htmlFor="inc-days">Days lost</label><input id="inc-days" type="number" min="0" max="3650" step="0.5" inputMode="decimal" className="input" value={form.days_lost} onChange={set('days_lost')} {...invalidProps('inc-days', errors.days_lost)} /><Msg id="inc-days" text={errors.days_lost} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="inc-days">Days Lost</label><input id="inc-days" type="number" min="0" max="3650" step="0.5" inputMode="decimal" className="input" value={form.days_lost} onChange={set('days_lost')} {...invalidProps('inc-days', errors.days_lost)} /><Msg id="inc-days" text={errors.days_lost} /></div>
       </div>
       <div className="flex justify-end"><button className="btn-primary" disabled={report.isPending}>{report.isPending ? <Loader2 size={15} className="animate-spin" /> : <ShieldAlert size={15} />} Report</button></div>
     </form>
@@ -663,8 +697,8 @@ function PPEForm({ people }) {
           <datalist id="ppe-items">{PPE_ITEMS.map((i) => <option key={i} value={i} />)}</datalist><Msg id="ppe-item" text={errors.item} /></div>
         <div className="min-w-0"><label className="label" htmlFor="ppe-size">Size</label><input id="ppe-size" className="input" maxLength={20} value={form.size} onChange={set('size')} {...invalidProps('ppe-size', errors.size)} /><Msg id="ppe-size" text={errors.size} /></div>
         <div className="min-w-0"><label className="label" htmlFor="ppe-qty">Quantity</label><input id="ppe-qty" type="number" min="1" max="100" step="1" inputMode="numeric" className="input" value={form.quantity} onChange={set('quantity')} {...invalidProps('ppe-qty', errors.quantity)} /><Msg id="ppe-qty" text={errors.quantity} /></div>
-        <div className="min-w-0"><label className="label label-req" htmlFor="ppe-issued">Issued on</label><input id="ppe-issued" type="date" className="input" value={form.issued_on} onChange={set('issued_on')} {...invalidProps('ppe-issued', errors.issued_on)} /><Msg id="ppe-issued" text={errors.issued_on} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="ppe-replace">Replace by</label><input id="ppe-replace" type="date" className="input" min={form.issued_on || undefined} value={form.replace_by} onChange={set('replace_by')} {...invalidProps('ppe-replace', errors.replace_by)} /><Msg id="ppe-replace" text={errors.replace_by} /></div>
+        <div className="min-w-0"><label className="label label-req" htmlFor="ppe-issued">Issued On</label><input id="ppe-issued" type="date" className="input" value={form.issued_on} onChange={set('issued_on')} {...invalidProps('ppe-issued', errors.issued_on)} /><Msg id="ppe-issued" text={errors.issued_on} /></div>
+        <div className="min-w-0"><label className="label" htmlFor="ppe-replace">Replace By</label><input id="ppe-replace" type="date" className="input" min={form.issued_on || undefined} value={form.replace_by} onChange={set('replace_by')} {...invalidProps('ppe-replace', errors.replace_by)} /><Msg id="ppe-replace" text={errors.replace_by} /></div>
         <button className="btn-primary lg:mt-6 justify-center" disabled={issue.isPending}>{issue.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Issue</button>
       </div>
     </form>

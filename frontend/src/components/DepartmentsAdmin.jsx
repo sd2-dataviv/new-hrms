@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, Plus, Pencil, Loader2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
+import LoadError from './LoadError'
 import EmptyState from './EmptyState'
 import { errorText, fieldErrors } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
@@ -26,7 +27,7 @@ function DepartmentForm({ dept, all, onDone }) {
   const dirty = JSON.stringify(f) !== JSON.stringify(start)
   const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setErrs({ ...errs, [k]: '' }) }
   const save = useMutation({
-    mutationFn: (body) => (dept ? api.put(`/api/departments/${dept.id}`, body) : api.post('/api/departments', body)),
+    mutationFn: (body) => (dept ? api.put(`/api/departments/${dept.id}`, body, ifMatch(dept.version)) : api.post('/api/departments', body)),
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['departments'] })
       qc.invalidateQueries({ queryKey: ['departments-admin'] })
@@ -34,6 +35,7 @@ function DepartmentForm({ dept, all, onDone }) {
       onDone()
     },
     onError: (e) => {
+      if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['departments-admin'] })
       const fe = fieldErrors(e)
       const text = errorText(e, 'Could not save the department')
       if (/already exists/i.test(text)) fe.name = 'A department with this name already exists'
@@ -133,9 +135,9 @@ export default function DepartmentsAdmin() {
       </div>
       {editing && <DepartmentForm key={editing === 'new' ? 'new' : editing.id} dept={editing === 'new' ? null : editing} all={all} onDone={() => setEditing(null)} />}
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
-        <FormError text={errorText(q.error, 'Could not load the departments')} testid="dept-load-error" />
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the departments" testId="dept-load-error" />
       ) : !all.length ? (
-        <EmptyState icon={Building2} title="No departments yet" text="Add the first one, then add people to it."
+        <EmptyState icon={Building2} title="No Departments Yet" text="Add the first one, then add people to it."
           action={<button type="button" className="btn-primary" onClick={() => setEditing('new')}>Add Department</button>} testid="dept-empty" />
       ) : (
         <div className="card overflow-x-auto">
@@ -144,7 +146,7 @@ export default function DepartmentsAdmin() {
               <tr>
                 <th className="px-3 py-2 font-medium">Name</th>
                 <th className="px-3 py-2 font-medium">Code</th>
-                <th className="px-3 py-2 font-medium">Part of</th>
+                <th className="px-3 py-2 font-medium">Part Of</th>
                 <th className="px-3 py-2 font-medium text-right">People</th>
                 <th className="px-3 py-2 font-medium">Status</th>
                 <th className="px-3 py-2 font-medium"><span className="sr-only">Actions</span></th>

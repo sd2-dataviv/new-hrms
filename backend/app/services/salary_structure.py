@@ -22,11 +22,13 @@ lines and works out the employer's part, so the CTC follows from the gross; gros
 from __future__ import annotations
 
 import calendar
+import math
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
@@ -157,6 +159,10 @@ def _entity_check(db: Session, entity_id) -> int | None:
         raise _err(["entity_id"], "That company was not found")
     if ent.payroll_pack != "india":
         raise _err(["entity_id"], "Salary structures are for Indian companies (Gulf pay uses contract allowances)")
+    from app.services.org_scope import visible_entity_ids
+    ids = visible_entity_ids(db)
+    if ids is not None and ent.id not in ids:
+        raise _err(["entity_id"], "That company was not found")
     return ent.id
 
 
@@ -200,7 +206,24 @@ def structures(db: Session, include_inactive: bool = False) -> list[dict]:
     q = db.query(SalaryStructure)
     if not include_inactive:
         q = q.filter(SalaryStructure.is_active == True)  # noqa: E712
+    from app.services.org_scope import visible_entity_ids
+    ids = visible_entity_ids(db)
+    if ids is not None:                                     # scoped HR: their companies' and the shared ones
+        q = q.filter((SalaryStructure.entity_id.is_(None)) | (SalaryStructure.entity_id.in_(ids)))
     return [structure_view(s, used.get(s.id)) for s in q.order_by(SalaryStructure.name).all()]
+
+
+def structure_for(db: Session, sid: int, change: bool = False) -> SalaryStructure:
+    """A structure this HR may see (404 outside their companies); a shared one is changed by group HR only."""
+    from fastapi import HTTPException
+    from app.services.org_scope import visible_entity_ids
+    s = db.get(SalaryStructure, sid)
+    ids = visible_entity_ids(db)
+    if s is None or (ids is not None and s.entity_id is not None and s.entity_id not in ids):
+        raise HTTPException(404, "Salary structure not found")
+    if change and ids is not None and s.entity_id is None:
+        raise HTTPException(403, "A structure for all companies: HR for every company changes it")
+    return s
 
 
 def save_structure(db: Session, hr: Employee, data: dict, s: SalaryStructure | None = None, request=None) -> SalaryStructure:
@@ -214,7 +237,7 @@ def save_structure(db: Session, hr: Employee, data: dict, s: SalaryStructure | N
         s.name = name
     if new or "entity_id" in data:
         s.entity_id = _entity_check(db, data.get("entity_id"))
-    clash = (db.query(SalaryStructure).filter(SalaryStructure.name.ilike(s.name), SalaryStructure.entity_id.is_(s.entity_id)
+    clash = (db.query(SalaryStructure).filter(func.lower(SalaryStructure.name) == s.name.lower(), SalaryStructure.entity_id.is_(s.entity_id)
                                               if s.entity_id is None else SalaryStructure.entity_id == s.entity_id)
              .filter(SalaryStructure.id != (s.id or -1)).first())
     if clash is not None:
@@ -586,7 +609,7 @@ def _ctc_value(v) -> float | None:
         x = round(float(v), 2)
     except (TypeError, ValueError):
         raise _err(["ctc_annual"], "A number") from None
-    if x <= 0 or x > 1_000_000_000:
+    if not math.isfinite(x) or x <= 0 or x > 1_000_000_000:
         raise _err(["ctc_annual"], "The CTC a year, more than 0")
     return x
 
@@ -626,6 +649,8 @@ def _dated_pay(db: Session, hr: Employee, emp: Employee, new_salary: float, eff:
     for c in waiting:                                    # a newer structure choice replaces the scheduled one
         c.status = "cancelled"
     db.flush()
+    if eff < t.replace(day=1) - timedelta(days=366) or eff > t + timedelta(days=366):
+        raise _err(["from_month"], "Within a year of today")
     old = salary_on(db, emp, eff)
     if abs(old - new_salary) < 0.005:
         return
@@ -828,10 +853,14 @@ def calculator(db: Session, data: dict) -> dict:
     ent = db.get(LegalEntity, int(data["entity_id"])) if data.get("entity_id") else org_scope.default_entity(db)
     if ent is not None and ent.payroll_pack != "india":
         raise _err(["entity_id"], "The calculator is for Indian companies")
+    from app.services.income_tax import REGIMES
+    if data.get("regime") not in (None, "", *REGIMES):
+        raise _err(["regime"], "The old or the new regime")
     if data.get("structure_id"):
-        s = db.get(SalaryStructure, int(data["structure_id"]))
-        if s is None:
-            raise _err(["structure_id"], "That structure was not found")
+        try:
+            s = structure_for(db, int(data["structure_id"]))
+        except HTTPException:
+            raise _err(["structure_id"], "That structure was not found") from None
         comps = s.components or []
     else:
         comps = clean_components(data.get("components"))
@@ -847,6 +876,8 @@ def calculator(db: Session, data: dict) -> dict:
             gross = round(float(data.get("gross") or 0), 2)
         except (TypeError, ValueError):
             raise _err(["gross"], "A number") from None
+        if not math.isfinite(gross) or gross > 100_000_000:
+            raise _err(["gross"], "At most 10,00,00,000 a month")
         if gross <= 0:
             raise _err(["ctc_annual"], "The CTC a year (or a monthly gross)")
     br = compute(comps, gross, ctx, ov)

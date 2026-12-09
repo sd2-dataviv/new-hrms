@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Building2, Plus, Pencil, Download, Loader2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api from '../services/api'
+import api, { ifMatch } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
@@ -38,17 +39,29 @@ function AgencyModal({ agency, shifts, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
+  const closeRef = useRef(close)
+  closeRef.current = close
+  useEffect(() => {
+    const before = document.activeElement
+    document.getElementById('ag-name')?.focus()
+    const onKey = (e) => { if (e.key === 'Escape') closeRef.current() }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
+  }, [])
   const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
-    mutationFn: (body) => (agency ? api.put(`/api/agencies/${agency.id}`, body) : api.post('/api/agencies', body)).then((r) => r.data),
+    mutationFn: (body) => (agency ? api.put(`/api/agencies/${agency.id}`, body, ifMatch(agency.version)) : api.post('/api/agencies', body)).then((r) => r.data),
     onSuccess: (a) => { qc.invalidateQueries({ queryKey: ['agencies'] }); toast.success(`${a.name} saved`); onClose() },
-    onError: (e) => { const r = splitErrors(e, AG_FIELDS, 'Could not save the agency'); setErrors(r.fields); setError(r.text); focusFirstError() },
+    onError: (e) => { if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['agencies'] }); const r = splitErrors(e, AG_FIELDS, 'Could not save the agency'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(form, AG_RULES)
     setError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    if (agency?.is_active && !form.is_active && (agency.staff > 0 || agency.open_orders > 0)
+      && !window.confirm(`${agency.name} has ${agency.staff} active staff and ${agency.open_orders || 0} open work order(s). `
+        + 'Deactivate it anyway? Its staff stay linked to it; close its work orders on the Contract Labour page.')) return
     save.mutate({
       ...form, default_shift_id: form.default_shift_id ? Number(form.default_shift_id) : null,
       email: form.email.trim() || null, gstin: form.gstin.trim().toUpperCase() || null, phone: form.phone || null,
@@ -60,10 +73,11 @@ function AgencyModal({ agency, shifts, onClose }) {
   }
   const err = (id, k) => (errors[k] ? <p id={`${id}-error`} className="field-error" role="alert">{errors[k]}</p> : null)
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="agency-modal-title" className="w-full max-w-lg">
       <form onSubmit={submit} noValidate className="bg-white rounded-2xl shadow-pop w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6 space-y-3" data-testid="agency-modal">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{agency ? `Edit ${agency.name}` : 'New Agency'}</h2>
+          <h2 id="agency-modal-title" className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{agency ? `Edit ${agency.name}` : 'New Agency'}</h2>
           <button type="button" onClick={close} aria-label="Close" className="p-1 rounded-md text-slate-400 hover:bg-slate-100"><X size={18} /></button>
         </div>
         <div><label className="label label-req" htmlFor="ag-name">Name</label>
@@ -105,6 +119,7 @@ function AgencyModal({ agency, shifts, onClose }) {
           </button>
         </div>
       </form>
+      </div>
     </div>
   )
 }
@@ -113,8 +128,10 @@ function Summary({ agency }) {
   const now = new Date()
   const [ym, setYm] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
   const [year, month] = ym.split('-').map(Number)
-  const { data, isLoading } = useQuery({
-    queryKey: ['agency-summary', agency.id, ym],
+  const maxYm = `${now.getFullYear() + 1}-12`
+  const okMonth = /^\d{4}-\d{2}$/.test(ym) && ym >= '2020-01' && ym <= maxYm
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: ['agency-summary', agency.id, ym], enabled: okMonth,
     queryFn: () => api.get(`/api/agencies/${agency.id}/summary?year=${year}&month=${month}`).then((r) => r.data),
   })
   const download = useMutation({
@@ -137,12 +154,16 @@ function Summary({ agency }) {
           <p className="text-xs text-slate-500">Days, hours, overtime and amount per person, to check the agency's invoice.</p>
         </div>
         <div><label className="label" htmlFor="ag-month">Month</label>
-          <input id="ag-month" type="month" className="input" value={ym} onChange={(e) => setYm(e.target.value)} /></div>
-        <button className="btn-secondary" onClick={() => download.mutate()} disabled={download.isPending}>
+          <input id="ag-month" type="month" className="input" min="2020-01" max={maxYm} value={ym} onChange={(e) => setYm(e.target.value)}
+            {...invalidProps('ag-month', okMonth ? '' : 'Pick a month from Jan 2020')} data-testid="agency-month" />
+          {!okMonth && <p id="ag-month-error" className="field-error" role="alert">Pick a month from Jan 2020 to Dec {now.getFullYear() + 1}</p>}</div>
+        <button className="btn-secondary" onClick={() => download.mutate()} disabled={download.isPending || !okMonth}>
           {download.isPending ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Excel
         </button>
       </div>
-      {isLoading ? <LoadingSpinner /> : (
+      {!okMonth ? null : isLoading ? <LoadingSpinner /> : isError ? (
+        <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the month summary" testId="agency-summary-error" />
+      ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
@@ -179,7 +200,7 @@ function Summary({ agency }) {
 export default function Agencies() {
   const [editing, setEditing] = useState(null)       // null | {} (new) | agency
   const [open, setOpen] = useState(null)             // agency whose summary is shown
-  const { data: agencies = [], isLoading } = useQuery({
+  const { data: agencies = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['agencies'], queryFn: () => api.get('/api/agencies').then((r) => r.data),
   })
   const { data: shifts = [] } = useQuery({ queryKey: ['shifts'], queryFn: () => api.get('/api/shifts').then((r) => r.data) })
@@ -192,7 +213,9 @@ export default function Agencies() {
         </div>
         <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> New Agency</button>
       </div>
-      {isLoading ? <LoadingSpinner /> : agencies.length === 0 ? (
+      {isLoading ? <LoadingSpinner /> : isError ? (
+        <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the agencies" testId="agencies-error" />
+      ) : agencies.length === 0 ? (
         <div className="card"><EmptyState icon={Building2} title="No Agencies Yet" text="Add the contractor agencies that supply staff with New Agency; their month summary shows here." /></div>
       ) : (
         <div className="card overflow-x-auto">
@@ -202,7 +225,7 @@ export default function Agencies() {
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {agencies.map((a) => (
-                <tr key={a.id} className={a.is_active ? '' : 'opacity-60'} data-testid={`agency-${a.id}`}>
+                <tr key={a.id} className={a.is_active ? '' : 'is-off'} data-testid={`agency-${a.id}`}>
                   <td className="px-4 py-3 font-medium text-slate-900">{a.name}{!a.is_active && <span className="ml-2 text-xs text-slate-400">inactive</span>}</td>
                   <td className="px-4 py-3 text-slate-600 max-w-[16rem] truncate" title={[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ')}>{[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-4 py-3 font-mono text-xs">{a.gstin || '—'}</td>

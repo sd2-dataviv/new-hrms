@@ -420,8 +420,9 @@ def save_place(db: Session, user: Employee, d: dict, place: FieldPlace | None = 
                 d.get("longitude", place.longitude if place else None), None)
     if c is None:
         raise _err("latitude", "The place's location (latitude and longitude)")
+    r = d.get("radius_m")
     try:
-        radius = int(d.get("radius_m") or (place.radius_m if place else 150))
+        radius = int(r if r is not None else (place.radius_m if place else 150))
     except (TypeError, ValueError):
         raise _err("radius_m", "Radius 20 to 5,000 m") from None
     if not 20 <= radius <= 5000:
@@ -682,14 +683,31 @@ def mileage(db: Session, emp: Employee, day: date) -> dict:
             "places": list(dict.fromkeys(names))}
 
 
+MILEAGE_MARGIN, MILEAGE_MARGIN_KM = 0.10, 2.0     # GPS misses a little: up to 10% + 2 km over the trail
+
+
 def claim_mileage(db: Session, emp: Employee, day: date, km: float, vehicle: str | None) -> tuple:
     """The person confirms the day's km: a mileage line on their draft "Field travel" claim of that month."""
     from app.models.expense import ExpenseClaim
     from app.services import expenses
+    from app.services import timesheet_service
     row = staff_row(db, emp)
-    if row is None:
+    if row is None or not row.enabled:
         raise HTTPException(403, "Field visits are not on for you. Ask HR.")
+    timesheet_service.ensure_day_in_range(day, "day", "body")
+    if day > today(db, emp):
+        raise _err("day", "Claim a day that has passed (or today)")
     s = mileage(db, emp, day)
+    if not s["enabled"]:
+        raise HTTPException(403, "Mileage claims are off in your expense policy")
+    try:
+        km = float(km)
+    except (TypeError, ValueError):
+        raise _err("km", "Kilometres as a number") from None
+    cap = round(s["suggest_km"] * (1 + MILEAGE_MARGIN) + MILEAGE_MARGIN_KM, 1)
+    if not 0 < km <= cap:
+        raise _err("km", f"The GPS trail shows {s['suggest_km']} km not yet claimed that day: claim more than 0 "
+                         f"and up to {cap} km")
     title = f"Field travel, {day.strftime('%B %Y')}"
     claim = (db.query(ExpenseClaim).filter(ExpenseClaim.employee_id == emp.id, ExpenseClaim.status == "draft",
                                            ExpenseClaim.title == title).order_by(ExpenseClaim.id.desc()).first()

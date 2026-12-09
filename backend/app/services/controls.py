@@ -188,8 +188,7 @@ def forget_audit_check(db: Session) -> None:
         db.commit()
 
 
-def cached_audit(db: Session) -> dict:
-    """The last full audit check if it is recent (nightly runs daily); otherwise a full check now."""
+def _recent_audit_check(db: Session) -> dict | None:
     from app.models.app_setting import AppSetting
     row = db.get(AppSetting, AUDIT_CHECK_KEY)
     try:
@@ -197,9 +196,42 @@ def cached_audit(db: Session) -> dict:
         at = datetime.fromisoformat(saved["checked_at"].rstrip("Z")) if saved else None
     except (ValueError, KeyError, TypeError):
         saved, at = None, None
-    if saved and at and _now() - at < timedelta(hours=AUDIT_CHECK_MAX_HOURS):
-        return saved
-    return verify_audit(db)
+    return saved if saved and at and _now() - at < timedelta(hours=AUDIT_CHECK_MAX_HOURS) else None
+
+
+def cached_audit(db: Session) -> dict:
+    """The last full audit check if it is recent (nightly runs daily); otherwise a full check now."""
+    return _recent_audit_check(db) or verify_audit(db)
+
+
+def quick_verify_audit(db: Session) -> dict:
+    """2026-12-08 fuzz: Verify and the evidence pack check every chain link but rehash only the days sealed
+    after the last full check (nightly, under 26 h old); with no such check, or a broken one, a full check."""
+    saved = _recent_audit_check(db)
+    if not (saved and saved.get("intact") and saved.get("last")):
+        return verify_audit(db)
+    try:
+        upto = date.fromisoformat(saved["last"])
+    except ValueError:
+        return verify_audit(db)
+    rows = _q(db, AuditDigest).order_by(AuditDigest.day).all()
+    cut = _audit_cut(db)
+    prev, checked = None, 0
+    for d in rows:
+        if prev is not None and d.prev != prev:
+            return {"intact": False, "days": len(rows), "checked": checked, "broken_day": d.day.isoformat(),
+                    "reason": "the chain does not link to the day before"}
+        prev = d.digest
+        if d.day <= upto or (cut is not None and d.day < cut):
+            continue
+        digest, n, _ = _day_digest(db, d.day, d.prev)
+        checked += 1
+        if digest != d.digest:
+            return {"intact": False, "days": len(rows), "checked": checked, "broken_day": d.day.isoformat(),
+                    "reason": f"the audit log of that day changed ({n} rows now, {d.rows} when sealed)"}
+    return {"intact": True, "days": len(rows), "checked": checked, "broken_day": None,
+            "first": rows[0].day.isoformat() if rows else None, "last": rows[-1].day.isoformat() if rows else None,
+            "full_check_at": saved.get("checked_at")}
 
 
 def verify_snapshots(db: Session) -> dict:

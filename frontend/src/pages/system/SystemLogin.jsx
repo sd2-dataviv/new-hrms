@@ -73,7 +73,7 @@ export default function SystemLogin() {
           <div className="h-9 w-9 rounded-lg bg-indigo-500 flex items-center justify-center"><ShieldCheck size={18} aria-hidden="true" /></div>
           <div>
             <p className="font-semibold leading-tight">System Console</p>
-            <p className="text-xs text-slate-400">For the people who run this installation</p>
+            <p className="text-xs text-slate-300">For the people who run this installation</p>
           </div>
         </div>
         <div className="card p-6 space-y-4">

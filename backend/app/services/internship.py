@@ -29,6 +29,7 @@ import math
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
@@ -93,6 +94,11 @@ def create(db: Session, emp: Employee, *, track: str = "intern", start_date: dat
     if end_date is None:
         raise _err("end_date", "The day the internship ends")
     start = start_date or (emp.join_date.date() if isinstance(emp.join_date, datetime) else emp.join_date) or _today()
+    if not (_today() - timedelta(days=366) <= start <= _today() + timedelta(days=366)):
+        raise _err("start_date", "Within a year from today")
+    joined = emp.join_date.date() if isinstance(emp.join_date, datetime) else emp.join_date
+    if joined and start < joined:
+        raise _err("start_date", f"On or after the joining day ({joined:%d %b %Y})")
     _check_dates(start, end_date)
     _check_mentor(db, mentor_id, emp)
     if stipend is not None and stipend < 0:
@@ -104,8 +110,13 @@ def create(db: Session, emp: Employee, *, track: str = "intern", start_date: dat
                    created_by=by.id if by else None)
     db.add(i)
     emp.employment_type = "intern"
-    _apply_pay(emp, stipend)
-    db.flush()
+    if stipend is not None or not (emp.monthly_salary or emp.pay_rate):
+        _apply_pay(emp, stipend)                            # blank: the pay they have now stays
+    try:
+        db.flush()
+    except IntegrityError:                                # another tab added one at the same moment
+        db.rollback()
+        raise HTTPException(409, f"{emp.name} already has an internship that is not finished")
     _plan(db, i)
     if commit:
         db.commit()
@@ -122,6 +133,7 @@ def _college(c: dict | None) -> dict | None:
 
 
 def _apply_pay(emp: Employee, stipend: float | None) -> None:
+    """A stipend, or unpaid (0 or none)."""
     if stipend:
         emp.pay_basis, emp.monthly_salary, emp.pay_rate = "stipend", float(stipend), None
     else:
@@ -509,7 +521,7 @@ def run_daily(db: Session, today: date | None = None) -> dict:
     from app.services.notification_service import notify
     today = today or _today()
     out = {"reminders": 0, "escalations": 0, "ending": 0, "contracts": 0, "logins_off": 0, "started": 0}
-    heads = [h.id for h in journeys.hr_heads(db)]
+    cache: dict = {}
     for i in db.query(Internship).filter(Internship.status == "planned", Internship.start_date <= today):
         i.status = "active"
         out["started"] += 1
@@ -519,6 +531,7 @@ def run_daily(db: Session, today: date | None = None) -> dict:
         if emp is None or not emp.is_active or i.status not in OPEN:
             continue
         who = i.mentor_id or emp.reporting_manager_id
+        heads = journeys.hr_for(db, emp, cache)
         what = {"mid": "Mid-internship review", "final": "Final internship review"}.get(r.kind, "Internship review")
         link = f"/interns/{i.id}?review={r.id}"
         if r.due_date == today and r.reminded < 1:
@@ -538,7 +551,7 @@ def run_daily(db: Session, today: date | None = None) -> dict:
             r.reminded, out["escalations"] = 2, out["escalations"] + 1
     soon = today + timedelta(days=7)
     for i in db.query(Internship).filter(Internship.status.in_(OPEN), Internship.end_date == soon):
-        for pid in heads:
+        for pid in journeys.hr_for(db, i.employee, cache):
             notify(db, pid, title="Internship ends in 7 days", category="task", link=f"/interns/{i.id}", commit=False,
                    message=f"{i.employee.name} ({i.track}) ends on {i.end_date:%d %b}: the final review, then complete "
                            "it, extend it or offer a job.")
@@ -546,7 +559,7 @@ def run_daily(db: Session, today: date | None = None) -> dict:
     for i in db.query(Internship).filter(Internship.track == "apprentice", Internship.status.in_(OPEN),
                                          Internship.contract_registered_on.is_(None),
                                          Internship.start_date == today - timedelta(days=30)):
-        for pid in heads:
+        for pid in journeys.hr_for(db, i.employee, cache):
             notify(db, pid, title="Apprentice contract not registered", category="task", link=f"/interns/{i.id}",
                    commit=False, message=f"{i.employee.name} started 30 days ago: register the contract on the "
                                          "apprenticeship portal and enter its number.")

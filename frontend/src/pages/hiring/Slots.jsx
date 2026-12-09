@@ -33,7 +33,7 @@ const BULK_RULES = (v) => ({
   ...NUM, ...PLACE,
 })
 
-function BulkForm({ vacancyId, round, people }) {
+function BulkForm({ vacancyId, round, people, onMade }) {
   const qc = useQueryClient()
   const [v, setV] = useState({ day: todayIso(), day_to: '', from: '09:00', to: '17:00', minutes: round.minutes, gap: 0, capacity: 1, mode: round.mode, place: '', interviewer_ids: round.interviewer_ids, skip_off_days: true })
   const [errs, setErrs] = useState({})
@@ -51,7 +51,7 @@ function BulkForm({ vacancyId, round, people }) {
       gap: numOrNull(v.gap) ?? 0, capacity: numOrNull(v.capacity) ?? 1, interviewer_ids: v.interviewer_ids, mode: v.mode, place: v.mode === 'phone' ? null : v.place.trim() || null,
       skip_off_days: v.skip_off_days,
     }).then((r) => r.data),
-    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring', 'slots'] }); toast.success(d.made ? `${d.made} open time(s) made` : 'No new times: they exist already or are past') },
+    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring', 'slots'] }); onMade?.(v.day, v.day_to || v.day); toast.success(d.made ? `${d.made} open time(s) made` : 'No new times: they exist already or are past') },
     onError: (e) => { const x = splitErrors(e, SLOT_FIELDS, 'Could not make the open times'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
   const f = (k, label, input, hint) => <Field id={`bs-${k}`} label={label} hint={hint} error={errs[k]}>{input}</Field>
@@ -87,7 +87,7 @@ function BulkForm({ vacancyId, round, people }) {
   )
 }
 
-function SuggestForm({ vacancyId, round, people }) {
+function SuggestForm({ vacancyId, round, people, onMade }) {
   const qc = useQueryClient()
   const [v, setV] = useState({ day: todayIso(), day_to: addDays(todayIso(), 6), minutes: round.minutes, interviewer_ids: round.interviewer_ids, capacity: 1, mode: round.mode, place: '' })
   const [found, setFound] = useState(null)
@@ -105,7 +105,7 @@ function SuggestForm({ vacancyId, round, people }) {
   })
   const make = useMutation({
     mutationFn: () => api.post('/api/recruit/interviews/slots/suggest', body({ create: true, pick: [...picked], capacity: numOrNull(v.capacity) ?? 1, mode: v.mode, place: v.mode === 'phone' ? null : v.place.trim() || null })).then((r) => r.data),
-    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring', 'slots'] }); toast.success(`${d.made} open time(s) made`); setFound(null) },
+    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ['hiring', 'slots'] }); onMade?.(v.day, v.day_to || v.day); toast.success(`${d.made} open time(s) made`); setFound(null) },
     onError: (e) => fail(e, 'Could not make the open times'),
   })
   const toggle = (k) => setPicked((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
@@ -163,10 +163,11 @@ function SuggestForm({ vacancyId, round, people }) {
   )
 }
 
-function SlotList({ vacancyId, roundNo }) {
+function SlotList({ vacancyId, roundNo, win, setWin }) {
   const qc = useQueryClient()
-  const [from, setFrom] = useState(todayIso())
-  const [to, setTo] = useState(addDays(todayIso(), 30))
+  const { from, to } = win
+  const setFrom = (x) => setWin((w) => ({ from: x, to: w.to < x ? x : w.to }))
+  const setTo = (x) => setWin((w) => ({ ...w, to: x }))
   const [del, setDel] = useState(null)
   const params = { vacancy_id: vacancyId, round_no: roundNo, from, to }
   const q = useQuery({ queryKey: ['hiring', 'slots', params], queryFn: () => api.get('/api/recruit/interviews/slots', { params }).then((r) => r.data) })
@@ -230,6 +231,9 @@ export default function Slots() {
   const round = rounds[roundNo - 1] || rounds[0]
   const pick = (k, val) => { const p = new URLSearchParams(params); if (val) p.set(k, val); else p.delete(k); if (k === 'vacancy') p.delete('round'); setParams(p, { replace: true }) }
   const open = (vacs.data || []).filter((v) => !['closed', 'filled'].includes(v.status) || v.id === vid)
+  // the list's days; times just made outside them widen it, so they show at once
+  const [win, setWin] = useState(() => ({ from: todayIso(), to: addDays(todayIso(), 30) }))
+  const made = (a, b) => setWin((w) => ({ from: a < w.from ? a : w.from, to: b > w.to ? b : w.to }))
   return (
     <div className="space-y-4" data-testid="slots-page">
       <InterviewsNav />
@@ -253,10 +257,10 @@ export default function Slots() {
       {!vid ? <div className="card"><EmptyState icon={CalendarClock} testid="slots-pick" title="Pick a Vacancy" text="Pick a vacancy above to open interview times for it." /></div>
         : vac.isLoading ? <LoadingSpinner /> : vac.isError ? <LoadError error={vac.error} onRetry={vac.refetch} /> : (
           <>
-            <SlotList vacancyId={vid} roundNo={round.no} />
+            <SlotList vacancyId={vid} roundNo={round.no} win={win} setWin={setWin} />
             <div className="grid gap-4 xl:grid-cols-2 items-start">
-              <BulkForm key={`b-${vid}-${round.no}`} vacancyId={vid} round={round} people={people} />
-              <SuggestForm key={`s-${vid}-${round.no}`} vacancyId={vid} round={round} people={people} />
+              <BulkForm key={`b-${vid}-${round.no}`} vacancyId={vid} round={round} people={people} onMade={made} />
+              <SuggestForm key={`s-${vid}-${round.no}`} vacancyId={vid} round={round} people={people} onMade={made} />
             </div>
           </>
         )}

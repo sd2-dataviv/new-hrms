@@ -6,12 +6,13 @@
 """
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_admin
+from app.core.versioning import check_version, version_of
 from app.models.custom_field import FIELD_TYPES, CustomField
 from app.models.employee import Employee
 from app.services import custom_fields
@@ -70,7 +71,7 @@ class FieldUpdate(BaseModel):
 def view(f: CustomField) -> dict:
     return {"id": f.id, "entity": f.entity, "key": f.key, "label": f.label, "type": f.type, "options": f.options or [],
             "required": f.required, "help": f.help, "sort": f.sort, "show_in_list": f.show_in_list,
-            "employee_editable": f.employee_editable, "is_active": f.is_active}
+            "employee_editable": f.employee_editable, "is_active": f.is_active, "version": version_of(f)}
 
 
 @router.get("")
@@ -104,10 +105,11 @@ def add_field(payload: FieldIn, request: Request, db: Session = Depends(get_db),
 
 @router.put("/{field_id}")
 def update_field(field_id: int, payload: FieldUpdate, request: Request, db: Session = Depends(get_db),
-                 current_user: Employee = Depends(require_admin)):
+                 current_user: Employee = Depends(require_admin), if_match: Optional[str] = Header(None, alias="If-Match")):
     f = db.get(CustomField, field_id)
     if f is None:
         raise HTTPException(404, "Field not found")
+    check_version(f, if_match, f"The field {f.label}")
     data = payload.model_dump(exclude_unset=True)
     if "options" in data and f.type != "select":
         data.pop("options")

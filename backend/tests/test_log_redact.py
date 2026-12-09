@@ -51,7 +51,8 @@ def test_the_camera_socket_takes_its_token_in_the_first_message(ws_client):
     with ws_client.websocket_connect("/api/face/stream") as ws:
         ws.send_json({"token": "not-a-real-token"})
         assert ws.receive_json() == {"error": "Sign in again."}
-    with ws_client.websocket_connect("/api/face/stream?token=also-wrong") as ws:     # older pages
+    with ws_client.websocket_connect("/api/face/stream?token=also-wrong") as ws:     # a URL token is not read
+        ws.send_json({})
         assert ws.receive_json() == {"error": "Sign in again."}
     with ws_client.websocket_connect("/api/face/stream") as ws:
         ws.send_text("not json")

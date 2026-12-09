@@ -57,7 +57,7 @@ export default function Directory() {
         </div>
         <label htmlFor="dir-dept" className="sr-only">Department</label>
         <select id="dir-dept" className="input sm:w-56 min-h-11 sm:min-h-0" value={dept} onChange={(e) => setDept(e.target.value)} data-testid="dir-dept">
-          <option value="">All departments</option>
+          <option value="">All Departments</option>
           {departments.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
       </div>

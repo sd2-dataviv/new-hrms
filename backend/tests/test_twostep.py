@@ -291,15 +291,17 @@ def test_use_another_way_and_recovery_codes(db, client, emails, clock):  # noqa:
     assert ch["methods"] == [] and ch["method"] is None and ch["code_error"] and ch["recovery"]
 
 
-def test_wrong_codes_lock_and_the_limits(db, client, emails):  # noqa: F811
+def test_wrong_codes_lock_and_the_limits(db, client, emails, clock):  # noqa: F811
     emp = person(db, "Lata")
     verified(db, emp, phone=False)
     code_way(db, emp)
     ch = login(client, emp.email).json()
     good = email_code(emails)
     for _ in range(4):
+        clock.advance(seconds=10)                                         # 2026-12-08: the delay after 3 wrong tries
         assert client.post("/api/auth/mfa/verify", json={"mfa_token": ch["mfa_token"], "code": wrong(good),
                                                          "method": "code"}).status_code == 422
+    clock.advance(seconds=10)
     assert client.post("/api/auth/mfa/verify", json={"mfa_token": ch["mfa_token"], "code": wrong(good),
                                                      "method": "code"}).status_code == 423
     assert login(client, emp.email).status_code == 423                    # locked like wrong passwords
@@ -339,7 +341,7 @@ def test_removing_the_last_way_is_refused_for_hr_and_the_default(db, client, clo
 
 # ─────────────────────────────────────────────────────────────── C: official accounts
 
-def test_allowed_domains_on_email_sign_in_and_employee_code_unaffected(db, client, emails):  # noqa: F811
+def test_allowed_domains_on_email_sign_in_and_employee_code_unaffected(db, client, emails, clock):  # noqa: F811
     hr = person(db, "Boss", role="admin", email="boss@dataviv.in")
     h = hr_tokens(client, db)
     bad = client.put("/api/security/accounts", json={"allowed_domains": ["dataviv.ae"]}, headers=bearer(h))
@@ -350,15 +352,16 @@ def test_allowed_domains_on_email_sign_in_and_employee_code_unaffected(db, clien
     assert ok.status_code == 200 and ok.json()["allowed_domains"] == ["dataviv.in", "dataviv.ae"]
     outsider = person(db, "Gmailer", code="E900", email="gmailer@gmail.com")
     r = login(client, "gmailer@gmail.com")
-    assert r.status_code == 401 and r.json()["detail"] == "Invalid email or password"
-    assert login(client, "gmailer@gmail.com", password="wrong-pass-1").json()["detail"] == "Invalid email or password"
-    assert login(client, "nobody@gmail.com").json()["detail"] == "Invalid email or password"
+    assert r.status_code == 401 and r.json()["detail"] == login_security.BAD_LOGIN
+    assert login(client, "gmailer@gmail.com", password="wrong-pass-1").json()["detail"] == login_security.BAD_LOGIN
+    assert login(client, "nobody@gmail.com").json()["detail"] == login_security.BAD_LOGIN
     told = db.query(Notification).filter_by(employee_id=hr.id, title="Sign-in refused: Gmailer").count()
     assert told == 1                                                       # HR told once (throttled)
     login(client, "gmailer@gmail.com")
     assert db.query(Notification).filter_by(employee_id=hr.id, title="Sign-in refused: Gmailer").count() == 1
     assert db.query(LoginEvent).filter_by(employee_id=outsider.id, reason="domain_not_allowed").count() == 3
     # the employee code still signs in; so does an internal no-email worker
+    clock.advance(seconds=10)                                             # 2026-12-08: the delay after 3 refused tries
     assert login(client, "E900").status_code == 200
     person(db, "Kiran", code="E901", email=f"e901@{NO_EMAIL_DOMAIN}")
     assert login(client, "E901").status_code == 200

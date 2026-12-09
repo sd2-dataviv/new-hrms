@@ -105,7 +105,7 @@ def build(db: Session, people: list[Employee], start: date, end: date, label: st
             day_flags = flagged.get((emp.id, d), [])
             if st.status in counts:
                 counts[st.status] += 1
-            if st.status in attendance_status.LEAVE_STATUSES or st.half_leave:
+            if attendance_status.is_leave_status(st.status) or st.half_leave:
                 leave_days += 0.5 if st.half_leave else 1
             minutes += worked
             ot += overtime
@@ -147,9 +147,12 @@ def run(db: Session, *, name: str, start: date, end: date, scope: str = "all", s
     content = build(db, people, start, end, label)
     filename = filename_for(name, start, end)
     recipients = [r.strip() for r in (recipients or []) if r and r.strip()]
+    from app.services.report_builder import outside_recipients
+    outside = outside_recipients(db, recipients)   # 2026-12-08 sweep: never mail the file outside the company
+    recipients = [r for r in recipients if r not in outside]
     status, error = "not_emailed", None
     if not recipients:
-        error = "No recipients"
+        error = "No recipients" + (f" (not sent outside the company: {', '.join(outside)})" if outside else "")
     elif not (settings.SMTP_USER and settings.SMTP_PASSWORD):
         error = "E-mail (SMTP) is not set up: download it from the Reports page"
     else:
@@ -162,6 +165,8 @@ def run(db: Session, *, name: str, start: date, end: date, scope: str = "all", s
             status = "emailed"
             if len(sent) < len(recipients):
                 error = f"Not delivered to: {', '.join(r for r in recipients if r not in sent)}"
+            if outside:
+                error = ((error + "; ") if error else "") + f"Not sent outside the company: {', '.join(outside)}"
         else:
             status, error = "failed", "The e-mail could not be sent (see the server log)"
     r = ReportRun(schedule_id=schedule.id if schedule else None, name=name, start=start, end=end, scope_label=label,

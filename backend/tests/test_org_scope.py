@@ -149,3 +149,19 @@ def test_entity_of_follows_the_site(org):
     assert org_scope.entity_of(db, org.omar).name == "ABC FZE"
     assert org_scope.entity_of(db, org.nosite).name == "ABC India"
     _ = time
+
+
+def test_joiners_before_day_one_by_site(org):
+    """Sweep: a joiner has no employee record until Day 1; the HR of their site still sees them."""
+    from app.models.candidate import Candidate
+    db = org.db
+    db.add_all([Candidate(name="New Dubai", phone="+971500000001", location_id=org.dubai.id, designation="Packer",
+                          joining_date=date(2026, 12, 20)),
+                Candidate(name="New Pune", phone="+919800000001", location_id=org.pune.id, designation="Welder",
+                          joining_date=date(2026, 12, 20))])
+    db.commit()
+    org_scope.apply(db, org.uae_hr)
+    try:
+        assert [c.name for c in db.query(Candidate).all()] == ["New Dubai"]
+    finally:
+        db.info.pop(org_scope.SCOPE_KEY, None)

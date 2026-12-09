@@ -5,14 +5,17 @@ import toast from 'react-hot-toast'
 import api, { postEventStream } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
+import { splitErrors } from '../components/expenseCommon'
 import { checkForm, invalidProps } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
-import { errorText } from '../services/errors'
+import { errorCode, errorText } from '../services/errors'
 import { useDebounced } from '../components/EmployeePick'
 
 const local = (d) => d.toLocaleDateString('en-CA')
 const prettyDay = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 const times = (o) => ['login_time', 'lunch_time', 'logout_time'].map((k) => o?.[k] || '—').join(' · ')
+const title = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
 
 const STATUS_TONE = {
   pending: 'bg-amber-100 text-amber-700', approved: 'bg-green-100 text-green-700',
@@ -43,7 +46,7 @@ function CorrectionCard({ c }) {
     <div className="card p-4 space-y-2" data-testid={`correction-${c.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{c.employee_name} · {prettyDay(c.date)}</p>
-        <Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge>
+        <Badge tone={STATUS_TONE[c.status]}>{title(c.status)}</Badge>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
         <div><span className="text-slate-500">Recorded: </span><span className="tabular-nums">{times(c.original)}</span></div>
@@ -63,7 +66,7 @@ function CorrectionCard({ c }) {
         </div>
       ) : (
         <p className="text-xs text-slate-500">
-          {c.decided_by ? `${c.status} by ${c.decided_by}` : c.status}{c.decision_note ? `: ${c.decision_note}` : ''}
+          {c.decided_by ? `${title(c.status)} by ${c.decided_by}` : title(c.status)}{c.decision_note ? `: ${c.decision_note}` : ''}
         </p>
       )}
     </div>
@@ -72,7 +75,7 @@ function CorrectionCard({ c }) {
 
 function Corrections() {
   const [status, setStatus] = useState('pending')
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['corrections', 'team', status],
     queryFn: () => api.get(`/api/attendance/corrections?scope=team&status=${status}`).then((r) => r.data),
   })
@@ -85,7 +88,9 @@ function Corrections() {
           <option value="all">All requests</option>
         </select>
       </div>
-      {isLoading ? <LoadingSpinner /> : data.length === 0 ? (
+      {isLoading ? <LoadingSpinner /> : isError ? (
+        <LoadError error={error} onRetry={refetch} retrying={isFetching} testId="corrections-load-error" />
+      ) : data.length === 0 ? (
         <div className="card"><EmptyState icon={ClipboardCheck} title={status === 'pending' ? 'No Correction Requests Waiting' : 'No Correction Requests Yet'}
           text="When someone asks to change the times of a day, the request shows here for a decision." /></div>
       ) : data.map((c) => <CorrectionCard key={c.id} c={c} />)}
@@ -129,7 +134,9 @@ function SignOff() {
   const q = useDebounced(search.trim())
   const size = big ? 50 : 500
   useEffect(() => { setPage(1) }, [ym, site, dept, q])
-  const { data, isLoading } = useQuery({
+  const [reason, setReason] = useState('')
+  const [reasonErr, setReasonErr] = useState('')
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['timesheets', year, month, site, dept, { page, size, q }],
     queryFn: () => api.get('/api/timesheets', { params: { year, month, location_id: site || undefined, department: dept || undefined,
       page, size, q: q || undefined } })
@@ -145,17 +152,42 @@ function SignOff() {
   const toReopen = chosen.filter((r) => r.signed)
   const open = toSign.reduce((n, r) => n + r.pending_corrections + r.open_exceptions, 0)
 
+  const waiting = toSign.reduce((n, r) => n + r.pending_corrections, 0)
+
   const done = (msg) => { toast.success(msg); setPicked({}); qc.invalidateQueries({ queryKey: ['timesheets'] }) }
   const sign = useMutation({
-    mutationFn: () => api.post('/api/timesheets/sign', { year, month, employee_ids: toSign.map((r) => r.employee_id) }).then((r) => r.data),
+    mutationFn: (confirmPending) => api.post('/api/timesheets/sign', { year, month, employee_ids: toSign.map((r) => r.employee_id),
+      confirm_pending: Boolean(confirmPending) }).then((r) => r.data),
     onSuccess: (d) => done(`Signed off ${d.signed} timesheet${d.signed === 1 ? '' : 's'}`),
-    onError: (e) => toast.error(errorText(e, 'Could not sign off the timesheets')),
+    onError: (e) => {
+      // corrections arrived since the list loaded: ask, then sign anyway
+      if (errorCode(e) === 'pending_corrections' && window.confirm(errorText(e))) { sign.mutate(true); return }
+      toast.error(errorText(e, 'Could not sign off the timesheets'))
+    },
   })
+  const signOff = () => {
+    if (waiting > 0 && !window.confirm(`${waiting} correction request(s) are still waiting for the selected people. `
+      + 'Sign off anyway? They can be approved only after the month is reopened.')) return
+    sign.mutate(waiting > 0)
+  }
   const reopen = useMutation({
-    mutationFn: () => api.post('/api/timesheets/reopen', { year, month, employee_ids: toReopen.map((r) => r.employee_id) }).then((r) => r.data),
-    onSuccess: (d) => done(`Reopened ${d.reopened} timesheet${d.reopened === 1 ? '' : 's'}`),
-    onError: (e) => toast.error(errorText(e, 'Could not reopen the timesheets')),
+    mutationFn: () => api.post('/api/timesheets/reopen', { year, month, employee_ids: toReopen.map((r) => r.employee_id),
+      reason: reason.trim() }).then((r) => r.data),
+    onSuccess: (d) => { setReason(''); done(`Reopened ${d.reopened} timesheet${d.reopened === 1 ? '' : 's'}`) },
+    onError: (e) => {
+      const r = splitErrors(e, ['reason'], 'Could not reopen the timesheets')
+      if (r.fields.reason) { setReasonErr(r.fields.reason); return }
+      toast.error(errorText(e, 'Could not reopen the timesheets'))
+    },
   })
+  const reopenNow = () => {
+    if (reason.trim().length < 5) {
+      setReasonErr('Say briefly why the month is reopened')
+      document.getElementById('ts-reason')?.focus()
+      return
+    }
+    if (window.confirm(`Reopen ${toReopen.length} timesheet${toReopen.length === 1 ? '' : 's'}? Their days can be changed again until signed off.`)) reopen.mutate()
+  }
   const allSignable = rows.filter((r) => !r.signed && r.can_sign)
 
   return (
@@ -185,11 +217,20 @@ function SignOff() {
           onChange={(e) => { setSearch(e.target.value); setPicked({}) }} className="input w-auto min-w-[10rem]" data-testid="ts-search" />
         <div className="flex-1" />
         {data && !data.ended && <span className="text-xs text-amber-700">This month hasn't ended yet, so it can't be signed off.</span>}
-        <button onClick={() => sign.mutate()} disabled={!data?.ended || toSign.length === 0 || sign.isPending} className="btn-primary">
+        <button onClick={signOff} disabled={!data?.ended || toSign.length === 0 || sign.isPending} className="btn-primary">
           {sign.isPending ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />} Sign Off {toSign.length || ''}
         </button>
+        {data?.can_reopen && toReopen.length > 0 && (
+          <div className="min-w-0">
+            <label htmlFor="ts-reason" className="sr-only">Reason For Reopening</label>
+            <input id="ts-reason" value={reason} maxLength={1000} placeholder="Reason For Reopening"
+              onChange={(e) => { setReason(e.target.value); setReasonErr('') }} className="input w-auto min-w-[12rem]"
+              {...invalidProps('ts-reason', reasonErr)} data-testid="ts-reason" />
+            {reasonErr && <p id="ts-reason-error" className="field-error" role="alert">{reasonErr}</p>}
+          </div>
+        )}
         {data?.can_reopen && (
-          <button onClick={() => reopen.mutate()} disabled={toReopen.length === 0 || reopen.isPending} className="btn-secondary">
+          <button onClick={reopenNow} disabled={toReopen.length === 0 || reopen.isPending} className="btn-secondary">
             <Unlock size={15} /> Reopen {toReopen.length || ''}
           </button>
         )}
@@ -199,7 +240,9 @@ function SignOff() {
           The selected people still have {open} pending correction(s) or open exception(s) this month. Signing off locks the month as it is.
         </p>
       )}
-      {isLoading || waitForSites ? <LoadingSpinner /> : (
+      {isLoading || waitForSites ? <LoadingSpinner /> : isError ? (
+        <LoadError error={error} onRetry={refetch} retrying={isFetching} testId="timesheets-load-error" />
+      ) : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm">
             <thead className="table-head">
@@ -231,8 +274,8 @@ function SignOff() {
                   <td className="px-3 py-2 tabular-nums">{r.absent}</td>
                   <td className="px-3 py-2 tabular-nums">{r.leave}</td>
                   <td className="px-3 py-2 tabular-nums">{r.overtime_hours}h</td>
-                  <td className="px-3 py-2">{r.pending_corrections ? <Badge tone="bg-amber-100 text-amber-700">{r.pending_corrections} pending</Badge> : <span className="text-slate-300">—</span>}</td>
-                  <td className="px-3 py-2">{r.open_exceptions ? <Badge tone="bg-red-100 text-red-700">{r.open_exceptions} open</Badge> : <span className="text-slate-300">—</span>}</td>
+                  <td className="px-3 py-2">{r.pending_corrections ? <Badge tone="bg-amber-100 text-amber-700">{r.pending_corrections} Pending</Badge> : <span className="text-slate-300">—</span>}</td>
+                  <td className="px-3 py-2">{r.open_exceptions ? <Badge tone="bg-red-100 text-red-700">{r.open_exceptions} Open</Badge> : <span className="text-slate-300">—</span>}</td>
                   <td className="px-3 py-2">
                     {r.signed
                       ? <Badge tone="bg-green-100 text-green-700" title={r.signed_at}>Signed by {r.signed_by}</Badge>
@@ -273,7 +316,7 @@ function ExceptionRow({ e }) {
   })
   return (
     <li className="card p-3 flex flex-wrap items-start gap-3" data-testid={`exc-${e.key}`}>
-      <Badge tone={SEVERITY_TONE[e.severity]}>{e.severity}</Badge>
+      <Badge tone={SEVERITY_TONE[e.severity]}>{title(e.severity)}</Badge>
       <div className="flex-1 min-w-0 sm:min-w-[14rem] [overflow-wrap:anywhere]">
         <p className="text-sm font-medium text-slate-900">{e.title} · {e.employee_name} · {prettyDay(e.date)}</p>
         <p className="text-sm text-slate-600">{e.detail}</p>

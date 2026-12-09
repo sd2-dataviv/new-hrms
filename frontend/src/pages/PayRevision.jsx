@@ -23,7 +23,7 @@ const lid = (id, f) => `pl-${id}-${f}`
 function Budget({ s, total, currency }) {
   return (
     <section className="card p-4 space-y-2" aria-labelledby="pr-budget-title" data-testid="pr-budget-card">
-      <h2 id="pr-budget-title" className="text-sm font-semibold text-slate-900">Budget {total ? '' : '(your team’s share)'}</h2>
+      <h2 id="pr-budget-title" className="text-sm font-semibold text-slate-900">Budget {total ? '' : '(Your Team’s Share)'}</h2>
       <ProgressBar value={s.used_pct || 0} label="Budget used" testid="pr-budget-bar" />
       <p className="text-sm text-slate-700" data-testid="pr-budget-text">
         <span className={`font-semibold ${s.over_budget ? 'text-red-700' : 'text-slate-900'}`}>{fmtPay(s.used, currency)}</span> of {fmtPay(s.budget, currency)} a month
@@ -64,7 +64,7 @@ function Settings({ rev, onSaved }) {
         if (msg) local[`matrix.${r}.${k}`] = msg
       }
     }
-    const bv = checkField(value, { number: true, minNum: 0, ...(kind === 'percent' ? { maxNum: 100 } : {}) })
+    const bv = checkField(value, { number: true, minNum: 0, maxNum: kind === 'percent' ? 100 : 1e10 })
     if (bv) local.budget_value = bv
     setErrs(local)
     setFormErr('')
@@ -74,7 +74,11 @@ function Settings({ rev, onSaved }) {
   const editable = ['draft', 'open', 'review'].includes(rev.status)
   return (
     <section className="card" data-testid="pr-settings">
-      <button type="button" className="w-full flex items-center gap-2 p-4 text-start min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="w-full flex items-center gap-2 p-4 text-start min-h-11" aria-expanded={open}
+        onClick={() => {
+          const dirty = JSON.stringify([m, kind, value]) !== JSON.stringify([rev.matrix, rev.budget_kind, String(rev.budget_value)])
+          if (!open || confirmDiscard(dirty)) setOpen(!open)
+        }}>
         <BadgePercent size={16} className="text-brand-600" aria-hidden="true" />
         <span className="font-semibold text-slate-900 me-auto">Merit Matrix and Budget</span>
         {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
@@ -207,7 +211,7 @@ function LineEditor({ rev, ln, grades, onSaved, onClose }) {
       <div className="grid gap-3 sm:grid-cols-3">
         {mode === 'pct'
           ? field('proposed_pct', `Increase %${ln.suggested_pct != null ? ` (guideline ${ln.suggested_pct} %)` : ''}`, { type: 'number', step: '0.1', min: -50, max: 200, inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pct-${ln.id}` })
-          : field('new_pay', `New pay ${UNIT[ln.pay_basis] || ''}`, { type: 'number', step: '0.01', min: 0, max: 100_000_000, inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pay-${ln.id}` })}
+          : field('new_pay', `New Pay ${UNIT[ln.pay_basis] || ''}`, { type: 'number', step: '0.01', min: 0, max: 100_000_000, inputMode: 'decimal', dir: 'ltr', 'data-testid': `pl-pay-${ln.id}` })}
         <div>
           <label htmlFor={lid(ln.id, 'new_grade_id')} className="label">Promote to grade <span className="font-normal text-slate-400">(optional)</span></label>
           <select id={lid(ln.id, 'new_grade_id')} className="input min-h-11 sm:min-h-0" value={v.new_grade_id} onChange={set('new_grade_id')} disabled={busy} {...errProps(lid(ln.id, 'new_grade_id'), errs.new_grade_id)}>
@@ -310,7 +314,7 @@ export default function PayRevision() {
   const grades = rev.grades || []
   const gname = (gid) => grades.find((g) => g.id === gid)?.name
   const hasMarket = rev.lines.some((ln) => ln.market)
-  const heads = ['Person', 'Grade · compa', 'Rating', 'Guideline', 'Pay now', ...(hasMarket ? ['Market'] : []), 'Proposed', 'New pay', 'Notes', '']
+  const heads = ['Person', 'Grade · Compa', 'Rating', 'Guideline', 'Pay Now', ...(hasMarket ? ['Market'] : []), 'Proposed', 'New Pay', 'Notes', '']
   return (
     <div className="space-y-4 max-w-6xl" data-testid="payrevision-page">
       <Link to="/pay-revisions" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11 sm:min-h-0">

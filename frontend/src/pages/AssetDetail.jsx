@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import { FieldError, errProps, fmtDay, fmtWhen, todayIso, personText } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { checkForm, confirmDiscard } from '../services/validate'
 import {
   useAssetMeta, useAssetRefresh, useAssetPeople, useSites, siteName, AssetStatusBadge, assetMoney, downloadLabels, conditionLabel,
   CONDITION_KEYS, historyLabel, useAcknowledge, LostForm, heldText,
@@ -33,6 +34,8 @@ function ActForm({ asset, path, method = 'post', title, intro, fields, initial, 
   successText, danger, onDone, onCancel, testid }) {
   const refresh = useAssetRefresh()
   const [v, setV] = useState(initial)
+  const [start] = useState(() => JSON.stringify(initial))
+  const cancel = () => { if (confirmDiscard(JSON.stringify(v) !== start)) onCancel() }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   useEffect(() => { document.getElementById(fields[0]?.id)?.focus() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -50,7 +53,8 @@ function ActForm({ asset, path, method = 'post', title, intro, fields, initial, 
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = validate ? validate(v) : {}
+    const lengths = Object.fromEntries(fields.filter((f) => f.type === 'textarea' || !f.type || f.type === 'text').map((f) => [f.key, { max: 300 }]))
+    const errs = { ...checkForm(v, lengths), ...(validate ? validate(v) : {}) }
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusErr(errs); return }
@@ -92,7 +96,7 @@ function ActForm({ asset, path, method = 'post', title, intro, fields, initial, 
       </div>
       <FormError text={error} />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={cancel} disabled={busy}>Cancel</button>
         <button type="submit" className={`btn-primary min-h-11 sm:min-h-0 justify-center ${danger ? 'bg-red-600 hover:bg-red-700' : ''}`} disabled={busy} data-testid={saveTestid}>
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : Icon ? <Icon size={15} aria-hidden="true" /> : null} {submitLabel}
         </button>
@@ -110,6 +114,7 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
   const [person, setPerson] = useState('')
   const [back, setBack] = useState('')
   const [note, setNote] = useState('')
+  const cancel = () => { if (confirmDiscard(!!(person || back || note.trim()))) onCancel() }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const list = people.data || []
@@ -134,7 +139,7 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = {}
+    const errs = checkForm({ note }, { note: { max: 300 } })
     const pid = Number(person)
     if (!person || !Number.isInteger(pid) || pid < 1) errs.employee_id = noList ? 'Enter their employee ID (a number)' : 'Choose who gets it'
     if (back && back < todayIso()) errs.expected_return = 'Not in the past'
@@ -202,7 +207,7 @@ function AssignForm({ asset, isHR, onDone, onCancel }) {
       </div>
       <FormError text={error} />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={cancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy || people.isLoading} data-testid="aa-save">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserPlus size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Hand It Over'}
         </button>
@@ -219,6 +224,8 @@ function ChargeForm({ asset, onDone, onCancel }) {
   const [mode, setMode] = useState(asset.exit_charge == null ? 'book' : Number(asset.exit_charge) === 0 ? 'waive' : 'amount')
   const [amount, setAmount] = useState(asset.exit_charge != null && Number(asset.exit_charge) > 0 ? String(asset.exit_charge) : '')
   const [note, setNote] = useState(asset.exit_charge_note || '')
+  const [start] = useState(() => JSON.stringify([mode, amount, note]))
+  const cancel = () => { if (confirmDiscard(JSON.stringify([mode, amount, note]) !== start)) onCancel() }
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const firstRef = useRef(null)
@@ -241,9 +248,13 @@ function ChargeForm({ asset, onDone, onCancel }) {
     let value = null
     if (mode === 'waive') value = 0
     else if (mode === 'amount') {
-      value = Number(String(amount).replace(/,/g, ''))
-      if (amount.trim() === '' || !Number.isFinite(value) || value < 0) errs.amount = 'An amount, e.g. 15000'
+      const raw = String(amount).replace(/,/g, '')
+      value = Number(raw)
+      const m = checkForm({ amount: raw }, { amount: { required: true, requiredText: 'An amount, e.g. 15000', minNum: 0, maxNum: 100_000_000 } }).amount
+      if (m) errs.amount = m
     }
+    const nm = checkForm({ note }, { note: { max: 200 } }).note
+    if (nm) errs.note = nm
     if (value !== null && !errs.amount && value < bv - 0.004 && !note.trim()) errs.note = 'Say why it is less than the book value'
     setErrors(errs)
     setError('')
@@ -290,7 +301,7 @@ function ChargeForm({ asset, onDone, onCancel }) {
       </div>
       <FormError text={error} />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={cancel} disabled={busy}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="ac-save">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <HandCoins size={15} aria-hidden="true" />} {busy ? 'Saving…' : 'Save the Charge'}
         </button>
@@ -385,7 +396,7 @@ export default function AssetDetail() {
   const { user } = useAuth()
   const isHR = user?.role === 'admin'
   const meta = useAssetMeta()
-  const sites = useSites(isHR)
+  const sites = useSites(isHR || meta.manager)
   const ack = useAcknowledge()
   const [panel, setPanel] = useState(null)
   const [printing, setPrinting] = useState(false)

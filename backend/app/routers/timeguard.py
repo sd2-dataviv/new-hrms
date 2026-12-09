@@ -27,8 +27,30 @@ from app.services.audit_service import log_action
 router = APIRouter(prefix="/timeguard", tags=["TimeGuard"])
 
 MAX_RANGE_DAYS = 93
-KEY_PREFIXES = ("geo:", "face:", "travel:", "early:", "lateout:", "ot:", "noout:", "lateness:", "sync:", "factory:",
-                "unapproved_ot:", "ban:", "camdown:")      # every key services/timeguard.py makes
+PUNCH_KEYS = ("geo", "spoof", "clock", "site", "ind", "sync", "face", "travel")
+LOG_KEYS = ("early", "lateout", "ot", "unapproved_ot", "ban", "noout", "factory")
+KEY_PREFIXES = tuple(f"{k}:" for k in PUNCH_KEYS + LOG_KEYS + ("lateness", "camdown"))   # every key services/timeguard.py makes
+
+
+def _owner_of(db: Session, key: str) -> int | None:
+    """Whose exception a key is (the punch / day / person it names), or None if it names nothing."""
+    from app.models.attendance import AttendanceLog, AttendancePunch
+    kind, _, rest = key.partition(":")
+    parts = rest.split(":")
+    try:
+        if kind in PUNCH_KEYS:
+            row = db.query(AttendancePunch.employee_id).filter(AttendancePunch.id == int(parts[-1])).first()
+            return row[0] if row else None
+        if kind in LOG_KEYS:
+            row = db.query(AttendanceLog.employee_id).filter(AttendanceLog.id == int(parts[-1])).first()
+            return row[0] if row else None
+        if kind == "lateness":
+            return int(parts[0])
+        if kind == "camdown":
+            return int(parts[1])
+    except (ValueError, IndexError):
+        return None
+    return None
 
 
 def _range(db: Session, actor: Employee, start: date | None, end: date | None) -> tuple[date, date, date]:
@@ -75,6 +97,11 @@ def review_exception(payload: ReviewIn, request: Request, db: Session = Depends(
     if not payload.key.startswith(KEY_PREFIXES):
         raise HTTPException(400, "Unknown exception")
     timesheet_service.ensure_can_decide(current_user, payload.employee_id, db, "attendance exceptions")
+    owner = _owner_of(db, payload.key)
+    if owner is None:
+        raise HTTPException(400, "Unknown exception")
+    if owner != payload.employee_id:
+        raise HTTPException(400, "That exception belongs to someone else")
     row = db.query(TimeguardReview).filter(TimeguardReview.key == payload.key).first()
     if row is not None and row.employee_id != payload.employee_id:
         raise HTTPException(400, "That exception belongs to someone else")

@@ -63,6 +63,15 @@ def test_an_internship_and_its_reviews(db):
     assert ks.count("monthly") == 5 and ks[-1] == "final"
 
 
+def test_can_list_says_who_gets_the_list(db):
+    from app.routers.internships import can_list
+    hr, mentor, ent, loc, riya = people(db)
+    buddy, plain = make_employee(db, "Buddy"), make_employee(db, "Plain")
+    svc.create(db, riya, end_date=TODAY + timedelta(days=60), mentor_id=buddy.id, by=hr)
+    assert can_list(db=db, user=hr) == {"list": True} and can_list(db=db, user=mentor) == {"list": True}
+    assert can_list(db=db, user=buddy) == {"list": True} and can_list(db=db, user=plain) == {"list": False}
+
+
 def test_an_extension_needs_a_reason_and_moves_the_final_review(db):
     hr, mentor, ent, loc, riya = people(db)
     i = svc.create(db, riya, end_date=TODAY + timedelta(days=60), mentor_id=mentor.id, by=hr)
@@ -126,6 +135,7 @@ def test_the_stipend_in_payroll(db):
 
 def test_intern_and_apprentice_leave(db):
     hr, mentor, ent, loc, riya = people(db)
+    riya.join_date = datetime.combine(date(TODAY.year, 1, 1), time.min)          # an internship starts on or after joining
     svc.create(db, riya, start_date=date(TODAY.year, 1, 1), end_date=date(TODAY.year, 6, 30), by=hr)
     assert leave_policy.entitled_days(db, riya.id, "earned", TODAY.year) == 0.0
     assert leave_policy.entitled_days(db, riya.id, "casual", TODAY.year) == 0.0
@@ -144,6 +154,7 @@ def test_intern_and_apprentice_leave(db):
 
 def test_complete_gives_the_certificate_and_stops_pay(db):
     hr, mentor, ent, loc, riya = people(db)
+    riya.join_date = datetime.combine(TODAY - timedelta(days=60), time.min)
     i = svc.create(db, riya, start_date=TODAY - timedelta(days=60), end_date=TODAY + timedelta(days=30), by=hr)
     with pytest.raises(HTTPException) as e:
         svc.complete(db, i, hr)                                                        # not its last week
@@ -182,6 +193,7 @@ def test_offer_a_job_keeps_the_login_and_shortens_probation(db, monkeypatch):
     from app.models.department import Department
     db.add(Department(name="Planning", is_active=True))       # 37 B3
     db.commit()
+    riya.join_date = datetime.combine(TODAY - timedelta(days=89), time.min)
     i = svc.create(db, riya, start_date=TODAY - timedelta(days=89), end_date=TODAY + timedelta(days=1), mentor_id=mentor.id,
                    stipend=10000, by=hr)
     with pytest.raises(HTTPException):

@@ -10,7 +10,8 @@ Phase 15 B: performance review cycles.
   self review        the person rates their competencies (and goals) and answers the questions; a data panel shows
                      the facts of the period (attendance, overtime, goals, production, safety, skills)
   peers              the person nominates up to 5, the manager approves, the peers answer from their Inbox. The person
-                     sees the answers only grouped and without names, once 3 or more answered; the manager sees names
+                     sees the answers grouped and without names, after the release, once 3 or more answered (not who
+                     answered); the manager sees names
   manager review     ratings, comments, the potential; the overall score from the weights; a proposed rating.
                      An AI draft of the comment from the data (the manager edits it)
   calibration        HR (and department heads, for their departments) move a rating or potential with a reason;
@@ -184,7 +185,8 @@ def save_template(db: Session, hr: Employee, t: ReviewTemplate | None, d: dict) 
     kind = d.get("kind") or "staff"
     if kind not in ("staff", "worker"):
         raise _err("kind", "Staff or shop floor")
-    labels = [str(x or "").strip() for x in (d.get("scale_labels") or [s["label"] for s in SCALE_5])]
+    was = [x["label"] for x in (t.scale or [])] if t is not None else None
+    labels = [str(x or "").strip() for x in (d.get("scale_labels") or was or [s["label"] for s in SCALE_5])]
     if not 3 <= len(labels) <= 10 or any(len(x) < 2 for x in labels):
         raise _err("scale_labels", "3 to 10 points, each with a label")
     comps, used = [], set()
@@ -211,19 +213,29 @@ def save_template(db: Session, hr: Employee, t: ReviewTemplate | None, d: dict) 
     if len(qs) > 10:
         raise _err("questions", "At most 10 questions")
     try:
-        gw = int(d.get("goals_weight") if d.get("goals_weight") is not None else (0 if kind == "worker" else 60))
+        gw = int(d.get("goals_weight") if d.get("goals_weight") is not None else
+                 t.goals_weight if t is not None and t.goals_weight is not None else (0 if kind == "worker" else 60))
     except (TypeError, ValueError):
         raise _err("goals_weight", "A number from 0 to 100") from None
     if not 0 <= gw <= 100:
         raise _err("goals_weight", "A number from 0 to 100")
+    scale = [{"value": i + 1, "label": x[:40]} for i, x in enumerate(labels)]
+    def keep(k: str, default: bool) -> bool:                # not sent: the template's own setting stays
+        return bool(d[k]) if d.get(k) is not None else (bool(getattr(t, k)) if t is not None else default)
+    self_review, peer_feedback = keep("self_review", True), keep("peer_feedback", kind == "staff")
+    if t is not None and db.query(ReviewForm.id).filter(ReviewForm.template_id == t.id).first() is not None:
+        # reviews already sent read this template: their questions and scale stay as they were
+        if ((kind, gw, scale, comps, qs, self_review, peer_feedback)
+                != (t.kind, t.goals_weight, t.scale, t.competencies, t.questions, t.self_review, t.peer_feedback)):
+            raise HTTPException(409, "Reviews were already sent with this template: only its name and on/off can "
+                                     "change. Make a new template for different questions or ratings.")
     if t is None:
         t = ReviewTemplate(created_by=hr.id)
         db.add(t)
     t.name, t.kind, t.goals_weight = name[:120], kind, gw
-    t.scale = [{"value": i + 1, "label": x[:40]} for i, x in enumerate(labels)]
+    t.scale = scale
     t.competencies, t.questions = comps, qs
-    t.self_review = bool(d.get("self_review", True))
-    t.peer_feedback = bool(d.get("peer_feedback", kind == "staff"))
+    t.self_review, t.peer_feedback = self_review, peer_feedback
     if d.get("is_active") is not None:
         t.is_active = bool(d.get("is_active"))
     db.commit()
@@ -497,7 +509,7 @@ def form_row(f: ReviewForm, role: str = "hr") -> dict:
 
 def _team(db: Session, user: Employee) -> set[int]:
     from app.core.dependencies import team_member_ids
-    return set(team_member_ids(user, db))
+    return set(team_member_ids(user, db, stand_in=False))      # a stand-in approves, nothing more
 
 
 def manages(db: Session, user: Employee, f: ReviewForm) -> bool:
@@ -674,7 +686,9 @@ def nominate(db: Session, user: Employee, f: ReviewForm, peer_ids: list[int]) ->
         raise HTTPException(409, "Peers can't be added any more")
     existing = db.query(PeerRequest).filter(PeerRequest.form_id == f.id).all()
     live = [p for p in existing if p.status not in ("rejected", "declined")]
-    ids = [i for i in dict.fromkeys(int(x) for x in peer_ids or []) if i not in {p.peer_id for p in existing}]
+    if not isinstance(peer_ids, list) or any(isinstance(x, bool) or not str(x).strip().isdigit() for x in peer_ids):
+        raise _err("peer_ids", "Choose colleagues from the list")
+    ids = [i for i in dict.fromkeys(int(str(x).strip()) for x in peer_ids) if i not in {p.peer_id for p in existing}]
     if not ids:
         raise _err("peer_ids", "Choose at least one colleague")
     if len(live) + len(ids) > MAX_PEERS:
@@ -745,6 +759,17 @@ def decline_peer(db: Session, user: Employee, r: PeerRequest) -> PeerRequest:
 
 # ─────────────────────────────────────────────────────────────── self and manager reviews
 
+def _whole(v) -> int:
+    """A whole number (4, 4.0, "4"); 4.7 or "abc" raise ValueError, never rounded down quietly."""
+    if isinstance(v, bool):
+        raise ValueError(v)
+    if isinstance(v, float):
+        if not v.is_integer():
+            raise ValueError(v)
+        return int(v)
+    return int(str(v).strip())
+
+
 def _ratings(t: ReviewTemplate, ratings: dict | None, field: str, required: bool = True) -> dict:
     n, out = scale_max(t), {}
     ratings = ratings or {}
@@ -755,9 +780,9 @@ def _ratings(t: ReviewTemplate, ratings: dict | None, field: str, required: bool
                 raise _err(f"{field}.{c['key']}", f"Rate {c['name'].lower()}")
             continue
         try:
-            v = int(v)
+            v = _whole(v)
         except (TypeError, ValueError):
-            raise _err(f"{field}.{c['key']}", f"1 to {n}") from None
+            raise _err(f"{field}.{c['key']}", f"A whole number, 1 to {n}") from None
         if not 1 <= v <= n:
             raise _err(f"{field}.{c['key']}", f"1 to {n}")
         out[c["key"]] = v
@@ -781,11 +806,18 @@ def save_self(db: Session, user: Employee, f: ReviewForm, d: dict, submit: bool)
     goal_ratings = {}
     for k, v in (d.get("goal_ratings") or {}).items():
         try:
-            gid, v = int(k), int(v)
+            gid = int(k)
         except (TypeError, ValueError):
             continue
-        if gid in goal_ids and 1 <= v <= n:
-            goal_ratings[str(gid)] = v
+        if gid not in goal_ids or v in (None, ""):
+            continue
+        try:
+            v = _whole(v)
+        except (TypeError, ValueError):
+            raise _err(f"goal_ratings.{gid}", f"A whole number, 1 to {n}") from None
+        if not 1 <= v <= n:
+            raise _err(f"goal_ratings.{gid}", f"1 to {n}")
+        goal_ratings[str(gid)] = v
     f.self_answers = {"ratings": _ratings(t, d.get("ratings"), "ratings", required=submit),
                       "goal_ratings": goal_ratings, "answers": _answers(t, d.get("answers"))}
     if submit:
@@ -1075,10 +1107,14 @@ def form_view(db: Session, f: ReviewForm, viewer: Employee, role: str) -> dict:
     peers = db.query(PeerRequest).filter(PeerRequest.form_id == f.id).order_by(PeerRequest.id).all()
     if t.peer_feedback or peers:
         if role == "self":
+            # who answered stays hidden; the grouped answers only once the review is released
             out["peers"] = {"nominated": [{"id": p.id, "peer": {"id": p.peer.id, "name": p.peer.name} if p.peer else None,
-                                           "status": "waiting" if p.status in ("nominated", "approved") else
-                                           ("not approved" if p.status == "rejected" else p.status)} for p in peers],
-                            "summary": peer_summary(f, peers, named=False), "max": MAX_PEERS}
+                                           "status": "waiting" if p.status == "nominated" else
+                                           "not approved" if p.status == "rejected" else
+                                           "declined" if p.status == "declined" else "asked"} for p in peers],
+                            "summary": (peer_summary(f, peers, named=False) if done else
+                                        {"shown": False, "released": False, "needed": MIN_PEERS_SHOWN}),
+                            "max": MAX_PEERS}
         else:
             out["peers"] = {"summary": peer_summary(f, peers, named=True), "max": MAX_PEERS,
                             "nominated": [{"id": p.id, "peer": _person(p.peer), "status": p.status} for p in peers]}
@@ -1332,6 +1368,8 @@ def next_checkin(p: Pip) -> date | None:
 
 
 def add_checkin(db: Session, user: Employee, p: Pip, note: str | None, progress: str | None) -> Pip:
+    if user.id == p.employee_id:
+        raise HTTPException(403, "Your manager or another HR person records the check-ins on your own plan")
     if not manages_pip(db, user, p) and not is_hr(user):
         raise HTTPException(403, "The manager records the check-ins")
     if p.status != "active":
@@ -1348,6 +1386,8 @@ def add_checkin(db: Session, user: Employee, p: Pip, note: str | None, progress:
 
 
 def set_outcome(db: Session, user: Employee, p: Pip, outcome: str, note: str | None, extend_days: int | None = None) -> Pip:
+    if user.id == p.employee_id:
+        raise HTTPException(403, "Your manager or another HR person sets the outcome of your own plan")
     if not manages_pip(db, user, p) and not is_hr(user):
         raise HTTPException(403, "The manager sets the outcome")
     if p.status != "active":
@@ -1368,7 +1408,7 @@ def set_outcome(db: Session, user: Employee, p: Pip, outcome: str, note: str | N
     p.outcome_extend_days = extend_days if outcome == "extended" else None
     p.status = "outcome_pending"
     db.commit()
-    if is_hr(user) and user.id != p.employee_id:
+    if is_hr(user):
         return decide_outcome(db, user, p, True, None)
     _tell(db, _hr_ids(db, p.employee_id), f"PIP outcome to approve: {p.employee.name}", OUTCOME_LABEL[outcome],
           f"/performance/pips/{p.id}", user.id, category="approval")

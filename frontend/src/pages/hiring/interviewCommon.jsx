@@ -8,7 +8,7 @@ import api from '../../services/api'
 import { Modal } from '../../components/salaryCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import { usePeople, todayIso } from '../../components/journeyCommon'
-import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../../services/validate'
+import { checkForm, focusFirstError, invalidProps, confirmDiscard, isoDaysFromToday } from '../../services/validate'
 import { Badge, Field, PeoplePicker, MODES, EMPLOYMENT, PER, money, useSites, useShifts, useLookups, numOrNull, idOrNull, cap } from '../../components/hiringCommon'
 
 export const IV_STATUS = { scheduled: ['Scheduled', 'blue'], done: ['Done', 'green'], no_show: ['No-show', 'amber'], cancelled: ['Cancelled', 'slate'] }
@@ -143,7 +143,7 @@ const FIELDS = ['round_no', 'slot_id', 'starts_at', 'minutes', 'mode', 'place', 
 // Same limits as ScheduleIn / RescheduleIn (routers/interviews.py)
 const SLOT_RULES = { slot_id: { required: true, requiredText: 'Pick an open time' } }
 const TIME_RULES = {
-  starts_at: { required: true, requiredText: 'Pick the day and time' },
+  starts_at: { required: true, requiredText: 'Pick the day and time', maxDate: isoDaysFromToday(366), maxDateText: 'Pick a time within the next year' },
   minutes: { number: true, integer: true, minNum: 5, maxNum: 480 },
   place: { max: 300 },
 }
@@ -195,7 +195,7 @@ export function ScheduleDialog({ app, onClose }) {
           ) : (
             <>
               <Field id="sch-at" label={req('Starts')} hint={vac.data?.timezone ? `site time, ${vac.data.timezone}` : "the site's local time"} error={errs.starts_at}>
-                <input id="sch-at" type="datetime-local" className="input" min={`${todayIso()}T00:00`} value={cur.starts_at} onChange={(e) => set({ starts_at: e.target.value })}
+                <input id="sch-at" type="datetime-local" className="input" min={`${todayIso()}T00:00`} max={`${isoDaysFromToday(366)}T23:59`} value={cur.starts_at} onChange={(e) => set({ starts_at: e.target.value })}
                   data-testid="schedule-at" {...invalidProps('sch-at', errs.starts_at)} />
               </Field>
               <DetailFields idp="sch" v={cur} set={set} errs={errs} people={people} />
@@ -245,7 +245,7 @@ export function RescheduleDialog({ iv, onClose }) {
         ) : (
           <>
             <Field id="rs-at" label={req('Starts')} hint={`site time, ${iv.timezone}`} error={errs.starts_at}>
-              <input id="rs-at" type="datetime-local" className="input" value={v.starts_at} onChange={(e) => set({ starts_at: e.target.value })} data-testid="reschedule-at" {...invalidProps('rs-at', errs.starts_at)} />
+              <input id="rs-at" type="datetime-local" className="input" min={`${todayIso()}T00:00`} max={`${isoDaysFromToday(366)}T23:59`} value={v.starts_at} onChange={(e) => set({ starts_at: e.target.value })} data-testid="reschedule-at" {...invalidProps('rs-at', errs.starts_at)} />
             </Field>
             <DetailFields idp="rs" v={v} set={set} errs={errs} people={people} />
           </>
@@ -331,7 +331,7 @@ function selectRules(c) {
     ? { pay_rate: { required: ['daily', 'hourly'].includes(c.pay_basis), requiredText: 'Enter the rate', number: true, minNum: 0, maxNum: 1_000_000 } }
     : { monthly_salary: { required: true, requiredText: 'Enter the monthly amount', number: true, minNum: 0, maxNum: 10_000_000 } }
   return {
-    joining_date: { required: true, requiredText: 'Pick the joining date' },
+    joining_date: { required: true, requiredText: 'Pick the joining date', minDate: todayIso(), minDateText: 'Choose today or a later day', maxDate: isoDaysFromToday(366), maxDateText: 'Choose a day within the next year' },
     designation: { min: 2, max: 100 },
     ...pay,
     ctc_annual: { number: true, minNum: 0, maxNum: 1_000_000_000 },
@@ -415,7 +415,7 @@ export function SelectDialog({ app, onClose }) {
                 {(sites.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             ))}
-            {field('joining_date', req('Joining date'), <input id="sel-joining_date" type="date" className="input" value={cur.joining_date} onChange={set('joining_date')} data-testid="select-joining" {...ep('joining_date')} />)}
+            {field('joining_date', req('Joining date'), <input id="sel-joining_date" type="date" className="input" min={todayIso()} max={isoDaysFromToday(366)} value={cur.joining_date} onChange={set('joining_date')} data-testid="select-joining" {...ep('joining_date')} />)}
             {field('designation', 'Designation', <input id="sel-designation" className="input" minLength={2} maxLength={100} value={cur.designation} onChange={set('designation')} {...ep('designation')} />)}
             {field('employment_type', 'Employment', (
               <select id="sel-employment_type" className="input" value={cur.employment_type} onChange={set('employment_type')}>

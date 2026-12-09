@@ -43,9 +43,11 @@ def snapshot_now(request: Request, db: Session = Depends(get_db),
 
 
 @router.get("/verify")
-def verify(request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+def verify(request: Request, full: bool = False, db: Session = Depends(get_db),
+           current_user: Employee = Depends(get_current_user)):
     controls.ensure_view(db, current_user)
-    a, s = controls.verify_audit(db), controls.verify_snapshots(db)
+    a = controls.verify_audit(db) if full else controls.quick_verify_audit(db)
+    s = controls.verify_snapshots(db)
     log_action(db, "controls_verified", current_user.id, {"audit": a["intact"], "snapshots": s["intact"]},
                request=request, resource_type="control_snapshot")
     return {"audit_chain": a, "snapshot_chain": s}

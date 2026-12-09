@@ -16,7 +16,7 @@ everyone (e.g. "is this e-mail already used?") opts out with
 """
 from dataclasses import dataclass
 
-from sqlalchemy import event, or_
+from sqlalchemy import and_, event, or_
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from app.core.database import Base
@@ -137,7 +137,9 @@ def _employee_tables():
     out = []
     for mapper in Base.registry.mappers:
         cls = mapper.class_
-        if "employee_id" in mapper.columns and cls is not HRScope and cls.__name__ != "Journey":
+        # joiners go by site (their employee_id is empty until Day 1); contract alerts by their own rule
+        if "employee_id" in mapper.columns and cls is not HRScope and cls.__name__ not in (
+                "Journey", "ContractAlert", "Candidate"):
             out.append(cls)
     return out
 
@@ -185,6 +187,12 @@ def _scope_queries(state):
     from app.models.gate import MaterialPass, Visitor     # 33: by site
     options += [with_loader_criteria(m, lambda cls: cls.location_id.in_(locs), include_aliases=True)
                 for m in (Visitor, MaterialPass)]
+    from app.models.asset import Asset                    # sweep: assets by site (no site: the default site's)
+    if scope.default_in:
+        options.append(with_loader_criteria(Asset, lambda cls: or_(cls.location_id.in_(locs), cls.location_id.is_(None)),
+                                            include_aliases=True))
+    else:
+        options.append(with_loader_criteria(Asset, lambda cls: cls.location_id.in_(locs), include_aliases=True))
     from app.models import recruit as R
     options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
                 for m in (R.Requisition, R.Vacancy, R.Applicant, R.Application, R.RecruitMessage, R.MeeraSession,
@@ -198,6 +206,25 @@ def _scope_queries(state):
     options.append(with_loader_criteria(
         Journey, lambda cls: or_(cls.employee_id.in_(ids),
                                  cls.candidate_id.in_(select(Candidate.id).where(Candidate.location_id.in_(locs)))),
+        include_aliases=True))
+    # sweep: work orders by site; contract alerts by worker, order site, site or contractor in scope
+    from app.models.contract_labour import ContractAlert, ContractWorkOrder
+    site_refs = tuple(f"site:{i}" for i in locs)
+    options.append(with_loader_criteria(ContractWorkOrder, lambda cls: cls.location_id.in_(locs), include_aliases=True))
+    options.append(with_loader_criteria(ContractAlert, lambda cls: or_(
+        cls.employee_id.in_(ids),
+        cls.work_order_id.in_(select(ContractWorkOrder.id).where(ContractWorkOrder.location_id.in_(locs))),
+        cls.ref.in_(site_refs),
+        and_(cls.employee_id.is_(None), cls.work_order_id.is_(None), or_(
+            cls.agency_id.in_(select(Employee.agency_id).where(Employee.id.in_(ids), Employee.agency_id.isnot(None))),
+            cls.agency_id.in_(select(ContractWorkOrder.agency_id).where(ContractWorkOrder.location_id.in_(locs)))))),
+        include_aliases=True))
+    # 36 C: wage checks by site; a contractor's ECR / ESI files when the contractor works in scope
+    from app.models.contract_labour import ContractStatutoryFile, ContractWageCheck
+    options.append(with_loader_criteria(ContractWageCheck, lambda cls: cls.location_id.in_(locs), include_aliases=True))
+    options.append(with_loader_criteria(ContractStatutoryFile, lambda cls: or_(
+        cls.agency_id.in_(select(Employee.agency_id).where(Employee.id.in_(ids), Employee.agency_id.isnot(None))),
+        cls.agency_id.in_(select(ContractWorkOrder.agency_id).where(ContractWorkOrder.location_id.in_(locs)))),
         include_aliases=True))
     state.statement = state.statement.options(*options)
 
@@ -306,3 +333,26 @@ def visible_entity_ids(db: Session) -> set | None:
     return set(s.entity_ids) if s else None
 
 
+
+
+def hr_covering(db: Session, emp: Employee | None, area: str | None = None) -> list[int]:
+    """Active HR whose companies cover this person (group HR always), not the person; with area, only HR allowed there."""
+    from app.core.permissions import hr_area_allowed
+    ent = entity_of(db, emp) if emp is not None else None
+    rows: dict[int, list] = {}
+    for r in db.query(HRScope).execution_options(skip_scope=True).all():
+        rows.setdefault(r.employee_id, []).append(r)
+    out = []
+    for h in db.query(Employee).execution_options(skip_scope=True).filter(Employee.role == "admin",
+                                                                          Employee.is_active == True):  # noqa: E712
+        if emp is not None and h.id == emp.id:
+            continue
+        if area and not hr_area_allowed(h, area):
+            continue
+        mine = rows.get(h.id)
+        if mine is not None and emp is not None and not any(
+                (r.division_id is not None and r.division_id == emp.division_id)
+                or (r.division_id is None and ent is not None and r.entity_id == ent.id) for r in mine):
+            continue
+        out.append(h.id)
+    return out

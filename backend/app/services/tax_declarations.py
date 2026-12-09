@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -149,7 +150,7 @@ def _amount(v, field: str, hi: float = 10_000_000) -> float:
         x = float(v)
     except (TypeError, ValueError):
         raise _err(field, "Enter an amount in rupees") from None
-    if x < 0 or x > hi:
+    if not math.isfinite(x) or x < 0 or x > hi:
         raise _err(field, f"Between 0 and {hi:,.0f}")
     return round(x, 2)
 
@@ -173,6 +174,8 @@ def save(db: Session, emp: Employee, fy: str, data: dict, today: date | None = N
             d.regime_unlocked = False                # an unlock is for one change
     if "items" in data and data["items"] is not None:
         items = {}
+        if not isinstance(data["items"], dict):
+            raise _err("items", "The amounts declared")
         for k, v in (data["items"] or {}).items():
             if k not in AMOUNT_ITEMS:
                 raise _err(f"items.{k}", "Not something that can be declared")
@@ -185,7 +188,9 @@ def save(db: Session, emp: Employee, fy: str, data: dict, today: date | None = N
             setattr(d, f, bool(data[f]))
     if "rent" in data:
         r = data["rent"]
-        if not r or not float(r.get("monthly") or 0):
+        if r and not isinstance(r, dict):
+            raise _err("rent", "The rent details")
+        if not r or not _amount(r.get("monthly"), "rent.monthly", 1_000_000):
             d.rent = None
         else:
             monthly = _amount(r.get("monthly"), "rent.monthly", 1_000_000)
@@ -208,7 +213,9 @@ def save(db: Session, emp: Employee, fy: str, data: dict, today: date | None = N
                       "landlord_pan": pan or None, "address": str(r.get("address") or "").strip()[:200] or None}
     if "prev_employer" in data:
         p = data["prev_employer"]
-        if not p or not float(p.get("income") or 0):
+        if p and not isinstance(p, dict):
+            raise _err("prev_employer", "The previous employer's details")
+        if not p or not _amount(p.get("income"), "prev_employer.income"):
             d.prev_employer = None
         else:
             name = str(p.get("name") or "").strip()
@@ -229,10 +236,10 @@ def submit(db: Session, d: TaxDeclaration) -> TaxDeclaration:
     d.status, d.submitted_at = "submitted", datetime.utcnow()
     db.commit()
     from app.services.notification_service import notify
-    for h in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True):  # noqa: E712
-        if h.id != d.employee_id:
-            notify(db, h.id, title="Tax declaration sent", message=f"{d.employee.name}: {d.fy}, {d.regime} regime.",
-                   category="approval", link=f"/tax/declarations/{d.id}", commit=False)
+    from app.services.org_scope import hr_covering
+    for hid in hr_covering(db, d.employee, "pay"):           # only pay HR of the person's company
+        notify(db, hid, title="Tax declaration sent", message=f"{d.employee.name}: {d.fy}, {d.regime} regime.",
+               category="approval", link=f"/tax/declarations/{d.id}", commit=False)
     db.commit()
     return d
 
@@ -366,6 +373,24 @@ def _estimate(db: Session, emp: Employee) -> dict:
     return {"gross": 0.0, "basic": 0.0, "hra": 0.0, "pf": 0.0, "pt": 0.0}
 
 
+def paid_basis(db: Session, emp: Employee, months: list[tuple[int, int]], rows) -> dict:
+    """Paid in `months` (payslips in `rows` + the old payroll's months): the monthly TDS's and the statement's basis."""
+    from app.services import salary_structure
+    ytd = income_tax.ytd_before(db, emp.id, months, rows)
+    out = {"basic": sum(salary_structure.record_wages(r) for r in rows) + sum(float(y.basic or 0) for y in ytd)}
+    for k, col in (("hra", "hra"), ("pf", "employee_pf"), ("pt", "professional_tax"), ("gross", "gross_salary"), ("tds", "tds")):
+        out[k] = sum(float(getattr(r, col) or 0) for r in rows) + sum(float(getattr(y, k) or 0) for y in ytd)
+    out["ytd"] = ytd
+    return out
+
+
+def premium(db: Session, emp: Employee, fy_start: int) -> dict:
+    """28 M: the group health premium the person pays in the year (80D, old regime)."""
+    from app.services import benefits
+    ins = benefits.fy_premium(db, emp, fy_start)
+    return {"insurance_self": ins["self"], "insurance_parents": ins["parents"]}
+
+
 def annual(db: Session, emp: Employee, year: int, month: int, current: dict | None = None) -> dict:
     """The financial year's basic, HRA, PF and PT: paid before this month + this month + the months after."""
     months, idx = _fy_keys(year, month)
@@ -381,18 +406,11 @@ def annual(db: Session, emp: Employee, year: int, month: int, current: dict | No
         current = ({"gross": rec.gross_salary, "basic": salary_structure.record_wages(rec), "hra": rec.hra,
                     "pf": rec.employee_pf, "pt": rec.professional_tax} if rec is not None else est)
     later = len(months) - idx - 1
-    out = {}
-    from app.services import salary_structure
-    ytd = income_tax.ytd_before(db, emp.id, months[:idx], rows)      # 28 P: the old payroll's months
-    for k, col in (("basic", "basic_salary"), ("hra", "hra"), ("pf", "employee_pf"), ("pt", "professional_tax")):
-        paid = sum((salary_structure.record_wages(r) if k == "basic" else float(getattr(r, col) or 0)) for r in rows)
-        paid += sum(float(getattr(y, k) or 0) for y in ytd)
-        out[k] = round(paid + float(current.get(k) or 0) + float(est[k]) * later, 2)
+    before = paid_basis(db, emp, months[:idx], rows)
+    out = {k: round(before[k] + float(current.get(k) or 0) + float(est[k]) * later, 2) for k in ("basic", "hra", "pf", "pt")}
     out["current_gross"] = float(current.get("gross") if current.get("gross") is not None else est["gross"])
     out["full_gross"] = float(est["gross"])
-    from app.services import benefits                    # 28 M: the group health premium you pay (80D)
-    ins = benefits.fy_premium(db, emp, months[0][0])
-    out["insurance_self"], out["insurance_parents"] = ins["self"], ins["parents"]
+    out.update(premium(db, emp, months[0][0]))
     return out
 
 
@@ -536,7 +554,9 @@ def declaration_view(db: Session, emp: Employee, fy: str, d: TaxDeclaration | No
 
 
 def hr_list(db: Session, fy: str) -> list[dict]:
-    rows = db.query(TaxDeclaration).filter(TaxDeclaration.fy == fy).all()
+    from sqlalchemy.orm import selectinload               # one query each for people and proofs, not one a row
+    rows = (db.query(TaxDeclaration).options(selectinload(TaxDeclaration.employee), selectinload(TaxDeclaration.proofs))
+            .filter(TaxDeclaration.fy == fy).all())
     out = []
     for d in rows:
         e = d.employee
@@ -555,29 +575,33 @@ def hr_list(db: Session, fy: str) -> list[dict]:
 
 
 def statement(db: Session, emp: Employee, fy: str) -> dict:
-    """The year's figures from the finalised payslips (the Form 16 Part B details, for information)."""
+    """The year's figures (Form 16 Part B), on the monthly TDS's basis: final payslips and the old payroll's months."""
     y = _start(fy)
     months = [(y, m) for m in range(4, 13)] + [(y + 1, m) for m in range(1, 4)]
     all_recs = db.query(PayrollRecord).filter(
         PayrollRecord.employee_id == emp.id, PayrollRecord.status == "final",
         (PayrollRecord.year * 100 + PayrollRecord.month).in_([a * 100 + b for a, b in months])).all()
     recs = {(r.year, r.month): r for r in all_recs}       # (the regular and any off-cycle: summed below, 26 E)
+    basis = paid_basis(db, emp, months, all_recs)          # the monthly TDS's basis (F16)
+    old = {(x.year, x.month): x for x in basis["ytd"]}     # 28 P: months the old payroll paid
     rows = [{"month": f"{a}-{b:02d}",
              "gross": round(sum(float(x.gross_salary or 0) for x in all_recs if (x.year, x.month) == (a, b)), 2),
              "tds": round(sum(float(x.tds or 0) for x in all_recs if (x.year, x.month) == (a, b)), 2)}
-            for a, b in months if (a, b) in recs]
+            if (a, b) in recs else
+            {"month": f"{a}-{b:02d}", "gross": round(float(old[(a, b)].gross or 0), 2),
+             "tds": round(float(old[(a, b)].tds or 0), 2), "previous_payroll": True}
+            for a, b in months if (a, b) in recs or (a, b) in old]
     d = get(db, emp, fy)
     regime = d.regime if d else "new"
     r = income_tax.rules_for(db, fy, regime)
-    gross = round(sum(x["gross"] for x in rows), 2)
-    ann = {"basic": sum(float(x.basic_salary or 0) for x in all_recs), "hra": sum(float(x.hra or 0) for x in all_recs),
-           "pf": sum(float(x.employee_pf or 0) for x in all_recs),
-           "pt": sum(float(x.professional_tax or 0) for x in all_recs)}
+    gross = round(basis["gross"], 2)
+    ann = {k: basis[k] for k in ("basic", "hra", "pf", "pt")}
+    ann.update(premium(db, emp, y))
     ded = deductions(db, d, fy, ann, regime, proven=True)
     prev_income = ded["other_income"]
     taxable = max(0.0, gross + prev_income - float(r["standard_deduction"]) - ded["total"])
     tax = income_tax.annual_tax(taxable, r)
-    tds = round(sum(x["tds"] for x in rows), 2)
+    tds = round(basis["tds"], 2)
     from app.models.compliance import EmployeeStatutory
     st = db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == emp.id).first()
     return {"fy": fy, "regime": regime, "employee": {"name": emp.name, "employee_code": emp.employee_code,

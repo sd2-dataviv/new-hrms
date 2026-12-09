@@ -21,10 +21,13 @@ import CodeSignIn from '../components/CodeSignIn'   // roadmap 17: "Code on my p
 function apiError(err, fallback, t) {
   // The rate limiter answers 429 with no `detail`; without this the user saw
   // "Login failed" and assumed their (correct) password was wrong.
-  if (err?.response?.status === 429) return t('login.errTooMany')
+  const detail = err?.response?.data?.detail
+  // A sign-in delay says how many seconds to wait; the plain limiter sends no text
+  if (err?.response?.status === 429) {
+    return typeof detail === 'string' && detail && !detail.startsWith('Too many requests') ? detail : t('login.errTooMany')
+  }
   if (!err?.response) return t('login.errNoServer')
   // The server's own messages are shown as they come (not translated)
-  const detail = err?.response?.data?.detail
   if (typeof detail === 'string') return detail
   if (Array.isArray(detail)) return detail.map((d) => (d.msg || '').replace(/^value error,\s*/i, '')).join(', ')
   return fallback

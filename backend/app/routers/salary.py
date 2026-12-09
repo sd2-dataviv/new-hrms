@@ -16,7 +16,7 @@ a person reading their own.
 from datetime import date
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Header, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -93,10 +93,13 @@ def create_structure(payload: StructureIn, request: Request, db: Session = Depen
 
 @router.put("/structures/{sid}")
 def update_structure(sid: int, payload: StructureIn, request: Request, db: Session = Depends(get_db),
+                     if_match: Optional[str] = Header(None, alias="If-Match"),
                      current_user: Employee = Depends(require_pay_hr)):
-    s = db.get(SalaryStructure, sid)
-    if s is None:
-        raise HTTPException(404, "Salary structure not found")
+    s = svc.structure_for(db, sid, change=True)
+    if isinstance(if_match, str) and s.updated_at and if_match.strip('"') != s.updated_at.isoformat():
+        from app.core.errors import AppError
+        raise AppError(412, f"{s.name} was changed by someone else after you opened it. Reload and try again.",
+                       code="edit_conflict")
     s = svc.save_structure(db, current_user, payload.model_dump(exclude_unset=True), s, request)
     return svc.structure_view(s, svc.used_counts(db).get(s.id))
 

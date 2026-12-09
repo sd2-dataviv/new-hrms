@@ -61,6 +61,27 @@ def ensure_unlocked(db: Session, employee_id: int, day: date) -> None:
         raise HTTPException(409, f"{day:%B %Y} is signed off for this employee. Ask HR to reopen it first.")
 
 
+MIN_DAY, MAX_DAY = date(2000, 1, 1), date(2100, 12, 31)
+DAY_RANGE_TEXT = "Pick a date between 2000 and 2100"
+
+
+def ensure_day_in_range(day: date | None, field: str = "date", where: str = "query") -> date | None:
+    """A 422 field error for a date outside 2000-2100 (far dates overflow the day arithmetic)."""
+    if day is not None and not (MIN_DAY <= day <= MAX_DAY):
+        raise HTTPException(422, [{"loc": [where, field], "msg": DAY_RANGE_TEXT, "type": "value_error"}])
+    return day
+
+
+def ensure_payroll_open(db: Session, employee_id: int, day: date) -> None:
+    """A month whose regular payroll is final takes no attendance change (the rule leave uses)."""
+    from app.models.payroll import PayrollRecord
+    final = (db.query(PayrollRecord.id).filter(PayrollRecord.employee_id == employee_id, PayrollRecord.year == day.year,
+                                                PayrollRecord.month == day.month, PayrollRecord.status == "final",
+                                                PayrollRecord.run_kind == "regular").first())
+    if final is not None:
+        raise HTTPException(409, f"{day:%B %Y}'s payroll is final: reopen it before changing attendance")
+
+
 def month_range(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 

@@ -109,6 +109,20 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener(PASSWORD_CHANGE_EVENT, onRequired)
   }, [])
 
+  // 2026-12-08 sweep (L1): signing out in one tab signs out the others.
+  useEffect(() => {
+    if (!user) return undefined
+    const onStorage = (e) => {
+      if (e.storageArea !== localStorage) return
+      if (e.key !== null && !['token', 'user'].includes(e.key)) return
+      if (e.key !== null && e.newValue) return
+      setUser(null)
+      navigate('/login')
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [user, navigate])
+
   function markMustChange(value) {
     setUser((u) => {
       if (!u || !!u.must_change_password === value) return u

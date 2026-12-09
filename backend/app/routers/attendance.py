@@ -5,7 +5,7 @@ from collections import Counter
 from time import monotonic
 from datetime import date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session, defer, joinedload
 
@@ -77,8 +77,27 @@ def _self_reported(db: Session, emp: Employee, payload: AttendanceLogCreate) -> 
     return AttendanceLogCreate(**data)
 
 
+MAX_ID = 2_147_483_647          # an id column's largest value
+MAX_PAGE = 100_000
+
+
 def _bad(msg: str, field: str = "date"):
     return HTTPException(422, [{"loc": ["body", field], "type": "value_error", "msg": msg}])
+
+
+def _type_name(db: Session, code: str) -> str:
+    from app.services import leave_types
+    name = leave_types.label(db, code)
+    return name if name.lower().endswith("leave") else f"{name} leave"
+
+
+def _full_day_leave(db: Session, employee_id: int, day: date):
+    """An approved whole-day leave (not work from home, not short leave) covering the day."""
+    from app.models.leave import LeaveRequest
+    return (db.query(LeaveRequest)
+            .filter(LeaveRequest.employee_id == employee_id, LeaveRequest.status == "approved",
+                    LeaveRequest.leave_type.notin_(("wfh", "short")), LeaveRequest.half_day.is_(None),
+                    LeaveRequest.start_date <= day, LeaveRequest.end_date >= day).first())
 
 
 def _hr_logged(db: Session, payload: AttendanceLogCreate, existing: AttendanceLog | None) -> None:
@@ -116,13 +135,9 @@ def _hr_logged(db: Session, payload: AttendanceLogCreate, existing: AttendanceLo
     span = int((logout - login).total_seconds() // 60) if login and logout else 1440
     if (payload.active_minutes or 0) + (payload.idle_minutes or 0) > span:
         raise _bad(f"Active and idle minutes add up to more than the day ({span} min)", "active_minutes")
-    from app.models.leave import LeaveRequest
-    leave = (db.query(LeaveRequest)
-             .filter(LeaveRequest.employee_id == emp.id, LeaveRequest.status == "approved",
-                     LeaveRequest.leave_type.notin_(("wfh", "short")), LeaveRequest.half_day.is_(None),
-                     LeaveRequest.start_date <= day, LeaveRequest.end_date >= day).first())
+    leave = _full_day_leave(db, emp.id, day)
     if leave is not None and (payload.login_time or payload.logout_time):
-        raise HTTPException(409, f"{emp.name} is on approved {leave.leave_type} leave that day: "
+        raise HTTPException(409, f"{emp.name} is on approved {_type_name(db, leave.leave_type)} that day: "
                                  "cancel the leave first")
     changes = existing is not None and any(
         getattr(payload, k) is not None and getattr(existing, k) is not None
@@ -225,7 +240,7 @@ def _audit_log_day(db: Session, request: Request, user: Employee, log: Attendanc
 
 
 @router.get("/live")
-def live_punches(after: int | None = Query(None, ge=0, description="the last_id from the previous call"),
+def live_punches(after: int | None = Query(None, ge=0, le=MAX_ID, description="the last_id from the previous call"),
                  db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     """2026-11-24: check-ins / check-outs since `after`, for the "Sahil Gupta checked in" alerts. Without
     `after` only the newest id (an opened tab doesn't replay the day). HR: their scope; a manager: their
@@ -237,7 +252,7 @@ def live_punches(after: int | None = Query(None, ge=0, description="the last_id 
 @router.get("/camera-log")
 def camera_log(day: date | None = Query(None, alias="date"),
                device: str | None = Query(None, max_length=40, description='e.g. "camera:3", "machine:2", "selfie"'),
-               employee_id: int | None = Query(None),
+               employee_id: int | None = Query(None, ge=1, le=MAX_ID),
                db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     """2026-11-24: who was seen where on a day (default today): per person, how often each camera /
     machine / kiosk / the Punch page saw them, first and last time, every sighting, and where the day's
@@ -253,8 +268,8 @@ _TODAY_LIST = TypeAdapter(list[AttendanceLogResponse])
 def get_today_attendance(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
-    location_id: Annotated[int | None, Query(ge=1)] = None,
-    page: Annotated[int | None, Query(ge=1, description="34 S: with a page, {items, total, counts, ...}")] = None,
+    location_id: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
+    page: Annotated[int | None, Query(ge=1, le=MAX_PAGE, description="34 S: with a page, {items, total, counts, ...}")] = None,
     size: Annotated[int, Query(ge=1, le=500)] = 100,
 ):
     today = _viewer_today(db, current_user)
@@ -291,8 +306,8 @@ def get_daily_punches(
     day: date | None = Query(None, alias="date"),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
-    location_id: Annotated[int | None, Query(ge=1)] = None,
-    page: Annotated[int | None, Query(ge=1, description="34 S: with a page, that page and the day's counts")] = None,
+    location_id: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
+    page: Annotated[int | None, Query(ge=1, le=MAX_PAGE, description="34 S: with a page, that page and the day's counts")] = None,
     size: Annotated[int, Query(ge=1, le=500)] = 100,
     q: Annotated[str | None, Query(max_length=100)] = None,
     status: Annotated[str | None, Query(pattern="^(present|late|on_leave|absent|not_checked_in)$")] = None,
@@ -339,7 +354,7 @@ def _day_counts(rows) -> dict:
     c = Counter(s for s, _ in pairs)
     return {"present": sum(c[s] for s in attendance_status.PUNCH_STATUSES),
             "late": sum(1 for s, late in pairs if late and s in attendance_status.PUNCH_STATUSES),
-            "on_leave": sum(c[s] for s in attendance_status.LEAVE_STATUSES),
+            "on_leave": sum(n for s, n in c.items() if attendance_status.is_leave_status(s)),   # 38: every type
             "absent": c["absent"], "not_checked_in": c["not_checked_in"], "total": len(pairs)}
 
 
@@ -412,6 +427,8 @@ def _day_page(db: Session, eq, day: date, page: int, size: int, status: str | No
     ids = list(pairs)
     if status == "late":
         ids = [i for i in ids if pairs[i][1] and pairs[i][0] in attendance_status.PUNCH_STATUSES]
+    elif status == "on_leave":
+        ids = [i for i in ids if attendance_status.is_leave_status(pairs[i][0])]
     elif status:
         ids = [i for i in ids if pairs[i][0] in DAY_FILTERS[status]]
     chosen = ids[(page - 1) * size: page * size]
@@ -518,7 +535,17 @@ def edit_attendance_day(
     if payload.date > location_service.now_in(location_service.timezone_for(db, employee)).date():
         raise HTTPException(status_code=400, detail="Cannot edit attendance for a future day")
 
-    timesheet_service.ensure_unlocked(db, employee.id, payload.date)
+    join = employee.join_date.date() if isinstance(employee.join_date, datetime) else employee.join_date
+    if join and payload.date < join:
+        raise _bad(f"{employee.name} joined on {join}: no attendance before that")
+    if employee.last_working_day and payload.date > employee.last_working_day:
+        raise _bad(f"{employee.name}'s last working day was {employee.last_working_day}")
+    from app.routers.leaves import _ensure_open_months       # payroll final or month signed off: no edits
+    _ensure_open_months(db, employee.id, payload.date, payload.date)
+    leave = _full_day_leave(db, employee.id, payload.date)
+    if leave is not None and (payload.login_time or payload.logout_time):
+        raise HTTPException(409, f"{employee.name} is on approved {_type_name(db, leave.leave_type)} that day: "
+                                 "cancel the leave first")
     try:
         log, before = apply_day_times(db, employee, payload.date,
                                       payload.login_time, payload.lunch_time, payload.logout_time)
@@ -537,7 +564,7 @@ def edit_attendance_day(
 
 @router.get("/summary/{employee_id}", response_model=AttendanceSummary)
 def get_attendance_summary(
-    employee_id: int,
+    employee_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     request: Request,
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
@@ -578,10 +605,10 @@ def get_attendance_summary(
 
 @router.get("/monthly-report/{employee_id}", response_model=MonthlyAttendanceReport)
 def get_monthly_report(
-    employee_id: int,
+    employee_id: Annotated[int, Path(ge=1, le=MAX_ID)],
     request: Request,
     month: int = Query(..., ge=1, le=12),
-    year:  int = Query(..., ge=2020),
+    year:  int = Query(..., ge=2020, le=2100),
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
 ):
@@ -618,9 +645,20 @@ def get_monthly_report(
     absent_days    = count("absent")
     # Leave days, a half-day leave counting 0.5 (also when the other half was worked)
     leave = {s: 0.0 for s in attendance_status.LEAVE_STATUSES}
+    by_type: dict[str, float] = {}           # 38 B: every type's days (its unpaid days too), calendar-day ones on offs
+    for st, _ in days.values():
+        if not st.leave or st.leave == attendance_status.WFH or not (st.status == st.leave or st.half_leave):
+            continue
+        code = getattr(st.leave, "code", None) or str(st.leave).removesuffix("_leave")
+        by_type[code] = by_type.get(code, 0.0) + (0.5 if st.half_leave else 1)
     for st, _ in weekday.values():
-        if st.leave in leave and (st.status == st.leave or st.half_leave):
-            leave[st.leave] += 0.5 if st.half_leave else 1
+        if not (st.leave and (st.status == st.leave or st.half_leave)):
+            continue
+        n = 0.5 if st.half_leave else 1
+        part = float(getattr(st.leave, "lop", 0) or 0) * n          # a half-paid last LOP day
+        if st.leave in leave:
+            leave[st.leave] += n - part
+        leave["unpaid_leave"] += part
     wfh_days       = count(attendance_status.WFH)
     elapsed        = working_days - count("upcoming", "not_checked_in")
     attendance_pct = round((present_days + wfh_days) / elapsed * 100, 1) if elapsed > 0 else 0.0
@@ -644,6 +682,7 @@ def get_monthly_report(
         casual_leave_days=leave["casual_leave"],
         paid_leave_days=leave["paid_leave"],
         unpaid_leave_days=leave["unpaid_leave"],
-        leave_days=sum(leave.values()),
+        leave_days=sum(by_type.values()),
+        leave_by_type=by_type,
         wfh_days=wfh_days,
     )

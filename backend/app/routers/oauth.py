@@ -5,16 +5,18 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import ensure_may_manage_hr_access, get_current_user
 from app.models.employee import Employee
 from app.services import mcp_oauth as svc
 
 router = APIRouter(prefix="/oauth", tags=["AI apps (MCP OAuth)"])
 
 
-def _hr(user: Employee = Depends(get_current_user)) -> Employee:
+def _hr(request: Request, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)) -> Employee:
+    """2026-12-08 sweep: an AI app acts for people, so (as HR access) full Group HR only."""
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Only HR can manage AI apps")
+    ensure_may_manage_hr_access(user, db, request, reason="ai_apps")
     return user
 
 

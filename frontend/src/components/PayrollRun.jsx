@@ -68,11 +68,27 @@ export default function PayrollRun() {
     onError: (e) => toast.error(errorText(e, 'Could not start the run')),
   })
   const finalise = useMutation({
-    mutationFn: (ids) => api.post('/api/payroll/finalise', { record_ids: ids }).then((r) => r.data),
+    mutationFn: (arg) => {
+      const { ids, early, reason } = Array.isArray(arg) ? { ids: arg } : arg
+      return api.post('/api/payroll/finalise', { record_ids: ids, ...(early ? { early: true, reason } : {}) }).then((r) => r.data)
+    },
     onMutate: () => setFinErr(''),
     onSuccess: (r) => { refresh(); setPicked(new Set()); toast.success(`${r.finalised} payslip(s) final`) },
-    // a 409 names the payslips with negative net pay: keep it on screen
-    onError: (e) => { const m = errorText(e, 'Could not finalise the payslips'); setFinErr(m); toast.error(m) },
+    onError: (e, arg) => {
+      // the month is not over: finalise early only with a reason (kept in the audit log)
+      if (e?.response?.data?.code === 'month_not_over' && Array.isArray(arg)) {
+        const reason = window.prompt(`${errorText(e, 'The month has not ended yet.')}
+
+Reason for finalising early:`, '')
+        if (reason !== null) {
+          if (reason.trim().length >= 5) { finalise.mutate({ ids: arg, early: true, reason: reason.trim() }); return }
+          const m = 'Give a reason of at least 5 characters to finalise before the month ends'
+          setFinErr(m); toast.error(m); return
+        }
+      }
+      // a 409 names the payslips with negative net pay: keep it on screen
+      const m = errorText(e, 'Could not finalise the payslips'); setFinErr(m); toast.error(m)
+    },
   })
   const reopen = useMutation({
     mutationFn: (id) => api.post(`/api/payroll/records/${id}/reopen`).then((r) => r.data),

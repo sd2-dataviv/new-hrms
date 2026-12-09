@@ -36,6 +36,7 @@ import secrets
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -801,12 +802,12 @@ def _award(db: Session, aid: int) -> Award:
 
 
 def eligible(db: Session, user: Employee, a: Award, ctx: People | None = None) -> list[Employee]:
-    """The manager's direct reports (and those of a manager they stand in for) who work at the award's site."""
+    """The manager's own direct reports who work at the award's site (a stand-in only approves)."""
     if user.role not in ("manager", "admin"):
         return []
     from app.core.dependencies import team_member_ids
     ctx = ctx or People(db)
-    ids = [i for i in team_member_ids(user, db) if i != user.id]
+    ids = [i for i in team_member_ids(user, db, stand_in=False) if i != user.id]
     if not ids:
         return []
     return [e for e in db.query(Employee).filter(Employee.id.in_(ids), Employee.is_active == True)  # noqa: E712
@@ -830,7 +831,7 @@ def create_award(db: Session, hr: Employee, data: dict, request=None) -> Award:
     if not -1 <= n <= 1:
         raise _err("period", "Last month, this month or next month")
     if db.query(Award.id).filter(Award.location_id == loc.id, Award.period == period, Award.status != "cancelled",
-                                 Award.name == name).first():
+                                 func.lower(Award.name) == name.lower()).first():
         raise HTTPException(409, f"{name} for {period_label(period)} at {loc.name} is already set up")
     a = Award(name=name, location_id=loc.id, period=period, status="open", created_by=hr.id)
     db.add(a)
@@ -858,7 +859,7 @@ def nominate(db: Session, user: Employee, aid: int, nominee_id, reason, request=
     nominee = db.get(Employee, int(nominee_id))
     if nominee is None or not nominee.is_active:
         raise _err("nominee_id", "Choose someone who works here")
-    if nominee.id == user.id or not is_manager_of(user, nominee.id, db):
+    if nominee.id == user.id or not is_manager_of(user, nominee.id, db, stand_in=False):
         raise HTTPException(403, "Only their manager nominates them")
     ctx = People(db)
     if ctx.site(nominee) != a.location_id:
@@ -882,8 +883,10 @@ def withdraw(db: Session, user: Employee, nid: int) -> None:
     a = _award(db, n.award_id)
     if a.status != "open":
         raise HTTPException(409, "The award is decided")
+    nominee = n.nominee_id
     db.delete(n)
     db.commit()
+    _audit(db, "award_nomination_withdrawn", user.id, {"award_id": a.id, "nominee_id": nominee}, "award", a.id)
 
 
 def _certificate(db: Session, hr: Employee, a: Award, winner: Employee, site: str | None, request) -> int | None:
@@ -928,6 +931,8 @@ def pick_winner(db: Session, hr: Employee, aid: int, nominee_id, citation: str |
     winner = db.get(Employee, noms[0].nominee_id)
     if winner is None or not winner.is_active:
         raise _err("nominee_id", "They no longer work here")
+    if winner.id == hr.id:
+        raise HTTPException(403, "You are nominated: another HR person picks the winner")
     why = (str(citation or "").strip() or None)
     if why and len(why) > 1000:
         raise _err("citation", "At most 1000 characters")

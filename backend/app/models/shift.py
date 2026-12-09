@@ -48,6 +48,7 @@ class Shift(Base):
     entity_id              = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=True, index=True)
     is_active              = Column(Boolean, nullable=False, default=True)
     created_at             = Column(DateTime, nullable=False, default=datetime.utcnow)
+    updated_at             = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     @property
     def is_night(self) -> bool:

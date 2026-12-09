@@ -10,7 +10,7 @@ The app's sign-in comes back to: GET /public/apps/callback?code&state[&realmId][
 """
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -47,16 +47,23 @@ class PostIn(BaseModel):
     again: bool = False
 
 
+def _seen(db: Session, entity_id) -> bool:
+    """Scoped HR: their companies' rows (and the ones for every company)."""
+    from app.services.org_scope import visible_entity_ids
+    ids = visible_entity_ids(db)
+    return ids is None or entity_id is None or entity_id in ids
+
+
 def _app(db: Session, aid: int) -> Connector:
     c = db.get(Connector, aid)
-    if c is None:
+    if c is None or not _seen(db, c.entity_id):
         raise HTTPException(404, "App not found")
     return c
 
 
 @router.get("")
 def list_apps(db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    return [svc.view(c) for c in db.query(Connector).order_by(Connector.id)]
+    return [svc.view(c) for c in db.query(Connector).order_by(Connector.id) if _seen(db, c.entity_id)]
 
 
 @router.post("", status_code=201)
@@ -134,7 +141,7 @@ def post_month(aid: int, payload: PostIn, request: Request, db: Session = Depend
     from app.models.org import LegalEntity
     c = _app(db, aid)
     ent = db.get(LegalEntity, payload.entity_id)
-    if ent is None:
+    if ent is None or not _seen(db, ent.id):
         raise HTTPException(404, "Company not found")
     if c.entity_id and c.entity_id != ent.id:
         raise HTTPException(409, "This app is connected for another company")
@@ -148,7 +155,7 @@ def post_month(aid: int, payload: PostIn, request: Request, db: Session = Depend
 def _entity(db: Session, c: Connector, entity_id: int):
     from app.models.org import LegalEntity
     ent = db.get(LegalEntity, entity_id)
-    if ent is None:
+    if ent is None or not _seen(db, ent.id):
         raise HTTPException(404, "Company not found")
     if c.entity_id and c.entity_id != ent.id:
         raise HTTPException(409, "This app is connected for another company")
@@ -156,7 +163,7 @@ def _entity(db: Session, c: Connector, entity_id: int):
 
 
 @router.get("/{aid}/claims")
-def claims_to_bill(aid: int, entity_id: int, year: int, month: int, db: Session = Depends(get_db),
+def claims_to_bill(aid: int, entity_id: int, year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12), db: Session = Depends(get_db),
                    _: Employee = Depends(require_pay_hr)):
     c = _app(db, aid)
     ent = _entity(db, c, entity_id)
@@ -180,7 +187,7 @@ def post_claims(aid: int, payload: PostIn, request: Request, db: Session = Depen
 def runs(aid: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     _app(db, aid)
     return [svc.run_view(r) for r in db.query(ConnectorRun).filter(ConnectorRun.connector_id == aid)
-            .order_by(ConnectorRun.id.desc()).limit(100)]
+            .order_by(ConnectorRun.id.desc()).limit(100) if _seen(db, r.entity_id)]
 
 
 @public.get("/callback")

@@ -34,7 +34,7 @@ from datetime import date
 from datetime import date as Day          # a field named "date" would hide the type
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -48,6 +48,19 @@ from app.services.audit_service import log_action
 from app.services import filestore                    # 28 O: files decrypted when sent
 
 router = APIRouter(prefix="/expenses", tags=["Expenses"])
+
+
+def _pays_out(request: Request, user: Employee, db: Session) -> None:
+    """Money leaves the company: pay HR (17 C) and, for a custom role (28 K), the approve switch."""
+    from app.core.dependencies import ensure_hr_area
+    from app.core.permissions import custom_role_of, has_switch
+    ensure_hr_area(user, "pay", db, request)
+    role = custom_role_of(user)
+    if role is not None and not has_switch(user, "approve"):
+        from app.services.audit_service import AUTHZ_DENIED, log_failure
+        log_failure(db, AUTHZ_DENIED, user.id, request=request,
+                    details={"reason": "custom_role", "role": role.name, "switch": "approve", "path": request.url.path})
+        raise HTTPException(403, f"Your HR role ({role.name}) does not let you approve and pay out")
 META = {
     "categories": svc.LABELS,
     "modes": {"air": "Air", "train": "Train", "bus": "Bus", "car": "Car / taxi", "own_vehicle": "Own vehicle", "other": "Other"},
@@ -126,6 +139,14 @@ class AmountIn(BaseModel):
     amount: float = Field(..., gt=0)
 
 
+class OverrideIn(BaseModel):
+    match: str = Field(..., max_length=20)
+    value: str = Field("", max_length=200)
+    category: str = Field(..., max_length=40)
+    limit_per_day: Optional[float] = None
+    limit_per_claim: Optional[float] = None
+
+
 class PolicyIn(BaseModel):
     categories: dict = {}
     receipt_above: Optional[float] = None
@@ -134,7 +155,7 @@ class PolicyIn(BaseModel):
     receipt_mode: Optional[Literal["warn", "block"]] = None
     flag_weekends: Optional[bool] = None
     km_rates: Optional[dict] = None
-    overrides: Optional[list] = None
+    overrides: Optional[list[OverrideIn]] = Field(None, max_length=200)
     pay_now_default: Optional[bool] = None               # 28 N: approved claims paid at once
 
 
@@ -191,8 +212,10 @@ def my_policy(db: Session = Depends(get_db), current_user: Employee = Depends(ge
 def _entity(db: Session, entity_id: Optional[int]):
     from app.models.org import LegalEntity
     from app.services import org_scope
+    entity_id = org_scope.ensure_entity(db, entity_id)       # scoped HR: their company only
     e = db.get(LegalEntity, entity_id) if entity_id else org_scope.default_entity(db)
-    if e is None:
+    ids = org_scope.visible_entity_ids(db)
+    if e is None or (ids is not None and e.id not in ids):
         raise HTTPException(404, "Company not found")
     return e
 
@@ -218,7 +241,7 @@ def put_policy(payload: PolicyIn, request: Request, entity_id: Optional[int] = N
 # ─────────────────────────────────────────────────────────────── claims
 
 @router.get("/claims")
-def list_claims(scope: Literal["mine", "team", "all"] = "mine", status: Optional[str] = None,
+def list_claims(response: Response, scope: Literal["mine", "team", "all"] = "mine", status: Optional[str] = None,
                 employee_id: Optional[int] = None, db: Session = Depends(get_db),
                 current_user: Employee = Depends(get_current_user)):
     q = _scoped(db, current_user, ExpenseClaim, scope)
@@ -229,6 +252,7 @@ def list_claims(scope: Literal["mine", "team", "all"] = "mine", status: Optional
         q = q.filter(ExpenseClaim.employee_id == employee_id)
     if scope != "mine":
         q = q.filter(ExpenseClaim.status != "draft")             # a draft is the person's own until sent
+    response.headers["X-Total-Count"] = str(q.order_by(None).count())     # the screen says "showing 500 of N"
     rows = q.order_by(ExpenseClaim.updated_at.desc(), ExpenseClaim.id.desc()).limit(500).all()
     return [svc.claim_view(db, c, current_user, full=False) for c in rows]
 
@@ -371,6 +395,9 @@ def manager_decide(claim_id: int, decision: Literal["approve", "reject"], payloa
 def hr_approve(claim_id: int, payload: HrApproveIn, request: Request, db: Session = Depends(get_db),
                current_user: Employee = Depends(require_admin)):
     c = _claim(db, current_user, claim_id)
+    at_once = payload.pay_now if payload.pay_now is not None else bool(svc.policy_for(db, c.employee).get("pay_now_default"))
+    if at_once:
+        _pays_out(request, current_user, db)
     svc.hr_decide(db, c, current_user, True, payload.note, [x.model_dump() for x in payload.lines], payload.pay_now)
     log_action(db, "expense_approved", current_user.id, resource_type="expense_claim", resource_id=c.id,
                details={"total": c.total, "approved_total": c.approved_total, "advance_offset": c.advance_offset,
@@ -383,6 +410,7 @@ def pay_now(claim_id: int, payload: PayNowIn, request: Request, db: Session = De
             current_user: Employee = Depends(require_admin)):
     """28 N: pay an approved claim at once (the next "Expense claims" payment batch), or with the salary."""
     c = _claim(db, current_user, claim_id)
+    _pays_out(request, current_user, db)
     svc.set_pay_now(db, c, current_user, payload.pay_now)
     log_action(db, "expense_pay_now", current_user.id, resource_type="expense_claim", resource_id=c.id,
                details={"pay_now": payload.pay_now}, request=request)
@@ -402,12 +430,13 @@ def hr_reject(claim_id: int, payload: NoteIn, request: Request, db: Session = De
 # ─────────────────────────────────────────────────────────────── travel
 
 @router.get("/travel")
-def list_trips(scope: Literal["mine", "team", "all"] = "mine", status: Optional[str] = None,
+def list_trips(response: Response, scope: Literal["mine", "team", "all"] = "mine", status: Optional[str] = None,
                db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     q = _scoped(db, current_user, TravelRequest, scope)
     if status:
         wanted = [s for s in status.split(",") if s in TRIP_STATUSES]
         q = q.filter(TravelRequest.status.in_(wanted or ["-"]))
+    response.headers["X-Total-Count"] = str(q.order_by(None).count())
     rows = q.order_by(TravelRequest.start_date.desc(), TravelRequest.id.desc()).limit(500).all()
     return [svc.trip_view(db, t, current_user, full=False) for t in rows]
 
@@ -461,6 +490,7 @@ def trip_hr_reject(trip_id: int, payload: NoteIn, request: Request, db: Session 
 def advance_paid(trip_id: int, payload: AmountIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
     t = _trip(db, current_user, trip_id)
+    _pays_out(request, current_user, db)
     svc.pay_advance(db, t, current_user, payload.amount)
     log_action(db, "travel_advance_paid", current_user.id, resource_type="travel_request", resource_id=t.id,
                details={"amount": t.advance_paid}, request=request)
@@ -481,6 +511,7 @@ def advance_returned(trip_id: int, payload: AmountIn, request: Request, db: Sess
 def recover(trip_id: int, request: Request, db: Session = Depends(get_db),
             current_user: Employee = Depends(require_admin)):
     t = _trip(db, current_user, trip_id)
+    _pays_out(request, current_user, db)
     svc.recover_advance(db, t, current_user)
     log_action(db, "travel_advance_recovered", current_user.id, resource_type="travel_request", resource_id=t.id,
                details={"loan_id": t.recovery_loan_id}, request=request)

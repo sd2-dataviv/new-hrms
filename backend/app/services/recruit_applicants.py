@@ -166,7 +166,7 @@ def list_applicants(db: Session, user: Employee, q: str | None = None, stage: st
             conds.append(Applicant.phone.like(f"%{digits}%"))
         query = query.filter(or_(*conds))
     total = query.count()
-    rows = query.order_by(Applicant.last_activity_at.desc()).offset(max(0, offset)).limit(min(500, max(1, limit))).all()
+    rows = query.order_by(Applicant.last_activity_at.desc()).offset(min(1_000_000, max(0, offset))).limit(min(500, max(1, limit))).all()
     return {"total": total, "items": [applicant_view(db, a, full=False) for a in rows]}
 
 
@@ -454,6 +454,12 @@ def tell_text(db: Session, app: Application, stage: str) -> str | None:
     return recruit_texts.t(lang, key, **kw)
 
 
+def _joiner_live(db: Session, candidate_id: int) -> bool:
+    from app.models.candidate import Candidate
+    c = db.query(Candidate).execution_options(skip_scope=True).filter(Candidate.id == candidate_id).first()
+    return c is not None and c.status != "dropped"
+
+
 def move_and_tell(db: Session, user: Employee, app: Application, stage: str, reason: str | None = None,
                   tell: bool = False) -> dict:
     a = app.applicant
@@ -461,6 +467,14 @@ def move_and_tell(db: Session, user: Employee, app: Application, stage: str, rea
         raise HTTPException(409, "This applicant's data was deleted")
     if stage == "selected":
         raise HTTPException(409, "Select from the interview panel (it makes the joiner's record)")
+    if app.candidate_id and stage != app.stage and _joiner_live(db, app.candidate_id):
+        raise HTTPException(409, "Already selected: drop the joiner instead")
+    if stage in ("rejected", "withdrawn") and app.stage != stage:
+        from app.services import recruit_interviews as ri
+        for iv in ri.interviews_of(db, app):
+            if iv.status == "scheduled":
+                iv.status = "cancelled"
+                ri._free(db, iv.slot_id)
     rc.move(db, app, stage, by=user.id, reason=reason)
     if stage not in ("rejected", "withdrawn"):
         app.outcome_reason = None if stage in OPEN_STAGES else app.outcome_reason

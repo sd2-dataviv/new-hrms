@@ -9,7 +9,7 @@ Phase 13: exits (resignation, and HR-started exits) from the request to alumni.
 """
 from datetime import datetime
 
-from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -27,6 +27,8 @@ SETTLEMENT_REASON = {"resignation": "resignation", "termination": "termination",
 
 class ExitCase(Base):
     __tablename__ = "exit_cases"
+    __table_args__ = (Index("uq_exit_open", "employee_id", unique=True,                        # one open exit
+                            postgresql_where=text("status IN ('requested', 'acknowledged', 'approved')"), sqlite_where=text("status IN ('requested', 'acknowledged', 'approved')")),)
 
     id                 = Column(Integer, primary_key=True, index=True)
     employee_id        = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)

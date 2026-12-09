@@ -18,7 +18,7 @@ test.beforeAll(async () => {
   site = (Array.isArray(sites) ? sites : sites.locations)[0]
   // someone already on the way in with another number, to trip the duplicate check
   const other = await admin.post('/api/candidates', { data: { name: `Dup ${TAG}`, phone: `+9197${PHONE.slice(2)}`,
-    location_id: site.id, designation: 'Helper', pay_basis: 'daily', pay_rate: 500, joining_date: '2030-01-10' } })
+    location_id: site.id, designation: 'Helper', pay_basis: 'daily', pay_rate: 500, joining_date: new Date(Date.now() + 200 * 864e5).toISOString().slice(0, 10) } })
   made.push((await other.json()).id)
 })
 

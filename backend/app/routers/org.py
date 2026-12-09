@@ -22,13 +22,15 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from zoneinfo import available_timezones
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_admin, require_hr_access_admin
+from app.core.versioning import check_version, version_of
 from app.models.employee import Employee
 from app.models.org import (
     COUNTRIES,
@@ -57,6 +59,17 @@ def require_group_hr(db: Session = Depends(get_db), current_user: Employee = Dep
 
 
 # ─────────────────────────────────────────────────────────────── entities
+
+def _org_name(v):
+    """A name: trimmed, single spaces, at least 2 characters, not a spreadsheet formula."""
+    from app.schemas.employee import check_plain
+    if v is None:
+        return v
+    v = re.sub(r"\s+", " ", str(v)).strip()
+    if len(v) < 2:
+        raise ValueError("At least 2 characters")
+    return check_plain(v)
+
 
 class EntityFields(BaseModel):
     legal_name: Optional[str] = Field(None, max_length=200)
@@ -284,6 +297,11 @@ class EntityIn(EntityFields):
     name: str = Field(..., min_length=2, max_length=120)
     country: str = Field(..., min_length=2, max_length=2)
 
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v):
+        return _org_name(v)
+
     @field_validator("country")
     @classmethod
     def known_country(cls, v):
@@ -297,6 +315,11 @@ class EntityUpdate(EntityFields):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     is_active: Optional[bool] = None
 
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v):
+        return _org_name(v)
+
 
 def _entity_view(e: LegalEntity) -> dict:
     return {"id": e.id, "name": e.name, "legal_name": e.legal_name, "country": e.country,
@@ -305,9 +328,9 @@ def _entity_view(e: LegalEntity) -> dict:
             "registration": e.registration or {}, "address": e.address, "is_default": e.is_default,
             "rules": india_compliance.rules_of(e),
             "factory": bool((e.rules or {}).get("factory")) and e.payroll_pack == "india",
-            "is_active": e.is_active,
-            "divisions": [{"id": d.id, "name": d.name, "code": d.code, "is_active": d.is_active}
-                          for d in e.divisions]}
+            "is_active": e.is_active, "version": version_of(e),
+            "divisions": [{"id": d.id, "name": d.name, "code": d.code, "is_active": d.is_active,
+                           "version": version_of(d)} for d in e.divisions]}
 
 
 @router.get("/countries")
@@ -322,11 +345,39 @@ def list_entities(db: Session = Depends(get_db), _: Employee = Depends(require_a
     return [_entity_view(e) for e in db.query(LegalEntity).order_by(LegalEntity.is_default.desc(), LegalEntity.name)]
 
 
+def _entity_name_free(db: Session, name: str, not_id: int | None = None) -> None:
+    q = (db.query(LegalEntity.id).execution_options(skip_scope=True)
+         .filter(func.lower(LegalEntity.name) == name.strip().lower()))
+    if not_id is not None:
+        q = q.filter(LegalEntity.id != not_id)
+    if q.first():
+        raise HTTPException(409, [{"loc": ["body", "name"], "type": "value_error",
+                                   "msg": f"An entity called {name.strip()} already exists"}])
+
+
+def _in_use(db: Session, *, entity: LegalEntity | None = None, division: Division | None = None) -> str | None:
+    """Why it can't be switched off: its active sites or staff ("2 active sites, 40 active staff")."""
+    from app.models.location import Location
+    parts = []
+    staff = db.query(Employee.id).execution_options(skip_scope=True).filter(Employee.is_active == True)  # noqa: E712
+    if entity is not None:
+        sites = [i for (i,) in db.query(Location.id).execution_options(skip_scope=True)
+                 .filter(Location.entity_id == entity.id, Location.is_active == True)]  # noqa: E712
+        if sites:
+            parts.append(f"{len(sites)} active site{'s' if len(sites) != 1 else ''}")
+        staff = staff.filter(Employee.location_id.in_(sites or [-1]))
+    else:
+        staff = staff.filter(Employee.division_id == division.id)
+    n = staff.count()
+    if n:
+        parts.append(f"{n} active staff")
+    return ", ".join(parts) or None
+
+
 def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
     """A new entity with its own default shift (HR's Organisation screen and the system root). Commits."""
     pack = COUNTRIES[payload.country]
-    if db.query(LegalEntity).filter(LegalEntity.name.ilike(payload.name.strip())).first():
-        raise HTTPException(400, f"An entity called {payload.name} already exists")
+    _entity_name_free(db, payload.name)
     e = LegalEntity(name=payload.name.strip(), legal_name=payload.legal_name, country=payload.country,
                     currency=payload.currency or pack["currency"], timezone=payload.timezone or pack["timezone"],
                     weekend_days=payload.weekend_days if payload.weekend_days is not None else pack["weekend"],
@@ -368,8 +419,10 @@ def _entity_or_404(db: Session, entity_id: int) -> LegalEntity:
 
 @router.put("/entities/{entity_id}")
 def update_entity(entity_id: int, payload: EntityUpdate, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(require_group_hr)):
+                  current_user: Employee = Depends(require_group_hr),
+                  if_match: Optional[str] = Header(None, alias="If-Match")):
     e = _entity_or_404(db, entity_id)
+    check_version(e, if_match, f"The entity {e.name}")
     changes = change_entity(db, e, payload)
     log_action(db, "entity_updated", current_user.id, {k: str(v) for k, v in changes.items()}, request=request,
                resource_type="legal_entity", resource_id=e.id)
@@ -381,6 +434,14 @@ def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
     changes = payload.model_dump(exclude_unset=True)
     if changes.get("is_active") is False and e.is_default:
         raise HTTPException(400, "The default entity can't be deactivated")
+    if changes.get("is_active") is False and e.is_active:
+        why = _in_use(db, entity=e)
+        if why:
+            raise HTTPException(409, f"{e.name} still has {why}: move or switch them off first")
+    if changes.get("name") is None:
+        changes.pop("name", None)
+    elif changes["name"].lower() != (e.name or "").lower():
+        _entity_name_free(db, changes["name"], e.id)
     if "rules" in changes:
         changes["rules"] = {**(e.rules or {}), **(changes["rules"] or {})}
         if changes["rules"].get("factory") and e.payroll_pack != "india":
@@ -396,41 +457,75 @@ class DivisionIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     code: Optional[str] = Field(None, max_length=20)
 
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v):
+        return _org_name(v)
+
 
 class DivisionUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     code: Optional[str] = Field(None, max_length=20)
     is_active: Optional[bool] = None
 
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v):
+        return _org_name(v)
+
+
+def _division_name_free(db: Session, entity_id: int, name: str, entity_name: str, not_id: int | None = None) -> None:
+    q = db.query(Division.id).filter(Division.entity_id == entity_id, func.lower(Division.name) == name.strip().lower())
+    if not_id is not None:
+        q = q.filter(Division.id != not_id)
+    if q.first():
+        raise HTTPException(409, [{"loc": ["body", "name"], "type": "value_error",
+                                   "msg": f"{entity_name} already has a division called {name.strip()}"}])
+
 
 @router.post("/entities/{entity_id}/divisions", status_code=201)
 def add_division(entity_id: int, payload: DivisionIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_group_hr)):
     e = _entity_or_404(db, entity_id)
-    if db.query(Division).filter(Division.entity_id == e.id, Division.name.ilike(payload.name.strip())).first():
-        raise HTTPException(400, f"{e.name} already has a division called {payload.name}")
+    _division_name_free(db, e.id, payload.name, e.name)
     d = Division(entity_id=e.id, name=payload.name.strip(), code=(payload.code or "").strip() or None)
     db.add(d)
     db.commit()
     db.refresh(d)
     log_action(db, "division_created", current_user.id, {"entity": e.name, "name": d.name}, request=request,
                resource_type="division", resource_id=d.id)
-    return {"id": d.id, "entity_id": e.id, "name": d.name, "code": d.code, "is_active": d.is_active}
+    return {"id": d.id, "entity_id": e.id, "name": d.name, "code": d.code, "is_active": d.is_active,
+            "version": version_of(d)}
 
 
 @router.put("/divisions/{division_id}")
 def update_division(division_id: int, payload: DivisionUpdate, request: Request, db: Session = Depends(get_db),
-                    current_user: Employee = Depends(require_group_hr)):
+                    current_user: Employee = Depends(require_group_hr),
+                    if_match: Optional[str] = Header(None, alias="If-Match")):
     d = db.get(Division, division_id)
     if d is None:
         raise HTTPException(404, "Division not found")
+    check_version(d, if_match, f"The division {d.name}")
     changes = payload.model_dump(exclude_unset=True)
+    if changes.get("name") is None:
+        changes.pop("name", None)
+    elif changes["name"].lower() != (d.name or "").lower():
+        _division_name_free(db, d.entity_id, changes["name"], d.entity.name if d.entity else "This entity", d.id)
+    if "code" in changes:
+        changes["code"] = (changes["code"] or "").strip() or None
+    if changes.get("is_active") is None:
+        changes.pop("is_active", None)
+    elif changes["is_active"] is False and d.is_active:
+        why = _in_use(db, division=d)
+        if why:
+            raise HTTPException(409, f"{d.name} still has {why}: move them to another division first")
     for k, v in changes.items():
         setattr(d, k, v)
     db.commit()
     log_action(db, "division_updated", current_user.id, changes, request=request, resource_type="division",
                resource_id=d.id)
-    return {"id": d.id, "entity_id": d.entity_id, "name": d.name, "code": d.code, "is_active": d.is_active}
+    return {"id": d.id, "entity_id": d.entity_id, "name": d.name, "code": d.code, "is_active": d.is_active,
+            "version": version_of(d)}
 
 
 # ─────────────────────────────────────────────────────────────── HR access
@@ -508,12 +603,20 @@ def nationals(db: Session = Depends(get_db), _: Employee = Depends(require_admin
     """Emiratisation / Saudization (Phase 6 C): per Gulf entity, the share of its
     own nationals (of skilled staff, where the rule says so) against the target
     (UAE) or the Nitaqat bands (Saudi Arabia)."""
+    from app.models.location import Location
     from app.services import gulf_payroll
     out = []
     staff = db.query(Employee).filter(Employee.is_active == True).all()  # noqa: E712
+    # each person's entity from maps read once (no query per person)
+    ents = {x.id: x for x in db.query(LegalEntity).execution_options(skip_scope=True)}
+    locs = {x.id: x for x in db.query(Location).execution_options(skip_scope=True)}
+    default_loc = next((x for x in locs.values() if x.is_default and x.is_active), None)
+    dflt = org_scope.default_entity(db)
     by_ent: dict[int, list] = {}
     for e in staff:
-        ent = org_scope.entity_of(db, e)
+        loc = locs.get(e.location_id)
+        loc = loc if loc is not None and loc.is_active else default_loc
+        ent = ents.get(loc.entity_id) if loc is not None and loc.entity_id else dflt
         if gulf_payroll.is_gulf(ent):
             by_ent.setdefault(ent.id, []).append(e)
     for ent in db.query(LegalEntity).filter(LegalEntity.is_active == True,  # noqa: E712
@@ -561,6 +664,42 @@ class DocIn(BaseModel):
             raise ValueError(f"kind must be one of {', '.join(ID_DOCUMENT_KINDS)}")
         return v
 
+    @field_validator("issue_date")
+    @classmethod
+    def issue_in_range(cls, v):
+        if v is not None and not (date(1950, 1, 1) <= v <= date.today()):
+            raise ValueError("An issue date between 1950 and today")
+        return v
+
+    @field_validator("expiry_date")
+    @classmethod
+    def expiry_in_range(cls, v):
+        if v is not None and not (date(1950, 1, 1) <= v <= date.today() + timedelta(days=30 * 366)):
+            raise ValueError("An expiry date between 1950 and 30 years from today")
+        return v
+
+    @model_validator(mode="after")
+    def expiry_after_issue(self):
+        if self.issue_date and self.expiry_date and self.expiry_date < self.issue_date:
+            raise ValueError("The expiry date is before the issue date")
+        return self
+
+
+def _same_number(db: Session, payload: "DocIn", employee_id: int, doc_id: int | None = None) -> None:
+    """One passport / ID number belongs to one person (no name: it may be outside the HR's companies)."""
+    number = (payload.number or "").strip()
+    if not number:
+        return
+    # the number is sealed (encrypted) in the table: compared here, one kind at a time
+    q = (db.query(EmployeeIdDocument).execution_options(skip_scope=True)
+         .filter(EmployeeIdDocument.kind == payload.kind, EmployeeIdDocument.number.isnot(None),
+                 EmployeeIdDocument.employee_id != employee_id, EmployeeIdDocument.superseded == False))  # noqa: E712
+    if doc_id is not None:
+        q = q.filter(EmployeeIdDocument.id != doc_id)
+    if any((d.number or "").strip().upper() == number.upper() for d in q):
+        raise HTTPException(409, [{"loc": ["body", "number"], "type": "value_error",
+                                   "msg": "This number is already on another person's record"}])
+
 
 def _status(d: EmployeeIdDocument, today: date) -> str:
     if d.expiry_date is None:
@@ -589,6 +728,11 @@ def _doc_view(d: EmployeeIdDocument, today: date, full: bool) -> dict:
                      else None)}
 
 
+def _full_number(db: Session, user: Employee, employee_id: int) -> bool:
+    from app.services import field_security
+    return field_security.can_see(db, user, "id_number", employee_id)
+
+
 def _emp_or_404(db: Session, employee_id: int) -> Employee:
     emp = db.get(Employee, employee_id)
     if emp is None:
@@ -606,15 +750,16 @@ def list_documents(employee_id: int, db: Session = Depends(get_db),
     rows = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == employee_id,
                                                 EmployeeIdDocument.superseded == False)  # noqa: E712  (Phase 14 D)
             .order_by(EmployeeIdDocument.expiry_date.is_(None), EmployeeIdDocument.expiry_date).all())
-    return [_doc_view(d, today, full=current_user.role == "admin") for d in rows]
+    from app.services import field_security      # the full number: as the vault shows it (HR role, or their own)
+    full = current_user.role == "admin" and field_security.can_see(db, current_user, "id_number", employee_id)
+    return [_doc_view(d, today, full=full or current_user.id == employee_id) for d in rows]
 
 
 @router.post("/employees/{employee_id}/documents", status_code=201)
 def add_document(employee_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
     emp = _emp_or_404(db, employee_id)
-    if payload.issue_date and payload.expiry_date and payload.expiry_date < payload.issue_date:
-        raise HTTPException(400, "The expiry date is before the issue date")
+    _same_number(db, payload, emp.id)
     d = EmployeeIdDocument(employee_id=emp.id, **payload.model_dump(), created_by=current_user.id)
     db.add(d)
     db.commit()
@@ -622,7 +767,7 @@ def add_document(employee_id: int, payload: DocIn, request: Request, db: Session
     log_action(db, "id_document_added", current_user.id, {"employee": emp.email, "kind": d.kind,
                                                          "expiry": str(d.expiry_date)},
                request=request, resource_type="employee", resource_id=emp.id)
-    return _doc_view(d, date.today(), full=True)
+    return _doc_view(d, date.today(), full=_full_number(db, current_user, d.employee_id))
 
 
 def _doc_or_404(db: Session, doc_id: int) -> EmployeeIdDocument:
@@ -636,13 +781,14 @@ def _doc_or_404(db: Session, doc_id: int) -> EmployeeIdDocument:
 def update_document(doc_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(require_admin)):
     d = _doc_or_404(db, doc_id)
+    _same_number(db, payload, d.employee_id, d.id)
     for k, v in payload.model_dump().items():
         setattr(d, k, v)
     db.commit()
     db.refresh(d)
     log_action(db, "id_document_updated", current_user.id, {"kind": d.kind, "expiry": str(d.expiry_date)},
                request=request, resource_type="employee", resource_id=d.employee_id)
-    return _doc_view(d, date.today(), full=True)
+    return _doc_view(d, date.today(), full=_full_number(db, current_user, d.employee_id))
 
 
 @router.delete("/documents/{doc_id}", status_code=204)

@@ -203,9 +203,14 @@ def test_peer_anonymity(db, sent):
     svc.answer_peer(db, peers[0], reqs[0], {k: 4 for k in STAFF_RATINGS}, "Always helps on night shift")
     svc.answer_peer(db, peers[1], reqs[1], {k: 2 for k in STAFF_RATINGS}, "Could share more")
     mine = svc.form_view(db, f, ravi, "self")
-    assert mine["peers"]["summary"] == {"answered": 2, "shown": False, "needed": 3}     # fewer than 3: nothing
+    assert mine["peers"]["summary"] == {"shown": False, "released": False, "needed": 3}
     assert "Always helps" not in json.dumps(mine)
+    assert {n["status"] for n in mine["peers"]["nominated"]} == {"asked"}             # who answered stays hidden
     svc.answer_peer(db, peers[2], reqs[2], {k: 3 for k in STAFF_RATINGS}, "")
+    mine = svc.form_view(db, f, ravi, "self")
+    assert mine["peers"]["summary"]["shown"] is False                                  # hidden until released
+    f.status = "released"
+    db.commit()
     mine = svc.form_view(db, f, ravi, "self")
     s = mine["peers"]["summary"]
     assert s["shown"] and s["answered"] == 3 and s["averages"]["quality"] == 3.0

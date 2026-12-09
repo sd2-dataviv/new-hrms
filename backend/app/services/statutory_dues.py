@@ -246,8 +246,10 @@ def clean_challan(d: StatutoryDue, data: dict) -> dict:
         amount = round(float(data.get("amount")), 2)
     except (TypeError, ValueError):
         raise _err(["amount"], "The amount paid") from None
-    if amount <= 0:
+    if not math.isfinite(amount) or amount <= 0:
         raise _err(["amount"], "More than 0")
+    if amount > 10_000_000_000:
+        raise _err(["amount"], "At most 10,00,00,00,000")
     paid_on = data.get("paid_on")
     if isinstance(paid_on, str):
         try:
@@ -258,6 +260,8 @@ def clean_challan(d: StatutoryDue, data: dict) -> dict:
         raise _err(["paid_on"], "The day it was paid")
     if paid_on > today():
         raise _err(["paid_on"], "Not a day in the future")
+    if d.due_date and paid_on < d.due_date - timedelta(days=400):
+        raise _err(["paid_on"], "More than a year before the due date: check the day")
     out = {"amount": amount, "paid_on": paid_on, "note": (str(data.get("note") or "").strip()[:300]) or None,
            "bsr_code": None, "serial": None}
     ref = re.sub(r"\s", "", str(data.get("reference") or ""))
@@ -281,6 +285,8 @@ def clean_challan(d: StatutoryDue, data: dict) -> dict:
 def add_challan(db: Session, hr: Employee, d: StatutoryDue, data: dict, file_name: str | None = None,
                 file_path: str | None = None, request=None) -> dict:
     clean = clean_challan(d, data)
+    if any(x.reference == clean["reference"] for x in d.challans):
+        raise _err(["reference"], "This challan is already recorded on this due")
     c = StatutoryChallan(due_id=d.id, created_by=hr.id, file_name=file_name, file_path=file_path, **clean)
     db.add(c)
     db.flush()
@@ -297,14 +303,14 @@ def add_challan(db: Session, hr: Employee, d: StatutoryDue, data: dict, file_nam
 def delete_challan(db: Session, hr: Employee, c: StatutoryChallan, request=None) -> dict:
     import os
     d = c.due
-    if c.file_path and os.path.exists(c.file_path):
-        os.remove(c.file_path)
-    ref = c.reference
+    path, ref = c.file_path, c.reference
     db.delete(c)
     db.flush()
     db.refresh(d)
     set_status(d)
     db.commit()
+    if path and os.path.exists(path):                       # the file goes only once the row is gone
+        os.remove(path)
     from app.services.audit_service import log_action
     log_action(db, "statutory_challan_removed", hr.id, {"due_id": d.id, "reference": ref},
                request=request, resource_type="statutory_due", resource_id=d.id)
