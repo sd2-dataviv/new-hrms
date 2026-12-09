@@ -74,6 +74,11 @@ test('Alice asks for overtime; Carol approves it', async ({ page, loginAs }) => 
 
   await loginAs('alice', '/attendance')
   await expect(page.getByTestId('my-overtime')).toContainText(/approved/i)
+  const me = await apiAs('alice')                  // leave her days free: a full-day leave is refused on an overtime day
+  const ot = (await (await me.get('/api/overtime?scope=mine')).json()).find((r) => r.date === otDay && r.status === 'approved')
+  expect(ot).toBeTruthy()
+  expect((await me.post(`/api/overtime/${ot.id}/cancel`)).status()).toBe(200)
+  await me.dispose()
 })
 
 test('HR sets a minimum wage, a deduction, and sees the month files', async ({ page, loginAs }) => {

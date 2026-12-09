@@ -473,6 +473,9 @@ const CORR_TONE = {
 
 /* Your own correction requests and what became of them. */
 // Phase 7 A: cameras / machines that were offline that day (a missing punch may be the device's)
+// Columns a phone leaves out, so the times, status and the correction button fit (QA3)
+const PHONE_HIDDEN = new Set(['Location', 'Shift', 'Lunch'])
+
 function DeviceOutages({ date }) {
   const { data = [] } = useQuery({ queryKey: ['outages', date], queryFn: () => api.get(`/api/devices/outages?day=${date}`).then((r) => r.data) })
   if (!data.length) return null
@@ -480,8 +483,8 @@ function DeviceOutages({ date }) {
   return (
     <div className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800 space-y-0.5" data-testid="device-outages">
       {data.map((o) => (
-        <p key={o.id} className="flex items-center gap-1.5"><CameraOff size={14} className="shrink-0" />
-          {o.kind === 'camera' ? 'Camera' : 'Biometric machine'} <strong>{o.name}</strong> was offline {hm(o.started_at)}–{hm(o.ended_at)}: punches at its gate in that time may be missing.</p>
+        <p key={o.id} className="flex items-start gap-1.5"><CameraOff size={14} className="shrink-0 mt-0.5" />
+          <span>{o.kind === 'camera' ? 'Camera' : 'Biometric machine'} <strong>{o.name}</strong> was offline {hm(o.started_at)}–{hm(o.ended_at)}: punches at its gate in that time may be missing.</span></p>
       ))}
     </div>
   )
@@ -641,10 +644,12 @@ export default function Attendance() {
             className="flex items-center gap-2 border border-brand-600 text-brand-700 hover:bg-brand-50 text-sm font-medium px-4 py-2 rounded-lg">
             <Fingerprint size={16} /> Punch
           </Link>
-          <button onClick={() => setShowModal(true)}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
-            <Plus size={16} /> Log Attendance
-          </button>
+          {isAdmin && (   // staff punch, or ask for a correction (the server takes only today from them)
+            <button onClick={() => setShowModal(true)}
+              className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
+              <Plus size={16} /> Log Attendance
+            </button>
+          )}
         </div>
       </div>
 
@@ -764,7 +769,7 @@ export default function Attendance() {
             <thead className="table-head">
               <tr>
                 {['Employee', 'Location', 'Shift', 'Check-in', 'Lunch', 'Check-out', 'Punches', 'Status', ''].map((h) => (
-                  <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
+                  <th key={h} className={`px-4 py-3 text-left font-medium ${PHONE_HIDDEN.has(h) ? 'hidden sm:table-cell' : ''}`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -773,19 +778,19 @@ export default function Attendance() {
                 <Fragment key={p.employee_id}>
                 <tr className="hover:bg-slate-50">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={p.name || undefined}>{p.name || `Employee #${p.employee_id}`}</div>
-                    <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={p.email || undefined}>{p.email || `ID: ${p.employee_id}`}</div>
+                    <div className="font-medium text-slate-900 max-w-[9rem] sm:max-w-[14rem] truncate" title={p.name || undefined}>{p.name || `Employee #${p.employee_id}`}</div>
+                    <div className="text-xs text-slate-500 max-w-[9rem] sm:max-w-[14rem] truncate" title={p.email || undefined}>{p.email || `ID: ${p.employee_id}`}</div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 hidden sm:table-cell">
                     <div className="text-slate-700">{p.location || '—'}</div>
                     <div className="text-xs text-slate-400">{p.timezone}</div>
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 hidden sm:table-cell">
                     <div className="text-slate-700">{p.shift || '—'}</div>
                     <div className="text-xs text-slate-400 tabular-nums">{p.shift_hours}</div>
                   </td>
                   <td className="px-4 py-3 text-slate-700">{p.check_in || '—'}</td>
-                  <td className="px-4 py-3 text-slate-700">{p.lunch || '—'}</td>
+                  <td className="px-4 py-3 text-slate-700 hidden sm:table-cell">{p.lunch || '—'}</td>
                   <td className="px-4 py-3 text-slate-700">{p.check_out || '—'}</td>
                   <td className="px-4 py-3">
                     {p.punches?.length ? (

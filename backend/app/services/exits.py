@@ -599,10 +599,25 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     return case
 
 
+def close_open_requests(db: Session, emp: Employee, last: date, by_id: int | None, note: str) -> list:
+    """Someone leaving: leave running past their last day and profile changes still waiting are cancelled.
+    Returns the leave cancelled. No commit."""
+    from app.models.leave import LeaveRequest
+    from app.models.profile_change import ProfileChangeRequest
+    from app.services import leave_policy
+    open_leave = (db.query(LeaveRequest)
+                  .filter(LeaveRequest.employee_id == emp.id, LeaveRequest.end_date > last,
+                          LeaveRequest.status.in_(("pending", "pending_hr", "approved"))).all())
+    for lr in open_leave:
+        leave_policy.cancel(db, lr, by_id, note)
+    for pc in (db.query(ProfileChangeRequest)
+               .filter(ProfileChangeRequest.employee_id == emp.id, ProfileChangeRequest.status == "pending")):
+        pc.status, pc.decided_by, pc.decided_at = "cancelled", by_id, datetime.utcnow()
+    return open_leave
+
+
 def _hand_over(db: Session, case: ExitCase, by: Employee | None) -> None:
     """37 B4: reportees move to the chosen manager (default: the leaver's own); leave after the last day ends."""
-    from app.models.leave import LeaveRequest
-    from app.services import leave_policy
     emp = case.employee
     to = case.reports_to_id or emp.reporting_manager_id
     if to == emp.id:
@@ -612,11 +627,8 @@ def _hand_over(db: Session, case: ExitCase, by: Employee | None) -> None:
     for r in moved:
         r.reporting_manager_id = to
     last = case.last_day or date.today()
-    open_leave = (db.query(LeaveRequest)
-                  .filter(LeaveRequest.employee_id == emp.id, LeaveRequest.end_date > last,
-                          LeaveRequest.status.in_(("pending", "pending_hr", "approved"))).all())
-    for lr in open_leave:
-        leave_policy.cancel(db, lr, by.id if by else None, "Cancelled at exit (after the last working day)")
+    open_leave = close_open_requests(db, emp, last, by.id if by else None,
+                                     "Cancelled at exit (after the last working day)")
     if moved or open_leave:
         from app.services.audit_service import log_action
         log_action(db, "exit_handover", by.id if by else None,

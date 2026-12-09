@@ -61,13 +61,15 @@ def dashboard(
     )
     department_distribution = {dept or "Unassigned": count for dept, count in dept_rows}
 
-    # top 3 performers by active minutes this month
+    # top 3 performers by active minutes this month (people still here: QA3)
     top_rows = (
         db.query(
             AttendanceLog.employee_id,
             func.sum(AttendanceLog.active_minutes).label("total_active"),
         )
+        .join(Employee, Employee.id == AttendanceLog.employee_id)
         .filter(
+            Employee.is_active == True,  # noqa: E712
             AttendanceLog.date >= first,
             AttendanceLog.date <= last,
             AttendanceLog.is_weekend == False,

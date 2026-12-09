@@ -42,7 +42,7 @@ test('a dropped network is retried with the same key, then explained', async ({ 
   })
   await page.locator('#sk-name').fill(`Net skill ${TAG}`)
   await page.getByRole('button', { name: 'Add skill' }).click()
-  await expect(page.getByText(/Can't reach the server|You're offline/)).toBeVisible({ timeout: 15000 })
+  await expect(page.getByText(/Can't reach the server|You're offline/).first()).toBeVisible({ timeout: 15000 })   // the toast, and the bar
   expect(keys.length).toBe(3)                                         // the first try and two retries
   expect(new Set(keys).size).toBe(1)                                  // ... all with one Idempotency-Key
   expect(keys[0]).toMatch(/^[0-9a-f-]{20,}$/)

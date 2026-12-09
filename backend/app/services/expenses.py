@@ -36,8 +36,8 @@ ADVANCE_DAYS = 30          # an advance not settled this long after the trip is 
 ACTIVE = ("submitted", "pending_hr", "approved", "paid")
 OPEN_CLAIM = ("draft", "submitted", "pending_hr")
 ON_THE_TRIP = ("local_conveyance", "mileage", "food", "lodging")     # spent during a trip (tickets are bought before)
-LABELS = {"travel": "Travel (tickets)", "local_conveyance": "Local conveyance", "mileage": "Own vehicle (km)",
-          "food": "Food", "lodging": "Lodging", "mobile_internet": "Mobile / internet", "medical": "Medical",
+LABELS = {"travel": "Travel (Tickets)", "local_conveyance": "Local Conveyance", "mileage": "Own Vehicle (km)",
+          "food": "Food", "lodging": "Lodging", "mobile_internet": "Mobile / Internet", "medical": "Medical",
           "other": "Other"}
 
 # Starting values, per currency (HR changes them per company). Limits: None = no limit.

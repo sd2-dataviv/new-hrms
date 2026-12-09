@@ -12,11 +12,11 @@ import { money } from '../services/money'
 
 export const DEFAULT_EXPENSE_META = {
   categories: {
-    travel: 'Travel (tickets)', local_conveyance: 'Local conveyance', mileage: 'Own vehicle (km)', food: 'Food', lodging: 'Lodging',
-    mobile_internet: 'Mobile / internet', medical: 'Medical', other: 'Other',
+    travel: 'Travel (Tickets)', local_conveyance: 'Local Conveyance', mileage: 'Own Vehicle (km)', food: 'Food', lodging: 'Lodging',
+    mobile_internet: 'Mobile / Internet', medical: 'Medical', other: 'Other',
   },
-  modes: { air: 'Air', train: 'Train', bus: 'Bus', car: 'Car / taxi', own_vehicle: 'Own vehicle', other: 'Other' },
-  vehicles: { car: 'Car', two_wheeler: 'Two-wheeler' },
+  modes: { air: 'Air', train: 'Train', bus: 'Bus', car: 'Car / Taxi', own_vehicle: 'Own Vehicle', other: 'Other' },
+  vehicles: { car: 'Car', two_wheeler: 'Two-Wheeler' },
   claim_statuses: {
     draft: 'Draft', submitted: 'With the manager', pending_hr: 'With HR / Finance', approved: 'Approved', paid: 'Paid',
     rejected: 'Sent back', cancelled: 'Cancelled',

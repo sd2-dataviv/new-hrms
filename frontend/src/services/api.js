@@ -135,8 +135,33 @@ export const PASSWORD_CHANGE_EVENT = 'hrms:password-change-required'
 export const isPasswordChangeRequired = (error) =>
   error?.response?.status === 403 && /change your password first/i.test(String(error?.response?.data?.detail || ''))
 
+// No answer from the server (online): OfflineBanner says so instead of empty pages
+export const UNREACHABLE_EVENT = 'hrms:unreachable'
+let unreachable = false
+const reachable = (yes) => {
+  if (unreachable === !yes) return
+  unreachable = !yes
+  window.dispatchEvent(new CustomEvent(UNREACHABLE_EVENT, { detail: unreachable }))
+}
+
+// A sign-in gateway in front (Cloudflare Access) whose session ran out redirects every call,
+// which axios sees as a network error: reload once so the gateway's sign-in page shows
+const GATEWAY_RELOAD = 'hrms:gateway-reload'
+export const gatewaySignIn = async () => {
+  try {
+    const r = await fetch(`${API_BASE}/api/health`, { redirect: 'manual', cache: 'no-store' })
+    if (r.type !== 'opaqueredirect') return false
+  } catch {
+    return false
+  }
+  if (Date.now() - Number(sessionStorage.getItem(GATEWAY_RELOAD) || 0) < 60_000) return false   // no reload loop
+  sessionStorage.setItem(GATEWAY_RELOAD, String(Date.now()))
+  window.location.reload()
+  return true
+}
+
 api.interceptors.response.use(
-  (res) => res,
+  (res) => { reachable(true); return res },
   async (error) => {
     const original = error.config
 
@@ -144,6 +169,12 @@ api.interceptors.response.use(
       original.__tries = (original.__tries || 0) + 1
       await pause(600 * 3 ** (original.__tries - 1))
       return api(original)
+    }
+
+    if (error.response) reachable(true)
+    else if (error.code === 'ERR_NETWORK' && navigator.onLine !== false) {
+      if (await gatewaySignIn()) return new Promise(() => {})   // the page is reloading
+      reachable(false)
     }
 
     if (original?.__public) return Promise.reject(error)

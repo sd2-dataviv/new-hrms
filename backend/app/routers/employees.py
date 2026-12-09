@@ -662,6 +662,11 @@ def update_employee(
         job_changes.record_edit(db, employee, job_before, current_user.id)
     if employee.role != "admin" and (employee.hr_role or employee.hr_access_role_id):   # 17 C / 28 K: HR users only
         employee.hr_role, employee.hr_access_role_id = None, None
+    closed = []
+    if was_active and not employee.is_active:               # QA3: nothing of theirs waits past their last day
+        from app.services import exits as exits_svc
+        last = employee.last_working_day or exits_svc.today_for(db, employee)
+        closed = exits_svc.close_open_requests(db, employee, last, current_user.id, "Cancelled: they were deactivated")
 
     db.commit()
     db.refresh(employee)
@@ -675,7 +680,8 @@ def update_employee(
         log_action(db, "employee_updated", current_user.id, {"name": employee.name, "changes": changes},
                    request=request, resource_type="employee", resource_id=employee.id)
     if was_active and not employee.is_active:
-        log_action(db, "employee_deactivated", current_user.id, {"name": employee.name},
+        log_action(db, "employee_deactivated", current_user.id,
+                   {"name": employee.name, "leave_cancelled": [lr.id for lr in closed]},
                    request=request, resource_type="employee", resource_id=employee.id)
     if update_data:                                         # Phase 8 D: to the client's webhooks
         from app.services import webhooks

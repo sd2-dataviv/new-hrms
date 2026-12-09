@@ -63,8 +63,8 @@ def _pays_out(request: Request, user: Employee, db: Session) -> None:
         raise HTTPException(403, f"Your HR role ({role.name}) does not let you approve and pay out")
 META = {
     "categories": svc.LABELS,
-    "modes": {"air": "Air", "train": "Train", "bus": "Bus", "car": "Car / taxi", "own_vehicle": "Own vehicle", "other": "Other"},
-    "vehicles": {"car": "Car", "two_wheeler": "Two-wheeler"},
+    "modes": {"air": "Air", "train": "Train", "bus": "Bus", "car": "Car / Taxi", "own_vehicle": "Own Vehicle", "other": "Other"},
+    "vehicles": {"car": "Car", "two_wheeler": "Two-Wheeler"},
     "claim_statuses": {"draft": "Draft", "submitted": "With the manager", "pending_hr": "With HR / Finance",
                        "approved": "Approved", "paid": "Paid", "rejected": "Sent back", "cancelled": "Cancelled"},
     "trip_statuses": {"submitted": "With the manager", "pending_hr": "With HR / Finance", "approved": "Approved",

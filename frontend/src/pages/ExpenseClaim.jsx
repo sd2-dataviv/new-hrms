@@ -66,6 +66,7 @@ const LINE_IDS = {
 const LINE_ORDER = Object.keys(LINE_IDS)
 const MAX_AMOUNT = 10_000_000      // the server's ranges (services/expenses.py _line_values)
 const MAX_RATE = 100_000
+const KNOWN_CURRENCIES = (() => { try { return new Set(Intl.supportedValuesOf('currency')) } catch { return null } })()
 const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 
 function LineForm({ c, meta, line, onDone }) {
@@ -121,9 +122,11 @@ function LineForm({ c, meta, line, onDone }) {
       if (!kmRate) errs.vehicle = 'No rate per km is set for this vehicle: ask HR'
     } else {
       const a = Number(f.amount)
-      if (!f.amount || !Number.isFinite(a) || a <= 0) errs.amount = 'Enter the amount'
+      if (!f.amount) errs.amount = 'Enter the amount'
+      else if (!Number.isFinite(a) || a <= 0) errs.amount = 'An amount above 0'
       else if (a > MAX_AMOUNT) errs.amount = 'At most 10,000,000'
       if (!/^[A-Z]{3}$/.test(cur)) errs.currency = 'A 3-letter currency code, e.g. USD'
+      else if (foreign && KNOWN_CURRENCIES && !KNOWN_CURRENCIES.has(cur)) errs.currency = 'Not a currency code: e.g. USD, AED'
       else if (foreign && !(Number(f.rate) > 0)) errs.rate = `How many ${c.currency} is 1 ${cur}?`
       else if (foreign && Number(f.rate) > MAX_RATE) errs.rate = 'At most 100,000'
       else if (base != null && base > MAX_AMOUNT) errs.rate = `That is more than 10,000,000 ${c.currency}: check the amount and rate`

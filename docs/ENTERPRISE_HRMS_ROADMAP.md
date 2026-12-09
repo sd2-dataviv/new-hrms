@@ -8395,3 +8395,28 @@ checked each on 5195 with rolled-back probes, and fixed the real ones.
 - **Tests:** test_sweep42_time (20), test_sweep42_gate_money (14), test_sweep42_channels (10), test_sweep42_glue (4), test_sweep42_docs (6).
 - **Test round on 5195 (2026-12-09):** unit 2335 passed; full Playwright 697 passed, 1 failed (ATT-01 assumed
   "today is the 8th": now counts the days gone by), 2 skipped; crawl 852 visits, nothing new; smoke 28 of 28.
+
+### QA round 3 in the browser (hrms-qa, 2026-12-09, on 5195)
+- **Cloudflare Access session over:** the app's service worker served its cached page, so every API call ended at
+  Access's redirect and the dashboard showed dashes with no word; the same stale page kept an old build running after
+  a deploy. Pages now come from the network (the cached app only offline), an API call that hits a gateway redirect
+  reloads the page once (Access then asks to sign in), and when the server gives no answer a bar says so with Reload.
+- **Deactivated people:** their leave after the last day (or today) and their waiting profile changes are cancelled,
+  as an exit already did (HR's Pending Approvals was all leave of deactivated people); the dashboard's top performers
+  are people still here.
+- **Checked, fine:** holidays link from the bell, helpdesk Change Priority, Documents to check and Expiring, leave
+  type form checks (negative days, code, same name), My Documents expired notice.
+- **Second pass (Alice and HR):** staff saw HR's "All entities" scope chip (the Hijri-date query filled it): admins
+  only now; staff no longer see Log Attendance (the server takes only today from them: they punch or ask for a
+  correction); the camera outage notice wrapped into three columns on a phone; on a phone the attendance table leaves
+  out Location, Shift and Lunch; the expense form says "An amount above 0" for a negative amount and refuses a code
+  that is not a currency before sending; expense category, mode and vehicle names in Title Case.
+- **Second pass, fine:** leave over a holiday counts 2 of 3 days, a half day on a holiday is refused, first and
+  second half on one day pair up, the same half twice is refused; correction (reason, check-out before check-in);
+  overtime (at most 12 h, reason); gate pass (back before out, holiday); expense claim (future date, start, cancel);
+  an expired document is refused on the form; resign (reason, short-notice warning, confirm, withdraw); HR's expense
+  policy (Unusual above Largest refused); OKR lower is better (start above target, 8 to 2 with 5 is 50 %).
+  Phone (Pixel 7): 12 of Alice's pages fit, no page errors (mobile_employee spec).
+- **Tests:** test_qa_round3 (3); e2e pwa_gateway (2); errors.spec now expects the toast and the bar. Unit 2337 passed; 38 affected
+  specs passed. 5195 data (backup hrms5195_before_qa3_cleanup_20261209_1833.dump): 105 leave of 117 deactivated people
+  cancelled by the same rule; one past pending leave is left for HR.

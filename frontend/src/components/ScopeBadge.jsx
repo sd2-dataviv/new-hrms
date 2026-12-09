@@ -12,7 +12,7 @@ export default function ScopeBadge() {
     enabled: user?.role === 'admin',
     staleTime: 60_000,
   })
-  if (!data || data.group_hr) return null
+  if (user?.role !== 'admin' || !data || data.group_hr) return null   // the same query also runs for staff (Hijri dates)
   return (
     <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-xs font-medium"
       title="You see only these entities" data-testid="scope-badge">
