@@ -35,7 +35,7 @@ test.beforeAll(async () => {
   cid = c.id
   const o = await (await admin.post(`/api/candidates/${cid}/offer`, { data: {} })).json()
   const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
-  const pub = await request.newContext({ baseURL: process.env.E2E_API_URL || 'http://localhost:8031' })
+  const pub = await request.newContext({ baseURL: process.env.E2E_API_URL || 'http://127.0.0.1:8051' })
   await pub.post(`/api/public/offer/${token}/otp`)
   const code = (await lastBody('candidate_otp')).slice(0, 6)
   const session = (await (await pub.post(`/api/public/offer/${token}/verify`, { data: { code } })).json()).session

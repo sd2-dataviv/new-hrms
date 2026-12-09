@@ -8420,3 +8420,12 @@ checked each on 5195 with rolled-back probes, and fixed the real ones.
 - **Tests:** test_qa_round3 (3); e2e pwa_gateway (2); errors.spec now expects the toast and the bar. Unit 2337 passed; 38 affected
   specs passed. 5195 data (backup hrms5195_before_qa3_cleanup_20261209_1833.dump): 105 leave of 117 deactivated people
   cancelled by the same rule; one past pending leave is left for HR.
+
+### A stack of its own for the automated suites (2026-12-09)
+- **Why:** Playwright runs on 5195 left test people, leave and claims that testers then saw on hrms-qa.
+- **What:** project hrms-runs (docker-compose.e2e.yml + docker-compose.runs.yml), this computer only: web 5205, API
+  8051 / 8052 (HR only), Postgres 5480, face stub 9051; the same images as 5195 (E2E_TAG e2e2), mocks only, no mail.
+- **scripts/e2e_stack.sh:** `baseline` copies 5195's database in and keeps it in the stack's own volume (no dump on
+  disk); `reset` goes back to it; `test <specs>` runs Playwright there (one run at a time); `up`, `stop`, `status`.
+- Playwright's default addresses (config, fixtures, three specs) now point at hrms-runs instead of 5185, and the
+  compose file's header no longer suggests `down -v` on the default project, which is 5185's.

@@ -70,7 +70,7 @@ test('a worked Sunday is claimed as comp-off and the manager approves it', async
   await bp.addInitScript((s) => {
     localStorage.setItem('token', s.token); localStorage.setItem('refresh_token', s.refresh); localStorage.setItem('user', JSON.stringify(s.user))
   }, s)
-  await bp.goto(`${process.env.E2E_BASE_URL || 'http://localhost:5185'}/leaves`)
+  await bp.goto(`${process.env.E2E_BASE_URL || 'http://127.0.0.1:5205'}/leaves`)
   await bp.getByRole('button', { name: 'Pending Approvals' }).click()
   const queue = bp.getByTestId('comp-off-queue')
   await expect(queue).toContainText(`LX employee ${tag}`)

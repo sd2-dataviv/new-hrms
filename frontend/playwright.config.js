@@ -1,6 +1,5 @@
-// End-to-end tests against the disposable stack (../docker-compose.e2e.yml):
-//   docker compose -f docker-compose.e2e.yml up -d --build
-//   npm run e2e
+// End-to-end tests against the suites' own stack (project hrms-runs, never 5195 or 5185):
+//   scripts/e2e_stack.sh test <specs>     (from the repo root; sets the variables below)
 // E2E_BASE_URL / E2E_API_URL / E2E_FACE_STUB_URL override the defaults.
 // To watch a run (2026-11-21), all optional:
 //   E2E_HEADED=1        a visible browser window
@@ -26,7 +25,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: process.env.E2E_BASE_URL || 'http://localhost:5185',
+    baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:5205',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: process.env.E2E_VIDEO === 'off' ? 'off' : 'retain-on-failure',

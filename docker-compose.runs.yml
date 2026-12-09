@@ -1,0 +1,13 @@
+# The automated suites' own stack (scripts/e2e_stack.sh), so their data never reaches 5195 (testers) or 5185.
+# On top of docker-compose.e2e.yml; project hrms-runs.
+services:
+  db:
+    volumes:
+      # the copy reset goes back to (scripts/e2e_stack.sh baseline)
+      - baseline:/baseline
+  frontend:
+    ports: !override
+      - "127.0.0.1:${E2E_WEB_PORT:-5205}:5175"
+
+volumes:
+  baseline: {}

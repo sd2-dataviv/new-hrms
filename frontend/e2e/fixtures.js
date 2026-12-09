@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { test as base, expect, request } from '@playwright/test'
 
-export const API_URL = process.env.E2E_API_URL || 'http://localhost:8031'
-export const FACE_STUB_URL = process.env.E2E_FACE_STUB_URL || 'http://localhost:9031'
+export const API_URL = process.env.E2E_API_URL || 'http://127.0.0.1:8051'
+export const FACE_STUB_URL = process.env.E2E_FACE_STUB_URL || 'http://127.0.0.1:9051'
 
 export const ACCOUNTS = {
   admin: { email: 'admin@company.com', password: 'admin123' },

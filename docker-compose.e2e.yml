@@ -1,17 +1,14 @@
-# Disposable test stack: its own project, database volume and ports, so the
-# test suites (which write data) never touch the real hrms_* volumes.
+# Test stacks: each its own project, database volume and ports. Three run from this file:
+#   hrms-e2e  (the defaults below, with docker-compose.5185.yml): 5185, the owner's stack. Never `down -v`.
+#   hrms-e2e2 (with docker-compose.5195.yml): 5195, testers by hand (hrms-qa.instavivai.com).
+#   hrms-runs (with docker-compose.runs.yml): the automated suites, through scripts/e2e_stack.sh:
+#     scripts/e2e_stack.sh baseline | reset | test <specs>
+#     cd backend && HR_API_URL=http://127.0.0.1:8051 pytest                 # all_roles
+#                && HR_API_URL=http://127.0.0.1:8052 pytest -m hr_only     # HR-only portal
 #
-#   docker compose -f docker-compose.e2e.yml up -d --build
-#   cd backend  && HR_API_URL=http://localhost:8031 pytest                 # all_roles
-#               && HR_API_URL=http://localhost:8032 pytest -m hr_only   # HR-only portal
-#   cd frontend && npm run e2e
-#   docker compose -f docker-compose.e2e.yml down -v      # throw the data away
-#
-# Web app: http://localhost:5185   API: http://localhost:8031 (all roles), :8032 (HR only)   Postgres: localhost:5460
-#
-# A second stack beside the first (e.g. one for manual testing, one for the suites):
+# 5195 by hand:
 #   E2E_TAG=e2e2 E2E_DB_PORT=5470 E2E_FACE_PORT=9041 E2E_API_PORT=8041 E2E_HR_API_PORT=8042 E2E_WEB_PORT=5195 \
-#     docker compose -p hrms-e2e2 -f docker-compose.e2e.yml up -d --no-build
+#     docker compose -p hrms-e2e2 -f docker-compose.e2e.yml -f docker-compose.5195.yml up -d --no-build
 #
 # No env_file on purpose: backend/.env holds the live deployment's secrets
 # (AI Ecosystem login for the face watchdog, SMTP, ...). Everything here is

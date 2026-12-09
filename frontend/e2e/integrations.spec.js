@@ -57,7 +57,7 @@ test('HR makes an API key for the ERP; it is shown once and works', async ({ pag
   const list = await (await admin.get('/api/integrations/api-keys')).json()
   keys.push(list.find((k) => k.name === `ERP ${TAG}`).id)
   const erp = await (await import('@playwright/test')).request.newContext({ extraHTTPHeaders: { 'X-API-Key': key } })
-  const base = process.env.E2E_API_URL || 'http://localhost:8031'
+  const base = process.env.E2E_API_URL || 'http://127.0.0.1:8051'
   expect((await erp.get(`${base}/api/v1/employees?limit=1`)).status()).toBe(200)
   expect((await erp.get(`${base}/api/v1/payroll?year=2025&month=1`)).status()).toBe(403)     // no payroll scope
   await page.getByRole('button', { name: `Revoke ERP ${TAG}` }).click()
