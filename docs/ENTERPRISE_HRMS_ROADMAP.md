@@ -8429,3 +8429,9 @@ checked each on 5195 with rolled-back probes, and fixed the real ones.
   disk); `reset` goes back to it; `test <specs>` runs Playwright there (one run at a time); `up`, `stop`, `status`.
 - Playwright's default addresses (config, fixtures, three specs) now point at hrms-runs instead of 5185, and the
   compose file's header no longer suggests `down -v` on the default project, which is 5185's.
+- **5195 cleaned (2026-12-09 21:50, backup hrms5195_before_junk_cleanup_20261209_2150.dump):** the 1930 people the
+  suites made, with everything of theirs, and their setup (126 entities, 273 sites, 247 departments, 126 shifts,
+  89 agencies, 55 leave types, vacancies, candidates, courses, surveys, posts, API keys, OAuth apps, custom fields).
+  Kept: admin, Alice, Bob, Carol, the demo company (Shreeji, Nexora), the tester's own account and anything without a
+  test name. Tried first on the hrms-runs copy: crawl (admin, Carol, Alice; desktop and phone) and 3 specs passed, no
+  server errors; then on 5195 every plain GET as admin and Alice, no 500. hrms-runs' kept copy was taken again after.
