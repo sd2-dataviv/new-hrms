@@ -222,6 +222,14 @@ LIBRARY: list[dict] = [
     T("leave_by_person", "Leave by person this year", "Approved leave days per person this year, by type.", "leave",
       "leave", filters=[_in("status", "approved"), _rel("start_date", "this_year")],
       group_by=["employee_name", "leave_type"], aggregates=_sum("days"), sort=_asc("employee_name", "leave_type")),
+    T("leave_balance_by_person", "Leave balance by person", "This year's entitled, used, waiting and available "
+      "days of each person, by type (43 A).", "leave", "leave_balances",
+      fields=PERSON + ["leave_type", "entitled", "used", "pending", "available"],
+      filters=[_is("this_year"), ACTIVE], sort=_asc("employee_name", "leave_type")),
+    T("leave_that_will_lapse", "Leave that will lapse", "People with this year's leave still available, most "
+      "first: what is above the carry-forward cap lapses at year end or is encashed (43 A).", "leave",
+      "leave_balances", fields=PERSON + ["leave_type", "entitled", "used", "available"],
+      filters=[_is("this_year"), ACTIVE, _flt("available", "gt", 0)], sort=_desc("available")),
     T("unpaid_leave_last_month", "Unpaid leave (LOP) last month", "Unpaid leave days taken last month.", "leave",
       "leave", fields=PERSON + ["leave_type", "start_date", "end_date", "days", "lop_days"],
       filters=[_in("status", "approved"), _rel("start_date", "last_month"), _flt("lop_days", "gt", 0)],

@@ -32,6 +32,7 @@ from app.models.employee import Employee
 from app.models.field import FieldAlert, FieldDay, FieldPlace, FieldVisit
 from app.models.journey import KINDS as JOURNEY_KINDS, OWNERS as TASK_OWNERS, STEP_TYPES, TASK_STATUSES
 from app.models.journey import Journey, JourneyTask
+from app.models.leave import LeaveBalance, LeaveRequest
 from app.models.location import Location
 from app.models.org import (ID_DOCUMENT_CATEGORY, ID_DOCUMENT_KINDS, ID_DOCUMENT_STATUSES, WORK_AUTH_KINDS,
                             EmployeeIdDocument, OvertimeApproval)
@@ -647,6 +648,69 @@ def _material():
                    unowned=lambda c, locs: M.location_id.in_(locs))
 
 
+def _leave_balances():
+    """43 A: one row per person, leave type and year (a balance made when first used, at year end or on import)."""
+    B, R = LeaveBalance, LeaveRequest
+    g = "Balance"
+
+    def pending(c):
+        return (select(func.coalesce(func.sum(R.days_requested - func.coalesce(R.lop_days, 0)), 0.0))
+                .where(R.employee_id == B.employee_id, R.leave_type == B.leave_type,
+                       R.status.in_(("pending", "pending_hr")), R.start_date >= c.month_start(B.year, 1),
+                       R.start_date < c.month_start(B.year + 1, 1))
+                .correlate(B).scalar_subquery())
+
+    def left(c):
+        return func.coalesce(B.total_days, 0) - func.coalesce(B.used_days, 0)
+
+    fields = _person_fields() + [
+        Field("leave_type", "Leave type", "text", lambda c: B.leave_type, g, dynamic="leave_type"),
+        Field("year", "Year", "number", lambda c: B.year, g, groupable=True, decimals=0),
+        Field("this_year", "This year", "bool", lambda c: _b(B.year == c.today.year), g),
+        Field("entitled", "Entitled (with carried)", "number", lambda c: _f(B.total_days), g, decimals=1),
+        Field("carried", "Carried from last year", "number", lambda c: _f(func.coalesce(B.carried_days, 0)), g,
+              decimals=1),
+        Field("used", "Used", "number", lambda c: _f(func.coalesce(B.used_days, 0)), g, decimals=1),
+        Field("lop", "Unpaid (LOP) days", "number", lambda c: _f(func.coalesce(B.lop_days, 0)), g, decimals=1),
+        Field("left", "Left (entitled - used)", "number", lambda c: _f(left(c)), g, decimals=1),
+        Field("pending", "Waiting for approval", "number", lambda c: _f(pending(c)), g, decimals=1),
+        Field("available", "Available (left - waiting)", "number",
+              lambda c: _f(case((left(c) - pending(c) > 0, left(c) - pending(c)), else_=0.0)), g, decimals=1),
+    ]
+    return Dataset("leave_balances", "Leave balances", "One row per person, leave type and year: entitled, used, "
+                   "waiting and available days.", B, lambda c: B.employee_id, fields,
+                   ["employee_name", "leave_type", "year", "entitled", "used", "pending", "available"],
+                   [{"field": "employee_name", "dir": "asc"}, {"field": "leave_type", "dir": "asc"}])
+
+
+def _team_metrics():
+    """43 D: one row per team, month and measure (the nightly job's figures; past months stay as they were)."""
+    from app.models.leaderboard import TeamMetricSnapshot as T
+    from app.services.team_efficiency import KIND_LABEL, MEASURES
+    g = "Team"
+    measure = case(*[(T.measure == k, m[0]) for k, m in MEASURES.items()], else_=T.measure)
+    kind = case(*[(T.kind == k, v) for k, v in KIND_LABEL.items()], else_=T.kind)
+    unit = case(*[(T.measure == k, m[1]) for k, m in MEASURES.items() if m[1]], else_="")
+    fields = _person_fields() + [
+        Field("team_kind", "Team is a", "text", lambda c: kind, g, options=tuple(KIND_LABEL.values())),
+        Field("team", "Team", "text", lambda c: T.name, g),
+        Field("month", "Month", "date", lambda c: T.month, g),
+        Field("measure", "Measure", "text", lambda c: measure, g, options=tuple(m[0] for m in MEASURES.values())),
+        Field("unit", "Unit", "text", lambda c: unit, g),
+        Field("value", "Value", "number", lambda c: _f(T.value), g, decimals=1),
+        Field("target", "Target", "number", lambda c: _f(T.target), g, decimals=1),
+        Field("below", "Worse than the target", "bool", lambda c: _b(T.below), g),
+        Field("people", "People", "number", lambda c: T.people, g, decimals=0),
+    ]
+    return Dataset("team_metrics", "Team metrics (monthly)", "One row per team, month and measure: attendance, time, "
+                   "output, goals, work, people and safety.", T, lambda c: cast(literal(None), Integer), fields,
+                   ["team_kind", "team", "month", "measure", "value", "target"],
+                   [{"field": "month", "dir": "desc"}, {"field": "team", "dir": "asc"}], outer=True, hr_only=True,
+                   unowned=lambda c, locs: or_(T.kind != "site", case((T.kind == "site", T.key), else_=None)
+                                               .in_([str(i) for i in locs])),
+                   note="Teams are not people: the person columns are blank. Worked out every night.")
+
+
 def _loans():
     L = EmployeeLoan
     g = "Loan"
@@ -896,5 +960,5 @@ def extra_datasets() -> list:
     global Field, Dataset, _person_fields, _b, _f
     from app.services.report_builder import Dataset, Field, _b, _f, _person_fields   # noqa: F811
     return [_overtime(), _timesheets(), _corrections(), _field_visits(), _field_days(), _field_alerts(), _hiring(), _candidates(), _requisitions(),
-            _exits(), _learning(), _gate(), _visitors(), _material(), _loans(), _advances(), _salary_lines(),
+            _exits(), _leave_balances(), _team_metrics(), _learning(), _gate(), _visitors(), _material(), _loans(), _advances(), _salary_lines(),
             _statutory(), _onboarding_tasks(), _documents(), _shifts(), _people_dates()]

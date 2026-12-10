@@ -28,7 +28,7 @@ def _run(name: str, db: Session, vacancy_id, entity_id, frm, to, fmt):
             raise HTTPException(403, "That company is outside the ones you manage.")
     out = svc.REPORTS[name](db, vacancy_id=vacancy_id, entity_id=entity_id, frm=frm, to=to)
     if fmt == "csv":
-        return Response(svc.csv_of(out["rows"]).encode("utf-8-sig"), media_type="text/csv",
+        return Response(svc.csv_of(out["rows"], name).encode("utf-8-sig"), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="hiring-{name}.csv"'})
     return {"report": name, "filters": {"vacancy_id": vacancy_id, "entity_id": entity_id,
                                         "from": frm.isoformat() if frm else None, "to": to.isoformat() if to else None},

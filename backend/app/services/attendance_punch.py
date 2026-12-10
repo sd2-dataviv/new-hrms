@@ -410,6 +410,10 @@ def record_punch(db: Session, ctx: PunchContext, kind: str, *, source: str = "se
     a kind that doesn't fit the day there (fits) raises ValueError."""
     if ctx.employee is not None and not ctx.employee.is_active:      # Phase 13: they have left
         raise ValueError(f"{ctx.employee.name} has left: punches are not recorded")
+    if ctx.employee is not None:                                     # 43 B: suspended
+        from app.services.discipline import suspended_on
+        if suspended_on(db, ctx.employee.id, ctx.day):
+            raise ValueError(f"{ctx.employee.name} is suspended: punches are not recorded")
     if not fits(ctx.log.punches if ctx.log is not None else [], kind, ctx.now_local):
         raise ValueError(f"'{kind}' at {ctx.now_local:%H:%M} doesn't fit the day's punches")
     extra = _with_induction_flag(db, ctx, extra)
@@ -480,6 +484,9 @@ def record_sighting(db: Session, employee: Employee, seen_at: datetime | None = 
     if not employee.is_active:                         # Phase 13: they have left
         return {"recorded": False, "reason": f"{employee.name} has left: punches are not recorded"}
     ctx = ctx or punch_context(db, employee, seen_at)
+    from app.services.discipline import suspended_on     # 43 B
+    if suspended_on(db, employee.id, ctx.day):
+        return {"recorded": False, "reason": f"{employee.name} is suspended: punches are not recorded"}
     today, policy, now_local = ctx.day, ctx.policy, ctx.now_local
     log = _ensure_log(db, ctx)
     # Phase 7 A: the same camera / machine again within PUNCH_DEDUPE_MINUTES is one punch

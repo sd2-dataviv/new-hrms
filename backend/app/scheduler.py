@@ -280,6 +280,50 @@ def _contract_labour_job():
         db.close()
 
 
+def _discipline_job():
+    """Daily: disciplinary cases: alerts, subsistence allowance lines, closing after the appeal window. 43 B."""
+    from app.core.database import SessionLocal
+    from app.services import discipline
+
+    db = SessionLocal()
+    try:
+        n = discipline.daily(db)
+        if any(n.values()):
+            print(f"[SCHEDULER] Disciplinary cases: {n}")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        print(f"[SCHEDULER] Disciplinary cases failed: {e}")
+    finally:
+        db.close()
+
+
+def _boards_job():
+    """Daily: each team's month (43 D), leaderboard snapshots of closed periods and the top 3 to the feed; Mondays
+    the KPI update summary and reminders. Roadmap 43 C + D."""
+    from app.core.database import SessionLocal
+    from app.services import kpi_updates, leaderboards
+
+    db = SessionLocal()
+    try:
+        from app.services import team_efficiency
+        try:
+            print(f"[SCHEDULER] Team figures: {team_efficiency.nightly(db)}")                          # 43 D
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            print(f"[SCHEDULER] Team figures failed: {e}")
+        n = leaderboards.month_end(db)
+        if any(n.values()):
+            print(f"[SCHEDULER] Leaderboards: {n}")
+        today = leaderboards.today_of(db)
+        if today.weekday() == 0:
+            print(f"[SCHEDULER] KPI updates: {kpi_updates.weekly(db, today)}")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        print(f"[SCHEDULER] Leaderboards job failed: {e}")
+    finally:
+        db.close()
+
+
 def _assets_job():
     """Daily: warranty / AMC ending, assets held by leavers, acknowledgements outstanding. Phase 14 C."""
     from app.core.database import SessionLocal
@@ -749,6 +793,8 @@ def _add_jobs() -> None:
     _add(_controls_catch_up_job, "security_controls_catch_up", trigger="date",
          run_date=datetime.now(timezone.utc) + timedelta(minutes=2))
     _add(_assets_job, "asset_alerts", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # Phase 14 C
+    _add(_boards_job, "leaderboards", trigger=CronTrigger(hour=6, minute=50, timezone="Asia/Kolkata"))  # 43 C
+    _add(_discipline_job, "discipline", trigger=CronTrigger(hour=7, minute=5, timezone="Asia/Kolkata"))  # 43 B
     _add(_contract_labour_job, "contract_labour",
          trigger=CronTrigger(hour=7, minute=10, timezone="Asia/Kolkata"))                              # 36 A
     _add(_recruit_retention_job, "recruit_retention",

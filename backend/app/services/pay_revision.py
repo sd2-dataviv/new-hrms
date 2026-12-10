@@ -234,6 +234,8 @@ def eligible(db: Session, rev: PayRevision) -> list[Employee]:
     leaving = set()
     if rev.exclude_notice:
         leaving = {i for (i,) in db.query(ExitCase.employee_id).filter(ExitCase.status.in_(OPEN))}
+    from app.services.discipline import increment_stopped    # 43 B: an increment stopped as a penalty
+    leaving |= increment_stopped(db)
     ent_of = _entity_map(db)
     out = []
     for e in people:

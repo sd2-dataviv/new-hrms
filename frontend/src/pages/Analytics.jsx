@@ -3,10 +3,86 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, Legend,
 } from 'recharts'
-import { AlertTriangle, TrendingDown, UserX, BarChart3, LineChart as LineIcon } from 'lucide-react'
+import { AlertTriangle, TrendingDown, UserX, BarChart3, LineChart as LineIcon, CalendarDays } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+
+// 43 A: this year's leave: used of entitled by type (one meter each), and requests by department
+function LeaveUse() {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['analytics-org-leave'],
+    queryFn: () => api.get('/api/analytics/org/leave').then((r) => r.data),
+  })
+  if (isError) return null
+  const u = data?.utilisation || {}
+  const types = Object.entries(u.by_type || {}).map(([code, v]) => ({ code, label: u.labels?.[code] || code, ...v }))
+    .filter((x) => x.total > 0 || x.used > 0)
+  const depts = Object.entries(data?.by_department || {}).sort((a, b) => b[1].days_taken - a[1].days_taken)
+  const n = (x) => +Number(x || 0).toFixed(1)
+  return (
+    <div className="card p-6 space-y-5" data-testid="analytics-leave">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="section-title flex items-center gap-2 mb-0">
+          <CalendarDays size={18} className="text-brand-600" aria-hidden="true" /> Leave Use This Year
+        </h2>
+        <Link to="/leaves?tab=register" className="text-sm font-medium text-brand-700 hover:underline" data-testid="analytics-leave-register">
+          Open Leave Register
+        </Link>
+      </div>
+      {isLoading ? <LoadingSpinner size="sm" /> : !types.length ? (
+        <EmptyState compact icon={CalendarDays} title="No Leave Balances Yet" text="Balances show here once people have leave for the year." />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <ul className="space-y-4" aria-label="Leave used by type">
+            {types.map((x) => {
+              const pct = x.total > 0 ? Math.min(100, Math.round((x.used / x.total) * 100)) : 0
+              return (
+                <li key={x.code} data-testid={`analytics-leave-type-${x.code}`}>
+                  <div className="flex items-baseline justify-between gap-2 text-sm">
+                    <span className="font-medium text-slate-800">{x.label}</span>
+                    <span className="text-slate-600 tabular-nums">{n(x.used)} of {n(x.total)} days used ({pct}%)</span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full rounded-full bg-slate-100" title={`${x.label}: ${n(x.used)} of ${n(x.total)} days used`}>
+                    <div className="h-2 rounded-full bg-brand-500" style={{ width: `${pct}%` }} />
+                  </div>
+                </li>
+              )
+            })}
+            <li className="pt-1 text-sm text-slate-600 tabular-nums">
+              In all: {n(u.used_days)} of {n(u.total_entitlement_days)} days used, {n(u.remaining_days)} left.
+              {' '}Requests: {data.requests?.approved || 0} approved, {data.requests?.pending || 0} waiting, {data.requests?.rejected || 0} rejected.
+            </li>
+          </ul>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm" data-testid="analytics-leave-depts">
+              <caption className="sr-only">Leave requests by department this year</caption>
+              <thead className="table-head">
+                <tr>
+                  <th scope="col" className="px-3 py-2 text-start font-medium">Department</th>
+                  <th scope="col" className="px-3 py-2 text-end font-medium">Requests</th>
+                  <th scope="col" className="px-3 py-2 text-end font-medium">Approved Days</th>
+                  <th scope="col" className="px-3 py-2 text-end font-medium">Waiting</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {depts.map(([d, v]) => (
+                  <tr key={d}>
+                    <td className="px-3 py-2 text-slate-800 max-w-[14rem] truncate" title={d}>{d}</td>
+                    <td className="px-3 py-2 text-end tabular-nums text-slate-700">{v.requests}</td>
+                    <td className="px-3 py-2 text-end tabular-nums text-slate-700">{n(v.days_taken)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums text-slate-700">{v.pending}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function Analytics() {
   const { data: dashboard, isLoading: dashLoading } = useQuery({
@@ -79,6 +155,8 @@ export default function Analytics() {
           )}
         </div>
       </div>
+
+      <LeaveUse />
 
       <div className="card p-6">
         <h2 className="section-title flex items-center gap-2">

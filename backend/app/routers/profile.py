@@ -36,7 +36,8 @@ router = APIRouter(tags=["Profile"])
 
 
 class SettingsIn(BaseModel):
-    directory_show_phone: bool
+    directory_show_phone: Optional[bool] = None
+    board_hidden: Optional[bool] = None           # 43 C: "A Colleague" on leaderboards others see
 
 
 class ReasonIn(BaseModel):
@@ -67,11 +68,20 @@ def me(db: Session = Depends(get_db), current_user: Employee = Depends(get_curre
 @router.put("/profile/me/settings")
 def settings(body: SettingsIn, request: Request, db: Session = Depends(get_db),
              current_user: Employee = Depends(get_current_user)):
-    current_user.directory_show_phone = body.directory_show_phone
+    if body.directory_show_phone is None and body.board_hidden is None:
+        raise HTTPException(422, "Nothing to change")
+    if body.directory_show_phone is not None:
+        current_user.directory_show_phone = body.directory_show_phone
+    if body.board_hidden is not None:
+        current_user.board_hidden = body.board_hidden
     db.commit()
-    log_action(db, "directory_phone_shown" if body.directory_show_phone else "directory_phone_hidden", current_user.id,
-               {}, request=request, resource_type="employee", resource_id=current_user.id)
-    return {"directory_show_phone": current_user.directory_show_phone}
+    if body.directory_show_phone is not None:
+        log_action(db, "directory_phone_shown" if body.directory_show_phone else "directory_phone_hidden", current_user.id,
+                   {}, request=request, resource_type="employee", resource_id=current_user.id)
+    if body.board_hidden is not None:
+        log_action(db, "board_name_hidden" if body.board_hidden else "board_name_shown", current_user.id,
+                   {}, request=request, resource_type="employee", resource_id=current_user.id)
+    return {"directory_show_phone": current_user.directory_show_phone, "board_hidden": current_user.board_hidden}
 
 
 @router.post("/profile/requests", status_code=201)

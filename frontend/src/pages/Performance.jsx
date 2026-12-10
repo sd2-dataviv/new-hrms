@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Award, ClipboardList, Users, CalendarClock, Plus, Loader2, X, ChevronRight, MessageSquare, LifeBuoy, CheckCircle2, EyeOff,
+  TrendingUp, Trophy,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -13,6 +14,8 @@ import { splitErrors, FormError } from '../components/expenseCommon'
 import { FormStatus, CycleStatus, PipStatus, RatingBadge, usePerfRefresh } from '../components/performanceCommon'
 import EmptyState from '../components/EmptyState'
 import { checkForm, focusFirstError, confirmDiscard } from '../services/validate'
+import KpiUpdates from '../components/KpiUpdates'          // 43 C
+import Leaderboards from '../components/Leaderboards'      // 43 C
 
 /* Phase 15 B: performance.
  *   Mine    my reviews (the rating only after the release), feedback colleagues asked me for, my improvement plan
@@ -334,9 +337,12 @@ export default function Performance() {
   const tabs = [['mine', 'Mine', ClipboardList]]
   if (q.data && (q.data.is_manager || q.data.team.length || q.data.team_pips.length)) tabs.push(['team', 'My Team', Users])
   if (isHr || meta.data?.heads_departments) tabs.push(['cycles', 'Cycles', CalendarClock])
+  tabs.push(['kpi', 'KPI Updates', TrendingUp], ['boards', 'Leaderboards', Trophy])
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : 'mine'
   const todo = q.data ? q.data.team.filter((f) => f.can_edit).length : 0
+  const strip = useRef(null)
+  useEffect(() => { strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [tab, tabs.length])
   return (
     <div className="space-y-4 max-w-4xl" data-testid="performance-page">
       <div>
@@ -344,7 +350,7 @@ export default function Performance() {
         <p className="page-subtitle">Reviews, feedback and improvement plans. Ratings are shown to the person only after HR releases them.</p>
       </div>
       {tabs.length > 1 && (
-        <div className="flex border-b border-slate-200 overflow-x-auto scroll-thin" role="tablist" aria-label="Performance">
+        <div ref={strip} className="flex border-b border-slate-200 overflow-x-auto scroll-thin" role="tablist" aria-label="Performance">
           {tabs.map(([key, label, Icon]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`perf-tab-${key}`}
               onClick={() => setParams(key === 'mine' ? {} : { tab: key }, { replace: true })}
@@ -355,7 +361,7 @@ export default function Performance() {
           ))}
         </div>
       )}
-      {tab === 'cycles' ? <Cycles isHr={isHr} /> : q.isLoading ? <LoadingSpinner /> : q.isError ? (
+      {tab === 'kpi' ? <KpiUpdates /> : tab === 'boards' ? <Leaderboards isHr={isHr} /> : tab === 'cycles' ? <Cycles isHr={isHr} /> : q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your reviews" testId="perf-load-error" />
       ) : tab === 'team' ? <Team data={q.data} /> : <Mine data={q.data} />}
     </div>

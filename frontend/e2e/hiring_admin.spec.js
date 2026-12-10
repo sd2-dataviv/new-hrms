@@ -253,5 +253,7 @@ test('Reports: every card loads and gives its CSV', async ({ page, loginAs }) =>
     expect(text.trim().split('\n')[0].split(',').length, `${name} has a header row`).toBeGreaterThan(1)
   }
   await expect(page.getByTestId('report-sources')).toContainText(/E-mail|Referral|Careers|Meera|WhatsApp/)
-  await expect(page.getByTestId('report-interviewers')).toContainText('Carol')
+  const load = await (await admin.get('/api/recruit/reports/interviewers?from=2026-01-01')).json()
+  await expect(page.getByTestId('report-interviewers'))      // interviews come from other specs; none is fine
+    .toContainText(load.rows.length ? load.rows[0].name : 'No interviews in this period')
 })

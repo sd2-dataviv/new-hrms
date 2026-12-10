@@ -364,6 +364,12 @@ def _authorised_document(filename: str, current_user: Employee, db: Session, req
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
+    if doc.document_type == "discipline_letter" and doc.employee_id != current_user.id:
+        # 43 B: only the case's handlers, officer and appeal authority read someone's disciplinary letter
+        from app.services.discipline import can_read_letter
+        if not can_read_letter(db, current_user, doc):
+            raise HTTPException(status_code=404, detail="Document not found")
+        return doc
     if current_user.role == "admin":
         # Stage 3: the HR scope by entity already hides other entities' documents (org_scope filters the
         # query above: 404); a sub-role without pay access doesn't read someone else's pay letters
@@ -480,6 +486,8 @@ def list_documents(
     if not is_admin:
         # An employee must not learn that a draft or revoked letter exists.
         q = q.filter(Document.status.in_(EMPLOYEE_DOWNLOADABLE))
+    if current_user.id != employee_id:
+        q = q.filter(Document.document_type != "discipline_letter")       # 43 B: seen in the case only
 
     docs = q.order_by(Document.created_at.desc()).all()
     return [_serialise_document(d, is_admin) for d in docs]
@@ -561,6 +569,7 @@ def list_all_documents(
         q = q.filter(Document.employee_id == employee_id)
     if document_type:
         q = q.filter(Document.document_type == document_type)
+    q = q.filter(Document.document_type != "discipline_letter")           # 43 B: seen in the case only
 
     total = q.count()
     now = datetime.utcnow()

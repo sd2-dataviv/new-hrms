@@ -152,6 +152,13 @@ def _one_on_ones(db: Session, emp: Employee, first: date, last: date, stamp: dat
     return out
 
 
+def _hearings(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
+    """43 B: inquiry hearings I attend; only the case number."""
+    from app.services import discipline
+    return [_event(f"hearing-{h['id']}", f"Hearing, case {h['case']}", h["at"], h["at"] + timedelta(hours=1), stamp,
+                   all_day=False, description=h["where"] or None) for h in discipline.hearings_for(db, emp, first, last)]
+
+
 def _interviews(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
     """29 E: interviews I am on, in my site's time; no candidate details."""
     from app.models.recruit import Interview
@@ -189,7 +196,7 @@ def ics(db: Session, token: str) -> str:
     else:
         events = (_leave(db, [emp], first, last, stamp, team=False) + _holidays(db, emp, first, last, stamp)
                   + _shifts(db, emp, first, last, stamp) + _one_on_ones(db, emp, first, last, stamp)
-                  + _interviews(db, emp, first, last, stamp))
+                  + _interviews(db, emp, first, last, stamp) + _hearings(db, emp, first, last, stamp))
         name = "My work calendar"
     f.last_used_at = datetime.utcnow()
     db.commit()

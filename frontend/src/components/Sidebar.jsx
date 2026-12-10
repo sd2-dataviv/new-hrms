@@ -38,7 +38,7 @@ import {
   UserPlus,
   BadgeCheck,
   DoorOpen,
-  Receipt, Calculator, Landmark, LifeBuoy, Headset, Package, Boxes, FolderLock, FileCheck2, UserCog, Contact, GitFork, UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy, Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat
+  Receipt, Calculator, Landmark, LifeBuoy, Headset, Package, Boxes, FolderLock, FileCheck2, UserCog, Contact, GitFork, UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy, Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat, Gavel
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
@@ -106,6 +106,7 @@ export const navGroups = [
       { to: '/probation', area: 'joining',   icon: BadgeCheck,    label: 'Probation',  permission: 'team.timesheet.approve' },   // Phase 12: HR and managers
       { to: '/interns', area: 'joining',     icon: GraduationCap, label: 'Interns',    permission: 'team.timesheet.approve' },   // internships and apprenticeships
       { to: '/exits', area: 'joining',       icon: DoorOpen,      label: 'Exits',      permission: 'team.timesheet.approve' },   // Phase 13: HR and managers
+      { to: '/employment-relations', area: 'relations', icon: Gavel, label: 'Employment Relations', permission: 'team.timesheet.approve' },   // 43 B: HR and managers
       { to: '/organisation', area: 'organisation', icon: Network,     label: 'Organisation', permission: 'shift.manage' },
       { to: '/devices', area: 'attendance',     icon: Cctv,          label: 'Devices',    permission: 'shift.manage' },
       { to: '/messaging', area: 'organisation',   icon: MessageCircle, label: 'Messaging',  permission: 'shift.manage' },
@@ -126,6 +127,7 @@ export const navGroups = [
       { to: '/gate/desk', area: 'gate_assets',   icon: ShieldHalf,   label: 'Gate Desk', permission: 'gate.desk' },   // the guard; HR
       { to: '/field/team', area: 'attendance',  icon: MapPinned,    label: 'Field Staff', permission: 'team.read' },   // 34 I1: HR and managers
       { to: '/my-documents', icon: FolderLock,  label: 'My Documents' }, // Phase 14 D: everyone (papers, policies, letters)
+      { to: '/my-cases',    icon: Gavel,        label: 'My Cases', when: 'cases' },   // 43 B: only with a case
       { to: '/documents/check', area: 'documents', icon: FileCheck2, label: 'Check Documents', permission: 'employee.write' },   // HR
       { to: '/asset-register', area: 'gate_assets',      icon: Boxes,        label: 'Assets',     permission: 'team.timesheet.approve' },   // HR and managers; category owners reach it from My assets
       { to: '/tax',         icon: Calculator,   label: 'My Tax' },       // Phase 14 E: India (the page says so elsewhere)
@@ -143,6 +145,7 @@ export const navGroups = [
     items: [
       { to: '/analytics', area: 'reports',  icon: BarChart3,    label: 'Analytics',  permission: 'analytics.org.read' },
       { to: '/reports', area: 'reports',    icon: FileSpreadsheet, label: 'Reports', permission: 'analytics.org.read' },
+      { to: '/team-efficiency', area: 'reports', icon: Gauge,     label: 'Team Efficiency', permission: 'team.read' },   // 43 D: HR and managers
       { to: '/report-builder', area: 'reports', icon: Table2,     label: 'Report Builder', permission: 'team.read' },   // Phase 17 D: HR (and managers: reports shared with them)
       { to: '/attrition', area: 'reports',  icon: TrendingDown, label: 'Attrition',  permission: 'analytics.org.read' },
       { to: '/ai-insights', area: 'reports', icon: Sparkles,    label: 'AI Insights', permission: 'audit.read' },   // AI-4
@@ -153,9 +156,9 @@ export const navGroups = [
 ]
 
 // The menu as this person sees it (Sidebar, and the Ctrl K search's "Pages")
-export function visibleNavGroups(can, plan = null) {
+export function visibleNavGroups(can, plan = null, shown = {}) {
   return navGroups
-    .map((g) => ({ ...g, items: g.items.filter((i) => (!i.permission || can(i.permission))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (!i.permission || can(i.permission)) && (!i.when || shown[i.when])
       && (!i.area || !can('hr.custom') || can(`area.${i.area}.view`))   // 28 K: a custom HR role's areas
       && (!i.cloud || plan?.cloud) && !hiddenByPlan(plan, i.to)) }))
     .filter((g) => g.items.length)
@@ -174,6 +177,12 @@ export function useInboxCount() {
     queryFn: () => api.get('/api/inbox/count').then((r) => r.data?.total || 0),
     refetchInterval: 60_000,
   })
+}
+
+/* 43 B: My Cases shows only to someone with a disciplinary case they have been told about */
+function useMyCasesCount(enabled) {
+  return useQuery({ queryKey: ['discipline-mine-count'], queryFn: () => api.get('/api/discipline/mine/count').then((r) => r.data?.count || 0),
+    enabled, staleTime: 5 * 60_000 })
 }
 
 function InboxBadge() {
@@ -211,7 +220,8 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
   const { t } = useI18n()      // Phase 7 C: the menu in the employee's language
 
   const { data: plan } = usePlan(!!user)      // 34 D: modules off in the cloud plan
-  const groups = visibleNavGroups(can, plan)
+  const { data: cases = 0 } = useMyCasesCount(!!user)   // 43 B
+  const groups = visibleNavGroups(can, plan, { cases: cases > 0 })
 
   return (
     <aside

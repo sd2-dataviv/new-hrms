@@ -1,11 +1,12 @@
 from datetime import date, datetime, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.dependencies import (
+    custom_role_guard,
     ensure_self_or_admin,
     get_current_user,
     is_manager_of,
@@ -24,6 +25,7 @@ from app.schemas.leave import (
     YearEndIn,
 )
 from app.services.audit_service import LEAVE_APPROVED, LEAVE_REJECTED, log_action
+from app.services.excel import XLSX
 from app.services import leave_policy, leave_types, location_service
 from app.services.notification_service import notify
 from app.services.shift_service import ShiftResolver
@@ -759,6 +761,67 @@ def get_leave_history(
         .order_by(LeaveRequest.created_at.desc())
         .all()
     )
+
+
+# ── Register (43 A) ──────────────────────────────────────────────────────────
+
+def _register_viewer(request: Request, db: Session, user: Employee) -> None:
+    """HR (a custom role needs Leave at View; the .xlsx also the download switch) or a manager."""
+    if user.role == "admin":
+        if user.hr_access_role_id:
+            custom_role_guard(request, user, db)
+        return
+    if user.role != "manager":
+        raise HTTPException(status_code=403, detail="The leave register is for HR and managers")
+
+
+def _register(request: Request, db: Session, user: Employee, page: int, size: int, year, entity_id, location_id,
+              department, leave_type, flag, q) -> dict:
+    from app.services import leave_register
+    _register_viewer(request, db, user)
+    return leave_register.build(db, user, year, entity_id=entity_id, location_id=location_id,
+                                department=(department or "").strip() or None, leave_type=leave_type, flag=flag,
+                                q=q, page=page, size=size)
+
+
+@router.get("/register")
+def leave_register_view(request: Request, year: Optional[int] = Query(None, ge=2000, le=2100),
+                        entity_id: Optional[int] = Query(None, ge=1), location_id: Optional[int] = Query(None, ge=1),
+                        department: Optional[str] = Query(None, max_length=100),
+                        leave_type: Optional[str] = Query(None, max_length=20),
+                        flag: Optional[str] = Query(None, pattern="^(low|no_leave|lapse|encash)$"),
+                        q: Optional[str] = Query(None, max_length=100),
+                        page: int = Query(1, ge=1, le=100_000), size: int = Query(50, ge=1, le=200),
+                        db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    """Each person's leave by type: entitled, used, pending, LOP, available; flags; totals."""
+    return _register(request, db, current_user, page, size, year, entity_id, location_id, department, leave_type,
+                     flag, q)
+
+
+@router.get("/register.xlsx")
+def leave_register_xlsx(request: Request, year: Optional[int] = Query(None, ge=2000, le=2100),
+                        entity_id: Optional[int] = Query(None, ge=1), location_id: Optional[int] = Query(None, ge=1),
+                        department: Optional[str] = Query(None, max_length=100),
+                        leave_type: Optional[str] = Query(None, max_length=20),
+                        flag: Optional[str] = Query(None, pattern="^(low|no_leave|lapse|encash)$"),
+                        q: Optional[str] = Query(None, max_length=100),
+                        db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    from app.services import leave_register
+    data = _register(request, db, current_user, 1, 1_000_000, year, entity_id, location_id, department, leave_type,
+                     flag, q)
+    log_action(db, "leave_register_exported", current_user.id, {"year": data["year"], "rows": data["total"]},
+               request=request)
+    return Response(leave_register.workbook(data), media_type=XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="leave_register_{data["year"]}.xlsx"'})
+
+
+@router.get("/register/upcoming")
+def leave_register_upcoming(request: Request, days: int = Query(14, ge=1, le=60), db: Session = Depends(get_db),
+                            current_user: Employee = Depends(get_current_user)):
+    """Leave of the viewer's people from today to `days` ahead (a manager's dashboard card)."""
+    from app.services import leave_register
+    _register_viewer(request, db, current_user)
+    return {"days": days, "items": leave_register.upcoming(db, current_user, days)}
 
 
 # ── Team calendar (38 D) ──────────────────────────────────────────────────────

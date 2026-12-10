@@ -38,6 +38,8 @@ def _env(monkeypatch, tmp_path):
     from app.core.config import settings
     monkeypatch.setattr(settings, "PUBLIC_APP_URL", BASE)
     monkeypatch.setattr(rc, "FILES_DIR", str(tmp_path / "applicants"))
+    from app.services import careers
+    monkeypatch.setattr(careers, "PARSE_IN_BACKGROUND", False)
     try:                                                  # 29 C's parser: no AI in unit tests
         from app.services import resume_parse
         monkeypatch.setattr(resume_parse, "ai_json", lambda *a, **k: None)
@@ -523,6 +525,11 @@ def test_reports_are_hr_only_and_come_as_csv(db):
     assert lines[0].startswith("source,applicants,screened") and len(lines) == 4
     assert c.get("/api/recruit/reports/funnel?from=2026-03-05&to=2026-03-01").status_code == 422
     assert rr.csv_of([{"name": "=cmd()", "n": -1}]).splitlines()[1] == "'=cmd(),-1"
+    for name, fn in rr.REPORTS.items():                                   # the empty header matches a full one
+        rows = fn(db)["rows"]
+        assert rows and list(rows[0]) == rr.COLUMNS[name], name
+    r = c.get("/api/recruit/reports/time-to-hire?format=csv&from=2030-01-01")
+    assert r.content.decode("utf-8-sig").strip() == ",".join(rr.COLUMNS["time-to-hire"])
     who["user"] = make_employee(db, "Mgr", role="manager")
     assert c.get("/api/recruit/reports/funnel").status_code == 403
 
@@ -579,3 +586,21 @@ def test_mcp_tools_call_the_hiring_pages_and_are_hr_only(monkeypatch):
     assert not agent.allowed_for(NS(role="employee"), by["list_open_vacancies"])
     picked = [t["name"] for t in agent.select_tools(tools, NS(role="admin"), "kitne applicants shortlist hue welder vacancy mein?")]
     assert "list_applicants_by_stage" in picked
+
+
+def test_an_agency_or_mail_resume_does_not_wait_for_the_ai(db, monkeypatch):
+    from fpdf import FPDF
+
+    from app.services import careers, resume_parse
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=11)
+    pdf.cell(0, 7, "Curriculum MIG welder, 5 years")
+    v = _vacancy(db)
+    a, _ = rc.upsert_applicant(db, v.entity_id, name="Ravi", phone="+919812300077", source="agency")
+    queued = []
+    monkeypatch.setattr(careers, "PARSE_IN_BACKGROUND", True)
+    monkeypatch.setattr(careers, "_parse_after_commit", lambda db_, aid, fid: queued.append((aid, fid)))
+    monkeypatch.setattr(resume_parse, "parse", lambda *x, **k: pytest.fail("parsed in the request"))
+    f = ch.store_resume(db, a, "ravi.pdf", bytes(pdf.output()), "application/pdf")
+    assert queued == [(a.id, f.id)] and "welder" in (a.resume_text or "")

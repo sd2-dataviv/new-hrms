@@ -137,6 +137,9 @@ const LearningCourseEditor = lazy(() => import('./components/LearningCourseEdito
 const AccessReview = lazy(() => import('./pages/AccessReview'))   // 34 K
 const Field = lazy(() => import('./pages/Field'))                // 34 I1
 const FieldTeam = lazy(() => import('./pages/FieldTeam'))
+const TeamEfficiency = lazy(() => import('./pages/TeamEfficiency'))   // 43 D
+const EmploymentRelations = lazy(() => import('./pages/EmploymentRelations'))   // 43 B
+const MyCases = lazy(() => import('./pages/MyCases'))
 const SecurityControls = lazy(() => import('./pages/SecurityControls'))   // 35 B
 const HRAccessRoles = lazy(() => import('./pages/HRAccessRoles'))   // 28 K
 const SecurityRegisters = lazy(() => import('./pages/SecurityRegisters'))
@@ -343,6 +346,10 @@ export default function App() {
           <Route path="access-review" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<AccessReview />)}</ProtectedRoute>} />{/* 34 K */}
           <Route path="field" element={later(<Field />)} />{/* 34 I1 */}
           <Route path="field/team" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<FieldTeam />)}</ProtectedRoute>} />
+          <Route path="team-efficiency" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<TeamEfficiency />)}</ProtectedRoute>} />
+          {/* 43 B: HR and managers; an inquiry officer or appeal authority opens a case from a link (checked server-side) */}
+          <Route path="employment-relations" element={later(<EmploymentRelations />)} />
+          <Route path="my-cases" element={later(<MyCases />)} />
           <Route path="feed" element={<Feed />} />
           <Route path="awards" element={<Awards />} />
           <Route path="okrs" element={<Okrs />} />

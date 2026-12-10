@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
 from app.models.goal import Goal
+from app.services import kpi_updates
 from app.models.okr import (CADENCES, CONFIDENCES, FEEDBACK_KINDS, ITEM_KINDS, OBJECTIVE_LEVELS, OBJECTIVE_STATUSES,
                             Feedback, FeedbackRequest, Objective, OkrCheckin, OneOnOne, OneOnOneItem)
 
@@ -586,6 +587,7 @@ def checkin(db: Session, user: Employee, o: Objective, updates: list[dict], conf
             continue
         before = g.current_value
         apply_progress(g, value)
+        kpi_updates.record(db, g, before, value, user, note, "checkin")
         changes.append({"goal_id": g.id, "title": g.title, "from": before, "to": value, "unit": g.unit,
                         "target": g.target_value})
     now = datetime.utcnow()

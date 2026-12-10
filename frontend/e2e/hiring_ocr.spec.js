@@ -54,8 +54,11 @@ test('AI settings: the model that reads photos can be chosen and set back to Aut
   await expect(pick.locator('option').first()).toHaveText(/^Auto \(.+\)$/)
   const names = await pick.locator('option').evaluateAll((os) => os.slice(1).map((o) => o.value))
   expect(names.length).toBeGreaterThan(0)
+  const ai = { timeout: 30_000 }                             // each save may ask the AI server for its models
   await pick.selectOption(names[names.length - 1])
-  await expect(page.getByText(`Saved: photos are read by ${names[names.length - 1]}`)).toBeVisible()
+  await expect(page.getByText(`Saved: photos are read by ${names[names.length - 1]}`)).toBeVisible(ai)
+  await expect(pick).toBeEnabled(ai)
   await pick.selectOption('')
-  await expect(pick).toHaveValue('')
+  await expect(pick).toHaveValue('', ai)
+  await expect(pick).toBeEnabled(ai)
 })

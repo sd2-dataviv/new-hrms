@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Users, CalendarCheck, TrendingUp, AlertTriangle, ArrowRight,
+  Users, CalendarCheck, TrendingUp, AlertTriangle, ArrowRight, CalendarDays,
 } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -30,6 +30,71 @@ function Stat({ icon: Icon, label, value, suffix, hint, tone = 'indigo' }) {
           {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
         </div>
         <div className={`p-2.5 rounded-lg shrink-0 ${tones[tone]}`}><Icon size={20} aria-hidden="true" /></div>
+      </div>
+    </div>
+  )
+}
+
+// 43 A: the team's leave left this year and who is off in the next 14 days
+function TeamLeave() {
+  const { data: reg } = useQuery({
+    queryKey: ['leave-register-team'],
+    queryFn: () => api.get('/api/leaves/register', { params: { size: 1 } }).then((r) => r.data),
+  })
+  const { data: next } = useQuery({
+    queryKey: ['leave-register-upcoming'],
+    queryFn: () => api.get('/api/leaves/register/upcoming', { params: { days: 14 } }).then((r) => r.data),
+  })
+  if (!reg?.total) return null
+  const items = next?.items || []
+  const n = (x) => +Number(x || 0).toFixed(1)
+  const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return (
+    <div className="card p-5 space-y-4" data-testid="mgr-team-leave">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+          <CalendarDays size={16} className="text-brand-600" aria-hidden="true" /> Team Leave
+        </h2>
+        <Link to="/leaves?tab=register" className="text-sm font-medium text-brand-700 hover:underline">Open Leave Register</Link>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div>
+          <p className="text-xs font-medium text-slate-500 mb-2">Days Left This Year</p>
+          <ul className="space-y-1.5 text-sm">
+            {reg.columns.map((c) => (
+              <li key={c.code} className="flex justify-between gap-2">
+                <span className="text-slate-700">{c.label}</span>
+                <span className="tabular-nums text-slate-900 font-medium">{n(reg.totals[c.code]?.available)} of {n(reg.totals[c.code]?.entitled)}</span>
+              </li>
+            ))}
+          </ul>
+          {reg.flag_counts?.low > 0 && (
+            <p className="mt-2 text-xs text-red-700" data-testid="mgr-team-leave-low">
+              {reg.flag_counts.low} {reg.flag_counts.low === 1 ? 'person has' : 'people have'} under 2 days of a leave type left
+            </p>
+          )}
+          {reg.flag_counts?.no_leave > 0 && (
+            <p className="mt-1 text-xs text-sky-700">
+              {reg.flag_counts.no_leave} {reg.flag_counts.no_leave === 1 ? 'person has' : 'people have'} taken no leave in 6 months
+            </p>
+          )}
+        </div>
+        <div>
+          <p className="text-xs font-medium text-slate-500 mb-2">Off in the Next 14 Days</p>
+          {!items.length ? <p className="text-sm text-slate-500">Nobody in your team.</p> : (
+            <ul className="divide-y divide-slate-100 text-sm" data-testid="mgr-team-leave-next">
+              {items.map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                  <span className="text-slate-800 [overflow-wrap:anywhere]">{x.name}<span className="text-slate-500"> · {x.label}</span></span>
+                  <span className="text-xs text-slate-600 tabular-nums">
+                    {x.start_date === x.end_date ? day(x.start_date) : `${day(x.start_date)} – ${day(x.end_date)}`}
+                    {x.status !== 'approved' && <span className="ms-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-amber-800">Waiting</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -103,6 +168,7 @@ export default function ManagerDashboard() {
         </>
       )}
 
+      {team.team_size > 0 && <TeamLeave />}
       <ProbationEndingCard />
 
       {/* A manager is also an employee — their own numbers still matter. */}

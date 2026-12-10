@@ -14,6 +14,7 @@ import EmptyState from '../components/EmptyState'
 import MessageConsent from '../components/MessageConsent'
 import { MyProbation } from '../components/ProbationCard'
 import { PerformanceCard } from '../components/PastRatings'   // Phase 15 B
+import MyRankCard from '../components/MyRankCard'             // 43 C
 import SurveyCard from '../components/SurveyCard'   // Phase 16 A
 import { InductionNudge, LearningCard } from '../components/learningCommon'   // 34 J
 import FeedCard from '../components/FeedCard'       // Phase 16 B
@@ -176,6 +177,7 @@ export default function MyDashboard() {
       <VaultNudges />
       <MyProbation />
       <PerformanceCard />
+      <MyRankCard />
       <InductionNudge />
       <LearningCard />
       <SurveyCard />

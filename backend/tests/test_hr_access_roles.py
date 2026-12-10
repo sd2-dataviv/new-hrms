@@ -304,7 +304,7 @@ def test_leaving_hr_drops_the_role(db, client, full):
 
 def test_catalogue_and_options(db, full):
     c = svc.catalogue()
-    assert len(c["areas"]) == len(aa.AREAS) == 18
+    assert len(c["areas"]) == len(aa.AREAS) == 19
     assert {t["key"] for t in c["templates"]} == {"full", "assistant", "payroll", "auditor"}
     _role(db, "Zed")
     opts = svc.options(db)

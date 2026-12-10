@@ -24,6 +24,7 @@ from app.core.dependencies import (
 from app.core.permissions import ANALYTICS_ORG_READ, TEAM_ANALYTICS_READ, TEAM_TASK_ASSIGN
 from app.models.employee import Employee
 from app.models.goal import GOAL_CATEGORIES, GOAL_STATUSES, Goal
+from app.services import kpi_updates
 from app.services.audit_service import log_action
 from app.services.notification_service import notify
 
@@ -61,6 +62,7 @@ class GoalCreate(BaseModel):
 
 class ProgressUpdate(BaseModel):
     current_value: float = Field(ge=0)
+    comment: str | None = Field(None, max_length=500)      # 43 C: kept with the update
 
 
 class GoalUpdate(BaseModel):
@@ -181,6 +183,7 @@ def update_progress(
     if goal.reaches(goal.current_value) and goal.status == "active":
         goal.status = "achieved"
         goal.achieved_at = datetime.utcnow()
+    kpi_updates.record(db, goal, previous, goal.current_value, current_user, payload.comment)
     db.commit()
     db.refresh(goal)
 
@@ -231,7 +234,7 @@ def create_goal(
     db.refresh(goal)
 
     notify(db, employee.id, title="New goal assigned", message=payload.title,
-           category="task", link="/my-goals", created_by=current_user.id)
+           category="task", link="/performance?tab=kpi", created_by=current_user.id)
     log_action(db, "goal_assigned", current_user.id,
                {"goal_id": goal.id, "employee_id": employee.id, "title": goal.title},
                request=request, resource_type="goal", resource_id=goal.id)

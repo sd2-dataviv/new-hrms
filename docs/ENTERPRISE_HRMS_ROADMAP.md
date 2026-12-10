@@ -8444,3 +8444,235 @@ checked each on 5195 with rolled-back probes, and fixed the real ones.
   weekly offs from 31 days back, Hyderabad's punches over 60 days old by file import (the machine path drops them),
   overtime approved within 62 days, and the scenario's "today" leave and requests moved to the real today. Tried
   first on hrms-runs; then on 5195 every plain GET as admin and Alice, no 500. hrms-runs' kept copy taken again.
+
+## 43. Leave register, disciplinary cases, leaderboard and KPI updates, team efficiency, plan (approved with the defaults, 2026-12-10)
+
+**Why:** HR should do full resume screening, employment relations, leave used against available, team efficiency,
+performance management, and have a leaderboard with updates across KPIs. Two of these are built: resume screening
+(§29, §30) and performance management (15 B, 15 C: cycles, calibration, goals and KPIs, OKRs, 1:1s, feedback, PIP,
+probation, awards). This plan covers the other four.
+
+**What exists already (checked in the code, 2026-12-10):**
+- **Leave:**
+  - `leave_balances` per person, type and year (total with carried days, used, LOP);
+  - `/leaves/balance/{id}` for HR and managers, and the employee's own balance cards;
+  - `/analytics/org/leave` (used against total by type, by department), on no screen;
+  - Report Builder has leave requests only, no balances.
+- **Relations:** confidential grievances (committee only, anonymous allowed, audited, never sent to the AI), the
+  warning letter template, PIP with a letter, probation, exits of kind "termination", HR policies with
+  acknowledgement, and e-sign.
+- **KPIs:**
+  - goals with category "kpi" (target, current, unit, lower-is-better, weight);
+  - `PATCH /goals/{id}/progress`, which keeps no history;
+  - OKR key results with check-ins, and the personal "KPI achievement" on My Dashboard;
+  - awards, nominations and the feed.
+- **Efficiency:**
+  - the Manager dashboard (team attendance, tasks, goals);
+  - the Factory dashboard (present %, late, OT, production good / rejected, safety);
+  - production entries per person and day (good, rejected, target a day), tasks with due and done dates, and the
+    times of leave, OT and correction decisions.
+  - Analytics' "Productivity score" counts the desktop agent's active against idle minutes, so it is empty for
+    anyone without the agent (most factory workers).
+
+### A. Leave register (used against available)
+- **Leaves → new tab "Leave Register":** HR sees everyone in their scope (entity-limited HR, their entities only);
+  managers see their direct reports.
+  - **Rows:** one per person. For each leave type: entitled (with carried days), used, pending, LOP and available.
+  - **Filters:** year, entity, site, department, leave type, "Low Balance" and search. Paged, with a totals row.
+  - **Flags:** under 2 days available; no leave taken in 6 months; days that will lapse at year end (above the carry
+    cap) or can be encashed.
+  - **Opening a row** shows the person's balance cards and leave history, the same cards the employee sees.
+- **Employee profile:** a "Leave" tab with the same cards and history.
+- **Excel download** (needs the download right).
+- **Report Builder dataset "Leave Balances"** (person × type × year), with two library reports: "Leave Balance by
+  Person" and "Leave That Will Lapse".
+- **Analytics:** the org leave figures that exist already, now on screen: used against total by type, and taken and
+  pending by department.
+- **Manager dashboard:** a card with the team's available days and who is on leave in the next 14 days.
+- **Privacy:** the register shows days only, never the reason for sick leave.
+- No migration.
+
+### B. Disciplinary cases (employment relations)
+- **A case records:**
+  - the person, and who raised it (a manager, HR, or the grievance committee from a ticket);
+  - the category, the incident date and place, what happened, witnesses and evidence files;
+  - the rule broken: a clause of the company's standing orders or code of conduct, from HR Policies.
+  - **Categories:** attendance and absence, lateness, misconduct, insubordination, safety breach, theft or fraud,
+    damage to property, policy breach, other. Harassment complaints stay with the grievance committee (POSH), and
+    poor performance goes to a PIP.
+- **Confidential, like grievances:** only the case's handlers and the HR Heads see it, and every view is audited. The
+  manager who raised it sees the status only.
+- **Steps:** each step's letter (English, Hindi or Arabic) goes to the employee's Inbox and My Documents. The
+  employee signs for it in the app or by e-sign.
+  1. **Review:** HR closes it (no case), records counselling, or goes on.
+  2. **Show-cause notice:** the charges, the evidence HR chooses to share, and a reply date (default 7 days). The
+     employee replies in the app, with files.
+  3. **Decision on the reply:** accept and close, give a minor penalty without an inquiry, or hold an inquiry.
+  4. **Inquiry:** an inquiry officer and hearings with dates (sent as calendar invites). The employee may bring a
+     co-worker. The minutes and the officer's findings are uploaded.
+  5. **Penalty** (the list per country lives in data):
+     - oral warning (recorded), written warning, final warning;
+     - fine (UAE only, taken from pay);
+     - suspension without pay as a penalty, within the country's limit;
+     - stopping an increment or a promotion (flagged on the next pay revision);
+     - termination: opens an exit case of kind "termination", with F&F.
+  6. **Appeal:** within 7 days (a setting) to the named appeal authority. The outcome is recorded with a letter.
+- **Suspension during an inquiry (India):**
+  - The subsistence allowance is paid through payroll: 50 % of wages for the first 90 days, then 75 % if the delay
+    is not the worker's (IR Code 2020, s. 38).
+  - The case counts the days, and HR records who caused a delay.
+  - While suspended, punch and gate passes are blocked. Sign-in stays, so the person can reply.
+- **UAE** (confirm each point with an advisor):
+  - no penalty without written charges, the person's statement and a written investigation record (Decree-Law 33 of
+    2021, Art. 39);
+  - fines up to 5 days' pay a month;
+  - the time limits are settings.
+- **Warnings expire** after 12 months (a setting). They are then shown greyed and not counted towards the next step.
+- **Register:** every case with its status, age and next date, as an Excel download. Alerts to the Inbox: reply
+  overdue, hearing tomorrow, suspension near 90 days, appeal window ending.
+- **Employee:** "My Cases" appears only while they have one: the notices, the reply form, hearing dates, the outcome
+  and the appeal button.
+- **Privacy:** cases are part of the person's data export, follow the retention rules, and can be put on legal hold.
+- **Access:** a new HR area "Employment Relations" (decision 4).
+
+### C. Leaderboard and KPI updates
+- **KPI history:** every change to a goal or KPI's value is kept: who, from, to, when and a comment (as OKR
+  check-ins already are).
+- **"KPI Updates" tab on Performance:**
+  - a feed of goal, KPI and key result updates for the people the viewer can see, filtered by team, department or
+    site;
+  - "At Risk" when progress is behind the share of time gone, and a list of those with no update in 14 days;
+  - managers get a weekly summary in the bell (email in test mode); owners get a reminder when an update is due.
+- **Leaderboards (HR sets them up):**
+  - **Settings:** who is in it (site, department, team or designation), the period (month or quarter), the measures
+    with weights, who can see it, and top N (default 10).
+  - **Measures,** all from data the app already has: KPI and goal achievement (weighted), key results, present %
+    and punctuality, production against target and reject % (factory), courses finished, awards won, and public
+    praise received.
+  - **Team boards** compare departments, lines or sites on the same measures (per head).
+  - **Starter boards:** "Production Stars" (output against target), "Goal Achievers" (KPI %), "Always On Time"
+    (punctuality) and "Learning Champions".
+- **Fair by design:**
+  - leave of any kind (sick, maternity and so on) never lowers a score;
+  - people with fewer than 10 working days in the period are left out, and new joiners count from their joining day;
+  - each score shows its parts ("why am I 7th?"), and ties share a rank;
+  - no pay data. A board is not an appraisal input by itself; calibration may look at it;
+  - a snapshot is kept each month, so a past month's ranks do not change when data is corrected later.
+- **Employee:** a "My Rank" card on My Dashboard: rank, score and the next step ("2 more pieces a day for the top
+  10"). Each board shows the top N and the person's own place.
+- **Feed:** at month end the top 3 can be posted to the feed (HR's switch). HR can give an award straight from a board.
+
+### D. Team efficiency
+- **New page "Team Efficiency":** HR sees all teams in their scope; managers see their team and the teams under them.
+  - A team is a department, a production line, a manager's reports or a site.
+  - The period is a week, month or quarter, set against the period before and the company average.
+- **Measures** (each shown only where the team has the data):
+  - attendance: present %, late %, unplanned absence % and open exceptions;
+  - time: worked hours against shift hours, OT hours per head, unapproved OT, and OT cost (only with "See pay");
+  - output (factory): good pieces per worked hour and per head against target, and reject %, by line;
+  - goals: KPI achievement % (weighted), and OKR progress against time gone;
+  - work: tasks done on time %, overdue tasks, and how fast the manager decides leave, OT and corrections (median
+    hours);
+  - people: headcount, leavers, open positions and training hours;
+  - safety: incidents and days since a lost-time incident;
+  - desktop activity (active against idle), only where the desktop agent is used, and labelled so (decision 6).
+- **Each measure** has a trend arrow and a 6-month line. A team opens to its people with the same measures (managers:
+  their own reports; HR: anyone).
+- **Alerts:** a team below its target for 2 periods in a row goes to HR's and the manager's Inbox. HR sets the
+  target for each measure.
+- **Downloads:** Excel, and a Report Builder dataset "Team Metrics (Monthly)".
+- **A nightly job** stores each team's monthly figures, so pages load fast and past months stay as they were.
+
+**Languages:** worker screens (My Cases, the letters, My Rank) in English, Hindi and Arabic; HR screens in English.
+
+### Not in this plan
+- Union and collective bargaining records, strikes and lock-outs, labour court cases.
+- The POSH internal committee's own inquiry steps (complaints come in as grievances today).
+- Penalty lists for Saudi Arabia, Qatar and the other Gulf countries. India and UAE come first; the list is data, so
+  more can be added later.
+
+### Decisions (my default first)
+1. **Order:** A → C+D (they share the measures) → B / B first.
+2. **Who sees a leaderboard:** everyone in it sees the top N and their own place, managers and HR see all / managers
+   and HR only.
+3. **Hiding your name:** a person may show as "A Colleague" on boards others see / no hiding (HR can still leave
+   someone out).
+4. **Disciplinary access:** a new HR area "Employment Relations", in the "Full HR" preset only / inside "Joining and
+   leaving".
+5. **Pay effects of B (fine, suspension pay, subsistence allowance):** sent to payroll as inputs once the HR Head
+   approves / recorded only, payroll enters them by hand.
+6. **Desktop activity in Team Efficiency:** off unless HR turns it on / on wherever the data exists.
+7. **One efficiency score per team:** no, the measures side by side / a weighted index that HR sets.
+
+**Data:**
+- A: none.
+- B: `discipline_cases`, `discipline_events` (steps, letters, replies, hearings), `discipline_penalties`, the penalty
+  lists per country, and the new area.
+- C: `goal_updates`, `leaderboards` and `leaderboard_snapshots`.
+- D: `team_metric_snapshots`; the targets are settings.
+
+**Size:** A small, C medium, D medium, B large.
+
+**Tests:** unit tests for each batch and a smoke spec on hrms-runs. Then 5195 (testers are on it; it restarts for a
+minute or two), and 5185 when the user says.
+
+### 43 A, C, D as built (2026-12-10)
+**A. Leave register** (Leaves > Register; HR sees everyone, a manager their team, an employee none): per person and
+leave type the entitlement, carried in, used, pending and left; flags and an Excel download. A type that can be
+encashed shows "encash" all year; "lapse" shows only from October (`LAPSE_MONTH`). Days imported as used (no approved
+request behind them) do not raise "No Leave in 6 Months". The Analytics leave card shows approved days by type.
+
+**C. Leaderboards and KPI updates** (Performance > KPI Updates and Leaderboards; My Rank on My Dashboard):
+- Four starter boards (Production Stars, Goal Achievers, Always On Time, Learning Champions) and boards of HR's own.
+- The measures are shared with D (`perf_measures`). Attendance starts at the company's first attendance record, so
+  days before go-live are no data, not absences.
+- The 10-working-day rule applies only to boards on attendance or output. A board made only of counts (courses,
+  awards, praise) does not rank people with 0.
+- Goals and key results in a closed period count as they stood at its end, from the update history. A goal made
+  after the period is left out.
+- A goal change shows on the boards at once, on every API worker. Other data is cached for 5 minutes.
+- A closed period is kept as a snapshot. HR can post the top 3 to the feed and give an award from a row.
+- KPI Updates: an update takes an optional comment and is kept as history. Managers and HR see their people's
+  updates, a summary line, At Risk (more than 10 points behind the share of time gone) and No Update in 14 Days. The
+  owners of those get a reminder on Mondays.
+
+**D. Team Efficiency** (`/team-efficiency`, HR and managers):
+- Teams can be departments, sites, production lines or managers' teams. Their measures sit side by side against the
+  period before and the company, with no single score.
+- A team opens to its 6-month lines and its people. On a phone, teams and people show as cards.
+- HR sets the targets. A team worse than its target two months running goes to HR's and the manager's Inbox.
+- Desktop activity is off unless HR turns it on.
+- Closed months are kept in `team_metric_snapshots`, which is also a Report Builder dataset.
+- Not built: overtime cost (it needs pay data; left for later).
+
+### 43 B as built (2026-12-10)
+**Disciplinary cases** (`/employment-relations` for HR and managers; `/my-cases` for the person, in the menu only
+when they have a case). A new access area, Employment Relations, is in the Full HR preset only (not Assistant,
+Payroll or Auditor). Migration `e3b5d7f9a1c2`.
+- Who raises: HR, or a manager about their team (directly or below). The manager sees only the stage and the
+  outcome, never the details. The API also lets the grievance committee raise a case from a confidential ticket;
+  a button for that on the ticket is not built yet.
+- Who sees: the HR covering the person (Full HR), the inquiry officer and the appeal authority. Anyone else gets
+  "not found". Every time staff open a case it is written to the audit log.
+- The steps: review (no case, or counselled) → show-cause notice (written charges, a reply date, the evidence the
+  person may see) → reply or a statement HR records → accept the reply, a minor penalty, or an inquiry → hearings,
+  minutes and findings → penalty → appeal → closed.
+- Letters (show-cause, inquiry, suspension, penalty, appeal decision, closing) are PDFs in English, Hindi or Arabic
+  (the person's language by default). They are confidential documents: only the person and the case's staff can
+  open them, and they do not show in the documents lists. The person signs for each letter under My Cases.
+- Rules: a major penalty (suspension, stopping an increment or promotion, termination) needs an inquiry and its
+  findings first. Suspension as a penalty is capped by country (India 4 days, UAE 14). A warning counts for 12
+  months. The UAE list has a fine (capped at 5 days' pay) and needs the person's statement first; India has no fine.
+- Pay effects reach payroll only after an HR Head approves them, and the approver must be a different HR Head from
+  the proposer when one exists: a fine becomes a pay deduction; the subsistence allowance while suspended pending an
+  inquiry becomes a pay-day adjustment (50% of pay for each absent day for the first 90 days plus any delay caused
+  by the person, then 75%). The HR who proposed it does not see Approve: the screen says another HR Head
+  approves it.
+- The person's data export (privacy) holds only what they were told about a case: no case they were never
+  told of, and no description or witnesses.
+- While suspended, punches and gate passes are refused. Stopping an increment keeps the person out of pay revisions.
+  Termination opens an exit.
+- Hearings are in the person's calendar feed. The person gets in-app notices in their language (10 languages). A
+  daily job (07:05) sends the reminders, alerts HR at 80 days of suspension, and closes a case once its appeal window
+  has passed.
+- The register can be downloaded as Excel. HR sets the company's own limits under Rules.

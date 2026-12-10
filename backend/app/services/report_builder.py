@@ -822,7 +822,8 @@ def can_open(user, report: SavedReport) -> bool:
 
 
 # 28 K: the area a custom HR role needs for each dataset
-_ROLE_AREA = {"employees": "employees", "attendance": "attendance", "leave": "leave", "payroll": "payroll",
+_ROLE_AREA = {"employees": "employees", "attendance": "attendance", "leave": "leave", "leave_balances": "leave", "team_metrics": "reports",
+              "payroll": "payroll",
               "expenses": "expenses", "assets": "gate_assets", "reviews": "performance", "helpdesk": "helpdesk"}
 
 

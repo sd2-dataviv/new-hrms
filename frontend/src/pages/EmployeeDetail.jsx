@@ -7,7 +7,7 @@ import StatutoryDetails from '../components/StatutoryDetails'
 import Allowances from '../components/Allowances'
 import {
   ArrowLeft, User, Building2, Briefcase, IndianRupee,
-  Upload, FileText, Download, Loader2, Phone, Briefcase as BagIcon, CalendarClock, ListChecks, Route as RouteIcon, Plus, Package, Cake,
+  Upload, FileText, Download, Loader2, Phone, Briefcase as BagIcon, CalendarClock, ListChecks, Route as RouteIcon, Plus, Package, Cake, CalendarDays,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -23,6 +23,7 @@ import JobHistory from '../components/JobHistory'        // Phase 15 D
 import SalaryCard from '../components/SalaryCard'
 import EmployeeSecurityCard from '../components/EmployeeSecurityCard'   // Phase 17 A
 import InternshipCard from '../components/InternshipCard'
+import { BalanceCards, HistoryTable } from './Leaves'
 import { ProgressBar, KindBadge, JourneyStatusBadge, anchorText, useJourneyMeta, fmtDay } from '../components/journeyCommon'
 import { AssetStatusBadge, assetMoney } from '../components/assetCommon'
 import { AgreementsFor } from '../components/esignCommon'   // 28 R
@@ -466,6 +467,15 @@ export default function EmployeeDetail() {
         </div>
       </div>
 
+      {(isAdmin || user?.role === 'manager') && (
+        <div className="card p-6 space-y-4" data-testid="emp-leave">
+          <h2 className="section-title flex items-center gap-2">
+            <CalendarDays size={18} className="text-brand-600" aria-hidden="true" /> Leave
+          </h2>
+          <BalanceCards employeeId={parseInt(id)} />
+          <HistoryTable employeeId={parseInt(id)} />
+        </div>
+      )}
       <MoreDetails custom={employee?.custom} />
       <EmployeeJourneys employeeId={parseInt(id)} isAdmin={isAdmin} />
       <EmployeeAssets employeeId={parseInt(id)} />

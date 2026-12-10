@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, XCircle, Clock3, AlertTriangle, Loader2, Users } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -18,6 +18,7 @@ import SavedCopyNote from '../components/SavedCopyNote'
 import { withSavedCopy } from '../services/savedCopy'
 import EmployeePick, { usePick } from '../components/EmployeePick'
 import LeaveTypesAdmin from '../components/LeaveTypesAdmin'
+import LeaveRegister from '../components/LeaveRegister'
 import { eligibilityText, leaveRulesText, leaveTypeName, paySplitText, useLeaveTypeNames, useLeaveTypes } from '../services/leaveTypes'
 
 const LEAVE_COLORS = {
@@ -66,7 +67,7 @@ const STATUS_BADGE = {
   cancelled: 'bg-slate-100 text-slate-600',
 }
 
-function BalanceCards({ employeeId }) {
+export function BalanceCards({ employeeId }) {
   const { t } = useI18n()
   const typeLabel = useTypeLabel()
   // 34 E1: kept for offline viewing
@@ -403,7 +404,7 @@ function RequestForm({ onSuccess }) {
   )
 }
 
-function HistoryTable({ employeeId, onRequest }) {
+export function HistoryTable({ employeeId, onRequest }) {
   const { t } = useI18n()
   const typeLabel = useTypeLabel()
   const eventText = useEventText()
@@ -760,15 +761,22 @@ export default function Leaves() {
   const canApprove = can('team.leave.approve')
   const orgWide = can('leave.read.all')
   const hrTypes = can('leave.read.all')            // 38 A: HR keeps the leave types
+  const register = ['admin', 'manager'].includes(user?.role)   // 43 A
+  const typeLabel = useTypeLabel()
   const [historyOf, setHistoryOf] = useState('')   // 37 A1: HR looks at (and cancels) someone's leave
   const tabs = [
-    ...(canApprove ? ['pending'] : []), 'balance', 'request', 'compoff', 'history', 'team', ...(hrTypes ? ['types'] : []),
+    ...(canApprove ? ['pending'] : []), 'balance', 'request', 'compoff', 'history', 'team', ...(register ? ['register'] : []),
+    ...(hrTypes ? ['types'] : []),
   ]
   // The tab is in the URL (?tab=), so refresh, Back and links keep it
   const [params, setParams] = useSearchParams()
   const asked = params.get('tab')
   const tab = tabs.includes(asked) ? asked : (canApprove ? 'pending' : 'balance')
   const setTab = (id) => { const n = new URLSearchParams(params); n.set('tab', id); setParams(n) }
+  const strip = useRef(null)
+  useEffect(() => {          // a phone: keep the open tab in sight in the scrolling strip
+    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
 
   return (
     <div className="space-y-5">
@@ -781,7 +789,7 @@ export default function Leaves() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap">
+      <div ref={strip} className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap">
         {tabs.map((id) => (
           <button
             key={id}
@@ -810,6 +818,10 @@ export default function Leaves() {
       {tab === 'compoff' && <CompOffPanel />}
       {tab === 'types' && hrTypes && <LeaveTypesAdmin />}
       {tab === 'team' && <TeamCalendar />}
+      {tab === 'register' && register && (
+        <LeaveRegister typeLabel={typeLabel}
+          renderPerson={(id) => <><BalanceCards employeeId={id} /><HistoryTable employeeId={id} /></>} />
+      )}
       {tab === 'balance' && <BalanceCards employeeId={user?.id} />}
       {tab === 'request' && <RequestForm onSuccess={() => setTab('history')} />}
       {tab === 'history' && (

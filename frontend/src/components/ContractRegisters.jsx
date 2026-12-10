@@ -102,7 +102,7 @@ export default function ContractRegisters({ overview }) {
             <option value="">All Contractors</option>{overview.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         </div>
       </div>
-      {!u.site ? <EmptyState icon={BookOpen} title="Pick a Site" description="Registers are kept per site: pick one to see its format pack and files." />
+      {!u.site ? <EmptyState icon={BookOpen} title="Pick a Site" text="Registers are kept per site: pick one to see its format pack and files." />
         : q.isLoading ? <LoadingSpinner />
           : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the registers" />
             : <Registers d={q.data} u={u} y={y} m={m} overview={overview} />}

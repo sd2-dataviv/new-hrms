@@ -95,6 +95,7 @@ class Employee(Base):
     address                 = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=True)   # {line, city, state, pin, country}
     emergency_contact       = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=True)   # {name, relation, phone}
     directory_show_phone    = Column(Boolean, nullable=False, default=False)
+    board_hidden            = Column(Boolean, nullable=False, default=False)   # 43 C: "A Colleague" on boards
     probation_end           = Column(Date, nullable=True)
     confirmed_on            = Column(Date, nullable=True)
     probation_extended_days = Column(Integer, nullable=False, default=0, server_default="0")

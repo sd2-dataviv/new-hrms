@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { UserCog, Pencil, Loader2, X, Camera, Upload, Info, ShieldCheck, Contact, GitFork, History, Lock, Smartphone } from 'lucide-react'
+import { UserCog, Pencil, Loader2, X, Camera, Upload, Info, ShieldCheck, Contact, GitFork, History, Lock, Smartphone, Trophy } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -243,6 +243,31 @@ function PhoneInDirectory({ data }) {
   )
 }
 
+// 43 C: others see "A Colleague" in my place on leaderboards (HR and my manager still see my name)
+function NameOnBoards({ data }) {
+  const refresh = useProfileRefresh()
+  const hidden = !!data.employee.board_hidden
+  const save = useMutation({
+    mutationFn: (v) => api.put('/api/profile/me/settings', { board_hidden: v }).then((r) => r.data),
+    onSuccess: (r) => { toast.success(r.board_hidden ? 'Colleagues now see "A Colleague" in your place' : 'Your name is shown on leaderboards'); refresh() },
+    onError: (e) => toast.error(splitErrors(e, [], 'Could not save it').toast),
+  })
+  return (
+    <div className="card p-4 flex items-start gap-3" data-testid="pf-boards">
+      <Trophy size={18} className="mt-0.5 text-brand-600 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-slate-900">Hide My Name on Leaderboards</p>
+        <p className="text-xs text-slate-500">On: colleagues see "A Colleague" in your place. HR and your manager still see your name.</p>
+      </div>
+      <button type="button" role="switch" aria-checked={hidden} aria-label="Hide my name on leaderboards" disabled={save.isPending}
+        onClick={() => save.mutate(!hidden)} data-testid="pf-boards-toggle"
+        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${hidden ? 'bg-brand-600' : 'bg-slate-300'} disabled:opacity-60`}>
+        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${hidden ? 'translate-x-6 rtl:-translate-x-6' : 'translate-x-1 rtl:-translate-x-1'}`} />
+      </button>
+    </div>
+  )
+}
+
 /* Roadmap 18 D: my email and phone, verified or not; "Verify" sends a 6-digit code to it */
 function VerifyCard({ email, phone, emailVerified, phoneVerified }) {
   const qc = useQueryClient()
@@ -300,6 +325,7 @@ export default function MyProfile() {
         ))}
       </ul>
       <PhoneInDirectory data={d} />
+      <NameOnBoards data={d} />
       <CelebrationSettings />
       <PhoneNotifications />
       <CalendarFeeds />

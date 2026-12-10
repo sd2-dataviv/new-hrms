@@ -110,8 +110,10 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
             raise HTTPException(400, f"{payload.model} can't chat with tools (the AI Assistant needs that)")
     if payload.ocr_model:
         from app.services import ai_ocr
-        try:
-            names = [m["name"] for m in ai_ocr.vision_models(db, force=True)]
+        try:                               # the list the dialog just showed; asked again only if it is not there
+            names = [m["name"] for m in ai_ocr.vision_models(db)]
+            if payload.ocr_model not in names:
+                names = [m["name"] for m in ai_ocr.vision_models(db, force=True)]
         except ai_model.AIUnavailable as err:
             raise HTTPException(400, str(err))
         if payload.ocr_model not in names:
@@ -125,7 +127,7 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
                 "ocr_model": payload.ocr_model, "api_key_changed": api_key is not None,
                 "api_key_cleared": api_key == "" and payload.api_key is None},
                request=request, resource_type="settings", resource_id="ai_model")
-    return _view(db, refresh=True)
+    return _view(db, refresh=url is not None or api_key is not None)
 
 
 @router.post("/test")

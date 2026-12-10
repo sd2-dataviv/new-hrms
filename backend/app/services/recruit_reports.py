@@ -324,9 +324,24 @@ REPORTS = {"funnel": funnel, "time-to-hire": time_to_hire, "sources": sources, "
            "interviewers": interviewers, "offers": offers}
 
 
-def csv_of(rows: list[dict]) -> str:
+_V = ["vacancy_id", "code", "title"]
+COLUMNS = {   # the header of an empty report
+    "funnel": _V + list(STEPS),
+    "time-to-hire": ["application_id", *_V, "source", "applied_on", "selected_on", "joined_on", "days_to_select",
+                     "days_to_join"],
+    "sources": ["source", "applicants", "screened", "interviewed", "selected", "joined", "join_rate"],
+    "cost": _V + ["currency", "posting_cost", "agency_fees", "total_cost", "selected", "joined", "cost_per_hire",
+                  "by_channel"],
+    "interviewers": ["interviewer_id", "name", "interviews", "done", "upcoming", "no_show", "cancelled", "scorecards",
+                     "on_time", "late", "missing", "minutes", "on_time_rate"],
+    "offers": _V + ["selected", "offered", "accepted", "declined", "expired", "waiting", "joined", "dropped",
+                    "acceptance_rate"],
+}
+
+
+def csv_of(rows: list[dict], name: str | None = None) -> str:
     buf = io.StringIO()
-    cols: list[str] = []
+    cols: list[str] = [] if rows else list(COLUMNS.get(name, []))
     for r in rows:
         cols += [k for k in r if k not in cols]
     w = csv.writer(buf)

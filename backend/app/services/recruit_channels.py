@@ -506,7 +506,13 @@ def store_resume(db: Session, a: Applicant, filename: str, data: bytes, mime: st
                       mime=mime or RESUME_TYPES.get(resume_kind(safe) or "", None), size=len(data), sha256=digest)
     db.add(f)
     db.flush()
-    parse_resume(db, a, f, data)
+    from app.services import careers
+    if careers.PARSE_IN_BACKGROUND:              # the AI may take a minute: an agency or a mail does not wait for it
+        if not a.resume_text:
+            a.resume_text = text_of(f.filename, data) or None
+        careers._parse_after_commit(db, a.id, f.id)
+    else:
+        parse_resume(db, a, f, data)
     return f
 
 

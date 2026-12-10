@@ -192,3 +192,5 @@ from app.models.security_controls import (AuditDigest, ControlAttestation, Contr
 from app.models.hr_access_role import HRAccessRole                         # roadmap 28 K
 from app.models.contract_labour import (ContractAlert, ContractStatutoryFile, ContractWageCheck,  # roadmap 36
                                         ContractWorker, ContractWorkOrder)
+from app.models.leaderboard import GoalUpdate, Leaderboard, LeaderboardSnapshot, TeamMetricSnapshot  # roadmap 43 C+D
+from app.models.discipline import DisciplineCase, DisciplineEvent, DisciplinePenalty   # roadmap 43 B

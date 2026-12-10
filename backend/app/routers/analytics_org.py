@@ -22,6 +22,7 @@ from app.core.permissions import ANALYTICS_ORG_READ
 from app.models.attendance import AttendanceLog
 from app.models.employee import Employee
 from app.models.leave import LeaveBalance, LeaveRequest
+from app.services import leave_types
 from app.services.audit_service import ANALYTICS_ACCESSED, log_action
 
 router = APIRouter(prefix="/analytics/org", tags=["Org Analytics"])
@@ -313,6 +314,7 @@ def leave_analytics(
             "remaining_days": max(total_days - used_days, 0),
             "utilisation_percentage": round(used_days / total_days * 100, 1) if total_days else 0.0,
             "by_type": dict(by_type),
+            "labels": {k: leave_types.label(db, k) for k in by_type},     # 43 A
         },
         "by_department": dict(dept_stats),
     }

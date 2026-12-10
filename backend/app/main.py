@@ -179,6 +179,12 @@ from app.routers import hr_access_roles as hr_access_roles_router  # noqa: E402 
 app.include_router(hr_access_roles_router.router, prefix="/api")
 from app.routers import contract_labour as contract_labour_router  # noqa: E402  36
 app.include_router(contract_labour_router.router, prefix="/api")
+from app.routers import leaderboards as leaderboards_router  # noqa: E402  43 C
+app.include_router(leaderboards_router.router, prefix="/api")
+from app.routers import team_efficiency as team_efficiency_router  # noqa: E402  43 D
+app.include_router(team_efficiency_router.router, prefix="/api")
+from app.routers import discipline as discipline_router  # noqa: E402  43 B
+app.include_router(discipline_router.router, prefix="/api")
 from app.routers import contract_wages as contract_wages_router  # noqa: E402  36 C
 app.include_router(contract_wages_router.router, prefix="/api")
 from app.routers import contract_registers as contract_registers_router  # noqa: E402  36 D

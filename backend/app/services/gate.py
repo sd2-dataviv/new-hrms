@@ -233,6 +233,8 @@ def request_pass(db: Session, emp: Employee, d: dict, source: str = "app") -> Ga
         raise _err("day", "A date, YYYY-MM-DD") from None
     if day < today or day > today + timedelta(days=30):
         raise _err("day", "Today or a day in the next 30 days")
+    from app.services.discipline import refuse_if_suspended   # 43 B
+    refuse_if_suspended(db, emp, day)
     out_t, back_t = _parse_time(d.get("out_time"), "out_time"), _parse_time(d.get("back_time"), "back_time")
     _no_tags(d, ("reason",))
     p = GatePass(employee_id=emp.id, location_id=loc.id if loc else None, day=day, kind=kind,

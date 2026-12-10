@@ -341,6 +341,7 @@ def my_profile(db: Session, emp: Employee) -> dict:
                          "employee_code": emp.employee_code, "designation": emp.designation, "department": emp.department,
                          "language": emp.language, "whatsapp_opt_in": emp.whatsapp_opt_in,
                          "directory_show_phone": bool(emp.directory_show_phone),
+                         "board_hidden": bool(emp.board_hidden),
                          # roadmap 18 D: "Verify my email / phone" on My profile
                          "email_verified": bool(emp.has_email and emp.email_verified_at),
                          "phone_verified": bool(emp.phone and emp.phone_verified_at)},

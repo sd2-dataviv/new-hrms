@@ -130,14 +130,15 @@ HR_ROLE_LABELS: Final = {"full": "Full HR", "assistant": "HR assistant", "payrol
 #                pay revisions, pay fields of job changes, statutory / bank details of others
 #   performance  review cycles, forms of others, calibration, PIPs
 #   helpdesk     handling other people's tickets, helpdesk set-up
+#   relations    disciplinary cases (43 B): full HR only
 #   privacy      consent notices, retention, legal holds, the breach log (full HR changes them)
 #   hr_roles     giving someone an HR sub-role
 HR_ROLE_DENIED_AREAS: Final[dict[str, frozenset[str]]] = {
     "full":      frozenset(),
-    "assistant": frozenset({"pay", "privacy", "hr_roles"}),
-    "payroll":   frozenset({"performance", "helpdesk", "privacy", "hr_roles"}),
-    # the auditor is refused every change centrally (get_current_user); reads are open
-    "auditor":   frozenset({"hr_roles"}),
+    "assistant": frozenset({"pay", "privacy", "hr_roles", "relations"}),
+    "payroll":   frozenset({"performance", "helpdesk", "privacy", "hr_roles", "relations"}),
+    # the auditor is refused every change centrally (get_current_user); reads are open, but not cases (43 B)
+    "auditor":   frozenset({"hr_roles", "relations"}),
 }
 
 # What the auditor (read only) and the other sub-roles do not hold, for the UI
@@ -185,7 +186,8 @@ def has_switch(user, switch: str) -> bool:
 
 
 # the 17 C areas, for a custom role: which 28 K area opens each
-_LEGACY_AREA = {"pay": "payroll", "performance": "performance", "helpdesk": "helpdesk", "privacy": "privacy"}
+_LEGACY_AREA = {"pay": "payroll", "performance": "performance", "helpdesk": "helpdesk", "privacy": "privacy",
+                "relations": "relations"}
 
 
 def hr_area_allowed(user, area: str) -> bool:
