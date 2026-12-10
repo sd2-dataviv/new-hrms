@@ -8435,3 +8435,12 @@ checked each on 5195 with rolled-back probes, and fixed the real ones.
   Kept: admin, Alice, Bob, Carol, the demo company (Shreeji, Nexora), the tester's own account and anything without a
   test name. Tried first on the hrms-runs copy: crawl (admin, Carol, Alice; desktop and phone) and 3 specs passed, no
   server errors; then on 5195 every plain GET as admin and Alice, no 500. hrms-runs' kept copy was taken again after.
+- **5195 set up fresh for round 3 (2026-12-10 11:10, backup hrms5195_before_round3_wipe_20261210_1110.dump):** the
+  database and both file volumes emptied, then the demo company built again through the API (stages 1, 2, 1b, 2b):
+  Shreeji India / UAE and Nexora IT, 79 people, attendance from 1 October to the day of the build. Tester accounts
+  from scripts/demo_company/testers.py: per tester an employee, their manager and an HR person at Pune Plant, with
+  pay, bank details and leave; random first passwords in a sheet outside the repo, changed at the first sign-in.
+  The demo scripts now follow the day they run on (were tied to 30 November): roster reads of 62 days at most,
+  weekly offs from 31 days back, Hyderabad's punches over 60 days old by file import (the machine path drops them),
+  overtime approved within 62 days, and the scenario's "today" leave and requests moved to the real today. Tried
+  first on hrms-runs; then on 5195 every plain GET as admin and Alice, no 500. hrms-runs' kept copy taken again.

@@ -234,12 +234,8 @@ def demo_logins():
             body["reporting_manager_id"] = emps[d["mgr"]]["id"]
         e = req("PUT", f"/employees/{e['id']}", json=body)
         ids[email] = e["id"]
-        stat = {"uan": "10" + D.digits(10), "pan": D.pan(e["name"]), "bank_name": "HDFC Bank",
-                "bank_account": D.digits(14), "bank_ifsc": "HDFC0" + D.digits(6), "payment_mode": "bank",
-                "pf_number": ("PUPUN0987654000" if d["site"] == "pune" else "APHYD0456123000") + d["code"][1:]}
-        ok, cur = try_req("GET", f"/compliance/employees/{e['id']}/statutory")
-        if not (ok and cur.get("uan")):
-            req("PUT", f"/compliance/employees/{e['id']}/statutory", json=stat)
+        if email != ADMIN[0]:                          # HR's own bank details: another pay HR person (after_import)
+            demo_statutory(e, d)
         notes.append(f"{e['name']} ({email}) -> {d['code']} {d['designation']}, {d['department']}, site {e['location_id']}")
     save(demo_ids=ids)
     # Design is empty now that Bob is in Engineering
@@ -250,6 +246,15 @@ def demo_logins():
     record(STAGE, "demo logins placed in the company", len(ids) == 4, "; ".join(notes) +
            ". Carol's own manager (P1001, Plant Head) is set by the employee import (an update row).")
     demo_structures(ids)
+
+
+def demo_statutory(e, d, as_=None):
+    stat = {"uan": "10" + D.digits(10), "pan": D.pan(e["name"]), "bank_name": "HDFC Bank",
+            "bank_account": D.digits(14), "bank_ifsc": "HDFC0" + D.digits(6), "payment_mode": "bank",
+            "pf_number": ("PUPUN0987654000" if d["site"] == "pune" else "APHYD0456123000") + d["code"][1:]}
+    ok, cur = try_req("GET", f"/compliance/employees/{e['id']}/statutory", as_=as_)
+    if not (ok and cur.get("uan")):
+        req("PUT", f"/compliance/employees/{e['id']}/statutory", json=stat, as_=as_)
 
 
 @safe("demo logins' salary structures")
@@ -595,6 +600,7 @@ def credentials(batch_id):
         return {}
     p = out / f"Logins_import_{batch_id}.xlsx"
     p.write_bytes(r.content)
+    (out / "login_sheet_employees.xlsx").write_bytes(r.content)     # the name stage 2 reads
     rows = list(load_workbook(io.BytesIO(r.content)).active.iter_rows(min_row=4, values_only=True))
     creds = {row[0]: (row[2], row[3]) for row in rows if row and row[0]}
     again = try_req("GET", f"/imports/batches/{batch_id}/credentials.xlsx", raw=True)
@@ -668,6 +674,12 @@ def after_import(opening: bool = True):
                     json={"structure_id": state["structures"][D.STAFF], "from_month": "2026-04",
                           "ctc_annual": D.DEMO[ADMIN[0]]["ctc"], "note": "Set by the payroll officer"})
     record(STAGE, "HR Head's own structure set by the payroll officer", ok, str(r)[:300])
+    admin = by_code[D.DEMO[ADMIN[0]]["code"]]
+    try:
+        demo_statutory(admin, D.DEMO[ADMIN[0]], as_=(D.BY_CODE[D.PAYROLL_OFFICER]["email"], PASSWORD))
+        record(STAGE, "HR Head's own statutory and bank set by the payroll officer", True, admin["name"])
+    except ApiError as err:
+        record(STAGE, "HR Head's own statutory and bank set by the payroll officer", False, str(err))
     for kind in ("leave_balances", "loans", "ytd", "allowances", "assets") if opening else ():
         try:
             run_import(kind)

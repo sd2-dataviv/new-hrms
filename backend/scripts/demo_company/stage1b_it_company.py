@@ -3,13 +3,17 @@ A second, small company: Nexora Software Solutions (IT services, Bengaluru), 10 
 
   python -m scripts.demo_company.stage1b_it_company      the entity, site, shift, departments, holidays by API,
                                                        then the import sheets (checked, not imported)
+  ... --import                                         also imports them by API (no browser step) and keeps
+                                                       the login sheet as accounts/login_sheet_it_company.xlsx
 Sheets go to FILES_DIR/import/it_company/ (and demo_uploads/ for the browser upload).
 """
 import random
 import shutil
 from pathlib import Path
 
-from scripts.demo_company.common import (FILES_DIR, folder, load_state, record, req, update_state)
+import sys
+
+from scripts.demo_company.common import (FILES_DIR, folder, load_state, record, req, update_state, upload)
 from scripts.demo_company.stage1_org_people import kinds, write_sheet
 
 STAGE = "stage1b"
@@ -160,6 +164,22 @@ def sheets():
     return made
 
 
+def imports(made):
+    """The three sheets imported by API; the one-time login sheet kept for stage 2b."""
+    for kind in ("employees", "leave_balances", "assets"):
+        if kind == "assets" and "monitor" not in {c["name"].lower() for c in req("GET", "/assets/meta")["categories"]}:
+            req("POST", "/assets/categories", json={"name": "Monitor", "prefix": "MON"})
+        r = upload(f"/imports/{kind}", made[kind][0], {"mode": "valid_only"})
+        record(STAGE, f"IT company import {kind}", r["skipped"] == 0,
+               f"batch {r['batch_id']}: {r['created']} created, {r['updated']} updated, {r['skipped']} skipped"
+               + (f"; errors {r['errors'][:5]}" if r["errors"] else ""))
+        if kind == "employees":
+            c = req("GET", f"/imports/batches/{r['batch_id']}/credentials.xlsx", raw=True)
+            (folder("accounts") / "login_sheet_it_company.xlsx").write_bytes(c.content)
+
+
 if __name__ == "__main__":
     setup()
-    sheets()
+    made = sheets()
+    if "--import" in sys.argv:
+        imports(made)

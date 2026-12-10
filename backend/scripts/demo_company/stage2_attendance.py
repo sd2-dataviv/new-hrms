@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import random
 import sys
 import uuid
@@ -37,9 +38,15 @@ from .common import (ADMIN, API, PASSWORD, ApiError, _tokens, bug, folder, items
 STAGE = "stage2"
 IST, GST = timezone(timedelta(hours=5, minutes=30)), timezone(timedelta(hours=4))
 TZ = {"pune": IST, "hyd": IST, "dubai": GST}
-START, TODAY = date(2026, 10, 1), date(2026, 11, 30)
+# history from 1 Oct to today (was 30 Nov when written); DEMO_TODAY=YYYY-MM-DD overrides
+START = date(2026, 10, 1)
+TODAY = date.fromisoformat(os.environ["DEMO_TODAY"]) if os.environ.get("DEMO_TODAY") else date.today()
 NOW = datetime.now(IST)
 CUTOFF = NOW - timedelta(hours=46)            # older punches can't use the live camera / kiosk paths
+MACHINE_FROM = TODAY - timedelta(days=60)     # the eSSL machine path leaves out punches over 62 days old
+OT_FROM = TODAY - timedelta(days=61)          # worked overtime is approved within 62 days of the day
+WRITTEN = date(2026, 11, 30)                  # the scenario's "today" when it was written
+LATER = -(-(TODAY - WRITTEN).days // 7) * 7   # whole weeks, so a weekday stays a weekday
 ROT_BASE = date(2026, 9, 27)                  # rotation weeks run Sunday-Saturday (see bugs.json)
 ROT = {"P1013": 0, "P1015": 0, "P1019": 0, "P1014": 1, "P1016": 1, "P1020": 1, "P1017": 2, "P1018": 2, "P1021": 2}
 ROT_SHIFTS = ["A shift", "B shift", "C shift (night)"]
@@ -97,8 +104,9 @@ BY_ID = {}
 
 
 def load_people():
+    ours = set(state["sites"].values())                 # Shreeji only; Nexora is stage 2b
     for e in req("GET", "/employees"):
-        if e.get("employee_code"):
+        if e.get("employee_code") and e["location_id"] in ours:
             EMP[e["employee_code"]] = e
             BY_ID[e["id"]] = e
 
@@ -175,12 +183,13 @@ def roster_setup():
     req("POST", "/shifts/assign", json={"shift_id": sid["C shift (night)"], "employee_ids": [EMP["P1032"]["id"]],
                                         "start_date": "2026-11-03"})
     hyd = [c for c in EMP if site_of(c) == "hyd"]
+    editable = TODAY - timedelta(days=31)               # the roster takes changes from 31 days back only
     for c in hyd:
-        for day in HYD_SAT_OFF:
+        for day in (x for x in HYD_SAT_OFF if x >= editable):
             req("PUT", "/shifts/roster/weekly-off", json={"employee_id": EMP[c]["id"], "date": day.isoformat(),
                                                           "is_off": True})
     mgr = as_("P1005")
-    for c in STORES_SWAP:
+    for c in (STORES_SWAP if date(2026, 10, 25) >= editable else ()):
         req("PUT", "/shifts/roster/weekly-off", as_=mgr, json={"employee_id": EMP[c]["id"], "date": "2026-10-25",
                                                                "is_off": False})
         req("PUT", "/shifts/roster/weekly-off", as_=mgr, json={"employee_id": EMP[c]["id"], "date": "2026-10-26",
@@ -193,12 +202,15 @@ def roster_setup():
 
 
 def load_roster():
-    r = req("GET", "/shifts/roster", params={"start": START.isoformat(), "days": (TODAY - START).days + 1})
-    out = {}
-    for row in r["rows"]:
-        for c in row["cells"]:
-            out[(row["employee_id"], d(c["date"]))] = c
-    shifts = {s["name"]: s for s in r["shifts"]}
+    out, shifts, day = {}, {}, START
+    while day <= TODAY:                                  # at most 62 days a call
+        days = min(62, (TODAY - day).days + 1)
+        r = req("GET", "/shifts/roster", params={"start": day.isoformat(), "days": days})
+        for row in r["rows"]:
+            for c in row["cells"]:
+                out[(row["employee_id"], d(c["date"]))] = c
+        shifts.update({s["name"]: s for s in r["shifts"]})
+        day += timedelta(days=days)
     return out, shifts
 
 
@@ -238,6 +250,8 @@ FORCE = {
 }
 for _c in STORES_SWAP:
     FORCE[(_c, "2026-10-25")] = {"work": True}
+for _k in [k for k in FORCE if k[1] == WRITTEN.isoformat()]:      # off sick "today" stays today
+    FORCE[(_k[0], TODAY.isoformat())] = FORCE.pop(_k)
 HABITUAL_LATE = {"P1020", "P1037"}
 FIELD = {"H2009", "H2010", "H2011", "D3001", "D3006", "D3007", "D3008"}
 OT_DEPTS = {"Production", "Maintenance", "Stores & Logistics", "Quality"}
@@ -288,7 +302,7 @@ def build_plan(roster, shifts, holidays):
             st, en = window(day_, s)
             grace = s["grace_minutes"]
             pa = 0.003 if mgr_role else 0.016 if worker else 0.007
-            if rng.random() < pa and absences[(code, day_.month)] < 2 and day_ != TODAY:
+            if rng.random() < pa and absences[(code, day_.month)] < 2 and day_ != TODAY and not f:
                 absences[(code, day_.month)] += 1
                 p["kind"] = "absent"
                 continue
@@ -374,10 +388,11 @@ def pin(code):
     return EMP[code].get("device_user_id") or code[1:]
 
 
-@safe("punch history: Pune + Dubai punch exports (Devices -> import)")
+@safe("punch history: Pune + Dubai exports, Hyderabad over 60 days (Devices -> import)")
 def import_history(evs):
     """The camera system's / kiosk's older punches (>46 h ago) as weekly CSV exports."""
-    old = [e for e in evs if e[3] in ("pune", "dubai") and e[2] != "lunch" and aware(e[0], e[3]) < CUTOFF]
+    old = [e for e in evs if e[2] != "lunch" and (e[3] in ("pune", "dubai") and aware(e[0], e[3]) < CUTOFF
+                                                  or e[3] == "hyd" and e[0].date() < MACHINE_FROM)]
     chunks = defaultdict(list)
     for e in old:
         wk = (e[0].date() - ROT_BASE).days // 7
@@ -412,7 +427,7 @@ def import_history(evs):
         print(f"  {name}: {j['rows']} rows, {j['recorded']} recorded")
         done.append(name)
         save()
-    record(STAGE, "punch history: Pune + Dubai punch exports (Devices -> import)", stats["skipped"] == 0,
+    record(STAGE, "punch history: Pune + Dubai exports, Hyderabad over 60 days (Devices -> import)", stats["skipped"] == 0,
            f"{len(files)} weekly CSV files; this run: {stats['rows']} rows, {stats['recorded']} recorded, "
            f"{stats['skipped']} skipped (older punches: the camera webhook and the kiosk refuse > 48 h)",
            files[:3])
@@ -422,7 +437,7 @@ def import_history(evs):
 def adms(evs):
     dev = state["devices"]["biometric"]
     url = API + "/iclock/cdata"
-    hy = [e for e in evs if e[3] == "hyd" and e[2] != "lunch"]
+    hy = [e for e in evs if e[3] == "hyd" and e[2] != "lunch" and e[0].date() >= MACHINE_FROM]
     by_day = defaultdict(list)
     for e in hy:
         by_day[e[0].date()].append(e)
@@ -571,6 +586,9 @@ def overtime_after(plan):
         if p.get("kind") != "work" or "ot" not in p["tags"] or p["site"] == "dubai" or not p.get("exit"):
             continue
         hours = round(((p["exit"] - p["end"]).total_seconds() / 3600) * 2) / 2
+        if day < OT_FROM:
+            stats["too old to approve (62 days)"] += 1
+            continue
         if rng.random() < 0.12:
             unapproved.append(f"{code} {day:%d %b} {hours:g} h")
             continue
@@ -585,7 +603,7 @@ def overtime_after(plan):
     S["ot_unapproved"] = unapproved
     mark("ot_after")
     record(STAGE, "overtime approved by managers after the day (factory: OT needs approval)",
-           all(k == "approved" for k in stats), f"{dict(stats)}; left unapproved on purpose: {unapproved}")
+           all(k == "approved" or k.startswith("too old") for k in stats), f"{dict(stats)}; left unapproved on purpose: {unapproved}")
 
 
 # ─────────────────────────────────────────── 6. comp-off
@@ -690,6 +708,13 @@ def corrections(plan):
 
 # ─────────────────────────────────────────── 8. overtime asked ahead
 
+def later(s, e=None):
+    """Dates the scenario meant as today or later stay so: its today is ours, past ones move on by whole weeks."""
+    x = date.fromisoformat(s)
+    shift = TODAY - x if x == WRITTEN else timedelta(days=LATER) if WRITTEN < x < TODAY else timedelta(0)
+    return (x + shift).isoformat(), (date.fromisoformat(e or s) + shift).isoformat()
+
+
 @safe("overtime asked ahead by employees")
 def overtime_ahead():
     if DONE.get("ot_ahead"):
@@ -702,7 +727,7 @@ def overtime_ahead():
             ("P1012", "2026-12-01", 2, "Brake bracket order, 400 pcs pending", None),
             ("P1016", "2026-12-02", 1.5, "Welding fixtures for the new jig", None),
             ("P1027", "2026-12-03", 2, "Transformer yard inspection after shift", None)]:
-        ok, r = try_req("POST", "/overtime", as_=as_(code), json={"date": day, "hours": hrs, "reason": why})
+        ok, r = try_req("POST", "/overtime", as_=as_(code), json={"date": later(day)[0], "hours": hrs, "reason": why})
         if not ok:
             record(STAGE, f"overtime ahead {code}", False, str(r))
             continue
@@ -760,6 +785,7 @@ def leaves():
         return
     out = {}
     for code, kind, s, e, half, reason, decision, note in LEAVES:
+        s, e = later(s, e)
         body = {"leave_type": kind, "start_date": s, "end_date": e, "reason": reason}
         if half:
             body["half_day"] = half

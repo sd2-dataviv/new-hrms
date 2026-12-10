@@ -34,9 +34,9 @@ Tick each step as you go. If a step fails, report a bug (section 8), then carry 
 **The demo company.** The company on this site is **Shreeji**. Its data is made up.
 - Entities: **Shreeji India** (INR), **Shreeji UAE** (AED) and **Nexora IT** (INR).
 - Sites: **Pune Plant**, **Hyderabad Office**, **Bengaluru Office** and **Dubai Branch**.
-- About 90 demo people.
+- About 70 demo people, with their attendance from 1 October. The site was set up fresh for round 3 on 10 December 2026.
 
-**Records to leave alone.** Automated tests run on this site too. They create records named "E2E …", "QA …", "LX …", "EMU …" or "test". Leave those alone, and don't report them as bugs.
+**Only people use this site.** Automated tests run on a separate copy, so everything here was made by the demo setup or by testers.
 
 **Languages.** English, Hindi (हिन्दी) and Arabic (العربية) are complete; Arabic reads right to left. Other Indian languages are in beta. The selector is at the top of each page.
 
@@ -44,15 +44,15 @@ Tick each step as you go. If a step fails, report a bug (section 8), then carry 
 - **Nothing is sent outside.** WhatsApp, SMS and email are in test mode. HR sees the messages on the **Messaging** page. Codes for candidates and outside people (job applications, offer letters, pre-boarding) can be read there; staff sign-in codes are hidden.
 - **Cameras and face match are simulated.** You cannot trigger a camera check-in by hand. The face check on Punch uses a test model that does not really recognise faces.
 - **Outside services are in test mode:** Razorpay payments, Xero, ClearTax and bank files.
-- **Uploaded files vanish** when the site is rebuilt. Documents can then show "The file is missing". That is expected here, not a bug.
+- **Uploaded files stay** when the site is updated. A "The file is missing" message is a bug: report it.
 - **The site restarts sometimes** for new versions, for a minute or two. If a page stops loading, wait and refresh.
 - **Not on this site:** the Android app. Use the web app, or install it from the browser as above.
 
 ## 3. Accounts
 
-Each tester gets their own accounts. The HR lead hands out the sign-in details separately; they are not written in this guide.
+Each tester gets their own accounts. The HR lead hands out the sign-in details separately; they are not written in this guide. At the first sign-in you set your own password.
 
-Many flows pass from one role to the next, so ask for a **set of three linked accounts**:
+Many flows pass from one role to the next, so each tester has a **set of three linked accounts** (Tester 1 Employee, Tester 1 Manager, Tester 1 HR, and so on, at Pune Plant):
 
 | Account | Use it for |
 |---|---|

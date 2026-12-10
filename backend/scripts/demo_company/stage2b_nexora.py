@@ -24,7 +24,7 @@ from openpyxl import load_workbook
 
 from .common import ADMIN, API, PASSWORD, ApiError, _tokens, bug, folder, items, load_state, login, record, req, \
     save_state, try_req
-from .stage2_attendance import IST, NOW, START, TODAY, _xlsx_check, hhmm
+from .stage2_attendance import IST, NOW, START, TODAY, _xlsx_check, hhmm, later
 
 STAGE = "stage2b"
 CUTOFF = NOW - timedelta(hours=46)
@@ -194,14 +194,14 @@ def history(plan):
                 j, "A column headed 'Employee Code' (one of the headers parse_csv accepts) should match "
                    "employees.employee_code, or fall back to it when no device user ID matches; today the row "
                    "is skipped with 'No employee has device user ID N4002'.")
-            for code, e in EMP.items():
-                if not e.get("device_user_id"):
-                    req("PUT", f"/employees/{e['id']}", json={"device_user_id": code[1:]})
-                    e["device_user_id"] = code[1:]
-            P["device_ids_set"] = {c: e["device_user_id"] for c, e in EMP.items()}
             old_ = old
         else:
             old_ = old[1:]
+        for code, e in EMP.items():                    # the weekly files carry device user IDs
+            if not e.get("device_user_id"):
+                req("PUT", f"/employees/{e['id']}", json={"device_user_id": code[1:]})
+                e["device_user_id"] = code[1:]
+        P["device_ids_set"] = {c: e["device_user_id"] for c, e in EMP.items()}
         DONE["employee_code_probe"] = True
         P["history_rows"] = old_
         save()
@@ -253,7 +253,7 @@ def today(plan):
     out, live_out = Counter(), None
     for code in sorted(EMP):
         p = plan[(code, TODAY)]
-        if p.get("kind") != "work":
+        if p.get("kind") != "work" or p["in"] >= now - timedelta(minutes=1):   # not in yet
             continue
         home = HOME.get(code) if code == "N4005" else None
         r = selfie(code, "in", p["in"], home or OFFICE)
@@ -263,7 +263,7 @@ def today(plan):
         if p["out"] and p["out"] < now - timedelta(minutes=1):
             selfie(code, "out", p["out"], home or OFFICE)
             out["out"] += 1
-        elif live_out is None and code != "N4005":
+        elif live_out is None and code != "N4005" and now.hour >= 17:
             r = selfie(code, "out")                               # leaving right now
             live_out = f"{code} {r['record']['time']}"
             out["out now"] += 1
@@ -335,6 +335,7 @@ def leaves():
         return
     out = {}
     for code, kind, s, e, why, decision in LEAVES:
+        s, e = later(s, e)
         r = req("POST", "/leaves/request", as_=who(code), json={"leave_type": kind, "start_date": s, "end_date": e,
                                                                "reason": why})
         if decision:
