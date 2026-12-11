@@ -908,7 +908,7 @@ function OfferPreview({ offer, onClose }) {
   )
 }
 
-function SentLink({ result, first }) {
+function SentLink({ result, first, until }) {
   const inputRef = useRef(null)
   const [copied, setCopied] = useState(false)
   const failed = !['saved', 'test', 'off', 'queued', 'sent', 'delivered', 'read'].includes(result.message)
@@ -944,7 +944,7 @@ function SentLink({ result, first }) {
       </div>
       <p className="text-xs text-slate-500">
         {result.otp_required ? `${first} opens it with a 6-digit code sent to their phone.` : 'Anyone with this link can open the letter: share it only with them.'}
-        {' '}The link works until the offer's last day.
+        {until ? ` The link works until ${fmtWhen(until)}.` : ''}
       </p>
     </div>
   )
@@ -999,7 +999,8 @@ function MakeOffer({ c, again }) {
       <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={make.isPending} data-testid="of-make">
         {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />} {make.isPending ? 'Making…' : again ? 'Make a New Offer' : 'Make Offer'}
       </button>
-      <p className="text-xs text-slate-500">The letter uses {c.name}'s job, site, pay and joining day as they are now. Nothing is sent until you press Send.</p>
+      <p className="text-xs text-slate-500">The letter uses {c.name}'s job, site, pay and joining day as they are now. The answer is due by the joining day at the latest
+        {c.joining_date ? ` (${fmtDay(c.joining_date)})` : ''}. Nothing is sent until you press Send.</p>
     </form>
   )
 }
@@ -1097,7 +1098,7 @@ function OfferCard({ c }) {
       {status && <p className="text-sm text-slate-700" data-testid="offer-status">{status}</p>}
       {o?.note && <p className="text-xs text-slate-500">Note on the letter: {o.note}</p>}
 
-      {result && <SentLink result={result} first={first} />}
+      {result && <SentLink result={result} first={first} until={o?.expires_at} />}
       {err && <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid="offer-error"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {err}</p>}
 
       {o && (live || o.status === 'accepted') && (

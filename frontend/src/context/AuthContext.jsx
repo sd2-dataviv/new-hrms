@@ -72,9 +72,9 @@ export function AuthProvider({ children }) {
         const lwd = data.last_working_day ?? null
         if (data.role !== user.role || data.name !== user.name
           || mustChange !== !!user.must_change_password || code !== (user.employee_code ?? null)
-          || alumni !== user.alumni || lwd !== (user.last_working_day ?? null)) {
+          || alumni !== user.alumni || lwd !== (user.last_working_day ?? null) || (data.photo ?? null) !== (user.photo ?? null)) {
           const fresh = { ...user, role: data.role, name: data.name, must_change_password: mustChange, employee_code: code,
-            alumni, last_working_day: lwd }
+            alumni, last_working_day: lwd, photo: data.photo ?? null }
           localStorage.setItem('user', JSON.stringify(fresh))
           setUser(fresh)
         }
@@ -138,6 +138,14 @@ export function AuthProvider({ children }) {
   const clearVerifyEmail = () => setUser((u) => {
     if (!u || !u.verify_email) return u
     const fresh = { ...u, verify_email: false }
+    localStorage.setItem('user', JSON.stringify(fresh))
+    return fresh
+  })
+
+  // a new profile photo (its version) or none: the header and the menu show it at once
+  const setPhoto = (photo) => setUser((u) => {
+    if (!u) return u
+    const fresh = { ...u, photo: photo || null }
     localStorage.setItem('user', JSON.stringify(fresh))
     return fresh
   })
@@ -218,7 +226,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={{ user, permissions, can, customAs, login, finishLogin, startSession, register, logout, passwordChanged, meChecked,
-      clearVerifyEmail }}>
+      clearVerifyEmail, setPhoto }}>
       {children}
     </AuthContext.Provider>
   )

@@ -20,7 +20,7 @@ OKRs
   PUT    /one-on-ones/{id}                  {scheduled_at, duration_minutes, cadence, shared_notes}
   PUT    /one-on-ones/{id}/private-notes    the manager
   POST   /one-on-ones/{id}/complete         the manager; a cadence books the next
-  POST   /one-on-ones/{id}/cancel           {end_series}
+  POST   /one-on-ones/{id}/cancel           {reason, end_series}
   POST   /one-on-ones/{id}/items            {kind: agenda|action, text, owner_id}
   PATCH  /one-on-ones/items/{item_id}       {done, text, owner_id}
   DELETE /one-on-ones/items/{item_id}
@@ -107,6 +107,7 @@ class NotesIn(BaseModel):
 
 class CancelIn(BaseModel):
     end_series: bool = False
+    reason: Optional[str] = Field(None, max_length=2000)
 
 
 class ItemIn(BaseModel):
@@ -289,7 +290,8 @@ def o3_complete(oid: int, request: Request, db: Session = Depends(get_db),
 def o3_cancel(oid: int, request: Request, body: Optional[CancelIn] = Body(None), db: Session = Depends(get_db),
               current_user: Employee = Depends(get_current_user)):
     o, nxt = svc.cancel_one_on_one(db, current_user, svc.get_one_on_one(db, current_user, oid),
-                                   end_series=bool(body and body.end_series), request=request)
+                                   end_series=bool(body and body.end_series), request=request,
+                                   reason=body.reason if body else None)
     return {**svc.one_on_one_view(o, current_user, detail=True), "next_id": nxt.id if nxt else None}
 
 

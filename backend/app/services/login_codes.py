@@ -646,6 +646,9 @@ def send_person(db: Session, emp: Employee, purpose: str, request: Request | Non
         if kind == "email":
             if not c["email"]:
                 raise HTTPException(409, "There is no email on your record. Ask HR to add your company email.")
+            from app.services.password_links import email_ready
+            if not email_ready():
+                raise HTTPException(409, "Emails are not set up yet, so no code can be sent. Ask HR.")
             dests = [("email", c["email"])]
         else:
             if not c["phone"]:

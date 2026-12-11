@@ -606,6 +606,8 @@ function CodeForm({ batchId, idp, label, testid, title, note, submit, pending, f
     onError: (e) => { const s = splitErrors(e, ['code', 'method'], fallback); setErr({ fields: s.fields, text: s.text }); focusFirstError() },
   })
   const busy = sendCode.isPending || run.isPending
+  // not the form until the 2-step methods are known: it flipped to "set up 2-step" under a typed code
+  if (me.isLoading) return <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-500" role="status" data-testid={`${testid}-loading`}><Loader2 size={14} className="inline me-1 animate-spin" aria-hidden="true" />Loading…</p>
   if (me.isSuccess && methods.length === 0) {
     return (
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-sm" data-testid={`${testid}-needs-2step`}>

@@ -3,7 +3,7 @@
 // the company's rules.
 import { test, expect, apiAs, dbValue } from './fixtures.js'
 
-let admin, carol, alice, carolId, aliceId, head
+let admin, carol, worker, carolId, workerId, head, workerCreds
 const TAG = Date.now().toString(36)
 const day = (n = 0) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
@@ -26,23 +26,30 @@ async function step(id, name, data) {
 test.beforeAll(async () => {
   admin = await apiAs('admin')
   carol = await apiAs('carol')
-  alice = await apiAs('alice')
   carolId = (await (await carol.get('/api/auth/me')).json()).id
-  aliceId = (await (await alice.get('/api/auth/me')).json()).id
   head = { email: `er.head.${TAG}@company.com`, password: 'Welcome@123' }
+  // a person of its own: a suspension lasts the whole day, and Alice is used by the specs that run after this one
+  workerCreds = { email: `er.worker.${TAG}@company.com`, password: 'Welcome@123' }
+  const w = await admin.post('/api/employees', { data: { name: `Er Worker ${TAG}`, email: workerCreds.email, password: workerCreds.password,
+    role: 'employee', designation: 'Operator' } })
+  expect(w.status(), await w.text()).toBe(201)
+  workerId = (await w.json()).id
+  worker = await apiAs(workerCreds)
   const r = await admin.post('/api/employees', { data: { name: `Second Head ${TAG}`, email: head.email, password: head.password, role: 'admin', designation: 'HR Head' } })
   expect(r.status(), await r.text()).toBe(201)
 })
 
 test.afterAll(async () => {
-  for (const c of [admin, carol, alice]) await c.dispose()
+  for (const c of [carol, worker]) await c?.dispose()
+  if (workerId) await admin.put(`/api/employees/${workerId}`, { data: { is_active: false } })
+  await admin.dispose()
 })
 
 test.describe.serial('an inquiry with a suspension, then a major penalty', () => {
   let c
   test('HR orders an inquiry, suspends, approves the allowance and adds evidence', async ({ page, loginAs }) => {
-    c = await newCase(aliceId)
-    expect((await alice.post(`/api/discipline/mine/${c.id}/reply`, { multipart: { data: JSON.stringify({ text: 'I was unwell' }) } })).status()).toBe(200)
+    c = await newCase(workerId)
+    expect((await worker.post(`/api/discipline/mine/${c.id}/reply`, { multipart: { data: JSON.stringify({ text: 'I was unwell' }) } })).status()).toBe(200)
     await loginAs('admin', `/employment-relations?case=${c.id}`)
     const box = page.getByTestId('er-case')
     await expect(box.getByTestId('er-case-stage')).toHaveText('Decision on the Reply')
@@ -77,7 +84,7 @@ test.describe.serial('an inquiry with a suspension, then a major penalty', () =>
     await act.getByTestId('er-f-files').setInputFiles({ name: 'cctv_still.png', mimeType: 'image/png', buffer: PNG })
     await act.getByTestId('er-act-save').click()
     await expect(box.getByTestId('er-case-files')).toContainText('cctv_still.png')
-    const gate = await alice.post('/api/gate/passes', { data: { kind: 'personal', day: day(1), out_time: '11:00', back_time: '12:00', reason: 'Bank' } })
+    const gate = await worker.post('/api/gate/passes', { data: { kind: 'personal', day: day(1), out_time: '11:00', back_time: '12:00', reason: 'Bank' } })
     expect(gate.status()).toBe(409)
     expect(await gate.text()).toContain('suspended')
   })
@@ -92,7 +99,7 @@ test.describe.serial('an inquiry with a suspension, then a major penalty', () =>
     await box.getByTestId('er-action-findings').click()
     const act = page.getByTestId('er-act')
     await act.getByTestId('er-f-proved').selectOption('proved')
-    await act.getByTestId('er-f-text').fill('Heard Alice and two witnesses; she left without leave')
+    await act.getByTestId('er-f-text').fill('Heard the worker and two witnesses; she left without leave')
     await act.getByTestId('er-act-save').click()
     await expect(box.getByTestId('er-event-findings')).toContainText('Charges: Proved')
 
@@ -113,7 +120,7 @@ test.describe.serial('an inquiry with a suspension, then a major penalty', () =>
     await expect(hr.getByTestId('er-case-suspended')).toHaveCount(0)
     await expect(hr.getByTestId('er-event-suspension_end')).toBeVisible()
 
-    await loginAs('alice', '/my-cases')
+    await loginAs(workerCreds, '/my-cases')
     const card = page.getByTestId(`my-case-${c.id}`)
     await expect(card).toContainText('Inquiry officer: Carol')
     await expect(card.getByTestId('my-case-event-findings')).toContainText('Charges proved')
@@ -160,7 +167,12 @@ test('UAE: a fine waits for an HR Head; one approved, one refused', async ({ pag
 })
 
 test('a termination after the findings opens the exit', async ({ page, loginAs }) => {
-  const who = Number(dbValue("select e.id from employees e join locations l on l.id=e.location_id join legal_entities le on le.id=l.entity_id where le.country='IN' and e.is_active and e.role='employee' and e.email not like '%@company.com' order by e.id desc limit 1"))
+  // a person of its own at an Indian site: the newest real one may already be leaving
+  const site = Number(dbValue("select l.id from locations l join legal_entities le on le.id=l.entity_id where le.country='IN' order by l.id limit 1"))
+  const r = await admin.post('/api/employees', { data: { name: `Er Leaver ${TAG}`, email: `er.leaver.${TAG}@company.com`, password: 'Welcome@123',
+    role: 'employee', designation: 'Operator', location_id: site } })
+  expect(r.status(), await r.text()).toBe(201)
+  const who = (await r.json()).id
   const c = await newCase(who, { category: 'theft_fraud' })
   await step(c.id, 'statement', { text: 'Denies taking the copper wire' })
   await step(c.id, 'decide', { action: 'inquiry', officer_id: carolId, hearing_at: `${day(0)}T23:00` })

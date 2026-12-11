@@ -1,7 +1,7 @@
 // Phase 11 B: HR adds a joiner (the form warns about a duplicate phone), makes and
 // sends the offer; the candidate opens the link on a phone with no login, enters the
 // code, reads the letter (page images) and accepts by drawing a signature and typing their name; HR sees it signed.
-import { test, expect, apiAs, drawSignature } from './fixtures.js'
+import { test, expect, apiAs, drawSignature, dbValue } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Meena ${TAG} Patil`
@@ -105,4 +105,34 @@ test('HR sees the offer signed', async ({ page, loginAs }) => {
   await expect(page.getByTestId('of-pdf')).toBeVisible()
   const bad = await (await apiAs('admin')).get('/api/public/offer/not-a-real-token')
   expect(bad.status()).toBe(404)
+})
+
+test('round 3: the answer is due by the joining day at the latest; a passed joining day is refused', async ({ page, loginAs }) => {
+  const day = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10)     // at the site (India)
+  const add = async (name, phone) => {
+    const r = await admin.post('/api/candidates', { data: { name, phone, location_id: site.id, designation: 'Helper',
+      pay_basis: 'daily', pay_rate: 500, joining_date: day(1) } })
+    expect(r.status(), await r.text()).toBe(201)
+    const c = await r.json()
+    made.push(c.id)
+    return c
+  }
+  const soon = await add(`Soon ${TAG}`, `+9196${PHONE.slice(2)}`)
+  await loginAs('admin', `/joiners/${soon.id}`)
+  await expect(page.getByTestId('of-form')).toContainText('The answer is due by the joining day at the latest')
+  await page.locator('#of-days').fill('7')
+  await page.getByTestId('of-make').click()
+  await expect(page.getByTestId('offer-status')).toContainText('Valid until')
+  const offer = (await (await admin.get(`/api/candidates/${soon.id}`)).json()).offers.at(-1)
+  const end = new Date(offer.expires_at.endsWith('Z') ? offer.expires_at : `${offer.expires_at}Z`)
+  expect(new Date(end.getTime() + 5.5 * 3600e3).toISOString().slice(0, 16)).toBe(`${day(1)}T23:59`)   // not 7 days on
+  await page.getByTestId('of-send').click()
+  await expect(page.getByTestId('offer-link')).toContainText('The link works until')
+  await page.screenshot({ path: test.info().outputPath('offer-until.png') })
+
+  const late = await add(`Late ${TAG}`, `+9195${PHONE.slice(2)}`)
+  dbValue(`update candidates set joining_date = current_date - 1 where id = ${late.id}`)
+  await page.goto(`/joiners/${late.id}`)
+  await page.getByTestId('of-make').click()
+  await expect(page.getByTestId('of-make-error')).toContainText('has passed')
 })

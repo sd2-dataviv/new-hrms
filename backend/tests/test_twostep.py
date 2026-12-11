@@ -58,6 +58,9 @@ def emails(monkeypatch):
     """Emails never go out: recorded (to, subject, html)."""
     sent = []
     monkeypatch.setattr(login_codes, "_email", lambda to, subject, html: sent.append((to, subject, html)))
+    from app.core.config import settings as cfg
+    monkeypatch.setattr(cfg, "SMTP_USER", "codes@example.test")       # a mail server is set up
+    monkeypatch.setattr(cfg, "SMTP_PASSWORD", "test-only")
     return sent
 
 
@@ -469,6 +472,16 @@ def test_verified_marks_cleared_on_a_phone_or_email_change(db, client, emails): 
     assert r.status_code == 200 and r.json()["contacts"]["email_verified"] is True
     assert client.get("/api/auth/me", headers=bearer(t)).json()["email_verified"] is True
     assert login(client, "vijay2@example.test").json().get("verify_email") is None
+
+
+def test_no_mail_server_no_email_code_and_no_banner(db, client, emails, monkeypatch):  # noqa: F811
+    from app.core.config import settings as cfg
+    monkeypatch.setattr(cfg, "SMTP_PASSWORD", "")
+    person(db, "Neha")
+    t = login(client, "neha@example.test").json()
+    assert t.get("verify_email") is None                                   # nothing could send the code
+    r = client.post("/api/security/verify/send", json={"channel": "email"}, headers=bearer(t))
+    assert r.status_code == 409 and "not set up" in r.json()["detail"] and not emails
 
 
 def test_reset_by_code_verifies_and_hr_reset_with_a_recovery_code(db, client, emails):  # noqa: F811

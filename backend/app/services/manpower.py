@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 from datetime import date, datetime
 
 from fastapi import HTTPException
@@ -303,6 +304,7 @@ def _clean_lines(db: Session, p: HeadcountPlan, raw) -> list[dict]:
 
 def _set_lines(p: HeadcountPlan, lines: list[dict]) -> None:
     p.lines.clear()
+    p.updated_at = datetime.utcnow()             # lines alone don't touch the plan row; the page reloads on this
     for ln in lines:
         p.lines.append(HeadcountPlanLine(**ln))
 
@@ -534,6 +536,42 @@ def export_xlsx(db: Session, p: HeadcountPlan) -> bytes:
     return book.bytes()
 
 
+def _number(c) -> float | None:
+    """A cell as a finite number (an empty cell is 0); text like "25,000" counts; None: not a number."""
+    if c is None or c == "":
+        return 0.0
+    if isinstance(c, bool):
+        return None
+    if isinstance(c, (int, float)):
+        x = float(c)
+    else:
+        try:
+            x = float(str(c).replace(",", "").strip())
+        except ValueError:
+            return None
+    return x if math.isfinite(x) else None
+
+
+IMPORT_ROWS = 2010           # the lines (2,000 at most) and a few above the header
+BLANK_RUN = 200              # rows formatted far down but empty: stop reading after this many in a row
+
+
+def _sheet_rows(ws) -> list[list]:
+    rows, blank, filled = [], 0, 0
+    for r in ws.iter_rows(values_only=True):
+        r = list(r)
+        if any(c not in (None, "") for c in r):
+            blank, filled = 0, filled + 1
+            if filled > IMPORT_ROWS:
+                raise err("file", "Up to 2,000 lines in one sheet")
+        else:
+            blank += 1
+            if blank >= BLANK_RUN:
+                break
+        rows.append(r)
+    return rows
+
+
 def import_xlsx(db: Session, user: Employee, p: HeadcountPlan, data: bytes) -> dict:
     if p.status != "draft":
         raise HTTPException(409, "Only a draft changes: an approved plan is locked (make a new version)")
@@ -542,8 +580,15 @@ def import_xlsx(db: Session, user: Employee, p: HeadcountPlan, data: bytes) -> d
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception:  # noqa: BLE001
         raise err("file", "Not an Excel file (.xlsx)") from None
-    ws = wb["Plan"] if "Plan" in wb.sheetnames else wb.worksheets[0]
-    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    ws = wb["Plan"] if "Plan" in wb.sheetnames else (wb.worksheets[0] if wb.worksheets else None)
+    if ws is None or not hasattr(ws, "iter_rows"):
+        raise err("file", "The sheet needs the header row: Department, Site, Designation, the periods, CTC")
+    try:
+        rows = _sheet_rows(ws)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001  a damaged sheet inside a good zip
+        raise err("file", "This Excel file can't be read. Save it again in Excel (.xlsx) and retry.") from None
     hdr = next((i for i, r in enumerate(rows[:10]) if r and str(r[0] or "").strip().lower() == "department"), None)
     if hdr is None:
         raise err("file", "The sheet needs the header row: Department, Site, Designation, the periods, CTC")
@@ -551,7 +596,9 @@ def import_xlsx(db: Session, user: Employee, p: HeadcountPlan, data: bytes) -> d
     depts = {d.name.strip().lower(): d.id for d in db.query(Department)}
     locs = {name.strip().lower(): i for i, name in db.query(Location.id, Location.name).execution_options(skip_scope=True)
             .filter(Location.id.in_(_entity_locations(db, p.entity_id) or [-1]))}
-    lines, problems = [], []
+    names = [str(x or "").strip() for x in (list(rows[hdr]) + [None] * (n + 5))[:n + 5]]
+    show = lambda v: str(v)[:30]  # noqa: E731
+    lines, problems, row_of = [], [], []
     for r_no, r in enumerate(rows[hdr + 1:], start=hdr + 2):
         cells = (list(r) + [None] * (n + 5))[:n + 5]
         if not any(c not in (None, "") for c in cells):
@@ -563,17 +610,36 @@ def import_xlsx(db: Session, user: Employee, p: HeadcountPlan, data: bytes) -> d
             problems.append(f"Row {r_no}: no department \"{dname}\"")
         if lname and loc is None:
             problems.append(f"Row {r_no}: \"{lname}\" is not a site of this company")
-        try:
-            hc = [int(float(c or 0)) for c in cells[3:3 + n]]
-            ctc = float(cells[3 + n] or 0)
-        except (TypeError, ValueError):
-            problems.append(f"Row {r_no}: the people and the cost are numbers")
+        nums = [_number(c) for c in cells[3:3 + n + 1]]           # the periods, then the CTC
+        bad = next((j for j, x in enumerate(nums) if x is None), None)
+        if bad is not None:
+            problems.append(f'Row {r_no}, {names[3 + bad] or "column " + str(4 + bad)}: '
+                            f'"{show(cells[3 + bad])}" is not a number')
             continue
+        frac = next((j for j, x in enumerate(nums[:n]) if x != int(x)), None)
+        if frac is not None:
+            problems.append(f"Row {r_no}, {names[3 + frac] or 'column ' + str(4 + frac)}: people are whole numbers, "
+                            f"not {show(cells[3 + frac])}")
+            continue
+        hc, ctc = [int(x) for x in nums[:n]], nums[n]
         lines.append({"department_id": dep, "location_id": loc, "designation": desig or None, "headcount": hc,
                       "ctc_monthly": ctc, "note": str(cells[4 + n] or "").strip() or None})
+        row_of.append(r_no)
     if problems:
         raise HTTPException(422, [{"loc": ["body", "file"], "msg": m, "type": "value_error"} for m in problems[:50]])
-    _set_lines(p, _clean_lines(db, p, lines))
+    try:
+        clean = _clean_lines(db, p, lines)
+    except HTTPException as e:                    # "lines.3.headcount" means nothing in a sheet: say the row
+        if e.status_code != 422 or not isinstance(e.detail, list):
+            raise
+        out = []
+        for d in e.detail:
+            loc = list(d.get("loc") or [])
+            i = loc[2] if len(loc) > 2 and loc[1] == "lines" and isinstance(loc[2], int) else None
+            msg = f"Row {row_of[i]}: {d.get('msg')}" if i is not None and i < len(row_of) else d.get("msg")
+            out.append({**d, "loc": ["body", "file"], "msg": msg})
+        raise HTTPException(422, out) from None
+    _set_lines(p, clean)
     db.flush()
     log_action(db, "headcount_plan_imported", user.id, {"lines": len(lines)}, resource_type="headcount_plan",
                resource_id=p.id)

@@ -7,7 +7,7 @@ import io
 import json
 import os
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -202,7 +202,10 @@ def test_my_data_zip(client, db, people, tmp_path, monkeypatch):
     assert log.performed_by == alice.id and log.details["parts"] >= 7
     client.get("/api/privacy/me/export", headers=auth(alice))
     client.get("/api/privacy/me/export", headers=auth(alice))
-    assert client.get("/api/privacy/me", headers=auth(alice)).json()["exports_left_today"] == 0
+    me = client.get("/api/privacy/me", headers=auth(alice)).json()
+    assert me["exports_left_today"] == 0
+    first = db.query(AuditLog).filter_by(action="my_data_exported").order_by(AuditLog.timestamp).first().timestamp
+    assert me["next_export_at"] == (first + timedelta(days=1)).isoformat() + "Z"     # 24 h after the oldest, not midnight
     assert client.get("/api/privacy/me/export", headers=auth(alice)).status_code == 429
     assert client.get("/api/privacy/me/export", headers=auth(bob)).status_code == 200      # per person
 

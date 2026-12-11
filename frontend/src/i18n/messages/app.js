@@ -18,7 +18,7 @@ export default {
     'app.push.denied': "Notifications are blocked for this site. Allow them in the browser's or the phone's settings, then try again.",
     'app.push.not_ready': 'Phone notifications are not set up on the server yet. Ask HR.',
     'app.push.devices': 'Devices signed up: {n}',
-    'app.push.how_install': 'How to install the app',
+    'app.push.how_install': 'How to Install the App',
     'app.install.title': 'Install the App', 'app.install.button': 'Install App', 'app.native.title': 'This Phone App', 'app.native.company': 'Company', 'app.native.change': 'Change Company', 'app.native.version': 'App version', 'app.native.lock': 'Unlock with fingerprint or face', 'app.native.lock_hint': 'Asked when you open the app, and after 5 minutes away.', 'app.native.lock_none': 'Set up a fingerprint or screen lock on this phone first.', 'app.native.file_error': 'Could not open the file on this phone', 'app.native.get': 'The Android App', 'app.native.get_hint': 'In the HR Manager app, scan this code or type this address:', 'app.lock.title': 'HR Manager is locked', 'app.lock.reason': 'Unlock HR Manager', 'app.lock.unlock': 'Unlock', 'app.lock.signout': 'Sign Out Instead',
     'app.install.intro': "Add HR Manager to your phone's home screen. It opens like an app, copes with a weak connection and can send you notifications.",
     'app.install.installed': "You're using the installed app.",

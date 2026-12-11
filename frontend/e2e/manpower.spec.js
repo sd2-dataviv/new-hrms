@@ -2,6 +2,7 @@
 // and it is locked; plan vs actual shows; a requisition beyond the plan is flagged "Over plan by 1".
 // Own company, site and second HR account, retired after.
 import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { writeXlsx } from './xlsx.js'
 
 const TAG = `E2E34 ${Math.random().toString(36).slice(2, 7)}`
 const HR2 = { email: `e2e34.hr2.${Date.now() % 1e8}@company.com`, password: 'Welcome@123' }
@@ -130,4 +131,25 @@ test('a requisition beyond the plan is flagged "Over plan by 1"', async ({ page,
   await expect(row.getByTestId('req-over-plan')).toHaveText('Over plan by 1')
   await row.getByRole('button', { name: `Show details of ${req.number}` }).click()
   await expect(page.getByTestId('req-plan-check')).toContainText('2 planned')
+})
+
+
+test('Import Excel: a bad cell names its row and column, a good sheet fills the lines (round 3 tester)', async ({ page, loginAs }) => {
+  const fy = new Date().getFullYear() + 1
+  const r = await admin.post('/api/manpower/plans', { data: { entity_id: entity.id, fy_start: fy } })
+  expect(r.status(), await r.text()).toBe(200)
+  const months = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar']
+  const head = ['Department', 'Site', 'Designation', ...months, 'CTC a month per head', 'Note']
+  const xlsx = (rows) => ({ name: 'plan.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: writeXlsx([head, ...rows]) })
+  await loginAs('admin', '/manpower')
+  await page.getByTestId('mp-entity').selectOption(String(entity.id))
+  await page.getByTestId('mp-fy').selectOption(String(fy))
+  await expect(page.getByTestId('mp-status')).toHaveText('Draft')
+  const input = page.locator('input[type=file][accept=".xlsx"]')
+  await input.setInputFiles(xlsx([['', '', 'Welder', 'inf', ...Array(11).fill(2), 30000, '']]))
+  await expect(page.getByRole('alert').filter({ hasText: 'Row 2, Apr: "inf" is not a number' }).first()).toBeVisible()
+  await expect(page.getByText(/file: Row/)).toHaveCount(0)
+  await input.setInputFiles(xlsx([['', '', 'Welder', ...Array(12).fill(2), '30,000', ''], ['', '', 'Helper', ...Array(12).fill(1), 18000, '']]))
+  await expect(page.getByText('2 line(s) read from the sheet')).toBeVisible()
+  await expect(page.getByTestId('mp-line')).toHaveCount(2)
 })

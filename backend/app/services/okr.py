@@ -54,7 +54,8 @@ def _err(field: str, msg: str) -> HTTPException:
 
 
 def _emp(e: Employee | None) -> dict | None:
-    return {"id": e.id, "name": e.name, "employee_code": e.employee_code} if e else None
+    from app.services.profile_photo import version
+    return {"id": e.id, "name": e.name, "employee_code": e.employee_code, "photo": version(e)} if e else None
 
 
 def _iso(d) -> str | None:
@@ -720,6 +721,9 @@ def one_on_one_view(o: OneOnOne, user: Employee, detail: bool = False) -> dict:
            "completed_at": _iso(o.completed_at), "previous_id": o.previous_id,
            "agenda_count": sum(1 for i in o.items if i.kind == "agenda"), "open_actions": open_actions,
            "created_at": _iso(o.created_at)}
+    if o.status == "cancelled":
+        by = {e.id: e for e in (o.manager, o.report) if e}.get(o.cancelled_by)
+        out["cancelled"] = {"reason": o.cancel_reason, "by": _emp(by) if by else None, "at": _iso(o.cancelled_at)}
     if detail:
         people = {e.id: e for e in (o.manager, o.report) if e}
         out["shared_notes"] = o.shared_notes
@@ -940,19 +944,24 @@ def complete_one_on_one(db: Session, user: Employee, o: OneOnOne, request=None) 
 
 
 def cancel_one_on_one(db: Session, user: Employee, o: OneOnOne, end_series: bool = False,
-                      request=None) -> tuple[OneOnOne, OneOnOne | None]:
+                      request=None, reason: str | None = None) -> tuple[OneOnOne, OneOnOne | None]:
     if o.status != "scheduled":
         raise HTTPException(409, "This 1:1 is already " + o.status)
     if end_series and user.id != o.manager_id:
         raise HTTPException(403, "The manager ends the series")
-    o.status = "cancelled"
+    reason = " ".join((reason or "").split())
+    if len(reason) < 3:
+        raise _err("reason", "Say why it is cancelled: the other person is told")
+    if len(reason) > 300:
+        raise _err("reason", "At most 300 characters")
+    o.status, o.cancel_reason, o.cancelled_by, o.cancelled_at = "cancelled", reason, user.id, datetime.utcnow()
     nxt = None if end_series else _book_next(db, o)
     other = o.report_id if user.id == o.manager_id else o.manager_id
-    _tell(db, other, "1:1 cancelled", f"{o.scheduled_at:%d %b, %H:%M}"
+    _tell(db, other, "1:1 cancelled", f"{o.scheduled_at:%d %b, %H:%M}. Reason: {reason}"
           + (f". Next: {nxt.scheduled_at:%d %b, %H:%M}" if nxt else ""), f"/one-on-ones/{(nxt or o).id}", by=user.id)
     db.commit()
     db.refresh(o)
-    _audit(db, "one_on_one_cancelled", user.id, {"end_series": end_series}, "one_on_one", o.id, request)
+    _audit(db, "one_on_one_cancelled", user.id, {"end_series": end_series, "reason": reason}, "one_on_one", o.id, request)
     return o, nxt
 
 
@@ -1231,7 +1240,8 @@ def _bound(d, end: bool = False) -> datetime | None:
 
 
 def feedback_summary(db: Session, employee_id: int, start, end) -> dict:
-    """Feedback received in [start, end] (dates inclusive): {praise, suggestions, recent_praise (up to 5)}."""
+    """Feedback received in [start, end] (dates inclusive): {praise, suggestions, recent_praise (up to 5),
+    items (every message with its sender, newest first, up to 100: the review reads them, not just the counts)}."""
     q = db.query(Feedback).filter(Feedback.to_id == employee_id)
     lo, hi = _bound(start), _bound(end, end=True)
     if lo is not None:
@@ -1242,7 +1252,9 @@ def feedback_summary(db: Session, employee_id: int, start, end) -> dict:
     praise = [f for f in rows if f.kind == "praise"]
     return {"praise": len(praise), "suggestions": sum(1 for f in rows if f.kind == "suggestion"),
             "recent_praise": [{"from": f.sender.name if f.sender else None, "text": f.text, "at": _iso(f.created_at)}
-                              for f in praise[:5]]}
+                              for f in praise[:5]],
+            "items": [{"id": f.id, "kind": f.kind, "from": _emp(f.sender) if f.sender else None, "text": f.text,
+                       "value_tag": f.value_tag, "at": _iso(f.created_at)} for f in rows[:100]]}
 
 
 # ─────────────────────────────────────────────────────────────── inbox and reminders

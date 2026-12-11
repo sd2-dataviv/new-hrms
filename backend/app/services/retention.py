@@ -212,6 +212,10 @@ def anonymise(db: Session, e: Employee) -> dict:
     e.show_birthday = False
     e.show_work_anniversary = False
     counts["fields"] += 2
+    if e.photo_path:                                      # the profile photo
+        from app.services import profile_photo
+        counts["files"] += _remove(profile_photo.path(e))
+        e.photo_path, e.photo_at = None, None
     try:
         from app.models.compliance import EmployeeStatutory
         s = _q(db, EmployeeStatutory).filter(EmployeeStatutory.employee_id == e.id).first()

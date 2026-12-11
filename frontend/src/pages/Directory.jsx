@@ -1,19 +1,40 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useInfiniteQuery, keepPreviousData } from '@tanstack/react-query'
-import { Contact, Search, Phone, Mail, GitFork, UserCog, ChevronDown, Loader2 } from 'lucide-react'
+import { useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { Contact, Search, Phone, Mail, GitFork, UserCog, ChevronDown, Loader2, ImageOff } from 'lucide-react'
+import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { Avatar } from '../components/profileCommon'
 import EmptyState from '../components/EmptyState'
+import { useAuth } from '../context/AuthContext'
+import { errorText } from '../services/errors'
 
 /* Phase 14 F: the people directory (everyone). Name, job, department and manager; a phone only when the
  * person allows it (My profile), HR sees every phone. Active people only. */
 
 const PAGE_SIZE = 60
 
+// HR takes down a wrong profile photo (the person is told and may set another)
+function RemovePhoto({ p }) {
+  const qc = useQueryClient()
+  const go = useMutation({
+    mutationFn: () => api.delete(`/api/profile/photo/${p.id}`),
+    onSuccess: () => { toast.success(`Photo of ${p.name} removed. They are told.`); qc.invalidateQueries({ queryKey: ['directory'] }); qc.invalidateQueries({ queryKey: ['org-chart'] }) },
+    onError: (e) => toast.error(errorText(e, 'Could not remove the photo')),
+  })
+  return (
+    <button type="button" className="inline-flex items-center gap-1.5 text-xs text-red-700 hover:underline min-h-11 sm:min-h-0 self-start"
+      onClick={() => go.mutate()} disabled={go.isPending} data-testid={`dir-photo-remove-${p.id}`} aria-label={`Remove the photo of ${p.name}`}>
+      {go.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <ImageOff size={13} aria-hidden="true" />} Remove Photo
+    </button>
+  )
+}
+
 export default function Directory() {
+  const { user } = useAuth()
+  const hr = user?.role === 'admin'
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
   const [dept, setDept] = useState('')
@@ -73,7 +94,7 @@ export default function Directory() {
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="dir-list">
             {rows.map((p) => (
               <li key={p.id} className="card p-4 flex gap-3 min-w-0" data-testid={`dir-card-${p.id}`}>
-                <Avatar name={p.name} />
+                <Avatar name={p.name} id={p.id} photo={p.photo} />
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{p.name}</p>
                   <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{[p.designation, p.department].filter(Boolean).join(' · ') || '—'}</p>
@@ -91,6 +112,7 @@ export default function Directory() {
                         <Mail size={14} className="shrink-0" aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">{p.email}</span>
                       </a>
                     )}
+                    {hr && p.photo && p.id !== user?.id && <RemovePhoto p={p} />}
                   </div>
                 </div>
               </li>

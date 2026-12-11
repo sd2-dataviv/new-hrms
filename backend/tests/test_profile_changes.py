@@ -239,3 +239,14 @@ def test_hr_assistant_cannot_see_or_decide_a_bank_change(db, sent):
     assert r.status == "pending"
     router.approve(r.id, req, db, hr)                                                 # full HR decides
     assert r.status == "approved"
+
+
+def test_an_indian_pin_with_a_space_is_the_same_pin(db, sent, monkeypatch):
+    monkeypatch.setattr(svc, "_country", lambda db, emp: "IN")
+    ravi = make_employee(db, "Ravi")
+    r = svc.request(db, ravi, "address", {"line": "12 MG Road, Kothrud", "city": "Pune", "pin": "411 038"}, None, None)
+    assert r.new_values["pin"] == "411038"
+    svc.cancel(db, ravi, r)
+    with pytest.raises(HTTPException) as e:
+        svc.request(db, ravi, "address", {"line": "12 MG Road, Kothrud", "city": "Pune", "pin": "4110 38 9"}, None, None)
+    assert err_field(e) == "pin"

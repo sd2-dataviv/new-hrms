@@ -15,6 +15,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, hr_may, hr_role, require_admin
@@ -154,9 +155,11 @@ async def import_plan(pid: int, file: UploadFile = File(...), db: Session = Depe
         raise HTTPException(413, "The file is over 5 MB")
     if not data.startswith(b"PK\x03\x04"):          # an .xlsx is a zip
         raise svc.err("file", "Not an Excel file (.xlsx)")
-    p = svc.get_plan(db, pid)
-    out = svc.import_xlsx(db, user, p, data)
-    return {**out, "plan": svc.plan_view(db, p, user=user)}
+    def run():                                         # off the event loop: a big sheet doesn't stop everyone
+        p = svc.get_plan(db, pid)
+        out = svc.import_xlsx(db, user, p, data)
+        return {**out, "plan": svc.plan_view(db, p, user=user)}
+    return await run_in_threadpool(run)
 
 
 @router.post("/plans/{pid}/{action}")

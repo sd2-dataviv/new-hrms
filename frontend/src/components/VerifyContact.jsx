@@ -58,7 +58,7 @@ export function VerifyCodeForm({ channel, onVerified, onCancel, autoSend = true,
       if (err?.response?.status === 429 && retryAfter(err) && retryAfter(err) <= 60) {
         setLeft(retryAfter(err))
         setSentTo((v) => v || '…')
-      } else setError(errorText(err, 'Could not send the code'))
+      } else setError(errorText(err, t('profile.code_send_failed')))
     } finally {
       setBusy(false)
     }
@@ -75,7 +75,7 @@ export function VerifyCodeForm({ channel, onVerified, onCancel, autoSend = true,
       onVerified(data)
     } catch (err) {
       const fe = fieldErrors(err)
-      if (fe.code) { setCodeError(fe.code); setCode('') } else setError(errorText(err, 'Could not check the code'))
+      if (fe.code) { setCodeError(fe.code); setCode('') } else setError(errorText(err, t('profile.code_check_failed')))
       setTimeout(() => ref.current?.focus(), 0)
     } finally {
       setBusy(false)

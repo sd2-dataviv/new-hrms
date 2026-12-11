@@ -192,7 +192,7 @@ function Nomination({ n, award, hr, me }) {
   return (
     <li className="rounded-lg bg-slate-50 p-3 space-y-2" data-testid={`aw-nom-${n.id}`}>
       <div className="flex items-start gap-2">
-        <Avatar name={n.nominee?.name} size="sm" />
+        <Avatar name={n.nominee?.name} id={n.nominee?.id} photo={n.nominee?.photo} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-slate-900">{n.nominee?.name}</p>
           <p className="text-xs text-slate-500">{[n.nominee_designation, n.nominee_department].filter(Boolean).join(' · ')}

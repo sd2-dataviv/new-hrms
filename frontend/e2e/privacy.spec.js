@@ -122,6 +122,23 @@ test('my data is a ZIP of mine', async () => {
   expect(body.subarray(0, 2).toString()).toBe('PK')
 })
 
+test('round 3: 3 downloads in 24 hours; the page counts them and says when the next one opens', async ({ page, loginAs }) => {
+  const left = (await (await worker.get('/api/privacy/me')).json()).exports_left_today
+  for (let i = 1; i < left; i++) expect((await worker.get('/api/privacy/me/export')).status()).toBe(200)
+  await loginAs(workerCreds, '/privacy')
+  await expect(page.getByTestId('pv-left')).toHaveText('1 of 3 left in 24 hours')
+  const dl = page.waitForEvent('download')
+  await page.getByTestId('pv-download-btn').click()
+  await dl
+  await expect(page.getByTestId('pv-left')).toContainText('You have used your 3 downloads for 24 hours. The next one opens on ')
+  await expect(page.getByTestId('pv-download-btn')).toBeDisabled()
+  const me = await (await worker.get('/api/privacy/me')).json()
+  const hours = (new Date(me.next_export_at) - Date.now()) / 3600e3
+  expect(hours).toBeGreaterThan(23)                                     // 24 h after the first of the 3, not midnight
+  expect(hours).toBeLessThanOrEqual(24)
+  await page.screenshot({ path: test.info().outputPath('privacy-limit.png') })
+})
+
 test('HR sees the retention preview and the admin page opens', async ({ page, loginAs }) => {
   const r = await admin.get('/api/privacy/retention/preview')
   expect(r.ok()).toBeTruthy()

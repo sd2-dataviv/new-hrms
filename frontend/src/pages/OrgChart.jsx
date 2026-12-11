@@ -63,7 +63,7 @@ function Node({ p, tree, open, toggle, me, focus, depth }) {
             {isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true" />}
           </button>
         ) : <span className="h-11 w-11 sm:h-7 sm:w-7 shrink-0" aria-hidden="true" />}
-        <Avatar name={p.name} size="sm" />
+        <Avatar name={p.name} id={p.id} photo={p.photo} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
             {p.name}{p.id === me && <span className="ms-1.5 text-[11px] font-semibold text-brand-700">(you)</span>}

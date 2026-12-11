@@ -35,7 +35,7 @@ test.afterAll(async () => {
   for (const id of made.templates) await quiet(admin.put(`/api/agreements/templates/${id}`, { data: { is_active: false } }))
   for (const id of made.courses) await quiet(admin.delete(`/api/learning/admin/courses/${id}`))
   for (const [ctx, id] of made.objectives) await quiet(ctx.delete(`/api/okrs/${id}`))
-  for (const [ctx, id] of made.one) await quiet(ctx.post(`/api/one-on-ones/${id}/cancel`, { data: {} }))
+  for (const [ctx, id] of made.one) await quiet(ctx.post(`/api/one-on-ones/${id}/cancel`, { data: { reason: 'E2E clean-up' } }))
   for (const id of made.delegations) await quiet(admin.delete(`/api/workflow/delegations/${id}`))
   for (const id of made.field) await quiet(admin.put(`/api/field/staff/${id}`, { data: { enabled: false } }))
   for (const id of made.surveys) await quiet(admin.post(`/api/surveys/admin/${id}/close`, { data: { stop_repeat: true } }))

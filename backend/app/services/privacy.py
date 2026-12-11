@@ -452,12 +452,24 @@ def _rows(db: Session, model, *criteria, order=None) -> list[dict]:
         return []
 
 
-def export_limit_left(db: Session, user: Employee) -> int:
+def _recent_exports(db: Session, user: Employee) -> list[datetime]:
     from app.models.audit_log import AuditLog
     since = datetime.utcnow() - timedelta(days=1)
-    n = (db.query(func.count(AuditLog.id)).filter(AuditLog.action == "my_data_exported",
-                                                  AuditLog.performed_by == user.id, AuditLog.timestamp >= since).scalar())
-    return max(0, EXPORTS_PER_DAY - (n or 0))
+    return [t for (t,) in db.query(AuditLog.timestamp).filter(AuditLog.action == "my_data_exported",
+                                                             AuditLog.performed_by == user.id, AuditLog.timestamp >= since)
+            .order_by(AuditLog.timestamp)]
+
+
+def export_limit_left(db: Session, user: Employee) -> int:
+    return max(0, EXPORTS_PER_DAY - len(_recent_exports(db, user)))
+
+
+def next_export_at(db: Session, user: Employee) -> str | None:
+    """When the next download opens: 24 hours after the oldest of the last 3 (a rolling day, not midnight)."""
+    done = _recent_exports(db, user)
+    if len(done) < EXPORTS_PER_DAY:
+        return None
+    return _iso(done[-EXPORTS_PER_DAY] + timedelta(days=1))
 
 
 def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str, str]]]:
@@ -539,6 +551,10 @@ def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str,
             p = os.path.join(vault.FILES_DIR, os.path.basename(d.file_stored))
             if os.path.isfile(p):
                 files.append((f"files/vault/{d.id}_{os.path.basename(d.file_name or d.file_stored)}", p))
+    from app.services import profile_photo
+    me = db.get(Employee, uid)
+    if me is not None and profile_photo.path(me) and os.path.isfile(profile_photo.path(me)):
+        files.append(("files/profile/photo.jpg", profile_photo.path(me)))
     try:
         from app.models.profile_change import ProfileChangeRequest
         from app.services import profile_changes

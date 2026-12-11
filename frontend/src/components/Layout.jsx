@@ -24,6 +24,7 @@ import { syncPush } from '../services/push'   // 34 E1
 import { FieldTracker } from './fieldCommon'  // 34 I1: location while on duty, app open, agreed
 import { isNative } from '../native'   // 34 E2
 import RoleForPage from './RoleForPage'   // 28 K
+import UserPhoto from './UserPhoto'
 
 const titleFor = (pathname) => {
   if (pathname === '/employees/import') return 'Bulk Import'
@@ -45,15 +46,33 @@ const titleFor = (pathname) => {
   return ''
 }
 
+// The translation key of the page's name: a special page's own, else its menu item's (not the first path part:
+// /tax/admin is "Income Tax", not "My Tax")
+const keyFor = (pathname) => {
+  if (pathname === '/employees/import') return 'nav.employees/import'
+  if (pathname === '/my-exit') return 'nav.my-exit'
+  if (pathname.startsWith('/employees/')) return 'nav.employee-profile'
+  if (pathname.startsWith('/tax/')) return 'nav.tax/admin'
+  if (pathname.startsWith('/surveys/admin')) return 'nav.surveys/admin'
+  if (pathname.startsWith('/privacy/admin')) return 'nav.privacy/admin'
+  if (pathname === '/documents/check') return 'nav.documents/check'
+  if (pathname.startsWith('/policies/')) return 'nav.hr-policies'
+  for (const g of navGroups) {
+    const hit = g.items.find((i) => pathname === i.to || pathname.startsWith(`${i.to}/`))
+    if (hit) return `nav.${hit.key || hit.to.slice(1)}`
+  }
+  return `nav.${pathname.split('/')[1] || 'dashboard'}`
+}
+
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const { pathname } = useLocation()
   const { user, logout, passwordChanged } = useAuth()
   const { t } = useI18n()
   const page = titleFor(pathname)
-  const key = pathname.startsWith('/surveys/admin') ? 'nav.surveys/admin' : pathname.startsWith('/privacy/admin') ? 'nav.privacy/admin' : `nav.${pathname.split('/')[1] || 'dashboard'}`
-  // Phase 7 C: the page's name in their language (Bulk import has no translation yet)
-  const title = pathname === '/install-app' ? t(isNative() ? 'app.native.title' : 'app.install.title') : pathname === '/field' ? t('field.title') : page && page !== 'Bulk import' && t(key) !== key ? t(key) : page
+  const key = keyFor(pathname)
+  // Phase 7 C: the page's name in their language
+  const title = pathname === '/install-app' ? t(isNative() ? 'app.native.title' : 'app.install.title') : pathname === '/field' ? t('field.title') : page && t(key) !== key ? t(key) : page
 
   // Close the mobile drawer on navigation, and lock body scroll while it is open.
   useEffect(() => setSidebarOpen(false), [pathname])
@@ -155,9 +174,9 @@ export default function Layout() {
               <p className="text-sm font-medium text-slate-900">{user?.name}</p>
               <p className="text-xs text-slate-500">{roleLabel(user?.role)}</p>
             </div>
-            <div className="h-9 w-9 rounded-full bg-brand-600 text-white flex items-center justify-center text-xs font-semibold">
+            <UserPhoto user={user} className="h-9 w-9 rounded-full bg-brand-600 text-white flex items-center justify-center text-xs font-semibold">
               {initials(user?.name)}
-            </div>
+            </UserPhoto>
           </div>
         </header>
 

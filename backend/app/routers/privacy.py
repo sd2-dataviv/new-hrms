@@ -87,7 +87,8 @@ class BreachIn(BaseModel):
 def me(lang: Optional[Lang] = None, db: Session = Depends(get_db),
        current_user: Employee = Depends(get_current_user)):
     """lang: the notice in another language than my saved one (the dialog's language switch)."""
-    return {**svc.my_status(db, current_user, lang), "exports_left_today": svc.export_limit_left(db, current_user)}
+    return {**svc.my_status(db, current_user, lang), "exports_left_today": svc.export_limit_left(db, current_user),
+            "next_export_at": svc.next_export_at(db, current_user)}
 
 
 @router.post("/me/accept")
@@ -105,7 +106,8 @@ def withdraw(body: WithdrawIn, request: Request, db: Session = Depends(get_db),
 @router.get("/me/export")
 def export(request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     if svc.export_limit_left(db, current_user) <= 0:
-        raise HTTPException(429, f"You can download your data {svc.EXPORTS_PER_DAY} times a day. Try again tomorrow.")
+        raise HTTPException(429, f"You can download your data {svc.EXPORTS_PER_DAY} times in 24 hours. "
+                                 "The page shows when the next one opens.")
     f, size, parts = svc.build_export(db, current_user)
     log_action(db, "my_data_exported", current_user.id, {"parts": len(parts), "bytes": size}, request=request,
                resource_type="employee", resource_id=current_user.id)

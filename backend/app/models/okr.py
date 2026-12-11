@@ -81,6 +81,9 @@ class OneOnOne(Base):
     private_notes    = Column(Text, nullable=True)                       # the manager's only
     previous_id      = Column(Integer, ForeignKey("one_on_ones.id", ondelete="SET NULL"), nullable=True)
     completed_at     = Column(DateTime, nullable=True)
+    cancel_reason    = Column(String(300), nullable=True)
+    cancelled_by     = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    cancelled_at     = Column(DateTime, nullable=True)
     created_by       = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at       = Column(DateTime, default=datetime.utcnow, nullable=False)
 

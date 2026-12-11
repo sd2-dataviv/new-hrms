@@ -4,41 +4,44 @@ import { Bot, Copy, Loader2, Unplug, ShieldCheck, ShieldOff } from 'lucide-react
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
+import { translate, useI18n } from '../i18n'
 import LoadError from './LoadError'
 import EmptyState from './EmptyState'
 
 /* AI-3: outside AI apps (Claude, ChatGPT, Cursor ...) connected to this HRMS's /mcp with OAuth. */
 
-const when = (t) => (t ? new Date(t.endsWith?.('Z') ? t : `${t}Z`).toLocaleString() : '—')
+const when = (t, locale) => (t ? new Date(t.endsWith?.('Z') ? t : `${t}Z`).toLocaleString(locale) : '—')
+// My Profile passes its t; the HR screens below stay in English
+const en = (k, v) => translate('en', k, v)
 
-export function ScopeChips({ scopes }) {
+export function ScopeChips({ scopes, t = en }) {
   return (
     <span className="inline-flex flex-wrap gap-1">
-      <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700">Read</span>
-      {scopes.includes('mcp:write') && <span className="px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">Changes</span>}
+      <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-700">{t('profile.ai.read')}</span>
+      {scopes.includes('mcp:write') && <span className="px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">{t('profile.ai.changes')}</span>}
     </span>
   )
 }
 
-export function CopyUrl({ url, testid }) {
+export function CopyUrl({ url, testid, t = en }) {
   const copy = async () => {
-    try { await navigator.clipboard.writeText(url); toast.success('Copied') } catch { toast.error('Copy it by hand') }
+    try { await navigator.clipboard.writeText(url); toast.success(t('profile.copied')) } catch { toast.error(t('profile.ai.copy_by_hand')) }
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
       <code className="text-xs bg-slate-100 rounded px-2 py-1 break-all" dir="ltr" data-testid={testid}>{url}</code>
-      <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={copy}><Copy size={14} aria-hidden="true" /> Copy</button>
+      <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={copy}><Copy size={14} aria-hidden="true" /> {t('profile.copy')}</button>
     </div>
   )
 }
 
-function SureButton({ onConfirm, busy, label, sure = 'Sure?', testid, className = 'btn-secondary' }) {
+function SureButton({ onConfirm, busy, label, sure, testid, className = 'btn-secondary', t = en }) {
   const [ask, setAsk] = useState(false)
   return ask ? (
     <span className="inline-flex flex-wrap gap-1">
       <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 !py-1 min-h-11 sm:min-h-0" disabled={busy} data-testid={`${testid}-yes`}
-        onClick={() => { setAsk(false); onConfirm() }}>{busy ? <Loader2 size={14} className="animate-spin" /> : sure}</button>
-      <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={() => setAsk(false)}>Cancel</button>
+        onClick={() => { setAsk(false); onConfirm() }}>{busy ? <Loader2 size={14} className="animate-spin" /> : (sure || t('profile.ai.sure'))}</button>
+      <button type="button" className="btn-secondary !py-1 min-h-11 sm:min-h-0" onClick={() => setAsk(false)}>{t('profile.cancel')}</button>
     </span>
   ) : (
     <button type="button" className={`${className} !py-1 min-h-11 sm:min-h-0`} data-testid={testid} onClick={() => setAsk(true)}>{label}</button>
@@ -47,34 +50,35 @@ function SureButton({ onConfirm, busy, label, sure = 'Sure?', testid, className 
 
 /* My profile: the AI apps I connected, and how to connect one. */
 export function ConnectedApps() {
+  const { t, lang, locale } = useI18n()
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['oauth-connected'], queryFn: () => api.get('/api/oauth/connected').then((r) => r.data) })
   const drop = useMutation({
     mutationFn: (id) => api.delete(`/api/oauth/connected/${id}`),
-    onSuccess: () => { toast.success('Disconnected'); qc.invalidateQueries({ queryKey: ['oauth-connected'] }) },
-    onError: (e) => toast.error(errorText(e, 'Could not disconnect')),
+    onSuccess: () => { toast.success(t('profile.ai.disconnected')); qc.invalidateQueries({ queryKey: ['oauth-connected'] }) },
+    onError: (e) => toast.error(errorText(e, t('profile.ai.disconnect_failed'))),
   })
   if (q.isLoading || q.isError) return null
   const { apps, mcp_url: url, may_connect: may } = q.data
   if (!may && !apps.length) return null
   return (
     <div className="card p-4 space-y-3" data-testid="connected-apps">
-      <h2 className="font-medium text-slate-900 flex items-center gap-1.5"><Bot size={16} className="text-brand-600" aria-hidden="true" /> Connected AI Apps</h2>
+      <h2 className="font-medium text-slate-900 flex items-center gap-1.5"><Bot size={16} className="text-brand-600" aria-hidden="true" /> {t('profile.ai.title')}</h2>
       {may && (
         <div className="text-sm text-slate-600 space-y-1">
-          <p>To use the HRMS from Claude, ChatGPT or Cursor, add this address as an MCP server (a "connector") in the app. You sign in here and choose Allow; the app then sees only what you can see.</p>
-          <CopyUrl url={url} testid="mcp-url" />
+          <p>{t('profile.ai.how')}</p>
+          <CopyUrl url={url} testid="mcp-url" t={t} />
         </div>
       )}
-      {apps.length === 0 ? <p className="text-sm text-slate-500" data-testid="connected-none">No app is connected.</p> : (
+      {apps.length === 0 ? <p className="text-sm text-slate-500" data-testid="connected-none">{t('profile.ai.none')}</p> : (
         <ul className="divide-y divide-slate-100">
           {apps.map((a) => (
             <li key={a.id} className="py-2 flex flex-wrap items-center gap-2 text-sm" data-testid={`connected-${a.id}`}>
               <span className="font-medium break-words min-w-0">{a.app.name}</span>
-              <ScopeChips scopes={a.scopes} />
-              <span className="text-xs text-slate-500">Last used {when(a.last_used_at)}</span>
-              <span className="ms-auto"><SureButton label={<><Unplug size={14} aria-hidden="true" /> Disconnect</>} testid={`disconnect-${a.id}`}
-                busy={drop.isPending} onConfirm={() => drop.mutate(a.id)} /></span>
+              <ScopeChips scopes={a.scopes} t={t} />
+              <span className="text-xs text-slate-500">{t('profile.ai.last_used', { when: when(a.last_used_at, lang === 'en' ? undefined : locale) })}</span>
+              <span className="ms-auto"><SureButton label={<><Unplug size={14} aria-hidden="true" /> {t('profile.ai.disconnect')}</>} testid={`disconnect-${a.id}`}
+                busy={drop.isPending} onConfirm={() => drop.mutate(a.id)} t={t} /></span>
             </li>
           ))}
         </ul>

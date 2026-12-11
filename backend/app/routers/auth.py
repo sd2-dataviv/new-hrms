@@ -41,7 +41,7 @@ from app.schemas.auth import (
     RegisterStartRequest,
     TokenResponse,
 )
-from app.services import login_codes, login_security, mfa
+from app.services import login_codes, login_security, mfa, profile_photo
 from app.services.audit_service import (
     LOGIN,
     LOGIN_FAILED,
@@ -141,7 +141,9 @@ def _issue(db: Session, employee: Employee, request: Request | None = None, *,
     refresh, row = _new_session(db, employee, request, method)
     token = _access_token(employee, row.id)
     # Roadmap 18 D: a password-type sign-in with an email not verified yet is asked to verify it (not blocked)
-    if method in _ASK_VERIFY and employee.email and employee.has_email and not employee.email_verified_at:
+    from app.services.password_links import email_ready
+    if method in _ASK_VERIFY and employee.email and employee.has_email and not employee.email_verified_at \
+            and email_ready():                                    # no mail server: nothing to send the code
         extra = {"verify_email": True, **(extra or {})}
     log_action(
         db, LOGIN, employee.id,
@@ -787,6 +789,7 @@ def me(
         "mfa_methods": mfa.methods(db, current_user),
         "email_verified": bool(current_user.has_email and current_user.email_verified_at),
         "phone_verified": bool(current_user.phone and current_user.phone_verified_at),
+        "photo": profile_photo.version(current_user),
     }
 
 

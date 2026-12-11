@@ -90,8 +90,9 @@ def _day(d: date | None) -> str:
 def _person(e: Employee | None) -> dict | None:
     if e is None:
         return None
+    from app.services.profile_photo import version
     return {"id": e.id, "name": e.name, "employee_code": e.employee_code, "department": e.department,
-            "designation": e.designation}
+            "designation": e.designation, "photo": version(e)}
 
 
 def is_hr(user: Employee) -> bool:

@@ -390,3 +390,52 @@ def test_routes_approver_access_and_pay_hidden(db, w):
     cur = rt.current(w.ind.id, NEED, "entity", db=db, user=w.hr)
     assert cur["plan"]["id"] == p.id and len(cur["vs_actual"]["rows"]) == 1
     assert rt.current(w.ind.id, date(2027, 6, 1), "entity", db=db, user=w.hr)["plan"] is None
+
+
+def test_excel_numbers_never_break_the_import(db, w):
+    """Tester's round 3: "inf" in a month crashed the import (500); a fraction was cut silently; a sheet
+    formatted down to the last row was read to the end."""
+    from openpyxl import Workbook
+    import io
+    p = approved_plan(db, w, [welder_line(w)])
+    v2 = manpower.plan_revise(db, w.hr, p)
+    head = ["Department", "Site", "Designation", *[f"M{i}" for i in range(12)], "CTC a month per head", "Note"]
+
+    def sheet(*rows, blank_after=0):
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Plan"
+        ws.append(head)
+        for r in rows:
+            ws.append(r)
+        if blank_after:
+            ws.cell(row=blank_after, column=1).number_format = "0"      # formatted, empty
+            ws.cell(row=blank_after + 1, column=1, value=w.qa.name)    # far below the gap: not read
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    for bad in ("inf", "1e309", "nan", "-inf"):
+        e = err(manpower.import_xlsx, db, w.hr, v2, sheet([w.qa.name, "", "", bad, *[1] * 11, 100, ""]))
+        assert e.status_code == 422 and e.detail[0]["msg"] == f'Row 2, M0: "{bad}" is not a number', bad
+    e = err(manpower.import_xlsx, db, w.hr, v2, sheet([w.qa.name, "", "", 1.5, *[1] * 11, 100, ""]))
+    assert e.detail[0]["msg"] == "Row 2, M0: people are whole numbers, not 1.5"
+    e = err(manpower.import_xlsx, db, w.hr, v2, sheet([w.qa.name, "", "", *[1] * 12, "inf", ""]))
+    assert e.detail[0]["msg"] == 'Row 2, CTC a month per head: "inf" is not a number'
+    e = err(manpower.import_xlsx, db, w.hr, v2, sheet([w.qa.name, "", "", *[1] * 12, 9, ""], [w.qa.name, "", "", -1, *[1] * 11, 9, ""]))
+    assert e.detail[0]["msg"].startswith("Row 3: ") and e.detail[0]["loc"] == ["body", "file"]   # the sheet's row
+    ok = sheet([w.qa.name, "", "", "2", *[3] * 11, "25,000", ""], blank_after=600)
+    v2.updated_at = datetime(2020, 1, 1)
+    assert manpower.import_xlsx(db, w.hr, v2, ok) == {"lines": 1}
+    assert v2.lines[0].headcount[0] == 2 and v2.lines[0].ctc_monthly == 25000
+    assert v2.updated_at.year > 2020                                   # the page reloads the lines on this
+
+
+def test_the_import_address_reaches_the_import(db):
+    """2026-12-08: /plans/7/import was taken by /plans/{pid}/{action}, which read the Excel file as JSON (500)."""
+    from starlette.routing import Match
+    from app.routers.manpower import router
+    path = router.prefix + "/plans/7/import"
+    scope = {"type": "http", "method": "POST", "path": path, "root_path": ""}
+    first = next(r for r in router.routes if r.matches(scope)[0] == Match.FULL)
+    assert first.endpoint.__name__ == "import_plan"

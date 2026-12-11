@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
-import { fmtDay } from '../components/journeyCommon'
+import { fmtDay, fmtWhen } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError } from '../components/expenseCommon'
 import { useConsentStatus } from '../components/ConsentGate'
 
@@ -83,10 +83,13 @@ function PurposeRow({ p, record, version, onChanged }) {
   )
 }
 
-function DownloadMyData({ left }) {
+function DownloadMyData({ left, nextAt }) {
+  const qc = useQueryClient()
   const [error, setError] = useState('')
   const dl = useMutation({
-    mutationFn: () => api.get('/api/privacy/me/export', { responseType: 'blob' }),
+    // no automatic retry: each request counts against the 3 in 24 hours
+    mutationFn: () => api.get('/api/privacy/me/export', { responseType: 'blob', __noRetry: true }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['privacy-me'] }),
     onSuccess: (r) => {
       const cd = r.headers?.['content-disposition'] || ''
       const name = (cd.match(/filename="([^"]+)"/) || [])[1] || 'my-data.zip'
@@ -114,7 +117,9 @@ function DownloadMyData({ left }) {
       </button>
       <p className="text-xs text-slate-500" data-testid="pv-left">
         <Clock size={12} className="inline me-1" aria-hidden="true" />
-        {left === 0 ? 'You have used today’s downloads. Try again tomorrow.' : `${left ?? 3} left today`}
+        {left === 0
+          ? (nextAt ? `You have used your 3 downloads for 24 hours. The next one opens on ${fmtWhen(nextAt)}.` : 'You have used your 3 downloads for 24 hours.')
+          : `${left ?? 3} of 3 left in 24 hours`}
       </p>
       <FormError text={error} testid="pv-download-error" />
     </section>
@@ -159,7 +164,7 @@ export default function Privacy() {
           </>
         )}
       </section>
-      <DownloadMyData left={d.exports_left_today} />
+      <DownloadMyData left={d.exports_left_today} nextAt={d.next_export_at} />
       <p className="text-sm text-slate-600 flex flex-wrap items-center gap-2">
         Something wrong in your details?
         <Link to="/my-profile" className="btn-secondary min-h-11 sm:min-h-0"><UserCog size={15} aria-hidden="true" /> Ask to Change It in My Profile</Link>

@@ -31,7 +31,7 @@ test.afterAll(async () => {
   }
   for (const id of made.structures) await quiet(admin.put(`/api/salary/structures/${id}`, { data: { is_active: false } }))
   for (const [ctx, id] of made.objectives) await quiet(ctx.delete(`/api/okrs/${id}`))
-  for (const [ctx, id] of made.one) await quiet(ctx.post(`/api/one-on-ones/${id}/cancel`, { data: {} }))
+  for (const [ctx, id] of made.one) await quiet(ctx.post(`/api/one-on-ones/${id}/cancel`, { data: { reason: 'E2E clean-up' } }))
   for (const id of made.delegations) await quiet(admin.delete(`/api/workflow/delegations/${id}`))
   for (const id of made.field) await quiet(admin.put(`/api/field/staff/${id}`, { data: { enabled: false } }))
   for (const id of made.people) await quiet(admin.put(`/api/employees/${id}`, { data: { is_active: false } }))
@@ -318,30 +318,34 @@ test('BUG-11: DELETE /leaves/{id} and POST /leaves/{id}/withdraw withdraw your o
   const w = await worker()
   const me = await apiAs(w.creds)
   const day = new Date(new Date().getFullYear() + 1, 2 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 20))
-  const days = []
-  while (days.length < 3) {
-    if (![0, 6].includes(day.getDay())) days.push(iso(day))
-    day.setDate(day.getDate() + 1)
+  // each ask takes the next weekday; a holiday ("No working days") moves on to the day after
+  const ask = async () => {
+    for (let i = 0; i < 30; i++) {
+      while ([0, 6].includes(day.getDay())) day.setDate(day.getDate() + 1)
+      const d = iso(day)
+      day.setDate(day.getDate() + 1)
+      const r = await me.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: d, end_date: d, reason: `QA39 ${TAG}` } })
+      const body = await r.text()
+      if (r.status() === 400 && /No working days/i.test(body)) continue
+      expect(r.status(), body).toBe(201)
+      return JSON.parse(body).id
+    }
+    throw new Error('no working day found')
   }
-  const ask = async (d) => {
-    const r = await me.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: d, end_date: d, reason: `QA39 ${TAG}` } })
-    expect(r.status(), await r.text()).toBe(201)
-    return (await r.json()).id
-  }
-  const a = await ask(days[0])
+  const a = await ask()
   let r = await me.delete(`/api/leaves/${a}`)
   expect(r.status(), await r.text()).toBe(200)
   expect((await r.json()).status).toBe('cancelled')
-  const b = await ask(days[1])
+  const b = await ask()
   r = await me.post(`/api/leaves/${b}/withdraw`, { data: {} })
   expect(r.status(), await r.text()).toBe(200)
   expect((await r.json()).status).toBe('cancelled')
-  const c = await ask(days[2])
+  const c = await ask()
   r = await me.post(`/api/leaves/${c}/cancel`, { data: {} })
   expect(r.status(), await r.text()).toBe(200)
   // someone else's leave: not theirs to withdraw
   const bob = await apiAs('bob')
-  const d = await ask(days[2])
+  const d = await ask()
   expect((await bob.delete(`/api/leaves/${d}`)).status()).toBe(403)
   expect((await me.delete(`/api/leaves/${d}`)).status()).toBe(200)
   await bob.dispose()

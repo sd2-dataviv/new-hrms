@@ -190,3 +190,26 @@ def test_an_employee_offered_a_job_is_a_conversion(db):
     db.commit()
     db.refresh(c)
     assert not svc.is_conversion(c)
+
+
+def test_the_answer_day_never_runs_past_the_joining_day(db):
+    """Round 3 tester: joining 9 Dec, the offer said 'answer by 15 December'."""
+    from zoneinfo import ZoneInfo
+    hr, site, c = setup(db)
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    c.joining_date = today + timedelta(days=1)
+    db.commit()
+    o = svc.make_offer(db, c, hr, None, 7)
+    end = o.expires_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Asia/Kolkata"))
+    assert (end.date(), end.hour, end.minute) == (c.joining_date, 23, 59)          # the end of the joining day, at the site
+    assert c.joining_date.strftime("%d %B %Y") in o.html
+    c.joining_date = today + timedelta(days=30)
+    db.commit()
+    o = svc.make_offer(db, c, hr, None, 7)
+    end = o.expires_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Asia/Kolkata"))
+    assert end.date() == today + timedelta(days=7)
+    c.joining_date = today - timedelta(days=1)
+    db.commit()
+    with pytest.raises(HTTPException) as e:
+        svc.make_offer(db, c, hr, None, 7)
+    assert e.value.status_code == 409 and "has passed" in e.value.detail

@@ -1,7 +1,7 @@
 // Phase 8 A: bulk registration. HR checks a file (errors by row), imports the good
 // rows, downloads the one-time login sheet; a new worker signs in with their
 // employee code and must set their own password first.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, ensureDepartment } from './fixtures.js'
 import { readXlsx } from './xlsx.js'
 
 const TAG = Math.random().toString(36).slice(2, 6).toUpperCase()
@@ -11,7 +11,10 @@ let logins = {}
 
 test.describe.configure({ mode: 'serial' })
 
-test.beforeAll(async () => { admin = await apiAs('admin') })
+test.beforeAll(async () => {
+  admin = await apiAs('admin')
+  await ensureDepartment(admin, 'Fabrication')                 // a fresh company may not have it
+})
 
 test.afterAll(async () => {
   const all = await (await admin.get('/api/employees')).json()

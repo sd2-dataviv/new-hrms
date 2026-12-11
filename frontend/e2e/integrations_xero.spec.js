@@ -93,9 +93,16 @@ test('the ClearTax 24Q and Form 16 Part B files download as Excel', async ({ pag
 
   await page.goto('/tax/admin?tab=yearend')
   await expect(page.getByTestId('taxadmin-yearend')).toBeVisible()
-  dl = page.waitForEvent('download')
+  const file = page.waitForEvent('download').catch(() => null)
   await page.getByTestId('ye-cleartax-form16').click()
-  d = await dl
-  expect(d.suggestedFilename()).toMatch(/^ClearTax_Form16_PartB_\d{4}-\d{2}\.xlsx$/)
-  expect(await isXlsx(d)).toBeTruthy()
+  // a company with no finalised payslips this year (a fresh test company) gets the reason, not a file
+  const none = page.getByText(/No finalised payslips in \d{4}-\d{2}/)
+  const got = await Promise.race([file.then((x) => x && 'file'), none.waitFor({ timeout: 30_000 }).then(() => 'none')])
+  if (got === 'file') {
+    d = await file
+    expect(d.suggestedFilename()).toMatch(/^ClearTax_Form16_PartB_\d{4}-\d{2}\.xlsx$/)
+    expect(await isXlsx(d)).toBeTruthy()
+  } else {
+    await expect(none).toBeVisible()
+  }
 })

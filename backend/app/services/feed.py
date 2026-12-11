@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 from app.models.employee import Employee
 from app.models.feed import (POST_KINDS, REACTION_EMOJI, REACTIONS, Award, AwardNomination, FeedComment, FeedPost,
                              FeedReaction, PostRead)
+from app.services import profile_photo
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +74,8 @@ def is_hr(user: Employee | None) -> bool:
 
 
 def _emp(e: Employee | None) -> dict | None:
-    return {"id": e.id, "name": e.name, "employee_code": e.employee_code} if e else None
+    from app.services.profile_photo import version
+    return {"id": e.id, "name": e.name, "employee_code": e.employee_code, "photo": version(e)} if e else None
 
 
 def _clean_text(v, field: str, lo: int, hi: int, msg: str) -> str:
@@ -375,7 +377,8 @@ def _subject(p: FeedPost, ctx: People) -> dict | None:
         return None
     site = ctx.site(e)
     return {"id": e.id, "name": e.name, "employee_code": e.employee_code, "designation": e.designation,
-            "department": e.department, "site": ctx.loc_name.get(site) if site else None}
+            "department": e.department, "site": ctx.loc_name.get(site) if site else None,
+            "photo": profile_photo.version(e)}
 
 
 def post_views(db: Session, user: Employee, posts: list[FeedPost], ctx: People | None = None,

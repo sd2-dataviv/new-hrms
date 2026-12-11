@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import api from '../services/api'
 import { fmtDay } from './journeyCommon'
+import { FeedbackKind } from './okrCommon'
 
 /* Phase 15 B: what the performance screens share (pages/Performance.jsx, ReviewCycle.jsx, ReviewForm.jsx, PipPage.jsx,
  * components/PastRatings.jsx). The server decides who sees what; these only show it. */
@@ -255,6 +256,26 @@ export function DataPanel({ data, worker, title = 'The Facts of the Period' }) {
           </span>
         )}
       </div>
+      {(data.feedback?.items || []).length > 0 && (
+        <details className="rounded-lg border border-slate-200" data-testid="perf-panel-feedback-list">
+          <summary className="cursor-pointer px-3 min-h-11 flex items-center text-sm font-medium text-slate-800">
+            Read the Feedback ({data.feedback.items.length}{data.feedback.items.length >= 100 ? ', the latest' : ''})
+          </summary>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {data.feedback.items.map((f) => (
+              <li key={f.id} className="px-3 py-2 space-y-0.5" data-testid={`perf-feedback-${f.id}`}>
+                <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2">
+                  <FeedbackKind kind={f.kind} />
+                  <span className="font-medium text-slate-700">{f.from?.name || 'Someone who left'}</span>
+                  {f.value_tag && <span>· {f.value_tag}</span>}
+                  <span>· {fmtDay(f.at)}</span>
+                </p>
+                <p className="text-sm text-slate-800 whitespace-pre-line break-words" dir="auto">{f.text}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   )
 }

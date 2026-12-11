@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
 from app.models.profile_change import GROUPS, ProfileChangeRequest
-from app.services import field_security
+from app.services import field_security, profile_photo
 
 FILES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "stored_documents", "profile")
 MAX_FILE = 8 * 1024 * 1024
@@ -105,6 +105,8 @@ def _clean(db: Session, emp: Employee, group: str, v: dict) -> dict:
             raise _err("line", "House, street and area")
         if len(out["city"]) < 2:
             raise _err("city", "The city or town")
+        if _country(db, emp) == "IN":
+            out["pin"] = re.sub(r"\s", "", out["pin"])           # "411 001" is the same PIN
         if _country(db, emp) == "IN" and not re.fullmatch(r"\d{6}", out["pin"]):
             raise _err("pin", "PIN code: 6 digits")
         return {k: x for k, x in out.items() if x}
@@ -344,7 +346,8 @@ def my_profile(db: Session, emp: Employee) -> dict:
                          "board_hidden": bool(emp.board_hidden),
                          # roadmap 18 D: "Verify my email / phone" on My profile
                          "email_verified": bool(emp.has_email and emp.email_verified_at),
-                         "phone_verified": bool(emp.phone and emp.phone_verified_at)},
+                         "phone_verified": bool(emp.phone and emp.phone_verified_at),
+                         "photo": profile_photo.version(emp)},
             "country": _country(db, emp),
             "current": {g: current(db, emp, g) for g in GROUPS},
             "requests": [request_view(r, emp) for r in pending],
@@ -367,7 +370,7 @@ def _card(e: Employee, viewer: Employee, managers: dict, sites: dict | None = No
             "email": e.email if e.has_email else None,
             "phone": e.phone if (hr or e.directory_show_phone or e.id == viewer.id
                                  or field_security.manager_sees_phone(viewer, e)) else None,
-            "initials": "".join(p[0] for p in (e.name or "?").split()[:2]).upper()}
+            "initials": "".join(p[0] for p in (e.name or "?").split()[:2]).upper(), "photo": profile_photo.version(e)}
 
 
 def directory(db: Session, viewer: Employee, q: str | None = None, department: str | None = None,

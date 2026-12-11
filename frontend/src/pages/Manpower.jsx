@@ -10,7 +10,7 @@ import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { Modal } from '../components/salaryCommon'
-import { FormError, blobError, splitErrors } from '../components/expenseCommon'
+import { FormError, blobError, splitErrors, problemMessages } from '../components/expenseCommon'
 import { checkField, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 import { FieldError } from '../components/journeyCommon'
 import { fmtDay } from '../components/journeyCommon'
@@ -60,7 +60,11 @@ function PlanGrid({ plan, look, onSaved }) {
   const upload = useMutation({
     mutationFn: (file) => { const f = new FormData(); f.append('file', file); return api.post(`/api/manpower/plans/${plan.id}/import`, f).then((r) => r.data) },
     onSuccess: (r) => { toast.success(`${r.lines} line(s) read from the sheet`); onSaved() },
-    onError: (e) => { const t = errorText(e, 'Could not read the sheet'); setFormErr(t); toast.error(t) },
+    onError: (e) => {         // the sheet's own rows, without the field's name in front
+      const all = problemMessages(e, 'Could not read the sheet')
+      const t = all.slice(0, 5).join(' · ') + (all.length > 5 ? ` (and ${all.length - 5} more)` : '')
+      setFormErr(t); toast.error(t)
+    },
   })
   const download = async () => {
     try {

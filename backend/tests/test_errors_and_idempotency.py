@@ -235,3 +235,12 @@ def test_nan_and_infinity_in_json_are_a_422_with_the_field():
     ok = c.post("/api/pay", content=b'{"note": "NaN is a word here", "n": 1.5}', headers=hdr)
     assert ok.status_code == 200 and ok.json()["body"]["n"] == 1.5
     assert c.post("/api/pay", content=b'{"bad json', headers=hdr).status_code == 422
+
+
+def test_an_unexpected_error_is_answered_inside_the_app(monkeypatch):
+    """It never goes on up to the server, which dropped the connection (other calls through a proxy failed)."""
+    from app.services import monitoring
+    monkeypatch.setattr(monitoring, "server_error", lambda *a, **k: None)
+    app, _ = make_app()
+    r = TestClient(app).get("/api/boom")                 # raise_server_exceptions is on: nothing is raised
+    assert r.status_code == 500 and r.json()["code"] == "internal_error" and r.headers["x-request-id"]

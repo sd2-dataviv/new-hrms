@@ -222,6 +222,52 @@ def known_db_error(exc: Exception) -> tuple[int, str, str] | None:
     return None
 
 
+async def unexpected(request: Request, exc: Exception):
+    rid = _rid(request)
+    known = known_db_error(exc)
+    if known and known[0] < 500:
+        log.warning("%s on %s %s [request %s]: %s", known[1], request.method, request.url.path, rid,
+                    type(exc).__name__)
+        return problem(request, known[0], known[2], known[1])
+    log.exception("Unhandled error on %s %s [request %s]", request.method, request.url.path, rid)
+    try:        # Go-live Stage 4: recorded and alerted (throttled); only the path, the reference, the error type
+        from app.services import monitoring
+        monitoring.server_error(request.url.path, rid, exc)
+    except Exception:  # noqa: BLE001
+        pass
+    if known:
+        return problem(request, known[0], known[2], known[1], headers={"Retry-After": "5"})
+    return problem(request, 500, "Something went wrong on our side. Please try again; if it keeps happening, "
+                                 f"tell HR support the reference {rid}.", "internal_error")
+
+
+class CatchAll:
+    """An unexpected error answered inside the app. Starlette's own 500 handler raises the error again after
+    answering, and the server then drops the connection: other calls sharing it (through nginx, Cloudflare)
+    failed too ("the origin returned an invalid or incomplete response")."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def watch(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+        try:
+            await self.app(scope, receive, watch)
+        except Exception as exc:  # noqa: BLE001
+            if started:                                    # half an answer sent: nothing better to do
+                raise
+            resp = await unexpected(Request(scope, receive), exc)
+            await resp(scope, receive, send)
+
+
 def install(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
@@ -238,24 +284,8 @@ def install(app: FastAPI) -> None:
         items = [{k: v for k, v in e.items() if k != "input"} if isinstance(e, dict) else e for e in exc.errors()]
         return problem(request, 422, jsonable_encoder(items), "validation_error", errors=_field_errors(exc))
 
-    @app.exception_handler(Exception)
-    async def unexpected(request: Request, exc: Exception):
-        rid = _rid(request)
-        known = known_db_error(exc)
-        if known and known[0] < 500:
-            log.warning("%s on %s %s [request %s]: %s", known[1], request.method, request.url.path, rid,
-                        type(exc).__name__)
-            return problem(request, known[0], known[2], known[1])
-        log.exception("Unhandled error on %s %s [request %s]", request.method, request.url.path, rid)
-        try:        # Go-live Stage 4: recorded and alerted (throttled); only the path, the reference, the error type
-            from app.services import monitoring
-            monitoring.server_error(request.url.path, rid, exc)
-        except Exception:  # noqa: BLE001
-            pass
-        if known:
-            return problem(request, known[0], known[2], known[1], headers={"Retry-After": "5"})
-        return problem(request, 500, "Something went wrong on our side. Please try again; if it keeps happening, "
-                                     f"tell HR support the reference {rid}.", "internal_error")
+    app.add_exception_handler(Exception, unexpected)       # what CatchAll can't answer (a middleware's own error)
+    app.add_middleware(CatchAll)                           # installed first: the innermost, next to the routes
 
 
 def rate_limited(request: Request, exc) -> JSONResponse:

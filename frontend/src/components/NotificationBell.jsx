@@ -2,7 +2,9 @@ import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, CalendarDays, ClipboardList, FileText, MapPin, Megaphone, Wallet } from 'lucide-react'
+import toast from 'react-hot-toast'
 import api from '../services/api'
+import { errorText } from '../services/errors'
 import { useI18n } from '../i18n'
 
 const categoryIcon = {
@@ -45,20 +47,38 @@ export default function NotificationBell() {
     enabled: open,
   })
 
-  const markRead = useMutation({
-    mutationFn: (id) => api.post(`/api/notifications/me/${id}/read`),
-    onSuccess: () => {
+  // Round 3 tester: "Mark all read" looked dead until the server answered (a second click "worked").
+  // The list and the badge change at once; on an error they come back and say so.
+  const optimistic = (readOne) => async () => {
+    await Promise.all([qc.cancelQueries({ queryKey: ['notif-count'] }), qc.cancelQueries({ queryKey: ['notif-feed'] })])
+    const before = { count: qc.getQueryData(['notif-count']), feed: qc.getQueryData(['notif-feed']) }
+    const hit = (n) => !n.is_read && (readOne == null || n.id === readOne)
+    const gone = (before.feed?.notifications || []).filter(hit).length
+    qc.setQueryData(['notif-feed'], (f) => f && { ...f, notifications: f.notifications.map((n) => (hit(n) ? { ...n, is_read: true } : n)) })
+    qc.setQueryData(['notif-count'], (c) => c && { ...c, unread_count: readOne == null ? 0 : Math.max(0, c.unread_count - (gone || 1)) })
+    return before
+  }
+  const settle = {
+    onError: (e, _v, before) => {
+      if (before) { qc.setQueryData(['notif-count'], before.count); qc.setQueryData(['notif-feed'], before.feed) }
+      toast.error(errorText(e, t('common.error')))
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['notif-count'] })
       qc.invalidateQueries({ queryKey: ['notif-feed'] })
     },
+  }
+
+  const markRead = useMutation({
+    mutationFn: (id) => api.post(`/api/notifications/me/${id}/read`),
+    onMutate: (id) => optimistic(id)(),
+    ...settle,
   })
 
   const markAll = useMutation({
     mutationFn: () => api.post('/api/notifications/me/read-all'),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['notif-count'] })
-      qc.invalidateQueries({ queryKey: ['notif-feed'] })
-    },
+    onMutate: optimistic(null),
+    ...settle,
   })
 
   // Close on outside click.
@@ -105,8 +125,11 @@ export default function NotificationBell() {
             <h3 className="text-sm font-semibold text-slate-800">{t('bell.title')}</h3>
             {unread > 0 && (
               <button
+                type="button"
                 onClick={() => markAll.mutate()}
-                className="text-xs text-brand-600 hover:text-brand-700 font-medium"
+                disabled={markAll.isPending}
+                className="text-xs text-brand-600 hover:text-brand-700 font-medium disabled:opacity-60"
+                data-testid="bell-mark-all"
               >
                 {t('bell.mark_all')}
               </button>

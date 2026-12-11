@@ -294,16 +294,31 @@ def render_offer(db: Session, c: Candidate, t: dict, note: str | None, accept_by
     return document_service.render_html(letter_template(c), ctx)
 
 
+def offer_deadline(db: Session, c: Candidate, days: int):
+    """The last day to answer, and its end at the site (naive UTC). Never after the joining day."""
+    from zoneinfo import ZoneInfo
+    from app.services.recruit_interviews import tz_of
+    tz = ZoneInfo(tz_of(db, c.location_id))
+    today = datetime.now(tz).date()
+    if c.joining_date and c.joining_date < today:
+        raise HTTPException(409, f"The joining day ({c.joining_date:%d %b %Y}) has passed: change it, then make the offer")
+    last = today + timedelta(days=days)
+    if c.joining_date and last > c.joining_date:
+        last = c.joining_date
+    end = datetime.combine(last, datetime.max.time().replace(second=0, microsecond=0), tzinfo=tz)
+    return last, end.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+
+
 def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days: int) -> Offer:
     if c.status not in ("selected", "offered", "declined", "expired"):
         raise HTTPException(409, f"{c.name} is {c.status}: an offer can't be made now")
     for o in c.offers:
         if o.status in ("draft", "sent") and (o.kind or "offer") == "offer":
             o.status = "withdrawn"
+    last, expires = offer_deadline(db, c, days)
     _revoke_links(db, c, "offer")
     t = terms_of(db, c)
-    expires = datetime.utcnow() + timedelta(days=days)
-    html = render_offer(db, c, t, note, accept_by=expires.strftime("%d %B %Y"))
+    html = render_offer(db, c, t, note, accept_by=last.strftime("%d %B %Y"))
     o = Offer(candidate=c, kind="offer", version=len([x for x in c.offers if (x.kind or "offer") == "offer"]) + 1,
               status="draft", terms=t, html=html, html_sha256=sha(html),
               note=note, expires_at=expires, created_by=user.id)

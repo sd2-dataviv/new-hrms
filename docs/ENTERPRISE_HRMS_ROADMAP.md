@@ -8676,3 +8676,87 @@ Payroll or Auditor). Migration `e3b5d7f9a1c2`.
   daily job (07:05) sends the reminders, alerts HR at 80 days of suspension, and closes a case once its appeal window
   has passed.
 - The register can be downloaded as Excel. HR sets the company's own limits under Rules.
+
+## 44. My Profile: tested in the browser, a profile photo with the camera, the page in 10 languages (2026-12-10)
+
+Every My Profile scenario was tested in Chrome on the test stack. The fixes:
+- No mail server: the email code is refused (409) and no "verify your email" banner shows.
+- HR's own change request shows "another HR person approves it", with no Approve or Reject.
+- Toasts name the field ("Their mobile number: ..."), never its key.
+- An Indian PIN with a space ("411 038") is accepted.
+- Title Case labels, and the reject hint fits the request (bank, name, address, phone).
+
+The profile photo (approved with the defaults):
+- "Take a Photo" opens the front camera: a phone's own camera app (`capture="user"`), a computer's camera
+  in the page. "Choose a File" also works. The photo is fitted into a circle (drag, zoom, arrow keys) and sent as a
+  512 px JPEG.
+- The server checks the photo, turns it upright, cuts it square (512 px at most) and saves it again without EXIF, so
+  no location or device is kept. It is encrypted at rest. A new photo deletes the old one.
+- No HR approval is needed. HR can take a wrong photo down from the Directory, and the person is told.
+- Colleagues see active people's photos: in the header, the menu, the Directory, the Org Chart, the feed, awards,
+  feedback and 1:1s. A leaver's photo is seen only by HR and the person.
+- It is not used for face attendance, which keeps its own enrolment.
+- The photo is in the person's data export. It is deleted when a leaver is anonymised.
+- The migration is f4a6c8e0b2d4, which adds employees.photo_path and employees.photo_at.
+
+My Profile is now in all 10 languages: its own texts and the server messages it can show. The translations are to be
+checked by a native speaker.
+
+Manpower import, from the round 3 tester's screenshots (POST /manpower/plans/7/import gave 500, then Cloudflare's
+"invalid or incomplete response"):
+- The 2026-12-08 500s were UnicodeDecodeError: /plans/{pid}/{action} took the import address and read the Excel
+  file as JSON. That was fixed on 2026-12-09 (41b0d56); a test now keeps the import route first.
+- Still live and fixed now: "inf" or 1e309 in a cell gave a 500. A fraction (1.5 people) was cut to 1 without a word.
+  A sheet formatted down to the last row was read to the end. Messages now name the row, the column and the value.
+- After any 500 the server dropped the connection, so the other requests on it failed too (the Cloudflare screen).
+  Unexpected errors are now answered inside the app (CatchAll in core/errors.py) and the connection stays open.
+- The import ran on the server's event loop and froze every other request while it read. It now runs in a thread.
+- After an import the page showed no lines until a reload: lines alone didn't change the plan's updated_at.
+- Other Excel/CSV uploads (imports, pay inputs, contract labour, biometric logs, risks) still read on the event loop.
+
+Round 3 tester, second batch (2026-12-10):
+- Cancelling a 1:1 needs a reason. The other person is told it, and the 1:1 shows who cancelled it, when and why.
+  Migration b7d9f1a3c5e6 adds one_on_ones.cancel_reason, cancelled_by and cancelled_at.
+- "Mark All Read" in the bell changes the list and the badge at once. An error puts them back and says so. Before,
+  nothing moved until the server answered, so a first click looked lost.
+- People without team rights see Exits in the menu. It opens their own resignation (/my-exit).
+- A review's data panel lists every feedback message in the period, with the sender, kind and date (up to 100).
+  Before, it showed only the counts.
+- Download My Data: the 3 downloads are counted over a rolling 24 hours. The page says when the next one opens
+  instead of "tomorrow". The download is never retried on its own, since every try counts, and the count refreshes
+  after a download.
+- An offer's answer-by day never runs past the joining day. It ends at 23:59 at the site. An offer can't be made
+  once the joining day has passed. HR's link box shows the real end time.
+- "Take a Photo" opens the camera in the page on every device, phones too: the front lens first, with a Switch Camera
+  button. Before, a phone got the file input with `capture`, which many Android browsers and in-app browsers (a link
+  opened from WhatsApp) show as a gallery or a "Files / Camera" chooser. A phone falls back to its camera app only
+  when the page can't open the camera (no https, an old browser, access blocked).
+
+Full test round, 2026-12-10 (hrms-runs, reset to the 5195 baseline of 11:16):
+- First pass: unit 2395 passed. Playwright on desktop: 688 passed, 17 failed, 19 did not run. On a phone: 12 passed.
+  No server error (500) was recorded during the run.
+- Seven leave tests failed only because the fresh baseline has no 2027 holidays: leave in January 2027 is refused
+  by design until HR adds them. 5195 has none either, so testers asking for January leave get the same answer.
+- Fixed in the app:
+  - The payout 2-step code form showed before the 2-step methods loaded, then flipped to "set up 2-step".
+  - The header title came from the URL's first part: /tax/admin said "My Tax" and the bulk import page said
+    "Employees". It now comes from the page, with "Employee Profile" and "Bulk Import" in all 10 languages.
+- Fixed in the tests:
+  - The 43 B discipline spec suspended Alice for the day, which blocked later specs. It now has a person of its own.
+  - shifts.spec now sends replace when it overwrites Alice's times.
+  - bulk_import makes its department.
+  - The Form 16 test accepts "no finalised payslips" on a company without payroll.
+- Still open, outside the code: the AI server (ollama.datavivservers.in) did not answer (SSL error), so the AI
+  settings test and resume parsing failed.
+- Final pass (fresh reset, 2027 holidays added on hrms-runs only): desktop 709 passed, 6 failed, 2 skipped,
+  8 did not run; phone 12 passed. The 6:
+  - 4 need the AI server. It still times out from this machine (host and containers), so they can't pass here.
+    AI answers and resume reading on 5195 are down for testers until it is back.
+  - BUG-11 (leave withdraw) picked a random 2027 weekday that was a holiday. Each leave now takes the next free
+    weekday.
+  - The Salary Change report test wanted rows for 2026-11. A fresh company has no payroll then, and the page says
+    "Nothing to check". The test accepts either.
+  - Both reruns: 28 passed. 5195 got the new frontend (payout form, header titles) the same day.
+- 2026-12-11 10:55: §43 and §44 on 5185 (encrypted backup hrms-backups/5185/hrms-20261211-105446; migrations
+  f2a4c6e8b0d3 -> b7d9f1a3c5e6 ran as hrms_app). Health: database, jobs, disk and backup ok; "degraded" comes only
+  from the external face model, as before.

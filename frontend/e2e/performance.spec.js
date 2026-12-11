@@ -8,7 +8,7 @@ const DEPT = `Perf Line ${TAG}`
 const WORKER_KEYS = ['attendance', 'skill', 'safety', 'quality', 'teamwork']
 const iso = (d) => d.toISOString().slice(0, 10)
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d) }
-let admin, mgrCreds, workerCreds, mgr, worker, cycleId, formId
+let admin, mgrCreds, workerCreds, mgr, worker, workerId, cycleId, formId
 const made = []
 
 test.describe.configure({ mode: 'serial' })
@@ -39,8 +39,8 @@ test.beforeAll(async () => {
   mgrCreds = { email: `perf.mgr.${TAG}@company.com`, password: 'Welcome@123' }
   workerCreds = { email: `perf.worker.${TAG}@company.com`, password: 'Welcome@123' }
   const m = await person({ name: `Perf Manager ${TAG}`, email: mgrCreds.email, role: 'manager' })
-  await person({ name: `Perf Worker ${TAG}`, email: workerCreds.email, role: 'employee', pay_basis: 'daily', pay_rate: 700,
-    reporting_manager_id: m.id })
+  workerId = (await person({ name: `Perf Worker ${TAG}`, email: workerCreds.email, role: 'employee', pay_basis: 'daily', pay_rate: 700,
+    reporting_manager_id: m.id })).id
   mgr = await apiAs(mgrCreds)
   worker = await apiAs(workerCreds)
 })
@@ -86,6 +86,10 @@ test('HR launches a small cycle (one department)', async () => {
   const me = await (await worker.get('/api/performance/me')).json()
   formId = me.forms.find((f) => f.cycle.id === cycleId).id
   expect(me.forms.find((f) => f.id === formId).worker).toBe(true)
+  for (const [who, kind, text] of [[admin, 'praise', `Steady hands on the press ${TAG}`], [mgr, 'suggestion', `Log the downtime as it happens ${TAG}`]]) {
+    const f = await who.post('/api/feedback', { data: { to_id: workerId, kind, text, is_public: false } })
+    expect(f.status(), await f.text()).toBe(201)
+  }
 })
 
 test('on a phone: the worker does the self review', async ({ browser }) => {
@@ -114,6 +118,13 @@ test('the manager reviews on the screen', async ({ page, loginAs }) => {
   await page.getByTestId(`perf-team-${formId}`).click()
   await expect(page.getByTestId('rf-self')).toBeVisible()                // their self review, read only
   await expect(page.getByTestId('perf-data')).toBeVisible()
+  const list = page.getByTestId('perf-panel-feedback-list')                // round 3: every message, not just the counts
+  await list.locator('summary').click()
+  await expect(list).toContainText(`Steady hands on the press ${TAG}`)
+  await expect(list).toContainText(`Log the downtime as it happens ${TAG}`)
+  await expect(list).toContainText(`Perf Manager ${TAG}`)
+  await list.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: test.info().outputPath('review-feedback.png') })
   await page.getByTestId('mgr-send').click()
   await expect(page.locator('#mgr-r-attendance-error')).toBeVisible()
   for (const k of WORKER_KEYS) await page.getByTestId(`mgr-r-${k}-3`).click()

@@ -5,7 +5,7 @@ import { test, expect, apiAs, apiLogin } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const PRIVATE = `Ready for shift lead ${TAG}`
-let admin, boss, worker, peer, bossApi, workerApi, company
+let admin, boss, worker, peer, bossApi, workerApi, company, nextId
 
 test.describe.configure({ mode: 'serial' })
 
@@ -158,4 +158,30 @@ test('a 1:1 with a private note: the report never sees it', async ({ browser, pa
 
   const done = await (await bossApi.post(`/api/one-on-ones/${one.id}/complete`)).json()
   expect(done.next_id).toBeTruthy()                                            // weekly: the next one is booked
+  nextId = done.next_id
+})
+
+test('round 3: a 1:1 is cancelled only with a reason; the manager reads it and marks it read in one click', async ({ page, loginAs }) => {
+  expect((await workerApi.post(`/api/one-on-ones/${nextId}/cancel`, { data: {} })).status()).toBe(422)
+  await loginAs(worker.creds, `/one-on-ones/${nextId}`)
+  await expect(page.getByRole('link', { name: 'Exits' })).toHaveAttribute('href', '/my-exit')   // an employee resigns from the menu
+  await page.getByTestId('o3-cancel').click()
+  await page.getByTestId('o3-cancel-yes').click()
+  await expect(page.locator('#o3-cancel-reason-error')).toContainText('Say why')
+  await expect(page.getByTestId('o3-status')).not.toContainText(/cancel/i)
+  await page.getByTestId('o3-cancel-reason').fill(`On leave that week ${TAG}`)
+  await page.getByTestId('o3-cancel-yes').click()
+  await expect(page.getByText('Cancelled. The next one is booked.')).toBeVisible()
+  await page.goto(`/one-on-ones/${nextId}`)
+  await expect(page.getByTestId('o3-cancelled')).toContainText(`On leave that week ${TAG}`)
+
+  await loginAs(boss.creds, '/dashboard')
+  await expect(page.getByRole('link', { name: 'Exits' })).toHaveAttribute('href', '/exits')     // a manager: the team's exits
+  const bell = page.getByRole('button', { name: /^Notifications, \d+ unread/ }).first()
+  await bell.click()
+  await expect(page.getByText(`Reason: On leave that week ${TAG}`).first()).toBeVisible()
+  await page.route('**/api/notifications/me/read-all', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue() })
+  await page.getByTestId('bell-mark-all').click()
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true }).first()).toBeVisible({ timeout: 1000 })   // at once, before the server answers
+  await expect.poll(async () => (await (await bossApi.get('/api/notifications/me/unread-count')).json()).unread_count).toBe(0)
 })

@@ -295,7 +295,7 @@ function Who({ item }) {
   if (s && item.kind !== 'announcement' && item.kind !== 'survey_result') {
     return (
       <div className="flex items-center gap-2 min-w-0">
-        <Avatar name={s.name} size="sm" />
+        <Avatar name={s.name} id={s.employee_id ?? s.id} photo={s.photo} size="sm" />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-slate-900 truncate">{s.name}</p>
           <p className="text-xs text-slate-500 truncate">{[s.designation, s.department, s.site].filter(Boolean).join(' · ')}</p>

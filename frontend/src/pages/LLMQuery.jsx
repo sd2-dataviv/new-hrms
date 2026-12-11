@@ -13,6 +13,7 @@ import { refreshAccessToken } from '../services/api'
 import { initials } from '../components/Sidebar'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
+import UserPhoto from '../components/UserPhoto'
 
 const SUGGESTIONS = [
   { title: 'Attrition risk',   prompt: 'Show the attrition risk for all employees' },
@@ -512,9 +513,9 @@ export default function LLMQuery() {
                     <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-brand-600 px-4 py-2.5 text-sm text-white whitespace-pre-wrap break-words">
                       {msg.text}
                     </div>
-                    <div className="hidden sm:flex h-8 w-8 shrink-0 rounded-full bg-slate-200 text-slate-700 items-center justify-center text-xs font-semibold">
+                    <UserPhoto user={user} className="hidden sm:flex h-8 w-8 shrink-0 rounded-full bg-slate-200 text-slate-700 items-center justify-center text-xs font-semibold">
                       {initials(user?.name)}
-                    </div>
+                    </UserPhoto>
                   </div>
                 ) : (
                   <div key={i} className="flex gap-3">

@@ -10,6 +10,7 @@ import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { splitErrors } from '../components/expenseCommon'
 import { FileButton } from '../components/vaultCommon'
 import { valueText, RequestStatus, useProfileRefresh } from '../components/profileCommon'
+import { useAuth } from '../context/AuthContext'
 import EmptyState from '../components/EmptyState'
 import { checkField, focusFirstError, confirmDiscard } from '../services/validate'
 
@@ -42,7 +43,7 @@ function Reject({ r, onDone }) {
     <form onSubmit={submit} noValidate className="space-y-2" data-testid={`pc-reject-form-${r.id}`}>
       <label htmlFor={id} className="label label-req">Why not? They see this</label>
       <input id={id} className="input min-h-11 sm:min-h-0" value={reason} maxLength={300} disabled={save.isPending} autoFocus
-        onChange={(e) => { setReason(e.target.value); setErr('') }} placeholder="e.g. The cheque photo is blurred" {...errProps(id, err)} />
+        onChange={(e) => { setReason(e.target.value); setErr('') }} placeholder={HINT[r.group] || 'e.g. The proof does not match'} {...errProps(id, err)} />
       <FieldError id={`${id}-error`} text={err} />
       <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => confirmDiscard(!!reason.trim()) && onDone()} disabled={save.isPending}>Back</button>
@@ -55,10 +56,15 @@ function Reject({ r, onDone }) {
   )
 }
 
+const HINT = { bank: 'e.g. The cheque photo is blurred', name: 'e.g. The name does not match the ID proof',
+  address: 'e.g. The PIN code does not match the city', phone: 'e.g. This number is not reachable' }
+
 function Row({ r, decided }) {
   const refresh = useProfileRefresh()
   const [rejecting, setRejecting] = useState(false)
+  const { user } = useAuth()
   const e = r.employee || {}
+  const own = user?.id != null && e.id === user.id
   const approve = useMutation({
     mutationFn: () => api.post(`/api/profile/requests/${r.id}/approve`).then((x) => x.data),
     onSuccess: () => { toast.success(`${r.label} changed for ${e.name || 'them'}`); refresh() },
@@ -96,7 +102,10 @@ function Row({ r, decided }) {
       ) : ['name', 'bank'].includes(r.group) ? (
         <p className="text-xs text-amber-800 flex items-center gap-1.5"><ShieldAlert size={13} aria-hidden="true" /> No proof attached</p>
       ) : null}
-      {!decided && (rejecting ? <Reject r={r} onDone={() => setRejecting(false)} /> : (
+      {!decided && own && (
+        <p className="text-xs text-slate-500" data-testid={`pc-own-${r.id}`}>Your own change: another HR person approves it.</p>
+      )}
+      {!decided && !own && (rejecting ? <Reject r={r} onDone={() => setRejecting(false)} /> : (
         <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
           <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" onClick={() => setRejecting(true)}
             disabled={approve.isPending} data-testid={`pc-reject-${r.id}`} aria-label={`Reject the ${r.label.toLowerCase()} change of ${e.name || ''}`}>
@@ -111,6 +120,7 @@ function Row({ r, decided }) {
     </li>
   )
 }
+
 
 export default function ProfileChanges() {
   const [params, setParams] = useSearchParams()
@@ -140,7 +150,7 @@ export default function ProfileChanges() {
       ) : !rows.length ? (
         <div className="card">
           <EmptyState icon={CheckCircle2} testid="pc-empty" title={tab === 'pending' ? 'Nothing to Approve' : 'No Decided Requests Yet'}
-            text="People ask from My profile → Ask to change. Their requests show here." />
+            text="People ask from My Profile → Ask to Change. Their requests show here." />
         </div>
       ) : (
         <ul className="space-y-3" data-testid="pc-list">{rows.map((r) => <Row key={r.id} r={r} decided={tab === 'decided'} />)}</ul>

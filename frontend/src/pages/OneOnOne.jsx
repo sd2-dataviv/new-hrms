@@ -9,7 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
-import { FieldError, errProps } from '../components/journeyCommon'
+import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { splitErrors } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
 import { checkField, todayISO } from '../services/validate'
@@ -144,6 +144,58 @@ function NotesBox({ o, privateNotes }) {
   )
 }
 
+// round 3 tester: a cancel says why; the other person is told
+function CancelForm({ o, onDone }) {
+  const navigate = useNavigate()
+  const refresh = useRefresh('o3')
+  const [reason, setReason] = useState('')
+  const [endSeries, setEndSeries] = useState(false)
+  const [err, setErr] = useState('')
+  const series = o.i_am === 'manager' && o.cadence !== 'none'
+  const cancel = useMutation({
+    mutationFn: () => api.post(`/api/one-on-ones/${o.id}/cancel`, { reason: reason.trim(), end_series: series && endSeries }).then((r) => r.data),
+    onSuccess: (r) => {
+      refresh()
+      onDone()
+      if (r.next_id) { toast.success('Cancelled. The next one is booked.'); navigate(`/one-on-ones/${r.next_id}`) } else toast.success('Cancelled')
+    },
+    onError: (e) => {
+      const x = splitErrors(e, ['reason'], 'Could not cancel it')
+      setErr(x.fields.reason || x.text)
+      toast.error(x.toast)
+      setTimeout(() => document.getElementById('o3-cancel-reason')?.focus(), 0)
+    },
+  })
+  return (
+    <form onSubmit={(e) => {
+      e.preventDefault()
+      const m = checkField(reason, { required: true, min: 3, max: 300, requiredText: `Say why: ${o.with?.name || 'the other person'} is told` })
+      if (m) { setErr(m); document.getElementById('o3-cancel-reason')?.focus(); return }
+      cancel.mutate()
+    }} noValidate className="rounded-lg border border-red-200 bg-red-50/40 p-3 space-y-2" data-testid="o3-cancel-form">
+      <div>
+        <label htmlFor="o3-cancel-reason" className="label label-req">Why Cancel It?</label>
+        <textarea id="o3-cancel-reason" className="input" rows={2} maxLength={300} dir="auto" value={reason} data-testid="o3-cancel-reason"
+          placeholder="e.g. On leave that week" onChange={(e) => { setReason(e.target.value); setErr('') }} {...errProps('o3-cancel-reason', err)} />
+        <FieldError id="o3-cancel-reason-error" text={err} />
+      </div>
+      {series && (
+        <label className="flex items-start gap-2 text-sm text-slate-700 min-h-11">
+          <input type="checkbox" className="h-5 w-5 mt-0.5 rounded border-slate-300" checked={endSeries} onChange={(e) => setEndSeries(e.target.checked)}
+            data-testid="o3-cancel-series" />
+          <span>Stop the series too: no more 1:1s. Leave it unticked to book the next one.</span>
+        </label>
+      )}
+      <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onDone}>Back</button>
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center bg-red-600 hover:bg-red-700" disabled={cancel.isPending} data-testid="o3-cancel-yes">
+          {cancel.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />} {cancel.isPending ? 'Cancelling…' : 'Cancel the 1:1'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function Reschedule({ o, onDone }) {
   const refresh = useRefresh('o3')
   const [date, setDate] = useState(String(o.scheduled_at).slice(0, 10))
@@ -202,9 +254,9 @@ export default function OneOnOne() {
   const { id } = useParams()
   const navigate = useNavigate()
   const refresh = useRefresh('o3')
-  const [moving, setMoving] = useState(false)
+  const [mode, setMode] = useState(null)        // 'move' | 'cancel'
   const q = useQuery({ queryKey: ['one-on-one', id], queryFn: () => api.get(`/api/one-on-ones/${id}`).then((r) => r.data) })
-  useEffect(() => setMoving(false), [id])
+  useEffect(() => setMode(null), [id])
   const complete = useMutation({
     mutationFn: () => api.post(`/api/one-on-ones/${id}/complete`).then((r) => r.data),
     onSuccess: (r) => {
@@ -212,14 +264,6 @@ export default function OneOnOne() {
       if (r.next_id) { toast.success('Done. The next one is booked.'); navigate(`/one-on-ones/${r.next_id}`) } else toast.success('Marked done')
     },
     onError: (e) => toast.error(splitErrors(e, [], 'Could not mark it done').toast),
-  })
-  const cancel = useMutation({
-    mutationFn: (endSeries) => api.post(`/api/one-on-ones/${id}/cancel`, { end_series: endSeries }).then((r) => r.data),
-    onSuccess: (r) => {
-      refresh()
-      if (r.next_id) { toast.success('Cancelled. The next one is booked.'); navigate(`/one-on-ones/${r.next_id}`) } else toast.success('Cancelled')
-    },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not cancel it').toast),
   })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the 1:1" testId="o3-error" />
@@ -245,7 +289,13 @@ export default function OneOnOne() {
           <span className="inline-flex items-center gap-1"><Repeat size={14} aria-hidden="true" /> {CADENCE_LABELS[o.cadence]}</span>
           {o.previous_id && <Link to={`/one-on-ones/${o.previous_id}`} className="text-brand-700 hover:underline">The one before</Link>}
         </p>
-        {moving ? <Reschedule o={o} onDone={() => setMoving(false)} /> : open && (
+        {o.cancelled && (
+          <p className="text-sm rounded-lg bg-red-50 text-red-900 p-2.5 break-words" dir="auto" data-testid="o3-cancelled">
+            Cancelled{o.cancelled.by ? ` by ${o.cancelled.by.name}` : ''}{o.cancelled.at ? ` on ${fmtDay(o.cancelled.at)}` : ''}{o.cancelled.reason ? `: ${o.cancelled.reason}` : '.'}
+          </p>
+        )}
+        {mode === 'move' ? <Reschedule o={o} onDone={() => setMode(null)} />
+          : mode === 'cancel' ? <CancelForm o={o} onDone={() => setMode(null)} /> : open && (
           <div className="grid grid-cols-2 sm:flex gap-2">
             {o.i_am === 'manager' && (
               <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center col-span-2 sm:col-span-1" onClick={() => complete.mutate()}
@@ -253,15 +303,11 @@ export default function OneOnOne() {
                 {complete.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Mark Done
               </button>
             )}
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMoving(true)} data-testid="o3-move">
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMode('move')} data-testid="o3-move">
               <CalendarClock size={15} aria-hidden="true" /> Move
             </button>
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-red-700" disabled={cancel.isPending} data-testid="o3-cancel"
-              onClick={() => {
-                if (!window.confirm('Cancel this 1:1?')) return
-                const end = o.i_am === 'manager' && o.cadence !== 'none' && window.confirm('Stop the series too? (OK = no more 1:1s; Cancel = keep the next one)')
-                cancel.mutate(!!end)
-              }}>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-red-700" data-testid="o3-cancel"
+              onClick={() => setMode('cancel')}>
               <XCircle size={15} aria-hidden="true" /> Cancel
             </button>
           </div>

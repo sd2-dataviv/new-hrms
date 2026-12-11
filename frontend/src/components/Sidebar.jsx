@@ -46,6 +46,7 @@ import api from '../services/api'
 import { roleLabel } from '../services/roles'
 import ChangePasswordModal from './ChangePasswordModal'
 import { usePlan, hiddenByPlan } from '../services/plan'   // 34 D
+import UserPhoto from './UserPhoto'
 
 // Grouped so the menu reads as a product, not a list. Items the user lacks the
 // permission for are hidden, and a group with nothing left disappears too.
@@ -106,6 +107,7 @@ export const navGroups = [
       { to: '/probation', area: 'joining',   icon: BadgeCheck,    label: 'Probation',  permission: 'team.timesheet.approve' },   // Phase 12: HR and managers
       { to: '/interns', area: 'joining',     icon: GraduationCap, label: 'Interns',    permission: 'team.timesheet.approve' },   // internships and apprenticeships
       { to: '/exits', area: 'joining',       icon: DoorOpen,      label: 'Exits',      permission: 'team.timesheet.approve' },   // Phase 13: HR and managers
+      { to: '/my-exit', key: 'exits',        icon: DoorOpen,      label: 'Exits',      without: 'team.timesheet.approve' },   // round 3: everyone else, their own resignation
       { to: '/employment-relations', area: 'relations', icon: Gavel, label: 'Employment Relations', permission: 'team.timesheet.approve' },   // 43 B: HR and managers
       { to: '/organisation', area: 'organisation', icon: Network,     label: 'Organisation', permission: 'shift.manage' },
       { to: '/devices', area: 'attendance',     icon: Cctv,          label: 'Devices',    permission: 'shift.manage' },
@@ -158,7 +160,7 @@ export const navGroups = [
 // The menu as this person sees it (Sidebar, and the Ctrl K search's "Pages")
 export function visibleNavGroups(can, plan = null, shown = {}) {
   return navGroups
-    .map((g) => ({ ...g, items: g.items.filter((i) => (!i.permission || can(i.permission)) && (!i.when || shown[i.when])
+    .map((g) => ({ ...g, items: g.items.filter((i) => (!i.permission || can(i.permission)) && (!i.without || !can(i.without)) && (!i.when || shown[i.when])
       && (!i.area || !can('hr.custom') || can(`area.${i.area}.view`))   // 28 K: a custom HR role's areas
       && (!i.cloud || plan?.cloud) && !hiddenByPlan(plan, i.to)) }))
     .filter((g) => g.items.length)
@@ -166,7 +168,7 @@ export function visibleNavGroups(can, plan = null, shown = {}) {
 
 // An item's name in the current language (its English label when there is no translation)
 export function navLabel(t, item) {
-  const key = `nav.${item.to.slice(1)}`
+  const key = `nav.${item.key || item.to.slice(1)}`
   return t(key) === key ? item.label : t(key)
 }
 
@@ -282,9 +284,9 @@ export default function Sidebar({ open = false, onClose = () => {} }) {
 
       <div className="p-3 border-t border-white/5 shrink-0">
         <div className="flex items-center gap-3 px-2 py-2">
-          <div className="h-9 w-9 rounded-full bg-brand-600/20 text-brand-200 ring-1 ring-brand-400/30 flex items-center justify-center text-xs font-semibold shrink-0">
+          <UserPhoto user={user} className="h-9 w-9 rounded-full bg-brand-600/20 text-brand-200 ring-1 ring-brand-400/30 flex items-center justify-center text-xs font-semibold shrink-0">
             {initials(user?.name)}
-          </div>
+          </UserPhoto>
           <div className="min-w-0 flex-1">
             <p dir="auto" className="text-sm font-medium text-slate-100 truncate">{user?.name}</p>
             <p className="text-xs text-slate-300">{roleLabel(user?.role)}</p>

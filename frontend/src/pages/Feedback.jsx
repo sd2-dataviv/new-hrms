@@ -128,7 +128,7 @@ function FeedbackItem({ f, showTo = true, showFrom = true, canToggle = false }) 
   return (
     <li className="card p-4 space-y-2" data-testid={`fb-item-${f.id}`}>
       <div className="flex items-start gap-3">
-        <Avatar name={showFrom ? f.from?.name : f.to?.name} size="sm" />
+        <Avatar name={showFrom ? f.from?.name : f.to?.name} id={showFrom ? f.from?.id : f.to?.id} photo={showFrom ? f.from?.photo : f.to?.photo} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="text-sm text-slate-900 break-words">
             {showFrom && <span className="font-semibold">{f.from?.name}</span>}
@@ -285,7 +285,7 @@ function RequestToAnswer({ r, highlight }) {
   return (
     <li className={`card p-4 space-y-3 ${highlight ? 'ring-2 ring-brand-300' : ''}`} data-testid={`fb-req-${r.id}`}>
       <div className="flex items-start gap-3">
-        <Avatar name={r.requester?.name} size="sm" />
+        <Avatar name={r.requester?.name} id={r.requester?.id} photo={r.requester?.photo} size="sm" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-slate-900">{r.requester?.name} asks for your feedback</p>
           <p className="text-xs text-slate-500">{r.objective ? <>About “{r.objective.title}”</> : 'About their work'} · {fmtDay(r.created_at)}</p>

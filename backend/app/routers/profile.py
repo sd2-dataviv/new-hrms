@@ -6,6 +6,7 @@ The person:
   PUT    /profile/me/settings              {directory_show_phone}
   POST   /profile/requests                 multipart: group, values (JSON), note, file (proof)
   DELETE /profile/requests/{id}            cancel my pending request
+  POST   /profile/photo                    multipart: file (camera or file); DELETE removes it
 HR:
   GET    /profile/requests?status=         the queue (pending by default)
   POST   /profile/requests/{id}/approve    applies it
@@ -14,8 +15,11 @@ Both:
   GET    /profile/requests/{id}/proof      the person or HR
   GET    /directory?q&department&location_id[&page&page_size]
   GET    /org-chart
+  GET    /profile/photo/{employee_id}?v=  the photo (colleagues: active people's)
+HR: DELETE /profile/photo/{employee_id}  takes a wrong picture down (the person is told)
 """
 import json
+import os
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -162,3 +166,58 @@ def directory(q: Optional[str] = None, department: Optional[str] = None, locatio
 @fast_get(router, "/org-chart")
 def org_chart(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     return svc.org_chart(db, current_user)
+
+
+# ─────────────────────────────────────────────────────────────── the profile photo
+
+def _person(db: Session, eid: int) -> Employee:
+    e = db.get(Employee, eid)
+    if e is None:
+        raise HTTPException(404, "Person not found")
+    return e
+
+
+@router.post("/profile/photo")
+async def set_photo(request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
+                    current_user: Employee = Depends(get_current_user)):
+    from app.services import profile_photo
+    profile_photo.save(db, current_user, await file.read(profile_photo.MAX_BYTES + 1))
+    log_action(db, "profile_photo_set", current_user.id, {}, request=request, resource_type="employee",
+               resource_id=current_user.id)
+    return {"photo": profile_photo.version(current_user)}
+
+
+@router.delete("/profile/photo")
+def remove_my_photo(request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    from app.services import profile_photo
+    profile_photo.remove(db, current_user)
+    log_action(db, "profile_photo_removed", current_user.id, {}, request=request, resource_type="employee",
+               resource_id=current_user.id)
+    return {"photo": None}
+
+
+@router.get("/profile/photo/{eid}")
+def photo(eid: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    """?v= (the version) only names the copy: a new photo has a new one, so a day's cache is safe."""
+    from app.services import profile_photo
+    e = _person(db, eid)
+    p = profile_photo.path(e)
+    if not p or not profile_photo.can_see(current_user, e) or not os.path.isfile(p):
+        raise HTTPException(404, "No photo")
+    return filestore.send(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.delete("/profile/photo/{eid}")
+def remove_photo(eid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    """HR takes down a wrong picture; the person is told and may set another."""
+    from app.services import profile_photo
+    e = _person(db, eid)
+    if not e.photo_path:
+        raise HTTPException(404, "No photo")
+    profile_photo.remove(db, e)
+    log_action(db, "profile_photo_removed", current_user.id, {"employee_id": e.id}, request=request,
+               resource_type="employee", resource_id=e.id)
+    if e.id != current_user.id:
+        svc._tell(db, [e.id], "Profile photo removed", "HR removed your profile photo. You may set another one.",
+                  "/my-profile", current_user.id)
+    return {"photo": None}

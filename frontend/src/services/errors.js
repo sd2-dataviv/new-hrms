@@ -31,6 +31,25 @@ const PATTERNS = [
   [/^Choose what document it is$/, 'err.doc_kind'], [/ has an expiry date: enter it$/, 'err.needs_expiry'],
   [/^(?:Enter a valid e-?mail address|value is not a valid email address)/i, 'err.email'],
   [/^(?:Invalid phone number|Use digits only, 7 to 15)/, 'err.phone'], [/^PIN code(?: is|:) 6 digits/, 'err.pin'],
+  // My Profile's server messages (profile changes, name checks, calendar links)
+  [/^The full name, as on your ID$/, 'err.pf_full_name'], [/^That is your name now$/, 'err.pf_same_name'],
+  [/^A mobile number, e\.g\. /, 'err.pf_mobile'], [/^That is your number now$/, 'err.pf_same_phone'],
+  [/^House, street and area$/, 'err.pf_line'], [/^The city or town$/, 'err.pf_city'], [/^Who should we call\?$/, 'err.pf_who'],
+  [/^How they are related to you/, 'err.pf_relation'], [/^Their mobile number$/, 'err.pf_their_mobile'],
+  [/^Give someone else's number, not your own$/, 'err.pf_not_own'], [/^The bank's name$/, 'err.pf_bank_name'],
+  [/^The account number: 6 to 18 digits$/, 'err.pf_account'], [/^The two account numbers are not the same$/, 'err.pf_account_again'],
+  [/^IFSC: 11 characters/, 'err.pf_ifsc'], [/^The IBAN, like /, 'err.pf_iban'], [/^The two IBANs are not the same$/, 'err.pf_iban_again'],
+  [/^Choose what to change$/, 'err.pf_group'], [/^A cancelled cheque or passbook photo$/, 'err.pf_proof_bank'],
+  [/^A photo of your ID or the gazette$/, 'err.pf_proof_name'], [/^A change of your .+ is already waiting for HR/, 'err.pf_pending'],
+  [/^Only the person who asked$/, 'err.pf_only_owner'], [/^This request is approved$/, 'err.pf_is_approved'],
+  [/^This request is rejected$/, 'err.pf_is_rejected'], [/^This request is cancelled$/, 'err.pf_is_cancelled'],
+  [/^HR approves profile changes$/, 'err.pf_hr_approves'], [/^HR decides profile changes$/, 'err.pf_hr_decides'],
+  [/^Another HR person approves your own change$/, 'err.pf_own_approve'], [/^Another HR person decides your own change$/, 'err.pf_own_decide'],
+  [/^Say why, so they can ask again correctly$/, 'err.pf_reason'], [/^Request not found$/, 'err.pf_not_found'],
+  [/^Nothing to change$/, 'err.pf_nothing'], [/^The new details could not be read$/, 'err.pf_unreadable'],
+  [/^No proof for this request$/, 'err.pf_no_proof'], [/^Name cannot be empty$/, 'err.name_empty'],
+  [/^Name can't contain < or >$/, 'err.name_angle'], [/^Can't start with = \+ - @/, 'err.formula'],
+  [/^You have no team members$/, 'err.no_team'],
 ]
 const lang = () => { try { return document.documentElement.lang || 'en' } catch { return 'en' } }
 const fill = (text, vals) => vals.reduce((t, v, i) => t.split(`{${i + 1}}`).join(v), text)

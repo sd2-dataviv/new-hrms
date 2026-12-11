@@ -238,9 +238,18 @@ def test_completing_with_a_cadence_books_the_next(db, org, no_whatsapp):
     assert [(i.text, i.carried, i.done) for i in nxt.items] == [("Finish the lathe course", True, False)]
     with pytest.raises(HTTPException):
         svc.complete_one_on_one(db, org.lead, o)
-    _, after = svc.cancel_one_on_one(db, org.ravi, nxt)            # a cancelled one keeps the series going
+    for bad in (None, "  ", "no"):                                 # round 3 tester: a cancel says why
+        with pytest.raises(HTTPException) as e:
+            svc.cancel_one_on_one(db, org.ravi, nxt, reason=bad)
+        assert e.value.status_code == 422 and e.value.detail[0]["loc"] == ["body", "reason"]
+    assert nxt.status == "scheduled"
+    _, after = svc.cancel_one_on_one(db, org.ravi, nxt, reason=" On leave   that week ")   # a cancelled one keeps the series going
     assert after.scheduled_at == datetime(2030, 3, 28, 10, 0)
-    _, none = svc.cancel_one_on_one(db, org.lead, after, end_series=True)
+    v = svc.one_on_one_view(nxt, org.lead)
+    assert v["cancelled"]["reason"] == "On leave that week" and v["cancelled"]["by"]["id"] == org.ravi.id
+    told = db.query(Notification).filter_by(employee_id=org.lead.id, title="1:1 cancelled").order_by(Notification.id.desc()).first()
+    assert "Reason: On leave that week" in told.message
+    _, none = svc.cancel_one_on_one(db, org.lead, after, end_series=True, reason="The project ended")
     assert none is None
     once = svc.create_one_on_one(db, org.lead, {"report_id": org.sita.id, "scheduled_at": at + timedelta(hours=1),
                                                 "cadence": "none"})
@@ -327,7 +336,9 @@ def test_feedback_summary_contract(db, org):
     svc.give_feedback(db, org.ravi, {"to_id": org.sita.id, "kind": "praise", "text": "Not about Ravi"})
     db.commit()
     out = svc.feedback_summary(db, org.ravi.id, date(2026, 10, 1), date(2026, 12, 31))
-    assert set(out) == {"praise", "suggestions", "recent_praise"}
+    assert set(out) == {"praise", "suggestions", "recent_praise", "items"}
+    assert len(out["items"]) == 8 and {i["kind"] for i in out["items"]} == {"praise", "suggestion"}     # every message, both kinds
+    assert out["items"][0]["from"]["name"] == "Lead" and out["items"][0]["text"]
     assert (out["praise"], out["suggestions"], len(out["recent_praise"])) == (7, 1, 5)
     assert out["recent_praise"][0] == {"from": "Lead", "text": "Good job 6", "at": "2026-10-07T12:00:00Z"}
     assert svc.feedback_summary(db, org.ravi.id, date(2026, 10, 7), date(2026, 10, 7))["praise"] == 1   # inclusive

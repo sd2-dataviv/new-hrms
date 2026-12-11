@@ -117,7 +117,7 @@ function Row({ o }) {
   return (
     <li>
       <Link to={`/one-on-ones/${o.id}`} className="flex items-center gap-3 p-3 min-h-11 hover:bg-slate-50" data-testid={`o3-row-${o.id}`}>
-        <Avatar name={o.with?.name} size="sm" />
+        <Avatar name={o.with?.name} id={o.with?.id} photo={o.with?.photo} size="sm" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-slate-900 truncate">{o.with?.name}
             <span className="text-xs text-slate-500 font-normal"> · {o.i_am === 'manager' ? 'your report' : 'your manager'}</span></span>
@@ -159,7 +159,7 @@ export default function OneOnOnes() {
           <ul className="card divide-y divide-slate-100" data-testid="o3-team">
             {reports.map((r) => (
               <li key={r.id} className="p-3 flex flex-wrap items-center gap-3" data-testid={`o3-report-${r.id}`}>
-                <Avatar name={r.name} size="sm" />
+                <Avatar name={r.name} id={r.id} photo={r.photo} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-slate-900 truncate">{r.name}</span>
                   <span className="block text-xs text-slate-500">

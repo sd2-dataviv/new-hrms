@@ -27,6 +27,8 @@ import access from './messages/access'       // roadmap 34 K: the manager's acce
 import field from './messages/field'         // roadmap 34 I1: field visits
 import leaderboard from './messages/leaderboard'   // roadmap 43 C: My Rank
 import cases from './messages/cases'             // roadmap 43 B: My Cases
+import photo from './messages/photo'             // my profile photo
+import profile from './messages/profile'         // My Profile and its cards
 import { ALL_LANGS, LANGS } from './langs'
 
 export { LANGS }
@@ -42,7 +44,7 @@ export { LANGS }
  * browser's last choice (localStorage "lang"), else the browser's language.
  */
 const AREAS = [common, nav, punch, kiosk, login, worker, payslip, offer, join, setpassword, ai, sign, advance,
-  dashboard, documents, help, notify, careers, referrals, gate, leaves, app, learning, access, field, leaderboard, cases]
+  dashboard, documents, help, notify, careers, referrals, gate, leaves, app, learning, access, field, leaderboard, cases, photo, profile]
 const MESSAGES = Object.fromEntries(ALL_LANGS.map(({ code }) => [code, Object.assign({}, ...AREAS.map((a) => a[code] || {}))]))
 // A candidate's own pages (offer / pre-boarding links) keep their language apart from the HR
 // app's, so a candidate's choice on a shared computer never switches an HR tab (and back)
