@@ -212,7 +212,7 @@ def _why(a: PayrollRecord | None, b: PayrollRecord | None) -> list[str]:
 # ─────────────────────────────────────────────────────────────── 2. attendance against paid days
 
 def attendance_vs_paid(db, viewer, aud, params, today, preview):
-    from app.services import attendance_status as ats
+    from app.services import attendance_status as ats, office_mode
     y, m = _month(params.get("month"), today)
     first, last = date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
     recs = {r.employee_id: r for r in _records(db, aud, y, m)}
@@ -229,11 +229,12 @@ def attendance_vs_paid(db, viewer, aud, params, today, preview):
     for eid, r in recs.items():
         c = {"present": 0.0, "leave_paid": 0.0, "leave_unpaid": 0.0, "absent": 0.0, "offs": 0}
         unpaid = 0.0
+        fixed = people.get(eid) is not None and office_mode.for_employee(db, people[eid])[0] == "fixed"
         for d, (st, log) in (statuses.get(eid) or {}).items():
             s = st.status
             if s in ("absent", "not_checked_in", "upcoming") and log is not None and log.active_minutes:
                 s = "present"
-            if s in ats.NOT_EMPLOYED or d > today or s in ("upcoming", "not_checked_in"):
+            if s in ats.NOT_EMPLOYED or s == ats.BEFORE_GO_LIVE or d > today or s in ("upcoming", "not_checked_in"):
                 continue
             if st.half_leave:                     # payroll_service.day_value: the leave half, the other half
                 share = ats.pay_share(st)         # 38 B: a half-pay type pays a share of it
@@ -243,8 +244,9 @@ def attendance_vs_paid(db, viewer, aud, params, today, preview):
                 c["present" if worked else "absent"] += 0.5
                 unpaid += 0.5 * (1 - share) + (0.0 if worked else 0.5)
                 continue
-            if s in ("present", "late", ats.WFH):
-                c["present"] += 1
+            if (s in ("present", "late", ats.WFH, ats.NO_PUNCH) or (fixed and s == "half_day")
+                    or (s == ats.NEEDS_CHECK and st.paid)):          # 47 A: paid by the company's rule
+                c["present"] += 1                 # 45 E: a fixed-salary missed punch is paid
             elif s == "half_day":
                 c["present"] += 0.5
                 unpaid += 0.5

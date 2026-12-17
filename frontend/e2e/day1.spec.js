@@ -3,7 +3,7 @@
 // joiner who is not ready yet (Hire now waits; Postpone checks the day and the
 // reason, then moves it) and rejects a leave with a reason the employee then sees.
 // The hire itself (from a fully pre-boarded joiner) is in tests/test_hiring_api.py.
-import { test, expect, apiAs, SIGNATURE } from './fixtures.js'
+import { test, expect, apiAs, SIGNATURE, candidateCode } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const PREFIX = `E${TAG.replace(/[^a-z0-9]/g, '').slice(0, 5).toUpperCase()}`
@@ -31,15 +31,16 @@ test.beforeAll(async () => {
   const o = await (await admin.post(`/api/candidates/${joiner.id}/offer`, { data: {} })).json()
   const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
   await admin.post(`/api/public/offer/${token}/otp`)
-  const logs = await (await admin.get(`/api/messaging/log?candidate_id=${joiner.id}&event=candidate_otp`)).json()
-  const code = logs[0].body.slice(0, 6)
+  const code = candidateCode(joiner.id)
   const session = (await (await admin.post(`/api/public/offer/${token}/verify`, { data: { code } })).json()).session
   const acc = await admin.post(`/api/public/offer/${token}/accept`, { headers: { 'X-Link-Session': session }, data: { full_name: joiner.name, drawing: SIGNATURE } })
   expect(acc.ok()).toBeTruthy()
   // a free working day: alice has other specs' leaves in this window, so retry on a clash
-  for (let i = 0; i < 12 && !leaveId; i++) {
-    const day = inDays(60 + Math.floor(Math.random() * 200))
-    if (day.getDay() === 0) continue
+  // (leave is counted only in years whose holidays are set up: stay in this year when it has days left)
+  const left = Math.round((new Date(new Date().getFullYear(), 11, 31) - new Date()) / 86400000)
+  for (let i = 0; i < 40 && !leaveId; i++) {
+    const day = left > 3 ? inDays(2 + (i % (left - 1))) : inDays(60 + Math.floor(Math.random() * 200))
+    if (day.getDay() === 0 || day.getDay() === 6) continue
     const l = await alice.post('/api/leaves/request', { data: { leave_type: 'casual', start_date: iso(day), end_date: iso(day), reason: `Wedding ${TAG}` } })
     if (l.status() === 201) leaveId = (await l.json()).id
   }

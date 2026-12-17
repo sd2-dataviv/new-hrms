@@ -135,6 +135,18 @@ def bob_id(client, bob_token):
     return client.get("/api/auth/me", headers=auth(bob_token)).json()["id"]
 
 
+DB_CONTAINER = os.environ.get("HR_DB_CONTAINER", "hr-postgres")
+
+
+def outbox_code(event: str, candidate_id: int) -> str:
+    """A person's own one-time code (the API masks these): read from message_logs in the database."""
+    import subprocess
+    body = subprocess.run(["docker", "exec", DB_CONTAINER, "psql", "-U", "hr_user", "-d", "hr_manager", "-tAc",
+                           f"select body from message_logs where event='{event}' and candidate_id={int(candidate_id)} "
+                           "order by id desc limit 1"], capture_output=True, text=True, check=True).stdout
+    return body.strip()[:6]
+
+
 def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 

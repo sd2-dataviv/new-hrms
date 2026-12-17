@@ -138,9 +138,8 @@ class Settings(BaseSettings):
     HR_ALERT_EMAIL: str = ""  # admin email for proactive alerts
 
     ATTENDANCE_WEBHOOK_SECRET: str = ""
-    # Face-attendance model (the separate Attendence project): its stable address (on the AI
-    # Ecosystem the project sub-domain, not host:port, which moves on redeploy) and
-    # the API_KEY from its .env. When set these win over the Face Attendance page.
+    # Face model: a separate face recognition service (IP cameras), linked only by its address and the
+    # API_KEY from its .env. HRMS turns its sightings into attendance. Set, these win over the Face Attendance page.
     FACE_MODEL_URL: str = ""
     FACE_MODEL_API_KEY: str = ""
     # Phase 4: an offline punch (taken without a connection) is accepted for this

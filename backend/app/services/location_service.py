@@ -69,3 +69,19 @@ def joining_today(tz: str | None = None):
     assistant): today at midnight, in `tz` (default FALLBACK_TIMEZONE), as employees.join_date stores it."""
     from datetime import datetime as _dt
     return _dt.combine(now_in(tz or FALLBACK_TIMEZONE).date(), _dt.min.time())
+
+
+def on_office_network(ip: str | None, allowed) -> bool:
+    """45 C: the caller's address is one of the site's office addresses (an address or a CIDR range)."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address((ip or "").strip())
+    except ValueError:
+        return False
+    for item in allowed or []:
+        try:
+            if a in ipaddress.ip_network(str(item).strip(), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False

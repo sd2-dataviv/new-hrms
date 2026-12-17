@@ -8760,3 +8760,170 @@ Full test round, 2026-12-10 (hrms-runs, reset to the 5195 baseline of 11:16):
 - 2026-12-11 10:55: §43 and §44 on 5185 (encrypted backup hrms-backups/5185/hrms-20261211-105446; migrations
   f2a4c6e8b0d3 -> b7d9f1a3c5e6 ran as hrms_app). Health: database, jobs, disk and backup ok; "degraded" comes only
   from the external face model, as before.
+
+## 45. Office / IT company go-live fixes (blockers B1–B7 of docs/QA_IT_STARTUP_2026-12-11.md), plan (for approval, 2026-12-11)
+
+Found by running 5195 as "Nimbus Labs", a 21-person IT startup. Factories keep working exactly as today: every
+new behaviour is a per-company or per-site setting whose default for existing data is today's behaviour.
+
+### A. Setup fixes (small)
+- **A1 (B6) Our staff list out of the image.** `backend/initial_employees.json` goes into `backend/.dockerignore`;
+  a client image never carries it. Dataviv's own install mounts it (as 5185 and the control plane already mount
+  `empty_employees.json`). Seed unchanged; unit test that the build context excludes it.
+- **A2 (B5) A company's own Admin sets up their company.** `PUT /org/entities/{id}`: an Admin whose scope includes
+  the entity may change weekend, legal name, address, registrations and rules (not country, currency or switching
+  it off; those stay Group HR). Organisation page: pencil and employee-code series shown to that Admin
+  (the code-series API already allows it; only the page hid it). System Console's Edit Company gets weekend days
+  and registrations too. Console Admins page: the "Add a company first" text only when there is none.
+- **A3 (B7) Weekend reaches the shift.** Saving a new weekend updates the weekly offs of that company's default
+  shift(s) still on the old weekend (for the default company also the company-wide default shift); a shift HR
+  changed by hand is left alone and named in the reply: "General: Sat + Sun off now; Night: kept (its own offs)".
+
+### B. ESI on the contracted wage (B4)
+- Coverage is decided on the **full-month ESI wages** (the structure's full month, or the monthly salary), not this
+  month's earned pay; the deduction is still on the month's earned ESI wages. Contribution-period rule: someone
+  covered in the period's first month (April / October) stays covered to its end even after a raise.
+- Same rule in the salary preview and off-cycle runs (off-cycle already follows the regular run). Unit tests: LOP
+  month, mid-month joiner and leaver above ₹21,000 (no ESI), raise inside a period (still ESI), new period (none).
+
+### C. Staff check-in without a face (B1)
+- A site setting **"How people punch"**: Face photo (today) / Button / Both. Button: `POST /api/attendance/punch`
+  {kind, lat, lng, accuracy, client_uuid, captured_at, sent_at}: the same rules as the face punch (sequence,
+  geofence, WFH skips the office fence, offline queue, signed months locked), without the photo. Source "web".
+- Optional per site: **office network addresses** (IPs / ranges): a punch from them is marked "Office network";
+  with the geofence "strict" a Button punch from outside both is refused, "lenient" records it flagged.
+- Punch page and phone app: with Button, no camera; big Punch In / Out buttons. Face stays for factories.
+- The desktop agent is left as it is (optional extra, not needed).
+- Default: existing sites keep Face. New sites made in the System Console / Organisation: the person chooses
+  (Button preselected for an office site, Face for a factory site).
+
+### D. Salary not cut for a missing punch (B2)
+- A company setting **"How salary is paid"**: By attendance (today: an unpunched day is absent, no pay) /
+  **Fixed monthly**: every working day is paid unless it is unpaid leave (LOP) or HR marks it **Unpaid absence**.
+- In Fixed monthly: a past working day with no punch and no leave shows **"No punch"** (grey, not red) on
+  Attendance, dashboards and Team Efficiency, and is not counted as absence; late arrivals are shown but never cut
+  pay; payroll never refuses a month for "no attendance data". HR gets "Mark Unpaid Absence" on a day (audited,
+  the employee is told) and a weekly "No punch" list per manager to follow up.
+- Unpaid Leave (LOP) is added as a built-in leave type (pay: unpaid, no balance), for HR and employees.
+- Default: existing companies stay By attendance. New companies: chosen in the System Console when the company
+  is made (Fixed monthly preselected for an office, By attendance for a factory).
+
+### E. Go-live date (B3)
+- A company setting **"Started using HR Manager on"** (go-live). Seed and the System Console fill it with the day
+  the company is made; HR can move it. Existing companies: empty (no change).
+- Days before go-live with no punch: status **"Before go-live"** (not absent, not counted anywhere) and **paid**
+  in payroll (they were working); leave entered for them still counts. The go-live month pays a full month.
+- Income tax: a payroll warning (run, record, Inputs page) when the financial year has months since
+  max(1 April, joining) with neither payroll in the system nor YTD imported: "Import the earlier months (Payroll ›
+  Inputs › YTD) or TDS is too low". Same note on the employee's My Income Tax page.
+- Regime lock: the lock date is max(30 April, go-live + 30 days), so people at a company that starts mid-year can
+  choose once.
+
+### Order, tests, rollout
+A1–A3 → B → E → C → D. Unit tests per item; Playwright specs on hrms-runs (button punch on phone, fixed-pay month,
+go-live month, scoped Admin setup); then 5195 (Nimbus Labs: set go-live 11 Dec, Fixed monthly, Button punch,
+rerun December payroll) and a regression run of the existing factory specs. 5185 only when asked. Migrations:
+site punch method + office IPs (locations), company settings go into `legal_entities.rules` (no new table).
+
+### 45 as built (2026-12-11)
+- **A1** `initial_employees.json` is in `backend/.dockerignore`; the Dataviv compose mounts it read-only.
+- **A2** `PUT /org/entities/{id}`: Group HR as before; a Full HR Admin (no custom role) whose scope has the company
+  may send legal name, weekend, registration, address, rules, pay mode and go-live (anything else: 403).
+  `/org/scope` gives `own_entity_ids`; the Organisation page shows that Admin the pencil (name, currency and
+  timezone greyed). System Console Edit Company: weekend chips, registrations ("key: value" lines), salary and
+  go-live; a new company must choose the pay mode. Console "Factories" reads "Sites".
+- **A3** `office_mode.follow_weekend`: shifts on the old weekend take the new one; the reply and toast name the
+  changed and kept shifts.
+- **B** ESI coverage on the full month's ESI wages (`esi_limit` rule or 21,000); covered in an earlier month of
+  the period (Apr–Sep / Oct–Mar) stays covered.
+- **E** `legal_entities.rules.pay_mode` / `go_live` (no migration). New statuses `before_go_live` (not counted,
+  paid) and `no_punch` (fixed pay: paid, "No Punch"). Fixed pay: no late or half-day cut, never "no attendance
+  data". Reconcile report, monthly report (`no_punch_days`), registers (NP, -), team figures follow.
+  `income_tax.ytd_missing`: a payroll warning and a note on My Income Tax when the old payroll's months of the
+  year are not entered. Regime lock = max(setting, go-live + 30 days). Seed and the console set go-live to the
+  day the company is made.
+- **C** Migration `c9e1a3b5d7f0`: `locations.punch_method` (face / button / both, default face) and `office_ips`.
+  `POST /api/face/punch` {kind, lat, lng, accuracy, device_id, client_uuid}: sequence, geofence (WFH skips it)
+  and signed months as the face punch, source "web"; off the office network it is recorded and flagged
+  ("Punched off the office network", Time Guard, low). The Punch page has no camera for Button, a Button / Face
+  switch for Both. Site settings: the Geofence dialog (How Staff Punch, Office Network); console Add Site asks
+  Office (Button) or Factory (Face). Not done: a button punch is not queued offline (it needs a connection).
+- **D** Built-in leave type `unpaid` "Unpaid Leave (LOP)" (no balance, unpaid, muster LOP).
+  `POST /api/leaves/unpaid-absence` (HR): an approved Unpaid Leave with the reason; the employee is notified;
+  audited `unpaid_absence_marked`. Attendance day list: "Mark Unpaid" on Absent / No Punch rows. Mondays: each
+  manager (else the covering HR) gets last week's No Punch days of fixed-pay staff.
+- Tests: `tests/test_office_mode_45.py` (19 unit tests).
+
+### 45 follow-up: month end + hiring round (2026-12-11, on 5195)
+Tested November month end and hiring → pre-boarding → Day 1 → onboarding as Nimbus Labs
+(docs/QA_IT_STARTUP_2026-12-11.md, "Round 2"). Fixed:
+- messaging log masks `candidate_otp`, `applicant_otp`, `sign_code` too (tests read them from `message_logs`:
+  `conftest.outbox_code`, e2e `candidateCode`).
+- `issue_asset` before Day 1 keeps the asset (`issue_on_day_1`; `assets.reserved_for` blocks other hand-overs);
+  `hiring._issue_assets` hands it over at hire.
+- `hiring._enrol_face` skips a button-punch site; the welcome message and the authenticator issuer use the
+  employee's company (`org_scope.letterhead`).
+- payroll warns on a monthly person with no salary and no structure.
+Open decisions: the 12 items under "Found, not changed" in the QA report.
+
+## 48. Developer action report: release blockers and workflow fixes, plan (for approval, 2026-12-17)
+
+Each item was checked in the code (not run: the stacks are stopped). The pasted report was cut off at "ESI eligibility, c".
+
+### A. P0: release blockers
+- **A1 Test runs that report success on failure.** pytest, Playwright and `scripts/e2e_stack.sh` return 1 on a failure;
+  the runs were piped (`| tail`), so the shell returned tail's 0. There is no CI. New `scripts/test_all.sh`: unit +
+  integration + Playwright (desktop and mobile), full logs and JUnit files in `test-results/`, never piped. It exits
+  non-zero on any failure, "did not run", or a skip missing from `tests/allowed_skips.txt` (test, reason). Fix the
+  tests that depend on today's date. A workflow file for CI only once there is a remote to run it on.
+- **A2 Wrong encryption key.** `fieldcrypt.open_str / open_json` raise ValueError: a 500 on every page that reads a
+  sealed field. `secretbox.open_` returns None: a saved password silently looks empty. And nothing stops new values being
+  sealed with the wrong key. Fix: a 503 `encryption_key_mismatch` with a plain message; a sealed check value tested at
+  start (existing sealed rows are tested before the first one is written); on a mismatch a critical alert naming the
+  setting (FILES_KEY / FILES_KEY_OLD / SECRET_KEY, never its value), System Health red, and no sealed writes.
+  Tests: right key, wrong key, rotation with the old key, rotation without it.
+- **A3 PF file without UANs.** `pf_ecr` drops them; only the Statutory Files page says so. The ESIC file does the same
+  with missing IP numbers. Fix: both downloads answer 409 with the names and the PF / ESI amounts left out. HR may
+  download anyway after confirming with a reason (audited, names kept); the API needs the same confirmation.
+- **A4 F&F earned leave.** `leave_encashment` pays the year's whole balance; only the joining year is prorated
+  (`leave_policy.prorated`). Fix: accrued = carried + this year's days x months worked / months the balance covers, up
+  to the last working day, less days taken. The F&F line shows the working. Saved drafts are worked out again; approved
+  ones stay. Tests: joiner, mid-year leaver, joined and left in one year, 31 December, 1 January with carry-forward,
+  more taken than accrued, Gulf annual leave.
+- **A5 Letters.** (a) The templates name the reporting manager as signatory, whoever countersigns. (b) Signatures go only
+  on the record page; the letter's signature lines stay empty. (c) `_audit_html` prints OFR/00002 for every letter
+  while the letter says APT/2026/00002. (d) `send_appointment` hides any template error and sends the OFFER layout as
+  the appointment letter. Fix: the signatory is chosen when the letter is sent (the text is hashed as the candidate saw
+  it) and only that person can countersign; signatures and dates go into their fields in the final PDF; one reference
+  saved on the letter and used everywhere; a template error stops the sending. Letters already signed are not changed.
+- **A6 Monthly salary and CTC.** `_ctc_terms` overwrites the monthly salary. Fix: both given and more than 1 rupee apart
+  = a 422 showing both figures, on add, edit and "Select" after interviews. The offer shows the CTC and the gross.
+
+### B. P1: workflow fixes
+- **B1** Requisitions: a manager sees those raised anywhere below them, read-only; HR approves.
+- **B2** The appointment letter waits for a clear background check or HR's recorded override (the same rule as "ready").
+- **B3** Timesheet batch: signs the rest and returns the skipped with the reason; HR's own row can't be ticked when
+  another HR person must sign it.
+- **B4** Pre-boarding drops the face photos when the joiner's site punches by Button.
+- **B5** An IT / Admin / Stores journey owner may hand over assets of the matching category.
+- **B6** Exit checklist: an "Office / IT" template (email, Slack, GitHub, cloud and VPN access, laptop wipe) for office
+  sites; the factory one (PPE, punch machine, cameras) for factory sites. Both can be edited.
+- **B7** Joiner codes: 5 an hour stays; HR gets "Allow More Codes" on the joiner (audited, never shows the code).
+- **B8** PF wages for people without a structure: filled from the PF basis, old records shown the same way.
+- **B9** Joiner timeline: real times for pre-boarding started, ready and hired (from the audit log for old joiners).
+- **B10** E-sign copy recipients: "Copy Sent" after completion instead of "pending".
+
+### C. B1-B7 of §45: regression only
+Office, payroll, ESI, go-live, organisation and shift specs plus the factory specs, through A1's runner.
+
+### Decisions (my default first)
+1. PF / ESIC file with missing numbers: blocked, HR may go on with a reason / always blocked.
+2. Leaver's last month: counts from 15 days worked, rounded to half a day / exact days.
+3. More leave taken than accrued: a warning, HR decides / recovered in F&F.
+4. Who signs for the company: the HR person sending the letter, changeable before sending / one fixed person per company.
+5. Skip-level managers on requisitions: see only / also approve before HR.
+6. Background check before the appointment letter: required / a company setting.
+
+### Order
+Start the stacks (check data, backups) → commit what is pending → A1 → A2, A3, A4, A6 → A5 → B → C on hrms-runs →
+5195. 5185 only when the user says. §47 B goes to 5195 with it.

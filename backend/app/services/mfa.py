@@ -237,7 +237,9 @@ def start_setup(db: Session, emp: Employee) -> dict:
     secret = new_secret()
     st.mfa_pending_secret, st.mfa_pending_at = secretbox.seal(secret), _now()
     db.commit()
-    uri = otpauth_uri(secret, emp.email or emp.employee_code or f"employee-{emp.id}")
+    from app.services import org_scope
+    uri = otpauth_uri(secret, emp.email or emp.employee_code or f"employee-{emp.id}",
+                      issuer=org_scope.letterhead(org_scope.entity_of(db, emp))["name"])
     return {"secret": secret, "otpauth_uri": uri, "qr": qr_data_uri(uri), "digits": DIGITS, "period": STEP}
 
 

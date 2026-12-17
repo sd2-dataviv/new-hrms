@@ -44,3 +44,6 @@ class Location(Base):
     polygon             = Column(JSON, nullable=True)     # [[lat, lng], ...] (3+ points) or null
     geofence_mode       = Column(String(10), nullable=False, default="off")    # off / lenient / strict
     geofence_applies_to = Column(String(5), nullable=False, default="both")    # in / out / both
+    # 45 C: how staff punch on the Punch page (face / button / both); the office network's addresses
+    punch_method        = Column(String(10), nullable=False, default="face", server_default="face")
+    office_ips          = Column(JSON, nullable=True)      # ["49.207.1.10", "10.0.0.0/24"] or null

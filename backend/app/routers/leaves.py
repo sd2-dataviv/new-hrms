@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session, joinedload
@@ -240,6 +242,33 @@ def request_leave(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(get_current_user),
 ):
+    return _file_leave(payload, request, db, current_user)
+
+
+class UnpaidAbsenceIn(BaseModel):
+    employee_id: int
+    start_date: date
+    end_date: date
+    half_day: Optional[Literal["first", "second"]] = None
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+@router.post("/unpaid-absence", response_model=LeaveRequestResponse, status_code=201)
+def mark_unpaid_absence(payload: UnpaidAbsenceIn, request: Request, db: Session = Depends(get_db),
+                        current_user: Employee = Depends(require_admin)):
+    """45 D: HR marks days as unpaid (fixed-salary offices: a day not worked and not on leave). Recorded as
+    an approved Unpaid Leave; the employee is told with the reason."""
+    if payload.end_date < payload.start_date:
+        raise _bad("end_date", "The end is on or after the start")
+    if payload.half_day and payload.start_date != payload.end_date:
+        raise _bad("half_day", "A half day is one day")
+    body = LeaveRequestCreate(employee_id=payload.employee_id, leave_type="unpaid", start_date=payload.start_date,
+                              end_date=payload.end_date, half_day=payload.half_day, reason=payload.reason.strip())
+    return _file_leave(body, request, db, current_user, mark_unpaid=True)
+
+
+def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, current_user: Employee,
+                mark_unpaid: bool = False):
     emp = _subject(db, payload.employee_id, current_user)
     lt = leave_types.for_request(db, emp, payload.leave_type)          # 38 A: from the table, for their company
     if payload.half_day and not lt.half_day_allowed:
@@ -398,7 +427,8 @@ def request_leave(
         hours=hours,
         is_lop=is_lop,
         lop_days=lop_days,
-        status="pending",
+        status="approved" if mark_unpaid else "pending",
+        approved_by=current_user.id if mark_unpaid else None,
         reason=payload.reason,
         ledger=ledger,
         event_date=event_date,
@@ -412,6 +442,20 @@ def request_leave(
         log_action(db, "leave_eligibility_override", current_user.id,
                    {"leave_id": req.id, "employee_id": emp.id, "leave_type": req.leave_type, "when": "filed",
                     **eligibility["override"]}, request=request, resource_type="leave_request", resource_id=req.id)
+
+    if mark_unpaid:                                          # 45 D: decided already; the employee is told
+        when = (f"{req.start_date:%d %b %Y}" + (f" ({req.half_day} half)" if req.half_day else "")
+                if req.start_date == req.end_date else f"{req.start_date:%d %b} to {req.end_date:%d %b %Y}")
+        notify(db, emp.id, title="Unpaid absence marked",
+               message=f"HR marked {when} as unpaid ({req.days_requested:g} day(s)): {req.reason}. "
+                       "Talk to HR if this is wrong.",
+               category="leave", link="/leaves", created_by=current_user.id)
+        log_action(db, "unpaid_absence_marked", current_user.id,
+                   {"leave_id": req.id, "employee_id": emp.id, "days": req.days_requested,
+                    "start": req.start_date.isoformat(), "end": req.end_date.isoformat()},
+                   request=request, resource_type="leave_request", resource_id=req.id)
+        db.refresh(req)
+        return req
 
     # Tell whoever has to decide. Without this the request simply sits there —
     # the approver has no way to know it arrived. Falls back to admins when the

@@ -1,0 +1,441 @@
+{
+ "id": 3,
+ "year": 2026,
+ "month": 11,
+ "entity_id": null,
+ "location_id": null,
+ "trigger": "manual",
+ "status": "done",
+ "total": 22,
+ "done": 22,
+ "ok": 0,
+ "warned": 22,
+ "failed": 0,
+ "locked": 0,
+ "error": null,
+ "created_by": 17,
+ "started_at": "2026-12-11T13:08:58.544444",
+ "finished_at": "2026-12-11T13:08:59.582200",
+ "results": [
+  {
+   "employee_id": 30,
+   "name": "Aditi Sharma",
+   "record_id": 22,
+   "gross": 159658.33,
+   "net": 156458.33,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 37,
+   "name": "Amit Patel",
+   "record_id": 23,
+   "gross": 126000.0,
+   "net": 122800.0,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Aug 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 24,
+   "name": "Ananya Das",
+   "record_id": 24,
+   "gross": 41375.56,
+   "net": 38508.89,
+   "currency": "INR",
+   "warnings": [
+    "The last working day was 20 Nov 2026: the 10 day(s) after are not paid.",
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 18,
+   "name": "Arjun Mehta",
+   "record_id": 25,
+   "gross": 289785.0,
+   "net": 268678.54,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 28,
+   "name": "Divya Menon",
+   "record_id": 26,
+   "gross": 118993.75,
+   "net": 115793.75,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 31,
+   "name": "Farhan Ali",
+   "record_id": 27,
+   "gross": 73107.21,
+   "net": 69907.21,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 26,
+   "name": "Karthik Reddy",
+   "record_id": 28,
+   "gross": 25000.0,
+   "net": 24800.0,
+   "currency": "INR",
+   "warnings": [
+    "Stipend: no PF / ESI (the company's internship rules; an advisor should confirm).",
+    "TDS: the old payroll's pay for Sep 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 19,
+   "name": "Kavya Rao",
+   "record_id": 29,
+   "gross": 289785.0,
+   "net": 268678.54,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 36,
+   "name": "Lakshmi Narayan",
+   "record_id": 30,
+   "gross": 22898.75,
+   "net": 21398.75,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 34,
+   "name": "Meera Pillai",
+   "record_id": 31,
+   "gross": 41217.75,
+   "net": 38317.75,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 21,
+   "name": "Mohammed Irfan",
+   "record_id": 32,
+   "gross": 175924.16,
+   "net": 172724.16,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 32,
+   "name": "Neha Kapoor",
+   "record_id": 33,
+   "gross": 143392.5,
+   "net": 140192.5,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 27,
+   "name": "Nikhil Joshi",
+   "record_id": 34,
+   "gross": 110860.83,
+   "net": 107660.83,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 25,
+   "name": "Pooja Hegde",
+   "record_id": 35,
+   "gross": 55557.0,
+   "net": 52357.0,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Oct 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 17,
+   "name": "Priya Nair",
+   "record_id": 36,
+   "gross": 0.0,
+   "net": 0.0,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 20,
+   "name": "Rahul Verma",
+   "record_id": 37,
+   "gross": 224721.66,
+   "net": 221521.66,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 29,
+   "name": "Rohan Kulkarni",
+   "record_id": 38,
+   "gross": 45797.5,
+   "net": 42597.5,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 33,
+   "name": "Siddharth Jain",
+   "record_id": 39,
+   "gross": 35416.73,
+   "net": 32896.73,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 22,
+   "name": "Sneha Iyer",
+   "record_id": 40,
+   "gross": 127126.66,
+   "net": 123926.66,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 35,
+   "name": "Suresh Babu",
+   "record_id": 41,
+   "gross": 94595.0,
+   "net": 91395.0,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 38,
+   "name": "Tara Joseph",
+   "record_id": 42,
+   "gross": 42000.0,
+   "net": 38800.0,
+   "currency": "INR",
+   "warnings": [
+    "Joined on 16 Nov 2026: the 15 day(s) before are not paid (pro rata)."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  },
+  {
+   "employee_id": 23,
+   "name": "Vikram Singh",
+   "record_id": 43,
+   "gross": 70196.25,
+   "net": 66996.25,
+   "currency": "INR",
+   "warnings": [
+    "TDS: the old payroll's pay for Apr 2026 to Oct 2026 is not entered (Payroll Inputs, Earlier Payroll Figures), so this year's tax is worked out on the pay paid here only."
+   ],
+   "error": null,
+   "signed_off": false,
+   "bonus": 0.0,
+   "inputs": 0,
+   "deductions": 0.0,
+   "days_adjusted": null,
+   "status": "warnings",
+   "record_status": "draft"
+  }
+ ]
+}

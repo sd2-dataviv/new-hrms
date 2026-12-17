@@ -486,6 +486,12 @@ function Declaration({ d, fyKey, fyPicker }) {
           {d.proven_only ? `The proof window closed on ${dateText(dt.proof_end)}. Only the proofs HR accepted count, and nothing can be changed now.`
             : `After ${dateText(dt.proof_end)} only the proofs HR accepted count.`}
         </p>
+        {d.earlier_pay_missing?.length > 0 && (
+          <p className="text-xs text-amber-800 bg-amber-50 rounded p-2 flex items-start gap-1.5" data-testid="tax-earlier-missing">
+            <Info size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+            Your pay before the company moved to HR Manager ({d.earlier_pay_missing.length} month{d.earlier_pay_missing.length > 1 ? 's' : ''} this year) is not entered yet, so the tax shown counts only the pay paid here. HR enters it under Bulk Import, Year So Far.
+          </p>
+        )}
         {d.status === 'submitted' && d.submitted_at && (
           <p className="text-xs text-slate-600" data-testid="tax-sent-text">
             Sent to HR on {dateText(d.submitted_at)}.{d.editable ? ` You can still change it until ${dateText(dt.proof_end)}.` : ''}

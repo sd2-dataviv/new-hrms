@@ -81,9 +81,9 @@ class AttendanceLog(Base):
 
 # What a punch was, and where it came from.
 PUNCH_KINDS   = ("in", "out", "break_start", "break_end", "sighting")
-PUNCH_SOURCES = ("selfie", "camera", "manual", "agent", "kiosk")
+PUNCH_SOURCES = ("selfie", "camera", "manual", "agent", "kiosk", "web")   # web: 45 C button punch
 # Why a punch is flagged (flag_codes, comma-separated): its own TimeGuard rule each.
-FLAG_CODES = ("geofence", "clock", "other_site", "liveness", "induction")   # induction: Phase 11 D
+FLAG_CODES = ("geofence", "clock", "other_site", "liveness", "induction", "network")   # network: 45 C   # induction: Phase 11 D
 
 
 class AttendancePunch(Base):

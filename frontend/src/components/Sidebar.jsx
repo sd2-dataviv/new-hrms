@@ -12,6 +12,7 @@ import {
   BarChart3,
   FileSpreadsheet,
   Sparkles,
+  Bot,
   LogOut,
   KeyRound,
   ShieldCheck,
@@ -151,6 +152,7 @@ export const navGroups = [
       { to: '/report-builder', area: 'reports', icon: Table2,     label: 'Report Builder', permission: 'team.read' },   // Phase 17 D: HR (and managers: reports shared with them)
       { to: '/attrition', area: 'reports',  icon: TrendingDown, label: 'Attrition',  permission: 'analytics.org.read' },
       { to: '/ai-insights', area: 'reports', icon: Sparkles,    label: 'AI Insights', permission: 'audit.read' },   // AI-4
+      { to: '/agents', area: 'reports', icon: Bot,           label: 'AI Agents', permission: 'audit.read' },   // 47 B
       { to: '/audit-logs', area: 'security', icon: ShieldCheck,  label: 'Audit Logs', permission: 'audit.read' },
       { to: '/billing', area: 'organisation',    icon: CreditCard,   label: 'Billing', permission: 'shift.manage', cloud: true },   // 34 D: cloud accounts
     ],

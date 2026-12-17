@@ -293,6 +293,14 @@ class HRClient:
     async def run_alerts(self, access_token: str):
         return await self._request("POST", "/alerts/run", access_token)
 
+    # ------------------------------------------------------------- agents --  47 B
+
+    async def get_agent_reports(self, access_token: str, limit: int = 10):
+        return await self._request("GET", "/agents/runs", access_token, params={"limit": limit})
+
+    async def list_agent_items(self, access_token: str, state: str = "open"):
+        return await self._request("GET", "/agents/items", access_token, params={"state": state})
+
     # -------------------------------------------------------- departments --
 
     async def list_departments(self, access_token: str):

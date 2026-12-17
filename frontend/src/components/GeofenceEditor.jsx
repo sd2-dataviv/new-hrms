@@ -21,6 +21,11 @@ const round7 = (v) => Math.round(v * 1e7) / 1e7
 /* Where a location's punches must come from: click the map (or type the
  * coordinates, or use your own position) for the centre, set the radius, or
  * draw the site's outline point by point. OpenStreetMap tiles. */
+// 45 C: one address or range per line (IPv4 / IPv6, optional /bits)
+const IP_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(?:\/\d{1,3})?$/
+const ipList = (s) => String(s || '').split(/[\n,]+/).map((x) => x.trim()).filter(Boolean)
+export const PUNCH_METHODS = [['face', 'Face Photo'], ['button', 'Button (Office)'], ['both', 'Button or Face']]
+
 export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
   const [f, setF] = useState(() => ({
     latitude: location.latitude ?? '',
@@ -29,6 +34,8 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
     polygon: location.polygon || [],
     geofence_mode: location.geofence_mode || 'off',
     geofence_applies_to: location.geofence_applies_to || 'both',
+    punch_method: location.punch_method || 'face',
+    office_ips: (location.office_ips || []).join('\n'),
   }))
   const [drawing, setDrawing] = useState(false)
   const [locating, setLocating] = useState(false)
@@ -129,12 +136,15 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
     if (lng != null && (lng < -180 || lng > 180)) errs.longitude = 'From -180 to 180'
     if (f.radius_m !== '' && (r == null || !Number.isInteger(r) || r < 20 || r > 50000)) errs.radius_m = 'A whole number of metres, 20 to 50,000'
     if (f.polygon.length > 100) errs.polygon = 'A site area needs 3 to 100 corner points'
+    const badIp = ipList(f.office_ips).find((x) => !IP_RE.test(x))
+    if (badIp) errs.office_ips = `'${badIp.slice(0, 40)}' is not an IP address or range (e.g. 49.207.1.10 or 10.0.0.0/24)`
     if (f.geofence_mode !== 'off' && lat == null && !polygon.length) errs.latitude = errs.latitude || "Set the site's position on the map before turning the geofence on"
     setErrors(errs)
     if (Object.keys(errs).length) { focusFirstError(); return }
     onSave({
       latitude: num(latitude), longitude: num(longitude), radius_m: num(f.radius_m) ?? 200,
       polygon, geofence_mode: f.geofence_mode, geofence_applies_to: f.geofence_applies_to,
+      punch_method: f.punch_method, office_ips: ipList(f.office_ips),
     })
   }
 
@@ -201,6 +211,22 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
           </select>
         </div>
       </div>
+      <fieldset className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm rounded-lg border border-slate-200 p-3" data-testid="punch-settings">
+        <legend className="px-1 text-xs font-semibold text-slate-600">How Staff Punch</legend>
+        <div>
+          <label className="label" htmlFor="gf-method">Punch Page</label>
+          <select id="gf-method" value={f.punch_method} onChange={set('punch_method')} className="input" data-testid="gf-method">
+            {PUNCH_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="gf-ips">Office Network (Optional)</label>
+          <textarea id="gf-ips" rows={2} value={f.office_ips} onChange={set('office_ips')} className="input font-mono text-xs" dir="ltr"
+            placeholder={'49.207.1.10\n10.0.0.0/24'} data-testid="gf-ips" {...invalidProps('gf-ips', errors.office_ips)} />
+          <Msg id="gf-ips" text={errors.office_ips} />
+          <p className="text-xs text-slate-400 mt-1">The office's public IP addresses, one per line. A button punch from elsewhere is recorded and flagged for HR.</p>
+        </div>
+      </fieldset>
       <p className="text-xs text-slate-500">
         {area ? `Punches must be inside the drawn area (${f.polygon.length} corners).`
           : `Punches must be within ${fmtDistance(num(f.radius_m) || 0)} of the centre.`}{' '}

@@ -166,7 +166,8 @@ export default function LocationsModal({ onClose }) {
                     <td className="px-3 py-2 text-slate-700">{loc.timezone}</td>
                     <td className="px-3 py-2 text-slate-700" data-testid={`loc-entity-${loc.id}`}>{loc.entity || '—'}
                       {loc.state && <span className="block text-xs text-slate-400">{loc.state}</span>}
-                      {loc.is_factory && <span className="block text-xs text-slate-400" data-testid={`loc-factory-${loc.id}`}>Factory</span>}</td>
+                      {loc.is_factory && <span className="block text-xs text-slate-400" data-testid={`loc-factory-${loc.id}`}>Factory</span>}
+                      {loc.punch_method && loc.punch_method !== 'face' && <span className="block text-xs text-slate-400" data-testid={`loc-punch-${loc.id}`}>{loc.punch_method === 'button' ? 'Punch: Button' : 'Punch: Button or Face'}</span>}</td>
                     <td className="px-3 py-2">
                       <span className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${FENCE_TONE[loc.geofence_mode] || FENCE_TONE.off}`}
                         data-testid={`fence-${loc.name}`}>{fenceLabel(loc)}</span>

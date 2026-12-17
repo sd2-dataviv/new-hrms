@@ -43,7 +43,7 @@ COUNTS = ("courses", "awards", "praise")          # 0 is a value (everyone eligi
 MIN_DAYS = 10                                     # fewer working days in the period: left out
 DAY_MEASURES = {"present", "punctuality", "output", "quality"}   # boards with these need MIN_DAYS
 CAME = ("present", "late", "half_day", "wfh")
-NOT_WORK = ("holiday", "weekend", "not_joined", "left", "upcoming", "not_checked_in")
+NOT_WORK = ("holiday", "weekend", "not_joined", "left", "upcoming", "not_checked_in", "before_go_live")
 _MONTH = re.compile(r"^(\d{4})-(\d{2})$")
 _QUARTER = re.compile(r"^(\d{4})-Q([1-4])$")
 
@@ -132,6 +132,8 @@ def attendance(db: Session, emps: list[Employee], start: date, end: date, today:
                     a["worked_minutes"] += worked_minutes_of(row) or 0
             elif s == "absent":
                 a["absent"] += 1
+                a["working"] += 1
+            elif s in ("no_punch", "needs_check"):  # 45 E / 47 A: expected but not recorded
                 a["working"] += 1
             elif st.leave:
                 a["leave"] += 0.5 if st.half_leave else 1.0

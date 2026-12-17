@@ -2,7 +2,7 @@
 // Alice signs in My documents → To sign, then the admin; the request is completed and its signed PDF checks intact.
 // (2) An uploaded PDF with an outside signer (a phone) and a box on the page; they sign by link and code, then the
 // admin. (3) An outside signer declines: the request is declined.
-import { test, expect, apiAs, drawSignature } from './fixtures.js'
+import { test, expect, apiAs, drawSignature, dbValue } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const phone = () => `+9198${Math.floor(10_000_000 + Math.random() * 89_999_999)}`
@@ -39,10 +39,9 @@ async function linkFor(title) {
   return new URL(m[0]).pathname
 }
 async function codeFor(to) {
-  const logs = await (await admin.get('/api/messaging/log?event=sign_code')).json()
-  const l = logs.find((x) => x.to.endsWith(to.slice(-4)))
-  expect(l, `no code to ${to}`).toBeTruthy()
-  return l.body.slice(0, 6)
+  const body = dbValue(`select body from message_logs where event='sign_code' and right("to", 4)='${to.slice(-4)}' order by id desc limit 1`)
+  expect(body, `no code to ${to}`).toBeTruthy()
+  return body.slice(0, 6)
 }
 const signerId = async (id, role) => (await (await admin.get(`/api/agreements/${id}`)).json()).signers.find((s) => s.role === role && s.status !== 'replaced').id
 

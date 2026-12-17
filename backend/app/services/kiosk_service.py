@@ -122,12 +122,14 @@ class Ticket:
     employee_id: int
     score: float
     liveness: float | None
+    photo: str | None = None          # 46 A: the held face frame (selfie_photos.hold)
 
 
-def issue_ticket(kiosk: KioskDevice, employee: Employee, score: float, liveness: float | None) -> str:
+def issue_ticket(kiosk: KioskDevice, employee: Employee, score: float, liveness: float | None,
+                 photo: str | None = None) -> str:
     exp = datetime.now(timezone.utc) + timedelta(seconds=TICKET_SECONDS)
     return jwt.encode({"typ": TICKET_TYP, "kid": kiosk.id, "emp": employee.id, "score": score,
-                       "live": liveness, "exp": exp}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+                       "live": liveness, "ph": photo, "exp": exp}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 def read_ticket(token: str, kiosk: KioskDevice) -> Ticket:
@@ -137,7 +139,7 @@ def read_ticket(token: str, kiosk: KioskDevice) -> Ticket:
         raise HTTPException(401, "Too slow: look at the camera again.")
     if claims.get("typ") != TICKET_TYP or claims.get("kid") != kiosk.id or "sub" in claims:
         raise HTTPException(401, "This ticket is not from this kiosk.")
-    return Ticket(kiosk.id, int(claims["emp"]), float(claims.get("score") or 0), claims.get("live"))
+    return Ticket(kiosk.id, int(claims["emp"]), float(claims.get("score") or 0), claims.get("live"), claims.get("ph"))
 
 
 # ─────────────────────────────────────────────────────────────── faces

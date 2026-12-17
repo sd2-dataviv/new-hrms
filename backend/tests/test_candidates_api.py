@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import auth
+from conftest import auth, outbox_code
 from signing import SIG  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
@@ -42,8 +42,7 @@ def add(client, hr, **extra):
 
 
 def last_code(client, hr, cid):
-    log = client.get(f"/api/messaging/log?candidate_id={cid}&event=candidate_otp", headers=hr["h"]).json()
-    return log[0]["body"][:6]
+    return outbox_code("candidate_otp", cid)
 
 
 def test_adding_joiners_is_checked(client, hr, alice_token):

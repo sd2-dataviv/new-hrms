@@ -97,7 +97,12 @@ def save_photo(b64: str | None, prefix: str) -> str | None:
         data = base64.b64decode(b64.split(",", 1)[-1], validate=False)
     except (binascii.Error, ValueError):
         return None
-    if not data.startswith(b"\xff\xd8") or len(data) > MAX_PHOTO_BYTES:
+    return save_photo_bytes(data, prefix)
+
+
+def save_photo_bytes(data: bytes | None, prefix: str) -> str | None:
+    """A JPEG to the punch-photo folder (encrypted at rest); None if it is not a usable JPEG."""
+    if not data or not data.startswith(b"\xff\xd8") or len(data) > MAX_PHOTO_BYTES:
         return None
     now = _utcnow()
     folder = os.path.join(photo_dir(), f"{now:%Y%m}")

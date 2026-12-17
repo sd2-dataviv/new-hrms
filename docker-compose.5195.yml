@@ -4,20 +4,27 @@ services:
     restart: unless-stopped
   backend:
     restart: unless-stopped
-    environment:
+    environment: &clean5195
       # testers reach 5195 through Cloudflare (Access) at this address
       PUBLIC_APP_URL: "https://hrms-qa.instavivai.com"
       TRUSTED_PROXY_HOPS: "2"
+      # 2026-12-11: a real client install (small IT company test): no demo data, the root makes the company
+      DEMO_MODE: "false"
+      ALLOW_SIGNUP: "false"
+      SYSTEM_ROOT_EMAIL: "root@hrms-qa.example"
+      SYSTEM_ROOT_NAME: "System Root"
+      SECRET_KEY: "${SECRET_KEY_5195:?set SECRET_KEY_5195 in .env}"
+      # 2026-12-14: the real face model (project-420, as on 5185) instead of the stub; values from .env
+      FACE_MODEL_URL: "${FACE_MODEL_URL_5195:-${FACE_MODEL_URL_5185:?set FACE_MODEL_URL_5185 in .env}}"
+      FACE_MODEL_API_KEY: "${FACE_MODEL_API_KEY_5195:-${FACE_MODEL_API_KEY_5185:-}}"
+      ATTENDANCE_WEBHOOK_SECRET: "${ATTENDANCE_WEBHOOK_SECRET_5195:-${ATTENDANCE_WEBHOOK_SECRET_5185:?set ATTENDANCE_WEBHOOK_SECRET_5185 in .env}}"
     volumes:
       # 37 B9: uploaded / generated files survive rebuilds and both backends see the same ones
       - hrms5195_stored:/app/stored_documents
       - hrms5195_empdocs:/app/employee_documents
   backend-hr:
     restart: unless-stopped
-    environment:
-      # testers reach 5195 through Cloudflare (Access) at this address
-      PUBLIC_APP_URL: "https://hrms-qa.instavivai.com"
-      TRUSTED_PROXY_HOPS: "2"
+    environment: *clean5195
     volumes:
       # 37 B9: uploaded / generated files survive rebuilds and both backends see the same ones
       - hrms5195_stored:/app/stored_documents

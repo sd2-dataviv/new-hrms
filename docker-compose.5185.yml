@@ -1,0 +1,117 @@
+# Your 5185 copy (project hrms-e2e) as a clean company: no demo data, no built-in employee list.
+# Use:  docker compose -p hrms-e2e -f docker-compose.e2e.yml -f docker-compose.5185.yml up -d --no-build
+# Data wiped on 2026-11-18. Roadmap 20: the system root (adataviv@gmail.com) is created on the first start
+# with no root; its "set your password" link is printed in the backend log (no email on 5185).
+# Sign in to the system console at http://localhost:5185/system/login; it creates the companies and their Admins.
+x-clean: &clean
+  DEMO_MODE: "false"
+  # No self-registration on /login (2026-11-20), as in production: accounts are made by HR or the root.
+  ALLOW_SIGNUP: "false"
+  SYSTEM_ROOT_EMAIL: "adataviv@gmail.com"
+  SYSTEM_ROOT_NAME: "System Root"
+  # The public address (Cloudflare Tunnel, 2026-11-20): email links point here. http://localhost:5185 still works on this PC.
+  PUBLIC_APP_URL: "https://hrms-test.instavivai.com"
+  # AI-3: outside AI apps (Claude, ChatGPT ...) reach /mcp and its OAuth here
+  MCP_PUBLIC_URL: "https://hrms-test.instavivai.com"
+  # the app's own database user: owns the tables, not a superuser (hr_user stays the admin)
+  DATABASE_URL: "postgresql://hrms_app:${APP_DB_PASSWORD_5185:?set APP_DB_PASSWORD_5185 in .env}@db:5432/hr_manager"
+  # The face model: set on the Face Attendance page (address + API key). Empty here, so the page's
+  # value is used (a value here would win over the page; the test stack's fake model is not used).
+  # 2026-11-23: the face model's address and API key (its .env API_KEY) from the .env NEXT TO THIS FILE
+  # (HRMS/.env; backend/.env is not read by this stack): FACE_MODEL_URL / FACE_MODEL_API_KEY, or the same
+  # names ending in _5185. Set, they win over the Face Attendance page and its fields are locked, so a
+  # browser's password autofill can't replace the key. Empty = the page's values.
+  FACE_MODEL_URL: "${FACE_MODEL_URL_5185:-${FACE_MODEL_URL:-}}"
+  # Shares the model and the @dataviv.in domain with production: its staff aren't "Not matched" here
+  MODEL_LINK_UNMATCHED: "off"
+  FACE_MODEL_API_KEY: "${FACE_MODEL_API_KEY_5185:-${FACE_MODEL_API_KEY:-}}"
+  # Roadmap 22: real WhatsApp / SMS (the test stack's file points these at its fake servers).
+  # Nothing is sent until a provider and its keys are entered on the Messaging page (Test mode sends nothing).
+  TWILIO_API_URL: "https://api.twilio.com"
+  META_GRAPH_URL: "https://graph.facebook.com"
+  MSG91_API_URL: "https://control.msg91.com"
+  # Email (SMTP): the values come from the .env file next to this one (you fill it; see HOW_TO_OPEN.txt).
+  # Empty = no email, as before (codes and links in the backend log).
+  SMTP_HOST: "${SMTP_HOST_5185:-smtp.gmail.com}"
+  SMTP_PORT: "${SMTP_PORT_5185:-587}"
+  SMTP_USER: "${SMTP_USER_5185:-}"
+  SMTP_PASSWORD: "${SMTP_PASSWORD_5185:-}"
+  SMTP_FROM_NAME: "${SMTP_FROM_NAME_5185:-HRMS}"
+  SECRET_KEY: "${SECRET_KEY_5185:?set SECRET_KEY_5185 in .env}"
+  # 28 O: the key stored files and bank / ID numbers are encrypted with (in the .env next to this file;
+  # keep a copy apart from the server). Empty: derived from SECRET_KEY.
+  FILES_KEY: "${FILES_KEY_5185:-}"
+  FILES_KEY_OLD: "${FILES_KEY_OLD_5185:-}"
+  INITIAL_EMPLOYEES: ""
+  # Open to the internet through a Cloudflare Tunnel (2026-11-20) -> http://127.0.0.1:5185 only.
+  # The test stack's settings are not safe there:
+  RATE_LIMIT_ENABLED: "true"            # sign-in tries limited again (the test file turns them off)
+  TRUSTED_PROXY_HOPS: "2"               # Cloudflare + our nginx: the visitor's own IP, not the tunnel's
+  # The face model's attendance webhook: not the test stack's known "e2e-webhook-secret". The value is
+  # in the .env file next to this one; a face model that posts to 5185 needs the same value.
+  # 2026-11-23 (user's choice "b"): set to the model's own ATTENDANCE_WEBHOOK_SECRET, so the deployed model
+  # posts to 5185 without a new deploy of its secret.
+  ATTENDANCE_WEBHOOK_SECRET: "${ATTENDANCE_WEBHOOK_SECRET_5185:?set ATTENDANCE_WEBHOOK_SECRET_5185 in .env}"
+
+# Starts again by itself after Docker Desktop or the PC restarts (2026-11-20; a stopped stack showed
+# "This link is not valid" on /set-password). `docker compose stop` / `down` still stops it for good.
+services:
+  db:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD_5185:?set POSTGRES_PASSWORD_5185 in .env}"
+  face-stub:
+    restart: unless-stopped
+  frontend:
+    restart: unless-stopped
+    environment:
+      # 35 B6: the public site is served through Cloudflare, which adds its Web Analytics beacon
+      CLOUDFLARE_ANALYTICS: "on"
+  backend:
+    restart: unless-stopped
+    environment:
+      <<: *clean
+    volumes:
+      - ./deploy/local/empty_employees.json:/app/initial_employees.json:ro
+      # 28 O: uploaded / signed files kept across updates (encrypted at rest)
+      - hrms5185_stored:/app/stored_documents
+      - hrms5185_empdocs:/app/employee_documents
+  backend-hr:
+    restart: unless-stopped
+    environment:
+      <<: *clean
+    volumes:
+      - ./deploy/local/empty_employees.json:/app/initial_employees.json:ro
+      # 28 O: uploaded / signed files kept across updates (encrypted at rest)
+      - hrms5185_stored:/app/stored_documents
+      - hrms5185_empdocs:/app/employee_documents
+
+  # Roadmap 31: the nightly backup (as in production), encrypted with BACKUP_KEY_5185 from the .env next
+  # to this file (keep a copy in the password safe). Written to C:/Users/Abhishek/hrms-backups/5185.
+  # A backup at start when the last one is over 24 h old (this PC may be off at night).
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    entrypoint: ["bash", "/opt/hrms-backup/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: hr_user
+      PGDATABASE: hr_manager
+      PGPASSWORD: "${POSTGRES_PASSWORD_5185:?set POSTGRES_PASSWORD_5185 in .env}"
+      BACKUP_TIME: "${BACKUP_TIME_5185:-14:00}"
+      BACKUP_KEEP_DAYS: "${BACKUP_KEEP_DAYS_5185:-30}"
+      BACKUP_KEY: "${BACKUP_KEY_5185:-}"
+      RESTORE_CHECK_DAYS: "30"
+      TZ: Asia/Kolkata
+    volumes:
+      - ./deploy/backup:/opt/hrms-backup:ro
+      - "${BACKUP_DIR_5185:-C:/Users/Abhishek/hrms-backups/5185}:/backups"
+      - hrms5185_stored:/data/stored_documents:ro
+      - hrms5185_empdocs:/data/employee_documents:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  hrms5185_stored: {}
+  hrms5185_empdocs: {}

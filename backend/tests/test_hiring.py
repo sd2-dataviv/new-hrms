@@ -323,3 +323,55 @@ def test_day1_starts_probation(db, monkeypatch):
     assert emp.employment_status == "probation" and emp.probation_end == TODAY + timedelta(days=180)
     kinds = [r.kind for r in db.query(ProbationReview).filter_by(employee_id=emp.id).order_by(ProbationReview.due_date)]
     assert kinds == ["checkin", "checkin", "checkin", "decision"]
+
+
+def test_a_laptop_kept_before_day1_is_handed_over_at_the_hire(db, monkeypatch):
+    from app.models.asset import Asset, AssetCategory
+    from app.services import assets, journeys
+    hr, boss, ent, loc, c = setup(db)
+    it = make_employee(db, "It")
+    other = make_employee(db, "Other")
+    cat = AssetCategory(name="Laptop", prefix="LAP", owners=[it.id])
+    db.add(cat)
+    db.flush()
+    lap = Asset(tag="LAP-0002", name="MacBook Air", category_id=cat.id, status="in_stock")
+    db.add(lap)
+    j = Journey(kind="onboarding", template_name="India staff", candidate_id=c.id, anchor_date=c.joining_date)
+    db.add(j)
+    db.flush()
+    t = JourneyTask(journey_id=j.id, sort=1, title="Laptop or desk", owner="it", type="issue_asset", offset_days=-3,
+                    due_date=c.joining_date - timedelta(days=3), assignee_id=it.id)
+    db.add(t)
+    db.commit()
+    journeys.complete(db, t, it, values={"asset_id": lap.id})          # before Day 1: kept, not handed over
+    assert t.status == "done" and t.evidence["issue_on_day_1"] and lap.status == "in_stock"
+    with pytest.raises(HTTPException) as e:                             # nobody else can take it meanwhile
+        assets.assign(db, hr, lap, other.id)
+    assert e.value.status_code == 409 and "kept for a joiner" in e.value.detail
+    no_face(monkeypatch)
+    out = hiring.hire(db, c.id, hr)
+    db.refresh(lap)
+    db.refresh(t)
+    assert lap.status == "assigned" and lap.holder_id == out["employee_id"] and lap.acknowledged_at is None
+    assert t.evidence["issue_on_day_1"] is False
+    assert not [f for f in out["followups"] if "Asset" in f["title"]]
+
+
+def test_a_button_punch_office_asks_for_no_face(db, monkeypatch):
+    hr, boss, ent, loc, c = setup(db)
+    loc.punch_method = "button"
+    db.commit()
+    no_face(monkeypatch)
+    out = hiring.hire(db, c.id, hr)
+    assert not [f for f in out["followups"] if "face" in f["title"].lower()]
+
+
+def test_the_welcome_message_names_the_joiners_company(db, monkeypatch):
+    from app.models.messaging import MessageLog
+    hr, boss, ent, loc, c = setup(db)
+    ent.legal_name = "Nimbus Labs Private Limited"
+    db.commit()
+    no_face(monkeypatch)
+    out = hiring.hire(db, c.id, hr)
+    bodies = [m.body for m in db.query(MessageLog).filter_by(employee_id=out["employee_id"], event="hr_message")]
+    assert bodies and all("Acme Technologies" not in b for b in bodies)

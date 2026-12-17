@@ -37,7 +37,7 @@ from app.models.attendance import AttendancePunch
 from app.models.employee import Employee
 from app.models.kiosk import KioskDevice
 from app.models.location import Location
-from app.services import face_model, geofence, kiosk_service, liveness, location_service, offline_punch
+from app.services import face_model, geofence, kiosk_service, liveness, location_service, offline_punch, selfie_photos
 from app.services.attendance_punch import (
     EXPLICIT_KINDS,
     KIND_LABEL,
@@ -271,7 +271,8 @@ async def identify(image: UploadFile = File(...),
         person["allowed"] = []
         person["message"] = f"{KIND_LABEL.get(recent.kind, recent.kind)} at {recent.punched_at:%H:%M} recorded."
     else:
-        person["ticket"] = kiosk_service.issue_ticket(kiosk, emp, face.get("score", 0), live)
+        held = selfie_photos.hold(db, frame[1], emp.id)               # 46 A: the face, kept if they punch
+        person["ticket"] = kiosk_service.issue_ticket(kiosk, emp, face.get("score", 0), live, photo=held)
     return {"faces": len(faces), "person": person, "message": None}
 
 
@@ -320,7 +321,8 @@ def kiosk_punch(payload: KioskPunchIn, request: Request, db: Session = Depends(g
                    request=request, resource_type="attendance", resource_id=emp.id)
         raise HTTPException(403, f"This kiosk is not at its site: {geo.problem}")
     extra = PunchExtra(flags=_site_flags(kiosk, ctx) + verdict.flags, kiosk_id=kiosk.id,
-                       location_id=kiosk.location_id, liveness_score=t.liveness)
+                       location_id=kiosk.location_id, liveness_score=t.liveness,
+                       photo_path=selfie_photos.take(db, t.photo, emp.id))
     result = record_punch(db, ctx, payload.kind, source="kiosk", geo=geo,
                           gps={"lat": payload.lat, "lng": payload.lng, "accuracy_m": payload.accuracy},
                           face_score=t.score, device_id=f"kiosk-{kiosk.id}", client_uuid=payload.client_uuid,
@@ -366,7 +368,8 @@ async def kiosk_offline(request: Request, image: UploadFile = File(...),
         raise HTTPException(403, f"This kiosk was not at its site: {geo.problem}")
     extra = PunchExtra(flags=list(capture.flags) + _site_flags(kiosk, ctx) + verdict.flags, offline=True,
                        captured_at=capture.at, clock_skew_s=capture.skew_s, kiosk_id=kiosk.id,
-                       location_id=kiosk.location_id, liveness_score=live)
+                       location_id=kiosk.location_id, liveness_score=live,
+                       photo_path=selfie_photos.save(db, frame[1], emp.id, "kiosk"))
     result = record_sighting(db, emp, ctx=ctx, source="kiosk", geo=geo,
                              gps={"lat": lat, "lng": lng, "accuracy_m": accuracy}, face_score=face.get("score"),
                              device_id=f"kiosk-{kiosk.id}", client_uuid=client_uuid, extra=extra)

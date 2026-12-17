@@ -42,6 +42,11 @@ export default function PayrollRun() {
     queryKey: ['advances-not-computed', Number(form.year), Number(form.month)], enabled: Number(form.year) >= 2000,
     queryFn: () => api.get('/api/advances/not-computed', { params: { year: Number(form.year), month: Number(form.month) } }).then((r) => r.data),
   })
+  // 47 A: days with no punch while the camera was down, to settle before finalising
+  const { data: needsCheck } = useQuery({
+    queryKey: ['needs-check', Number(form.year), Number(form.month)], enabled: Number(form.year) >= 2020,
+    queryFn: () => api.get('/api/attendance/needs-check', { params: { year: Number(form.year), month: Number(form.month) } }).then((r) => r.data),
+  })
   // The full run (every person's result) once; while it is running, only the light progress
   // answer (the counts) every 2 s, then the full run again when it has finished (Stage 4).
   const { data: full } = useQuery({
@@ -133,6 +138,12 @@ Reason for finalising early:`, '')
         {notComputed.length > 0 && (
           <p className="md:col-span-4 flex items-start gap-1.5 text-xs font-medium text-amber-800" data-testid="run-advances-not-computed">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> Salary advances paid to {notComputed.length} {notComputed.length === 1 ? 'person' : 'people'} not computed yet: {notComputed.map((x) => x.name).join(', ')}
+          </p>
+        )}
+        {needsCheck?.days > 0 && (
+          <p className="md:col-span-4 flex items-start gap-1.5 text-xs font-medium text-amber-800" data-testid="run-needs-check">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{needsCheck.days} {needsCheck.days === 1 ? 'Day Needs' : 'Days Need'} Check for {needsCheck.people.length} {needsCheck.people.length === 1 ? 'person' : 'people'} (no punch while the camera was down): {needsCheck.people.map((x) => `${x.name} (${x.days.length})`).join(', ')}. Settle them on Attendance before finalising.</span>
           </p>
         )}
       </form>

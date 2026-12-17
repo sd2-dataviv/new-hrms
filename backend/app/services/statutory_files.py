@@ -172,7 +172,7 @@ CASH_HEADERS = ["Employee ID", "Name", "Designation", "Net pay", "Why cash", "Si
 
 CODES = {"present": "P", "late": "P(L)", "half_day": "HD", "absent": "A", "weekend": "WO", "holiday": "H",
          "sick_leave": "SL", "casual_leave": "CL", "paid_leave": "EL", "comp_off_leave": "CO", "unpaid_leave": "LOP",
-         "wfh": "P(WFH)"}
+         "wfh": "P(WFH)", "no_punch": "NP", "needs_check": "NC", "before_go_live": "-"}
 
 
 def _leave_code(mark) -> str:

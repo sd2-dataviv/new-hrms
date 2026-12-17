@@ -326,6 +326,15 @@ def print_root_link():
         db.close()
 
 
+def seed_go_live(db) -> None:
+    """45 E: a new real company starts using HR Manager today (no absence before it)."""
+    from app.models.org import LegalEntity
+    from app.services import location_service
+    for e in db.query(LegalEntity).all():
+        if not (e.rules or {}).get("go_live"):
+            e.rules = {**(e.rules or {}), "go_live": location_service.now_in(e.timezone).date().isoformat()}
+
+
 def main():
     db = SessionLocal()
     try:
@@ -349,6 +358,7 @@ def main():
                 return
             seed_initial_employees(db)
             employee_list_changed(db)          # remember this list: restarts add nothing
+            seed_go_live(db)
         link_departments(db)
         seed_policies(db)
         db.commit()

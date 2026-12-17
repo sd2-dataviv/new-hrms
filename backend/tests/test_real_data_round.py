@@ -56,7 +56,7 @@ def test_the_message_log_never_shows_a_staff_sign_in_code():
                                         provider="test", created_at=datetime(2026, 12, 1))
     v = _log_view(mk("login_code", "896242 is your code to sign in. It works for 5 minutes."))
     assert "896242" not in v["body"] and "is your code" in v["body"]
-    assert _log_view(mk("candidate_otp", "123456 is your code"))["body"].startswith("123456")   # onboarding tests read it
+    assert "123456" not in _log_view(mk("candidate_otp", "123456 is your code"))["body"]     # a joiner's own code too
 
 
 def _tool(fn):

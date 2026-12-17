@@ -201,7 +201,7 @@ class TestIn(BaseModel):
     channel: Optional[Literal["whatsapp", "sms"]] = None      # roadmap 23: "Send test SMS" / "Send test WhatsApp"
 
 
-SIGN_IN_CODES = ("login_code", "reset_code")     # a staff member's own sign-in: never readable by another person
+SIGN_IN_CODES = ("login_code", "reset_code", "candidate_otp", "applicant_otp", "sign_code")  # one person's own codes: never readable by another
 
 
 def _log_view(m: MessageLog) -> dict:

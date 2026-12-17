@@ -600,7 +600,7 @@ def punch_photo(punch_id: int, request: Request, db: Session = Depends(get_db),
     p = db.query(AttendancePunch).filter(AttendancePunch.id == punch_id).first()
     if p is None:
         raise HTTPException(404, "Punch not found")
-    ensure_self_or_admin(p.employee_id, current_user, db, request, "punch_photo")
+    ensure_self_or_admin(p.employee_id, current_user, db, request, "punch_photo", allow_manager=True)  # 46 A: their manager too
     if not p.photo_path or not os.path.exists(p.photo_path):
         raise HTTPException(404, "No picture for this punch (or it was deleted after the retention period)")
     return filestore.send(p.photo_path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})

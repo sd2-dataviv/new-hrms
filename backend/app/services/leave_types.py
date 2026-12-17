@@ -98,7 +98,7 @@ def _b(code: str, kind: str, sort: int, **kw) -> LType:
 
 
 BUILTIN_NAMES = {"casual": "Casual Leave", "sick": "Sick Leave", "earned": "Paid Leave", "comp_off": "Comp-off",
-                 "short": "Short Leave", "wfh": "Work from Home"}
+                 "short": "Short Leave", "wfh": "Work from Home", "unpaid": "Unpaid Leave (LOP)"}
 BUILTINS: dict[str, LType] = {
     "casual":   _b("casual", "yearly", 10, days=12.0, muster_code="CL", holidays="skipped"),
     "sick":     _b("sick", "yearly", 20, days=6.0, muster_code="SL", holidays="skipped"),
@@ -106,6 +106,8 @@ BUILTINS: dict[str, LType] = {
     "comp_off": _b("comp_off", "comp_off", 40, over_balance="refuse", muster_code="CO", holidays="skipped"),
     "short":    _b("short", "short", 50, half_day_allowed=False, over_balance="refuse"),
     "wfh":      _b("wfh", "wfh", 60, muster_code="P(WFH)"),
+    # 45 D: leave without pay on request (offices with fixed salary), no balance
+    "unpaid":   _b("unpaid", "none", 70, pay="unpaid", muster_code="LOP", holidays="skipped"),
 }
 # what HR may change on a built-in
 BUILTIN_EDITABLE = {"names", "half_day_allowed", "needs_hr", "muster_code", "hide_from_team", "active", "sort",

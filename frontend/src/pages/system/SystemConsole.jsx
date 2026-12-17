@@ -13,13 +13,14 @@ import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../../
 import { FieldError } from '../../components/journeyCommon'
 import { FormError } from '../../components/expenseCommon'
 import EmptyState from '../../components/EmptyState'
+import { OfficeSettings } from '../../components/OfficeSettings'
 
 /* Roadmap 20: the system console (/system). The root runs the installation: companies (legal
  * entities), factories (sites), the Admins (HR Heads) of those companies, other roots, and the
  * audit of what roots did. No employee data here. English only: an operator's screen. */
 
 const TABS = [
-  ['companies', 'Companies', Building2], ['factories', 'Factories', Factory], ['admins', 'Admins', UserCog],
+  ['companies', 'Companies', Building2], ['factories', 'Sites', Factory], ['admins', 'Admins', UserCog],
   ['roots', 'System Roots', ShieldCheck], ['audit', 'Audit', ScrollText], ['account', 'My Account', KeyRound],
 ]
 const HR_TYPES = [['full', 'Full HR'], ['assistant', 'HR assistant'], ['payroll', 'Payroll officer'], ['auditor', 'Auditor']]
@@ -115,26 +116,37 @@ function InviteResult({ name, email, invite, onClose }) {
 function CompanyForm({ initial, countries, onClose }) {
   const qc = useQueryClient()
   const edit = !!initial
-  const [f, setF] = useState(initial ? { name: initial.name, legal_name: initial.legal_name || '', address: initial.address || '' }
-    : { name: '', legal_name: '', country: 'IN', address: '' })
+  const [f, setF] = useState(initial ? {
+    name: initial.name, legal_name: initial.legal_name || '', address: initial.address || '', weekend_days: initial.weekend_days || [],
+    registration: Object.entries(initial.registration || {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
+    pay_mode: initial.pay_mode || 'attendance', go_live: initial.go_live || '',
+  } : { name: '', legal_name: '', country: 'IN', address: '', weekend_days: null, registration: '', pay_mode: '', go_live: localToday() })
+  const weekend = f.weekend_days ?? countries.find((c) => c.code === f.country)?.weekend ?? []
+  const toggleDay = (d) => set('weekend_days', weekend.includes(d) ? weekend.filter((x) => x !== d) : [...weekend, d].sort())
   const [errors, setErrors] = useState({})
   const [formErr, setFormErr] = useState('')
   const [dirty, setDirty] = useState(false)
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setDirty(true); setErrors((x) => ({ ...x, [k]: '' })) }
   const save = useMutation({
     mutationFn: () => {
-      const body = { name: f.name.trim(), legal_name: f.legal_name.trim() || null, address: f.address.trim() || null }
+      const registration = Object.fromEntries(f.registration.split('\n').map((l) => l.split(':'))
+        .map(([k, ...v]) => [k.trim(), v.join(':').trim()]).filter(([k]) => k))
+      const body = { name: f.name.trim(), legal_name: f.legal_name.trim() || null, address: f.address.trim() || null,
+        weekend_days: weekend, registration, pay_mode: f.pay_mode, go_live: f.go_live || null }
       return edit ? sys.put(`/api/system/companies/${initial.id}`, body) : sys.post('/api/system/companies', { ...body, country: f.country })
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['sys'] }); toast.success(edit ? 'Company saved' : 'Company added'); onClose() },
     onError: (e) => {
-      const x = split(e, ['name', 'legal_name', 'country', 'address'], 'Could not save the company')
+      const x = split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration'], 'Could not save the company')
       setErrors(x.fields); setFormErr(x.text); toast.error(msg(e, 'Could not save the company')); focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(f, { name: NAME, legal_name: { max: 200 }, address: { max: 500 } })
+    if (!f.pay_mode) errs.pay_mode = 'Choose how salary is paid'
+    if (weekend.length > 3) errs.weekend_days = 'Up to 3 weekend days'
+
     setErrors(errs); setFormErr('')
     if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate()
@@ -159,6 +171,21 @@ function CompanyForm({ initial, countries, onClose }) {
         <Field id="co-address" label="Address" err={errors.address}>
           <textarea id="co-address" className="input" rows={2} maxLength={500} value={f.address} onChange={(e) => set('address', e.target.value)} {...invalidProps('co-address', errors.address)} />
         </Field>
+        <div>
+          <span className="label">Weekend</span>
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Weekend days">
+            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => (
+              <button type="button" key={d} aria-pressed={weekend.includes(i)} onClick={() => toggleDay(i)} data-testid={`sys-co-wk-${i}`}
+                className={`px-2.5 py-1 rounded-md text-xs border ${weekend.includes(i) ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{d}</button>
+            ))}
+          </div>
+          <FieldError id="co-weekend-error" text={errors.weekend_days} />
+        </div>
+        <Field id="co-reg" label="Registration Numbers" err={errors.registration} hint='One per line, e.g. "PAN: ABCDE1234F", "TAN: BLRA12345B"'>
+          <textarea id="co-reg" className="input font-mono text-xs" rows={2} value={f.registration} onChange={(e) => set('registration', e.target.value)} {...invalidProps('co-reg', errors.registration)} />
+        </Field>
+        <OfficeSettings form={f} set={set} idPrefix="sys-co" />
+        <FieldError id="co-pay-error" text={errors.pay_mode} />
         <FormError text={formErr} testid="sys-co-error" />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
@@ -189,7 +216,7 @@ function Companies() {
         <table className="w-full text-sm min-w-[640px]">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr>
             <th className="px-3 py-2">Company</th><th className="px-3 py-2">Country</th><th className="px-3 py-2">Currency</th>
-            <th className="px-3 py-2">Factories</th><th className="px-3 py-2">Admins</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" />
+            <th className="px-3 py-2">Sites</th><th className="px-3 py-2">Admins</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" />
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading && <tr><td colSpan={7} className="px-3 py-4 text-slate-500">Loading…</td></tr>}
@@ -220,8 +247,9 @@ function Companies() {
 function FactoryForm({ initial, companies, onClose }) {
   const qc = useQueryClient()
   const edit = !!initial
-  const [f, setF] = useState(initial ? { name: initial.name, timezone: initial.timezone, state: initial.state || '' }
-    : { company_id: companies.find((c) => c.is_active)?.id || '', name: '', timezone: '', state: '' })
+  const [f, setF] = useState(initial ? { name: initial.name, timezone: initial.timezone, state: initial.state || '',
+    is_factory: !!initial.is_factory, punch_method: initial.punch_method || 'face' }
+    : { company_id: companies.find((c) => c.is_active)?.id || '', name: '', timezone: '', state: '', is_factory: null, punch_method: '' })
   const [errors, setErrors] = useState({})
   const [formErr, setFormErr] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -232,6 +260,7 @@ function FactoryForm({ initial, companies, onClose }) {
       ...(edit ? {} : { company_id: { required: true, requiredText: 'Choose an active company' } }),
       name: { required: true, requiredText: 'Write the name', max: 100 }, state: { max: 40 },
     })
+    if (f.is_factory === null) errs.is_factory = 'Choose an office or a factory'   // 45 C
     setErrors(errs); setFormErr('')
     if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate()
@@ -239,18 +268,19 @@ function FactoryForm({ initial, companies, onClose }) {
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   const save = useMutation({
     mutationFn: () => {
-      const body = { name: f.name.trim(), state: f.state.trim() || null, ...(f.timezone.trim() ? { timezone: f.timezone.trim() } : {}) }
+      const body = { name: f.name.trim(), state: f.state.trim() || null, ...(f.timezone.trim() ? { timezone: f.timezone.trim() } : {}),
+        is_factory: !!f.is_factory, punch_method: f.punch_method || (f.is_factory ? 'face' : 'button') }
       return edit ? sys.put(`/api/system/factories/${initial.id}`, body)
         : sys.post('/api/system/factories', { ...body, company_id: Number(f.company_id) })
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sys'] }); toast.success(edit ? 'Factory saved' : 'Factory added'); onClose() },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sys'] }); toast.success(edit ? 'Site saved' : 'Site added'); onClose() },
     onError: (e) => {
-      const x = split(e, ['company_id', 'name', 'timezone', 'state'], 'Could not save the factory')
-      setErrors(x.fields); setFormErr(x.text); toast.error(msg(e, 'Could not save the factory')); focusFirstError()
+      const x = split(e, ['company_id', 'name', 'timezone', 'state', 'is_factory', 'punch_method'], 'Could not save the site')
+      setErrors(x.fields); setFormErr(x.text); toast.error(msg(e, 'Could not save the site')); focusFirstError()
     },
   })
   return (
-    <Modal title={edit ? 'Edit Factory' : 'Add Factory'} onClose={close}>
+    <Modal title={edit ? 'Edit Site' : 'Add Site'} onClose={close}>
       <form className="space-y-3" onSubmit={submit} noValidate>
         {!edit && (
           <Field id="fa-co" label="Company" req err={errors.company_id}>
@@ -260,7 +290,7 @@ function FactoryForm({ initial, companies, onClose }) {
           </Field>
         )}
         <Field id="fa-name" label="Name" req err={errors.name}>
-          <input id="fa-name" className="input" maxLength={100} value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Pune Plant" data-testid="sys-fa-name" {...invalidProps('fa-name', errors.name)} />
+          <input id="fa-name" className="input" maxLength={100} value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Bengaluru Office or Pune Plant" data-testid="sys-fa-name" {...invalidProps('fa-name', errors.name)} />
         </Field>
         <Field id="fa-tz" label="Timezone" err={errors.timezone}>
           <input id="fa-tz" className="input" dir="ltr" value={f.timezone} onChange={(e) => set('timezone', e.target.value)} placeholder="Empty: the company's (e.g. Asia/Kolkata)" {...invalidProps('fa-tz', errors.timezone)} />
@@ -268,7 +298,25 @@ function FactoryForm({ initial, companies, onClose }) {
         <Field id="fa-state" label="State / province" err={errors.state}>
           <input id="fa-state" className="input" maxLength={40} value={f.state} onChange={(e) => set('state', e.target.value)} placeholder="India: sets minimum wage, PT and LWF" {...invalidProps('fa-state', errors.state)} />
         </Field>
-        <p className="text-xs text-slate-500">The company's HR sets the map area (geofence), cameras and kiosks.</p>
+        <fieldset id="fa-kind" tabIndex={-1} className="space-y-1" {...invalidProps('fa-kind', errors.is_factory)}>
+          <legend className="label label-req">Kind of Site</legend>
+          {[[false, 'Office', 'Staff punch with a button on the Punch page'], [true, 'Factory', 'Face photo, cameras or machines; Factories Act rules']].map(([fac, label, hint]) => (
+            <label key={label} className="flex items-start gap-2 text-sm">
+              <input type="radio" name="fa-kind" className="mt-1" checked={f.is_factory === fac} data-testid={`sys-fa-kind-${fac ? 'factory' : 'office'}`}
+                onChange={() => { set('is_factory', fac); setF((x) => ({ ...x, is_factory: fac, punch_method: fac ? 'face' : 'button' })) }} />
+              <span><b className="font-medium">{label}</b><span className="block text-xs text-slate-500">{hint}</span></span>
+            </label>
+          ))}
+          {errors.is_factory && <p id="fa-kind-error" className="field-error" role="alert">{errors.is_factory}</p>}
+        </fieldset>
+        {f.is_factory !== null && (
+          <Field id="fa-method" label="Punch Page" err={errors.punch_method}>
+            <select id="fa-method" className="input" value={f.punch_method} onChange={(e) => set('punch_method', e.target.value)} data-testid="sys-fa-method">
+              <option value="face">Face Photo</option><option value="button">Button</option><option value="both">Button or Face</option>
+            </select>
+          </Field>
+        )}
+        <p className="text-xs text-slate-500">The company's HR sets the map area (geofence), office network, cameras and kiosks.</p>
         <FormError text={formErr} testid="sys-fa-error" />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
@@ -291,7 +339,7 @@ function Factories() {
   const toggle = useMutation({
     mutationFn: (x) => sys.put(`/api/system/factories/${x.id}`, { is_active: !x.is_active }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sys'] }),
-    onError: (e) => toast.error(msg(e, 'Could not change the factory')),
+    onError: (e) => toast.error(msg(e, 'Could not change the site')),
   })
   return (
     <section className="space-y-4">
@@ -302,16 +350,16 @@ function Factories() {
             {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <button type="button" className="btn-primary" onClick={() => setForm('new')} disabled={!companies.some((c) => c.is_active)} data-testid="sys-add-factory"><Plus size={15} /> Add Factory</button>
+        <button type="button" className="btn-primary" onClick={() => setForm('new')} disabled={!companies.some((c) => c.is_active)} data-testid="sys-add-factory"><Plus size={15} /> Add Site</button>
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full text-sm min-w-[560px]">
           <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr>
-            <th className="px-3 py-2">Factory</th><th className="px-3 py-2">Company</th><th className="px-3 py-2">Timezone</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" />
+            <th className="px-3 py-2">Site</th><th className="px-3 py-2">Company</th><th className="px-3 py-2">Timezone</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" />
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading && <tr><td colSpan={5} className="px-3 py-4 text-slate-500">Loading…</td></tr>}
-            {!isLoading && !rows.length && <tr><td colSpan={5}><EmptyState icon={Factory} title="No Factories Yet" text="Add a factory or site to a company." compact testid="sys-factories-empty" /></td></tr>}
+            {!isLoading && !rows.length && <tr><td colSpan={5}><EmptyState icon={Factory} title="No Sites Yet" text="Add an office, factory or other site to a company." compact testid="sys-factories-empty" /></td></tr>}
             {rows.map((x) => (
               <tr key={x.id}>
                 <td className="px-3 py-2 font-medium text-slate-900 max-w-[16rem] [overflow-wrap:anywhere]">{x.name}{x.state && <span className="ms-2 text-xs text-slate-400">{x.state}</span>}</td>
@@ -487,7 +535,7 @@ function Admins() {
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading && <tr><td colSpan={6} className="px-3 py-4 text-slate-500">Loading…</td></tr>}
-            {!isLoading && !rows.length && <tr><td colSpan={6}><EmptyState icon={UserCog} title="No Admins Yet" text="Add a company first, then its Admin." compact testid="sys-admins-empty" /></td></tr>}
+            {!isLoading && !rows.length && <tr><td colSpan={6}><EmptyState icon={UserCog} title="No Admins Yet" text={companies.length ? "Add the first Admin with Add Admin." : "Add a company first, then its Admin."} compact testid="sys-admins-empty" /></td></tr>}
             {rows.map((a) => (
               <tr key={a.id}>
                 <td className="px-3 py-2 max-w-[16rem]"><p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{a.name}</p><p className="text-xs text-slate-500 [overflow-wrap:anywhere]" dir="ltr">{a.email}</p></td>

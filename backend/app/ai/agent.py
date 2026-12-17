@@ -108,6 +108,8 @@ DOMAINS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
     (("notification", "notify", "message", "alert", "bhej"),
      ("get_my_notifications", "get_unread_notification_count", "mark_notification_read",
       "mark_all_notifications_read", "send_notification", "preview_alerts", "run_alerts")),
+    (("agent", "agents", "inbox", "suggestion", "sujhaav", "needs check"),
+     ("get_agent_reports", "list_agent_items")),
     (("audit", "security", "sign-in", "login", "who changed"),
      ("get_audit_logs", "get_security_events")),
     (("hiring", "vacancy", "vacancies", "opening", "applicant", "candidates", "recruit", "bharti", "interview",

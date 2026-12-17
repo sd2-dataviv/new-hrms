@@ -5,7 +5,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { request } from '@playwright/test'
-import { test, expect, apiAs, FACE_STUB_URL, SIGNATURE, drawSignature } from './fixtures.js'
+import { test, expect, apiAs, FACE_STUB_URL, SIGNATURE, drawSignature, candidateCode } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Lata ${TAG} More`
@@ -37,7 +37,7 @@ test.beforeAll(async () => {
   const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
   const pub = await request.newContext({ baseURL: process.env.E2E_API_URL || 'http://127.0.0.1:8051' })
   await pub.post(`/api/public/offer/${token}/otp`)
-  const code = (await lastBody('candidate_otp')).slice(0, 6)
+  const code = candidateCode(cid)
   const session = (await (await pub.post(`/api/public/offer/${token}/verify`, { data: { code } })).json()).session
   const acc = await pub.post(`/api/public/offer/${token}/accept`, { headers: { 'X-Link-Session': session }, data: { full_name: NAME, drawing: SIGNATURE } })
   expect(acc.ok(), await acc.text()).toBeTruthy()
@@ -62,7 +62,7 @@ async function phone(browser) {
   await expect(page.getByTestId('join-hello')).toContainText('Lata')
   await page.getByTestId('join-send-code').click()
   await expect(page.getByTestId('join-code-sent')).toBeVisible()
-  await page.locator('#join-code').fill((await lastBody('candidate_otp')).slice(0, 6))
+  await page.locator('#join-code').fill(candidateCode(cid))
   await page.getByTestId('join-verify').click()
   await expect(page.getByTestId('join-steps')).toBeVisible()
   return { ctx, page }

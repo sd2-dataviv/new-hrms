@@ -242,6 +242,9 @@ def assign(db: Session, user: Employee, a: Asset, person_id: int, expected_retur
     _manage(user, a)
     if a.status != "in_stock":
         raise HTTPException(409, f"{a.tag} is {LABELS[a.status].lower()}: only an asset in stock can be handed over")
+    kept = reserved_for(db, a.id)
+    if kept is not None:
+        raise HTTPException(409, f"{a.tag} is kept for a joiner ({kept.journey.candidate.name if kept.journey.candidate else 'Day 1'})")
     p = db.get(Employee, person_id) if person_id else None
     if p is None or not p.is_active:
         raise _err("employee_id", "Choose an active person")
@@ -261,6 +264,26 @@ def assign(db: Session, user: Employee, a: Asset, person_id: int, expected_retur
               "/my-assets", user.id)
         _whatsapp(db, p, f"you have been given {a.tag} ({a.name}). Please confirm in the app under My assets.")
     return a
+
+
+def reserved_for(db: Session, asset_id: int, skip_task_id: int | None = None):
+    """The open onboarding task (a joiner not hired yet) this asset is kept for, or None."""
+    from app.models.journey import Journey, JourneyTask
+    for t in (db.query(JourneyTask).join(Journey).filter(Journey.status != "cancelled", Journey.employee_id.is_(None),
+                                                         JourneyTask.type == "issue_asset", JourneyTask.status == "done")):
+        ev = t.evidence or {}
+        if ev.get("issue_on_day_1") and ev.get("asset_id") == asset_id and t.id != skip_task_id:
+            return t
+    return None
+
+
+def reserve_check(db: Session, user: Employee, a: Asset, task_id: int) -> None:
+    """Before Day 1: the asset is kept for the joiner (handed over when they are hired)."""
+    _manage(user, a)
+    if a.status != "in_stock":
+        raise HTTPException(409, f"{a.tag} is {LABELS[a.status].lower()}: only an asset in stock can be kept for a joiner")
+    if reserved_for(db, a.id, task_id) is not None:
+        raise HTTPException(409, f"{a.tag} is already kept for another joiner")
 
 
 def acknowledge(db: Session, user: Employee, a: Asset) -> Asset:

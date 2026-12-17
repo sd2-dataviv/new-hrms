@@ -169,7 +169,7 @@ function firstFrame(v, ms) {
  * attached whenever the element appears (videoProps.ref), and "ready" means
  * a frame has actually arrived (videoProps.onLoadedData), not just that the
  * camera opened: a tap before that captured an empty picture. */
-export function useCamera() {
+export function useCamera(enabled = true) {
   const { t } = useI18n()
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -203,9 +203,10 @@ export function useCamera() {
   }, [attach])
 
   useEffect(() => {
+    if (!enabled) { setReady(false); return undefined }   // 45 C: a button punch needs no camera
     start()
-    return () => streamRef.current?.getTracks().forEach((t) => t.stop())
-  }, [start])
+    return () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null }
+  }, [start, enabled])
 
   const capture = useCallback(() => new Promise((resolve) => {
     const v = videoRef.current
@@ -360,7 +361,10 @@ export default function Punch() {
     if (failed) toast.error(failed === 1 ? t('punch.toast.refusedOne') : t('punch.toast.refusedMany', { count: failed }), { duration: 6000 })
   })
   const geo = useGeolocation()
-  const cam = useCamera()
+  const method = st?.punch_method || 'face'
+  const [faceChosen, setFaceChosen] = useState(false)       // 45 C: "both": the button unless they pick Face
+  const byButton = method === 'button' || (method === 'both' && !faceChosen)
+  const cam = useCamera(!!st && !byButton)
   const clock = useClock(st?.timezone)
   const fileRef = useRef(null)
   const [photo, setPhoto] = useState(null)        // fallback when there is no live camera
@@ -390,9 +394,24 @@ export default function Punch() {
     }
   }
 
+  const buttonPunch = async (kind) => {
+    const entry = { client_uuid: uuid(), kind, device_id: deviceId(),
+      ...(geo.fix ? { lat: geo.fix.lat, lng: geo.fix.lng, accuracy: geo.fix.accuracy } : {}) }
+    const { data } = await api.post('/api/face/punch', entry)
+    return data
+  }
+
   const punch = async (kind) => {
     setBusy(kind)
     try {
+      if (byButton) {
+        const r = (await buttonPunch(kind)).record
+        const action = t(KIND_TEXT[kind])
+        if (r.flagged) toast(t('punch.toast.flagged', { action, time: r.time, reason: r.flag_reason }), { icon: '⚠️', duration: 6000 })
+        else toast.success(t('punch.toast.done', { action, time: r.time }))
+        refreshAll()
+        return
+      }
       const image = cam.ready ? await cam.capture() : photo
       if (!image) { toast.error(t('punch.err.noPhoto')); return }
       const entry = {
@@ -431,7 +450,7 @@ export default function Punch() {
 
   const shift = st.shift
   const since = st.punches.filter((p) => p.kind !== 'sighting').at(-1)
-  const needPhoto = !cam.ready && !photo
+  const needPhoto = !byButton && !cam.ready && !photo
   // Where you are once the punches waiting on this phone are counted too.
   const waiting = q.items.filter((x) => x.status === 'waiting')
   const failed = q.items.filter((x) => x.status === 'failed')
@@ -487,7 +506,17 @@ export default function Punch() {
       <SiteStatus site={st.site} geo={geo} />
       {online && <FieldPunchCard />}
 
-      <div className="card overflow-hidden">
+      {method === 'both' && (
+        <div className="flex rounded-lg border border-slate-200 p-0.5 text-sm" role="group" data-testid="punch-mode">
+          {[[false, 'punch.mode.button'], [true, 'punch.mode.face']].map(([face, label]) => (
+            <button key={label} type="button" aria-pressed={faceChosen === face} onClick={() => setFaceChosen(face)}
+              className={`flex-1 rounded-md py-1.5 font-medium ${faceChosen === face ? 'bg-brand-600 text-white' : 'text-slate-600'}`}>
+              {t(label)}
+            </button>
+          ))}
+        </div>
+      )}
+      {!byButton && <div className="card overflow-hidden">
         <div className="relative bg-slate-900 aspect-[4/3]">
           <video {...cam.videoProps} playsInline muted autoPlay
             className={`absolute inset-0 h-full w-full object-cover -scale-x-100 ${cam.ready ? '' : 'opacity-0'}`} />
@@ -509,7 +538,7 @@ export default function Punch() {
             {cam.error && <button type="button" onClick={cam.start} className="btn-secondary">{t('punch.cam.tryCamera')}</button>}
           </div>
         )}
-      </div>
+      </div>}
 
       <div className={`grid gap-3 ${allowed.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
         {allowed.map((kind) => {
@@ -524,7 +553,7 @@ export default function Punch() {
         })}
       </div>
       <p className="text-xs text-center text-slate-400 flex items-center justify-center gap-1">
-        <LocateFixed size={12} /> {t('punch.privacy')}
+        <LocateFixed size={12} /> {t(byButton ? 'punch.privacyButton' : 'punch.privacy')}
       </p>
 
       <div className="card p-4">

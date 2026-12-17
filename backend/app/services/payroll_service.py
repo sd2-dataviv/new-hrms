@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.models.attendance import AttendanceLog
 from app.models.employee import Employee
 from app.models.payroll import PayrollRecord
-from app.services import attendance_status, location_service
+from app.services import attendance_status, location_service, office_mode
 from app.services.shift_service import Policy, ShiftResolver
 
 PF_RATE = 0.12          # 12% employee  +  12% employer
@@ -31,7 +31,8 @@ def worked_minutes_of(row: AttendanceLog) -> int:
 
 
 # What one day is worth, by its status (attendance_status.resolve)
-FULL_PAY = ("present", "late", "holiday", "weekend", attendance_status.WFH, *attendance_status.LEAVE_STATUS.values())
+FULL_PAY = ("present", "late", "holiday", "weekend", attendance_status.WFH, *attendance_status.LEAVE_STATUS.values(),
+            attendance_status.BEFORE_GO_LIVE, attendance_status.NO_PUNCH)
 
 
 def shift_hours(policy: Policy, day) -> float:
@@ -40,7 +41,31 @@ def shift_hours(policy: Policy, day) -> float:
     return hours if hours > 0 else 8.0
 
 
-def day_value(st: attendance_status.DayStatus, policy: Policy, day) -> tuple[float, float]:
+def esi_period_months(year: int, month: int) -> list[tuple[int, int]]:
+    """45 B: the (year, month)s of this ESI contribution period before this month (April-September,
+    October-March)."""
+    if 4 <= month <= 9:
+        return [(year, m) for m in range(4, month)]
+    start_year = year if month >= 10 else year - 1
+    out, y, m = [], start_year, 10
+    while (y, m) != (year, month):
+        out.append((y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def esi_covered_earlier(db: Session, employee_id: int, year: int, month: int) -> bool:
+    """Paid ESI on a regular payslip earlier in this contribution period: covered to its end."""
+    from sqlalchemy import and_, or_
+    months = esi_period_months(year, month)
+    if not months:
+        return False
+    return db.query(PayrollRecord.id).filter(
+        PayrollRecord.employee_id == employee_id, PayrollRecord.run_kind == "regular", PayrollRecord.esi > 0,
+        or_(*[and_(PayrollRecord.year == y, PayrollRecord.month == m) for y, m in months])).first() is not None
+
+
+def day_value(st: attendance_status.DayStatus, policy: Policy, day, fixed: bool = False) -> tuple[float, float]:
     """(paid fraction of the day, of which lost to lateness) for one day.
 
       present / weekly off / holiday / paid leave   1
@@ -50,7 +75,10 @@ def day_value(st: attendance_status.DayStatus, policy: Policy, day) -> tuple[flo
                                                     other half was worked (late: less the cut)
       absent / unpaid leave / not yet               0
       38 B: a leave day of a type that pays a share (half pay, tiers): that share
+      45 E: before go-live 1; fixed salary (`fixed`): no punch / late / half day 1 (no cut)
     """
+    if fixed and st.status in ("late", "half_day") and not st.half_leave:
+        return 1.0, 0.0
     late_cut = min(1.0, max(0.0, settings.LATE_DEDUCTION_HOURS) / shift_hours(policy, day))
     if st.half_leave:
         leave_part = 0.5 * attendance_status.pay_share(st)
@@ -67,6 +95,8 @@ def day_value(st: attendance_status.DayStatus, policy: Policy, day) -> tuple[flo
         return float(share), 0.0
     if st.status in FULL_PAY:
         return 1.0, 0.0
+    if st.status == attendance_status.NEEDS_CHECK:      # 47 A: the company's needs_check_pay
+        return (1.0 if st.paid else 0.0), 0.0
     return 0.0, 0.0             # absent, unpaid_leave, upcoming, not_checked_in
 
 
@@ -146,6 +176,8 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     after_end     = []
     days_in_month = (last - first).days + 1
     statuses      = attendance_status.statuses_for_range(db, employee, first, last)
+    pay_mode, go_live = office_mode.for_employee(db, employee)
+    fixed         = pay_mode == "fixed"         # 45 E: a missed punch is paid, no late / half-day cut
     loc           = location_service.location_for(db, employee)
     today         = location_service.now_in(loc.timezone if loc else location_service.FALLBACK_TIMEZONE).date()
     paid_days = late_lost = 0.0
@@ -163,7 +195,7 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         if d > today or st.status in ("upcoming", "not_checked_in"):   # weekly offs ahead too
             not_yet.append(d)
             continue
-        value, lost = day_value(st, shifts.policy(employee_id, d), d)
+        value, lost = day_value(st, shifts.policy(employee_id, d), d, fixed=fixed)
         if lost:
             late_days += 1
             if late_days <= settings.LATE_ALLOWED_PER_MONTH:   # the month's allowed late days: no cut
@@ -178,7 +210,8 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         unpaid_days += max(0.0, 1.0 - value - lost)
         if by_day is not None:                                          # Phase 15 D: priced at that day's pay
             by_day[d] = (value, lost, worked_days - worked_before)
-    if not any(st.status in attendance_status.PUNCH_STATUSES or st.leave for st, _ in statuses.values()):  # wfh: a leave mark
+    if not fixed and not any(st.status in attendance_status.PUNCH_STATUSES or st.leave
+                             or st.status == attendance_status.BEFORE_GO_LIVE for st, _ in statuses.values()):  # wfh: a leave mark
         raise ValueError(
             f"No attendance data found for employee {employee_id} in {month}/{year}: "
             "no check-in (desktop agent, punches, kiosk, CCTV or HR) and no approved leave. "
@@ -416,7 +449,14 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         if struct is not None:                                  # 26 D: less the lines not in ESI wages
             esi_base = round(gross_salary - sum(struct_lines.get(c["code"], 0.0) for c in struct_comps
                                                 if c["kind"] == "earning" and not c["esi"]), dp)
-        esi_ok = esi_base <= float(rules.get("esi_wage_limit") or ESI_WAGE_LIMIT)
+        # 45 B: coverage follows the contracted month's ESI wages (not this month's earned pay, cut by
+        # LOP or a part month), and someone covered earlier in the contribution period stays covered
+        esi_limit = float(rules.get("esi_wage_limit") or ESI_WAGE_LIMIT)
+        esi_full = esi_base
+        if basis in ("monthly", "stipend"):
+            esi_full = (_full(float(pe.monthly_salary or 0)).esi_wages if struct is not None
+                        else float(pe.monthly_salary or 0))
+        esi_ok = esi_base > 0 and (esi_full <= esi_limit or esi_covered_earlier(db, employee_id, year, month))
         esi          = round(esi_base * ESI_RATE, 2) if esi_ok else 0.0
         employer_esi = round(esi_base * _ss.ESI_EMPLOYER, 2) if esi_ok else 0.0
         # Phase 6 B: the state's Professional Tax and Labour Welfare Fund (site's state)
@@ -572,6 +612,13 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         warnings.append(f"{len(no_checkout)} day(s) have a check-in but no check-out: {days}. They are paid "
                         "as days present, with 0 hours worked (no overtime). Correct them on Attendance or "
                         "Timesheets, then compute again.")
+    if indian and not contractor and tds is not None:
+        from app.services import income_tax as _it
+        gap = _it.ytd_missing(db, employee, year, month, go_live)
+        if gap:
+            warnings.append(f"TDS: the old payroll's pay for {date(*gap[0], 1):%b %Y} to {date(*gap[-1], 1):%b %Y} "
+                            "is not entered (Bulk Import, Year So Far), so this year's tax is "
+                            "worked out on the pay paid here only.")
     if not indian and not gulf:
         warnings.append(f"{entity.name} is in {entity.country}: Indian PF, ESI and TDS are not applied. "
                         "That country's payroll rules are not built yet.")
@@ -607,6 +654,8 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         warnings.append(f"{employee.name} is paid {basis} but has no {basis} rate set (Employees page).")
     elif basis == "stipend" and not float(pe.monthly_salary or 0):    # a stipend is the monthly amount
         warnings.append(f"{employee.name} is paid a stipend but has no stipend amount set (Employees page).")
+    elif basis == "monthly" and struct is None and not float(pe.monthly_salary or 0):
+        warnings.append(f"{employee.name} has no monthly salary set (Employees page): this payslip is 0.")
     if by_day is not None:                                       # Phase 15 D
         moved = sorted(d for d in pay_days["days"] if d > first
                        and pay_days["days"][d] != pay_days["days"][d - timedelta(days=1)])

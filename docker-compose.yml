@@ -39,6 +39,8 @@ services:
       # Generated PDFs and uploaded employee files (fixed-name volumes, see below).
       - hr_stored_documents:/app/stored_documents
       - hr_employee_documents:/app/employee_documents
+      # 45 A1: Dataviv's own staff list (not in the image)
+      - ./backend/initial_employees.json:/app/initial_employees.json:ro
     depends_on:
       db:
         condition: service_healthy   # wait until Postgres accepts connections

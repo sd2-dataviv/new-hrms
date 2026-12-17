@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Clock, Plus, X, Loader2, ChevronLeft, ChevronRight, CalendarDays, MapPin, Pencil, AlertTriangle, PartyPopper, Fingerprint, ChevronDown, Lock, FilePen, Tablet, Camera, CameraOff, ScanFace } from 'lucide-react'
+import { Clock, Plus, X, Loader2, ChevronLeft, ChevronRight, CalendarDays, MapPin, Pencil, AlertTriangle, PartyPopper, Fingerprint, ChevronDown, Lock, FilePen, Tablet, Camera, CameraOff, ScanFace, Ban } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -39,6 +39,9 @@ const STATUS = {
   upcoming:       ['Upcoming',       'bg-slate-50 text-slate-400'],
   not_joined:     ['Not Joined Yet', 'bg-slate-50 text-slate-400'],   // before the joining date
   left:           ['Left',           'bg-slate-50 text-slate-400'],   // after the last working day
+  no_punch:       ['No Punch',       'bg-yellow-50 text-yellow-700'], // 45: fixed salary, paid
+  before_go_live: ['Before Go-live', 'bg-slate-50 text-slate-400'],
+  needs_check:    ['Needs Check',    'bg-amber-100 text-amber-800'],  // 47 A: no punch, camera was down
 }
 const PRESENT = ['present', 'late', 'half_day']
 const LEAVE = ['sick_leave', 'casual_leave', 'paid_leave', 'unpaid_leave']
@@ -334,8 +337,81 @@ function EditDayModal({ row, date, onClose }) {
   )
 }
 
+// 45 D: HR marks a day without a punch (or a few days) as unpaid; the employee is told the reason
+function UnpaidModal({ row, date, onClose }) {
+  const qc = useQueryClient()
+  const [form, setForm] = useState({ start_date: date, end_date: date, half_day: '', reason: '' })
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const dirty = !!form.reason.trim()
+  const close = () => { if (confirmDiscard(dirty)) onClose() }
+  useEscape(close)
+  const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
+  const save = useMutation({
+    mutationFn: (body) => api.post('/api/leaves/unpaid-absence', body).then((r) => r.data),
+    onSuccess: (r) => {
+      ['daily-punches', 'monthly-report', 'leaves'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+      toast.success(`Marked unpaid: ${r.days_requested} day(s). ${row.name} has been told.`)
+      onClose()
+    },
+    onError: (e) => {
+      const r = splitErrors(e, ['start_date', 'end_date', 'half_day', 'reason'], 'Could not mark the absence')
+      setErrors(r.fields); setError(r.text); focusFirstError()
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = checkForm(form, { start_date: { required: true }, end_date: { required: true },
+      reason: { required: true, requiredText: 'Write why (the employee sees it)', min: 3, max: 500 } })
+    if (form.start_date && form.end_date && form.end_date < form.start_date) errs.end_date = 'The end is on or after the start'
+    if (form.half_day && form.start_date !== form.end_date) errs.half_day = 'A half day is one day'
+    setError('')
+    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
+    save.mutate({ employee_id: row.employee_id, start_date: form.start_date, end_date: form.end_date,
+      half_day: form.half_day || null, reason: form.reason.trim() })
+  }
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="unpaid-title" data-testid="unpaid-modal">
+        <div className="flex justify-between items-start gap-3 mb-4">
+          <div className="min-w-0">
+            <h2 id="unpaid-title" className="text-lg font-semibold">Mark Unpaid Absence</h2>
+            <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">{row.name}</p>
+          </div>
+          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
+        </div>
+        <form onSubmit={submit} noValidate className="space-y-3 text-sm">
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className="label label-req" htmlFor="ua-start">From</label>
+              <input id="ua-start" type="date" className="input" value={form.start_date} onChange={set('start_date')} {...invalidProps('ua-start', errors.start_date)} />
+              {errors.start_date && <p id="ua-start-error" className="field-error" role="alert">{errors.start_date}</p>}</div>
+            <div><label className="label label-req" htmlFor="ua-end">To</label>
+              <input id="ua-end" type="date" className="input" value={form.end_date} min={form.start_date} onChange={set('end_date')} {...invalidProps('ua-end', errors.end_date)} />
+              {errors.end_date && <p id="ua-end-error" className="field-error" role="alert">{errors.end_date}</p>}</div>
+          </div>
+          <div><label className="label" htmlFor="ua-half">Day</label>
+            <select id="ua-half" className="input" value={form.half_day} onChange={set('half_day')} {...invalidProps('ua-half', errors.half_day)}>
+              <option value="">Whole day</option><option value="first">First half</option><option value="second">Second half</option>
+            </select>
+            {errors.half_day && <p id="ua-half-error" className="field-error" role="alert">{errors.half_day}</p>}</div>
+          <div><label className="label label-req" htmlFor="ua-reason">Reason</label>
+            <textarea id="ua-reason" rows={2} maxLength={500} className="input" value={form.reason} onChange={set('reason')} data-testid="ua-reason"
+              placeholder="e.g. Not at work and no leave applied" {...invalidProps('ua-reason', errors.reason)} />
+            {errors.reason && <p id="ua-reason-error" className="field-error" role="alert">{errors.reason}</p>}</div>
+          <p className="text-xs text-slate-500">Recorded as Unpaid Leave (LOP) and cut from salary. The employee gets a notification with the reason.</p>
+          <FormError text={error} testid="unpaid-error" />
+          <button type="submit" disabled={save.isPending} data-testid="ua-save"
+            className="w-full bg-brand-600 text-white py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-60">
+            {save.isPending && <Loader2 size={15} className="animate-spin" />}{save.isPending ? 'Saving…' : 'Mark Unpaid'}
+          </button>
+        </form>
+      </div>
+    </div>
+  )
+}
+
 const hm = (mins) => `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`
-const SOURCE = { selfie: 'selfie', camera: 'CCTV', manual: 'manual', agent: 'desktop', kiosk: 'kiosk', biometric: 'biometric' }
+const SOURCE = { selfie: 'selfie', camera: 'CCTV', manual: 'manual', agent: 'desktop', kiosk: 'kiosk', biometric: 'biometric', web: 'button' }
 
 // The face picture kept with a CCTV punch (Phase 7 A), fetched with the session's token
 function PunchPhoto({ id }) {
@@ -552,6 +628,7 @@ export default function Attendance() {
   const [showHolidays, setShowHolidays] = useState(() => new URLSearchParams(window.location.search).has('holidays'))   // 42: HR's link
   const [showKiosks, setShowKiosks] = useState(false)
   const [editing, setEditing] = useState(null)   // a daily-punches row
+  const [unpaidFor, setUnpaidFor] = useState(null)   // 45 D: a row to mark unpaid
   const [open, setOpen] = useState({})            // employee_id -> punches expanded
   const [correcting, setCorrecting] = useState(null)  // your own daily-punches row
   const phone = usePhone()
@@ -659,6 +736,11 @@ export default function Attendance() {
           Flagged
         </span>
       )}
+      {p.via === 'office_network' && (
+        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700"
+          data-testid={`office-network-${p.employee_id}`}>Office Network</span>
+      )}
+      {p.note && <div className="text-xs text-slate-500 mt-0.5" data-testid={`day-note-${p.employee_id}`}>{p.note}</div>}
       {p.holiday && p.status === 'holiday' && <div className="text-xs text-slate-400 mt-0.5">{p.holiday}</div>}
       {p.leave_conflict && (
         <div className="flex items-center gap-1 text-xs text-amber-700 mt-0.5" title="Checked in on a day of approved leave — cancel the leave to restore the balance">
@@ -688,6 +770,12 @@ export default function Attendance() {
           <button onClick={() => setEditing(p)} title="Edit times" aria-label={labelled ? undefined : 'Edit times'}
             className={`${cls} ${labelled ? '' : 'hover:text-slate-700'}`}>
             <Pencil size={15} />{labelled && ' Edit Times'}
+          </button>
+        )}
+        {isAdmin && ['absent', 'no_punch', 'needs_check'].includes(p.status) && (
+          <button onClick={() => setUnpaidFor(p)} title="Mark unpaid absence" aria-label={labelled ? undefined : 'Mark unpaid absence'}
+            data-testid={`unpaid-${p.employee_id}`} className={`${cls} ${labelled ? '' : 'hover:text-rose-700 hover:bg-rose-50'}`}>
+            <Ban size={15} />{labelled && ' Mark Unpaid'}
           </button>
         )}
       </>
@@ -944,6 +1032,7 @@ export default function Attendance() {
       {showHolidays && isAdmin && <HolidaysModal onClose={() => setShowHolidays(false)} />}
       {showKiosks && <KiosksModal onClose={() => setShowKiosks(false)} />}
       {editing && <EditDayModal row={editing} date={date} onClose={() => setEditing(null)} />}
+      {unpaidFor && <UnpaidModal row={unpaidFor} date={date} onClose={() => setUnpaidFor(null)} />}
       {correcting && <CorrectionModal row={correcting} date={date} onClose={() => setCorrecting(null)} />}
     </div>
   )

@@ -76,6 +76,9 @@ class MonthlyAttendanceReport(BaseModel):
     leave_days:           float = 0
     leave_by_type:        dict[str, float] = {}   # 38 B: days by leave type code (its unpaid days too)
     wfh_days:             int = 0
+    no_punch_days:        int = 0          # 45 E: fixed salary, a working day without a punch (paid)
+    needs_check_days:     int = 0          # 47 A: no punch while the site's camera was down
+    office_network_days:  int = 0          # 47 A: present by an office-network sign-in
     elapsed_days:         int = 0       # 42: working days so far (the percentage's base)
 
 

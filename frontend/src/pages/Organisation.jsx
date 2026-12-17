@@ -1,3 +1,4 @@
+import { OfficeSettings } from '../components/OfficeSettings'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -49,14 +50,17 @@ function registrationProblem(text) {
   return ''
 }
 
-function EntityModal({ entity, countries, onClose }) {
+function EntityModal({ entity, countries, onClose, limited = false }) {
   const qc = useQueryClient()
   const [form, setForm] = useState(() => entity ? {
     name: entity.name, legal_name: entity.legal_name || '', country: entity.country, currency: entity.currency,
     timezone: entity.timezone, weekend_days: entity.weekend_days, address: entity.address || '',
     registration: Object.entries(entity.registration || {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
     rules: { ...FACTORY_DEFAULTS, ...(entity.rules || {}) },
-  } : { name: '', legal_name: '', country: 'AE', currency: '', timezone: '', weekend_days: null, address: '', registration: '', rules: null })
+    pay_mode: entity.pay_mode || 'attendance', go_live: entity.go_live || '',
+    needs_check_pay: entity.needs_check_pay || 'paid',
+  } : { name: '', legal_name: '', country: 'AE', currency: '', timezone: '', weekend_days: null, address: '', registration: '', rules: null,
+    pay_mode: 'attendance', go_live: new Date().toLocaleDateString('en-CA'), needs_check_pay: 'paid' })
   const [start] = useState(form)
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -79,7 +83,7 @@ function EntityModal({ entity, countries, onClose }) {
   const currencies = [...new Set([...countries.map((c) => c.currency).filter(Boolean), ...EXTRA_CURRENCIES])].sort()
   const save = useMutation({
     mutationFn: (body) => (entity ? api.put(`/api/org/entities/${entity.id}`, body, ifMatch(entity.version)) : api.post('/api/org/entities', body)).then((r) => r.data),
-    onSuccess: (e) => { qc.invalidateQueries({ queryKey: ['entities'] }); qc.invalidateQueries({ queryKey: ['shifts'] }); toast.success(`${e.name} saved`); onClose() },
+    onSuccess: (e) => { qc.invalidateQueries({ queryKey: ['entities'] }); qc.invalidateQueries({ queryKey: ['shifts'] }); toast.success(`${e.name} saved${shiftNote(e.shifts)}`); onClose() },
     onError: (e) => {
       if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['entities'] })
       const r = splitErrors(e, ['name', 'legal_name', 'currency', 'timezone', 'registration', 'weekend_days'], 'Could not save the entity')
@@ -108,8 +112,10 @@ function EntityModal({ entity, countries, onClose }) {
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     const body = {
       name: form.name.trim(), legal_name: form.legal_name.trim() || null, address: form.address || null, registration: parseRegistration(form.registration),
-      currency: cur || undefined, timezone: form.timezone.trim() || undefined, weekend_days: weekend
+      currency: cur || undefined, timezone: form.timezone.trim() || undefined, weekend_days: weekend,
+      pay_mode: form.pay_mode, go_live: form.go_live || null, needs_check_pay: form.needs_check_pay || 'paid',
     }
+    if (limited) { delete body.name; delete body.currency; delete body.timezone }   // 45 A2: Group HR changes these
     if (form.country === 'IN') {
       body.rules = Object.fromEntries(Object.keys(FACTORY_DEFAULTS).map((k) =>
         [k, typeof FACTORY_DEFAULTS[k] === 'boolean' ? !!rules[k] : Number(rules[k])]))
@@ -129,7 +135,7 @@ function EntityModal({ entity, countries, onClose }) {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="label label-req" htmlFor="en-name">Name</label>
-            <input id="en-name" className="input" maxLength={120} placeholder="ABC FZE" value={form.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('en-name', errors.name)} />
+            <input id="en-name" className="input" maxLength={120} disabled={limited} placeholder="ABC FZE" value={form.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('en-name', errors.name)} />
             {errors.name && <p id="en-name-error" className="field-error" role="alert">{errors.name}</p>}</div>
           <div><label className="label" htmlFor="en-country">Country</label>
             <select id="en-country" className="input" disabled={!!entity} value={form.country}
@@ -140,12 +146,12 @@ function EntityModal({ entity, countries, onClose }) {
             <input id="en-legal" className="input" maxLength={200} placeholder="ABC Industries FZE" value={form.legal_name} onChange={(e) => set('legal_name', e.target.value)} {...invalidProps('en-legal', errors.legal_name)} />
             {errors.legal_name && <p id="en-legal-error" className="field-error" role="alert">{errors.legal_name}</p>}</div>
           <div><label className="label" htmlFor="en-currency">Currency</label>
-            <input id="en-currency" className="input uppercase" maxLength={3} list="en-currency-list" placeholder={pack?.currency} value={form.currency}
+            <input id="en-currency" className="input uppercase" maxLength={3} disabled={limited} list="en-currency-list" placeholder={pack?.currency} value={form.currency}
               onChange={(e) => set('currency', e.target.value)} {...invalidProps('en-currency', errors.currency)} />
             <datalist id="en-currency-list">{currencies.map((c) => <option key={c} value={c} />)}</datalist>
             {errors.currency && <p id="en-currency-error" className="field-error" role="alert">{errors.currency}</p>}</div>
           <div><label className="label" htmlFor="en-tz">Timezone</label>
-            <input id="en-tz" className="input" placeholder={pack?.timezone} value={form.timezone} onChange={(e) => set('timezone', e.target.value)} {...invalidProps('en-tz', errors.timezone)} />
+            <input id="en-tz" className="input" disabled={limited} placeholder={pack?.timezone} value={form.timezone} onChange={(e) => set('timezone', e.target.value)} {...invalidProps('en-tz', errors.timezone)} />
             {errors.timezone && <p id="en-tz-error" className="field-error" role="alert">{errors.timezone}</p>}</div>
         </div>
         <div>
@@ -157,8 +163,9 @@ function EntityModal({ entity, countries, onClose }) {
             ))}
           </div>
           {errors.weekend_days ? <p className="field-error" role="alert">{errors.weekend_days}</p>
-            : <p className="text-xs text-slate-400 mt-1">The entity's default shift takes these as its weekly offs.</p>}
+            : <p className="text-xs text-slate-400 mt-1">The company's shifts on the old weekend take these as their weekly offs.</p>}
         </div>
+        <OfficeSettings form={form} set={set} />
         {form.country === 'IN' && (
           <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="factory-rules">
             <legend className="px-1 text-xs font-semibold text-slate-600">Factory rules (Factories Act)</legend>
@@ -196,7 +203,16 @@ function EntityModal({ entity, countries, onClose }) {
   )
 }
 
-function Entities({ groupHR }) {
+// 45 A3: which shifts followed the new weekend
+function shiftNote(sh) {
+  if (!sh) return ''
+  const parts = []
+  if (sh.changed?.length) parts.push(`${sh.changed.join(', ')}: new weekly offs`)
+  if (sh.kept?.length) parts.push(`${sh.kept.join(', ')}: kept (their own offs)`)
+  return parts.length ? `. ${parts.join('; ')}` : ''
+}
+
+function Entities({ groupHR, ownIds = [] }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)
   const [division, setDivision] = useState({})          // entity id -> new division name
@@ -240,7 +256,7 @@ function Entities({ groupHR }) {
               <span className="block text-xs font-normal text-slate-500">{e.legal_name || ''} · {e.country_name} · {e.currency} · {e.timezone} · weekend {e.weekend_days.map((d) => DAYS[d]).join('–') || 'none'}</span>
               {e.factory && <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-medium" data-testid={`factory-${e.id}`}>
                 Factory · overtime ≥ {e.rules.ot_multiplier_min}× · {e.rules.max_daily_hours} h a day, {e.rules.max_weekly_hours} h a week{e.rules.ot_requires_approval ? ' · overtime approved first' : ''}</span>}</p>
-            {groupHR && <button className="p-1.5 text-slate-400 hover:text-brand-600" aria-label={`Edit ${e.name}`} onClick={() => setEditing(e)}><Pencil size={15} /></button>}
+            {(groupHR || ownIds.includes(e.id)) && <button className="p-1.5 text-slate-400 hover:text-brand-600" aria-label={`Edit ${e.name}`} onClick={() => setEditing(e)}><Pencil size={15} /></button>}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-xs text-slate-500">Divisions:</span>
@@ -269,10 +285,10 @@ function Entities({ groupHR }) {
               </form>
             )}
           </div>
-          <CodeSeries entity={e} canEdit={groupHR} />
+          <CodeSeries entity={e} canEdit={groupHR || ownIds.includes(e.id)} />
         </div>
       ))}
-      {editing && <EntityModal entity={editing.id ? editing : null} countries={countries} onClose={() => setEditing(null)} />}
+      {editing && <EntityModal entity={editing.id ? editing : null} countries={countries} limited={!groupHR} onClose={() => setEditing(null)} />}
     </div>
   )
 }
@@ -450,7 +466,7 @@ export default function Organisation() {
           </button>
         ))}
       </div>
-      {tab === 'entities' && <Entities groupHR={groupHR} />}
+      {tab === 'entities' && <Entities groupHR={groupHR} ownIds={scope?.own_entity_ids || []} />}
       {tab === 'departments' && isHR && <DepartmentsAdmin />}
       {tab === 'access' && groupHR && <HRAccess />}
       {tab === 'expiring' && <Expiring />}

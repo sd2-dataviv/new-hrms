@@ -34,3 +34,6 @@ employee_documents/
 # 35 B6: test reports stay out of the image (tests/ stays: the e2e face stub runs from it)
 reports/
 mcp_try.py
+
+# 45 A1: Dataviv's own staff list; a client image never carries it (Dataviv's install mounts it, docker-compose.yml)
+initial_employees.json

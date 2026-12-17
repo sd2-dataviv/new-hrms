@@ -12,6 +12,7 @@ from app.mcp import documents_tools
 from app.mcp import notifications_tools
 from app.mcp import audit_tools
 from app.mcp import alerts_tools
+from app.mcp import agents_tools  # noqa: F401  47 B: agent reports and the Agent Inbox
 from app.mcp import departments_tools
 from app.mcp import workforce_tools            # AI-2: cameras, shifts, timesheets, corrections
 from app.mcp import esign_tools  # noqa: F401  28 R: documents to sign

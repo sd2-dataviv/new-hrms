@@ -139,8 +139,20 @@ def get(db: Session, emp: Employee, fy: str, create: bool = False) -> TaxDeclara
     return d
 
 
-def regime_locked(db: Session, d: TaxDeclaration | None, fy: str, today: date) -> bool:
-    return today > dates(db, fy)["lock"] and not (d is not None and d.regime_unlocked)
+def lock_for(db: Session, fy: str, emp: Employee | None) -> date:
+    """45 E: the regime lock, at least 30 days after the company's go-live (a company joining mid-year)."""
+    lock = dates(db, fy)["lock"]
+    if emp is not None:
+        from datetime import timedelta
+        from app.services import office_mode
+        gl = office_mode.for_employee(db, emp)[1]
+        if gl and dates(db, fy)["start"] <= gl <= dates(db, fy)["end"]:
+            lock = max(lock, gl + timedelta(days=30))
+    return lock
+
+
+def regime_locked(db: Session, d: TaxDeclaration | None, fy: str, today: date, emp: Employee | None = None) -> bool:
+    return today > lock_for(db, fy, emp) and not (d is not None and d.regime_unlocked)
 
 
 def _amount(v, field: str, hi: float = 10_000_000) -> float:
@@ -168,8 +180,8 @@ def save(db: Session, emp: Employee, fy: str, data: dict, today: date | None = N
         if data["regime"] not in ("new", "old"):
             raise _err("regime", "New or old")
         if data["regime"] != d.regime:
-            if regime_locked(db, d, fy, today):
-                raise _err("regime", f"The choice was locked on {dt['lock']:%d %b %Y}: ask HR to unlock it")
+            if regime_locked(db, d, fy, today, emp):
+                raise _err("regime", f"The choice was locked on {lock_for(db, fy, emp):%d %b %Y}: ask HR to unlock it")
             d.regime = data["regime"]
             d.regime_unlocked = False                # an unlock is for one change
     if "items" in data and data["items"] is not None:
@@ -529,6 +541,15 @@ def proof_view(p: TaxProof) -> dict:
             "created_at": p.created_at.isoformat() + "Z" if p.created_at else None}
 
 
+def _earlier_missing(db: Session, emp: Employee, fy: str, today: date) -> list[str]:
+    """45 E: months of this year before go-live whose old-payroll pay is not entered (YYYY-MM)."""
+    from app.services import office_mode
+    y = _start(fy)
+    ref = min(max(today, date(y, 4, 1)), date(y + 1, 3, 31))
+    gap = income_tax.ytd_missing(db, emp, ref.year, ref.month, office_mode.for_employee(db, emp)[1])
+    return [f"{a}-{b:02d}" for a, b in gap]
+
+
 def declaration_view(db: Session, emp: Employee, fy: str, d: TaxDeclaration | None, today: date | None = None,
                      with_computation: bool = True) -> dict:
     today = today or today_for(db, emp)
@@ -543,11 +564,12 @@ def declaration_view(db: Session, emp: Employee, fy: str, d: TaxDeclaration | No
            "prev_employer": d.prev_employer if d else None,
            "submitted_at": d.submitted_at.isoformat() + "Z" if d and d.submitted_at else None,
            "proofs": [proof_view(p) for p in d.proofs] if d else [],
-           "dates": {k: v.isoformat() for k, v in dt.items()},
-           "regime_locked": regime_locked(db, d, fy, today), "regime_unlocked": bool(d and d.regime_unlocked),
+           "dates": {**{k: v.isoformat() for k, v in dt.items()}, "lock": lock_for(db, fy, emp).isoformat()},
+           "regime_locked": regime_locked(db, d, fy, today, emp), "regime_unlocked": bool(d and d.regime_unlocked),
            "editable": today <= dt["proof_end"], "proof_window_open": dt["proof_start"] <= today <= dt["proof_end"],
            "proven_only": today > dt["proof_end"], "limits": lim, "labels": LABELS,
-           "to_confirm": bool(income_tax.rules_for(db, fy).get("to_confirm"))}
+           "to_confirm": bool(income_tax.rules_for(db, fy).get("to_confirm")),
+           "earlier_pay_missing": _earlier_missing(db, emp, fy, today)}
     if with_computation and out["applies"]:
         out["computation"] = computation(db, emp, fy, today)
     return out

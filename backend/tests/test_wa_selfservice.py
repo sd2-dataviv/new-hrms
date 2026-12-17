@@ -108,7 +108,7 @@ def test_menu_formats_and_numbers(db, ravi):
 
 def test_apply_for_leave_step_by_step(db, ravi):
     lt = say(db, "chhutti chahiye")[0]
-    assert ids(lt) == ["lt:casual", "lt:sick", "lt:earned"]
+    assert ids(lt) == ["lt:casual", "lt:sick", "lt:earned", "lt:unpaid"]
     assert "Which dates" in say(db, option="lt:casual")[0]["text"]
     assert "couldn't read" in say(db, "someday")[0]["text"]
     day = date.today() + timedelta(days=3)

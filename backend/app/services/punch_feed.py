@@ -29,7 +29,7 @@ LIVE_LIMIT = 50
 OUTCOME_LABEL = {"check_in": "checked in", "check_out": "checked out", "lunch": "lunch",
                  "present": "seen again", "break_start": "break started", "break_end": "back from break"}
 SOURCE_LABEL = {"camera": "Camera", "biometric": "Machine", "kiosk": "Kiosk", "selfie": "Punch page",
-                "manual": "HR edit", "agent": "Desktop agent"}
+                "manual": "HR edit", "agent": "Desktop agent", "web": "Punch button"}
 
 
 def visible_ids(db: Session, viewer: Employee) -> list[int] | None:

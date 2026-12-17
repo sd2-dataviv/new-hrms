@@ -33,8 +33,10 @@ from app.models.location import Location
 from app.models.org import HRScope, LegalEntity
 from app.models.security import LoginEvent
 from app.models.system_user import SystemUser
-from app.routers.org import EntityIn, EntityUpdate, change_entity, make_entity
-from app.services import password_links, system_root
+from app.core.versioning import version_of
+from app.routers.locations import PunchFields
+from app.routers.org import COUNTRIES, EntityIn, EntityUpdate, change_entity, make_entity
+from app.services import office_mode, password_links, system_root
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/system", tags=["System root"])
@@ -164,6 +166,9 @@ def _company_view(db: Session, e: LegalEntity) -> dict:
             "country_name": COUNTRIES.get(e.country, {}).get("name", e.country), "currency": e.currency,
             "timezone": e.timezone, "weekend_days": e.weekend_days or [], "payroll_pack": e.payroll_pack,
             "address": e.address, "is_default": e.is_default, "is_active": e.is_active,
+            "registration": e.registration or {}, "version": version_of(e),
+            "pay_mode": office_mode.pay_mode_of(e), "go_live": office_mode.go_live_iso(e),
+            "needs_check_pay": office_mode.needs_check_pay_of(e),
             "factories": factories, "admins": admins}
 
 
@@ -185,6 +190,10 @@ def root_add_company(data: EntityIn, request: Request, db: Session = Depends(get
                      root: SystemUser = Depends(Root)):
     if db.query(LegalEntity).filter(LegalEntity.name.ilike(data.name.strip())).first():
         raise HTTPException(400, f"A company called {data.name} already exists")
+    if data.go_live is None:                               # 45 E: it starts using HR Manager today
+        from app.services import location_service
+        data.go_live = location_service.now_in(data.timezone or COUNTRIES.get(data.country, {}).get(
+            "timezone") or location_service.FALLBACK_TIMEZONE).date()
     e = make_entity(db, data)
     _audit(db, root, "entity_created", {"name": e.name, "country": e.country, "currency": e.currency}, request,
            "legal_entity", e.id)
@@ -204,25 +213,28 @@ def root_change_company(company_id: int, payload: EntityUpdate, request: Request
 
 # ─────────────────────────────────────────────────────────────── factories
 
-class FactoryIn(BaseModel):
+class FactoryIn(PunchFields):
     company_id: int
     name: str = Field(..., min_length=1, max_length=100)
     timezone: Optional[str] = None          # default: the company's
     state: Optional[str] = Field(None, max_length=40)
+    is_factory: bool = False                # 45 C: an office or a factory (Factories Act rules)
 
 
-class FactoryUpdate(BaseModel):
+class FactoryUpdate(PunchFields):
     name: Optional[str] = Field(None, min_length=1, max_length=100)
     timezone: Optional[str] = None
     state: Optional[str] = Field(None, max_length=40)
     is_active: Optional[bool] = None
+    is_factory: Optional[bool] = None
 
 
 def _factory_view(db: Session, loc: Location) -> dict:
     e = db.get(LegalEntity, loc.entity_id) if loc.entity_id else None
     return {"id": loc.id, "name": loc.name, "timezone": loc.timezone, "state": loc.state,
             "company_id": loc.entity_id, "company": e.name if e else None,
-            "is_active": loc.is_active, "is_default": loc.is_default}
+            "is_active": loc.is_active, "is_default": loc.is_default, "is_factory": bool(loc.is_factory),
+            "punch_method": loc.punch_method or "face", "office_ips": loc.office_ips or []}
 
 
 @router.get("/factories")
@@ -249,7 +261,9 @@ def root_add_factory(payload: FactoryIn, request: Request, db: Session = Depends
         raise HTTPException(422, [{"loc": ["body", "timezone"], "msg": str(err), "type": "value_error"}])
     loc = Location(name=payload.name.strip(), timezone=tz, is_active=True, is_default=False, radius_m=200,
                    geofence_mode="off", geofence_applies_to="both", entity_id=e.id,
-                   state=(payload.state or "").strip() or None)
+                   state=(payload.state or "").strip() or None, is_factory=payload.is_factory,
+                   punch_method=payload.punch_method or ("face" if payload.is_factory else "button"),
+                   office_ips=payload.office_ips)
     db.add(loc)
     db.flush()
     if location_service.default_location(db) is None:
@@ -268,6 +282,8 @@ def root_change_factory(factory_id: int, payload: FactoryUpdate, request: Reques
     if loc is None:
         raise HTTPException(404, "Factory not found")
     data = payload.model_dump(exclude_unset=True)
+    if data.get("punch_method", "") is None or data.get("is_factory", "") is None:
+        data = {k: v for k, v in data.items() if not (k in ("punch_method", "is_factory") and v is None)}
     if data.get("name") and _name_taken(db, data["name"], exclude_id=loc.id):
         raise HTTPException(400, "A factory or site with this name already exists")
     if data.get("is_active") is False and loc.is_default:

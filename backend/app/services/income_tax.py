@@ -13,6 +13,7 @@ The slabs are data (app setting "income_tax"), seeded here. HR can change them f
 from __future__ import annotations
 
 import json
+from datetime import date, datetime
 from copy import deepcopy
 
 from sqlalchemy.orm import Session
@@ -144,6 +145,31 @@ def ytd_before(db: Session, employee_id: int, months: list[tuple[int, int]], row
         return []
     return db.query(YtdFigure).filter(YtdFigure.employee_id == employee_id,
                                       (YtdFigure.year * 100 + YtdFigure.month).in_(keys)).all()
+
+
+def ytd_missing(db: Session, employee, year: int, month: int, go_live: date | None) -> list[tuple[int, int]]:
+    """45 E: this financial year's months before go-live (and after joining) with neither a payslip here
+    nor the old payroll's figures entered: the TDS projection misses that pay."""
+    from app.models.payroll import PayrollRecord, YtdFigure
+    if go_live is None:
+        return []
+    fy_start = date(year if month >= 4 else year - 1, 4, 1)
+    upto = min(date(year, month, 1), date(go_live.year, go_live.month, 1))
+    jd = getattr(employee, "join_date", None)
+    jd = jd.date() if isinstance(jd, datetime) else jd
+    months, d = [], fy_start
+    while d < upto:
+        if not jd or (d.year, d.month) >= (jd.year, jd.month):
+            months.append((d.year, d.month))
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    if not months:
+        return []
+    keys = [y * 100 + m for y, m in months]
+    have = {(r.year, r.month) for r in db.query(PayrollRecord.year, PayrollRecord.month).filter(
+        PayrollRecord.employee_id == employee.id, (PayrollRecord.year * 100 + PayrollRecord.month).in_(keys))}
+    have |= {(r.year, r.month) for r in db.query(YtdFigure.year, YtdFigure.month).filter(
+        YtdFigure.employee_id == employee.id, (YtdFigure.year * 100 + YtdFigure.month).in_(keys))}
+    return [ym for ym in months if ym not in have]
 
 
 def monthly_tds(db: Session, employee, year: int, month: int, gross_now: float, full_month: float | None = None,

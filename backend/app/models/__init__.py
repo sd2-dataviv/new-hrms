@@ -175,9 +175,12 @@ __all__ = [
     "LeaveType",
     "HRPolicy",
     "PolicyAck",
+    "AgentRun",
+    "AgentItem",
 ]
 from app.models.system_user  import PasswordLink, SystemUser                 # roadmap 20
 from app.models.ai_action    import AiPendingAction                         # AI-1
+from app.models.agent        import AgentItem, AgentRun                     # 47 B
 from app.models.oauth        import OAuthClient, OAuthRequest, OAuthGrant, OAuthToken  # AI-3
 from app.models.ai_trace     import AiTrace, AiEvalCase                      # AI-4
 from app.models.gate         import GatePass, MaterialItem, MaterialPass, Visitor   # roadmap 33

@@ -63,13 +63,12 @@ export async function closeVacancy(admin, id) {
 /** A day 5-125 days ahead, so runs on one day don't share interview times. */
 export const freeDay = () => dayAfter(5 + Math.floor(Math.random() * 120))
 
-/** The newest applicant_otp code sent to this phone (test outbox, through HR's message log). */
+/** The newest applicant_otp code sent to this phone (test outbox; the API masks it, so from the database). */
 export async function applicantCode(admin, phone, afterId = 0) {
   const last4 = phone.slice(-4)
   for (let i = 0; i < 15; i++) {
-    const rows = await (await admin.get('/api/messaging/log?event=applicant_otp')).json()
-    const hit = rows.find((m) => m.id > afterId && String(m.to).endsWith(last4))
-    const code = hit && String(hit.body).match(/\b\d{6}\b/)?.[0]
+    const body = dbValue(`select body from message_logs where event='applicant_otp' and id>${Number(afterId)} and right("to", 4)='${last4}' order by id desc limit 1`)
+    const code = body.match(/\b\d{6}\b/)?.[0]
     if (code) return code
     await new Promise((r) => setTimeout(r, 1000))
   }

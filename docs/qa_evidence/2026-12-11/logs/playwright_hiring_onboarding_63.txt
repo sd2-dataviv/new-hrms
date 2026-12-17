@@ -1,0 +1,26 @@
+[43/63] [desktop] › e2e\hiring.spec.js:264:1 › HR: Select makes a joiner, and the link opens it
+[44/63] [desktop] › e2e\hiring.spec.js:283:1 › HR: reports show the funnel and give a CSV
+[45/63] [desktop] › e2e\hiring.spec.js:295:1 › HR makes an agency link; the agency submits a candidate on the public page
+[46/63] [desktop] › e2e\joiners.spec.js:31:1 › HR adds a joiner, makes and sends the offer
+[47/63] [desktop] › e2e\joiners.spec.js:66:1 › the candidate accepts on a phone, with the code, a drawn signature and their typed name
+[48/63] [desktop] › e2e\joiners.spec.js:100:1 › HR sees the offer signed
+[49/63] [desktop] › e2e\joiners.spec.js:110:1 › round 3: the answer is due by the joining day at the latest; a passed joining day is refused
+[50/63] [desktop] › e2e\journeys.spec.js:39:1 › HR builds a template; the editor catches a PPE step with no items
+[51/63] [desktop] › e2e\journeys.spec.js:68:1 › HR starts the onboarding; a second one is refused clearly
+[52/63] [desktop] › e2e\journeys.spec.js:85:1 › the manager ticks their task in the Inbox; the joiner accepts; it completes
+[53/63] [desktop] › e2e\office_45_ui.spec.js:56:1 › a fixed-pay month pays in full without punches; days before go-live are paid
+[54/63] [desktop] › e2e\office_45_ui.spec.js:67:1 › the company's own Admin edits weekend and salary settings, not the name
+[55/63] [desktop] › e2e\office_45_ui.spec.js:83:1 › HR marks a No Punch day unpaid from the Attendance day list
+[56/63] [desktop] › e2e\office_45_ui.spec.js:100:1 › HR sets how a site punches and its office network
+[57/63] [desktop] › e2e\office_45_ui.spec.js:117:1 › the employee's tax page names the earlier pay not entered
+[58/63] [desktop] › e2e\office_45.spec.js:43:1 › an office site punches in and out with a button, no camera
+[59/63] [desktop] › e2e\office_45.spec.js:56:1 › a face site refuses the button punch; "both" shows the switch
+[60/63] [desktop] › e2e\office_45.spec.js:71:1 › HR marks a day unpaid: an approved Unpaid Leave, the employee is told
+[61/63] [desktop] › e2e\preboarding.spec.js:71:1 › the joiner fills in everything on a phone and sends it to HR
+[62/63] [desktop] › e2e\preboarding.spec.js:122:1 › HR checks it all, clears the BGV and sends the appointment letter
+[63/63] [desktop] › e2e\preboarding.spec.js:139:1 › the joiner signs the appointment letter; HR countersigns; ready to join
+  1 failed
+    [desktop] › e2e\day1.spec.js:60:1 › HR sets up the employee code series ────────────────────────
+  2 did not run
+  60 passed (3.6m)
+[exited with code 0]

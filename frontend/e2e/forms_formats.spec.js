@@ -1,6 +1,6 @@
 // Forms round: a bad email / phone / PIN code (and a duplicate holiday) is said under its field; nothing is sent.
 import { request } from '@playwright/test'
-import { test, expect, apiAs, API_URL, SIGNATURE } from './fixtures.js'
+import { test, expect, apiAs, API_URL, SIGNATURE, candidateCode } from './fixtures.js'
 import { ENTITY, SITE, tag, newPhone, dayAfter, makePdf, openVacancy, closeVacancy } from './recruit.js'
 
 const TAG = tag()
@@ -322,7 +322,7 @@ test.describe('pre-boarding link', () => {
     const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
     const pub = await request.newContext({ baseURL: API_URL })
     await pub.post(`/api/public/offer/${token}/otp`)
-    const code = (await lastBody('candidate_otp')).slice(0, 6)
+    const code = candidateCode(cid)
     const session = (await (await pub.post(`/api/public/offer/${token}/verify`, { data: { code } })).json()).session
     const acc = await pub.post(`/api/public/offer/${token}/accept`, { headers: { 'X-Link-Session': session }, data: { full_name: NAME, drawing: SIGNATURE } })
     expect(acc.ok(), await acc.text()).toBeTruthy()
@@ -340,7 +340,7 @@ test.describe('pre-boarding link', () => {
     await page.goto(joinPath)
     await page.getByTestId('join-send-code').click()
     await expect(page.getByTestId('join-code-sent')).toBeVisible()
-    await page.locator('#join-code').fill((await lastBody('candidate_otp')).slice(0, 6))
+    await page.locator('#join-code').fill(candidateCode(cid))
     await page.getByTestId('join-verify').click()
     await expect(page.getByTestId('join-steps')).toBeVisible()
     await page.getByTestId('join-step-personal').click()

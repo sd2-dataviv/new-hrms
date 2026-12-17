@@ -315,11 +315,34 @@ def _boards_job():
         if any(n.values()):
             print(f"[SCHEDULER] Leaderboards: {n}")
         today = leaderboards.today_of(db)
+        try:
+            from app.services import missed_day
+            print(f"[SCHEDULER] Needs check: {missed_day.tell_needs_check(db, today)}")               # 47 A
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            print(f"[SCHEDULER] Needs check failed: {e}")
         if today.weekday() == 0:
             print(f"[SCHEDULER] KPI updates: {kpi_updates.weekly(db, today)}")
+            from app.services import office_mode
+            print(f"[SCHEDULER] No-punch week: {office_mode.no_punch_week(db, today)}")             # 45 D
     except Exception as e:  # noqa: BLE001
         db.rollback()
         print(f"[SCHEDULER] Leaderboards job failed: {e}")
+    finally:
+        db.close()
+
+
+def _agents_job():
+    """Daily 07:30: every enabled AI agent runs once, old approvals lapse, HR gets one digest. 47 B."""
+    from app.core.database import SessionLocal
+    from app.services import agent_runtime
+
+    db = SessionLocal()
+    try:
+        print(f"[SCHEDULER] AI agents: {agent_runtime.run_due(db)}")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        print(f"[SCHEDULER] AI agents failed: {e}")
     finally:
         db.close()
 
@@ -794,6 +817,7 @@ def _add_jobs() -> None:
          run_date=datetime.now(timezone.utc) + timedelta(minutes=2))
     _add(_assets_job, "asset_alerts", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # Phase 14 C
     _add(_boards_job, "leaderboards", trigger=CronTrigger(hour=6, minute=50, timezone="Asia/Kolkata"))  # 43 C
+    _add(_agents_job, "ai_agents", trigger=CronTrigger(hour=7, minute=30, timezone="Asia/Kolkata"))  # 47 B
     _add(_discipline_job, "discipline", trigger=CronTrigger(hour=7, minute=5, timezone="Asia/Kolkata"))  # 43 B
     _add(_contract_labour_job, "contract_labour",
          trigger=CronTrigger(hour=7, minute=10, timezone="Asia/Kolkata"))                              # 36 A

@@ -20,7 +20,8 @@ def month(db: Session, employee: Employee, year: int, month: int) -> dict:
     first, last = date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
     days = attendance_status.statuses_for_range(db, employee, first, last)
     # Days before joining / after the last working day are not part of the month for them
-    days = {d: v for d, v in days.items() if v[0].status not in attendance_status.NOT_EMPLOYED}
+    days = {d: v for d, v in days.items() if v[0].status not in attendance_status.NOT_EMPLOYED
+            and v[0].status != attendance_status.BEFORE_GO_LIVE}
     shifts = ShiftResolver(db)
     weekday = {d: v for d, v in days.items() if not shifts.is_off(employee.id, d)}   # the shift's working days
     count = lambda *statuses: sum(1 for st, _ in weekday.values() if st.status in statuses)  # noqa: E731
@@ -31,8 +32,8 @@ def month(db: Session, employee: Employee, year: int, month: int) -> dict:
     present_st     = [(st, log) for st, log in weekday.values() if st.status in attendance_status.PUNCH_STATUSES]
     present        = [log for _, log in present_st]
     present_days   = len(present)
-    flags          = [attendance_status.live_flags(log, shifts.policy(employee.id, log.date))
-                      for log in present]   # from times and the day's shift, not stored flags
+    flags          = [attendance_status.live_flags(log, shifts.policy(employee.id, log.date)) if log is not None
+                      else (False, False, 0) for log in present]   # 47 A: office network days have no row
     # A day with a half-day leave: late only as its status says, never a half day
     flags          = [(st.status == "late", False, ot) if st.half_leave else (late, half, ot)
                       for (st, _), (late, half, ot) in zip(present_st, flags)]
@@ -82,5 +83,8 @@ def month(db: Session, employee: Employee, year: int, month: int) -> dict:
         leave_days=sum(by_type.values()),
         leave_by_type=by_type,
         wfh_days=wfh_days,
+        no_punch_days=count(attendance_status.NO_PUNCH),
+        needs_check_days=count(attendance_status.NEEDS_CHECK),
+        office_network_days=sum(1 for st, _ in weekday.values() if st.via == "office_network"),
         elapsed_days=elapsed,
     )

@@ -76,7 +76,8 @@ def lateness_days() -> int:
 LOW_FACE = 0.55
 LATE_SYNC_HOURS = 12
 FLAG_RULES = {"geofence": "outside_geofence", "liveness": "spoof_suspected",
-              "clock": "device_clock", "other_site": "other_site", "induction": "induction_missing"}
+              "clock": "device_clock", "other_site": "other_site", "induction": "induction_missing",
+              "network": "off_network"}
 
 RULES = {
     "outside_geofence": ("Punch outside the geofence", "high"),
@@ -95,9 +96,10 @@ RULES = {
     "midday_ban": ("Outdoor work in the midday ban", "high"),
     "camera_down": ("Camera was offline at check-in time", "medium"),
     "induction_missing": ("Worked before the safety induction", "high"),     # Phase 11 D
+    "off_network": ("Punched off the office network", "low"),                # 45 C
 }
 KEY_PREFIX = {"outside_geofence": "geo", "spoof_suspected": "spoof", "device_clock": "clock", "other_site": "site",
-              "induction_missing": "ind"}
+              "induction_missing": "ind", "off_network": "net"}
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 

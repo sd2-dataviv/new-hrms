@@ -32,7 +32,7 @@ from app.core.dependencies import get_current_user, require_admin, require_group
 from app.core.security import decode_token
 from app.models.attendance import AttendancePunch
 from app.models.employee import Employee
-from app.services import face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, secretbox
+from app.services import face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, secretbox, selfie_photos
 from app.services.attendance_punch import (
     EXPLICIT_KINDS,
     KIND_LABEL,
@@ -78,6 +78,7 @@ class FaceSettingsIn(BaseModel):
     camera_url: Optional[str] = None   # rtsp://...; empty = the model's own CAMERA_URL
     liveness_mode: Optional[str] = None          # off / flag / block (a face that fails the anti-spoof check)
     liveness_threshold: Optional[float] = Field(None, ge=0.3, le=0.99)
+    keep_selfie_photos: Optional[bool] = None    # 46 A: the punch selfie kept as proof
 
 
 def _settings_view(db: Session) -> dict:
@@ -92,6 +93,7 @@ def _settings_view(db: Session) -> dict:
         "url_from_env": bool(settings.FACE_MODEL_URL),
         "api_key_from_env": bool(settings.FACE_MODEL_API_KEY),
         "liveness": liveness.get_config(db),
+        "keep_selfie_photos": selfie_photos.keep(db),
     }
 
 
@@ -166,8 +168,9 @@ def put_settings(payload: FaceSettingsIn, request: Request, db: Session = Depend
         api_key = ""
     face_model.save_config(db, url=url, api_key=api_key, camera_url=camera_url)
     liveness.save_config(db, mode=payload.liveness_mode, threshold=payload.liveness_threshold)
+    selfie_photos.set_keep(db, payload.keep_selfie_photos)
     log_action(db, "face_settings_updated", current_user.id,
-               {"url": url, "api_key_changed": api_key is not None,
+               {"url": url, "api_key_changed": api_key is not None, "keep_selfie_photos": payload.keep_selfie_photos,
                 "camera_changed": camera_url is not None,
                 "liveness_mode": payload.liveness_mode, "liveness_threshold": payload.liveness_threshold},
                request=request, resource_type="settings", resource_id="face_model")
@@ -356,12 +359,17 @@ async def checkin(request: Request, image: UploadFile = File(..., description="A
                        clock_skew_s=capture.skew_s if capture else None)
     extra.flags += verdict.flags
     extra.liveness_score = live
+    extra.photo_path = selfie_photos.save(db, photo[1], current_user.id)   # 46 A: kept as proof
     common = dict(source="selfie", geo=geo, gps=gps, face_score=best.get("score"),
                   device_id=device_id, client_uuid=client_uuid, extra=extra)
-    if kind is not None:
-        punch = record_punch(db, ctx, kind, **common)
-    else:
-        punch = record_sighting(db, current_user, ctx=ctx, **common)
+    try:
+        if kind is not None:
+            punch = record_punch(db, ctx, kind, **common)
+        else:
+            punch = record_sighting(db, current_user, ctx=ctx, **common)
+    except Exception:
+        selfie_photos.discard(extra.photo_path)
+        raise
     log_action(db, "face_checkin", current_user.id,
                {"punch": punch["punch"], "score": best.get("score"), "distance_m": geo.distance_m,
                 "inside_geofence": geo.inside, "flagged": punch["record"]["flagged"],
@@ -369,6 +377,68 @@ async def checkin(request: Request, image: UploadFile = File(..., description="A
                 "liveness": live},
                request=request, resource_type="attendance", resource_id=current_user.id)
     return {**punch, "score": best.get("score")}
+
+
+class ButtonPunchIn(BaseModel):
+    kind: str = Field(..., description="in / break_start / break_end / out")
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lng: Optional[float] = Field(None, ge=-180, le=180)
+    accuracy: Optional[float] = Field(None, ge=0)
+    device_id: Optional[str] = Field(None, max_length=100)
+    client_uuid: Optional[str] = Field(None, min_length=8, max_length=64)
+
+
+from app.services.location_service import on_office_network  # noqa: E402,F401  (45 C, kept here for callers)
+
+
+@router.post("/punch")
+def button_punch(body: ButtonPunchIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(get_current_user)):
+    """45 C: punch with a button (no photo), for a site whose punch method is button or both. The
+    geofence still applies; off the site's office network the punch is recorded and flagged."""
+    from app.core.rate_limit import client_ip
+    from app.routers.attendance import punch_method_of
+    kind = (body.kind or "").strip()
+    if kind not in EXPLICIT_KINDS:
+        raise HTTPException(422, f"kind must be one of {', '.join(EXPLICIT_KINDS)}")
+    if (body.lat is None) != (body.lng is None):
+        raise HTTPException(422, "Send both lat and lng, or neither.")
+    if body.client_uuid:
+        sent = db.query(AttendancePunch).filter(AttendancePunch.client_uuid == body.client_uuid).first()
+        if sent is not None:
+            if sent.employee_id != current_user.id:
+                raise HTTPException(409, "This punch id is already used.")
+            return replay(db, current_user, sent)
+    ctx = punch_context(db, current_user)
+    if punch_method_of(ctx.location) == "face":
+        raise HTTPException(403, "Your site punches with a face photo. Use Punch with Face.")
+    if kind not in ctx.allowed:
+        nxt = " or ".join(NEXT_TEXT[k] for k in ctx.allowed)
+        raise HTTPException(409, f"{STATE_TEXT[ctx.state]}. You can {nxt}.")
+    from app.services.attendance_status import wfh_on
+    home = wfh_on(db, current_user.id, ctx.day)
+    geo = geofence.check(None if home else ctx.location, kind, body.lat, body.lng, body.accuracy)
+    if geo.refused:
+        log_action(db, "punch_refused", current_user.id,
+                   {"kind": kind, "reason": geo.problem, "distance_m": geo.distance_m, "source": "web"},
+                   request=request, resource_type="attendance", resource_id=current_user.id)
+        raise HTTPException(403, geo.problem)
+    extra = PunchExtra()
+    ip = client_ip(request)
+    ips = getattr(ctx.location, "office_ips", None) or []
+    if ips and not home and not on_office_network(ip, ips):
+        extra.flags.append(("network", f"Punched from {ip or 'an unknown address'}, not the office network"))
+    gps = {"lat": body.lat, "lng": body.lng, "accuracy_m": body.accuracy}
+    try:
+        punch = record_punch(db, ctx, kind, source="web", geo=geo, gps=gps, device_id=body.device_id,
+                             client_uuid=body.client_uuid, extra=extra)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    log_action(db, "button_punch", current_user.id,
+               {"punch": punch["punch"], "ip": ip, "flagged": punch["record"]["flagged"],
+                "inside_geofence": geo.inside},
+               request=request, resource_type="attendance", resource_id=current_user.id)
+    return punch
 
 
 # -------------------------------------------------------------- CCTV cameras

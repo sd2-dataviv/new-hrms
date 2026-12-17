@@ -51,8 +51,8 @@ def problems(err) -> dict:
 
 # ── The built-ins ────────────────────────────────────────────────────────────
 
-def test_the_six_built_ins_work_without_rows(db, alice):
-    assert [t.code for t in leave_types.available(db, alice)] == ["casual", "sick", "earned", "comp_off", "short", "wfh"]
+def test_the_seven_built_ins_work_without_rows(db, alice):
+    assert [t.code for t in leave_types.available(db, alice)] == ["casual", "sick", "earned", "comp_off", "short", "wfh", "unpaid"]
     assert leave_types.yearly_codes(db) == ["casual", "sick", "earned"]
     assert {c: leave_types.days_of(db, c) for c in ("sick", "casual", "earned")} == {"sick": 6, "casual": 12, "earned": 15}
     assert leave_types.label(db, "earned") == "Paid Leave" and leave_types.label(db, "marriage") == "marriage"

@@ -36,6 +36,7 @@ import ShopFloor from './pages/ShopFloor'
 import Timesheets from './pages/Timesheets'
 import OAuthConsent from './pages/OAuthConsent'   // AI-3
 import AiInsights from './pages/AiInsights'       // AI-4
+import AgentInbox from './pages/AgentInbox'       // 47 B
 import FactoryDashboard from './pages/FactoryDashboard'
 import Inbox from './pages/Inbox'
 import Journeys, { JourneyDetail } from './pages/Journeys'
@@ -233,6 +234,7 @@ export default function App() {
           <Route path="analytics" element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
           <Route path="llm-query" element={<ProtectedRoute adminOnly>{later(<LLMQuery />)}</ProtectedRoute>} />
           <Route path="ai-insights" element={<ProtectedRoute adminOnly><AiInsights /></ProtectedRoute>} />
+          <Route path="agents" element={<ProtectedRoute adminOnly><AgentInbox /></ProtectedRoute>} />
           <Route path="attrition" element={<ProtectedRoute adminOnly><Attrition /></ProtectedRoute>} />
           <Route path="audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
           <Route path="billing" element={<ProtectedRoute adminOnly>{later(<Billing />)}</ProtectedRoute>} />{/* 34 D */}

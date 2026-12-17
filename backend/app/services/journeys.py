@@ -343,7 +343,11 @@ def complete(db: Session, t: JourneyTask, user: Employee | None, note: str | Non
                                        "type": "value_error"}])
         if user is None:
             raise HTTPException(403, "Sign in to hand over an asset")
-        assets.assign(db, user, a, t.journey.employee_id, note=f"Journey: {t.journey.template_name}"[:300])
+        if person is None:                              # kept for the joiner, handed over on Day 1
+            assets.reserve_check(db, user, a, t.id)
+            evidence["issue_on_day_1"] = True
+        else:
+            assets.assign(db, user, a, person.id, note=f"Journey: {t.journey.template_name}"[:300])
         evidence["asset_id"], evidence["asset_tag"] = a.id, a.tag
     elif t.type == "issue_asset":
         tag = str(values.get("asset_tag") or "").strip()

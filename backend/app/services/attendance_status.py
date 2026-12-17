@@ -27,6 +27,11 @@ First match wins:
                    weekly offs and holidays too (it wins over them without a check-in).
   upcoming         a later day
   not_checked_in   the shift's check-out time has not come yet (office local time)
+  before_go_live   45 E: no punch before the company started using HR Manager (not absent)
+  no_punch         45 E: a fixed-salary company's working day without a punch (paid, not absent)
+  present (via office_network) / needs_check
+                   47 A (services/missed_day.py): a day that would be absent, when they signed in from the
+                   office network, or their site's entry camera was down during the shift
   absent           otherwise
 
 The shift rules come from shift_service (roster, else the default shift).
@@ -43,7 +48,7 @@ from app.models.attendance import AttendanceLog
 from app.models.employee import Employee
 from app.models.holiday import Holiday
 from app.models.leave import LeaveRequest
-from app.services import location_service
+from app.services import location_service, missed_day, office_mode
 from app.services.shift_service import DEFAULT_POLICY, Policy, ShiftResolver
 
 PUNCH_STATUSES = ("present", "late", "half_day")
@@ -60,6 +65,10 @@ WFH = "wfh"
 # Not employed that day: before the joining date, or after the last working day (an exit). Never
 # absent, never a working day; a punch that day still counts (the punch wins).
 NOT_EMPLOYED = ("not_joined", "left")
+# 45 E: before the company's go-live date (not counted anywhere); a fixed-salary company's missed punch
+BEFORE_GO_LIVE = "before_go_live"
+NO_PUNCH = "no_punch"
+NEEDS_CHECK = "needs_check"          # 47 A: no punch, but the camera was down (paid by the company's rule)
 
 
 class LeaveMark(str):
@@ -133,6 +142,20 @@ class DayStatus:
     leave: str | None = None        # leave status covering the day (also on a conflict)
     leave_conflict: bool = False    # checked in on a day of approved leave
     half_leave: str | None = None   # "first" / "second": the leave covers only that half
+    via: str | None = None          # 47 A: "office_network" on a present day without a punch
+    note: str | None = None         # 47 A: why (office network sign-in, which camera was down)
+    paid: bool = True               # 47 A: a needs_check day is paid (the company's needs_check_pay)
+
+
+def _signal(st: DayStatus, signals, emp_id: int, loc, day: date, policy, paid: bool) -> DayStatus:
+    """47 A: an absent day becomes present (office network) or needs_check (camera down)."""
+    if st.status != "absent":
+        return st
+    hit = signals.check(emp_id, loc, day, policy or DEFAULT_POLICY)
+    if hit is None:
+        return st
+    status, via, note = hit
+    return DayStatus(status, via=via, note=note, paid=paid if status == NEEDS_CHECK else True)
 
 
 def _days(start: date, end: date):
@@ -167,11 +190,13 @@ def punch_status(log: AttendanceLog, policy: Policy | None = None) -> str:
 
 def resolve(day: date, log: AttendanceLog | None, *, holiday: str | None, leave: str | None,
             now_local: datetime, policy: Policy | None = None, joined: date | None = None,
-            left: date | None = None) -> DayStatus:
+            left: date | None = None, go_live: date | None = None, fixed: bool = False) -> DayStatus:
     """Status for one employee-day. `now_local` is now in their office's
     timezone; `policy` is their shift that day (None = the default rules).
     `joined` / `left`: the joining date and the last working day: a day outside them is
-    "not_joined" / "left" (not absent), unless they punched that day."""
+    "not_joined" / "left" (not absent), unless they punched that day.
+    `go_live` / `fixed` (45 E): a missed day before go-live is "before_go_live"; in a fixed-salary
+    company it is "no_punch" (paid), not "absent"."""
     p = policy or DEFAULT_POLICY
     if not (log is not None and log.login_time):
         if joined and day < joined:
@@ -206,6 +231,10 @@ def resolve(day: date, log: AttendanceLog | None, *, holiday: str | None, leave:
     # shift that is the next calendar day).
     if now_local < p.at(day, p.checkout_from):
         return DayStatus("not_checked_in")
+    if go_live and day < go_live:
+        return DayStatus(BEFORE_GO_LIVE)
+    if fixed:
+        return DayStatus(NO_PUNCH)
     return DayStatus("absent")
 
 
@@ -382,19 +411,24 @@ def statuses_for_day(db: Session, employees: list[Employee], day: date,
     leaves = _approved_leaves(db, ids, day, day, shifts)
     holidays = _holidays(db, day, day)
     default = location_service.default_location(db)
+    signals = missed_day.Signals(db, ids, day, day)
 
     out = {}
     for emp in employees:
         loc = location_service.location_for(db, emp, default)
         tz = loc.timezone if loc else location_service.FALLBACK_TIMEZONE
         joined, left = employment_window(emp)
-        out[emp.id] = resolve(
+        mode, go_live = office_mode.for_employee(db, emp)
+        policy = shifts.policy(emp.id, day)
+        st = resolve(
             day, logs.get(emp.id),
             holiday=_holiday_on(holidays, day, loc.id if loc else None),
             leave=leaves.get(emp.id, {}).get(day),
             now_local=location_service.now_in(tz),
-            policy=shifts.policy(emp.id, day), joined=joined, left=left,
+            policy=policy, joined=joined, left=left,
+            go_live=go_live, fixed=mode == "fixed",
         )
+        out[emp.id] = _signal(st, signals, emp.id, loc, day, policy, office_mode.needs_check_paid(db, emp))
     return out
 
 
@@ -453,6 +487,7 @@ def statuses_for_range_many(db: Session, employees: list[Employee], start: date,
     holiday = holiday_table(_holidays(db, start, end))
     default = location_service.default_location(db)
     days = list(_days(start, end))
+    signals = missed_day.Signals(db, ids, start, end)
     now_by_tz: dict[str, datetime] = {}
     out = {}
     for emp in employees:
@@ -465,10 +500,15 @@ def statuses_for_range_many(db: Session, employees: list[Employee], start: date,
         own_logs, own_leaves = logs[emp.id], leaves.get(emp.id, {})
         joined, left = employment_window(emp)
         steady = steady_policy(shifts, emp.id, start)
+        mode, go_live = office_mode.for_employee(db, emp)
+        fixed = mode == "fixed"
+        nc_paid = office_mode.needs_check_paid(db, emp)
         mine = {}
         for d in days:
             log = own_logs.get(d)
-            mine[d] = (resolve(d, log, holiday=holiday(d, loc_id), leave=own_leaves.get(d), now_local=now_local,
-                               policy=steady or shifts.policy(emp.id, d), joined=joined, left=left), log)
+            policy = steady or shifts.policy(emp.id, d)
+            st = resolve(d, log, holiday=holiday(d, loc_id), leave=own_leaves.get(d), now_local=now_local,
+                         policy=policy, joined=joined, left=left, go_live=go_live, fixed=fixed)
+            mine[d] = (_signal(st, signals, emp.id, loc, d, policy, nc_paid), log)
         out[emp.id] = mine
     return out

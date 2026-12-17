@@ -16,7 +16,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from conftest import auth
+from conftest import auth, outbox_code
 from signing import SIG  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
@@ -62,7 +62,7 @@ def accepted_joiner(client, hr):
     o = client.post(f"/api/candidates/{c['id']}/offer", headers=hr["h"], json={}).json()
     token = client.post(f"/api/offers/{o['id']}/send", headers=hr["h"]).json()["link"].rsplit("/", 1)[1]
     client.post(f"/api/public/offer/{token}/otp")
-    code = log(client, hr, c["id"], "candidate_otp")[0]["body"][:6]
+    code = outbox_code("candidate_otp", c["id"])
     s = {"X-Link-Session": client.post(f"/api/public/offer/{token}/verify", json={"code": code}).json()["session"]}
     acc = client.post(f"/api/public/offer/{token}/accept", headers=s, json={"full_name": c["name"], "drawing": SIG})
     assert acc.status_code == 200 and acc.json()["preboarding_link_sent"], acc.text
@@ -76,7 +76,7 @@ def open_join(client, hr, c):
     assert client.get(pub).json()["first_name"] == "Kiran"
     assert client.get(f"{pub}/form").status_code == 401                       # the code first
     client.post(f"{pub}/otp")
-    code = log(client, hr, c["id"], "candidate_otp")[0]["body"][:6]
+    code = outbox_code("candidate_otp", c["id"])
     s = {"X-Link-Session": client.post(f"{pub}/verify", json={"code": code}).json()["session"]}
     return pub, s
 

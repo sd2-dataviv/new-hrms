@@ -67,6 +67,44 @@ class GeofenceFields(BaseModel):
         return _check_polygon(v)
 
 
+def _check_ips(v):
+    """45 C: office addresses, each an IP or a CIDR range; blank lines dropped."""
+    import ipaddress
+    if v is None:
+        return None
+    out = []
+    for item in v:
+        s = str(item or "").strip()
+        if not s:
+            continue
+        try:
+            ipaddress.ip_network(s, strict=False)
+        except ValueError:
+            raise ValueError(f"'{s[:40]}' is not an IP address or range (e.g. 49.207.1.10 or 10.0.0.0/24)") from None
+        out.append(s)
+    if len(out) > 20:
+        raise ValueError("At most 20 office addresses")
+    return out or None
+
+
+class PunchFields(BaseModel):
+    """45 C: how staff at the site punch, and the office network a button punch is expected from."""
+    punch_method: Literal["face", "button", "both"] | None = None
+    office_ips: list[str] | None = None
+
+    @field_validator("office_ips")
+    @classmethod
+    def validate_ips(cls, v):
+        return _check_ips(v)
+
+
+def apply_punch_fields(loc: Location, data: dict) -> None:
+    if data.get("punch_method"):
+        loc.punch_method = data["punch_method"]
+    if "office_ips" in data:
+        loc.office_ips = data["office_ips"]
+
+
 GEO_KEYS = ("latitude", "longitude", "radius_m", "polygon", "geofence_mode", "geofence_applies_to")
 
 
@@ -95,7 +133,7 @@ def _site_name(v):
     return check_plain(v)
 
 
-class LocationIn(GeofenceFields):
+class LocationIn(GeofenceFields, PunchFields):
     name: str = Field(min_length=1, max_length=100)
     timezone: str
     is_default: bool = False
@@ -114,7 +152,7 @@ class LocationIn(GeofenceFields):
         return _site_name(v)
 
 
-class LocationUpdate(GeofenceFields):
+class LocationUpdate(GeofenceFields, PunchFields):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     timezone: str | None = None
     is_default: bool | None = None
@@ -175,6 +213,8 @@ def _serialise(db: Session, loc: Location) -> dict:
         "entity": _entity_name(db, loc.entity_id),
         "state": loc.state,
         "is_factory": bool(loc.is_factory),
+        "punch_method": loc.punch_method or "face",
+        "office_ips": loc.office_ips or [],
         "version": version_of(loc),
     }
 
@@ -217,8 +257,9 @@ def create_location(payload: LocationIn, request: Request, db: Session = Depends
     loc = Location(name=payload.name.strip(), timezone=payload.timezone, is_active=True, is_default=False,
                    radius_m=200, geofence_mode="off", geofence_applies_to="both",
                    entity_id=_entity_for(db, payload.entity_id), state=(payload.state or "").strip() or None,
-                   is_factory=payload.is_factory)
+                   is_factory=payload.is_factory, punch_method=payload.punch_method or "face")
     _apply_geofence(loc, payload.model_dump(exclude_unset=True))
+    apply_punch_fields(loc, payload.model_dump(exclude_unset=True))
     db.add(loc)
     db.flush()
     if payload.is_default and org_scope.current(db) is not None:
@@ -243,7 +284,7 @@ def update_location(location_id: int, payload: LocationUpdate, request: Request,
     check_version(loc, if_match, f"The site {loc.name}")
     data = payload.model_dump(exclude_unset=True)
     before = {"name": loc.name, "timezone": loc.timezone, "is_default": loc.is_default, "is_active": loc.is_active,
-              **{k: getattr(loc, k) for k in GEO_KEYS}}
+              **{k: getattr(loc, k) for k in GEO_KEYS}, "punch_method": loc.punch_method, "office_ips": loc.office_ips}
 
     if data.get("name") is not None:
         if _name_taken(db, data["name"], exclude_id=loc.id):
@@ -258,6 +299,7 @@ def update_location(location_id: int, payload: LocationUpdate, request: Request,
     if data.get("is_factory") is not None:
         loc.is_factory = data["is_factory"]
     _apply_geofence(loc, data)
+    apply_punch_fields(loc, data)
 
     if data.get("is_active") is False and loc.is_active:
         if loc.is_default:

@@ -25,6 +25,10 @@ export function dbValue(sql) {
   return execFileSync('docker', ['exec', DB_CONTAINER, 'psql', '-U', 'hr_user', '-d', 'hr_manager', '-tAc', sql], { encoding: 'utf8' }).trim()
 }
 
+/** The newest one-time code sent to a joiner (the API masks it: read from the database). */
+export const candidateCode = (cid) =>
+  dbValue(`select body from message_logs where event='candidate_otp' and candidate_id=${Number(cid)} order by id desc limit 1`).slice(0, 6)
+
 /** The newest sign-in code sent to a person (the API masks these, so it is read from the database), or null. */
 export function signInCode(employeeId, event = 'login_code') {
   const kind = event === 'reset_code' ? 'reset_code' : 'login_code'

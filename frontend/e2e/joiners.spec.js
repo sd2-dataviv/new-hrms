@@ -1,7 +1,7 @@
 // Phase 11 B: HR adds a joiner (the form warns about a duplicate phone), makes and
 // sends the offer; the candidate opens the link on a phone with no login, enters the
 // code, reads the letter (page images) and accepts by drawing a signature and typing their name; HR sees it signed.
-import { test, expect, apiAs, drawSignature, dbValue } from './fixtures.js'
+import { test, expect, apiAs, drawSignature, dbValue, candidateCode } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Meena ${TAG} Patil`
@@ -73,7 +73,7 @@ test('the candidate accepts on a phone, with the code, a drawn signature and the
   await page.getByTestId('offer-send-code').click()
   await expect(page.getByTestId('offer-code-sent')).toBeVisible()
   const cid = made[made.length - 1]
-  const code = (await (await admin.get(`/api/messaging/log?candidate_id=${cid}&event=candidate_otp`)).json())[0].body.slice(0, 6)
+  const code = candidateCode(cid)
   await page.locator('#offer-code').fill(code === '000000' ? '111111' : '000000')
   await page.getByTestId('offer-verify').click()
   await expect(page.getByTestId('offer-code-field-error')).toContainText(/tries left/)

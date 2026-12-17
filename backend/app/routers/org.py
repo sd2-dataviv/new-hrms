@@ -20,7 +20,7 @@ and staff ID documents with their expiry.
 """
 import re
 from datetime import date, timedelta
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -45,7 +45,7 @@ from app.models.org import (
     LegalEntity,
 )
 from app.models.shift import Shift
-from app.services import india_compliance, org_scope
+from app.services import india_compliance, office_mode, org_scope
 from app.services.audit_service import log_action
 from app.services.shift_service import default_shift
 
@@ -80,6 +80,10 @@ class EntityFields(BaseModel):
     address: Optional[str] = Field(None, max_length=500)
     # Phase 6 B: factory and statutory rules (see models/org.py ENTITY_RULE_DEFAULTS); only the keys sent change
     rules: Optional[dict] = None
+    # 45 D / E: "attendance" (no punch, no pay) or "fixed" (paid unless LOP / marked); the go-live day
+    pay_mode: Optional[Literal["attendance", "fixed"]] = None
+    go_live: Optional[date] = None
+    needs_check_pay: Optional[Literal["paid", "unpaid"]] = None    # 47 A
 
     @field_validator("rules")
     @classmethod
@@ -88,6 +92,8 @@ class EntityFields(BaseModel):
             return v
         out = {}
         for k, val in v.items():
+            if k in office_mode.RULE_KEYS:                 # 45: sent as pay_mode / go_live, not here
+                continue
             if k not in ALL_RULE_DEFAULTS:
                 raise ValueError(f"Unknown rule {k}")
             default = ALL_RULE_DEFAULTS[k]
@@ -326,9 +332,11 @@ def _entity_view(e: LegalEntity) -> dict:
             "country_name": COUNTRIES.get(e.country, {}).get("name", e.country), "currency": e.currency,
             "timezone": e.timezone, "weekend_days": e.weekend_days or [], "payroll_pack": e.payroll_pack,
             "registration": e.registration or {}, "address": e.address, "is_default": e.is_default,
-            "rules": india_compliance.rules_of(e),
+            "rules": {k: v for k, v in india_compliance.rules_of(e).items() if k not in office_mode.RULE_KEYS},
             "factory": bool((e.rules or {}).get("factory")) and e.payroll_pack == "india",
             "is_active": e.is_active, "version": version_of(e),
+            "pay_mode": office_mode.pay_mode_of(e), "go_live": office_mode.go_live_iso(e),
+            "needs_check_pay": office_mode.needs_check_pay_of(e),
             "divisions": [{"id": d.id, "name": d.name, "code": d.code, "is_active": d.is_active,
                            "version": version_of(d)} for d in e.divisions]}
 
@@ -382,7 +390,7 @@ def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
                     currency=payload.currency or pack["currency"], timezone=payload.timezone or pack["timezone"],
                     weekend_days=payload.weekend_days if payload.weekend_days is not None else pack["weekend"],
                     payroll_pack=pack["pack"], registration=payload.registration or {}, address=payload.address,
-                    rules=payload.rules or {})
+                    rules={**(payload.rules or {}), **office_mode.settings_in(payload)})
     db.add(e)
     db.flush()
     # Its own default shift: the company default's hours, the entity's weekend
@@ -417,16 +425,36 @@ def _entity_or_404(db: Session, entity_id: int) -> LegalEntity:
     return e
 
 
+# 45 A2: what a company's own Admin (not Group HR) may change on their company
+OWN_ENTITY_FIELDS = {"legal_name", "weekend_days", "registration", "address", "rules", "pay_mode", "go_live",
+                     "needs_check_pay"}
+
+
+def _ensure_may_edit(db: Session, user: Employee, e: LegalEntity, payload: "EntityUpdate") -> None:
+    from app.services import org_scope
+    if org_scope.is_group_hr(db, user):
+        return
+    if (user.hr_role or "full") != "full" or user.hr_access_role_id:
+        raise HTTPException(403, "Only a Full HR Admin can change the company's settings")
+    scope = org_scope.compute(db, user)
+    if scope is None or e.id not in scope.entity_ids:
+        raise HTTPException(403, "This company is not one of yours")
+    other = set(payload.model_dump(exclude_unset=True)) - OWN_ENTITY_FIELDS
+    if other:
+        raise HTTPException(403, f"Only Group HR changes {', '.join(sorted(other))}")
+
+
 @router.put("/entities/{entity_id}")
 def update_entity(entity_id: int, payload: EntityUpdate, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(require_group_hr),
+                  current_user: Employee = Depends(require_admin),
                   if_match: Optional[str] = Header(None, alias="If-Match")):
     e = _entity_or_404(db, entity_id)
+    _ensure_may_edit(db, current_user, e, payload)
     check_version(e, if_match, f"The entity {e.name}")
     changes = change_entity(db, e, payload)
     log_action(db, "entity_updated", current_user.id, {k: str(v) for k, v in changes.items()}, request=request,
                resource_type="legal_entity", resource_id=e.id)
-    return _entity_view(e)
+    return {**_entity_view(e), "shifts": changes.get("shifts")}
 
 
 def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
@@ -442,12 +470,22 @@ def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
         changes.pop("name", None)
     elif changes["name"].lower() != (e.name or "").lower():
         _entity_name_free(db, changes["name"], e.id)
+    office = office_mode.settings_in(payload)              # 45 D / E: kept in rules
+    changes.pop("pay_mode", None), changes.pop("go_live", None), changes.pop("needs_check_pay", None)
+    if office:
+        changes["rules"] = {**(changes.get("rules") or {}), **office}
+    old_weekend = list(e.weekend_days or [])
     if "rules" in changes:
         changes["rules"] = {**(e.rules or {}), **(changes["rules"] or {})}
         if changes["rules"].get("factory") and e.payroll_pack != "india":
             raise HTTPException(400, "Factory rules (Factories Act) are for India entities")
     for k, v in changes.items():
         setattr(e, k, v.strip() if isinstance(v, str) and k == "name" else v)
+    if "weekend_days" in changes and sorted(changes["weekend_days"] or []) != sorted(old_weekend):
+        changes["shifts"] = office_mode.follow_weekend(db, e, old_weekend)   # 45 A3
+    for k, v in office.items():
+        changes[k] = v
+    office_mode.forget(db)
     db.commit()
     db.refresh(e)
     return changes
@@ -592,7 +630,11 @@ def my_scope(db: Session = Depends(get_db), current_user: Employee = Depends(get
     s = org_scope.current(db)
     ents = db.query(LegalEntity).filter(LegalEntity.is_active == True).order_by(LegalEntity.name).all()  # noqa: E712
     mine = org_scope.entity_of(db, current_user)
+    own = (current_user.role == "admin" and s is not None and (current_user.hr_role or "full") == "full"
+           and not current_user.hr_access_role_id)
     return {"group_hr": current_user.role == "admin" and s is None, "label": s.label if s else "All entities",
+            # 45 A2: a company's own Full HR Admin sets up that company (weekend, codes, settings)
+            "own_admin": own, "own_entity_ids": sorted(s.entity_ids) if own else [],
             "entities": [{"id": e.id, "name": e.name, "country": e.country, "currency": e.currency} for e in ents],
             # Phase 6 C: show Hijri dates next to Gregorian ones (the signed-in person's entity)
             "hijri": bool(mine is not None and india_compliance.rules_of(mine).get("hijri"))}

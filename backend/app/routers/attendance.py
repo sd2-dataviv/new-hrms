@@ -298,7 +298,7 @@ def get_today_attendance(
 
 
 DAY_FILTERS = {"present": attendance_status.PUNCH_STATUSES, "on_leave": tuple(attendance_status.LEAVE_STATUSES),
-               "absent": ("absent",), "not_checked_in": ("not_checked_in",)}
+               "absent": ("absent", attendance_status.NO_PUNCH, attendance_status.NEEDS_CHECK), "not_checked_in": ("not_checked_in",)}
 
 
 @fast_get(router, "/daily-punches")
@@ -355,7 +355,9 @@ def _day_counts(rows) -> dict:
     return {"present": sum(c[s] for s in attendance_status.PUNCH_STATUSES),
             "late": sum(1 for s, late in pairs if late and s in attendance_status.PUNCH_STATUSES),
             "on_leave": sum(n for s, n in c.items() if attendance_status.is_leave_status(s)),   # 38: every type
-            "absent": c["absent"], "not_checked_in": c["not_checked_in"], "total": len(pairs)}
+            "absent": c["absent"], "no_punch": c[attendance_status.NO_PUNCH],
+            "needs_check": c[attendance_status.NEEDS_CHECK], "not_checked_in": c["not_checked_in"],
+            "total": len(pairs)}
 
 
 # 34 S: a big day's statuses, kept per process while nothing they depend on has changed (at most 20 s)
@@ -467,7 +469,13 @@ def get_punch_state(db: Session = Depends(get_db), current_user: Employee = Depe
         "shift": {**ctx.policy.summary(), "is_off": ctx.policy.is_off(ctx.day)},
         "site": geofence.fence_view(ctx.location),
         "max_accuracy_m": geofence.MAX_ACCURACY_M,
+        "punch_method": punch_method_of(ctx.location),          # 45 C: face / button / both
     }
+
+
+def punch_method_of(loc) -> str:
+    v = getattr(loc, "punch_method", None) or "face"
+    return v if v in ("face", "button", "both") else "face"
 
 
 def _hhmm(dt):
@@ -503,6 +511,8 @@ def _day_rows(db: Session, employees: list[Employee], day: date, shifts: ShiftRe
             "shift": policy.name,
             "shift_hours": f"{policy.start:%H:%M}-{policy.end:%H:%M}",
             "status": st.status,
+            "via": st.via,                        # 47 A: "office_network"
+            "note": st.note,                      # 47 A: why (sign-in, camera down)
             "holiday": st.holiday,
             "leave": st.leave,                    # approved leave covering the day, if any
             "leave_conflict": st.leave_conflict,  # checked in on a day of approved leave
@@ -561,6 +571,27 @@ def edit_attendance_day(
     return _day_rows(db, [employee], payload.date)[0]
 
 
+
+
+@router.get("/needs-check")
+def needs_check_days(month: int = Query(..., ge=1, le=12), year: int = Query(..., ge=2020, le=2100),
+                     db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    """47 A: the month's "Needs Check" days (no punch while the site's camera was down), per person, for HR
+    to settle before payroll is final. {"days": n, "people": [{employee_id, name, days: [{date, note}]}]}."""
+    first = date(year, month, 1)
+    last = min(date(year, month, calendar.monthrange(year, month)[1]), date.today())
+    if last < first:
+        return {"days": 0, "people": []}
+    staff = (db.query(Employee).options(defer(Employee.custom), defer(Employee.address))
+             .filter(Employee.is_active == True).order_by(Employee.name).all())  # noqa: E712
+    out = []
+    by = attendance_status.statuses_for_range_many(db, staff, first, last)
+    for emp in staff:
+        days = [{"date": d.isoformat(), "note": st.note} for d, (st, _) in sorted(by.get(emp.id, {}).items())
+                if st.status == attendance_status.NEEDS_CHECK]
+        if days:
+            out.append({"employee_id": emp.id, "name": emp.name, "days": days})
+    return {"days": sum(len(p["days"]) for p in out), "people": out}
 
 
 @router.get("/summary/{employee_id}", response_model=AttendanceSummary)

@@ -418,6 +418,7 @@ def _after_hire(db: Session, c: Candidate, emp: Employee, j: Journey | None, mis
         step("Face enrolment", lambda: _enrol_face(db, c, emp, j))
     step("Probation", lambda: _probation(db, emp, intern_days))     # Phase 12 (interns: none; converted: shorter)
     step("PPE issue", lambda: _issue_ppe(db, emp, j))
+    step("Asset handover", lambda: _issue_assets(db, c, emp))
     if not converted:
         step("Punch machine", lambda: _punch_machine(db, emp, j))
     if missing:
@@ -461,7 +462,11 @@ def followup(db: Session, emp: Employee, j: Journey | None, title: str, help_: s
 
 
 def _enrol_face(db: Session, c: Candidate, emp: Employee, j: Journey | None) -> dict | None:
+    from app.models.location import Location
     from app.services import face_model, preboarding
+    site = db.get(Location, emp.location_id) if emp.location_id else None
+    if site is not None and (site.punch_method or "face") == "button":     # 45: a button-punch office needs no face
+        return None
     faces = sorted([f for f in preboarding.files(db, c) if f.kind == "face" and (f.check or {}).get("ok") is not False],
                    key=lambda f: f.slot or 0)
     if not faces:
@@ -529,6 +534,28 @@ def _issue_ppe(db: Session, emp: Employee, j: Journey | None) -> None:
     return None
 
 
+def _issue_assets(db: Session, c: Candidate, emp: Employee) -> None:
+    """Assets kept for the joiner before Day 1 (issue_on_day_1): handed over now, by the person who kept them."""
+    from app.models.asset import Asset
+    from app.services import assets
+    tasks = (db.query(JourneyTask).join(Journey).filter(Journey.candidate_id == c.id, Journey.status != "cancelled",
+                                                         JourneyTask.type == "issue_asset").all())
+    for t in tasks:
+        j = t.journey
+        ev = dict(t.evidence or {})
+        if t.type != "issue_asset" or not ev.get("issue_on_day_1") or not ev.get("asset_id"):
+            continue
+        a, by = db.get(Asset, int(ev["asset_id"])), db.get(Employee, t.done_by) if t.done_by else None
+        ev["issue_on_day_1"] = False                     # off first: assign() refuses an asset still kept
+        t.evidence = ev
+        db.flush()
+        if a is None or by is None:
+            raise HTTPException(409, f"{ev.get('asset_tag') or 'The asset'} could not be handed over: hand it over on Assets")
+        assets.assign(db, by, a, emp.id, note=f"Journey: {j.template_name} (kept before Day 1)"[:300])
+    db.commit()
+    return None
+
+
 def _punch_machine(db: Session, emp: Employee, j: Journey | None) -> dict | None:
     """A site with a punch machine: give them a device user ID and ask Admin to add it
     to the machine (the machine is set up by hand; ADMS only sends punches)."""
@@ -563,11 +590,11 @@ def _referral_joined(db: Session, c: Candidate, emp: Employee) -> None:
 
 
 def _welcome(db: Session, emp: Employee) -> None:
-    from app.core.config import settings
     from app.services import messaging
     lang = emp.language if emp.language in WELCOME else "en"
     site = db.get(Location, emp.location_id) if emp.location_id else None
-    text = WELCOME[lang].format(company=settings.COMPANY_NAME, day=f"{emp.join_date:%d %b %Y}" if emp.join_date else "",
+    from app.services import org_scope
+    text = WELCOME[lang].format(company=org_scope.letterhead(org_scope.entity_of(db, emp))["name"], day=f"{emp.join_date:%d %b %Y}" if emp.join_date else "",
                                 site=site.name if site else "", login=emp.email if emp.has_email else emp.employee_code)
     messaging.notify_employee(db, emp, "hr_message", message=text)
     return None

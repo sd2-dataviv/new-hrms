@@ -213,6 +213,34 @@ function Liveness() {
   )
 }
 
+/* 46 A: the selfie of a phone / web / kiosk punch, kept with the punch as proof */
+function SelfiePhotos() {
+  const qc = useQueryClient()
+  const { data: settings } = useQuery({
+    queryKey: ['face-settings'],
+    queryFn: () => api.get('/api/face/settings').then((r) => r.data),
+  })
+  const save = useMutation({
+    mutationFn: (on) => api.put('/api/face/settings', { keep_selfie_photos: on }).then((r) => r.data),
+    onSuccess: (d) => {
+      qc.setQueryData(['face-settings'], (old) => ({ ...(old || {}), ...d }))
+      toast.success(d.keep_selfie_photos ? 'Selfie photos are kept with each punch' : 'Selfie photos are no longer kept')
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
+  })
+  if (!settings || settings.keep_selfie_photos === undefined) return null
+  return (
+    <Section title={<span className="flex items-center gap-2"><ScanFace size={16} aria-hidden="true" /> Selfie Photos</span>}
+      hint="The face photo of a phone, web or kiosk punch, kept as proof. The employee, their manager and HR can open it from the punch on the Attendance page. Deleted after the punch photo retention period.">
+      <label className="flex items-center gap-2 text-sm text-slate-800">
+        <input type="checkbox" checked={settings.keep_selfie_photos} disabled={save.isPending} data-testid="keep-selfie-photos"
+          onChange={(e) => save.mutate(e.target.checked)} />
+        Keep Selfie Photos With Each Punch
+      </label>
+    </Section>
+  )
+}
+
 /* ----------------------------------------------------------- CCTV cameras
  * Phase 7 A: cameras with a site and a direction are managed on Devices; this
  * list is the default face model's own (kept for registering faces from a camera). */
@@ -638,6 +666,7 @@ export default function FaceAttendance() {
       </div>
       <Connection />
       <Liveness />
+      <SelfiePhotos />
       <CctvCameras />
       <LiveCamera />
       <People />
