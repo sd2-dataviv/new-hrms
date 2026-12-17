@@ -390,8 +390,9 @@ function SettingsDialog({ look, onClose }) {
             onRemove={v.levels.length > 1 ? () => { setNames({}); setV({ ...v, levels: v.levels.filter((_, j) => j !== i) }) } : null} />)}
           {v.levels.length < 5 && <button type="button" className="btn-secondary text-sm" onClick={() => setV({ ...v, levels: [...v.levels, { name: 'Finance', who: 'finance', people: [] }] })}><Plus size={15} /> Add a Level</button>}
           <div className="border-t border-slate-100 pt-3">
-            <h3 className="font-medium text-slate-900">Requisitions Over the Plan</h3>
-            <p className="text-sm text-slate-600 mb-2">A new-position requisition beyond the approved plan needs this one extra level after HR's approval.</p>
+            <h3 className="font-medium text-slate-900">Business Head for Requisitions</h3>
+            <p className="text-sm text-slate-600 mb-2">A new-position requisition beyond the approved plan goes to this person first. HR gives the final approval.</p>
+            <label className="flex items-start gap-2 text-sm mb-2"><input type="checkbox" className="mt-1" checked={!!v.every_requisition} onChange={(e) => setV({ ...v, every_requisition: e.target.checked })} data-testid="mp-every" /> Send every requisition to them first, not only those over the plan</label>
             <LevelRow id="mp-over-level" error={names.over} v={v.over_plan} look={look} testid="mp-over-level" onChange={(x) => { setNames((n) => ({ ...n, over: undefined })); setV({ ...v, over_plan: x }) }} />
           </div>
           <FormError text={err} />
@@ -489,7 +490,7 @@ export default function Manpower() {
       <div className="flex flex-wrap items-start gap-3">
         <div className="me-auto min-w-0">
           <h1 className="page-title flex items-center gap-2"><UsersRound size={22} className="text-brand-600" aria-hidden="true" /> Manpower Plan</h1>
-          <p className="text-sm text-slate-500 mt-0.5">The headcount and its budget per company and financial year. Requisitions beyond the approved plan need one extra approval; replacements don't use the plan.</p>
+          <p className="text-sm text-slate-500 mt-0.5">The headcount and its budget per company and financial year. Requisitions beyond the approved plan go to the business head before HR; replacements don't use the plan.</p>
         </div>
         <button type="button" className="btn-secondary" onClick={() => setSettings(true)} disabled={!look.data} data-testid="mp-settings-btn"><Settings size={16} /> Approval Levels</button>
       </div>

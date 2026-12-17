@@ -494,6 +494,11 @@ def _face_reachable(url: str) -> bool:
     return ok
 
 
+def _key_state() -> dict:
+    from app.services import key_check
+    return key_check.state()
+
+
 def health() -> dict:
     """The public health answer: no personal data, no addresses. status: ok / degraded / down (no database)."""
     try:
@@ -509,7 +514,9 @@ def health() -> dict:
         face["reachable"] = _face_reachable(probe["face_url"])
     if probe["db"] != "ok":
         status = "down"
-    elif sched["status"] == "degraded" or d.get("status") == "low" or face["reachable"] is False or             (probe.get("backup") or {}).get("status") in ("failed", "stale"):
+    elif sched["status"] == "degraded" or d.get("status") == "low" or face["reachable"] is False or \
+            (probe.get("backup") or {}).get("status") in ("failed", "stale") or \
+            _key_state()["status"] not in ("ok", "unknown"):
         status = "degraded"
     else:
         status = "ok"
@@ -539,6 +546,7 @@ def details(db) -> dict:
             "server_errors": errs,
             "disk": disk(),
             "backup": backup_state(db),
+            "encryption": _key_state(),
             "alerts": {"email": bool((getattr(settings, "IT_ALERT_EMAIL", "") or "").strip())},
             "counts": {"active_employees": db.query(Employee.id).filter(Employee.is_active == True).count(),  # noqa: E712
                        "active_sites": db.query(Location.id).filter(Location.is_active == True).count(),  # noqa: E712

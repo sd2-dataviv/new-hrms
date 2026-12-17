@@ -94,10 +94,26 @@ class Requisition(Base):
     plan_id       = Column(Integer, ForeignKey("headcount_plans.id", ondelete="SET NULL"), nullable=True)
     over_plan_by  = Column(Integer, nullable=True)
     plan_check    = Column(JSON, nullable=True)
+    # 48 B1: the company's business head approved it (only when the company asks for that stage)
+    head_approved_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    head_approved_at = Column(DateTime, nullable=True)
     first_approved_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     first_approved_at = Column(DateTime, nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class RequisitionComment(Base):
+    """48 B1: a comment or recommendation from the managers above the one who raised it (or HR)."""
+    __tablename__ = "requisition_comments"
+
+    id             = Column(Integer, primary_key=True, index=True)
+    requisition_id = Column(Integer, ForeignKey("requisitions.id", ondelete="CASCADE"), nullable=False, index=True)
+    person_id      = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    person_name    = Column(String(150), nullable=True)
+    kind           = Column(String(15), nullable=False, default="comment")   # comment / recommend / not_recommend
+    text           = Column(String(500), nullable=True)
+    created_at     = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class Vacancy(Base):

@@ -583,7 +583,7 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         earning_items=earning_list or None,
         employer_items=_employer_items() if struct is not None else None,
         employer_esi=employer_esi or None,
-        pf_wages=round(pf_basic, dp) if struct is not None and pf_basic is not None else None,
+        pf_wages=round(pf_basic, dp) if pf_basic is not None else None,        # 48 B8: without a structure too
         esi_wages=esi_base if struct is not None else None,
         input_items=input_list or None,           # 26 G
         paid_days_adjustment=adj_days or None,

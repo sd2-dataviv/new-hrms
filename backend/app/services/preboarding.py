@@ -25,6 +25,8 @@ from datetime import date, datetime, timedelta
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
+
 from app.models.app_setting import AppSetting
 from app.models.candidate import Candidate, Offer
 from app.models.employee import Employee
@@ -88,9 +90,11 @@ def region(country: str) -> str:
     return "GULF" if country in GULF else "IN"
 
 
-def enabled(db: Session) -> list[str]:
+def enabled(db: Session, c: Candidate | None = None) -> list[str]:
+    """The parts asked for. 48 B4: no face photos when the joiner's site punches by Button."""
     s = settings_of(db)["sections"]
-    return [k for k in SECTIONS if s.get(k)]
+    button = c is not None and c.location is not None and (c.location.punch_method or "face") == "button"
+    return [k for k in SECTIONS if s.get(k) and not (k == "faces" and button)]
 
 
 def required_docs(db: Session, c: Candidate) -> list[str]:
@@ -321,7 +325,7 @@ def _lock(pb: Preboarding, key: str) -> None:
 
 
 def save_section(db: Session, c: Candidate, key: str, data: dict) -> Preboarding:
-    if key not in enabled(db):
+    if key not in enabled(db, c):
         raise HTTPException(409, "This part is not needed")
     pb = get(db, c)
     _lock(pb, key)
@@ -391,7 +395,7 @@ def face_check(db: Session, data: bytes, ctype: str) -> dict:
 def add_file(db: Session, c: Candidate, kind: str, slot: int | None, filename: str, data: bytes) -> CandidateFile:
     pb = get(db, c)
     section = "faces" if kind == "face" else "documents"
-    if section not in enabled(db):
+    if section not in enabled(db, c):
         raise HTTPException(409, "This part is not needed")
     _lock(pb, section)
     if kind != "face" and kind not in DOC_KINDS:
@@ -451,7 +455,7 @@ def file_path(f: CandidateFile) -> str:
 # ─────────────────────────────────────────────────────────────── submitting and checking
 
 def missing(db: Session, c: Candidate, pb: Preboarding) -> list[str]:
-    return [k for k in enabled(db) if _state(pb, k)["status"] not in ("filled", "submitted", "verified")]
+    return [k for k in enabled(db, c) if _state(pb, k)["status"] not in ("filled", "submitted", "verified")]
 
 
 def submit(db: Session, c: Candidate) -> Preboarding:
@@ -459,7 +463,7 @@ def submit(db: Session, c: Candidate) -> Preboarding:
     gaps = missing(db, c, pb)
     if gaps:
         raise HTTPException(409, "Some parts are not finished yet: " + ", ".join(gaps))
-    for k in enabled(db):
+    for k in enabled(db, c):
         if _state(pb, k)["status"] == "filled":
             _set_state(pb, k, status="submitted", note=None)
     pb.submitted_at = datetime.utcnow()
@@ -513,45 +517,108 @@ LABELS = {"personal": "Your details", "bank": "Bank account", "ids": "ID numbers
           "documents": "Documents", "faces": "Face photos", "consent": "Consent"}
 
 
-def set_bgv(db: Session, c: Candidate, status: str, note: str | None, override: str | None, user: Employee) -> Preboarding:
+def set_bgv(db: Session, c: Candidate, status: str, note: str | None, override: str | None, user: Employee,
+            risk_owner_id: int | None = None, support: str | None = None) -> Preboarding:
+    """The background check. 48 B2: going on without "clear" needs an HR Admin, a reason, a risk owner and a note or
+    document; who and when is kept."""
     pb = get(db, c)
+    override = " ".join((override or "").split())[:300] or None
+    support = " ".join((support or "").split())[:500] or None
+    info = old = pb.bgv_override_info or {}
+    changed = bool(override) and status != "clear" and (
+        not old or override != pb.bgv_override or (risk_owner_id and risk_owner_id != old.get("risk_owner_id"))
+        or (support and support != old.get("note")))
+    if changed:
+        if (user.hr_role or "full") != "full" or user.hr_access_role_id:
+            raise HTTPException(403, "Only an HR Admin with full access can go on without a clear background check")
+        owner = db.get(Employee, risk_owner_id or old.get("risk_owner_id") or 0)
+        support = support or old.get("note")
+        problems = []
+        if len(override) < 5:
+            problems.append(_err("override", "Say why (5 letters or more)"))
+        if owner is None or not owner.is_active:
+            problems.append(_err("risk_owner_id", "Choose the person who owns this risk"))
+        if not support and not pb.bgv_file:
+            problems.append(_err("support_note", "Add a supporting note, or upload a document"))
+        if problems:
+            raise HTTPException(422, problems)
+        info = {"by": user.id, "by_name": user.name, "at": datetime.utcnow().isoformat(timespec="seconds"),
+                "risk_owner_id": owner.id, "risk_owner": owner.name, "note": support}
     pb.bgv_status, pb.bgv_note, pb.bgv_by, pb.bgv_at = status, (note or None), user.id, datetime.utcnow()
-    pb.bgv_override = (override or "").strip()[:300] or None
+    pb.bgv_override, pb.bgv_override_info = (override, info or None) if override and status != "clear" else (None, None)
     db.commit()
+    d = appointment_draft(c)
+    if changed and d is not None and (d.terms.get("sign") or {}).get("status") == "waiting":
+        from app.services import signatories                # told before they sign
+        signatories.tell(db, d, user.id)
+        db.commit()
     check_ready(db, c)
     return pb
 
 
+def ensure_bgv(db: Session, c: Candidate) -> None:
+    """48 B2: no appointment letter before the background check is clear, or an HR Admin recorded the override."""
+    pb = get(db, c)
+    if pb.bgv_status != "clear" and not (pb.bgv_override and pb.bgv_override_info):
+        raise AppError(409, "The background check comes first. Mark it clear, or an HR Admin records why the letter can "
+                            "go without it: the reason, a risk owner and a supporting note or document.", code="bgv_first")
+
+
 def appointment(c: Candidate) -> Offer | None:
-    rows = [o for o in c.offers if o.kind == "appointment" and o.status != "withdrawn"]
+    """The letter the candidate has (sent or signed); not a draft."""
+    rows = [o for o in c.offers if o.kind == "appointment" and o.status not in ("withdrawn", "draft")]
     return rows[-1] if rows else None
 
 
-def send_appointment(db: Session, c: Candidate, user: Employee, base: str) -> Offer:
-    """The appointment letter (from its template, with the offer's terms), to sign in the
-    pre-boarding link with the same code + typed name."""
-    from app.services import candidates, document_service, messaging
+def appointment_draft(c: Candidate) -> Offer | None:
+    """The letter being prepared: waiting for the company's signature, or signed and not sent yet."""
+    rows = [o for o in c.offers if o.kind == "appointment" and o.status == "draft"]
+    return rows[-1] if rows else None
+
+
+def prepare_appointment(db: Session, c: Candidate, user: Employee, signatory_id: int | None = None) -> Offer:
+    """The appointment letter from its template, with the offer's terms, for the chosen signatory to sign."""
+    from app.services import candidates, signatories
     if c.status not in ("accepted", "preboarding", "ready"):
         raise HTTPException(409, f"{c.name} is {c.status}: the appointment letter comes after the offer is accepted")
+    ensure_bgv(db, c)
+    who = signatories.pick(db, c, user, signatory_id)
+    t = {**candidates.terms_of(db, c), "ref_no": f"APT/{datetime.utcnow():%Y}/{c.id:05d}", "kind": "appointment"}
+    ctx = _letter_context(db, c, t)
+    if (c.employment_type or "") == "intern":                    # the internship letter, to sign
+        ctx.update(candidates.internship_extras(c), letter_title=None, sign_online=True, accept_by=None)
+    html = candidates.letter_html(candidates.letter_template(c, appointment=True), ctx)
     for o in c.offers:
-        if o.kind == "appointment" and o.status in ("draft", "sent"):
+        if o.kind == "appointment" and o.status == "draft":
             o.status = "withdrawn"
-    t = candidates.terms_of(db, c)
-    html = candidates.render_offer(db, c, t, None)
-    try:                                                       # the appointment template, with the same context
-        ctx = _letter_context(db, c, t)
-        if (c.employment_type or "") == "intern":                # the internship letter, to sign
-            ctx.update(candidates.internship_extras(c), letter_title=None, sign_online=True, accept_by=None)
-        ctx_html = document_service.render_html(candidates.letter_template(c, appointment=True), ctx)
-        html = ctx_html
-    except Exception:  # noqa: BLE001  (no template: the offer layout is used)
-        pass
     o = Offer(candidate=c, kind="appointment", version=len([x for x in c.offers if x.kind == "appointment"]) + 1,
-              status="sent", terms={**t, "kind": "appointment"}, html=html, html_sha256=candidates.sha(html),
-              expires_at=link_expiry(c), sent_at=datetime.utcnow(), sent_by=user.id, created_by=user.id)
+              status="draft", terms=t, html=html, html_sha256=candidates.sha(html), expires_at=link_expiry(c),
+              created_by=user.id)
     db.add(o)
+    db.flush()
+    signatories.ask(db, o, user, who)
     db.commit()
     db.refresh(o)
+    return o
+
+
+def send_appointment(db: Session, c: Candidate, user: Employee, base: str) -> Offer:
+    """The signed letter to the candidate, to sign in the pre-boarding link with the same code + typed name."""
+    from app.services import candidates, messaging, signatories
+    o = appointment_draft(c)
+    if o is None:
+        raise HTTPException(409, "Make the appointment letter first")
+    if c.status not in ("accepted", "preboarding", "ready"):
+        raise HTTPException(409, f"{c.name} is {c.status}: the appointment letter comes after the offer is accepted")
+    ensure_bgv(db, c)
+    signatories.ensure_signed(o)
+    if any(o.terms.get(k) != v for k, v in candidates.terms_of(db, c).items()):
+        raise HTTPException(409, "The joining day or the terms changed after this letter was made: make it again")
+    for x in c.offers:
+        if x.kind == "appointment" and x.status == "sent":
+            x.status = "withdrawn"
+    o.status, o.sent_at, o.sent_by, o.expires_at = "sent", datetime.utcnow(), user.id, link_expiry(c)
+    db.commit()
     out = send_link(db, c, base, notify=False)                 # 28 R: one message, "your letter is ready"
     ent = candidates.entity_of(db, c)
     log = messaging.notify_phone(db, c.phone, ent.country if ent else None, "appointment_ready", lang=c.language,
@@ -577,7 +644,7 @@ def _letter_context(db: Session, c: Candidate, t: dict) -> dict:
                      "employment_type": (c.employment_type or "full_time").replace("_", " ").title()},
         "manager_name": m.name if m else "HR Manager", "manager_designation": m.designation if m else "HR Department",
         "leave_balance": {}, "today": datetime.utcnow().strftime("%d %B %Y"),
-        "ref_no": f"APT/{datetime.utcnow():%Y}/{c.id:05d}", "message": "", "subject": "", "remarks": "",
+        "ref_no": t["ref_no"], "message": "", "subject": "", "remarks": "",
         "note": "", "position": c.designation, **candidates.letter_extras(db, c, t, "online"),
         "start_date": c.joining_date.strftime("%d %B %Y"), "new_position": "", "effective_date": "",
         "revised_salary": "", "last_working_day": "",
@@ -598,9 +665,16 @@ def sign_appointment(db: Session, l, full_name: str, ip: str | None, agent: str 
            "phone": candidates.mask(c.phone) if candidates.otp_required(db) else None,
            "verified_at": l.verified_at.isoformat(timespec="seconds") if l.verified_at else None}
     name, digest = candidates.signed_pdf(db, c, o, sig, drawing, "appointment")   # 28 O: drawn, sealed
+    who, signed = o.terms.get("signatory"), o.terms.get("sign") or {}
+    done = bool(who and signed.get("status") == "signed")       # 48 A5: the company signed before it was sent
+    if done:
+        sig.update(countersigned_by=who["person_id"], countersigned_name=who["name"], countersigned_at=signed["at"])
     o.status, o.decided_at, o.signature, o.pdf_file, o.pdf_sha256 = "accepted", now, sig, name, digest
     db.commit()
-    _tell_hr(db, "Appointment letter signed", f"{c.name} signed the appointment letter: countersign it.", c)
+    _tell_hr(db, "Appointment letter signed", f"{c.name} signed the appointment letter"
+             + ("." if done else ": countersign it."), c)
+    if done:
+        check_ready(db, c)
     candidates._emit(db, "appointment.signed", c, o)                # 28 P
     return o
 
@@ -626,13 +700,13 @@ def readiness(db: Session, c: Candidate, pb: Preboarding | None = None) -> dict:
     pb = pb or get(db, c, create=False)
     if pb is None:
         return {"ready": False, "sections": False, "bgv": False, "appointment": False, "todo": ["Pre-boarding not started"]}
-    sections_ok = all(_state(pb, k)["status"] == "verified" for k in enabled(db))
+    sections_ok = all(_state(pb, k)["status"] == "verified" for k in enabled(db, c))
     bgv_ok = pb.bgv_status == "clear" or bool(pb.bgv_override)
     a = appointment(c)
     appt_ok = bool(a and a.status == "accepted" and (a.signature or {}).get("countersigned_by"))
     todo = []
     if not sections_ok:
-        todo += [f"Check: {LABELS[k]}" for k in enabled(db) if _state(pb, k)["status"] != "verified"]
+        todo += [f"Check: {LABELS[k]}" for k in enabled(db, c) if _state(pb, k)["status"] != "verified"]
     if not bgv_ok:
         todo.append("Background check: clear (or a reason to go ahead)")
     if not appt_ok:

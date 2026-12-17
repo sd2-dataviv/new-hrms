@@ -17,13 +17,14 @@ import os
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_pay_hr
+from app.core.rate_limit import limiter
 from app.models.dues import TdsCertificate
 from app.models.employee import Employee
 from app.models.payee import LowerDeductionCertificate, Payee, PayeeBill, TdsRate
@@ -329,7 +330,7 @@ def ledger(tax_year: Optional[int] = Query(None, ge=2000, le=2100), db: Session 
 
 def _payee_cert(db: Session, cid: int) -> TdsCertificate:
     c = db.get(TdsCertificate, cid)
-    if c is None or c.quarter is None:
+    if c is None or c.quarter is None or not _seen(db, c.entity_id):
         raise HTTPException(404, "Certificate not found")
     return c
 
@@ -349,7 +350,11 @@ async def upload_certificates(request: Request, tax_year: int = Query(ge=2000, l
 @router.get("/tds-certificates")
 def list_certificates(tax_year: int = Query(ge=2000, le=2100), quarter: int = Query(ge=1, le=4), db: Session = Depends(get_db),
                       current_user: Employee = Depends(require_pay_hr)):
-    return certs.listing(db, tax_year, quarter)
+    out = certs.listing(db, tax_year, quarter)
+    mine = {c.id for c in db.query(TdsCertificate.id, TdsCertificate.entity_id)
+            .filter(TdsCertificate.id.in_([r["id"] for r in out["certificates"]] or [-1])) if _seen(db, c.entity_id)}
+    out["certificates"] = [r for r in out["certificates"] if r["id"] in mine]      # 48: this HR's companies only
+    return out
 
 
 @router.post("/tds-certificates/{cid}/match")
@@ -373,7 +378,25 @@ def certificate_file(cid: int, db: Session = Depends(get_db), current_user: Empl
     return filestore.send(c.file_path, filename=c.file_name, media_type="application/pdf")
 
 
-@public.get("/payee-certificates/{token}")
-def open_certificate(token: str, db: Session = Depends(get_db)):
-    c = certs.open_link(db, token)
+PAGE = {"Cache-Control": "no-store, private", "Referrer-Policy": "no-referrer"}
+
+
+@public.get("/payee-certificates/{token}", response_class=HTMLResponse)
+@limiter.limit("30/minute")
+def open_certificate(token: str, request: Request, db: Session = Depends(get_db)):
+    """48: asks for the PAN first; a copied link alone gives nothing."""
+    try:
+        certs.open_link(db, token)
+    except HTTPException as e:
+        return HTMLResponse(certs.page(str(e.detail), form=False), e.status_code, headers=PAGE)
+    return HTMLResponse(certs.page(), headers=PAGE)
+
+
+@public.post("/payee-certificates/{token}")
+@limiter.limit("10/minute")
+def take_certificate(token: str, request: Request, pan: str = Form("", max_length=20), db: Session = Depends(get_db)):
+    try:
+        c = certs.take(db, token, pan)
+    except HTTPException as e:
+        return HTMLResponse(certs.page(str(e.detail), form=e.status_code == 403), e.status_code, headers=PAGE)
     return filestore.send(c.file_path, filename=c.file_name, media_type="application/pdf")

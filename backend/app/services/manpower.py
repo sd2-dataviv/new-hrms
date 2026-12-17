@@ -68,7 +68,8 @@ def settings_of(db: Session) -> dict:
         saved = json.loads(row.value) if row and row.value else {}
     except ValueError:
         saved = {}
-    return {"levels": saved.get("levels") or DEFAULTS["levels"], "over_plan": saved.get("over_plan") or DEFAULTS["over_plan"]}
+    return {"levels": saved.get("levels") or DEFAULTS["levels"], "over_plan": saved.get("over_plan") or DEFAULTS["over_plan"],
+            "every_requisition": bool(saved.get("every_requisition"))}
 
 
 def _level(db: Session, raw, where: list) -> dict:
@@ -106,6 +107,8 @@ def save_settings(db: Session, data: dict) -> dict:
         cur["levels"] = [_level(db, x, ["levels", i]) for i, x in enumerate(raw)]
     if "over_plan" in data:
         cur["over_plan"] = _level(db, data["over_plan"], ["over_plan"])
+    if data.get("every_requisition") is not None:          # 48 B1: the business-head stage for every requisition
+        cur["every_requisition"] = bool(data["every_requisition"])
     row = db.get(AppSetting, SETTINGS_KEY)
     if row is None:
         db.add(AppSetting(key=SETTINGS_KEY, value=json.dumps(cur)))
@@ -752,26 +755,46 @@ def over_plan_eligible(db: Session, r) -> set[int]:
     return eligible_ids(db, over_plan_level(db), r.entity_id, [r.department_id] if r.department_id else [])
 
 
+def old_order(r) -> bool:
+    """Sent before 48 B1: HR approved first and the extra level is the last one."""
+    return bool(r.over_plan_by and r.first_approved_by)
+
+
+def head_waiting(db: Session, r) -> bool:
+    """48 B1: the business-head stage (budget and headcount) is next: over the plan, or the company asks for it on
+    every requisition. HR's approval comes after it and is final."""
+    if r.status != "pending":
+        return False
+    if old_order(r):
+        return True
+    return not r.head_approved_by and bool(r.over_plan_by or settings_of(db)["every_requisition"])
+
+
+def _earlier_step(r) -> set[int]:
+    return {r.first_approved_by} if r.first_approved_by else set()
+
+
 def can_decide_over_plan(db: Session, user: Employee, r) -> bool:
-    if r.status != "pending" or not r.over_plan_by or not r.first_approved_by:
+    if not head_waiting(db, r):
         return False
     try:
-        _decider_ok(user, over_plan_eligible(db, r), r.raised_by, {r.first_approved_by}, "this requisition")
+        decide_over_plan(db, user, r)
     except HTTPException:
         return False
     return True
 
 
 def decide_over_plan(db: Session, user: Employee, r) -> None:
-    """The extra level of an over-plan requisition (after its normal approval)."""
-    _decider_ok(user, over_plan_eligible(db, r), r.raised_by, {r.first_approved_by}, "this requisition")
+    """The business-head stage of a requisition: is this person one of its approvers?"""
+    _decider_ok(user, over_plan_eligible(db, r), r.raised_by, _earlier_step(r), "this requisition")
 
 
 def notify_over_plan(db: Session, r, by: int | None) -> None:
     lv = over_plan_level(db)
-    _notify(db, over_plan_eligible(db, r) - {by, r.raised_by}, "Requisition over the headcount plan",
-            f"{r.number} {r.designation}: over plan by {r.over_plan_by}, needs {lv['name']}",
-            f"/hiring/requisitions?id={r.id}", by)
+    _notify(db, over_plan_eligible(db, r) - {by, r.raised_by},
+            "Requisition over the headcount plan" if r.over_plan_by else "Requisition to approve",
+            f"{r.number} {r.designation}: " + (f"over plan by {r.over_plan_by}, " if r.over_plan_by else "")
+            + f"needs {lv['name']}", f"/hiring/requisitions?id={r.id}", by)
 
 
 # ─────────────────────────────────────────────── plan vs actual

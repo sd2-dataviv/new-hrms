@@ -573,29 +573,113 @@ def gratuity(monthly_basic: float, join: date | None, last_day: date, reason: st
     return amount, f"15/26 × {monthly_basic:,.2f} × {years} year(s) (service {service})"
 
 
-def leave_encashment(db: Session, employee: Employee, year: int, rules: dict) -> tuple[float, float, str]:
-    """(amount, days, detail): the unused earned leave this year at monthly salary / divisor a day.
-    38 A: every encashable yearly type (earned by default)."""
+def full_days(x: float) -> float:
+    """Half a day or more is one full day, less is dropped (Karnataka Shops Act, s. 15)."""
+    return float(int(x + 0.5 + 1e-9))
+
+
+def days_worked(db: Session, employee: Employee, start: date, end: date) -> tuple[float, list[str]]:
+    """48 A4: (days worked in start..end, notes for HR). A half day counts half; weekly offs, holidays and leave
+    don't count unless they came in. Days without a record that payroll paid are counted, and HR is told."""
+    from app.services import attendance_status as A
+    if end < start:
+        return 0.0, []
+    worked, no_punch, before = 0.0, 0, 0
+    for st, log in A.statuses_for_range(db, employee, start, end).values():
+        came = log is not None and log.login_time is not None
+        if st.status == "half_day" or (st.half_leave and (came or st.status == A.WFH)):
+            worked += 0.5
+        elif st.status in (*A.PUNCH_STATUSES, A.WFH) or came:
+            worked += 1
+        elif st.status == A.NO_PUNCH or (st.status == A.NEEDS_CHECK and st.paid):
+            worked, no_punch = worked + 1, no_punch + 1
+        elif st.status == A.BEFORE_GO_LIVE:
+            worked, before = worked + 1, before + 1
+    notes = []
+    if no_punch:
+        notes.append(f"{no_punch} paid day(s) without a punch are counted as worked. Mark any they did not work as "
+                     "Unpaid Leave, then work this out again.")
+    if before:
+        notes.append(f"{before} working day(s) before HR Manager was in use are counted as worked: check them against "
+                     "the old records.")
+    return worked, notes
+
+
+def counts_days_worked(db: Session, employee: Employee, rules: dict) -> bool:
+    """Earned leave by days worked: the company's rule, else Karnataka sites."""
+    from app.services import location_service
+    if rules.get("leaver_leave") == "days_worked":
+        return True
+    loc = location_service.location_for(db, employee)
+    return str(getattr(loc, "state", None) or "").strip().lower() == "karnataka"
+
+
+def leave_due(db: Session, employee: Employee, last_day: date, rules: dict) -> dict:
+    """The encashable leave of someone leaving on last_day: carried days + what was earned up to that day, less what
+    was taken. {amount, days, over_days, over_amount, detail, warnings}; more taken than earned is over_days, never a
+    negative encashment. 38 A: every encashable yearly type (earned by default)."""
     from app.models.leave import LeaveBalance
-    from app.services import leave_types
-    from app.services.leave_policy import entitled_days
+    from app.services import internship, leave_types
+    from app.services.leave_policy import carry_caps, entitled_days
+    from app.services.probation import policy_for
+    year, join = last_day.year, to_date(employee.join_date)
+    begin, year_end = date(year, 1, 1), date(year, 12, 31)
+    if join is not None and join > begin:
+        begin = join
+    granted = to_date(employee.confirmed_on)          # Phase 12: earned leave counted from the month confirmed
+    if not (granted and granted.year == year and (join is None or granted > join)
+            and policy_for(db, employee).leave_after_confirmation):
+        granted = None
     cat = leave_types.catalog(db)
     eid = leave_types.entity_id_of(db, employee) if any(t.entity_id for t in cat.values()) else None
     kinds = [t.code for t in cat.values() if t.yearly and t.encashable and t.entity_id in (None, eid)]
-    days = 0.0
+    caps = carry_caps(db)
+    days, over, parts, warnings = 0.0, 0.0, [], []
     for kind in kinds:
-        b = (db.query(LeaveBalance).filter(LeaveBalance.employee_id == employee.id, LeaveBalance.leave_type == kind,
-                                           LeaveBalance.year == year).first())
+        name = cat[kind].name()
+        rows = {b.year: b for b in db.query(LeaveBalance).filter(
+            LeaveBalance.employee_id == employee.id, LeaveBalance.leave_type == kind,
+            LeaveBalance.year.in_((year - 1, year)))}
+        b, before = rows.get(year), rows.get(year - 1)
         # No row yet: nothing taken this year, so the year's entitlement (as the Leaves page would create it)
-        days += (max(0.0, float(b.total_days or 0) - float(b.used_days or 0)) if b
-                 else entitled_days(db, employee.id, kind, year))
+        total = float(b.total_days or 0) if b else entitled_days(db, employee.id, kind, year)
+        carried = float(b.carried_days or 0) if b else 0.0
+        used = float(b.used_days or 0) if b else 0.0
+        # The company's leave: the year's days, by calendar days up to the last day
+        start = max(begin, granted.replace(day=1)) if granted and kind == "earned" else begin
+        year_days = max(0.0, total - carried)
+        served, cover = max(0, (last_day - start).days + 1), (year_end - start).days + 1
+        earned = min(year_days, full_days(year_days * served / cover)) if cover > 0 else 0.0
+        how = f"{earned:g} earned: {served} of {cover} days of {year_days:g} a year"
+        if kind == "earned" and counts_days_worked(db, employee, rules) \
+                and internship.leave_days(db, employee.id, kind, year) is None:
+            per = float(rules.get("leave_per_days_worked") or 20)
+            worked, notes = days_worked(db, employee, begin, last_day)
+            by_work = full_days(worked / per)
+            if not (rules.get("leaver_leave") == "policy" and earned >= by_work):
+                earned, how = by_work, f"{by_work:g} earned: {worked:g} days worked / {per:g}"
+                warnings.extend(notes)
+        left = round(carried + earned - used, 2)
+        days += max(0.0, left)
+        parts.append(("" if len(kinds) == 1 else f"{name}: ") + how + (f" + {carried:g} carried" if carried else "")
+                     + (f" - {used:g} taken" if used else ""))
+        if left < 0:
+            over = round(over - left, 2)
+            warnings.append(f"{name}: {-left:g} day(s) more taken than earned by {last_day:%d %b %Y}. Nothing is "
+                            "recovered by itself: choose what to do with them before approving.")
+        unused = max(0.0, float(before.total_days or 0) - float(before.used_days or 0)) if before else 0.0
+        if unused and caps.get(kind, 0) > 0 and not carried:
+            warnings.append(f"{name}: the year end of {year - 1} has not been run, so days carried into "
+                            f"{year} are not in this F&F. Run it on Leaves, then save again.")
     what = "earned-leave" if kinds == ["earned"] else "leave"
     if (employee.pay_basis or "monthly") == "daily":
         per_day = float(employee.pay_rate or 0)
     else:
         from app.services import salary_structure        # 26 D: on a structure, the wages (Basic + DA)
         per_day = salary_structure.wages_monthly(db, employee) / float(rules.get("encashment_divisor") or 26)
-    return round(days * per_day, 2), days, f"{days:g} {what} day(s) × {per_day:,.2f}"
+    return {"amount": round(days * per_day, 2), "days": days, "over_days": over, "over_amount": round(over * per_day, 2),
+            "warnings": warnings,
+            "detail": f"{days:g} {what} day(s) × {per_day:,.2f}" + (f" ({'; '.join(parts)})" if parts else "")}
 
 
 def to_date(v) -> date | None:

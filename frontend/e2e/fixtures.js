@@ -220,6 +220,29 @@ export const test = base.extend({
 
 // 28 O: a small drawn signature for API accepts, and drawing one on the pad in the page
 export const SIGNATURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAUCAYAAADRA14pAAAAuElEQVR42u2XwQ2AIAxFKQt4dAf3n8UdPDqBnkgIEqDw25LIv5hoUv7jN011bmmpWdt+PPFzRnkp2FmgUx+ELpjqvk6aATT48JKwVknnzgzvCAkabjH3XSPpmq8u4FYYTehSF6VnEvL2LKC5vgiZqiZ0TwBV4N6iUnW47csClkgG3Sk9vkgyDRQ00hNZTNaRST/qiTRS5UKj2reYcHyI1jrI2cJQnj4trb37au/iJou99qBc/9J/0gv/upfGQ7sM7QAAAABJRU5ErkJggg=='
+/** 48 A5: the signed-in HR person as an authorised signatory of the joiner's company. */
+export async function signatoryFor(api, cid) {
+  const me = (await (await api.get('/api/auth/me')).json()).id
+  const got = await (await api.get(`/api/candidates/${cid}/signatories`)).json()
+  const mine = got.signatories.find((s) => s.person_id === me)
+  if (mine) return mine.id
+  const r = await api.post(`/api/org/entities/${got.entity_id}/signatories`, { data: { person_id: me, designation: 'HR Head', authority: 'Board resolution' } })
+  if (r.status() !== 201) throw new Error(`signatory: ${r.status()} ${await r.text()}`)
+  return (await r.json()).id
+}
+
+/** 48 A5: the company signs a draft offer, then HR sends it; gives the send answer. */
+export async function signAndSendOffer(api, cid, offerId) {
+  const calls = [[`/api/offers/${offerId}/signatory`, { signatory_id: await signatoryFor(api, cid) }],
+    [`/api/letters/${offerId}/sign`, { drawing: SIGNATURE }], [`/api/offers/${offerId}/send`, {}]]
+  let r
+  for (const [url, data] of calls) {
+    r = await api.post(url, { data })
+    if (!r.ok()) throw new Error(`${url}: ${r.status()} ${await r.text()}`)
+  }
+  return r.json()
+}
+
 export async function drawSignature(page, testid = 'signature-pad') {
   const canvas = page.getByTestId(testid).locator('canvas')
   await canvas.scrollIntoViewIfNeeded()

@@ -25,7 +25,7 @@ from app.models.journey import (AUTO_TYPES, KINDS, OWNERS, ROLE_OWNERS, STEP_TYP
 
 log = logging.getLogger(__name__)
 SEEDED_KEY = "journey_templates_seeded"
-CONDITION_KEYS = ("entity_id", "location_id", "department", "employment_type", "pay_basis", "country")
+CONDITION_KEYS = ("entity_id", "location_id", "department", "employment_type", "pay_basis", "country", "site_type")
 GULF = ["AE", "SA", "QA", "KW", "OM", "BH"]
 PPE_KIT = [{"item": "Safety helmet"}, {"item": "Safety shoes"}, {"item": "Gloves"}, {"item": "Ear plugs"},
            {"item": "Reflective vest"}]
@@ -114,7 +114,7 @@ def _is_candidate(person) -> bool:
 
 def facts(db: Session, person) -> dict:
     """What a template's conditions look at, for an employee or a joiner (Phase 11 C)."""
-    from app.services import location_service, org_scope
+    from app.services import location_service, office_mode, org_scope
     if _is_candidate(person):
         loc = person.location
         ent = org_scope.entity_of_location(db, loc)
@@ -123,7 +123,8 @@ def facts(db: Session, person) -> dict:
         ent = org_scope.entity_of(db, person)
     return {"entity_id": ent.id if ent else None, "location_id": loc.id if loc else None,
             "department": person.department, "employment_type": person.employment_type,
-            "pay_basis": person.pay_basis or "monthly", "country": ent.country if ent else None}
+            "pay_basis": person.pay_basis or "monthly", "country": ent.country if ent else None,
+            "site_type": office_mode.site_type(loc, ent)}       # 48 B6
 
 
 def fits(conditions: dict, f: dict) -> bool:
@@ -347,7 +348,7 @@ def complete(db: Session, t: JourneyTask, user: Employee | None, note: str | Non
             assets.reserve_check(db, user, a, t.id)
             evidence["issue_on_day_1"] = True
         else:
-            assets.assign(db, user, a, person.id, note=f"Journey: {t.journey.template_name}"[:300])
+            assets.assign(db, user, a, person.id, note=f"Journey: {t.journey.template_name}"[:300], step=True)
         evidence["asset_id"], evidence["asset_tag"] = a.id, a.tag
     elif t.type == "issue_asset":
         tag = str(values.get("asset_tag") or "").strip()

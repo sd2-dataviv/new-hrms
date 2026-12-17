@@ -145,7 +145,8 @@ def test_no_structure_pays_exactly_as_before(db):
     work(db, ravi, WORKDAYS)
     r = payroll_service.compute_payroll(db, ravi.id, 10, 2026)
     assert (r.basic_salary, r.hra, r.gross_salary) == (31_000, 12_400, 43_400)
-    assert r.structure_id is None and r.earning_items is None and r.employer_items is None and r.pf_wages is None
+    assert r.structure_id is None and r.earning_items is None and r.employer_items is None
+    assert r.pf_wages == 31_000                                         # 48 B8: the PF basis is kept without one too
 
 
 def test_assign_keeps_todays_gross_and_is_dated(db):
@@ -218,8 +219,8 @@ def test_wages_drive_gratuity_minimum_wage_and_encashment(db):
     svc.assign(db, hr, ravi, starter(db, "Staff").id, 2026, 11, ctc_annual=600_000)
     assert svc.wages_monthly(db, ravi, date(2026, 11, 15)) == 25_000          # Basic (no DA in Staff)
     from app.services import india_compliance
-    amount, days, _ = india_compliance.leave_encashment(db, ravi, 2026, india_compliance.rules_of(None))
-    assert amount == round(days * 25_000 / 26, 2)
+    due = india_compliance.leave_due(db, ravi, date(2026, 12, 31), india_compliance.rules_of(None))
+    assert due["days"] > 0 and due["amount"] == round(due["days"] * 25_000 / 26, 2)
 
 
 def test_back_to_todays_rule(db):
@@ -333,3 +334,58 @@ def test_offer_by_ctc_and_the_letter(db):
     with pytest.raises(HTTPException) as e:
         svc.offer_pay(db, s.id, 600_000, loc.id, "daily")
     assert e.value.detail[0]["loc"][-1] == "salary_structure_id"
+
+
+# ─────────────────────────────────────────── 48 A6: the monthly salary and the CTC must agree
+
+def _joiner(db, **kw):
+    from types import SimpleNamespace
+
+    from app.models.location import Location
+    from app.routers import candidates as cr
+    hr = make_employee(db, "Hr", role="admin")
+    body = {"name": "Asha Rao", "phone": "9800000001", "location_id": db.query(Location).first().id,
+            "designation": "Engineer", "joining_date": date(2026, 12, 1), **kw}
+    req = SimpleNamespace(client=None, headers={}, state=SimpleNamespace())
+    return cr, hr, req, cr.add_candidate(cr.CandidateIn(**body), req, db, hr)
+
+
+@pytest.fixture
+def near_today(monkeypatch):
+    from app.routers import candidates as cr
+    monkeypatch.setattr(cr, "_check_joining", lambda *a, **k: None)
+
+
+def test_monthly_and_ctc_must_match_on_add(db, near_today):
+    s = starter(db, "Staff")
+    with pytest.raises(HTTPException) as e:
+        _joiner(db, salary_structure_id=s.id, ctc_annual=600_000, monthly_salary=60_000)
+    d = e.value.detail[0]
+    assert e.value.status_code == 422 and d["loc"][-1] == "monthly_salary"
+    assert "60,000" in d["msg"] and "600,000" in d["msg"]
+
+
+def test_matching_figures_pass_and_edits_are_checked(db, near_today):
+    from app.models.candidate import Candidate
+    from app.models.location import Location
+    s = starter(db, "Staff")
+    gross, _ = svc.offer_pay(db, s.id, 600_000, db.query(Location).first().id, "monthly")
+    cr, hr, req, out = _joiner(db, salary_structure_id=s.id, ctc_annual=600_000, monthly_salary=gross + 0.6)
+    c = db.get(Candidate, out["id"])
+    assert float(c.monthly_salary) == pytest.approx(gross)
+    edit = lambda **kw: cr.update_candidate(c.id, cr.CandidateUpdate(**kw), req, None, db, hr)  # noqa: E731
+    for bad in ({"monthly_salary": 70_000}, {"monthly_salary": gross, "ctc_annual": 900_000}):
+        with pytest.raises(HTTPException) as e:
+            edit(**bad)
+        assert e.value.status_code == 422
+        db.refresh(c)
+        assert float(c.monthly_salary) == pytest.approx(gross) and float(c.ctc_annual) == 600_000
+    edit(monthly_salary=gross, notes="same pay")                       # unchanged pay never blocks an edit
+    edit(ctc_annual=900_000)
+    assert float(c.monthly_salary) > gross
+
+
+def test_ctc_without_a_structure_is_refused(db, near_today):
+    with pytest.raises(HTTPException) as e:
+        _joiner(db, ctc_annual=600_000, monthly_salary=40_000)
+    assert e.value.status_code == 422 and e.value.detail[0]["loc"][-1] == "ctc_annual"

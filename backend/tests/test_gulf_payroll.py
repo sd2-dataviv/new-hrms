@@ -263,7 +263,7 @@ def test_full_and_final_in_the_uae(db):
     years = ((date(2026, 10, 31) - date(2020, 11, 1)).days + 1) / 365
     assert by["eosb"]["amount"] == round(10000 * 12 / 365 * (21 * 5 + 30 * (years - 5)), 2)
     assert by["air_ticket"]["amount"] == 2000
-    assert by["leave_encashment"]["amount"] == round(30 * 10000 / 30, 2)        # 30 days, basic / 30
+    assert by["leave_encashment"]["amount"] == round(25 * 10000 / 30, 2)        # 304 of 365 days of 30
 
 
 # ── the WPS file and the nationals dashboard ────────────────────────────────

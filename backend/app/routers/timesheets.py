@@ -100,6 +100,8 @@ def month_timesheets(year: int = Query(..., ge=2000, le=2100), month: int = Quer
     exc = Counter(e["employee_id"] for e in timeguard.find_exceptions(db, ids, first, min(last, today), today, "open",
                                                                        shifts))
 
+    from app.core.dependencies import another_hr
+    own_ok = current_user.role == "admin" and not another_hr(db, current_user)      # 48 B3: as ensure_can_decide
     rows = []
     for emp in people:
         days = by_person[emp.id]
@@ -120,7 +122,7 @@ def month_timesheets(year: int = Query(..., ge=2000, le=2100), month: int = Quer
             "signed": s is not None,
             "signed_by": s.signer.name if s and s.signer else None,
             "signed_at": s.signed_at.isoformat() if s else None,
-            "can_sign": current_user.role == "admin" or emp.id != current_user.id,
+            "can_sign": emp.id != current_user.id or own_ok,
         })
     out = {"year": year, "month": month, "ended": timesheet_service.month_has_ended(year, month, today),
            "can_reopen": current_user.role == "admin", "location_id": location_id,
@@ -144,8 +146,16 @@ def sign_off(payload: SignIn, request: Request, db: Session = Depends(get_db),
     if not timesheet_service.month_has_ended(payload.year, payload.month, _today(db, current_user)):
         raise HTTPException(400, "A month can be signed off only after it has ended")
     ids = sorted(set(payload.employee_ids))
-    for emp_id in ids:
-        timesheet_service.ensure_can_decide(current_user, emp_id, db, "timesheet")
+    skipped, refused = [], None
+    for emp_id in ids:                                       # 48 B3: the rest are signed; these come back with the reason
+        try:
+            timesheet_service.ensure_can_decide(current_user, emp_id, db, "timesheet")
+        except HTTPException as e:
+            skipped.append({"employee_id": emp_id, "reason": str(e.detail)})
+            refused = refused or e
+    if refused is not None and len(skipped) == len(ids):
+        raise refused
+    ids = [i for i in ids if i not in {s["employee_id"] for s in skipped}]
     found = {r[0] for r in db.query(Employee.id).filter(Employee.id.in_(ids)).all()}
     if missing := [i for i in ids if i not in found]:
         raise HTTPException(404, f"Employee(s) not found: {missing}")
@@ -176,7 +186,9 @@ def sign_off(payload: SignIn, request: Request, db: Session = Depends(get_db),
         webhooks.emit(db, "timesheet.signed", {"year": payload.year, "month": payload.month,
                                                "employees": [{"employee_id": i, "employee_code": codes.get(i)} for i in new],
                                                "signed_by": current_user.name, "note": payload.note})
-    return {"signed": len(new), "already_signed": len(already)}
+    names = dict(db.query(Employee.id, Employee.name).filter(Employee.id.in_([s["employee_id"] for s in skipped] or [-1])))
+    return {"signed": len(new), "already_signed": len(already),
+            "skipped": [{**s, "name": names.get(s["employee_id"])} for s in skipped]}
 
 
 class ReopenIn(BaseModel):

@@ -10,6 +10,7 @@ from app.models.workflow import ApprovalDelegation, ApprovalReminder, Automation
 from app.models.journey import Journey, JourneyOwner, JourneyStep, JourneyTask, JourneyTemplate
 from app.models.candidate import Candidate, CandidateLink, Offer
 from app.models.preboarding import CandidateFile, Preboarding
+from app.models.signatory import AuthorisedSignatory
 from app.models.exit import ExitCase
 from app.models.expense import ExpenseClaim, ExpenseLine, TravelRequest
 from app.models.tax import TaxDeclaration, TaxProof
@@ -29,7 +30,7 @@ from app.models.benefits import (BenefitCard, BenefitChange, BenefitEndorsement,
 from app.models.company_seal import CompanySeal   # Roadmap 28 O
 from app.models.calendar_feed import CalendarFeed   # Roadmap 28 P
 from app.models.benchmark import MarketMap, MarketRate, MarketSource, RegionMap   # Roadmap 28 Q
-from app.models.recruit import (JobTemplate, Requisition, Vacancy, Applicant, ApplicantFile, Application, RecruitMessage, MeeraSession, RecruitLink, InterviewSlot, Interview, Scorecard, WalkInDrive, DriveToken, ChannelAccount, ChannelPost, Referral, InboundMail)  # Roadmap 29 B-F
+from app.models.recruit import (JobTemplate, Requisition, RequisitionComment, Vacancy, Applicant, ApplicantFile, Application, RecruitMessage, MeeraSession, RecruitLink, InterviewSlot, Interview, Scorecard, WalkInDrive, DriveToken, ChannelAccount, ChannelPost, Referral, InboundMail)  # Roadmap 29 B-F
 from app.models.esign import SignEvent, SignLink, SignRequest, SignSigner, SignTemplate   # Roadmap 28 R
 from app.models.survey import Survey, SurveyAnswer, SurveyInvite, SurveyQuestion, SurveyResponse  # Phase 16 A
 from app.models.feed import Award, AwardNomination, FeedComment, FeedPost, FeedReaction, PostRead   # Phase 16 B
@@ -62,7 +63,7 @@ from app.models.timesheet    import AttendanceCorrection, TimeguardReview, Times
 from app.models.kiosk        import KioskDevice
 from app.models.agency       import Agency
 from app.models.report       import ReportRun, ReportSchedule
-from app.models.compliance   import (AirTicketPayout, ContractorChallan, EmployeeAllowance, EmployeeLoan, EmployeeStatutory, FinalSettlement,
+from app.models.compliance   import (AirTicketPayout, ContractorChallan, EmployeeAllowance, EmployeeLoan, EmployeeStatutory, FinalSettlement, StatutoryException,
                                      LoanRecovery, PayDeduction, PtExemption, StatutoryRate)
 from app.models.org          import Division, EmployeeIdDocument, HRScope, LegalEntity, MinimumWage, OvertimeApproval
 

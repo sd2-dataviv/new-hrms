@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import html as html_lib
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timedelta
@@ -145,7 +146,15 @@ def offer_view(o: Offer) -> dict:
             "sent_at": o.sent_at.isoformat() if o.sent_at else None,
             "decided_at": o.decided_at.isoformat() if o.decided_at else None, "decline_reason": o.decline_reason,
             "signed_name": sig.get("name"), "signed_pdf": bool(o.pdf_file), "pdf_sha256": o.pdf_sha256,
-            "html_sha256": o.html_sha256}
+            "html_sha256": o.html_sha256, "ref_no": ref_of(o),
+            "signatory": (o.terms or {}).get("signatory"), "sign": (o.terms or {}).get("sign")}
+
+
+def candidate_view(o: Offer) -> dict:
+    """The same for the candidate's link, without the company's own notes (who asked, a background check override)."""
+    out = {k: v for k, v in offer_view(o).items() if k not in ("sign", "signatory")}
+    out["terms"] = {k: v for k, v in (o.terms or {}).items() if k not in ("sign", "signatory", "link_sent")}
+    return out
 
 
 # ─────────────────────────────────────────────────────────────── the offer letter
@@ -208,7 +217,8 @@ def pay_text(t: dict) -> str:
         basic = float(t["monthly_salary"] or 0)
         return (f"{cur} {_money(basic)} basic per month (gross {cur} {_money(round(basic * 1.4, 2))} with "
                 f"HRA at 40 % of basic)")
-    return f"{cur} {_money(t['monthly_salary'])} per month"
+    ctc = f" gross (CTC {cur} {_money(t['ctc_annual'])} a year)" if t.get("ctc_annual") else ""
+    return f"{cur} {_money(t['monthly_salary'])} per month{ctc}"
 
 
 def _duration(start, end) -> str | None:
@@ -267,8 +277,62 @@ def letter_extras(db: Session, c: Candidate, t: dict, accept_by: str | None) -> 
             "probation_text": PROBATION_TEXT.get(ent.country if ent else "IN"), "accept_by": accept_by}
 
 
-def render_offer(db: Session, c: Candidate, t: dict, note: str | None, accept_by: str | None = None) -> str:
+# ─────────────────────────────────────────────────────────────── 48 A5: the signature fields and the reference (who signs: services/signatories)
+
+SIGN_LINE = '<div class="sign-line">&nbsp;</div>'
+
+
+def region(html: str, mark: str, inner: str) -> str:
+    return re.sub(f"(<!--{mark}-->).*?(<!--/{mark}-->)", lambda m: m.group(1) + inner + m.group(2), html, flags=re.S)
+
+
+def fill_signature(html: str, side: str, name: str, day: str, drawing: bytes | None = None) -> str:
+    """The signature and its date in their places on the letter."""
+    import base64
+    e = html_lib.escape
+    mark = (f"<img src='data:image/png;base64,{base64.b64encode(drawing).decode()}' style='height:38pt'/>" if drawing
+            else f"<span style='font-size:13pt;font-style:italic'>{e(name)}</span>")
+    html = region(html, f"sign:{side}", f"<div style='margin-top:8pt'>{mark}</div>"
+                                         "<div class='sign-line' style='margin-top:2pt'>&nbsp;</div>")
+    return region(html, f"date:{side}", f"<b>{e(day)}</b>")
+
+
+def ref_of(o: Offer) -> str:
+    """The reference printed on the letter (older letters: read from their text)."""
+    saved = (o.terms or {}).get("ref_no")
+    if saved:
+        return saved
+    m = re.search(r"Ref:\s*<b>([^<]+)</b>", o.html or "")
+    return m.group(1).strip() if m else f"{'APT' if o.kind == 'appointment' else 'OFR'}/{o.candidate_id:05d}"
+
+
+def site_day(db: Session, c: Candidate, at: datetime) -> str:
+    from zoneinfo import ZoneInfo
+
+    from app.services.recruit_interviews import tz_of
+    return at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(tz_of(db, c.location_id))).strftime("%d %B %Y")
+
+
+def _signed_html(db: Session, c: Candidate, o: Offer, sig: dict, drawing: bytes | None) -> str:
+    """The letter with the candidate's signature in place (the company's is already on it)."""
+    return fill_signature(o.html, "candidate", sig["name"], site_day(db, c, datetime.fromisoformat(sig["at"])), drawing)
+
+
+def letter_html(template: str, ctx: dict) -> str:
+    """A letter from its template; an error stops the sending."""
     from app.services import document_service
+    try:
+        return document_service.render_html(template, ctx)
+    except Exception as ex:  # noqa: BLE001
+        import logging
+
+        from app.core.errors import AppError
+        logging.getLogger(__name__).exception("Letter template %s failed", template)
+        raise AppError(500, f"The letter could not be made: its template ({template.replace('_', ' ')}) has an error. "
+                            "Nothing was sent. Ask your IT team to check the template.", code="letter_template") from ex
+
+
+def render_offer(db: Session, c: Candidate, t: dict, note: str | None, accept_by: str | None = None) -> str:
     monthly = (t["monthly_salary"] if t["pay_basis"] == "monthly" else
                (t["pay_rate"] or 0) * DAYS_PER_MONTH if t["pay_basis"] == "daily" else
                (t["pay_rate"] or 0) * HOURS_PER_MONTH if t["pay_basis"] == "hourly" else 0) or 0
@@ -283,7 +347,7 @@ def render_offer(db: Session, c: Candidate, t: dict, note: str | None, accept_by
         "manager_name": manager.name if manager else "HR Manager",
         "manager_designation": manager.designation if manager else "HR Department",
         "leave_balance": {}, "today": datetime.utcnow().strftime("%d %B %Y"),
-        "ref_no": f"OFR/{datetime.utcnow():%Y}/{c.id:05d}", "message": "", "subject": "", "remarks": "",
+        "ref_no": t.get("ref_no") or f"OFR/{datetime.utcnow():%Y}/{c.id:05d}", "message": "", "subject": "", "remarks": "",
         "note": (note or "").strip(),
         **letter_extras(db, c, t, accept_by),
         "position": c.designation, "start_date": c.joining_date.strftime("%d %B %Y"), "new_position": "",
@@ -291,7 +355,7 @@ def render_offer(db: Session, c: Candidate, t: dict, note: str | None, accept_by
     }
     if (c.employment_type or "") == "intern":
         ctx.update(internship_extras(c))
-    return document_service.render_html(letter_template(c), ctx)
+    return letter_html(letter_template(c), ctx)
 
 
 def offer_deadline(db: Session, c: Candidate, days: int):
@@ -309,7 +373,8 @@ def offer_deadline(db: Session, c: Candidate, days: int):
     return last, end.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
 
 
-def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days: int) -> Offer:
+def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days: int,
+               signatory_id: int | None = None) -> Offer:
     if c.status not in ("selected", "offered", "declined", "expired"):
         raise HTTPException(409, f"{c.name} is {c.status}: an offer can't be made now")
     for o in c.offers:
@@ -317,12 +382,16 @@ def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days
             o.status = "withdrawn"
     last, expires = offer_deadline(db, c, days)
     _revoke_links(db, c, "offer")
-    t = terms_of(db, c)
+    t = {**terms_of(db, c), "ref_no": f"OFR/{datetime.utcnow():%Y}/{c.id:05d}"}
     html = render_offer(db, c, t, note, accept_by=last.strftime("%d %B %Y"))
     o = Offer(candidate=c, kind="offer", version=len([x for x in c.offers if (x.kind or "offer") == "offer"]) + 1,
               status="draft", terms=t, html=html, html_sha256=sha(html),
               note=note, expires_at=expires, created_by=user.id)
     db.add(o)
+    db.flush()
+    if signatory_id:
+        from app.services import signatories
+        signatories.ask(db, o, user, signatories.pick(db, c, user, signatory_id))
     db.commit()
     db.refresh(o)
     return o
@@ -346,6 +415,9 @@ def send_offer(db: Session, o: Offer, user: Employee, base: str) -> dict:
         raise HTTPException(409, f"This offer is {o.status}")
     if o.expires_at < datetime.utcnow():
         raise HTTPException(409, "This offer's date has passed: make a new one")
+    if o.status == "draft":
+        from app.services import signatories
+        signatories.ensure_signed(o)                          # 48 A5
     raw = new_link(db, c, "offer", o, o.expires_at)
     url = f"{base}/offer/{raw}"
     o.status, o.sent_at, o.sent_by = "sent", datetime.utcnow(), user.id
@@ -464,6 +536,47 @@ def send_otp(db: Session, l: CandidateLink) -> dict:
     return {"sent_to": mask(log.to), "resend_in": OTP_GAP, "otp_required": True}
 
 
+def _open_links(db: Session, c: Candidate) -> list[CandidateLink]:
+    return (db.query(CandidateLink).filter(CandidateLink.candidate_id == c.id, CandidateLink.revoked_at.is_(None),
+                                           CandidateLink.expires_at > datetime.utcnow()).all())
+
+
+def codes_of(db: Session, c: Candidate) -> dict:
+    """48 B7: codes asked for in the last hour on their open links (never the code itself)."""
+    now = datetime.utcnow().timestamp()
+    used = max([len([t for t in (l.otp_sends or []) if now - t < 3600]) for l in _open_links(db, c)] or [0])
+    return {"used": used, "limit": OTP_PER_HOUR, "blocked": used >= OTP_PER_HOUR}
+
+
+def allow_codes(db: Session, c: Candidate) -> dict:
+    """HR lets the joiner ask again; the limit itself stays, and so does the pause after wrong codes."""
+    if not codes_of(db, c)["blocked"]:
+        raise HTTPException(409, f"{c.name} can still ask for a code")
+    for l in _open_links(db, c):
+        l.otp_sends = []
+    db.commit()
+    return codes_of(db, c)
+
+
+def times_of(db: Session, c: Candidate) -> dict:
+    """48 B9: when pre-boarding started, they were ready, and they were hired."""
+    from app.models.audit_log import AuditLog
+    from app.models.preboarding import Preboarding
+    first = (db.query(CandidateLink.created_at).filter(CandidateLink.candidate_id == c.id,
+                                                       CandidateLink.purpose == "preboarding")
+             .order_by(CandidateLink.id).first())
+    pb = db.query(Preboarding).filter(Preboarding.candidate_id == c.id).first()
+    hired = None
+    if c.status == "hired" and c.employee_id:
+        for a in (db.query(AuditLog).filter(AuditLog.action == "employee_hired", AuditLog.resource_id == str(c.employee_id))
+                  .order_by(AuditLog.id.desc())):
+            if (a.details or {}).get("candidate_id") == c.id:
+                hired = a.timestamp
+                break
+    iso = lambda d: d.isoformat() if d else None
+    return {"preboarding": iso(first[0] if first else None), "ready": iso(pb.ready_at if pb else None), "hired": iso(hired)}
+
+
 def verify_otp(db: Session, l: CandidateLink, code: str) -> str:
     now = datetime.utcnow()
     if l.locked_until and l.locked_until > now:
@@ -554,8 +667,9 @@ def signed_pdf(db: Session, c: Candidate, o: Offer, sig: dict, drawing: bytes | 
         dname = f"{prefix}-{c.id}-v{o.version}-sig-{secrets.token_hex(4)}.png"
         filestore.write(os.path.join(OFFERS_DIR, dname), drawing)
         sig["drawing_file"] = dname
-    doc = o.html.replace("</body>", _audit_html(c, o, sig, drawing) + "</body>") if "</body>" in o.html \
-        else o.html + _audit_html(c, o, sig, drawing)
+    body = _signed_html(db, c, o, sig, drawing)
+    doc = body.replace("</body>", _audit_html(c, o, sig, drawing) + "</body>") if "</body>" in body \
+        else body + _audit_html(c, o, sig, drawing)
     pdf = document_service.html_to_pdf(doc)
     try:
         pdf = pdf_seal.seal_pdf(db, entity_of(db, c), pdf, f"Accepted electronically by {sig['name']}")
@@ -591,7 +705,9 @@ def countersigned_pdf(db: Session, c: Candidate, o: Offer, hr_name: str, hr_draw
                   "style='height:60px;border-bottom:1px solid #333'/>" if hr_drawing else "")
                + "</div>")
     extra = _audit_html(c, o, sig, cand_drawing) + counter
-    doc = o.html.replace("</body>", extra + "</body>") if "</body>" in o.html else o.html + extra
+    body = fill_signature(_signed_html(db, c, o, sig, cand_drawing), "company", hr_name,
+                          site_day(db, c, datetime.utcnow()), hr_drawing)
+    doc = body.replace("</body>", extra + "</body>") if "</body>" in body else body + extra
     pdf = document_service.html_to_pdf(doc)
     try:
         pdf = pdf_seal.seal_pdf(db, entity_of(db, c), pdf, f"Countersigned by {hr_name}")
@@ -606,11 +722,14 @@ def countersigned_pdf(db: Session, c: Candidate, o: Offer, hr_name: str, hr_draw
 def _audit_html(c: Candidate, o: Offer, sig: dict, drawing: bytes | None = None) -> str:
     what = "appointment letter" if (o.kind or "offer") == "appointment" else "offer"
     e = html_lib.escape
-    rows = [("Accepted by (typed name)", sig["name"]), ("Accepted at (UTC)", sig["at"]),
+    who, signed = (o.terms or {}).get("signatory") or {}, (o.terms or {}).get("sign") or {}
+    company = ([("Signed for the company by", f"{who['name']}, {who['designation']}"), ("Authority", who["authority"]),
+                ("Signed for the company at (UTC)", signed["at"])] if who and signed.get("status") == "signed" else [])
+    rows = [*company, ("Accepted by (typed name)", sig["name"]), ("Accepted at (UTC)", sig["at"]),
             ("Phone verified with a one-time code",
              (sig.get("phone") or "").replace("•", "x") or "not required (messaging off)"),   # the PDF font has no "•"
             ("Code verified at (UTC)", sig.get("verified_at") or "-"), ("IP address", sig.get("ip") or "-"),
-            ("Browser", (sig.get("agent") or "-")[:160]), (what.title(), f"Version {o.version}, reference OFR/{c.id:05d}"),
+            ("Browser", (sig.get("agent") or "-")[:160]), (what.title(), f"Version {o.version}, reference {ref_of(o)}"),
             ("SHA-256 of the letter as shown", o.html_sha256)]
     body = "".join(f"<tr><td style='padding:4px 8px;border:1px solid #ccc;width:38%'><b>{e(k)}</b></td>"
                    f"<td style='padding:4px 8px;border:1px solid #ccc;font-family:monospace'>{e(str(v))}</td></tr>"

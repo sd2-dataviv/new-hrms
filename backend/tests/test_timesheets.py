@@ -247,8 +247,8 @@ def test_only_an_ended_month_and_only_your_team(db, admin, boss, alice, bob):
     with pytest.raises(HTTPException) as err:
         sign(db, boss, [boss])
     assert err.value.status_code == 403
-    assert sign(db, boss, [alice]) == {"signed": 1, "already_signed": 0}
-    assert sign(db, admin, [alice, bob]) == {"signed": 1, "already_signed": 1}
+    assert sign(db, boss, [alice]) == {"signed": 1, "already_signed": 0, "skipped": []}
+    assert sign(db, admin, [alice, bob]) == {"signed": 1, "already_signed": 1, "skipped": []}
 
 
 def test_a_signed_month_refuses_changes_until_hr_reopens(db, admin, boss, alice):

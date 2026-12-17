@@ -284,7 +284,11 @@ def test_payee_certificates_upload_send_and_link(db, monkeypatch):
     to, body = sent[0]
     token = body.split("/api/public/payee-certificates/")[1].split('"')[0]
     c = payee_certificates.open_link(db, token)
-    assert c.payee_id == p.id and c.downloads == 1
+    assert c.payee_id == p.id and not c.downloads                             # 48: the link alone takes nothing
+    with pytest.raises(HTTPException) as e:
+        payee_certificates.take(db, token, "ABCPS1234X")
+    assert e.value.status_code == 403
+    assert payee_certificates.take(db, token, " abcps1234k ").downloads == 1
     with pytest.raises(HTTPException):
         payee_certificates.open_link(db, token[:-2] + "xx")
     payee_certificates.upload(db, maker, 2026, 3, "ABCPS1234K_v2.pdf", b"%PDF-1.4 again")   # a newer one

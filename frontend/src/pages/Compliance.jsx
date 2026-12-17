@@ -26,16 +26,138 @@ const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fi
 const REASONS = [['resignation', 'Resignation'], ['termination', 'Termination'], ['retirement', 'Retirement'], ['death', 'Death'], ['end_of_contract', 'End of contract'], ['other', 'Other']]
 const STATUS_TONE = { pending: 'bg-amber-100 text-amber-800', approved: 'bg-green-100 text-green-700', rejected: 'bg-red-100 text-red-700', cancelled: 'bg-slate-100 text-slate-500', active: 'bg-blue-100 text-blue-700', closed: 'bg-slate-100 text-slate-600', draft: 'bg-amber-100 text-amber-800' }
 
+function keepFile(r) {
+  const url = URL.createObjectURL(r.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'file'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 async function saveBlob(path) {
   try {
-    const r = await api.get(path, { responseType: 'blob' })
-    const url = URL.createObjectURL(r.data)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'file'
-    a.click()
-    URL.revokeObjectURL(url)
-  } catch (e) { toast.error(await blobError(e, 'Could not download the file')) }
+    keepFile(await api.get(path, { responseType: 'blob' }))
+    return true
+  } catch (e) { toast.error(await blobError(e, 'Could not download the file')); return false }
+}
+
+/* 48 A3: the file for the portal waits until everyone has a UAN / IP number. HR can take a draft report, with a reason. */
+function MissingPanel({ id, what, file, people, ym, entity, onClose }) {
+  const qc = useQueryClient()
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const total = people.reduce((s, p) => s + (p.amount || 0), 0)
+  const go = async (e) => {
+    e.preventDefault()
+    if (reason.trim().length < 10) { setError('Say why (10 letters or more).'); document.getElementById(`${id}-reason`)?.focus(); return }
+    setBusy(true)
+    try {
+      keepFile(await api.post('/api/compliance/draft-report', { file, year: ym.year, month: ym.month, entity_id: entity, reason: reason.trim() }, { responseType: 'blob' }))
+      qc.invalidateQueries({ queryKey: ['statutory-exceptions'] })
+      onClose()
+    } catch (err) { setError(await blobError(err, 'Could not make the draft report')) }
+    setBusy(false)
+  }
+  return (
+    <form onSubmit={go} noValidate className="basis-full rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3 text-sm" data-testid={`${id}-panel`}>
+      <p className="text-amber-900">This file is blocked: <strong>{people.length}</strong> {people.length === 1 ? 'person has' : 'people have'} no {what} ({money(total, 'INR')} deducted). Add it on their employee page, then download.</p>
+      <ul className="max-h-48 overflow-y-auto divide-y divide-amber-100">
+        {people.map((p) => (
+          <li key={p.employee_id} className="flex justify-between gap-3 py-1">
+            <Link to={`/employees/${p.employee_id}`} className="text-brand-700 hover:underline [overflow-wrap:anywhere]">{p.name}</Link>
+            <span className="whitespace-nowrap">{money(p.amount, 'INR')}</span>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <label className="label label-req" htmlFor={`${id}-reason`}>Why You Need a Draft Report</label>
+        <input id={`${id}-reason`} className="input" maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setError('') }} {...invalidProps(`${id}-reason`, error)} />
+        <FieldMsg id={`${id}-reason`} text={error} />
+        <p className="text-xs text-amber-800 mt-1">A PDF to check, not for the portal. Your name, the reason and the people are kept.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="btn-primary text-xs min-h-11 sm:min-h-0" disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download Draft Report</button>
+        <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+/* 48 A3: everyone who was missing from a draft report, and whether the number was added since */
+function Exceptions({ ym }) {
+  const { data, error, refetch, isFetching } = useQuery({ queryKey: ['statutory-exceptions', ym],
+    queryFn: () => api.get('/api/compliance/exceptions', { params: { year: ym.year, month: ym.month } }).then((r) => r.data) })
+  if (error) return <LoadError compact error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the exceptions" />
+  if (!data?.length) return null
+  return (
+    <div className="card p-4 space-y-2" data-testid="statutory-exceptions">
+      <h3 className="font-semibold text-slate-800">Missing Numbers on Record</h3>
+      <ul className="divide-y divide-slate-100 text-sm">
+        {data.map((x) => (
+          <li key={x.id} className="py-2 flex flex-wrap items-start gap-x-3 gap-y-1">
+            <div className="flex-1 min-w-0 basis-60 [overflow-wrap:anywhere]">
+              <Link to={`/employees/${x.employee_id}`} className="font-medium text-brand-700 hover:underline">{x.name}</Link>
+              <span className="text-slate-500"> · {x.file === 'pf_ecr' ? 'PF, no UAN' : 'ESIC, no IP number'} · {money(x.amount, 'INR')}</span>
+              <p className="text-xs text-slate-500">{x.reason} ({x.by || 'HR'}, {new Date(`${x.at}Z`).toLocaleString()})</p>
+            </div>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${x.resolved_at ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{x.resolved_at ? 'Number Added' : 'Still Missing'}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/* 48 A4: leave taken beyond what was earned: HR decides before the full & final can be approved */
+const LEAVE_CHOICES = [['recover', 'Recover as Loss of Pay'], ['advance', 'Treat as Approved Advance Leave'], ['waive', 'Waive']]
+function LeaveDecision({ s, line, onDone }) {
+  const id = `leave-${s.id}`
+  const [f, setF] = useState({ choice: s.leave_decision?.choice || '', reason: '', permitted: false })
+  const [errs, setErrs] = useState({})
+  const save = useMutation({
+    mutationFn: () => api.post(`/api/compliance/settlements/${s.id}/leave-decision`, { ...f, reason: f.reason.trim() }).then((r) => r.data),
+    onSuccess: () => { toast.success('Decision saved'); onDone() },
+    onError: (e) => { const r = splitErrors(e, ['choice', 'reason', 'permitted'], 'Could not save the decision'); setErrs({ ...r.fields, form: r.text }); focusFirstError() },
+  })
+  const go = (e) => {
+    e.preventDefault()
+    const er = {}
+    if (!f.choice) er.choice = 'Choose one'
+    if (f.reason.trim().length < 5) er.reason = 'Say why (5 letters or more)'
+    if (f.choice === 'recover' && !f.permitted) er.permitted = 'Confirm this before recovering'
+    setErrs(er)
+    if (Object.keys(er).length) { focusFirstError(); return }
+    save.mutate()
+  }
+  const set = (k, v) => { setF({ ...f, [k]: v }); setErrs({ ...errs, [k]: undefined, form: undefined }) }
+  return (
+    <form onSubmit={go} noValidate className="basis-full rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3 text-sm" data-testid={id}>
+      <p className="text-amber-900"><strong>{line.days} day(s)</strong> of leave were taken beyond what was earned, worth {money(line.worth, s.currency)}. Decide what happens before approving.</p>
+      <div>
+        <label className="label label-req" htmlFor={`${id}-choice`}>What Happens</label>
+        <select id={`${id}-choice`} className="input sm:w-auto" value={f.choice} onChange={(e) => set('choice', e.target.value)} {...invalidProps(`${id}-choice`, errs.choice)}>
+          <option value="">Choose…</option>
+          {LEAVE_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <FieldMsg id={`${id}-choice`} text={errs.choice} />
+      </div>
+      {f.choice === 'recover' && (
+        <div>
+          <label className="flex items-start gap-2"><input id={`${id}-permitted`} type="checkbox" className="mt-1" checked={f.permitted} onChange={(e) => set('permitted', e.target.checked)} {...invalidProps(`${id}-permitted`, errs.permitted)} /> The law and their contract allow this recovery</label>
+          <FieldMsg id={`${id}-permitted`} text={errs.permitted} />
+        </div>
+      )}
+      <div>
+        <label className="label label-req" htmlFor={`${id}-reason`}>Reason</label>
+        <input id={`${id}-reason`} className="input" maxLength={300} value={f.reason} onChange={(e) => set('reason', e.target.value)} {...invalidProps(`${id}-reason`, errs.reason)} />
+        <FieldMsg id={`${id}-reason`} text={errs.reason} />
+      </div>
+      <FormError text={errs.form} />
+      <button className="btn-primary text-xs min-h-11 sm:min-h-0" disabled={save.isPending}>{save.isPending && <Loader2 size={14} className="animate-spin" />} Save Decision</button>
+    </form>
+  )
 }
 
 // The message under a field (its id ends in -error, for aria-describedby)
@@ -162,6 +284,7 @@ function Overtime({ isHR }) {
 function Files() {
   const [ym, setYm] = useState(lastMonth)
   const [picked, setPicked] = useState(null)
+  const [asking, setAsking] = useState(null)        // the file whose missing people are shown
   const base = `year=${ym.year}&month=${ym.month}`
   const all = useQuery({ queryKey: ['comp-files', ym, null], queryFn: () => api.get(`/api/compliance/files?${base}`).then((r) => r.data) })
   // Each company (PF establishment) files its own ECR and ESIC return
@@ -173,16 +296,16 @@ function Files() {
   const isLoading = !data
   const failed = all.error || scoped.error
   const files = [
-    ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && `${data.pf.in_file} member(s)`],
-    ['ESIC contribution', `/api/compliance/esic.xlsx?${q}`, data && `${data.esi.in_file} IP(s)`],
+    ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && `${data.pf.in_file} member(s)`, { id: 'pf-left', what: 'UAN', file: 'pf_ecr', people: data?.pf.missing_uan || [] }],
+    ['ESIC contribution', `/api/compliance/esic.xlsx?${q}`, data && `${data.esi.in_file} IP(s)`, { id: 'esi-left', what: 'ESIC IP number', file: 'esic', people: data?.esi.missing_ip || [] }],
     ['Bank NEFT file', `/api/compliance/bank-file.csv?${q}`, data && `${data.bank.in_file} · ${money(data.bank.amount, 'INR')}`],
     ['Cash register', `/api/compliance/cash-register.xlsx?${q}`, data && `${data.cash.count} · ${money(data.cash.amount, 'INR')}`],
     ['Registers: muster roll, overtime, wages, fines & deductions', `/api/compliance/registers.xlsx?${q}`, ''],
   ]
   // One line per issue, the first names shown and the rest folded (a plant may have hundreds)
   const missing = data ? [
-    ['no UAN: left out of the PF ECR (add it on their employee page)', data.pf.missing_uan],
-    ['no ESIC IP number: left out of the ESIC file', data.esi.missing_ip],
+    ['no UAN: the PF ECR needs it (add it on their employee page)', data.pf.missing_uan],
+    ['no ESIC IP number: the ESIC file needs it', data.esi.missing_ip],
     ['paid below the state minimum wage', data.below_min_wage],
   ].filter(([, people]) => people.length) : []
   return (
@@ -221,16 +344,18 @@ function Files() {
           </div>
         )}
         <div className="card divide-y divide-slate-100">
-          {files.map(([label, path, note]) => (
-            <div key={label} className="flex flex-wrap sm:flex-nowrap items-center gap-3 p-4">
+          {files.map(([label, path, note, left]) => (
+            <div key={label} className={`flex flex-wrap items-center gap-3 p-4 ${asking === left?.id ? '' : 'sm:flex-nowrap'}`}>
               <FileDown size={18} className="text-brand-600 shrink-0" />
               <div className="flex-1 min-w-0"><p className="font-medium text-slate-900">{label}</p>{note && <p className="text-xs text-slate-500">{note}</p>}
                 {label === 'Bank NEFT file' && <p className="text-xs text-slate-500" data-testid="files-held-note">Held salaries are left out; released ones are in <Link to="/payroll?tab=holds" className="text-brand-700 hover:underline">Payroll → Holds → Released salaries file</Link></p>}</div>
-              <button className="btn-secondary text-xs" aria-label={`Download ${label}`} onClick={() => saveBlob(path)}><Download size={14} /> Download</button>
+              <button className="btn-secondary text-xs" aria-label={`Download ${label}`} onClick={() => (left?.people.length ? setAsking(left.id) : saveBlob(path))}><Download size={14} /> Download</button>
+              {left && asking === left.id && left.people.length > 0 && <MissingPanel {...left} ym={ym} entity={ent} onClose={() => setAsking(null)} />}
             </div>
           ))}
         </div>
       </>)}
+      <Exceptions ym={ym} />
       <GulfFiles ym={ym} />
     </div>
   )
@@ -652,7 +777,7 @@ function Settlement() {
   })
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">On exit: the last month's salary to the last working day, unused earned leave, gratuity (5 years' service; 15/26 of the monthly basic a year), less notice not served and loan balances. Save as a draft, then approve.</p>
+      <p className="text-sm text-slate-500">On exit: the last month's salary to the last working day, unused earned leave (under a site's days-worked rule, as in Karnataka: one day for every 20 worked), gratuity (5 years' service; 15/26 of the monthly basic a year), less notice not served and loan balances. Save as a draft, then approve.</p>
       <form className="card p-4 space-y-3" data-testid="fnf-form" noValidate onSubmit={submitFnf}>
         <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
           <div><label className="label label-req" htmlFor="fnf-emp">Employee</label>
@@ -699,14 +824,19 @@ function Settlement() {
       {list.error && <LoadError compact error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the settlements" />}
       {list.data?.length > 0 && (
         <div className="card divide-y divide-slate-100" data-testid="fnf-list">
-          {list.data.map((s) => (
-            <div key={s.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+          {list.data.map((s) => {
+            const over = s.status === 'draft' && (s.items || []).find((i) => i.code === 'leave_over')
+            const waiting = over && !s.leave_decision
+            return (
+            <div key={s.id} className="flex flex-wrap items-center gap-3 p-3 text-sm" data-testid={`fnf-row-${s.id}`}>
               <span className="flex-1 min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{s.employee_name}</span> · last day {s.last_working_day} · {s.reason.replaceAll('_', ' ')}</span>
               <span className="font-semibold">{money(s.total, s.currency)}</span><Badge s={s.status} />
               <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/settlements/${s.id}.xlsx`)}><Download size={13} /> Excel</button>
-              {s.status === 'draft' && <button className="btn-primary text-xs" aria-label={`Approve full and final of ${s.employee_name}`} onClick={() => approve.mutate(s.id)}><Check size={13} /> Approve</button>}
+              {s.status === 'draft' && <button className="btn-primary text-xs" aria-label={`Approve full and final of ${s.employee_name}`} disabled={!!waiting || approve.isPending} onClick={() => approve.mutate(s.id)}><Check size={13} /> Approve</button>}
+              {waiting && <LeaveDecision s={s} line={over} onDone={() => qc.invalidateQueries({ queryKey: ['settlements'] })} />}
+              {s.leave_decision && <p className="basis-full text-xs text-slate-500 [overflow-wrap:anywhere]">Extra leave of {s.leave_decision.days} day(s): {LEAVE_CHOICES.find(([v]) => v === s.leave_decision.choice)?.[1]}. {s.leave_decision.reason} ({s.leave_decision.by_name})</p>}
             </div>
-          ))}
+          )})}
         </div>
       )}
     </div>

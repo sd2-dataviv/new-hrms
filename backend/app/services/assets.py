@@ -52,6 +52,27 @@ def can_manage(user: Employee, cat: AssetCategory) -> bool:
     return user.role == "admin" or user.id in [int(i) for i in (cat.owners or [])]
 
 
+# 48 B5: the starter categories a journey owner (IT, Admin, Stores) hands over; a company's own go by name
+HANDS = {"it": ("laptop", "desktop", "phone", "sim card", "tablet"), "admin": ("access card", "vehicle"),
+         "stores": ("tool / equipment", "uniform set")}
+
+
+def may_hand(db: Session, user: Employee, a: Asset) -> bool:
+    """Whoever manages the category, or the site's journey owner for it."""
+    if can_manage(user, a.category):
+        return True
+    from app.models.journey import JourneyOwner
+    name = a.category.name.strip().lower()
+    return any(name in HANDS.get(o.owner, ()) and (o.location_id is None or a.location_id in (None, o.location_id))
+               for o in db.query(JourneyOwner).filter(JourneyOwner.person_id == user.id))
+
+
+def to_hand(db: Session, user: Employee) -> list[Asset]:
+    """What is in stock that this person may hand over in a journey step."""
+    return [a for a in db.query(Asset).filter(Asset.status == "in_stock").order_by(Asset.tag).limit(5000)
+            if may_hand(db, user, a)][:2000]
+
+
 def managed_ids(db: Session, user: Employee) -> list[int]:
     return [c.id for c in categories(db) if can_manage(user, c)]
 
@@ -238,8 +259,10 @@ def managers_of(db: Session, cat: AssetCategory) -> list[int]:
 
 
 def assign(db: Session, user: Employee, a: Asset, person_id: int, expected_return=None, note: str | None = None,
-           acknowledged: bool = False) -> Asset:
-    _manage(user, a)
+           acknowledged: bool = False, step: bool = False) -> Asset:
+    """step: from a journey step, which its owner (IT, Admin, Stores) may do for their own categories."""
+    if not (step and may_hand(db, user, a)):
+        _manage(user, a)
     if a.status != "in_stock":
         raise HTTPException(409, f"{a.tag} is {LABELS[a.status].lower()}: only an asset in stock can be handed over")
     kept = reserved_for(db, a.id)
@@ -279,7 +302,8 @@ def reserved_for(db: Session, asset_id: int, skip_task_id: int | None = None):
 
 def reserve_check(db: Session, user: Employee, a: Asset, task_id: int) -> None:
     """Before Day 1: the asset is kept for the joiner (handed over when they are hired)."""
-    _manage(user, a)
+    if not may_hand(db, user, a):
+        _manage(user, a)
     if a.status != "in_stock":
         raise HTTPException(409, f"{a.tag} is {LABELS[a.status].lower()}: only an asset in stock can be kept for a joiner")
     if reserved_for(db, a.id, task_id) is not None:

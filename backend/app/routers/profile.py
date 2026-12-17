@@ -198,13 +198,13 @@ def remove_my_photo(request: Request, db: Session = Depends(get_db), current_use
 
 @router.get("/profile/photo/{eid}")
 def photo(eid: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
-    """?v= (the version) only names the copy: a new photo has a new one, so a day's cache is safe."""
+    """Never kept by the browser (48); the page holds it while it is open."""
     from app.services import profile_photo
     e = _person(db, eid)
     p = profile_photo.path(e)
     if not p or not profile_photo.can_see(current_user, e) or not os.path.isfile(p):
         raise HTTPException(404, "No photo")
-    return filestore.send(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+    return filestore.send(p, media_type="image/jpeg")
 
 
 @router.delete("/profile/photo/{eid}")

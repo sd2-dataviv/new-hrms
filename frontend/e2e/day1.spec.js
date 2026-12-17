@@ -3,7 +3,7 @@
 // joiner who is not ready yet (Hire now waits; Postpone checks the day and the
 // reason, then moves it) and rejects a leave with a reason the employee then sees.
 // The hire itself (from a fully pre-boarded joiner) is in tests/test_hiring_api.py.
-import { test, expect, apiAs, SIGNATURE, candidateCode } from './fixtures.js'
+import { test, expect, apiAs, SIGNATURE, candidateCode, signAndSendOffer } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const PREFIX = `E${TAG.replace(/[^a-z0-9]/g, '').slice(0, 5).toUpperCase()}`
@@ -29,7 +29,7 @@ test.beforeAll(async () => {
   joiner = await c.json()
   // accepted through the candidate's own link (offer -> code -> typed name), so the Day-1 card shows
   const o = await (await admin.post(`/api/candidates/${joiner.id}/offer`, { data: {} })).json()
-  const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
+  const token = (await signAndSendOffer(admin, joiner.id, o.id)).link.split('/').pop()
   await admin.post(`/api/public/offer/${token}/otp`)
   const code = candidateCode(joiner.id)
   const session = (await (await admin.post(`/api/public/offer/${token}/verify`, { data: { code } })).json()).session

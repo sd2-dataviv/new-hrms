@@ -20,7 +20,7 @@ from app.models.compliance import EmployeeStatutory
 from app.models.location import Location
 from app.services import candidates as cand
 from app.services import filestore, letter_view, pdf_seal
-from signing import SIG
+from signing import SIG, company_signs
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.unit
@@ -133,6 +133,7 @@ def offer(db):
     db.add(c)
     db.commit()
     o = cand.make_offer(db, c, hr, "Bring your ID", 7)
+    company_signs(db, o, hr)
     out = cand.send_offer(db, o, hr, "https://hr.example")
     return hr, c, o, out["link"].rsplit("/", 1)[1]
 
@@ -228,6 +229,7 @@ def test_uploaded_seal_and_the_countersign(db, monkeypatch):
     assert s.source == "uploaded" and "ABC Industries" in s.subject and pdf_seal.seal_for(db, None).id == s.id
     hr, c, o, token = offer(db)
     o.kind = "appointment"
+    o.terms = {k: v for k, v in o.terms.items() if k not in ("signatory", "sign")}      # a letter from before 48 A5
     db.commit()
     preboarding_link = cand.link(db, token, "offer")
     monkeypatch.setattr(preboarding, "appointment", lambda cc: o)            # the letter to sign

@@ -117,6 +117,12 @@ def mine(db: Session = Depends(get_db), current_user: Employee = Depends(get_cur
     return [svc.view(db, a, current_user, full=True) for a in svc.held_by(db, current_user.id)]
 
 
+@router.get("/to-hand-over")
+def to_hand_over(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    """48 B5: the stock this person may hand over in a journey step."""
+    return [svc.view(db, a) for a in svc.to_hand(db, current_user)]
+
+
 @router.get("/people")
 def people(q: Optional[str] = None, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     """Who an asset can be handed to (any asset manager, not only HR): active people, by name or code."""

@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import LetterSignatory from '../components/LetterSignatory'
 import { errorCode, errorText, fieldErrors } from '../services/errors'
 import { checkField, confirmDiscard, todayISO, isoDaysFromToday } from '../services/validate'
 import EmptyState from '../components/EmptyState'
@@ -239,7 +240,9 @@ const toBody = (f, pay = false) => ({
   name: f.name.trim().replace(/\s+/g, ' '), phone: f.phone.trim(), email: f.email.trim() || null, location_id: num(f.location_id),
   department: f.department.trim() || null, designation: f.designation.trim().replace(/\s+/g, ' '), reporting_manager_id: num(f.reporting_manager_id),
   shift_id: num(f.shift_id), employment_type: f.employment_type, pay_basis: f.pay_basis,
-  monthly_salary: f.pay_basis === 'monthly' || f.pay_basis === 'stipend' ? num(f.monthly_salary) : null,
+  // On a structure the server works the gross out from the CTC
+  ...(pay && f.pay_basis === 'monthly' && f.salary_structure_id ? {}
+    : { monthly_salary: f.pay_basis === 'monthly' || f.pay_basis === 'stipend' ? num(f.monthly_salary) : null }),
   pay_rate: f.pay_basis === 'daily' || f.pay_basis === 'hourly' ? num(f.pay_rate) : null,
   ...(pay ? {
     salary_structure_id: f.pay_basis === 'monthly' ? num(f.salary_structure_id) : null,
@@ -1101,12 +1104,16 @@ function OfferCard({ c }) {
       {result && <SentLink result={result} first={first} until={o?.expires_at} />}
       {err && <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid="offer-error"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {err}</p>}
 
+      {o?.status === 'draft' && !finished && (
+        <LetterSignatory c={c} letter={o} id="of-signatory" choose={(sid) => api.post(`/api/offers/${o.id}/signatory`, { signatory_id: sid })}
+          onChanged={() => { setErr(''); qc.invalidateQueries({ queryKey: ['candidate', String(c.id)] }) }} />
+      )}
       {o && (live || o.status === 'accepted') && (
         <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setPreview(true)} data-testid="of-preview">
             <FileText size={15} aria-hidden="true" /> Preview Letter
           </button>
-          {live && (
+          {(o.status === 'sent' || (live && o.sign?.status === 'signed')) && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => send.mutate()} disabled={send.isPending} data-testid="of-send">
               {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
               {o.status === 'sent' ? `Send Again to ${first}` : `Send to ${first}`}
@@ -1128,6 +1135,22 @@ function OfferCard({ c }) {
 }
 
 /* ─────────────────────────────────────────────────────────────── /joiners/:id: the rest */
+
+// 48 B7: five codes an hour; HR may let them ask again (the code is never shown)
+function AllowCodes({ c }) {
+  const qc = useQueryClient()
+  const allow = useMutation({
+    mutationFn: () => api.post(`/api/candidates/${c.id}/allow-codes`).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['candidate', String(c.id)] }); toast.success('They can ask for a code again') },
+    onError: (e) => toast.error(errorText(e, 'Could not allow more codes')),
+  })
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="jn-codes">
+      <span className="flex-1 min-w-0 basis-60">They asked for {c.codes.used} codes in an hour, the most allowed. They can ask again within the hour, or you can allow more now.</span>
+      <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={allow.isPending} onClick={() => allow.mutate()} data-testid="jn-allow-codes">Allow More Codes</button>
+    </div>
+  )
+}
 
 function DropJoiner({ c }) {
   const qc = useQueryClient()
@@ -1237,9 +1260,9 @@ function timelineOf(c) {
     if (o.status === 'expired') ev.push({ key: `o${o.id}e`, when: o.expires_at, text: `Offer version ${o.version} expired without an answer`, tone: 'bg-amber-500' })
     if (o.status === 'withdrawn') ev.push({ key: `o${o.id}w`, when: o.decided_at, text: `Offer version ${o.version} withdrawn${o.decline_reason ? `: “${o.decline_reason}”` : ''}`, tone: 'bg-slate-400' })
   }
-  if (['preboarding', 'ready', 'hired'].includes(c.status)) ev.push({ key: 'pre', text: 'Pre-boarding started', tone: 'bg-violet-500' })
-  if (['ready', 'hired'].includes(c.status)) ev.push({ key: 'ready', text: 'Ready to join', tone: 'bg-teal-500' })
-  if (c.status === 'hired') ev.push({ key: 'hired', when: c.joining_date, text: 'Hired', tone: 'bg-emerald-600', link: c.employee_id ? `/employees/${c.employee_id}` : null })
+  if (['preboarding', 'ready', 'hired'].includes(c.status)) ev.push({ key: 'pre', when: c.times?.preboarding, text: 'Pre-boarding started', tone: 'bg-violet-500' })
+  if (['ready', 'hired'].includes(c.status)) ev.push({ key: 'ready', when: c.times?.ready, text: 'Ready to join', tone: 'bg-teal-500' })
+  if (c.status === 'hired') ev.push({ key: 'hired', when: c.times?.hired || c.joining_date, text: 'Hired', tone: 'bg-emerald-600', link: c.employee_id ? `/employees/${c.employee_id}` : null })
   if (c.status === 'dropped') ev.push({ key: 'dropped', text: `Dropped${c.drop_reason ? `: “${c.drop_reason}”` : ''}`, tone: 'bg-slate-500' })
   return ev
 }
@@ -1321,6 +1344,7 @@ export function JoinerDetail() {
           <span className="inline-flex items-center gap-1" data-testid="joiner-joins"><CalendarDays size={13} aria-hidden="true" /> {anchorText('onboarding', c.joining_date)}</span>
         </p>
         <Steps status={c.status} />
+        {c.codes?.blocked && <AllowCodes c={c} />}
         {c.status === 'dropped' && c.drop_reason && <p className="text-sm text-slate-600 rounded-lg bg-slate-50 px-3 py-2" data-testid="joiner-drop-reason">Dropped: {c.drop_reason}</p>}
         {c.status === 'hired' && c.employee_id && (
           <p className="text-sm"><Link to={`/employees/${c.employee_id}`} className="font-medium text-brand-700 underline">Open their employee record</Link></p>

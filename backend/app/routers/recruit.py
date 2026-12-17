@@ -171,29 +171,30 @@ class FromRequisitionIn(BaseModel):
 
 
 def _over_plan_ids(db: Session, user: Employee) -> set[int]:
-    """34 B: over-plan requisitions this person may decide at the extra level."""
+    """34 B / 48 B1: requisitions this person may decide at the business-head stage."""
     from app.services import manpower
     rows = (db.query(Requisition).execution_options(skip_scope=True)
-            .filter(Requisition.status == "pending", Requisition.first_approved_by.isnot(None),
-                    Requisition.over_plan_by > 0).limit(500).all())
+            .filter(Requisition.status == "pending", Requisition.head_approved_by.is_(None)).limit(500).all())
     return {r.id for r in rows if manpower.can_decide_over_plan(db, user, r)}
 
 
 def _req_for(db: Session, user: Employee, rid: int) -> Requisition:
-    if not is_hr(user) and rid in _over_plan_ids(db, user):
-        return db.query(Requisition).execution_options(skip_scope=True).filter(Requisition.id == rid).first()
-    r = get_or_404(db, Requisition, rid, "Requisition")
-    if not is_hr(user) and r.raised_by != user.id:
+    if is_hr(user):
+        return get_or_404(db, Requisition, rid, "Requisition")
+    r = db.query(Requisition).execution_options(skip_scope=True).filter(Requisition.id == rid).first()
+    if r is None or not (vac_svc.can_see_requisition(db, user, r) or rid in _over_plan_ids(db, user)):
         raise HTTPException(404, "Requisition not found")
     return r
 
 
-def _with_decide(db: Session, user: Employee, r: Requisition, view: dict) -> dict:
+def _with_decide(db: Session, user: Employee, r: Requisition, view: dict, comments: dict | None = None) -> dict:
     from app.services import manpower
-    if r.status == "pending" and r.over_plan_by and r.first_approved_by:
+    if manpower.head_waiting(db, r):
         view["can_decide"] = manpower.can_decide_over_plan(db, user, r)
     else:
         view["can_decide"] = r.status == "pending" and is_hr(user)
+    view["can_recommend"] = r.status == "pending" and r.raised_by != user.id and not view["can_decide"]
+    view["comments"] = (vac_svc.comments_of(db, [r.id]) if comments is None else comments).get(r.id, [])
     return view
 
 
@@ -207,11 +208,14 @@ def list_requisitions(status: Optional[str] = None, mine: bool = False, db: Sess
         q = q.filter(Requisition.status == status)
     if mine or not is_hr(user):
         extra = set() if mine else _over_plan_ids(db, user)
-        q = q.execution_options(skip_scope=bool(extra)).filter(
-            (Requisition.raised_by == user.id) | Requisition.id.in_(extra or [-1]))
+        below = set() if mine else vac_svc.people_below(db, user)     # 48 B1: the managers above see them
+        q = q.execution_options(skip_scope=bool(extra or below)).filter(
+            (Requisition.raised_by == user.id) | Requisition.id.in_(extra or [-1])
+            | (Requisition.raised_by.in_(below or [-1]) & (Requisition.status != "draft")))
     rows = q.order_by(Requisition.id.desc()).limit(500).all()
     names = vac_svc._names(db, [i for r in rows for i in (r.raised_by, r.approver_id, r.decided_by)])
-    return [_with_decide(db, user, r, vac_svc.requisition_view(db, r, names)) for r in rows]
+    said = vac_svc.comments_of(db, [r.id for r in rows])
+    return [_with_decide(db, user, r, vac_svc.requisition_view(db, r, names), said) for r in rows]
 
 
 class PlanCheckIn(BaseModel):
@@ -258,6 +262,18 @@ def requisition_to_vacancy(rid: int, body: Optional[FromRequisitionIn] = None, d
     r = get_or_404(db, Requisition, rid, "Requisition")
     v = vac_svc.vacancy_from_requisition(db, user, r, _dump(body) if body else {})
     return vac_svc.vacancy_view(db, v)
+
+
+class ReqCommentIn(BaseModel):
+    kind: Literal["comment", "recommend", "not_recommend"] = "comment"
+    text: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/requisitions/{rid}/comments")
+def comment_requisition(rid: int, body: ReqCommentIn, db: Session = Depends(get_db), user: Employee = Depends(hr_or_manager)):
+    """48 B1: a comment or a recommendation; it never approves."""
+    r = _req_for(db, user, rid)
+    return {"comments": vac_svc.requisition_comment(db, user, r, body.kind, body.text)}
 
 
 @router.post("/requisitions/{rid}/{action}")

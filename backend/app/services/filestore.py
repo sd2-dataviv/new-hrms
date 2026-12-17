@@ -74,6 +74,8 @@ def is_encrypted(data: bytes) -> bool:
 
 
 def seal(data: bytes) -> bytes:
+    from app.core.fieldcrypt import ensure_can_seal
+    ensure_can_seal()
     key = _keys()[0]
     nonce = secrets.token_bytes(12)
     return MAGIC + _kid(key) + nonce + AESGCM(key).encrypt(nonce, data, MAGIC)
@@ -89,7 +91,8 @@ def unseal(blob: bytes) -> bytes:
                 return AESGCM(key).decrypt(nonce, body, MAGIC)
             except Exception:  # noqa: BLE001  (InvalidTag)
                 raise HTTPException(409, "This file was changed after it was stored: it can't be opened") from None
-    raise HTTPException(409, "This file was stored with a key the server doesn't have (FILES_KEY)")
+    from app.core.fieldcrypt import SealedKeyError
+    raise SealedKeyError()
 
 
 def write(path: str, data: bytes) -> str:

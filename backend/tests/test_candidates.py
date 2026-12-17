@@ -14,6 +14,7 @@ from app.models.messaging import MessageLog
 from app.models.notification import Notification
 from app.services import candidates as svc
 from app.services import messaging
+from signing import company_signs
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.unit
@@ -33,6 +34,7 @@ def setup(db):
 
 def sent(db, hr, c):
     o = svc.make_offer(db, c, hr, "Bring your ID", 7)
+    company_signs(db, o, hr)
     out = svc.send_offer(db, o, hr, "https://hr.example")
     return o, out["link"].rsplit("/", 1)[1], out
 

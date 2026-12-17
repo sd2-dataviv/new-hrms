@@ -118,8 +118,7 @@ def image(pid: int, db: Session = Depends(get_db), current_user: Employee = Depe
     p = svc.get_post(db, current_user, pid)
     if not p.image_stored:
         raise HTTPException(404, "This post has no photo")
-    return filestore.send(svc.image_path(p), media_type=p.image_type or "application/octet-stream",
-                        headers={"Cache-Control": "private, max-age=3600"})
+    return filestore.send(svc.image_path(p), media_type=p.image_type or "application/octet-stream")
 
 
 @router.get("/feed/posts/{pid}/comments")

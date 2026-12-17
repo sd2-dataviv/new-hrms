@@ -102,6 +102,7 @@ const Agreements = lazy(() => import('./pages/Agreements'))
 const AgreementPage = lazy(() => import('./pages/Agreements').then((m) => ({ default: m.AgreementPage })))
 const AgreementWizard = lazy(() => import('./pages/AgreementWizard'))
 const SignLink = lazy(() => import('./pages/SignLink'))
+const LetterToSign = lazy(() => import('./pages/LetterToSign'))   // 48 A5
 // Roadmap 29 D/E: the candidate's public pages (no sign-in)
 const Careers = lazy(() => import('./pages/Careers'))
 const CareersJob = lazy(() => import('./pages/CareersJob'))
@@ -216,6 +217,7 @@ export default function App() {
           <Route path="dashboard" element={<RoleDashboard />} />
           {/* Phase 10 B: what waits for this person (empty for most employees) */}
           <Route path="inbox" element={<Inbox />} />
+          <Route path="letters/:id" element={later(<LetterToSign />)} />
 
           {/* Self-service — an employee sees only their own records here,
               enforced server-side on every request. */}

@@ -1,6 +1,6 @@
 // Forms round: a bad email / phone / PIN code (and a duplicate holiday) is said under its field; nothing is sent.
 import { request } from '@playwright/test'
-import { test, expect, apiAs, API_URL, SIGNATURE, candidateCode } from './fixtures.js'
+import { test, expect, apiAs, API_URL, SIGNATURE, candidateCode, signAndSendOffer } from './fixtures.js'
 import { ENTITY, SITE, tag, newPhone, dayAfter, makePdf, openVacancy, closeVacancy } from './recruit.js'
 
 const TAG = tag()
@@ -319,7 +319,7 @@ test.describe('pre-boarding link', () => {
       location_id: SITE, designation: 'Packer', pay_basis: 'daily', pay_rate: 600, joining_date: d.toISOString().slice(0, 10) } })).json()
     cid = c.id
     const o = await (await admin.post(`/api/candidates/${cid}/offer`, { data: {} })).json()
-    const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
+    const token = (await signAndSendOffer(admin, cid, o.id)).link.split('/').pop()
     const pub = await request.newContext({ baseURL: API_URL })
     await pub.post(`/api/public/offer/${token}/otp`)
     const code = candidateCode(cid)

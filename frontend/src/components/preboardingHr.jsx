@@ -12,10 +12,12 @@ import { errorText, fieldErrors } from '../services/errors'
 import { FieldError, errProps, fmtDay, fmtWhen } from './journeyCommon'
 import { focusFirstError } from '../services/validate'
 import SignaturePad from './SignaturePad'
+import LetterSignatory from './LetterSignatory'
+import EmployeePick from './EmployeePick'
 
 /* Phase 11 C: pre-boarding, HR's side (the joiner fills it in at /join/:token).
  *   <PreboardingCard c />        on /joiners/:id: readiness, the link, each part (check / send back),
- *                                files, background check, the appointment letter (send, countersign)
+ *                                files, background check, the appointment letter (48: the signatory signs, then it goes out)
  *   <PreboardingSettings />      on /joiners: which parts are asked, documents per region, minimum age
  *   copyText, messageText        shared with the offer card (pages/Joiners.jsx)
  * Bank and ID numbers come masked from the server; files come through the api client as blobs. */
@@ -374,20 +376,35 @@ function BgvBox({ c, bgv, readOnly, apply }) {
   const [status, setStatus] = useState(bgv?.status || 'not_started')
   const [note, setNote] = useState(bgv?.note || '')
   const [override, setOverride] = useState(bgv?.override || '')
+  const [owner, setOwner] = useState(bgv?.override_info?.risk_owner_id || '')
+  const [support, setSupport] = useState(bgv?.override_info?.note || '')
+  const [file, setFile] = useState(null)
   const [errors, setErrors] = useState({})
   const [err, setErr] = useState('')
   useEffect(() => {
+    setOwner(bgv?.override_info?.risk_owner_id || '')
+    setSupport(bgv?.override_info?.note || '')
+    setFile(null)
     setStatus(bgv?.status || 'not_started')
     setNote(bgv?.note || '')
     setOverride(bgv?.override || '')
   }, [bgv?.at]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({
-    mutationFn: (body) => api.put(`/api/candidates/${c.id}/bgv`, body).then((r) => r.data),
+    mutationFn: async (body) => {
+      if (file && body.override) {                       // the document first: the override needs it or a note
+        const fd = new FormData()
+        fd.append('file', file)
+        await api.post(`/api/candidates/${c.id}/bgv/file`, fd)
+      }
+      return (await api.put(`/api/candidates/${c.id}/bgv`, body)).data
+    },
     onSuccess: (d) => { apply(d); setErrors({}); setErr(''); toast.success('Background check saved') },
     onError: (e) => {
       const fe = fieldErrors(e)
-      setErrors({ note: fe.note, override: fe.override, status: fe.status })
-      setErr(fe.note || fe.override || fe.status ? '' : errorText(e, 'Could not save the background check'))
+      const shown = { note: fe.note, override: fe.override, status: fe.status, risk_owner_id: fe.risk_owner_id, support_note: fe.support_note }
+      setErrors(shown)
+      focusFirstError()
+      setErr(Object.values(shown).some(Boolean) ? '' : errorText(e, 'Could not save the background check'))
     },
   })
   const submit = (e) => {
@@ -397,9 +414,15 @@ function BgvBox({ c, bgv, readOnly, apply }) {
       document.getElementById('pb-bgv-note')?.focus()
       return
     }
-    setErrors({})
+    const why = status === 'clear' ? null : override.trim() || null
+    const er = {}
+    if (why && why.length < 5) er.override = 'Say why (5 letters or more)'
+    if (why && !owner) er.risk_owner_id = 'Choose the person who owns this risk'
+    if (why && !support.trim() && !file && !bgv?.has_file) er.support_note = 'Add a supporting note, or a document'
+    setErrors(er)
     setErr('')
-    save.mutate({ status, note: note.trim() || null, override: status === 'clear' ? null : override.trim() || null })
+    if (Object.keys(er).length) { focusFirstError(); return }
+    save.mutate({ status, note: note.trim() || null, override: why, ...(why ? { risk_owner_id: Number(owner), support_note: support.trim() || null } : {}) })
   }
   return (
     <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="pb-bgv" aria-labelledby="pb-bgv-title">
@@ -427,15 +450,38 @@ function BgvBox({ c, bgv, readOnly, apply }) {
         </div>
         {status !== 'clear' && (
           <div className="sm:col-span-2">
-            <label htmlFor="pb-bgv-override" className="label">Go ahead anyway because… <span className="font-normal text-slate-400">(optional)</span></label>
+            <label htmlFor="pb-bgv-override" className="label">Go Ahead Without a Clear Check Because… <span className="font-normal text-slate-400">(HR Admin only)</span></label>
             <input id="pb-bgv-override" className="input min-h-11 sm:min-h-0" maxLength={300} value={override} disabled={readOnly}
               placeholder="e.g. Urgent start approved by the plant head; check to follow"
               onChange={(e) => { setOverride(e.target.value); if (errors.override) setErrors((x) => ({ ...x, override: undefined })) }}
               aria-describedby="pb-bgv-override-hint" {...errProps('pb-bgv-override', errors.override)} />
-            <p id="pb-bgv-override-hint" className="text-xs text-slate-500 mt-1">Only if they may join before the check is clear. The reason is kept in the audit log.</p>
+            <p id="pb-bgv-override-hint" className="text-xs text-slate-500 mt-1">The appointment letter waits for a clear check. An override is kept with who and when, and the signatory is told before signing.</p>
             <FieldError id="pb-bgv-override-error" text={errors.override} />
           </div>
         )}
+        {status !== 'clear' && override.trim() && (
+          <>
+            <div>
+              <label htmlFor="pb-bgv-owner" className="label label-req">Risk Owner</label>
+              <EmployeePick id="pb-bgv-owner" value={owner} disabled={readOnly} placeholder="Who answers for this risk…"
+                onChange={(e) => { setOwner(e.target.value); setErrors((x) => ({ ...x, risk_owner_id: undefined })) }} {...errProps('pb-bgv-owner', errors.risk_owner_id)} />
+              <FieldError id="pb-bgv-owner-error" text={errors.risk_owner_id} />
+            </div>
+            <div>
+              <label htmlFor="pb-bgv-support" className="label">Supporting Note</label>
+              <input id="pb-bgv-support" className="input min-h-11 sm:min-h-0" maxLength={500} value={support} disabled={readOnly} placeholder="e.g. Agency's mail of 12 Dec: report due on the 20th"
+                onChange={(e) => { setSupport(e.target.value); setErrors((x) => ({ ...x, support_note: undefined })) }} {...errProps('pb-bgv-support', errors.support_note)} />
+              <FieldError id="pb-bgv-support-error" text={errors.support_note} />
+            </div>
+            {!readOnly && (
+              <div className="sm:col-span-2">
+                <label htmlFor="pb-bgv-file" className="label">Supporting Document <span className="font-normal text-slate-400">{bgv?.has_file ? '(one is saved; choosing another replaces it)' : '(a note or a document is needed)'}</span></label>
+                <input id="pb-bgv-file" type="file" accept="application/pdf,image/jpeg,image/png" className="input" onChange={(e) => { setFile(e.target.files?.[0] || null); setErrors((x) => ({ ...x, support_note: undefined })) }} />
+              </div>
+            )}
+          </>
+        )}
+        {bgv?.override_info && <p className="sm:col-span-2 text-xs text-slate-500" data-testid="pb-bgv-by">Allowed by {bgv.override_info.by_name} on {fmtWhen(bgv.override_info.at)}. Risk owner: {bgv.override_info.risk_owner}.</p>}
       </div>
       <InlineError text={err} testid="pb-bgv-error" />
       {!readOnly && (
@@ -449,16 +495,18 @@ function BgvBox({ c, bgv, readOnly, apply }) {
 
 /* ─────────────────────────────────────────────────────────────── appointment letter */
 
-function AppointmentBox({ c, a, readOnly, apply, refresh }) {
+function AppointmentBox({ c, a, draft, bgvOk, readOnly, apply, refresh }) {
+  const [again, setAgain] = useState(false)
   const [err, setErr] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [signOpen, setSignOpen] = useState(false)
   const [hrDrawing, setHrDrawing] = useState('')
   const [drawErr, setDrawErr] = useState('')
   const send = useMutation({
-    mutationFn: () => api.post(`/api/candidates/${c.id}/appointment`).then((r) => r.data),
+    mutationFn: () => api.post(`/api/candidates/${c.id}/appointment/send`).then((r) => r.data),
     onSuccess: (d) => {
       setErr('')
+      setAgain(false)
       refresh()
       const m = d?.terms?.link_sent
       if (m && !messageOk(m)) toast.error('Letter ready, but the message could not be sent: use "Send the Link Again" to get a link to share')
@@ -498,7 +546,7 @@ function AppointmentBox({ c, a, readOnly, apply, refresh }) {
   }
   const signed = a?.status === 'accepted'
   let status
-  if (!a) status = <>Not sent yet. {first(c)} reads and signs it in their pre-boarding link, with the same code, a drawn signature and their typed name.</>
+  if (!a) status = <>Not sent yet. The company's signatory signs it, then {first(c)} reads and signs it in their pre-boarding link, with the same code, a drawn signature and their typed name.</>
   else if (a.status === 'sent') {
     status = (
       <>
@@ -520,14 +568,23 @@ function AppointmentBox({ c, a, readOnly, apply, refresh }) {
     <div className="rounded-lg border border-slate-200 p-3 space-y-2" role="group" data-testid="pb-appointment" aria-labelledby="pb-appointment-title">
       <h3 id="pb-appointment-title" className="text-sm font-semibold text-slate-900 flex items-center gap-1.5"><FileSignature size={15} className="text-brand-600" aria-hidden="true" /> Appointment Letter</h3>
       <p className="text-sm text-slate-700" data-testid="pb-appointment-status">{status}</p>
+      {!readOnly && !signed && !bgvOk && <p className="text-sm text-amber-800" data-testid="pb-appointment-blocked">The background check comes first: mark it clear, or an HR Admin records an override above.</p>}
+      {!readOnly && !signed && bgvOk && (draft || !a || again) && (
+        <LetterSignatory c={c} letter={again ? null : draft} id="pb-signatory" action={draft && !again ? 'Ask to Sign' : 'Make the Letter'}
+          choose={(sid) => (draft && !again ? api.post(`/api/offers/${draft.id}/signatory`, { signatory_id: sid })
+            : api.post(`/api/candidates/${c.id}/appointment`, { signatory_id: sid }))}
+          onChanged={() => { setErr(''); setAgain(false); refresh() }} />
+      )}
       <InlineError text={err} testid="pb-appointment-error" />
       <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-        {!readOnly && !signed && (
-          <button type="button" className={`${a ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} onClick={() => send.mutate()} disabled={send.isPending}
+        {!readOnly && !signed && draft?.sign?.status === 'signed' && (
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => send.mutate()} disabled={send.isPending}
             data-testid="pb-appointment-send">
-            {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-            {a ? 'Send the Appointment Letter Again' : 'Send Appointment Letter'}
+            {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} Send Appointment Letter
           </button>
+        )}
+        {!readOnly && !signed && (a || draft) && !again && bgvOk && (
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setAgain(true)} data-testid="pb-appointment-again">Make the Letter Again…</button>
         )}
         {signed && a.signed_pdf && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={download} disabled={downloading} data-testid="pb-appointment-pdf">
@@ -653,7 +710,7 @@ export function PreboardingCard({ c }) {
         </ul>
 
         <BgvBox c={c} bgv={d.bgv} readOnly={readOnly} apply={apply} />
-        <AppointmentBox c={c} a={d.appointment} readOnly={readOnly} apply={apply} refresh={refresh} />
+        <AppointmentBox c={c} a={d.appointment} draft={d.appointment_draft} bgvOk={!!d.readiness?.bgv} readOnly={readOnly} apply={apply} refresh={refresh} />
       </>
     )
   }

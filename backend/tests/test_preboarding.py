@@ -10,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image
 
+from app.core.errors import AppError
 from app.models.candidate import Candidate
 from app.models.journey import Journey, JourneyStep, JourneyTemplate
 from app.models.location import Location
@@ -17,8 +18,9 @@ from app.models.messaging import MessageLog
 from app.models.org import LegalEntity
 from app.models.preboarding import CandidateFile
 from app.services import candidates as cands
-from app.services import face_model, journeys
+from app.services import face_model, journeys, signatories
 from app.services import preboarding as svc
+from signing import SIG, signatory
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.unit
@@ -166,16 +168,29 @@ def test_submit_check_send_back_and_ready(db, monkeypatch):
         svc.save_section(db, c, "personal", PERSONAL)                            # verified: locked
     r = svc.readiness(db, c)
     assert r["sections"] and not r["bgv"] and not r["ready"]
-    svc.set_bgv(db, c, "discrepancy", "Old employer not reachable", "Plant head approved", hr)
-    o = svc.send_appointment(db, c, hr, "https://hr.example")
+    sid = signatory(db, c, hr)
+    with pytest.raises(AppError) as e:                                           # 48 B2: the check comes first
+        svc.prepare_appointment(db, c, hr, sid)
+    assert e.value.status_code == 409 and "background check" in e.value.detail
+    with pytest.raises(HTTPException) as e:                                      # a reason alone is not enough
+        svc.set_bgv(db, c, "discrepancy", "Old employer not reachable", "Plant head approved", hr)
+    assert [x["loc"][-1] for x in e.value.detail] == ["risk_owner_id", "support_note"]
+    svc.set_bgv(db, c, "discrepancy", "Old employer not reachable", "Plant head approved", hr, hr.id, "Mail of 3 Dec")
+    o = svc.prepare_appointment(db, c, hr, sid)
+    with pytest.raises(AppError):                                                # not signed by the company yet
+        svc.send_appointment(db, c, hr, "https://hr.example")
+    assert svc.appointment(c) is None and "background check is not clear" in signatories.override_text(db, o)
+    signatories.sign(db, o, hr, cands.drawing_bytes(SIG))
+    svc.send_appointment(db, c, hr, "https://hr.example")
     assert o.kind == "appointment" and cands.current_offer(c) is None            # not the job offer
     l = cands.link(db, db.query(MessageLog).filter_by(candidate_id=c.id, event="appointment_ready")
                    .one().body.rsplit("/", 1)[1], "preboarding")
     with pytest.raises(HTTPException):
         svc.sign_appointment(db, l, "Ravi", None, None)
     svc.sign_appointment(db, l, "Ravi Kumar", "1.2.3.4", "test")
-    assert c.status == "preboarding"                                             # HR still countersigns
-    svc.countersign(db, c, hr)
+    assert o.signature["countersigned_name"] == hr.name                          # the company signed first
+    with pytest.raises(HTTPException):
+        svc.countersign(db, c, hr)
     assert c.status == "ready" and svc.readiness(db, c)["ready"]
     os.remove(os.path.join(cands.OFFERS_DIR, o.pdf_file))
     for f in svc.files(db, c):

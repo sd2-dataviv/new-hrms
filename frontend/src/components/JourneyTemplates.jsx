@@ -38,11 +38,11 @@ const toStep = (s) => ({
   fields: s.config?.fields || [], document_type: s.config?.document_type || '',
   course_id: s.config?.course_id ? String(s.config.course_id) : '', due_days: String(s.config?.due_days ?? 7),
 })
-const blankConditions = () => ({ entity_id: '', location_id: '', department: '', employment_type: [], pay_basis: [], country: [] })
+const blankConditions = () => ({ entity_id: '', location_id: '', department: '', employment_type: [], pay_basis: [], country: [], site_type: '' })
 const toConditions = (c = {}) => ({
   entity_id: asList(c.entity_id)[0] || '', location_id: asList(c.location_id)[0] || '',
   department: asList(c.department).join(', '),
-  employment_type: asList(c.employment_type), pay_basis: asList(c.pay_basis), country: asList(c.country),
+  employment_type: asList(c.employment_type), pay_basis: asList(c.pay_basis), country: asList(c.country), site_type: asList(c.site_type)[0] || '',
 })
 const blankTemplate = (kind = 'onboarding') => ({ name: '', kind, description: '', is_active: true, conditions: blankConditions(), steps: [blankStep()] })
 const toForm = (t) => ({
@@ -73,6 +73,7 @@ function conditionsBody(c) {
   const deps = c.department.split(',').map((x) => x.trim()).filter(Boolean)
   if (deps.length) out.department = deps.length === 1 ? deps[0] : deps
   for (const k of ['employment_type', 'pay_basis', 'country']) if (c[k].length) out[k] = c[k]
+  if (c.site_type) out.site_type = c.site_type
   return out
 }
 
@@ -147,7 +148,7 @@ export function conditionChips(conditions, { labels, sites = [], entities = [] }
     const vals = asList(v)
     const text = k === 'location_id' ? vals.map((x) => sites.find((s) => String(s.id) === x)?.name || `Site ${x}`)
       : k === 'entity_id' ? vals.map((x) => entities.find((s) => String(s.id) === x)?.name || `Company ${x}`)
-        : k === 'department' ? vals : vals.map((x) => choiceLabel(k, x))
+        : k === 'department' ? vals : k === 'site_type' ? vals.map((x) => (x === 'office' ? 'Office' : 'Factory')) : vals.map((x) => choiceLabel(k, x))
     return [k, `${labels.conditions[k] || k}: ${text.join(', ')}`]
   })
 }
@@ -600,6 +601,15 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
             </div>
           )}
         </div>
+        {meta.conditions.includes('site_type') && (
+          <div>
+            <label className="label" htmlFor="tpl-cond-site_type">{labels.conditions.site_type}</label>
+            <select id="tpl-cond-site_type" className="input min-h-11 sm:min-h-0 sm:w-auto" value={c.site_type} onChange={(e) => setCond({ site_type: e.target.value })}>
+              <option value="">Any</option><option value="office">Office</option><option value="factory">Factory</option>
+            </select>
+            <p className="text-xs text-slate-500 mt-1">An office is a site with button punching or fixed monthly pay that is not marked as factory premises.</p>
+          </div>
+        )}
         {['employment_type', 'pay_basis', 'country'].filter((k) => meta.conditions.includes(k)).map((k) => (
           <ChipChoices key={k} id={`tpl-cond-${k}`} label={labels.conditions[k]} options={CHOICES[k]} value={c[k]} onChange={(v) => setCond({ [k]: v })} />
         ))}

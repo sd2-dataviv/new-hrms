@@ -55,17 +55,21 @@ def portal_access_error(employee: Employee) -> str | None:
     return None
 
 
+def another_hr(db: Session, actor: Employee) -> bool:
+    """Someone else in HR (not a read-only auditor) who can decide this person's own requests."""
+    return (db.query(Employee.id)
+            .filter(Employee.role == "admin", Employee.is_active == True, Employee.id != actor.id,  # noqa: E712
+                    (Employee.hr_role.is_(None)) | (Employee.hr_role != "auditor"))
+            .first()) is not None
+
+
 def ensure_hr_not_deciding_own(db: Session, actor: Employee, subject_id: int, what: str) -> None:
     """Go-live Stage 3 (the user's decision): HR's own requests (leave, overtime, corrections, timesheets) are
     decided by another HR person. A company with a single HR Head may decide their own, and it is recorded
     in the audit log. An auditor (read-only) does not count as "another HR person"."""
     if actor.role != "admin" or subject_id != actor.id:
         return
-    other = (db.query(Employee.id)
-             .filter(Employee.role == "admin", Employee.is_active == True, Employee.id != actor.id,  # noqa: E712
-                     (Employee.hr_role.is_(None)) | (Employee.hr_role != "auditor"))
-             .first())
-    if other is not None:
+    if another_hr(db, actor):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail=f"Another HR person decides your own {what}")
     from app.services.audit_service import log_action

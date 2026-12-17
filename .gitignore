@@ -61,3 +61,6 @@ mobile/android/capacitor-cordova-android-plugins/build/
 *.zip
 # a stray Windows reserved name
 **/nul.css
+
+# 48 A1: logs and result files of scripts/test_all.sh
+/test-results/

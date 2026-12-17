@@ -184,20 +184,20 @@ def test_requisition_over_plan_needs_one_extra_level(db, w):
     assert inside.status == "approved" and inside.first_approved_by is None              # normal approval
     over = req(db, w, w.boss, heads=2)
     assert over.over_plan_by == 2 and over.plan_check["committed"] == 3
-    item = [i for i in vac_svc.inbox_items(db, w.hr) if i["id"] == over.id][0]
-    assert "Over plan by 2" in item["subtitle"]
-    vac_svc.requisition_act(db, w.hr, over, "approve")
-    assert over.status == "pending" and over.first_approved_by == w.hr.id
-    view = vac_svc.requisition_view(db, over)
+    view = vac_svc.requisition_view(db, over)                                            # 48 B1: the extra level first
     assert view["waiting_for"] == "Group HR" and view["over_plan_by"] == 2
-    assert not [i for i in vac_svc.inbox_items(db, w.hr) if i["id"] == over.id]         # HR's step is done
-    assert [i["id"] for i in vac_svc.inbox_items(db, w.hr2) if i["kind"] == "requisition"] == [over.id]
+    item, = [i for i in vac_svc.inbox_items(db, w.hr2) if i["id"] == over.id]
+    assert "Over plan by 2" in item["subtitle"] and "Group HR step" in item["subtitle"]
     assert db.query(Notification).filter_by(employee_id=w.hr2.id, title="Requisition over the headcount plan").count() == 1
-    assert db.query(Notification).filter_by(employee_id=w.boss.id, title="Requisition approved").count() == 1  # only `inside`
-    assert err(vac_svc.requisition_act, db, w.hr, over, "approve").status_code == 403    # someone else
     assert err(vac_svc.requisition_act, db, w.gulf_hr, over, "approve").status_code == 403
     vac_svc.requisition_act(db, w.hr2, over, "approve")
-    assert over.status == "approved" and over.decided_by == w.hr2.id
+    assert over.status == "pending" and over.head_approved_by == w.hr2.id
+    assert vac_svc.requisition_view(db, over)["waiting_for"] == "HR"
+    assert db.query(Notification).filter_by(employee_id=w.boss.id, title="Requisition approved").count() == 1  # only `inside`
+    assert err(vac_svc.requisition_act, db, w.hr2, over, "approve").status_code == 403   # another HR person
+    assert [i["id"] for i in vac_svc.inbox_items(db, w.hr) if i["kind"] == "requisition"] == [over.id]
+    vac_svc.requisition_act(db, w.hr, over, "approve")                                   # HR is final
+    assert over.status == "approved" and over.decided_by == w.hr.id
     part = req(db, w, w.boss, heads=1, desig="Fitter")                                   # no line for fitters
     assert part.over_plan_by == 1 and part.plan_check["line_id"] is None
 
@@ -207,7 +207,7 @@ def test_over_plan_extra_level_can_be_finance_people(db, w):
     approved_plan(db, w, [welder_line(w, heads=1)])
     r = req(db, w, w.boss, heads=3)
     assert r.over_plan_by == 2
-    vac_svc.requisition_act(db, w.hr, r, "approve")
+    assert err(vac_svc.requisition_act, db, w.hr, r, "approve").status_code == 403       # Finance first
     assert manpower.can_decide_over_plan(db, w.fin, r) and not manpower.can_decide_over_plan(db, w.hr2, r)
     assert err(vac_svc.requisition_act, db, w.fin, r, "reject").status_code == 422
     vac_svc.requisition_act(db, w.fin, r, "reject", "No budget this year")
@@ -439,3 +439,43 @@ def test_the_import_address_reaches_the_import(db):
     scope = {"type": "http", "method": "POST", "path": path, "root_path": ""}
     first = next(r for r in router.routes if r.matches(scope)[0] == Match.FULL)
     assert first.endpoint.__name__ == "import_plan"
+
+
+# ─────────────────────────────────────────────── 48 B1: the managers above, the business head, HR last
+
+def test_the_managers_above_see_comment_and_recommend(db, w):
+    from app.routers import recruit as R
+    cto = make_employee(db, "Cto", role="manager")
+    other = make_employee(db, "Other", role="manager")
+    lead = make_employee(db, "Lead", role="manager")
+    w.boss.reporting_manager_id, lead.reporting_manager_id = cto.id, w.boss.id
+    db.commit()
+    r = req(db, w, lead)
+    seen = lambda who: [x["id"] for x in R.list_requisitions(None, False, db, who)]  # noqa: E731
+    assert seen(cto) == seen(w.boss) == seen(lead) == [r.id] and seen(other) == []
+    assert err(R.get_requisition, r.id, db, other).status_code == 404
+    view = R.get_requisition(r.id, db, cto)
+    assert view["can_decide"] is False and view["can_recommend"] is True
+    for action in ("approve", "reject", "cancel"):
+        assert err(R.act_requisition, r.id, action, None, db, cto).status_code == 403
+    say = lambda who, **kw: R.comment_requisition(r.id, R.ReqCommentIn(**kw), db, who)  # noqa: E731
+    assert err(say, w.boss, kind="not_recommend").status_code == 422
+    say(w.boss, kind="comment", text="Two lines start in June")
+    out = say(cto, kind="recommend")["comments"]
+    assert [(c["by"], c["kind"]) for c in out] == [("Boss", "comment"), ("Cto", "recommend")] and r.status == "pending"
+    assert err(say, lead, kind="recommend").status_code == 409                           # their own
+    assert R.get_requisition(r.id, db, w.hr)["can_decide"] is True
+    draft = vac_svc.requisition_save(db, lead, {"location_id": w.ho.id, "designation": "Fitter"})
+    assert draft.id not in seen(cto)                                                     # not sent yet
+
+
+def test_a_company_may_ask_the_business_head_on_every_requisition(db, w):
+    manpower.save_settings(db, {"over_plan": {"name": "Business Head", "who": "people", "people": [w.fin.id]},
+                                "every_requisition": True})
+    r = req(db, w, w.boss)
+    assert not r.over_plan_by and vac_svc.requisition_view(db, r)["waiting_for"] == "Business Head"
+    assert err(vac_svc.requisition_act, db, w.hr, r, "approve").status_code == 403
+    vac_svc.requisition_act(db, w.fin, r, "approve")
+    assert r.status == "pending"
+    vac_svc.requisition_act(db, w.hr, r, "approve")
+    assert r.status == "approved" and r.decided_by == w.hr.id

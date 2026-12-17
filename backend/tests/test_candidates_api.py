@@ -13,7 +13,7 @@ from datetime import date, timedelta
 import pytest
 
 from conftest import auth, outbox_code
-from signing import SIG  # noqa: E402  28 O: a drawn signature
+from signing import SIG, offer_signed_http  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
 
@@ -83,6 +83,9 @@ def test_the_offer_from_letter_to_signed_pdf(client, hr):
     assert o.status_code == 201 and o.json()["status"] == "draft"
     prev = client.get(f"/api/offers/{o.json()['id']}/preview", headers=h).json()
     assert "650 per day" in prev["html"] and c["name"] in prev["html"]
+    early = client.post(f"/api/offers/{o.json()['id']}/send", headers=h)       # 48 A5: the company signs first
+    assert early.status_code == 409
+    offer_signed_http(client, h, c["id"], o.json()["id"])
     s = client.post(f"/api/offers/{o.json()['id']}/send", headers={**h, "Origin": "https://hr.example"})
     assert s.status_code == 200, s.text
     sent = s.json()
@@ -123,6 +126,7 @@ def test_a_changed_offer_replaces_the_old_link(client, hr):
     h = hr["h"]
     c = add(client, hr)
     o = client.post(f"/api/candidates/{c['id']}/offer", headers=h, json={}).json()
+    offer_signed_http(client, h, c["id"], o["id"])
     token = client.post(f"/api/offers/{o['id']}/send", headers=h).json()["link"].rsplit("/", 1)[1]
     changed = client.put(f"/api/candidates/{c['id']}", headers=h, json={"pay_rate": 700})
     assert changed.json()["offer_withdrawn"] is True and changed.json()["status"] == "selected"
@@ -130,6 +134,7 @@ def test_a_changed_offer_replaces_the_old_link(client, hr):
     assert gone.status_code == 410 and "withdrawn" in gone.json()["detail"]
     o2 = client.post(f"/api/candidates/{c['id']}/offer", headers=h, json={}).json()
     assert o2["version"] == 2 and o2["terms"]["pay_rate"] == 700
+    offer_signed_http(client, h, c["id"], o2["id"])
     t2 = client.post(f"/api/offers/{o2['id']}/send", headers=h).json()["link"].rsplit("/", 1)[1]
     client.post(f"/api/public/offer/{t2}/otp")
     sess = {"X-Link-Session": client.post(f"/api/public/offer/{t2}/verify",
@@ -165,6 +170,7 @@ def test_an_intern_joiner_and_an_intern_offered_a_job(client, hr):
               monthly_salary=26000, pay_rate=None, rejoin_of_id=me["id"])
     assert job["converting"] is True
     o2 = client.post(f"/api/candidates/{job['id']}/offer", headers=h, json={}).json()
+    offer_signed_http(client, h, job["id"], o2["id"])
     token = client.post(f"/api/offers/{o2['id']}/send", headers=h).json()["link"].rsplit("/", 1)[1]
     client.post(f"/api/public/offer/{token}/otp")
     s = {"X-Link-Session": client.post(f"/api/public/offer/{token}/verify",

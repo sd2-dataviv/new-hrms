@@ -148,7 +148,7 @@ function PlanHint({ v }) {
   const c = q.data
   if (!ready || !c) return null
   return c.over_by > 0
-    ? <p className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2" data-testid="req-plan-hint">Over plan by {c.over_by}: the headcount plan (FY {c.fy_label}) has {c.planned} for {c.month}, {c.committed} already there or coming. It will need one extra approval.</p>
+    ? <p className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2" data-testid="req-plan-hint">Over plan by {c.over_by}: the headcount plan (FY {c.fy_label}) has {c.planned} for {c.month}, {c.committed} already there or coming. The business head approves it before HR.</p>
     : <p className="text-sm rounded-lg bg-emerald-50 text-emerald-900 px-3 py-2" data-testid="req-plan-hint">Inside the headcount plan (FY {c.fy_label}): room for {c.room}.</p>
 }
 
@@ -259,6 +259,46 @@ function MakeVacancy({ req, onClose }) {
   )
 }
 
+/* 48 B1: the managers above can see it, comment and recommend; HR decides */
+const SAID = { comment: ['Comment', 'slate'], recommend: ['Recommended', 'green'], not_recommend: ['Not Recommended', 'red'] }
+function Comments({ r, readOnly }) {
+  const qc = useQueryClient()
+  const id = `rqc-${r.id}`
+  const [text, setText] = useState('')
+  const [err, setErr] = useState('')
+  const send = useMutation({
+    mutationFn: (kind) => api.post(`/api/recruit/requisitions/${r.id}/comments`, { kind, text: text.trim() || null }).then((x) => x.data),
+    onSuccess: () => { setText(''); setErr(''); qc.invalidateQueries({ queryKey: ['hiring'] }) },
+    onError: (e) => { const x = splitErrors(e, ['text'], 'Could not save it'); setErr(x.fields.text || x.text); focusFirstError() },
+  })
+  const go = (kind) => {
+    if (kind !== 'recommend' && text.trim().length < 2) { setErr(kind === 'comment' ? 'Write your comment' : "Say why you don't recommend it"); document.getElementById(id)?.focus(); return }
+    send.mutate(kind)
+  }
+  if (readOnly && !r.comments?.length) return null
+  return (
+    <div className="pt-2 space-y-2" data-testid="req-comments">
+      {r.comments?.length > 0 && (
+        <ul className="space-y-1">
+          {r.comments.map((c) => <li key={c.id} className="[overflow-wrap:anywhere]"><Badge tone={SAID[c.kind]?.[1]}>{SAID[c.kind]?.[0] || c.kind}</Badge> <b className="font-medium">{c.by}</b>{c.text ? `: ${c.text}` : ''} <span className="text-xs text-slate-500">{fmtDay(c.at)}</span></li>)}
+        </ul>
+      )}
+      {!readOnly && (
+        <div className="max-w-xl space-y-2">
+          <label className="label" htmlFor={id}>{r.can_recommend ? 'Your Comment or Recommendation' : 'Comment'}</label>
+          <input id={id} className="input" maxLength={500} value={text} onChange={(e) => { setText(e.target.value); setErr('') }} {...errProps(id, err)} data-testid="req-comment-text" />
+          {err && <p id={`${id}-error`} className="field-error" role="alert">{err}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary text-xs" disabled={send.isPending} onClick={() => go('comment')} data-testid="req-comment">Comment</button>
+            {r.can_recommend && <button type="button" className="btn-secondary text-xs" disabled={send.isPending} onClick={() => go('recommend')} data-testid="req-recommend"><Check size={13} /> Recommend</button>}
+            {r.can_recommend && <button type="button" className="btn-secondary text-xs" disabled={send.isPending} onClick={() => go('not_recommend')} data-testid="req-not-recommend"><X size={13} /> Don't Recommend</button>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Requisitions() {
   const { user } = useAuth()
   const hr = user?.role === 'admin'
@@ -321,7 +361,7 @@ export default function Requisitions() {
                     <td className="px-3 py-2 text-slate-600">{r.raised_by_name || '—'}</td>
                     <td className="px-3 py-2"><StatusBadge status={r.status} testid="req-status" />
                       {r.over_plan_by > 0 && <span className="block mt-0.5"><Badge tone="red" testid="req-over-plan">Over plan by {r.over_plan_by}</Badge></span>}
-                      {r.status === 'pending' && r.first_approved_by && r.waiting_for && <span className="block text-xs text-slate-500 mt-0.5">waiting for {r.waiting_for}</span>}
+                      {r.status === 'pending' && r.waiting_for && <span className="block text-xs text-slate-500 mt-0.5">waiting for {r.waiting_for}</span>}
                       {r.vacancy && <Link to={`/hiring/vacancies/${r.vacancy.id}`} className="block text-xs text-brand-700 underline mt-0.5">{r.vacancy.code}</Link>}</td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap justify-end gap-1.5">
@@ -347,9 +387,11 @@ export default function Requisitions() {
                         {r.plan_check && <p data-testid="req-plan-check"><span className="text-slate-500">Headcount plan:</span> FY {r.plan_check.fy_label} v{r.plan_check.version}, {r.plan_check.month}: {r.plan_check.planned} planned, {r.plan_check.committed} already there or coming{r.over_plan_by > 0 ? `, over by ${r.over_plan_by}` : ', inside the plan'}</p>}
                         {!r.plan_check && r.reason === 'replacement' && r.status !== 'draft' && <p className="text-slate-500">A replacement: not counted against the headcount plan.</p>}
                         {r.first_approved_by_name && <p><span className="text-slate-500">HR approved:</span> {r.first_approved_by_name} {r.first_approved_at ? `on ${fmtDay(r.first_approved_at)}` : ''}</p>}
+                        {r.head_approved_by_name && <p><span className="text-slate-500">Business head approved:</span> {r.head_approved_by_name} {r.head_approved_at ? `on ${fmtDay(r.head_approved_at)}` : ''}</p>}
                         {r.decided_by_name && <p><span className="text-slate-500">Decided by</span> {r.decided_by_name} {r.decided_at ? `on ${fmtDay(r.decided_at)}` : ''}</p>}
                         {r.decision_note && <p><span className="text-slate-500">Note:</span> {r.decision_note}</p>}
                         <p className="text-xs text-slate-400">Raised {fmtDay(r.created_at)}</p>
+                        {r.status !== 'draft' && <Comments r={r} readOnly={['cancelled', 'rejected'].includes(r.status)} />}
                       </td>
                     </tr>
                   ),

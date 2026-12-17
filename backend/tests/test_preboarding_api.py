@@ -17,7 +17,7 @@ import pytest
 from PIL import Image
 
 from conftest import auth, outbox_code
-from signing import SIG  # noqa: E402  28 O: a drawn signature
+from signing import SIG, appointment_sent_http, offer_signed_http  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
 STUB = os.environ.get("FACE_STUB_URL", "http://localhost:9031")
@@ -60,6 +60,7 @@ def accepted_joiner(client, hr):
             "monthly_salary": 24000, "joining_date": str(date.today() + timedelta(days=9))}
     c = client.post("/api/candidates", headers=hr["h"], json=body).json()
     o = client.post(f"/api/candidates/{c['id']}/offer", headers=hr["h"], json={}).json()
+    offer_signed_http(client, hr["h"], c["id"], o["id"])
     token = client.post(f"/api/offers/{o['id']}/send", headers=hr["h"]).json()["link"].rsplit("/", 1)[1]
     client.post(f"/api/public/offer/{token}/otp")
     code = outbox_code("candidate_otp", c["id"])
@@ -161,9 +162,7 @@ def test_from_submitted_to_ready(client, hr, alice_token):
     assert client.put(f"/api/candidates/{c['id']}/bgv", headers=h, json={"status": "discrepancy"}).status_code == 422
     r = client.put(f"/api/candidates/{c['id']}/bgv", headers=h, json={"status": "clear", "note": "Police + previous employer"})
     assert r.json()["readiness"]["bgv"] and not r.json()["readiness"]["ready"]
-    a = client.post(f"/api/candidates/{c['id']}/appointment", headers=h)
-    assert a.status_code == 201 and a.json()["kind"] == "appointment"
-    assert client.post(f"/api/candidates/{c['id']}/appointment/countersign", headers=h).status_code == 409   # not signed yet
+    appointment_sent_http(client, h, c["id"])
     letter = client.get(f"{pub}/appointment", headers=s)
     if letter.status_code == 401:                                              # the new link needs its own code
         pub, s = open_join(client, hr, c)
@@ -171,7 +170,7 @@ def test_from_submitted_to_ready(client, hr, alice_token):
     assert letter.status_code == 200 and letter.json()["pages"] >= 1 and "html" not in letter.json()   # 28 O
     assert client.post(f"{pub}/appointment/accept", headers=s, json={"full_name": "Kiran", "drawing": SIG}).status_code == 422
     assert client.post(f"{pub}/appointment/accept", headers=s, json={"full_name": c["name"], "drawing": SIG}).status_code == 200
-    done = client.post(f"/api/candidates/{c['id']}/appointment/countersign", headers=h).json()
+    done = client.get(f"/api/candidates/{c['id']}/preboarding", headers=h).json()   # the company signed before it went out
     assert done["readiness"]["ready"] and done["status"] == "ready"
     assert client.get(f"/api/candidates/{c['id']}", headers=h).json()["status"] == "ready"
     j = client.get(f"/api/journeys?q={TAG}&status=all", headers=h).json()

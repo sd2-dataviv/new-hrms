@@ -1,11 +1,11 @@
 // Phase 11 C: after accepting the offer, the joiner fills in pre-boarding on a phone
 // (details with field checks, bank, IDs, nominees, documents, 3 face photos with the
 // fake camera, consent) and sends it; HR checks every part, clears the BGV and sends
-// the appointment letter; the joiner signs it; HR countersigns -> "Ready to join".
+// the appointment letter, signed for the company first; the joiner signs it -> "Ready to join".
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { request } from '@playwright/test'
-import { test, expect, apiAs, FACE_STUB_URL, SIGNATURE, drawSignature, candidateCode } from './fixtures.js'
+import { test, expect, apiAs, FACE_STUB_URL, SIGNATURE, drawSignature, candidateCode, signatoryFor, signAndSendOffer } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Lata ${TAG} More`
@@ -34,7 +34,7 @@ test.beforeAll(async () => {
     location_id: site.id, designation: 'Packer', pay_basis: 'daily', pay_rate: 600, joining_date: d.toISOString().slice(0, 10) } })).json()
   cid = c.id
   const o = await (await admin.post(`/api/candidates/${cid}/offer`, { data: {} })).json()
-  const token = (await (await admin.post(`/api/offers/${o.id}/send`)).json()).link.split('/').pop()
+  const token = (await signAndSendOffer(admin, cid, o.id)).link.split('/').pop()
   const pub = await request.newContext({ baseURL: process.env.E2E_API_URL || 'http://127.0.0.1:8051' })
   await pub.post(`/api/public/offer/${token}/otp`)
   const code = candidateCode(cid)
@@ -132,11 +132,25 @@ test('HR checks it all, clears the BGV and sends the appointment letter', async 
   await page.locator('#pb-bgv-note').fill('Police verification done')
   await page.getByTestId('pb-bgv-save').click()
   await expect(page.getByTestId('pb-ready-bgv')).toBeVisible()
+  // 48 A5: the authorised signatory signs before the letter can go
+  await expect(page.getByTestId('pb-appointment-send')).toHaveCount(0)
+  await signatoryFor(admin, cid)
+  await page.reload()
+  await page.locator('#pb-signatory-pick').selectOption({ index: 1 })
+  await page.getByTestId('pb-signatory-ask').click()
+  await page.getByTestId('pb-signatory-waiting').getByRole('link', { name: 'Read and Sign' }).click()
+  await expect(page.getByTestId('letter-frame')).toBeVisible()
+  await page.getByTestId('letter-sign').click()
+  await expect(page.locator('#letter-signature-error')).toContainText('Sign in the box')
+  await drawSignature(page)
+  await page.getByTestId('letter-sign').click()
+  await expect(page.getByTestId('letter-done')).toContainText('You signed this letter')
+  await page.goto(`/joiners/${cid}`)
   await page.getByTestId('pb-appointment-send').click()
   await expect(page.getByTestId('pb-appointment-status')).toContainText(/sent/i)
 })
 
-test('the joiner signs the appointment letter; HR countersigns; ready to join', async ({ browser, page, loginAs }) => {
+test('the joiner signs the appointment letter and is ready to join', async ({ browser, page, loginAs }) => {
   const { ctx, page: p } = await phone(browser)
   await expect(p.getByTestId('join-appointment-banner')).toBeVisible()
   await p.getByTestId('join-appointment-open').click()
@@ -151,9 +165,7 @@ test('the joiner signs the appointment letter; HR countersigns; ready to join', 
   await ctx.close()
 
   await loginAs('admin', `/joiners/${cid}`)
-  await page.getByTestId('pb-countersign').click()
-  await drawSignature(page)
-  await page.getByTestId('pb-countersign-confirm').click()
+  await expect(page.getByTestId('pb-countersign')).toHaveCount(0)
   await expect(page.getByTestId('pb-ready')).toBeVisible()
   expect((await (await admin.get(`/api/candidates/${cid}`)).json()).status).toBe('ready')
 })

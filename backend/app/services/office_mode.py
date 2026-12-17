@@ -3,6 +3,7 @@
   pay_mode_of(entity)          "attendance" (default: a day without a punch is absent, no pay)
                                or "fixed" (every working day paid unless unpaid leave / HR marks it)
   go_live_of(entity)           the day the company started using HR Manager (None: not set)
+  site_type(loc, entity)       "office" or "factory", for journey template conditions
   for_employee(db, emp)        (pay_mode, go_live) of the person's company, cached per session
   follow_weekend(db, e, old)   a new weekend: the company's shifts still on the old one take it
   no_punch_week(db, today)     Mondays: managers get last week's "No Punch" days of fixed-salary staff
@@ -25,6 +26,14 @@ _CACHE_KEY = "office_mode_cache"
 def pay_mode_of(e) -> str:
     v = ((e.rules or {}).get("pay_mode") if e is not None else None) or "attendance"
     return v if v in PAY_MODES else "attendance"
+
+
+def site_type(loc, ent) -> str | None:
+    """48 B6: an office only with a sign of it (button punch or fixed pay): old factory sites were never marked."""
+    if loc is None:
+        return None
+    office = not loc.is_factory and (loc.punch_method in ("button", "both") or pay_mode_of(ent) == "fixed")
+    return "office" if office else "factory"
 
 
 def go_live_of(e) -> date | None:

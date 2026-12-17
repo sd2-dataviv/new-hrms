@@ -37,6 +37,8 @@ class Preboarding(Base):
     bgv_note      = Column(String(500), nullable=True)
     bgv_file      = Column(String(200), nullable=True)
     bgv_override  = Column(String(300), nullable=True)               # HR's reason to go ahead without "clear"
+    # 48 B2: {by, by_name, at, risk_owner_id, risk_owner, note, file, file_name}
+    bgv_override_info = Column(JSON, nullable=True)
     bgv_by        = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     bgv_at        = Column(DateTime, nullable=True)
     ready_at      = Column(DateTime, nullable=True)

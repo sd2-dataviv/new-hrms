@@ -27,9 +27,10 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                 ("/api/preboarding", "/api/probation", "/api/job-changes", "/api/exits", "/api/internships",
                  "/api/manpower", "/api/journeys")),
     "attendance": ("Attendance", "Attendance, punches, corrections, shifts, roster, timesheets, overtime, "
-                   "TimeGuard, devices, kiosks, face, field and GPS, shop floor",
+                   "TimeGuard, devices, kiosks, face, field and GPS, shop floor, AI agents",
                    ("/api/attendance", "/api/shifts", "/api/timesheets", "/api/overtime", "/api/timeguard",
-                    "/api/devices", "/api/kiosks", "/api/face", "/api/field", "/api/shopfloor", "/api/factory")),
+                    "/api/devices", "/api/kiosks", "/api/face", "/api/field", "/api/shopfloor", "/api/factory",
+                    "/api/agents")),
     "leave": ("Leave and holidays", "Leave approvals and balances, holidays, leave policy",
               ("/api/leaves", "/api/holidays")),
     "payroll": ("Payroll", "Payroll runs, salary, structures, grades, revisions, holds, inputs, off-cycle, "
@@ -88,7 +89,7 @@ _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"
                         r"|llm/query(/stream)?|recruit/pool/search|benchmarks/offer-check"
                         r"|compliance/settlements/preview)$")
 # a POST that reads and hands over a file (a report export)
-_FILE_POST = re.compile(r"^/api/report-builder/(run|builtin/[^/]+/run)$")
+_FILE_POST = re.compile(r"^/api/(report-builder/(run|builtin/[^/]+/run)|compliance/draft-report)$")
 # a GET that hands over a file (the same rule the export log uses)
 _FILE = re.compile(r"(\.(xlsx|xls|csv|pdf|txt|zip|sif|json)$)|-sif$|/(export|download|file|files|proof|preboarding)(/|$)")
 _SAFE = frozenset({"GET", "HEAD", "OPTIONS"})

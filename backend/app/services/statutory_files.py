@@ -12,7 +12,7 @@ scoped HR see only their people (org_scope applies to every query here).
 """
 import calendar
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy.orm import Session, joinedload
 
@@ -131,6 +131,80 @@ def esic_sheet(rows: list[Row]) -> tuple[list[str], list[list]]:
         reason = "2" if left else ("" if days else "1")                  # 2 left service; 1 on leave
         data.append([r.stat.esic_ip, r.employee.name, days, _r(wages), reason, lwd.strftime("%d/%m/%Y") if left else ""])
     return headers, data
+
+
+# ─────────────────────────────────────────────────────────────── 48 A3: the draft report and its exceptions
+
+def keep_exceptions(db: Session, file: str, year: int, month: int, left: list[dict], reason: str, by: int) -> None:
+    """One row a person, file and month: the latest reason and who gave it."""
+    from app.models.compliance import StatutoryException as E
+    rows = {e.employee_id: e for e in db.query(E).filter(E.file == file, E.year == year, E.month == month)}
+    for x in left:
+        e = rows.get(x["employee_id"])
+        if e is None:
+            e = E(file=file, year=year, month=month, employee_id=x["employee_id"])
+            db.add(e)
+        e.amount, e.reason, e.created_by, e.created_at, e.resolved_at = x["amount"], reason, by, datetime.utcnow(), None
+    db.commit()
+
+
+def exceptions(db: Session, year: int | None = None, month: int | None = None, open_only: bool = False) -> list[dict]:
+    """The exceptions, newest first; one is resolved once the person has the number."""
+    from app.models.compliance import EmployeeStatutory
+    from app.models.compliance import StatutoryException as E
+    q = db.query(E)
+    if year:
+        q = q.filter(E.year == year)
+    if month:
+        q = q.filter(E.month == month)
+    rows = q.order_by(E.year.desc(), E.month.desc(), E.id.desc()).limit(1000).all()
+    ids = {e.employee_id for e in rows}
+    stat = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id.in_(ids or [-1]))}
+    changed = False
+    for e in rows:
+        s = stat.get(e.employee_id)
+        has = bool(s and (s.uan if e.file == "pf_ecr" else s.esic_ip))
+        if has != bool(e.resolved_at):
+            e.resolved_at, changed = (datetime.utcnow() if has else None), True
+    if changed:
+        db.commit()
+    from app.models.employee import Employee
+    by = dict(db.query(Employee.id, Employee.name).execution_options(skip_scope=True)
+              .filter(Employee.id.in_({e.created_by for e in rows if e.created_by} or [-1])).all())
+    return [{"id": e.id, "file": e.file, "year": e.year, "month": e.month, "employee_id": e.employee_id,
+             "name": e.employee.name if e.employee else None, "amount": e.amount, "reason": e.reason,
+             "by": by.get(e.created_by), "at": e.created_at.isoformat(),
+             "status": "resolved" if e.resolved_at else "open",
+             "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None}
+            for e in rows if not (open_only and e.resolved_at)]
+
+
+def draft_pdf(rows: list[Row], file: str, year: int, month: int, left: list[dict], reason: str, by: str) -> bytes:
+    """The month's PF / ESI people as a PDF, headed as a draft that is not for the portal."""
+    import html
+
+    from app.services.document_service import html_to_pdf
+    pf = file == "pf_ecr"
+    number, field = ("UAN", "employee_pf") if pf else ("ESIC IP Number", "esi")
+    ok, missing = (pf_rows if pf else esi_rows)(rows)
+    e, gone = html.escape, {x["employee_id"] for x in left}
+
+    def line(r: Row) -> str:
+        no = (r.stat.uan if pf else r.stat.esic_ip) if r.stat else None
+        paid = sum(float(getattr(x, field) or 0) for x in r.records)
+        style = " style='background-color:#fef3c7'" if r.employee.id in gone else ""
+        return (f"<tr{style}><td>{e(r.employee.name)}</td><td>{e(no) if no else '<b>MISSING</b>'}</td>"
+                f"<td align='right'>{paid:,.2f}</td></tr>")
+    doc = ("<html><head><style>@page {size: a4; margin: 2cm;} body {font-family: Helvetica; font-size: 9.5pt;} "
+           "td, th {padding: 3pt; border: 0.5pt solid #cbd5e1;} th {text-align: left; background-color: #f1f5f9;}"
+           "</style></head><body>"
+           f"<h2>{'PF' if pf else 'ESIC'} Draft / Exception Report: {date(year, month, 1):%B %Y}</h2>"
+           f"<p><b>Draft. Not for submission to {'EPFO' if pf else 'ESIC'}.</b> {len(missing)} of {len(ok) + len(missing)} "
+           f"people have no {number}. The file for the portal can be made only when everyone has one.</p>"
+           f"<p>Reason: {e(reason)}<br/>Prepared by {e(by)} on {datetime.utcnow():%d %b %Y %H:%M} UTC</p>"
+           f"<table><tr><th>Name</th><th>{number}</th><th>{'Employee PF' if pf else 'ESI'} (INR)</th></tr>"
+           + "".join(line(r) for r in [*missing, *ok]) + "</table></body></html>")
+    return html_to_pdf(doc)
 
 
 def pays_by_bank(r: Row) -> bool:

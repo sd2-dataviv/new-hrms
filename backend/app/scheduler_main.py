@@ -44,6 +44,8 @@ def main() -> None:
     signal.signal(signal.SIGINT, _on_signal)
 
     print("[SCHEDULER] Dedicated scheduler process starting")
+    from app.services import key_check          # 48 A2
+    key_check.run()
     sched.start_scheduler(force=True)
     try:
         while not stop.is_set():

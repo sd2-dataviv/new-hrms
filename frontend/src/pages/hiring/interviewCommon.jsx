@@ -1,10 +1,11 @@
 /* Roadmap 29 E: shared bits of interviews (badges, rounds, slot picker) and the HR dialogs. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, MapPin, Phone, Video, CalendarPlus, UserCheck, ExternalLink } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { useAuth } from '../../context/AuthContext'
 import { Modal } from '../../components/salaryCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import { usePeople, todayIso } from '../../components/journeyCommon'
@@ -321,7 +322,7 @@ export function StatusDialog({ iv, status, onClose }) {
   )
 }
 
-const SELECT_FIELDS = ['location_id', 'joining_date', 'pay_basis', 'monthly_salary', 'pay_rate', 'ctc_annual', 'shift_id', 'reporting_manager_id',
+const SELECT_FIELDS = ['location_id', 'joining_date', 'pay_basis', 'monthly_salary', 'pay_rate', 'salary_structure_id', 'ctc_annual', 'shift_id', 'reporting_manager_id',
   'designation', 'employment_type', 'internship_end', 'internship_track', 'notes', 'phone']
 const RATE_BASES = ['daily', 'hourly', 'piece']
 // SelectIn limits plus candidates._check_pay / _check_intern
@@ -329,12 +330,12 @@ function selectRules(c) {
   const rate = RATE_BASES.includes(c.pay_basis)
   const pay = c.pay_basis === 'unpaid' ? {} : rate
     ? { pay_rate: { required: ['daily', 'hourly'].includes(c.pay_basis), requiredText: 'Enter the rate', number: true, minNum: 0, maxNum: 1_000_000 } }
+    : c.pay_basis === 'monthly' && c.salary_structure_id ? { ctc_annual: { required: true, requiredText: 'Enter the CTC a year', number: true, minNum: 1, maxNum: 1_000_000_000 } }
     : { monthly_salary: { required: true, requiredText: 'Enter the monthly amount', number: true, minNum: 0, maxNum: 10_000_000 } }
   return {
     joining_date: { required: true, requiredText: 'Pick the joining date', minDate: todayIso(), minDateText: 'Choose today or a later day', maxDate: isoDaysFromToday(366), maxDateText: 'Choose a day within the next year' },
     designation: { min: 2, max: 100 },
     ...pay,
-    ctc_annual: { number: true, minNum: 0, maxNum: 1_000_000_000 },
     notes: { max: 2000 },
     ...(c.employment_type === 'intern' ? { internship_end: { required: true, requiredText: "Pick the internship's last day", after: [c.joining_date, 'The last day must be after the joining day'] } } : {}),
   }
@@ -355,9 +356,21 @@ export function SelectDialog({ app, onClose }) {
   const cur = v || (d ? {
     location_id: d.location_id || '', joining_date: '', employment_type: EMPLOYMENT[d.employment_type] && d.employment_type !== 'seasonal' ? d.employment_type : 'full_time',
     pay_basis: d.pay_basis === 'daily' ? 'daily' : 'monthly', monthly_salary: d.pay_basis === 'monthly' ? (d.pay_target ?? '') : '', pay_rate: d.pay_basis === 'daily' ? (d.pay_target ?? '') : '',
-    ctc_annual: '', shift_id: d.shift_id || '', reporting_manager_id: d.hiring_manager_id || '', designation: d.designation || '', internship_end: '', internship_track: 'intern', notes: '', tell: false,
+    salary_structure_id: '', ctc_annual: '', shift_id: d.shift_id || '', reporting_manager_id: d.hiring_manager_id || '', designation: d.designation || '', internship_end: '', internship_track: 'intern', notes: '', tell: false,
   } : null)
   const set = (k) => (e) => { const val = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setV({ ...cur, [k]: val }); setErrs((x) => ({ ...x, [k]: '' })); setErr('') }
+  const { can } = useAuth()
+  const payHr = can('payroll.compute')
+  const structures = useQuery({ queryKey: ['salary-structures', false], queryFn: () => api.get('/api/salary/structures').then((r) => r.data), enabled: payHr, staleTime: 60_000 })
+  const siteEntity = (sites.data || []).find((s) => String(s.id) === String(cur?.location_id))?.entity_id ?? null
+  const onStructure = cur?.pay_basis === 'monthly' && !!cur?.salary_structure_id
+  const [ctcAsked, setCtcAsked] = useState('')
+  const ctcTyped = onStructure ? cur.ctc_annual : ''
+  useEffect(() => { const h = setTimeout(() => setCtcAsked(ctcTyped), 400); return () => clearTimeout(h) }, [ctcTyped])
+  const ctcPreview = useQuery({
+    queryKey: ['jn-ctc-preview', cur?.salary_structure_id, ctcAsked, siteEntity], enabled: onStructure && Number(ctcAsked) > 0, retry: false, staleTime: 30_000,
+    queryFn: () => api.post('/api/salary/calculator', { structure_id: Number(cur.salary_structure_id), ctc_annual: Number(ctcAsked), entity_id: siteEntity }).then((r) => r.data),
+  })
   const close = () => (done || confirmDiscard(v !== null)) && onClose()
   const submit = (e) => {
     e.preventDefault()
@@ -370,7 +383,8 @@ export function SelectDialog({ app, onClose }) {
       const rate = RATE_BASES.includes(cur.pay_basis)
       return api.post(`/api/recruit/interviews/applications/${app.id}/select`, {
         location_id: idOrNull(cur.location_id), joining_date: cur.joining_date, pay_basis: cur.pay_basis,
-        monthly_salary: rate ? null : numOrNull(cur.monthly_salary), pay_rate: rate ? numOrNull(cur.pay_rate) : null, ctc_annual: numOrNull(cur.ctc_annual),
+        monthly_salary: rate || onStructure ? null : numOrNull(cur.monthly_salary), pay_rate: rate ? numOrNull(cur.pay_rate) : null,
+        salary_structure_id: onStructure ? Number(cur.salary_structure_id) : null, ctc_annual: onStructure ? numOrNull(cur.ctc_annual) : null,
         shift_id: idOrNull(cur.shift_id), reporting_manager_id: idOrNull(cur.reporting_manager_id), designation: cur.designation.trim() || null,
         employment_type: cur.employment_type, notes: cur.notes.trim() || null, tell: cur.tell,
         ...(cur.employment_type === 'intern' ? { internship_end: cur.internship_end || null, internship_track: cur.internship_track } : {}),
@@ -380,7 +394,7 @@ export function SelectDialog({ app, onClose }) {
     onError: (e) => { const x = splitErrors(e, SELECT_FIELDS, 'Could not select the applicant'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
   const rate = cur && RATE_BASES.includes(cur.pay_basis)
-  const amount = cur ? numOrNull(rate ? cur.pay_rate : cur.monthly_salary) : null
+  const amount = cur ? (onStructure ? ctcPreview.data?.gross ?? null : numOrNull(rate ? cur.pay_rate : cur.monthly_salary)) : null
   const bandSame = d && ((d.pay_basis === 'monthly' && cur?.pay_basis === 'monthly') || (d.pay_basis === 'daily' && cur?.pay_basis === 'daily'))
   const outOfBand = bandSame && amount !== null && ((d.pay_min && amount < d.pay_min) || (d.pay_max && amount > d.pay_max))
   const field = (k, label, input, hint) => <Field id={`sel-${k}`} label={label} hint={hint} error={errs[k]}>{input}</Field>
@@ -443,9 +457,21 @@ export function SelectDialog({ app, onClose }) {
             ))}
             {cur.pay_basis !== 'unpaid' && (rate
               ? field('pay_rate', ['daily', 'hourly'].includes(cur.pay_basis) ? req(`Rate (${d.currency || ''})`) : `Rate (${d.currency || ''})`, <input id="sel-pay_rate" type="number" min="0" max="1000000" step="any" inputMode="decimal" className="input" value={cur.pay_rate} onChange={set('pay_rate')} data-testid="select-pay" {...ep('pay_rate')} />, cur.pay_basis === 'daily' ? 'a day' : cur.pay_basis === 'hourly' ? 'an hour' : 'a piece')
-              : field('monthly_salary', req(`Monthly (${d.currency || ''})`), <input id="sel-monthly_salary" type="number" min="0" max="10000000" step="any" inputMode="decimal" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />))}
-            {field('ctc_annual', 'CTC a year', <input id="sel-ctc_annual" type="number" min="0" max="1000000000" step="any" inputMode="decimal" className="input" value={cur.ctc_annual} onChange={set('ctc_annual')} {...ep('ctc_annual')} />, 'optional')}
+              : !onStructure && field('monthly_salary', req(`${cur.pay_basis === 'monthly' ? 'Monthly basic' : 'Monthly stipend'} (${d.currency || ''})`), <input id="sel-monthly_salary" type="number" min="0" max="10000000" step="any" inputMode="decimal" className="input" value={cur.monthly_salary} onChange={set('monthly_salary')} data-testid="select-pay" {...ep('monthly_salary')} />, cur.pay_basis === 'monthly' ? 'Gross = basic + 40 % HRA' : null))}
+            {payHr && cur.pay_basis === 'monthly' && field('salary_structure_id', 'Salary structure', (
+              <select id="sel-salary_structure_id" className="input" value={cur.salary_structure_id} onChange={set('salary_structure_id')} disabled={structures.isLoading} data-testid="select-structure" {...ep('salary_structure_id')}>
+                <option value="">{structures.isError ? 'Could not load the structures' : 'None (basic + 40 % HRA)'}</option>
+                {(structures.data || []).filter((x) => x.is_active && (x.entity_id == null || siteEntity == null || x.entity_id === siteEntity)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+            ))}
+            {onStructure && field('ctc_annual', req(`CTC a year (${d.currency || ''})`), <input id="sel-ctc_annual" type="number" min="0" max="1000000000" step="any" inputMode="decimal" className="input" value={cur.ctc_annual} onChange={set('ctc_annual')} data-testid="select-ctc" {...ep('ctc_annual')} />)}
           </div>
+          {onStructure && Number(ctcAsked) > 0 && (
+            <p className={`text-sm rounded-md p-2 ${ctcPreview.isError ? 'text-red-700' : 'bg-slate-50 text-slate-700'}`} role="status" aria-live="polite" data-testid="select-ctc-preview">
+              {ctcPreview.isError ? splitErrors(ctcPreview.error, [], 'Could not work out the pay').text
+                : ctcPreview.data ? <>Gross <b dir="ltr">{money(ctcPreview.data.gross, d.currency)}</b> a month · CTC <b dir="ltr">{money(ctcPreview.data.ctc_annual, d.currency)}</b> a year</> : 'Working out the pay…'}
+            </p>
+          )}
           {outOfBand && <p className="text-sm text-amber-800 bg-amber-50 rounded-md p-2" role="status" data-testid="select-out-of-band">This pay is outside the vacancy's band.</p>}
           {cur.employment_type === 'intern' && (
             <div className="grid gap-3 sm:grid-cols-3">

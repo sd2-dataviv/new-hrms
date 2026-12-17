@@ -41,6 +41,7 @@ class LevelIn(BaseModel):
 class SettingsIn(BaseModel):
     levels: Optional[list[LevelIn]] = Field(None, min_length=1, max_length=5)
     over_plan: Optional[LevelIn] = None
+    every_requisition: Optional[bool] = None
 
 
 class LineIn(BaseModel):

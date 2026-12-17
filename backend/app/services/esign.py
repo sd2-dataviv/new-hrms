@@ -1185,6 +1185,9 @@ def signer_view(s: SignSigner, full: bool = False) -> dict:
            "status": s.status, "employee_id": s.employee_id, "candidate_id": s.candidate_id, "payee_id": s.payee_id,
            "signed_at": s.signed_at.isoformat() if s.signed_at else None, "decline_reason": s.decline_reason,
            "boxes": s.boxes or []}
+    if s.role == "copy" and s.status == "pending":                       # 48 B10: they never sign
+        out["status"] = ("copy_later" if s.request.status != "completed" else
+                         "copy_sent" if s.employee_id or (s.request.signer_download and (s.phone or s.email)) else "copy_kept")
     if full:
         out.update(phone=s.phone, email=s.email, language=s.language, verified_by=s.verified_by,
                    notified_at=s.notified_at.isoformat() if s.notified_at else None,

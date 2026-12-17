@@ -48,7 +48,7 @@ LABELS = {
               "letter": "A letter", "webhook": "Tell the company's IT (webhook)",
               "whatsapp": "Send a WhatsApp message", "assign_course": "Assign a course"},
     "conditions": {"entity_id": "Company", "location_id": "Site", "department": "Department",
-                   "employment_type": "Employment type", "pay_basis": "Pay basis", "country": "Country"},
+                   "employment_type": "Employment type", "pay_basis": "Pay basis", "country": "Country", "site_type": "Kind of site"},
 }
 
 
@@ -271,6 +271,9 @@ def meta(_: Employee = Depends(get_current_user)):
 @router.get("/templates")
 def list_templates(kind: Optional[str] = None, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     svc.seed_defaults(db)
+    from app.services import exits
+    exits.seed_exit_template(db)                             # 48 B6: HR can edit them before the first exit
+    db.commit()
     q = db.query(JourneyTemplate)
     if kind:
         q = q.filter(JourneyTemplate.kind == kind)

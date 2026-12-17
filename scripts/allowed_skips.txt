@@ -1,0 +1,2 @@
+# Tests that may be skipped without failing the run: "test pattern | reason" (scripts/test_gate.py).
+# A pattern is file/class::test name, with * allowed.

@@ -69,10 +69,11 @@ def test_short_leave_of_three_days_needs_only_the_manager(db, boss, alice):
 
 def test_unpaid_leave_needs_hr_too(db, admin, boss, alice):
     ask(db, alice, kind="sick", start=next_weekday(1), end=next_weekday(1) + timedelta(days=1))
-    b = balance(db, alice, "sick")
+    day = next_weekday(2)
+    b = leave_policy.balance_for(db, alice.id, "sick", day.year)            # in late December: next year's
     b.used_days = b.total_days                                              # nothing left: LOP
     db.commit()
-    req = ask(db, alice, kind="sick", start=next_weekday(2))
+    req = ask(db, alice, kind="sick", start=day)
     assert req.is_lop and approve(db, req, boss).status == "pending_hr"
 
 

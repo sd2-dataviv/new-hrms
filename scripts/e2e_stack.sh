@@ -80,7 +80,7 @@ run_tests() {
   E2E_DB_CONTAINER="$DB" E2E_SESSION_FILE="$SESSION" \
   E2E_BASE_URL="http://127.0.0.1:$E2E_WEB_PORT" E2E_API_URL="http://127.0.0.1:$E2E_API_PORT" \
   E2E_FACE_STUB_URL="http://127.0.0.1:$E2E_FACE_PORT" E2E_VIDEO=${E2E_VIDEO:-off} \
-    ./node_modules/.bin/playwright test "$@" "${project[@]}" --reporter=line
+    ./node_modules/.bin/playwright test "$@" "${project[@]}" --reporter="${E2E_REPORTER:-line}"
 }
 
 case "${1:-}" in

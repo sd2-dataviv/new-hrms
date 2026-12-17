@@ -16,6 +16,7 @@ import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import CustomFieldsAdmin from '../components/CustomFieldsAdmin'
 import CodeSeries from '../components/CodeSeries'
+import Signatories from '../components/Signatories'
 import ProbationPolicies from '../components/ProbationPolicies'
 import InternshipRules from '../components/InternshipRules'
 import DepartmentsAdmin from '../components/DepartmentsAdmin'
@@ -26,6 +27,10 @@ const FACTORY_DEFAULTS = {
   factory: false, ot_multiplier_min: 2, max_daily_hours: 10, max_weekly_hours: 60,
   spread_over_hours: 10.5, quarter_ot_cap_hours: 75, ot_requires_approval: true, bonus_percent: 8.33
 }
+// 48 A4: how a leaver's earned leave is worked out
+const LEAVER_DEFAULTS = { leaver_leave: 'auto', leave_per_days_worked: 20 }
+const LEAVER_LEAVE = [['auto', 'Days worked at Karnataka sites, the yearly days elsewhere'], ['days_worked', 'Days worked at every site'],
+  ['policy', 'The greater of the two']]
 const RULE_FIELDS = [
   ['ot_multiplier_min', 'Overtime rate at least (×)', 0.25], ['max_daily_hours', 'Hours a day, with overtime', 0.5],
   ['max_weekly_hours', 'Hours a week, with overtime', 1], ['spread_over_hours', 'Spread-over (first in to last out), h', 0.5],
@@ -56,7 +61,7 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
     name: entity.name, legal_name: entity.legal_name || '', country: entity.country, currency: entity.currency,
     timezone: entity.timezone, weekend_days: entity.weekend_days, address: entity.address || '',
     registration: Object.entries(entity.registration || {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
-    rules: { ...FACTORY_DEFAULTS, ...(entity.rules || {}) },
+    rules: { ...FACTORY_DEFAULTS, ...LEAVER_DEFAULTS, ...(entity.rules || {}) },
     pay_mode: entity.pay_mode || 'attendance', go_live: entity.go_live || '',
     needs_check_pay: entity.needs_check_pay || 'paid',
   } : { name: '', legal_name: '', country: 'AE', currency: '', timezone: '', weekend_days: null, address: '', registration: '', rules: null,
@@ -78,7 +83,7 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
   const set = (k, v) => { setForm({ ...form, [k]: v }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const setRule = (k, v) => { setForm({ ...form, rules: { ...rules, [k]: v } }); setErrors((er) => ({ ...er, [`rule_${k}`]: undefined, rules: undefined })) }
   const pack = countries.find((c) => c.code === form.country)
-  const rules = form.rules ?? { ...FACTORY_DEFAULTS, ...(pack?.rules || {}) }     // a new entity: its country's defaults
+  const rules = form.rules ?? { ...FACTORY_DEFAULTS, ...LEAVER_DEFAULTS, ...(pack?.rules || {}) }     // a new entity: its country's defaults
   const weekend = form.weekend_days ?? pack?.weekend ?? []
   const currencies = [...new Set([...countries.map((c) => c.currency).filter(Boolean), ...EXTRA_CURRENCIES])].sort()
   const save = useMutation({
@@ -109,6 +114,10 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
         if (m) errs[`rule_${k}`] = m
       }
     }
+    if (form.country === 'IN') {
+      const m = checkField(rules.leave_per_days_worked, { required: true, label: 'Days worked', number: true, minNum: 1, maxNum: 60 })
+      if (m) errs.rule_leave_per_days_worked = m
+    }
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     const body = {
       name: form.name.trim(), legal_name: form.legal_name.trim() || null, address: form.address || null, registration: parseRegistration(form.registration),
@@ -119,6 +128,8 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
     if (form.country === 'IN') {
       body.rules = Object.fromEntries(Object.keys(FACTORY_DEFAULTS).map((k) =>
         [k, typeof FACTORY_DEFAULTS[k] === 'boolean' ? !!rules[k] : Number(rules[k])]))
+      body.rules.leaver_leave = rules.leaver_leave
+      body.rules.leave_per_days_worked = Number(rules.leave_per_days_worked)
     } else if (GULF_COUNTRIES.includes(form.country)) {
       body.rules = gulfRulesBody(rules, form.country)
     }
@@ -186,6 +197,18 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
               </div>
             </>)}
             <p className="text-xs text-slate-400">The figures are data: check them with your compliance advisor for your state.</p>
+          </fieldset>
+        )}
+        {form.country === 'IN' && (
+          <fieldset className="rounded-lg border border-slate-200 p-3 grid gap-2 sm:grid-cols-2" data-testid="leaver-rules">
+            <legend className="px-1 text-xs font-semibold text-slate-600">Earned Leave of a Leaver</legend>
+            <div><label className="label text-xs" htmlFor="en-leaver">Worked Out By</label>
+              <select id="en-leaver" className="input py-1" value={rules.leaver_leave} onChange={(e) => setRule('leaver_leave', e.target.value)}>
+                {LEAVER_LEAVE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+            <div><label className="label text-xs" htmlFor="en-leave_per">Days Worked for One Day of Leave</label>
+              <input id="en-leave_per" type="number" inputMode="decimal" min="1" max="60" step="0.5" className="input py-1" value={rules.leave_per_days_worked}
+                onChange={(e) => setRule('leave_per_days_worked', e.target.value)} {...invalidProps('en-leave_per', errors.rule_leave_per_days_worked)} />
+              {errors.rule_leave_per_days_worked && <p id="en-leave_per-error" className="field-error" role="alert">{errors.rule_leave_per_days_worked}</p>}</div>
           </fieldset>
         )}
         {GULF_COUNTRIES.includes(form.country) && <GulfRules country={form.country} rules={rules} set={setRule} />}
@@ -286,6 +309,7 @@ function Entities({ groupHR, ownIds = [] }) {
             )}
           </div>
           <CodeSeries entity={e} canEdit={groupHR || ownIds.includes(e.id)} />
+          <Signatories entity={e} canEdit={groupHR || ownIds.includes(e.id)} />
         </div>
       ))}
       {editing && <EntityModal entity={editing.id ? editing : null} countries={countries} limited={!groupHR} onClose={() => setEditing(null)} />}

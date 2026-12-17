@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.core.dependencies import ensure_self_or_admin, get_current_user, require_admin, require_pay_hr
+from app.core.errors import AppError
 from app.models.agency import Agency
 from app.models.attendance import AttendanceLog
 from app.models.compliance import (
@@ -625,8 +626,7 @@ def month_files(year: int, month: int, entity_id: Optional[int] = None, db: Sess
                 _: Employee = Depends(require_pay_hr)):
     _month(year, month)
     rows = statutory_files.month_rows(db, year, month, entity_id=entity_id)
-    pf_ok, pf_missing = statutory_files.pf_rows(rows)
-    esi_ok, esi_missing = statutory_files.esi_rows(rows)
+    pf_ok, esi_ok = statutory_files.pf_rows(rows)[0], statutory_files.esi_rows(rows)[0]
     bank = statutory_files.bank_rows(rows, year, month)
     cash = statutory_files.cash_rows(rows)
 
@@ -644,8 +644,8 @@ def month_files(year: int, month: int, entity_id: Optional[int] = None, db: Sess
             "totals": {"employee_pf": total("employee_pf"), "employer_pf": total("employer_pf"), "esi": total("esi"),
                        "professional_tax": total("professional_tax"), "lwf_employee": total("lwf_employee"),
                        "lwf_employer": total("lwf_employer"), "net_salary": total("net_salary")},
-            "pf": {"in_file": len(pf_ok), "missing_uan": names(pf_missing)},
-            "esi": {"in_file": len(esi_ok), "missing_ip": names(esi_missing)},
+            "pf": {"in_file": len(pf_ok), "missing_uan": _left_out(rows, "pf_ecr")},
+            "esi": {"in_file": len(esi_ok), "missing_ip": _left_out(rows, "esic")},
             "bank": {"in_file": len(bank), "amount": round(sum(float(b[3]) for b in bank), 2)},
             "cash": {"count": len(cash), "amount": round(sum(c[3] for c in cash), 2)},
             "below_min_wage": names([r for r in rows if r.record.below_min_wage])}
@@ -659,6 +659,27 @@ def _one_company(db: Session, year: int, month: int, entity_id: Optional[int], w
     return rows
 
 
+MISSING = {"pf_ecr": ("UAN", statutory_files.pf_rows, "employee_pf"), "esic": ("ESIC IP number", statutory_files.esi_rows, "esi")}
+
+
+def _left_out(rows: list, file: str) -> list[dict]:
+    """The people with PF / ESI deducted who have no UAN / IP number, and what was deducted."""
+    _, split, field = MISSING[file]
+    return [{"employee_id": r.employee.id, "name": r.employee.name,
+             "amount": round(sum(float(getattr(x, field) or 0) for x in r.records), 2)} for r in split(rows)[1]]
+
+
+def _must_be_complete(rows: list, file: str) -> None:
+    """48 A3: the file for the portal is never made with people missing from it."""
+    left = _left_out(rows, file)
+    if left:
+        what = MISSING[file][0]
+        names = ", ".join(x["name"] for x in left[:10]) + (f" and {len(left) - 10} more" if len(left) > 10 else "")
+        raise AppError(409, f"This file can't be made yet: {len(left)} "
+                            f"{'person has' if len(left) == 1 else 'people have'} no {what}: {names}. Add the {what} on "
+                            "their employee page. Until then you can download a draft report.", code="missing_numbers")
+
+
 def _tag(entity_id: Optional[int]) -> str:
     return f"_{entity_id}" if entity_id else ""
 
@@ -668,13 +689,56 @@ def _suffix(rows: list) -> str:
     return f"_{ent.id}" if ent is not None else ""
 
 
+class DraftReportIn(BaseModel):
+    file: Literal["pf_ecr", "esic"]
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    entity_id: Optional[int] = None
+    reason: str = Field(..., max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def said(cls, v):
+        v = " ".join(v.split())
+        if len(v) < 10:
+            raise ValueError("Say why the numbers are missing (10 letters or more)")
+        return v
+
+
+@router.post("/draft-report")
+def draft_report(payload: DraftReportIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_pay_hr)):
+    """48 A3: a draft report of the month, with the people who have no UAN / IP number; not for the portal."""
+    rows = _one_company(db, payload.year, payload.month, payload.entity_id, "draft report")
+    left = _left_out(rows, payload.file)
+    if not left:
+        raise HTTPException(409, "Nobody is missing a number: download the file itself")
+    statutory_files.keep_exceptions(db, payload.file, payload.year, payload.month, left, payload.reason, current_user.id)
+    pdf = statutory_files.draft_pdf(rows, payload.file, payload.year, payload.month, left, payload.reason,
+                                    current_user.name)
+    log_action(db, "statutory_draft_downloaded", current_user.id,
+               {"file": payload.file, "year": payload.year, "month": payload.month, "entity_id": payload.entity_id,
+                "reason": payload.reason, "missing": left}, request=request, resource_type="compliance")
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="DRAFT_{payload.file.upper()}_{payload.year}_{payload.month:02d}.pdf"'})
+
+
+@router.get("/exceptions")
+def list_exceptions(year: Optional[int] = None, month: Optional[int] = None, open_only: bool = False,
+                    db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+    """48 A3: who was missing from a PF / ESIC month, why, who said so and whether the number was added since."""
+    return statutory_files.exceptions(db, year, month, open_only)
+
+
 @router.get("/pf-ecr.txt")
 def pf_ecr(year: int, month: int, request: Request, entity_id: Optional[int] = None, db: Session = Depends(get_db),
            current_user: Employee = Depends(require_pay_hr)):
     _month(year, month)
     rows = _one_company(db, year, month, entity_id, "PF ECR")
+    _must_be_complete(rows, "pf_ecr")
     text = statutory_files.pf_ecr(rows)
-    log_action(db, "statutory_file_downloaded", current_user.id, {"file": "pf_ecr", "year": year, "month": month},
+    log_action(db, "statutory_file_downloaded", current_user.id,
+               {"file": "pf_ecr", "year": year, "month": month, "entity_id": entity_id},
                request=request, resource_type="compliance")
     return Response(text, media_type="text/plain",
                     headers={"Content-Disposition": f'attachment; filename="PF_ECR_{year}_{month:02d}{_suffix(rows)}.txt"'})
@@ -685,10 +749,12 @@ def esic_file(year: int, month: int, request: Request, entity_id: Optional[int] 
               current_user: Employee = Depends(require_pay_hr)):
     _month(year, month)
     rows = _one_company(db, year, month, entity_id, "ESIC return")
+    _must_be_complete(rows, "esic")
     headers, data = statutory_files.esic_sheet(rows)
     book = excel.Book()
     book.sheet("ESIC", headers, data)
-    log_action(db, "statutory_file_downloaded", current_user.id, {"file": "esic", "year": year, "month": month},
+    log_action(db, "statutory_file_downloaded", current_user.id,
+               {"file": "esic", "year": year, "month": month, "entity_id": entity_id},
                request=request, resource_type="compliance")
     return _xlsx(book.bytes(), f"ESIC_{year}_{month:02d}{_suffix(rows)}.xlsx")
 
@@ -855,6 +921,19 @@ def _challan_view(c: ContractorChallan) -> dict:
             "uploaded_at": c.created_at.isoformat() if c.created_at else None}
 
 
+def _contractor_seen(db: Session, agency_id: int) -> bool:
+    """48: a contractor of this HR's sites, or one with nobody placed anywhere yet."""
+    from app.models.contract_labour import ContractWorkOrder
+    from app.services import org_scope
+    if org_scope.current(db) is None:
+        return True
+    staff, orders = (db.query(Employee.id).filter(Employee.agency_id == agency_id),
+                     db.query(ContractWorkOrder.id).filter(ContractWorkOrder.agency_id == agency_id))
+    if staff.first() or orders.first():
+        return True
+    return not any(q.execution_options(skip_scope=True).first() for q in (staff, orders))
+
+
 @router.get("/challans")
 def list_challans(year: int, month: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     """Each active agency with staff: its PF and ESI challans for the month, what is missing, its licence."""
@@ -865,6 +944,8 @@ def list_challans(year: int, month: int, db: Session = Depends(get_db), _: Emplo
     month_end = date(year, month, calendar.monthrange(year, month)[1])
     out = []
     for a in db.query(Agency).filter(Agency.is_active == True).order_by(Agency.name):  # noqa: E712
+        if not _contractor_seen(db, a.id):
+            continue
         ch = {c.kind: c for c in db.query(ContractorChallan).filter(ContractorChallan.agency_id == a.id,
                                                                    ContractorChallan.year == year,
                                                                    ContractorChallan.month == month)}
@@ -886,7 +967,7 @@ async def upload_challan(request: Request, agency_id: int = Form(...), year: int
                          current_user: Employee = Depends(require_admin)):
     _month(year, month)
     a = db.get(Agency, agency_id)
-    if a is None:
+    if a is None or not _contractor_seen(db, agency_id):
         raise HTTPException(404, "Agency not found")
     from app.routers.employees import ALLOWED_EXT, MAX_SIZE_BYTES
     ext = os.path.splitext(file.filename or "")[1].lower()
@@ -925,7 +1006,7 @@ async def upload_challan(request: Request, agency_id: int = Form(...), year: int
 @router.get("/challans/{challan_id}/file")
 def challan_file(challan_id: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     c = db.get(ContractorChallan, challan_id)
-    if c is None or not c.file_path or not os.path.exists(c.file_path):
+    if c is None or not _contractor_seen(db, c.agency_id) or not c.file_path or not os.path.exists(c.file_path):
         raise HTTPException(404, "Challan file not found")
     return filestore.send(c.file_path, filename=c.file_name or os.path.basename(c.file_path))
 
@@ -934,7 +1015,7 @@ def challan_file(challan_id: int, db: Session = Depends(get_db), _: Employee = D
 def delete_challan(challan_id: int, request: Request, db: Session = Depends(get_db),
                    current_user: Employee = Depends(require_admin)):
     c = db.get(ContractorChallan, challan_id)
-    if c is None:
+    if c is None or not _contractor_seen(db, c.agency_id):
         raise HTTPException(404, "Challan not found")
     if c.file_path and os.path.exists(c.file_path):
         os.remove(c.file_path)
@@ -1139,8 +1220,14 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
             warnings.append(f"The last working day ({lwd:%d %b %Y}) is ahead: the salary for {lwd:%B} is worked out "
                             "from its attendance. Save this F&F again after that day, then approve it.")
 
-    amount, days, detail = india_compliance.leave_encashment(db, emp, lwd.year, rules)
-    items.append({"code": "leave_encashment", "label": "Leave encashment", "amount": amount, "detail": detail})
+    leave = india_compliance.leave_due(db, emp, lwd, rules)
+    items.append({"code": "leave_encashment", "label": "Leave encashment", "amount": leave["amount"],
+                  "detail": leave["detail"]})
+    warnings.extend(leave["warnings"])
+    if leave["over_days"]:                                  # 48 A4: HR decides; 0 until then
+        items.append({"code": "leave_over", "label": "Leave taken beyond earned", "amount": 0.0, "pending_decision": True,
+                      "days": leave["over_days"], "worth": leave["over_amount"],
+                      "detail": f"{leave['over_days']:g} day(s), worth {leave['over_amount']:,.2f}: HR decides"})
 
     from app.services import gulf_payroll
     if india_compliance.is_indian(ent):
@@ -1204,6 +1291,7 @@ def _settlement_view(s: FinalSettlement, warnings: list | None = None) -> dict:
     return {"id": s.id, "employee_id": s.employee_id, "employee_name": s.employee.name if s.employee else None,
             "last_working_day": s.last_working_day.isoformat(), "reason": s.reason, "items": s.items,
             "total": s.total, "currency": s.currency, "status": s.status, "notes": s.notes,
+            "leave_decision": s.leave_decision,
             "created_at": s.created_at.isoformat() if s.created_at else None,
             "approved_at": s.approved_at.isoformat() if s.approved_at else None, "warnings": warnings or []}
 
@@ -1237,8 +1325,9 @@ def save_settlement(payload: SettlementIn, request: Request, db: Session = Depen
     if s is None:
         s = FinalSettlement(employee_id=emp.id, created_by=current_user.id, status="draft")
         db.add(s)
-    s.last_working_day, s.reason, s.items, s.currency = payload.last_working_day, payload.reason, items, currency
-    s.total = total
+    s.last_working_day, s.reason, s.currency = payload.last_working_day, payload.reason, currency
+    _keep_decision(s, items)
+    s.total = _total(s.items) if s.leave_decision else total
     s.notes = (payload.notes or "").strip() or None
     db.commit()
     db.refresh(s)
@@ -1246,6 +1335,73 @@ def save_settlement(payload: SettlementIn, request: Request, db: Session = Depen
                                                          "last_working_day": s.last_working_day.isoformat()},
                request=request, resource_type="final_settlement", resource_id=s.id)
     return _settlement_view(s, warnings)
+
+
+LEAVE_CHOICES = {"recover": "Recovered from this F&F", "advance": "Approved advance leave: not recovered",
+                 "waive": "Waived: not recovered"}
+
+
+def _apply_decision(items: list[dict], d: dict) -> list[dict]:
+    """The "leave taken beyond earned" line as HR decided it."""
+    out = []
+    for i in items:
+        if i.get("code") == "leave_over":
+            i = {**i, "amount": -round(float(i["worth"]), 2) if d["choice"] == "recover" else 0.0,
+                 "detail": f"{i['days']:g} day(s), worth {float(i['worth']):,.2f}. {LEAVE_CHOICES[d['choice']]}: {d['reason']}"}
+            i.pop("pending_decision", None)
+        out.append(i)
+    return out
+
+
+def _keep_decision(s: FinalSettlement, items: list[dict]) -> None:
+    """Saved again: HR's decision stays while the days and their worth are the same, else it is asked again."""
+    line = next((i for i in items if i.get("code") == "leave_over"), None)
+    d = s.leave_decision
+    same = bool(line and d and d["days"] == line["days"] and abs(d["amount"] - line["worth"]) < 0.01)
+    s.leave_decision = d if same else None
+    s.items = _apply_decision(items, d) if same else items
+
+
+class LeaveDecisionIn(BaseModel):
+    choice: Literal["recover", "advance", "waive"]
+    reason: str = Field(..., max_length=300)
+    permitted: bool = False                      # recover: the law and their contract allow it
+
+    @field_validator("reason")
+    @classmethod
+    def said(cls, v):
+        v = " ".join(v.split())
+        if len(v) < 5:
+            raise ValueError("Say why (5 letters or more)")
+        return v
+
+
+@router.post("/settlements/{settlement_id}/leave-decision")
+def decide_leave(settlement_id: int, payload: LeaveDecisionIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_pay_hr)):
+    """48 A4: what to do with leave taken beyond what was earned."""
+    s = db.get(FinalSettlement, settlement_id)
+    if s is None:
+        raise HTTPException(404, "Settlement not found")
+    if s.status != "draft":
+        raise HTTPException(409, f"This settlement is already {s.status}")
+    if s.employee_id == current_user.id:
+        raise HTTPException(403, "You cannot decide on your own full & final")
+    line = next((i for i in s.items or [] if i.get("code") == "leave_over"), None)
+    if line is None:
+        raise HTTPException(409, "No leave was taken beyond what was earned")
+    if payload.choice == "recover" and not payload.permitted:
+        raise HTTPException(422, [{"loc": ["body", "permitted"], "type": "value_error",
+                                   "msg": "Confirm that the law and their contract allow this recovery"}])
+    d = {"choice": payload.choice, "reason": payload.reason, "days": line["days"], "amount": line["worth"],
+         "by": current_user.id, "by_name": current_user.name, "at": datetime.utcnow().isoformat(timespec="seconds")}
+    s.items, s.leave_decision = _apply_decision(s.items, d), d
+    s.total = _total(s.items)
+    db.commit()
+    db.refresh(s)
+    log_action(db, "settlement_leave_decided", current_user.id, {"employee_id": s.employee_id, **d}, request=request,
+               resource_type="final_settlement", resource_id=s.id)
+    return _settlement_view(s)
 
 
 @router.get("/settlements")
@@ -1268,6 +1424,21 @@ def approve_settlement(settlement_id: int, request: Request, db: Session = Depen
     if any(i.get("pending") for i in s.items or []):          # approving now would drop the month's salary
         raise HTTPException(409, f"The salary for {s.last_working_day:%B %Y} isn't worked out yet. Save this F&F "
                                  f"again after the last working day ({s.last_working_day:%d %b %Y}), then approve it.")
+    saved = next((i for i in s.items or [] if i.get("code") == "leave_encashment"), None)
+    if saved is not None and s.employee is not None:         # 48 A4: leave taken (or the rule) changed since it was saved
+        now = india_compliance.leave_due(db, s.employee, s.last_working_day,
+                                         india_compliance.rules_of(org_scope.entity_of(db, s.employee)))
+        line = next((i for i in s.items if i.get("code") == "leave_over"), None)
+        if now["over_days"] != (line["days"] if line else 0):
+            raise HTTPException(409, f"They have now taken {now['over_days']:g} day(s) of leave beyond what they earned. "
+                                     "Save this F&F again, then decide on them.")
+        if line and not s.leave_decision:
+            raise AppError(409, f"{line['days']:g} day(s) of leave were taken beyond what was earned. Choose first: "
+                                "recover them, treat them as approved advance leave, or waive them.",
+                           code="leave_decision_needed")
+        if abs(now["amount"] - float(saved.get("amount") or 0)) > 0.01:
+            raise HTTPException(409, f"The leave encashment is now {now['amount']:,.2f} ({now['detail']}), not "
+                                     f"{float(saved.get('amount') or 0):,.2f}. Save this F&F again, then approve it.")
     # The loan balances it recovers are recorded, and those loans close
     lwd = s.last_working_day
     for item in s.items or []:

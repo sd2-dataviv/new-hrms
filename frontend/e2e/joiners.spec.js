@@ -1,7 +1,7 @@
 // Phase 11 B: HR adds a joiner (the form warns about a duplicate phone), makes and
 // sends the offer; the candidate opens the link on a phone with no login, enters the
 // code, reads the letter (page images) and accepts by drawing a signature and typing their name; HR sees it signed.
-import { test, expect, apiAs, drawSignature, dbValue, candidateCode } from './fixtures.js'
+import { test, expect, apiAs, drawSignature, dbValue, candidateCode, signatoryFor } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Meena ${TAG} Patil`
@@ -9,6 +9,21 @@ const PHONE = `98${Math.floor(10_000_000 + Math.random() * 89_999_999)}`
 let admin, site, msgBefore, made = [], link
 
 test.describe.configure({ mode: 'serial' })
+
+// 48 A5: choose the signatory on the offer, sign as them, come back
+async function signForCompany(page, id) {
+  await expect(page.getByTestId('of-send')).toHaveCount(0)
+  const sid = await signatoryFor(admin, id)
+  await page.reload()
+  await page.locator('#of-signatory-pick').selectOption(String(sid))
+  await page.getByTestId('of-signatory-ask').click()
+  await page.getByTestId('of-signatory-waiting').getByRole('link', { name: 'Read and Sign' }).click()
+  await drawSignature(page)
+  await page.getByTestId('letter-sign').click()
+  await expect(page.getByTestId('letter-done')).toContainText('You signed this letter')
+  await page.goto(`/joiners/${id}`)
+  await expect(page.getByTestId('of-signatory-signed')).toBeVisible()
+}
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
@@ -56,6 +71,7 @@ test('HR adds a joiner, makes and sends the offer', async ({ page, loginAs }) =>
   await expect(page.getByTestId('offer-preview-frame')).toBeVisible()
   await expect(page.frameLocator('[data-testid="offer-preview-frame"]').locator('body')).toContainText('720 per day')
   await page.getByRole('button', { name: 'Close the preview' }).click()
+  await signForCompany(page, id)
   await page.getByTestId('of-send').click()
   await expect(page.getByTestId('offer-link')).toBeVisible()
   link = await page.locator('#of-link-url').inputValue()
@@ -126,6 +142,7 @@ test('round 3: the answer is due by the joining day at the latest; a passed join
   const offer = (await (await admin.get(`/api/candidates/${soon.id}`)).json()).offers.at(-1)
   const end = new Date(offer.expires_at.endsWith('Z') ? offer.expires_at : `${offer.expires_at}Z`)
   expect(new Date(end.getTime() + 5.5 * 3600e3).toISOString().slice(0, 16)).toBe(`${day(1)}T23:59`)   // not 7 days on
+  await signForCompany(page, soon.id)
   await page.getByTestId('of-send').click()
   await expect(page.getByTestId('offer-link')).toContainText('The link works until')
   await page.screenshot({ path: test.info().outputPath('offer-until.png') })

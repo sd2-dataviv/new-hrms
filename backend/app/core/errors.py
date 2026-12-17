@@ -77,6 +77,8 @@ class RequestIdMiddleware:
             if message["type"] == "http.response.start":
                 headers = [h for h in message.get("headers", []) if h[0].lower() != b"x-request-id"]
                 headers.append((b"x-request-id", rid.encode()))
+                if scope.get("path", "").startswith("/api") and not any(h[0].lower() == b"cache-control" for h in headers):
+                    headers.append((b"cache-control", b"no-store, private"))       # 48: nothing kept by the browser
                 message = {**message, "headers": headers}
             await send(message)
         try:

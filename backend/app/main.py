@@ -66,6 +66,8 @@ async def lifespan(app: FastAPI):
     if settings.is_production and not (settings.PUBLIC_APP_URL or "").strip():
         print("[SECURITY] PUBLIC_APP_URL is not set: links in messages use only an address CORS allows "
               "(CORS_ORIGIN_REGEX). Set PUBLIC_APP_URL to the address people open, e.g. https://hrms.example.com")
+    from app.services import key_check          # 48 A2: the right encryption key for this database?
+    key_check.run()
     start_scheduler()
     # Run the MCP session-manager lifespan alongside the scheduler so the
     # mounted /mcp app is fully initialised.
@@ -164,6 +166,8 @@ from app.routers import gate as gate_router  # noqa: E402  Roadmap 33
 app.include_router(gate_router.router, prefix="/api")
 from app.routers import manpower as manpower_router  # noqa: E402  34 B
 app.include_router(manpower_router.router, prefix="/api")
+from app.routers import letters as letters_router  # noqa: E402  48 A5
+app.include_router(letters_router.router, prefix="/api")
 from app.routers import learning as learning_router  # noqa: E402  34 J
 app.include_router(learning_router.router, prefix="/api")
 app.include_router(learning_router.public, prefix="/api")

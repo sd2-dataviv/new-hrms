@@ -1401,7 +1401,7 @@ def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
          "language": a.language if a.language in LANGS else "en", "notes": data.get("notes"),
          "internship_track": data.get("internship_track"), "internship_end": data.get("internship_end"),
          "mentor_id": data.get("mentor_id"), "college": None}
-    cr._ctc_terms(db, d)
+    cr._ctc_terms(db, d, d["monthly_salary"], d["ctc_annual"])
     cr._check_pay(d["pay_basis"], d["monthly_salary"], d["pay_rate"], emp_type)
     cr._check_intern(emp_type, d["joining_date"], d["internship_end"], d["internship_track"])
     cr._check_refs(db, d)

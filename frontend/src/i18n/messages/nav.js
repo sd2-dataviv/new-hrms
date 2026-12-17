@@ -13,6 +13,7 @@ export default {
     'nav.close': 'Close menu', 'nav.open': 'Open menu', 'nav.change_password': 'Change password', 'nav.sign_out': 'Sign out',
   },
   hi: {
+    'nav.agents': 'एआई एजेंट',
     'nav.group.Overview': 'सारांश', 'nav.group.People': 'लोग', 'nav.group.Workforce': 'काम', 'nav.group.Insights': 'रिपोर्ट',
     'nav.dashboard': 'डैशबोर्ड', 'nav.llm-query': 'AI सहायक', 'nav.employees': 'कर्मचारी', 'nav.joiners': 'नए जुड़ने वाले', 'nav.hiring': 'भर्ती', 'nav.jobs': 'नौकरियाँ और रेफ़रल', 'nav.face-attendance': 'चेहरा हाज़िरी',
     'nav.reviews': 'परफ़ॉर्मेंस रिव्यू', 'nav.punch': 'पंच', 'nav.attendance': 'हाज़िरी', 'nav.shifts': 'शिफ़्ट',
@@ -25,6 +26,7 @@ export default {
     'nav.close': 'मेनू बंद करें', 'nav.open': 'मेनू खोलें', 'nav.change_password': 'पासवर्ड बदलें', 'nav.sign_out': 'साइन आउट',
   },
   ar: {
+    'nav.agents': 'وكلاء الذكاء الاصطناعي',
     'nav.group.Overview': 'نظرة عامة', 'nav.group.People': 'الموظفون', 'nav.group.Workforce': 'العمل', 'nav.group.Insights': 'التقارير',
     'nav.dashboard': 'لوحة التحكم', 'nav.llm-query': 'المساعد الذكي', 'nav.employees': 'الموظفون', 'nav.joiners': 'المنضمون الجدد', 'nav.hiring': 'التوظيف', 'nav.jobs': 'الوظائف والإحالات', 'nav.face-attendance': 'الحضور بالوجه',
     'nav.reviews': 'تقييم الأداء', 'nav.punch': 'تسجيل الحضور', 'nav.attendance': 'الحضور', 'nav.shifts': 'الورديات',
@@ -37,6 +39,7 @@ export default {
     'nav.close': 'إغلاق القائمة', 'nav.open': 'فتح القائمة', 'nav.change_password': 'تغيير كلمة المرور', 'nav.sign_out': 'تسجيل الخروج',
   },
   mr: {
+    'nav.agents': 'एआय एजंट',
     'nav.group.Overview': 'सारांश',
     'nav.group.People': 'लोक',
     'nav.group.Workforce': 'कामगार',
@@ -121,6 +124,7 @@ export default {
     'nav.sign_out': 'साइन आउट',
   },
   ta: {
+    'nav.agents': 'AI முகவர்கள்',
     'nav.group.Overview': 'கண்ணோட்டம்',
     'nav.group.People': 'ஆட்கள்',
     'nav.group.Workforce': 'பணியாளர்கள்',
@@ -205,6 +209,7 @@ export default {
     'nav.sign_out': 'வெளியேறு',
   },
   te: {
+    'nav.agents': 'AI ఏజెంట్లు',
     'nav.group.Overview': 'అవలోకనం',
     'nav.group.People': 'ఉద్యోగులు',
     'nav.group.Workforce': 'వర్క్‌ఫోర్స్',
@@ -289,6 +294,7 @@ export default {
     'nav.sign_out': 'సైన్ అవుట్',
   },
   kn: {
+    'nav.agents': 'AI ಏಜೆಂಟ್‌ಗಳು',
     'nav.group.Overview': 'ಅವಲೋಕನ',
     'nav.group.People': 'ಜನರು',
     'nav.group.Workforce': 'ಕಾರ್ಯಪಡೆ',
@@ -373,6 +379,7 @@ export default {
     'nav.sign_out': 'ಸೈನ್ ಔಟ್',
   },
   bn: {
+    'nav.agents': 'এআই এজেন্ট',
     'nav.group.Overview': 'সারসংক্ষেপ',
     'nav.group.People': 'লোকজন',
     'nav.group.Workforce': 'কর্মীবাহিনী',
@@ -457,6 +464,7 @@ export default {
     'nav.sign_out': 'সাইন আউট',
   },
   ml: {
+    'nav.agents': 'AI ഏജന്റുകൾ',
     'nav.group.Overview': 'ചുരുക്കം',
     'nav.group.People': 'ആളുകൾ',
     'nav.group.Workforce': 'ജോലി',
@@ -541,6 +549,7 @@ export default {
     'nav.sign_out': 'സൈൻ ഔട്ട്',
   },
   ur: {
+    'nav.agents': 'اے آئی ایجنٹس',
     'nav.group.Overview': 'خلاصہ',
     'nav.group.People': 'لوگ',
     'nav.group.Workforce': 'افرادی قوت',

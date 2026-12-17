@@ -110,8 +110,9 @@ def _check_pay(basis: str, salary, rate, employment_type: str = "full_time") -> 
                                    "msg": f"{basis.title()} pay: enter the rate per {'day' if basis == 'daily' else 'hour'}"}])
 
 
-def _ctc_terms(db: Session, target) -> None:
-    """26 D: offered as a CTC on a salary structure: monthly_salary becomes the monthly gross."""
+def _ctc_terms(db: Session, target, monthly=None, ctc=None) -> None:
+    """26 D: offered as a CTC on a salary structure: monthly_salary becomes the monthly gross.
+    48 A6: monthly / ctc are the figures typed now; the two must agree."""
     from app.services import salary_structure
     get = (lambda k: target.get(k)) if isinstance(target, dict) else (lambda k: getattr(target, k))
 
@@ -123,8 +124,18 @@ def _ctc_terms(db: Session, target) -> None:
     got = salary_structure.offer_pay(db, get("salary_structure_id"), get("ctc_annual"), get("location_id"),
                                      get("pay_basis"))
     if got is None:
+        if ctc:
+            raise HTTPException(422, [{"loc": ["body", "ctc_annual"], "type": "value_error",
+                                       "msg": "A CTC needs a salary structure and monthly pay. Choose the structure, "
+                                              "or leave the CTC empty"}])
         put("ctc_annual", None)
         return
+    if monthly and abs(float(monthly) - got[0]) > 1:
+        inr = svc._money
+        raise HTTPException(422, [{"loc": ["body", "monthly_salary"], "type": "value_error",
+                                   "msg": f"The two figures don't match: you gave {inr(monthly)} a month, but a CTC of "
+                                          f"{inr(get('ctc_annual'))} a year is {inr(got[0])} a month (gross) on this "
+                                          "structure. Correct one, or leave the monthly salary empty"}])
     put("monthly_salary", got[0])
 
 
@@ -200,6 +211,7 @@ class ReasonIn(BaseModel):
 class OfferIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
     expires_in_days: int = Field(7, ge=1, le=60)
+    signatory_id: Optional[int] = None                           # 48 A5: who signs for the company
 
 
 class CodeIn(BaseModel):
@@ -316,7 +328,7 @@ def check(phone: Optional[str] = None, email: Optional[str] = None, exclude_id: 
 def add_candidate(payload: CandidateIn, request: Request, db: Session = Depends(get_db),
                   current_user: Employee = Depends(require_admin)):
     data = payload.model_dump()
-    _ctc_terms(db, data)
+    _ctc_terms(db, data, data["monthly_salary"], data["ctc_annual"])
     _check_pay(payload.pay_basis, data["monthly_salary"], payload.pay_rate, payload.employment_type)
     _check_intern(payload.employment_type, payload.joining_date, payload.internship_end, payload.internship_track)
     _check_refs(db, data)
@@ -346,6 +358,17 @@ def get_candidate(cid: int, db: Session = Depends(get_db), _: Employee = Depends
     tok = svc.live_token(db, c, "offer")                 # the offer link, to show / copy again
     o = out.get("offer")
     out["offer_link"] = f"{svc.public_base(None)}/offer/{tok}" if tok and o and o["status"] == "sent" else None
+    out["codes"], out["times"] = svc.codes_of(db, c), svc.times_of(db, c)            # 48 B7, B9
+    return out
+
+
+@router.post("/candidates/{cid}/allow-codes")
+def allow_codes(cid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    """48 B7: the joiner used up the hour's codes; HR lets them ask again."""
+    c = _cand(db, cid)
+    out = svc.allow_codes(db, c)
+    log_action(db, "joiner_codes_allowed", current_user.id, {"candidate": c.name}, request=request,
+               resource_type="candidate", resource_id=c.id)
     return out
 
 
@@ -382,13 +405,14 @@ def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
     if "phone" in data or "email" in data:
         _refuse_duplicates(db, data.get("phone", c.phone), data.get("email", c.email), exclude_id=c.id,
                            same_person_id=data.get("rejoin_of_id", c.rejoin_of_id))
+    retyped = any(data.get(k) is not None and data[k] != getattr(c, k) for k in ("monthly_salary", "ctc_annual"))
     for k, v in data.items():
         setattr(c, k, v)
     if "college" in data and isinstance(data["college"], dict):
         c.college = {k: v for k, v in data["college"].items() if v} or None
     try:
-        if {"salary_structure_id", "ctc_annual", "location_id", "pay_basis"} & set(data):
-            _ctc_terms(db, c)
+        if {"salary_structure_id", "ctc_annual", "location_id", "pay_basis", "monthly_salary"} & set(data):
+            _ctc_terms(db, c, data.get("monthly_salary") if retyped else None, data.get("ctc_annual"))
         _check_pay(c.pay_basis, c.monthly_salary, c.pay_rate, c.employment_type)
         _check_intern(c.employment_type, c.joining_date, c.internship_end, c.internship_track)
     except HTTPException:
@@ -443,7 +467,7 @@ def drop_candidate(cid: int, payload: ReasonIn, request: Request, db: Session = 
 def new_offer(cid: int, payload: OfferIn, request: Request, db: Session = Depends(get_db),
               current_user: Employee = Depends(require_admin)):
     c = _cand(db, cid)
-    o = svc.make_offer(db, c, current_user, payload.note, payload.expires_in_days)
+    o = svc.make_offer(db, c, current_user, payload.note, payload.expires_in_days, payload.signatory_id)
     log_action(db, "offer_created", current_user.id, {"candidate": c.name, "version": o.version}, request=request,
                resource_type="offer", resource_id=o.id)
     return svc.offer_view(o)
@@ -455,9 +479,38 @@ def preview_offer(oid: int, db: Session = Depends(get_db), _: Employee = Depends
     return {"html": o.html, "offer": svc.offer_view(o)}
 
 
+class SignatoryIn(BaseModel):
+    signatory_id: int
+
+
+@router.get("/candidates/{cid}/signatories")
+def letter_signatories(cid: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    """48 A5: who may sign this joiner's letters for the company."""
+    from app.services import signatories
+    ent = svc.entity_of(db, _cand(db, cid))
+    return {"entity_id": ent.id if ent else None, "company": ent.name if ent else None,
+            "signatories": signatories.listed(db, ent.id if ent else None)}
+
+
+@router.post("/offers/{oid}/signatory")
+def ask_signatory(oid: int, payload: SignatoryIn, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(require_admin)):
+    """48 A5: choose who signs this draft; they are told (unless it is the user)."""
+    from app.services import signatories
+    o = _offer(db, oid)
+    signatories.ask(db, o, current_user, signatories.pick(db, o.candidate, current_user, payload.signatory_id))
+    db.commit()
+    log_action(db, "letter_signatory_chosen", current_user.id, {"candidate": o.candidate.name, "kind": o.kind,
+                                                                "signatory": o.terms["signatory"]["name"]},
+               request=request, resource_type="offer", resource_id=o.id)
+    return svc.offer_view(o)
+
+
 @router.post("/offers/{oid}/send")
 def send_offer(oid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     o = _offer(db, oid)
+    if (o.kind or "offer") != "offer":
+        raise HTTPException(409, "Send the appointment letter from pre-boarding")
     origin = request.headers.get("origin") or str(request.base_url)
     out = svc.send_offer(db, o, current_user, svc.public_base(origin))
     out["public_url_set"] = bool(svc.settings.PUBLIC_APP_URL)

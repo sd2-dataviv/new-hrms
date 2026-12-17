@@ -89,13 +89,14 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
   const qc = useQueryClient()
   const assetStep = t.type === 'issue_asset' && mayDo
   const assetMeta = useQuery({ ...assetMetaQuery, enabled: assetStep })
-  const inRegister = assetStep && !!assetMeta.data?.manager
+  const stockOpen = assetStep && !!assetMeta.data
   const stock = useQuery({
     queryKey: ['assets', { status: 'in_stock', for: 'journey' }],
-    queryFn: () => api.get('/api/assets', { params: { status: 'in_stock' } }).then((r) => r.data),
-    enabled: inRegister,
+    queryFn: () => api.get('/api/assets/to-hand-over').then((r) => r.data),
+    enabled: stockOpen,
     staleTime: 30_000,
   })
+  const inRegister = stockOpen && (!!assetMeta.data.manager || (stock.data || []).length > 0)
   const assetNeedle = assetFind.trim().toLowerCase()
   const stockShown = (stock.data || []).filter((a) => String(a.id) === assetId
     || !assetNeedle || `${a.tag} ${a.name} ${a.serial || ''} ${a.category?.name || ''}`.toLowerCase().includes(assetNeedle)).slice(0, 300)

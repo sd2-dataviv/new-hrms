@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive,
+  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive, KeyRound,
 } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
@@ -113,6 +113,7 @@ export default function SystemHealth() {
   const h = q.data
   const disk = h.disk || {}
   const face = h.face_model || {}
+  const key = h.encryption || {}
   const errs = h.server_errors || { recent: [] }
   return (
     <div className="space-y-4" data-testid="system-health">
@@ -147,6 +148,11 @@ export default function SystemHealth() {
           </Fact>
           <Fact icon={Mail} label="E-mail alerts to IT">
             {h.alerts?.email ? <Chip status="ok" label="On" /> : <span className="text-sm text-slate-500">Off: in-app only (set IT_ALERT_EMAIL)</span>}
+          </Fact>
+          <Fact icon={KeyRound} label="Encryption key">
+            <Chip status={{ ok: 'ok', wrong_key: 'down' }[key.status] || (key.message ? 'degraded' : 'unknown')}
+              label={{ ok: 'Right key', wrong_key: 'Wrong key', old_key_missing: 'An old key is missing', secret_key: 'SECRET_KEY changed' }[key.status] || 'Not checked'} />
+            {key.message && <p className="text-xs text-red-700 mt-1" data-testid="health-encryption-message">{key.message}</p>}
           </Fact>
           <Fact icon={Bug} label="Server errors, last 24 h">
             <Chip status={h.counts?.server_errors_24h ? 'degraded' : 'ok'} label={String(h.counts?.server_errors_24h ?? 0)} />

@@ -111,6 +111,8 @@ class EntityFields(BaseModel):
                     raise ValueError("bonus_percent: 8.33 to 20 (Payment of Bonus Act)")
                 if k.endswith("_percent") and val > 100:
                     raise ValueError(f"{k}: at most 100")
+                if k == "leave_per_days_worked" and not 1 <= val <= 60:
+                    raise ValueError("leave_per_days_worked: 1 to 60")
                 if k == "encashment_divisor" and not 1 <= val <= 31:
                     raise ValueError("encashment_divisor: 1 to 31")
             out[k] = val
@@ -160,7 +162,7 @@ class EntityFields(BaseModel):
         return out
 
 
-RULE_CHOICES = {"ot_formula": ("basic", "ksa"), "ramadan_mode": ("reduce", "daily_hours"),
+RULE_CHOICES = {"leaver_leave": ("auto", "days_worked", "policy"), "ot_formula": ("basic", "ksa"), "ramadan_mode": ("reduce", "daily_hours"),
                 "ramadan_applies": ("all", "marked"), "midday_ban_mode": ("refuse", "warn", "off"),
                 "social_insurance": ("gpssa", "gosi", "table", "none"), "eosb_formula": ("uae", "ksa", "tiers"),
                 "nationals_scope": ("all", "skilled")}
@@ -430,15 +432,22 @@ OWN_ENTITY_FIELDS = {"legal_name", "weekend_days", "registration", "address", "r
                      "needs_check_pay"}
 
 
-def _ensure_may_edit(db: Session, user: Employee, e: LegalEntity, payload: "EntityUpdate") -> None:
+def _is_group_or_own(db: Session, user: Employee, e: LegalEntity) -> bool:
+    """Group HR (True), or a Full HR Admin of this company (False); anyone else: 403."""
     from app.services import org_scope
     if org_scope.is_group_hr(db, user):
-        return
+        return True
     if (user.hr_role or "full") != "full" or user.hr_access_role_id:
         raise HTTPException(403, "Only a Full HR Admin can change the company's settings")
     scope = org_scope.compute(db, user)
     if scope is None or e.id not in scope.entity_ids:
         raise HTTPException(403, "This company is not one of yours")
+    return False
+
+
+def _ensure_may_edit(db: Session, user: Employee, e: LegalEntity, payload: "EntityUpdate") -> None:
+    if _is_group_or_own(db, user, e):
+        return
     other = set(payload.model_dump(exclude_unset=True)) - OWN_ENTITY_FIELDS
     if other:
         raise HTTPException(403, f"Only Group HR changes {', '.join(sorted(other))}")
@@ -489,6 +498,45 @@ def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
     db.commit()
     db.refresh(e)
     return changes
+
+
+# ─────────────────────────────────────────────────────────────── 48 A5: authorised signatories
+
+class SignatoryAddIn(BaseModel):
+    person_id: int
+    designation: Optional[str] = Field(None, max_length=100)
+    authority: str = Field("", max_length=200)
+
+
+@router.get("/entities/{entity_id}/signatories")
+def list_signatories(entity_id: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    from app.services import signatories
+    return signatories.listed(db, _entity_or_404(db, entity_id).id)
+
+
+@router.post("/entities/{entity_id}/signatories", status_code=201)
+def add_signatory(entity_id: int, payload: SignatoryAddIn, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(require_admin)):
+    from app.services import signatories
+    e = _entity_or_404(db, entity_id)
+    _is_group_or_own(db, current_user, e)
+    s = signatories.add(db, current_user, e.id, payload.person_id, payload.designation, payload.authority)
+    out = signatories.view(db, s)
+    log_action(db, "signatory_added", current_user.id, {"entity": e.name, "name": out["name"], "designation": s.designation,
+                                                        "authority": s.authority}, request=request,
+               resource_type="legal_entity", resource_id=e.id)
+    return out
+
+
+@router.delete("/entities/{entity_id}/signatories/{sid}", status_code=204)
+def remove_signatory(entity_id: int, sid: int, request: Request, db: Session = Depends(get_db),
+                     current_user: Employee = Depends(require_admin)):
+    from app.services import signatories
+    e = _entity_or_404(db, entity_id)
+    _is_group_or_own(db, current_user, e)
+    s = signatories.remove(db, current_user, e.id, sid)
+    log_action(db, "signatory_removed", current_user.id, {"entity": e.name, "name": signatories.view(db, s)["name"]},
+               request=request, resource_type="legal_entity", resource_id=e.id)
 
 
 class DivisionIn(BaseModel):

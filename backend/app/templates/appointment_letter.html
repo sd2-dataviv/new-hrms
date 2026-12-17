@@ -67,15 +67,16 @@
     <tr>
       <td>
         For {{ company.name }}<br>
-        <div class="sign-line">&nbsp;</div>
-        <b>{{ manager_name }}</b><br>
-        {{ manager_designation }}
+        <!--sign:company--><div class="sign-line">&nbsp;</div><!--/sign:company-->
+        <!--signatory--><b>{{ signer_name or manager_name }}</b><br>
+        {{ signer_designation or manager_designation }}<!--/signatory--><br>
+        Date: <!--date:company-->______________<!--/date:company-->
       </td>
       <td>
         Accepted by<br>
-        <div class="sign-line">&nbsp;</div>
+        <!--sign:candidate--><div class="sign-line">&nbsp;</div><!--/sign:candidate-->
         <b>{{ employee.name }}</b><br>
-        Date: ______________
+        Date: <!--date:candidate-->______________<!--/date:candidate-->
       </td>
     </tr>
   </table>

@@ -812,7 +812,8 @@ def _statutory():
         Field("has_esic_ip", "Has an ESIC IP number", "bool", lambda c: _b(and_(ST.esic_ip.isnot(None), ST.esic_ip != "")),
               ids),
         amount("gross", "Gross pay", P.gross_salary),
-        Field("pf_wages", "PF wages", "number", lambda c: func.coalesce(P.pf_wages, P.basic_salary, 0.0), g,
+        Field("pf_wages", "PF wages", "number",            # older records: the basic when PF was taken
+              lambda c: func.coalesce(P.pf_wages, case((P.employee_pf > 0, P.basic_salary), else_=0.0), 0.0), g,
               sensitive=PAY),
         amount("employee_pf", "Employee PF", P.employee_pf),
         amount("employer_pf", "Employer PF", P.employer_pf),

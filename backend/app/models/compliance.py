@@ -176,10 +176,31 @@ class FinalSettlement(Base):
     currency         = Column(String(3), nullable=True)
     status           = Column(String(10), nullable=False, default="draft")   # draft / approved
     notes            = Column(String(500), nullable=True)
+    # 48 A4: more leave taken than earned: {days, amount, choice: null / recover / advance / waive, reason, by, by_name, at}
+    leave_decision   = Column(JSON, nullable=True)
     created_by       = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     approved_by      = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at       = Column(DateTime, nullable=False, default=datetime.utcnow)
     approved_at      = Column(DateTime, nullable=True)
+
+    employee = relationship("Employee", foreign_keys=[employee_id])
+
+
+class StatutoryException(Base):
+    """48 A3: someone with no UAN / ESIC IP number in a draft PF / ESIC report: why, who said so, and until when."""
+    __tablename__ = "statutory_exceptions"
+    __table_args__ = (UniqueConstraint("file", "year", "month", "employee_id", name="uq_statutory_exception"),)
+
+    id          = Column(Integer, primary_key=True, index=True)
+    file        = Column(String(10), nullable=False)                    # pf_ecr / esic
+    year        = Column(Integer, nullable=False)
+    month       = Column(Integer, nullable=False)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    amount      = Column(Float, nullable=False, default=0.0)            # PF / ESI deducted
+    reason      = Column(String(300), nullable=False)
+    created_by  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    created_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
+    resolved_at = Column(DateTime, nullable=True)                       # the number was added
 
     employee = relationship("Employee", foreign_keys=[employee_id])
 

@@ -15,6 +15,7 @@ import pytest
 from app.core.config import settings
 from app.models.attendance import AttendanceLog
 from app.models.compliance import EmployeeLoan, EmployeeStatutory, PayDeduction, StatutoryRate
+from app.models.leave import LeaveBalance
 from app.models.location import Location
 from app.models.org import LegalEntity, MinimumWage, OvertimeApproval
 from app.services import india_compliance, location_service, payroll_service, statutory_files, timeguard
@@ -267,15 +268,174 @@ def test_the_ceiling_by_month():
     assert cap({**rules, "pf_wage_ceiling": 0}, 31_000, 2026, 10) == 31_000
 
 
-def test_leave_encashment(db, emp):
+def earned_leave(db, emp, year=2026, **kw):
     from app.models.leave import LeaveBalance
-    rules = india_compliance.rules_of(None)
-    amount, days, _ = india_compliance.leave_encashment(db, emp, 2026, rules)
-    assert days == 15 and amount == round(15 * SALARY / 26, 2)          # no balance row yet: the entitlement
-    db.add(LeaveBalance(employee_id=emp.id, leave_type="earned", year=2026, total_days=18, used_days=5))
+    db.add(LeaveBalance(employee_id=emp.id, leave_type="earned", year=year, **{"used_days": 0, **kw}))
     db.commit()
-    amount, days, _ = india_compliance.leave_encashment(db, emp, 2026, rules)
-    assert days == 13 and amount == round(13 * SALARY / 26, 2)
+
+
+def leave_due(db, emp, last_day):
+    return india_compliance.leave_due(db, emp, last_day, india_compliance.rules_of(None))
+
+
+def test_leave_encashment(db, emp):
+    due = leave_due(db, emp, date(2026, 12, 31))
+    assert due["days"] == 15 and due["amount"] == round(15 * SALARY / 26, 2)   # no balance row yet: the entitlement
+    earned_leave(db, emp, total_days=18, used_days=5)
+    due = leave_due(db, emp, date(2026, 12, 31))
+    assert due["days"] == 13 and due["amount"] == round(13 * SALARY / 26, 2)
+
+
+@pytest.mark.parametrize("join, last, days", [
+    (date(2020, 1, 1), date(2026, 11, 20), 13),        # 324 of 365 days: 13.3
+    (date(2020, 1, 1), date(2026, 11, 14), 13),        # no 15-day rule: 13.07
+    (date(2020, 1, 1), date(2026, 6, 30), 7),          # 7.44
+    (date(2020, 1, 1), date(2026, 1, 10), 0),          # 0.41
+    (date(2020, 1, 1), date(2026, 1, 13), 1),          # 0.53: half a day or more is one day
+    (date(2020, 1, 1), date(2026, 12, 31), 15),
+    (date(2026, 7, 10), date(2026, 12, 31), 7.5),      # a joiner who stays: never more than the year's days
+    (date(2026, 7, 10), date(2026, 9, 30), 4),         # 83 of 175 days of 7.5: 3.56
+])
+def test_leave_is_earned_up_to_the_last_day(db, emp, join, last, days):
+    emp.join_date = join
+    db.commit()
+    assert leave_due(db, emp, last)["days"] == days
+
+
+def test_leave_taken_carried_and_over_taken(db, emp):
+    emp.join_date = date(2020, 1, 1)
+    earned_leave(db, emp, total_days=20, carried_days=5, used_days=4)
+    due = leave_due(db, emp, date(2026, 6, 30))                              # 5 carried + 7 earned - 4
+    assert due["days"] == 8 and due["over_days"] == 0 and not due["warnings"]
+    assert "7 earned: 181 of 365 days of 15 a year + 5 carried - 4 taken" in due["detail"]
+    db.query(LeaveBalance).update({"used_days": 14})
+    db.commit()
+    due = leave_due(db, emp, date(2026, 6, 30))
+    assert due["days"] == 0 and due["amount"] == 0 and due["over_days"] == 2    # never a negative encashment
+    assert due["over_amount"] == round(2 * SALARY / 26, 2) and "2 day(s) more taken" in due["warnings"][0]
+
+
+def test_leave_that_starts_when_confirmed(db, emp, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import probation
+    monkeypatch.setattr(probation, "policy_for", lambda *a, **k: SimpleNamespace(leave_after_confirmation=True))
+    emp.join_date, emp.confirmed_on = date(2026, 1, 5), date(2026, 7, 6)
+    earned_leave(db, emp, total_days=7.5)                                    # July to December
+    assert leave_due(db, emp, date(2026, 9, 30))["days"] == 4                # 92 of 184 days: 3.75
+
+
+# ── 48 A4: Karnataka, days worked / 20 ───────────────────────────────────────
+
+def punches(db, emp, n, start=date(2026, 7, 1), half=0):
+    """n whole days (and `half` half days) on working days from start; the last day punched."""
+    d, left = start, n + half
+    while left:
+        if d.weekday() != 6:
+            out = time(10 + 3) if left <= half else time(19)
+            db.add(AttendanceLog(employee_id=emp.id, date=d, login_time=datetime.combine(d, time(10)),
+                                 logout_time=datetime.combine(d, out)))
+            left -= 1
+            last = d
+        d += timedelta(days=1)
+    db.commit()
+    return last
+
+
+def in_karnataka(db, emp):
+    from app.models.location import Location
+    db.query(Location).update({"state": "Karnataka"})
+    emp.join_date = date(2026, 7, 1)
+    db.commit()
+
+
+@pytest.mark.parametrize("whole, half, days", [(9, 0, 0), (10, 0, 1), (29, 0, 1), (30, 0, 2), (29, 1, 1), (29, 2, 2)])
+def test_karnataka_earned_leave_by_days_worked(db, emp, whole, half, days):
+    in_karnataka(db, emp)
+    last = punches(db, emp, whole, half=half)
+    due = leave_due(db, emp, last)
+    assert due["days"] == days and f"{whole + half * 0.5:g} days worked / 20" in due["detail"]
+
+
+def test_a_more_generous_company_policy(db, emp):
+    in_karnataka(db, emp)
+    earned_leave(db, emp, total_days=24)
+    last = punches(db, emp, 30)
+    rules = india_compliance.rules_of(None)
+    assert india_compliance.leave_due(db, emp, last, rules)["days"] == 2
+    assert india_compliance.leave_due(db, emp, last, {**rules, "leaver_leave": "policy"})["days"] > 2
+    db.query(LeaveBalance).update({"total_days": 0})                         # a poorer policy never wins
+    db.commit()
+    assert india_compliance.leave_due(db, emp, last, {**rules, "leaver_leave": "policy"})["days"] == 2
+
+
+def test_more_leave_than_earned_waits_for_hr(db, emp):
+    from fastapi import HTTPException
+
+    from app.models.compliance import FinalSettlement
+    from app.routers import compliance as C
+    hr = make_employee(db, "Hr", role="admin")
+    emp.join_date = date(2020, 1, 1)
+    earned_leave(db, emp, total_days=15, used_days=10)
+    lwd = date(2026, 6, 30)
+    due = leave_due(db, emp, lwd)                                            # 7 earned, 10 taken
+    items = [{"code": "leave_encashment", "label": "Leave", "amount": 0.0},
+             {"code": "leave_over", "label": "Over", "amount": 0.0, "pending_decision": True, "days": due["over_days"],
+              "worth": due["over_amount"], "detail": ""}]
+    s = FinalSettlement(employee_id=emp.id, status="draft", last_working_day=lwd, reason="resignation", currency="INR",
+                        total=0, items=items)
+    db.add(s)
+    db.commit()
+    with pytest.raises(Exception) as e:
+        C.approve_settlement(s.id, request=None, db=db, current_user=hr)
+    assert e.value.status_code == 409 and e.value.code == "leave_decision_needed"
+    decide = lambda **kw: C.decide_leave(s.id, C.LeaveDecisionIn(**kw), None, db, hr)  # noqa: E731
+    with pytest.raises(HTTPException) as e:
+        decide(choice="recover", reason="As per the contract")
+    assert e.value.status_code == 422
+    out = decide(choice="recover", reason="Clause 9 of the contract", permitted=True)
+    assert out["total"] == -due["over_amount"] and out["leave_decision"]["by_name"] == hr.name
+    out = decide(choice="waive", reason="Medical leave agreed")
+    assert out["total"] == 0 and "Waived" in out["items"][1]["detail"]
+    C._keep_decision(s, items)                                               # saved again, the same days
+    assert s.leave_decision["choice"] == "waive"
+    C._keep_decision(s, [items[0], {**items[1], "days": 5, "worth": 1.0}])   # other days: asked again
+    assert s.leave_decision is None
+    C._keep_decision(s, items)
+    db.commit()
+    decide(choice="advance", reason="Agreed with the manager")
+    assert C.approve_settlement(s.id, request=None, db=db, current_user=hr)["status"] == "approved"
+
+
+def test_leaving_just_after_the_year_end(db, emp):
+    from app.services import leave_policy
+    emp.join_date = date(2020, 1, 1)
+    earned_leave(db, emp, total_days=15, used_days=5)
+    due = leave_due(db, emp, date(2027, 1, 10))
+    cap = leave_policy.carry_caps(db)["earned"]
+    assert due["days"] == 0 and bool(cap) == bool(due["warnings"])           # the year end is not run yet
+    if cap:
+        leave_policy.run_year_end(db, 2027)
+        due = leave_due(db, emp, date(2027, 1, 10))
+        assert due["days"] == min(10, cap) and not due["warnings"]
+
+
+def test_a_saved_fnf_with_old_leave_is_not_approved(db, emp):
+    from fastapi import HTTPException
+    from app.models.compliance import FinalSettlement
+    from app.routers.compliance import approve_settlement
+    hr = make_employee(db, "Hr", role="admin")
+    emp.join_date = date(2020, 1, 1)
+    s = FinalSettlement(employee_id=emp.id, status="draft", last_working_day=date(2026, 11, 20), reason="resignation",
+                        currency="INR", total=1, items=[{"code": "leave_encashment", "label": "Leave", "amount": 1.0}])
+    db.add(s)
+    db.commit()
+    with pytest.raises(HTTPException) as e:
+        approve_settlement(s.id, request=None, db=db, current_user=hr)
+    assert e.value.status_code == 409 and "Save this F&F again" in e.value.detail
+    s.items = [{"code": "leave_encashment", "label": "Leave", "amount": leave_due(db, emp, s.last_working_day)["amount"]}]
+    db.commit()
+    assert approve_settlement(s.id, request=None, db=db, current_user=hr)["status"] == "approved"
 
 
 def test_pf_ecr_is_one_company_at_a_time(db, emp):

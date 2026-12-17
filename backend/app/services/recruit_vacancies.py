@@ -302,14 +302,16 @@ def requisition_view(db: Session, r: Requisition, names: dict | None = None) -> 
             "plan_id": r.plan_id, "over_plan_by": r.over_plan_by, "plan_check": r.plan_check,
             "first_approved_by": r.first_approved_by, "first_approved_at": iso(r.first_approved_at),
             "first_approved_by_name": _names(db, [r.first_approved_by]).get(r.first_approved_by) if r.first_approved_by else None,
+            "head_approved_at": iso(r.head_approved_at),
+            "head_approved_by_name": _names(db, [r.head_approved_by]).get(r.head_approved_by) if r.head_approved_by else None,
             "waiting_for": _waiting_for(db, r)}
 
 
 def _waiting_for(db: Session, r: Requisition) -> str | None:
     if r.status != "pending":
         return None
-    if r.over_plan_by and r.first_approved_by:
-        from app.services import manpower
+    from app.services import manpower
+    if manpower.head_waiting(db, r):
         return manpower.over_plan_level(db)["name"]
     return "HR"
 
@@ -363,6 +365,71 @@ def requisition_save(db: Session, user: Employee, data: dict, r: Requisition | N
     return r
 
 
+def _head_next(db: Session, r: Requisition) -> bool:
+    from app.services import manpower
+    return manpower.head_waiting(db, r)
+
+
+# ─────────────────────────────────────────────── 48 B1: the managers above see, comment and recommend
+
+def people_below(db: Session, user: Employee) -> set[int]:
+    """Everyone who reports to this person, at any depth."""
+    from app.models.employee import Employee as E
+    pairs: dict[int, list[int]] = {}
+    for i, boss in db.query(E.id, E.reporting_manager_id).execution_options(skip_scope=True).filter(
+            E.reporting_manager_id.isnot(None)):
+        pairs.setdefault(boss, []).append(i)
+    out, todo = set(), [user.id]
+    while todo:
+        for i in pairs.get(todo.pop(), []):
+            if i not in out and i != user.id:
+                out.add(i)
+                todo.append(i)
+    return out
+
+
+def can_see_requisition(db: Session, user: Employee, r: Requisition) -> bool:
+    """Not HR: their own, or one sent by someone who reports to them at any depth."""
+    return r.raised_by == user.id or (r.status != "draft" and r.raised_by in people_below(db, user))
+
+
+COMMENT_KINDS = ("comment", "recommend", "not_recommend")
+
+
+def requisition_comment(db: Session, user: Employee, r: Requisition, kind: str, text: str | None) -> dict:
+    from app.models.recruit import RequisitionComment
+    text = " ".join((text or "").split())[:500] or None
+    if kind not in COMMENT_KINDS:
+        raise err("kind", f"One of: {', '.join(COMMENT_KINDS)}")
+    if kind != "recommend" and not text:
+        raise err("text", "Write your comment" if kind == "comment" else "Say why you don't recommend it")
+    if kind != "comment" and r.status != "pending":
+        raise HTTPException(409, "Only a requisition waiting for approval can be recommended")
+    if kind != "comment" and r.raised_by == user.id:
+        raise HTTPException(409, "You raised it: sending it is your recommendation")
+    if r.status in ("cancelled", "rejected"):
+        raise HTTPException(409, f"This requisition is {r.status}")
+    db.add(RequisitionComment(requisition_id=r.id, person_id=user.id, person_name=user.name, kind=kind, text=text))
+    log_action(db, "requisition_commented", user.id, {"number": r.number, "kind": kind, "text": text},
+               resource_type="requisition", resource_id=r.id)
+    db.commit()
+    from app.services import notification_service
+    said = {"comment": "commented on", "recommend": "recommends", "not_recommend": "does not recommend"}[kind]
+    for pid in {r.raised_by, r.approver_id} - {None, user.id}:
+        notification_service.notify(db, pid, f"Requisition {r.number}", f"{user.name} {said} it" + (f": {text}" if text else "."),
+                                    category="hiring", link=f"/hiring/requisitions?id={r.id}", created_by=user.id)
+    return comments_of(db, [r.id]).get(r.id, [])
+
+
+def comments_of(db: Session, ids: list[int]) -> dict[int, list[dict]]:
+    from app.models.recruit import RequisitionComment as C
+    out: dict[int, list[dict]] = {}
+    for c in db.query(C).filter(C.requisition_id.in_(ids or [-1])).order_by(C.id):
+        out.setdefault(c.requisition_id, []).append({"id": c.id, "by_id": c.person_id, "by": c.person_name, "kind": c.kind,
+                                                     "text": c.text, "at": iso(c.created_at)})
+    return out
+
+
 def requisition_act(db: Session, user: Employee, r: Requisition, action: str, note: str | None = None) -> Requisition:
     now = datetime.utcnow()
     if action == "submit":
@@ -375,14 +442,18 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
         check = manpower.check_requisition(db, r)
         r.plan_check, r.plan_id = check, check["plan_id"] if check else None
         r.over_plan_by = check["over_by"] if check else None
-        r.first_approved_by = r.first_approved_at = None
-    elif action in ("approve", "reject") and r.over_plan_by and r.first_approved_by and r.status == "pending":
-        from app.services import manpower                     # 34 B: the extra level of an over-plan requisition
+        r.first_approved_by = r.first_approved_at = r.head_approved_by = r.head_approved_at = None
+    elif action in ("approve", "reject") and _head_next(db, r):
+        from app.services import manpower                     # 34 B / 48 B1: the business head, before HR
         manpower.decide_over_plan(db, user, r)
         if action == "reject" and not (note or "").strip():
             raise err("note", "Say why it is not approved")
-        r.status = "approved" if action == "approve" else "rejected"
-        r.decided_by, r.decided_at, r.decision_note = user.id, now, (note or "").strip()[:500] or r.decision_note
+        if action == "approve" and not manpower.old_order(r):
+            r.head_approved_by, r.head_approved_at = user.id, now
+            r.decision_note = (note or "").strip()[:500] or None
+        else:
+            r.status = "approved" if action == "approve" else "rejected"
+            r.decided_by, r.decided_at, r.decision_note = user.id, now, (note or "").strip()[:500] or r.decision_note
     elif action in ("approve", "reject"):
         if not is_hr(user):
             raise HTTPException(403, "An HR person approves requisitions")
@@ -393,12 +464,13 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
             ensure_hr_not_deciding_own(db, user, r.raised_by, "requisition")
         if action == "reject" and not (note or "").strip():
             raise err("note", "Say why it is not approved")
-        if action == "approve" and r.over_plan_by:
-            r.first_approved_by, r.first_approved_at = user.id, now          # 34 B: then the extra level
-            r.decision_note = (note or "").strip()[:500] or None
-        else:
-            r.status = "approved" if action == "approve" else "rejected"
-            r.decided_by, r.decided_at, r.decision_note = user.id, now, (note or "").strip()[:500] or None
+        if r.head_approved_by == user.id:
+            from app.services import manpower
+            others = manpower.eligible_ids(db, {"who": "hr"}, r.entity_id) - {user.id, r.raised_by}
+            if others:
+                raise HTTPException(403, "Another HR person gives the final approval: you approved the earlier step")
+        r.status = "approved" if action == "approve" else "rejected"
+        r.decided_by, r.decided_at, r.decision_note = user.id, now, (note or "").strip()[:500] or r.decision_note
     elif action == "cancel":
         if r.status not in ("draft", "pending", "approved"):
             raise HTTPException(409, "This requisition can't be cancelled now")
@@ -411,7 +483,7 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
     log_action(db, f"requisition_{action}", user.id, {"number": r.number, "note": note, "over_plan_by": r.over_plan_by},
                resource_type="requisition", resource_id=r.id)
     db.commit()
-    if action == "approve" and r.status == "pending":
+    if action == "submit" and _head_next(db, r):
         from app.services import manpower
         manpower.notify_over_plan(db, r, user.id)
         db.commit()
@@ -770,6 +842,8 @@ def inbox_items(db: Session, user: Employee) -> list[dict]:
              .order_by(Requisition.created_at).limit(200).all())
         names = _names(db, [r.raised_by for r in q])
         for r in q:
+            if _head_next(db, r):
+                continue                                          # the business head's step first
             out.append({"kind": "requisition", "id": r.id, "title": f"Requisition {r.number}: {r.designation}",
                         "subtitle": f"{r.headcount} person(s)" + (f" · by {names.get(r.raised_by)}" if r.raised_by else "")
                                     + (f" · needed by {r.needed_by:%d %b}" if r.needed_by else "")
@@ -801,20 +875,21 @@ def inbox_items(db: Session, user: Employee) -> list[dict]:
 
 
 def _over_plan_items(db: Session, user: Employee) -> list[dict]:
-    """34 B: over-plan requisitions HR approved, waiting for the extra level (Finance / Group HR)."""
+    """34 B / 48 B1: requisitions waiting for the business head's stage."""
     from app.services import manpower
     from app.services.inbox import _iso, _overdue
     out = []
     rows = (db.query(Requisition).execution_options(skip_scope=True)
-            .filter(Requisition.status == "pending", Requisition.first_approved_by.isnot(None),
-                    Requisition.over_plan_by > 0).order_by(Requisition.first_approved_at).limit(200).all())
+            .filter(Requisition.status == "pending", Requisition.head_approved_by.is_(None))
+            .order_by(Requisition.created_at).limit(200).all())
     lv = manpower.over_plan_level(db)["name"] if rows else ""
     for r in rows:
         if not manpower.can_decide_over_plan(db, user, r):
             continue
         out.append({"kind": "requisition", "id": r.id, "title": f"Requisition {r.number}: {r.designation}",
-                    "subtitle": f"{r.headcount} person(s) · Over plan by {r.over_plan_by} · {lv} step",
-                    "employee": None, "created_at": _iso(r.first_approved_at), "overdue": _overdue(r.first_approved_at),
+                    "subtitle": f"{r.headcount} person(s)" + (f" · Over plan by {r.over_plan_by}" if r.over_plan_by else "")
+                                + f" · {lv} step",
+                    "employee": None, "created_at": _iso(r.created_at), "overdue": _overdue(r.created_at),
                     "link": f"/hiring/requisitions?id={r.id}",
                     "actions": [{"action": "approve", "method": "POST",
                                  "path": f"/api/recruit/requisitions/{r.id}/approve", "needs_note": False,

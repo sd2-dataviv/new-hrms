@@ -10,7 +10,7 @@ import pytest
 
 from conftest import auth
 from test_preboarding_api import TAG, accepted_joiner, fill, hr, open_join  # noqa: F401  (hr is a fixture)
-from signing import SIG  # noqa: E402  28 O: a drawn signature
+from signing import SIG, appointment_sent_http  # noqa: E402  28 O: a drawn signature
 
 PREFIX = f"T{TAG[:5].upper()}"
 
@@ -25,12 +25,12 @@ def ready_joiner(client, hr):
     for key in view["sections"]:
         assert client.post(f"/api/candidates/{c['id']}/preboarding/sections/{key}/verify", headers=h).status_code == 200
     client.put(f"/api/candidates/{c['id']}/bgv", headers=h, json={"status": "clear", "note": "Police check"})
-    client.post(f"/api/candidates/{c['id']}/appointment", headers=h)
+    appointment_sent_http(client, h, c["id"])
     letter = client.get(f"{pub}/appointment", headers=s)
     if letter.status_code == 401:
         pub, s = open_join(client, hr, c)
     assert client.post(f"{pub}/appointment/accept", headers=s, json={"full_name": c["name"], "drawing": SIG}).status_code == 200
-    done = client.post(f"/api/candidates/{c['id']}/appointment/countersign", headers=h).json()
+    done = client.get(f"/api/candidates/{c['id']}/preboarding", headers=h).json()
     assert done["status"] == "ready", done
     return c
 

@@ -384,8 +384,54 @@ EXIT_STEPS_37 = [
 EXIT_STEPS += EXIT_STEPS_37
 
 
+# 48 B6: for office sites; a factory keeps the one above (PPE, locker, gate)
+OFFICE_EXIT_STEPS = [
+    {"title": "Switch off email and calendar; set the forwarding", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "At the end of the last day.", "config": {}},
+    {"title": "Remove from Slack / Teams and other chat", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": None, "config": {}},
+    {"title": "Remove GitHub and code access; rotate shared keys", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": None, "config": {}},
+    {"title": "Remove cloud, database and VPN access", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": None, "config": {}},
+    {"title": "Collect the laptop, charger and phone; wipe them", "owner": "it", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "Record a charge if something is not returned.", "config": {}},
+    {"title": "Collect the ID and access card", "owner": "admin", "offset_days": 0, "type": "checklist", "required": True,
+     "help": None, "config": {}},
+    {"title": "Loans, advances and expenses checked", "owner": "finance", "offset_days": -2, "type": "checklist",
+     "required": True, "help": "Open loan balances are recovered in F&F automatically.", "config": {}},
+    {"title": "Handover done (documents, repositories, passwords in the vault)", "owner": "manager", "offset_days": -1,
+     "type": "checklist", "required": True, "help": None, "config": {}},
+    {"title": "Exit interview offered", "owner": "hr", "offset_days": -3, "type": "checklist", "required": False,
+     "help": "The employee fills it in on their exit page (optional; may be anonymous).", "config": {}},
+] + EXIT_STEPS_37
+OFFICE_EXIT = "Exit clearance (office / IT)"
+OFFICE_EXIT_FLAG = "journeys.exit_office"
+
+
+def _seed_office_exit(db: Session) -> None:
+    """On for office sites, unless HR already made the exit steps their own: then it waits switched off."""
+    if db.get(AppSetting, OFFICE_EXIT_FLAG) is not None:
+        return
+    from app.models.journey import JourneyStep, JourneyTemplate
+    mine = db.query(JourneyTemplate).filter(JourneyTemplate.kind == "exit").all()
+    starter = {s["title"] for s in EXIT_STEPS}
+    untouched = len(mine) == 1 and {s.title for s in mine[0].steps} <= starter and not mine[0].conditions
+    t = JourneyTemplate(kind="exit", name=OFFICE_EXIT, conditions={"site_type": "office"}, is_active=untouched,
+                        description="Clearance for an office: accounts, code and cloud access, the laptop.")
+    t.steps = [JourneyStep(sort=(i + 1) * 10, **s) for i, s in enumerate(OFFICE_EXIT_STEPS)]
+    db.add(t)
+    db.add(AppSetting(key=OFFICE_EXIT_FLAG, value="true"))
+    db.flush()
+
+
 def seed_exit_template(db: Session) -> None:
-    """The starter exit (clearance) template, once."""
+    """The starter exit (clearance) templates, once."""
+    _seed_exit(db)
+    _seed_office_exit(db)
+
+
+def _seed_exit(db: Session) -> None:
     if db.get(AppSetting, EXIT_TEMPLATE_FLAG) is not None:
         return
     from app.models.journey import JourneyStep, JourneyTemplate

@@ -17,11 +17,15 @@ Phase 11 C: pre-boarding.
   POST /candidates/{id}/preboarding/link          (re)send the link
   POST /candidates/{id}/preboarding/sections/{key}/verify | /return {note}
   GET  /candidates/{id}/files/{file_id}           a document or photo
-  PUT  /candidates/{id}/bgv                       {status, note, override}
-  POST /candidates/{id}/appointment               the appointment letter -> the candidate signs it in the link
+  PUT  /candidates/{id}/bgv                       {status, note, override, risk_owner_id, support_note}
+  POST/GET /candidates/{id}/bgv/file              the document behind an override
+  POST /candidates/{id}/appointment               {signatory_id} the letter, for the company's signatory to sign
+  POST /candidates/{id}/appointment/send          signed: to the candidate, who signs it in the link
   POST /candidates/{id}/appointment/countersign
   GET/PUT /preboarding/settings                   sections on / off, documents per region, minimum age
 """
+import os
+import secrets
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
@@ -56,6 +60,8 @@ class BgvIn(BaseModel):
     status: Literal[BGV_STATES]
     note: Optional[str] = Field(None, max_length=500)
     override: Optional[str] = Field(None, max_length=300)
+    risk_owner_id: Optional[int] = None
+    support_note: Optional[str] = Field(None, max_length=500)
 
 
 class NameIn(BaseModel):
@@ -108,13 +114,13 @@ def _form(db: Session, c: Candidate, masked: bool) -> dict:
             data["bank"].pop("account_number_again", None)
     fs = svc.files(db, c)
     a = svc.appointment(c)
-    return {"sections": {k: {**svc._state(pb, k), "label": svc.LABELS[k]} for k in svc.enabled(db)},
+    return {"sections": {k: {**svc._state(pb, k), "label": svc.LABELS[k]} for k in svc.enabled(db, c)},
             "data": data, "files": [_file_view(f, public_view=not masked) for f in fs],
             "required_documents": svc.required_docs(db, c), "doc_kinds": list(DOC_KINDS),
             "region": svc.region(svc.country_of(db, c)), "country": svc.country_of(db, c),
             "consent_text": svc.CONSENT_TEXT, "missing": svc.missing(db, c, pb),
             "submitted_at": pb.submitted_at.isoformat() if pb.submitted_at else None,
-            "appointment": cand_svc.offer_view(a) if a else None}
+            "appointment": (cand_svc.offer_view if masked else cand_svc.candidate_view)(a) if a else None}
 
 
 def _cand(db: Session, cid: int) -> Candidate:
@@ -223,7 +229,7 @@ def appointment_letter(token: str, request: Request, x_link_session: Optional[st
     if a is None:
         raise HTTPException(404, "HR has not sent your appointment letter yet")
     from app.services import letter_view                # 28 O: view-only page images
-    return {"pages": letter_view.page_count(a.html), "offer": cand_svc.offer_view(a),
+    return {"pages": letter_view.page_count(a.html), "offer": cand_svc.candidate_view(a),
             "pay": cand_svc.pay_text(a.terms), "pay_parts": cand_svc.pay_parts(a.terms)}
 
 
@@ -274,10 +280,13 @@ def hr_view(cid: int, db: Session = Depends(get_db), _: Employee = Depends(requi
     pb = svc.get(db, c)
     db.commit()
     out = _form(db, c, masked=True)
+    draft = svc.appointment_draft(c)
     tok = cand_svc.live_token(db, c, "preboarding")
     out["link"] = f"{cand_svc.public_base(None)}/join/{tok}" if tok else None   # to show / copy again
     out.update(bgv={"status": pb.bgv_status, "note": pb.bgv_note, "override": pb.bgv_override,
+                    "override_info": pb.bgv_override_info, "has_file": bool(pb.bgv_file),
                     "at": pb.bgv_at.isoformat() if pb.bgv_at else None},
+               appointment_draft=cand_svc.offer_view(draft) if draft else None,
                readiness=svc.readiness(db, c, pb), status=c.status,
                ready_at=pb.ready_at.isoformat() if pb.ready_at else None)
     return out
@@ -335,15 +344,69 @@ def hr_bgv(cid: int, payload: BgvIn, request: Request, db: Session = Depends(get
     c = _cand(db, cid)
     if payload.status == "discrepancy" and not (payload.note or "").strip():
         raise HTTPException(422, [{"loc": ["body", "note"], "msg": "Say what the discrepancy is", "type": "missing"}])
-    svc.set_bgv(db, c, payload.status, payload.note, payload.override, current_user)
-    log_action(db, "bgv_updated", current_user.id, {"candidate": c.name, "status": payload.status,
-                                                    "override": bool(payload.override)}, request=request,
+    pb = svc.set_bgv(db, c, payload.status, payload.note, payload.override, current_user, payload.risk_owner_id,
+                     payload.support_note)
+    log_action(db, "bgv_updated", current_user.id,
+               {"candidate": c.name, "status": payload.status, "override": pb.bgv_override,
+                "risk_owner": (pb.bgv_override_info or {}).get("risk_owner")}, request=request,
                resource_type="candidate", resource_id=c.id)
     return hr_view(cid, db, current_user)
 
 
+@router.post("/candidates/{cid}/bgv/file", status_code=201)
+async def hr_bgv_file(cid: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
+                      current_user: Employee = Depends(require_admin)):
+    """48 B2: the document behind an override (a PDF or a photo), encrypted on disk."""
+    c = _cand(db, cid)
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(413, "The file can be up to 10 MB")
+    ext = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}.get(svc._sniff(data) or "")
+    if not ext:
+        raise HTTPException(415, "A PDF, JPG or PNG file")
+    os.makedirs(cand_svc.OFFERS_DIR, exist_ok=True)
+    pb = svc.get(db, c)
+    pb.bgv_file = f"bgv-{c.id}-{secrets.token_hex(6)}{ext}"
+    filestore.write(os.path.join(cand_svc.OFFERS_DIR, pb.bgv_file), data)
+    db.commit()
+    log_action(db, "bgv_document_added", current_user.id, {"candidate": c.name}, request=request,
+               resource_type="candidate", resource_id=c.id)
+    return hr_view(cid, db, current_user)
+
+
+@router.get("/candidates/{cid}/bgv/file")
+def hr_bgv_file_get(cid: int, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
+    c = _cand(db, cid)
+    pb = svc.get(db, c, create=False)
+    path = os.path.join(cand_svc.OFFERS_DIR, os.path.basename(pb.bgv_file)) if pb and pb.bgv_file else None
+    if not path or not os.path.exists(path):
+        raise HTTPException(404, "File not found")
+    log_action(db, "candidate_file_viewed", current_user.id, {"candidate_id": cid, "kind": "bgv"}, request=request,
+               resource_type="candidate", resource_id=cid)
+    ext = os.path.splitext(path)[1]
+    return filestore.send(path, media_type={".pdf": "application/pdf", ".png": "image/png"}.get(ext, "image/jpeg"),
+                          filename=f"background-check{ext}")
+
+
+class AppointmentIn(BaseModel):
+    signatory_id: Optional[int] = None
+
+
 @router.post("/candidates/{cid}/appointment", status_code=201)
-def hr_appointment(cid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+def hr_appointment(cid: int, request: Request, payload: Optional[AppointmentIn] = None, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_admin)):
+    """48 A5: the letter for the chosen signatory to sign; .../appointment/send gives it to the candidate."""
+    c = _cand(db, cid)
+    o = svc.prepare_appointment(db, c, current_user, payload.signatory_id if payload else None)
+    log_action(db, "appointment_made", current_user.id, {"candidate": c.name, "signatory": o.terms["signatory"]["name"]},
+               request=request, resource_type="offer", resource_id=o.id)
+    return cand_svc.offer_view(o)
+
+
+@router.post("/candidates/{cid}/appointment/send")
+def hr_appointment_send(cid: int, request: Request, db: Session = Depends(get_db),
+                        current_user: Employee = Depends(require_admin)):
     c = _cand(db, cid)
     o = svc.send_appointment(db, c, current_user, _base(request))
     log_action(db, "appointment_sent", current_user.id, {"candidate": c.name}, request=request,

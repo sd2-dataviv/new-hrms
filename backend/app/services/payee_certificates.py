@@ -6,6 +6,7 @@ year 2026-27, Form 16A before). HR uploads TRACES' zip; each PDF is matched to a
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import threading
 from datetime import datetime, timedelta, timezone
@@ -150,8 +151,8 @@ def link_token(cert: TdsCertificate, now: datetime | None = None) -> str:
 def _email_html(p: Payee, c: TdsCertificate, url: str, company: str) -> str:
     return (f"<p>Dear {escape(p.name)},</p><p>Your TDS certificate (Form {escape(c.form)}) for quarter {c.quarter} of "
             f"{salary.label(c.tax_year)} from {escape(company)} is ready.</p>"
-            f"<p><a href=\"{escape(url, quote=True)}\">Download the certificate</a></p>"
-            f"<p>This link works for {LINK_DAYS} days.</p>")
+            f"<p><a href=\"{escape(url, quote=True)}\">Open the certificate</a></p>"
+            f"<p>The page asks for your PAN. This link works for {LINK_DAYS} days.</p>")
 
 
 def send(db: Session, hr: Employee, tax_year: int, quarter: int, ids: list[int] | None, base: str | None,
@@ -208,6 +209,33 @@ def open_link(db: Session, token: str) -> TdsCertificate:
         raise HTTPException(404, "This certificate is no longer available: ask the company for a new link")
     if not os.path.exists(c.file_path):
         raise HTTPException(404, "The file is missing: ask the company to send it again")
+    return c
+
+
+def take(db: Session, token: str, pan: str) -> TdsCertificate:
+    """48: the link alone opens nothing; the payee's PAN does."""
+    c = open_link(db, token)
+    p = db.get(Payee, c.payee_id)
+    want = ((p.pan if p else None) or c.pan_in_name or "").strip().upper()
+    if not want:
+        raise HTTPException(409, "The company has no PAN for you: ask them to add it and send the link again")
+    if not hmac.compare_digest(want.encode(), (pan or "").strip().upper().encode()):
+        raise HTTPException(403, "That is not the PAN on this certificate")
     c.downloads = (c.downloads or 0) + 1
     db.commit()
     return c
+
+
+def page(message: str = "", form: bool = True) -> str:
+    """The page behind the emailed link."""
+    body = ("<form method='post'><label for='pan'>Your PAN</label><input id='pan' name='pan' maxlength='10' required "
+            "autocomplete='off' autofocus><button>Download Certificate</button></form>") if form else ""
+    note = f"<p class='err' role='alert'>{escape(message)}</p>" if message else ""
+    return ("<!doctype html><html lang='en'><head><meta charset='utf-8'><title>TDS Certificate</title>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex'>"
+            "<meta name='referrer' content='no-referrer'><style>body{font:16px system-ui,sans-serif;max-width:360px;"
+            "margin:12vh auto;padding:0 20px;color:#1f2937}label{display:block;margin-bottom:6px}input{width:100%;"
+            "box-sizing:border-box;padding:10px;font:inherit;text-transform:uppercase;border:1px solid #6b7280;"
+            "border-radius:8px}button{margin-top:14px;width:100%;padding:11px;font:inherit;border:0;border-radius:8px;"
+            "background:#1d4ed8;color:#fff}.err{color:#b91c1c}</style></head><body><h1 style='font-size:22px'>"
+            f"TDS Certificate</h1>{note}{body}</body></html>")

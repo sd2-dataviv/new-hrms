@@ -7,7 +7,7 @@ Face attendance from inside the HRMS, through the face-attendance model's API.
   POST    /face/employees/{id}    register an employee's face from photos (HR Head)
   DELETE  /face/employees/{id}    remove an employee's face (HR Head)
   POST    /face/checkin           punch with a photo (+ kind, GPS) (any signed-in user)
-  WS      /face/stream?token=...  live camera with names, relayed from the model (Group HR)
+  WS      /face/stream            live camera with names, relayed from the model (Group HR)
   GET/POST /face/cameras          always-on CCTV cameras the model reads by itself (Group HR)
   DELETE  /face/cameras/{id}      stop and remove one (Group HR)
   POST    /face/cameras/{id}/retry   try a camera that won't open again, now (Group HR; roadmap 25)

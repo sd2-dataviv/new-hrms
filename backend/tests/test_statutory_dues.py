@@ -249,3 +249,52 @@ def test_finalising_payroll_makes_the_months_dues_at_once(db):
     assert db.query(StatutoryDue).count() == 0
     payroll_run.finalise(db, [r.id], hr)
     assert due(db, "pf").amount == round(r.employee_pf + r.employer_pf, 2)          # no wait for the daily run
+
+
+# ── 48 A3: the portal's file is blocked while a number is missing; a draft report instead ────────
+
+@pytest.mark.parametrize("route, file, field, number, amount", [
+    ("pf_ecr", "pf_ecr", "uan", "UAN", "employee_pf"), ("esic_file", "esic", "esic_ip", "ESIC IP number", "esi")])
+def test_a_missing_number_blocks_the_file_and_leaves_a_draft(db, route, file, field, number, amount):
+    import io
+
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from pypdf import PdfReader
+
+    from app.models.audit_log import AuditLog
+    from app.routers import compliance as C
+    hr, (a, b) = people(db)
+    call = getattr(C, route)
+    ask = dict(year=2026, month=10, request=None, db=db, current_user=hr)
+    assert call(**ask).status_code == 200                                    # everyone has a number
+    draft = lambda why="The joiner's UAN is being generated": C.draft_report(  # noqa: E731
+        C.DraftReportIn(file=file, year=2026, month=10, reason=why), None, db, hr)
+    with pytest.raises(HTTPException) as err:
+        draft()
+    assert err.value.status_code == 409                                      # nothing is missing: no draft needed
+    st = db.query(EmployeeStatutory).filter_by(employee_id=b.id).one()
+    old = getattr(st, field)
+    setattr(st, field, None)
+    db.commit()
+    with pytest.raises(Exception) as err:
+        call(**ask)
+    assert err.value.status_code == 409 and err.value.code == "missing_numbers"
+    assert "W1" in err.value.detail and number in err.value.detail
+    with pytest.raises(ValidationError):
+        draft(" x ")
+    out = draft()
+    pages = [pg.extract_text() for pg in PdfReader(io.BytesIO(out.body)).pages]
+    assert "Not for submission" in pages[0] and "MISSING" in pages[0] and "DRAFT_" in out.headers["content-disposition"]
+    paid = round(getattr(db.query(PayrollRecord).filter_by(employee_id=b.id).one(), amount), 2)
+    log = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
+    assert log.details["missing"] == [{"employee_id": b.id, "name": "W1", "amount": paid}]
+    row, = C.list_exceptions(db=db)
+    assert (row["name"], row["reason"], row["by"], row["status"]) == ("W1", "The joiner's UAN is being generated", hr.name, "open")
+    draft("Still waiting for the portal")                                    # again: the same row, the new reason
+    assert [x["reason"] for x in C.list_exceptions(db=db)] == ["Still waiting for the portal"]
+    setattr(st, field, old)
+    db.commit()
+    row, = C.list_exceptions(db=db)
+    assert row["status"] == "resolved" and row["resolved_at"] and C.list_exceptions(open_only=True, db=db) == []
+    assert call(**ask).status_code == 200

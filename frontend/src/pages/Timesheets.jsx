@@ -158,7 +158,10 @@ function SignOff() {
   const sign = useMutation({
     mutationFn: (confirmPending) => api.post('/api/timesheets/sign', { year, month, employee_ids: toSign.map((r) => r.employee_id),
       confirm_pending: Boolean(confirmPending) }).then((r) => r.data),
-    onSuccess: (d) => done(`Signed off ${d.signed} timesheet${d.signed === 1 ? '' : 's'}`),
+    onSuccess: (d) => {
+      done(`Signed off ${d.signed} timesheet${d.signed === 1 ? '' : 's'}`)
+      if (d.skipped?.length) toast.error(`Not signed: ${d.skipped.map((s) => `${s.name || 'Someone'} (${s.reason})`).join('; ')}`, { duration: 8000 })
+    },
     onError: (e) => {
       // corrections arrived since the list loaded: ask, then sign anyway
       if (errorCode(e) === 'pending_corrections' && window.confirm(errorText(e))) { sign.mutate(true); return }

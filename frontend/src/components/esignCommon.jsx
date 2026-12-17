@@ -30,6 +30,9 @@ export const SIGNER_STATUS = {
   signed: ['Signed', 'bg-emerald-100 text-emerald-800'],
   declined: ['Declined', 'bg-red-50 text-red-700'],
   replaced: ['Replaced', 'bg-slate-100 text-slate-500'],
+  copy_later: ['Copy After Signing', 'bg-slate-100 text-slate-600'],   // 48 B10
+  copy_sent: ['Copy Sent', 'bg-emerald-100 text-emerald-800'],
+  copy_kept: ['Copy Not Sent', 'bg-amber-50 text-amber-800'],
 }
 export const ROLES = [['signer', 'Signs'], ['company', 'Signs for the company'], ['copy', 'Gets a copy']]
 export const ROLE_LABEL = Object.fromEntries(ROLES)

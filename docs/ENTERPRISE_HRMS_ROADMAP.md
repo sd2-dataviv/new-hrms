@@ -8866,7 +8866,20 @@ Tested November month end and hiring → pre-boarding → Day 1 → onboarding a
 - payroll warns on a monthly person with no salary and no structure.
 Open decisions: the 12 items under "Found, not changed" in the QA report.
 
-## 48. Developer action report: release blockers and workflow fixes, plan (for approval, 2026-12-17)
+## 46. Selfie attendance (A on 5195 2026-12-14; B, C, D on hold)
+- **A** The selfie or kiosk photo is kept with the punch as proof (`services/selfie_photos.py`; the setting "Keep Selfie Photos"
+  on Face Attendance, on by default). Managers may open their team's punch photos. Tests: `test_selfie_photos_46.py`.
+- **On hold:** B a face model bundled with HRMS, C a Selfie punch method with a manager's review, D a live check. IP
+  cameras are the primary source; the webcam punch is the fallback.
+
+## 47. Attendance and payroll agents (approved 2026-12-15)
+- **A** Not Seen is not Absent: Needs Check days and presence from the office network. On 5195 2026-12-15.
+- **B** Agent Runtime (`services/agent_runtime.py`, `routers/agents.py`), the Agent Inbox and three levels: suggest, act after
+  approval, act. First agent: the Needs Check reviewer. Migration `d1f3a5c7e9b2`. Built, not deployed.
+- **Not started:** C Attendance Agent, D month-end lock, arrears and Payroll Agent (a payout is never automatic), E the
+  employee's assistant.
+
+## 48. Developer action report: release blockers and workflow fixes (approved 2026-12-17)
 
 Each item was checked in the code (not run: the stacks are stopped). The pasted report was cut off at "ESI eligibility, c".
 
@@ -8916,14 +8929,62 @@ Each item was checked in the code (not run: the stacks are stopped). The pasted 
 ### C. B1-B7 of §45: regression only
 Office, payroll, ESI, go-live, organisation and shift specs plus the factory specs, through A1's runner.
 
-### Decisions (my default first)
-1. PF / ESIC file with missing numbers: blocked, HR may go on with a reason / always blocked.
-2. Leaver's last month: counts from 15 days worked, rounded to half a day / exact days.
-3. More leave taken than accrued: a warning, HR decides / recovered in F&F.
-4. Who signs for the company: the HR person sending the letter, changeable before sending / one fixed person per company.
-5. Skip-level managers on requisitions: see only / also approve before HR.
-6. Background check before the appointment letter: required / a company setting.
+### Decisions (final, from the user, 2026-12-17; they replace the defaults, also where A3, A4, A5, B1 and B2 above differ)
+1. **PF / ESIC files.** The file for the portal is blocked while an eligible person has no UAN / IP number; there is no
+   way round it. HR may download a Draft / Exception Report with a reason (headed "Not for submission"; no watermark). Kept for each person: the reason,
+   the HR user, the time and whether it is resolved. ESIC reason codes are for zero days or wages, not a missing number.
+2. **Leaver's earned leave.** No 15-day rule. Karnataka: qualifying days worked / 20, to the last working day; half a day
+   or more becomes one full day, less is dropped (Karnataka Shops Act, s. 15). A more generous company policy may be used.
+3. **More leave taken than earned.** No automatic recovery. The F&F can't be approved until HR chooses: recover (where law
+   and contract allow), approved advance leave, or waive; with the reason, days, amount, approver and audit. A negative
+   balance never becomes a negative encashment.
+4. **Company signatory.** Each company keeps a list of authorised signatories. HR picks one before sending; that person
+   signs unless HR is the one picked. The letter keeps their name, designation, authority and signature.
+5. **Requisitions.** The direct manager creates and recommends; skip-level managers and the CTO view, comment and
+   recommend; HR gives the final approval. A company may add a business-head stage for budget and headcount.
+6. **Background check.** The appointment letter is blocked until it is complete; offers stay conditional. An HR Admin may
+   override with a reason, a risk owner and a supporting note or document; who and when is kept, and the signatory is
+   told before signing.
 
 ### Order
 Start the stacks (check data, backups) → commit what is pending → A1 → A2, A3, A4, A6 → A5 → B → C on hrms-runs →
 5195. 5185 only when the user says. §47 B goes to 5195 with it.
+
+### 48 as built (2026-12-17, code and unit tests; not deployed, screens not yet seen in a browser)
+Migration `f2b4d6e8a1c3` (after `d1f3a5c7e9b2`), not run on any database yet.
+- **A1** `scripts/test_all.sh` (unit | integration | e2e | all) with `scripts/test_gate.py`: non-zero on a failure, a test
+  that did not run, or a skip missing from `scripts/allowed_skips.txt`. Logs in `test-results/<date>/`. Never pipe it.
+- **A2** `services/key_check.py`: a sealed check value tested at start; a wrong key gives 503 `encryption_key_mismatch`,
+  a critical alert naming the setting, System Health red and no sealed writes.
+- **A3** The PF and ESIC files are blocked while an eligible person has no UAN / IP number. The Draft / Exception Report
+  needs a reason and is kept per person (`StatutoryException`: reason, HR user, time, resolved or not).
+- **A4** Leaver's earned leave by decisions 2 and 3: days worked / 20, the company's own rule when more generous; the F&F
+  can't be approved until HR decides on leave taken in excess.
+- **A5** `services/signatories.py`, `/letters/to-sign`, `/letters/{id}`, Organisation > Authorised Signatories. HR makes the
+  draft and picks a signatory; they draw their signature in the app (or send it back with a note); only then can HR
+  send it. An appointment letter is complete when the joiner signs; only older letters are countersigned. The candidate never sees the internal signing notes or a BGV override.
+- **A6** A monthly salary and a CTC that disagree by more than 1 rupee are refused, with both figures.
+- **B1** Managers see, comment on and recommend requisitions from below them; HR approves. Over-plan ones go to the
+  business head first when the company has that stage.
+- **B2** The appointment letter waits for a clear background check, or HR's override with a reason, risk owner and note or file.
+- **B3** Timesheet batch signs what it may and returns the skipped with the reason. **B4** No face photos in pre-boarding at a
+  Button site. **B5** The owner of an asset step may hand over assets of its category. **B6** Exit templates for office and
+  factory sites; an office is a site with button punching or fixed pay that is not factory premises, so an unmarked old
+  site keeps the factory list. **B7** Allow More Codes on the joiner. **B8** PF wages are kept without a salary structure too. **B9** Times on the
+  joiner timeline. **B10** Copy receivers show Copy Sent.
+- Tests: `test_test_gate_48`, `test_key_check_48`, `test_signatories_48`, `test_workflow_fixes_48`, `test_file_links_48` and the
+  changed suites. The API tests and Playwright specs that send letters follow the signing step, but have not been run yet.
+
+### 48 file links (2026-12-17, asked by the user: nobody may take a document or photo by its link)
+- Every route that serves a file was read. Each needs a sign-in (bearer header, so a copied address opens nothing) and
+  checks whose file it is. Stored files are AES-256-GCM on the disk.
+- Fixed: contractor challans and payee certificates could be reached by HR of another company; the payee TDS link opened
+  with no check (it now asks for the PAN); photos stayed in the browser's cache for up to a day (now `no-store`, as is
+  every `/api` answer without its own header).
+- Limit: a person who is allowed to open a document can still save it or take a screenshot.
+- Checked live on 5195 (the build before §48) without signing in: 688 GET addresses, every document and photo address
+  answers 401; the 13 that answer 200 are public by design (careers page, sign-in settings, health, punch machines).
+  Repeat after the deploy, for the new addresses.
+
+### Not deployed and not started
+§47 B and §48 wait for disk space to build the images. §47 C, D and E are not started; C needs its own plan first.

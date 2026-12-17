@@ -57,6 +57,9 @@ INDIA_RULES = {
     "deduction_limit_percent": 50.0,  # Payment of Wages Act: all deductions together
     "fine_limit_percent": 3.0,      # fines in a month
     "encashment_divisor": 26,       # leave encashment: monthly salary / this, a day
+    "leaver_leave": "auto",         # 48 A4: a leaver's earned leave. auto: Karnataka sites by days worked, others by the
+                                    # year's days; days_worked: always by days worked; policy: the greater of the two
+    "leave_per_days_worked": 20.0,  # one day of earned leave for this many days worked (Karnataka s. 15)
     "pt_half_yearly_spread": False, # 28 J: half-yearly PT a sixth each month (else in the half-year's last month)
 }
 ENTITY_RULE_DEFAULTS = {**FACTORY_RULES, **INDIA_RULES}
