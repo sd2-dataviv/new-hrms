@@ -40,14 +40,20 @@ def _log(client, token, emp_id, day, login, logout=None):
 
 
 def _check(client, admin_token, emp):
+    # The times below are for a shift from 10:00: moved to the shift of this person
+    shift = client.get(f"/api/shifts/employee/{emp['id']}?date=2025-03-11", headers=auth(admin_token)).json()
+    by = int(shift["next_7_days"][0]["hours"][:2]) - 10
+
+    def at(clock):
+        return f"{int(clock[:2]) + by:02d}{clock[2:]}"
     url = f"/api/payroll/compute/{emp['id']}/{MONTH}/{YEAR}"
     assert client.post(url, headers=auth(admin_token), json={}).status_code == 400    # nothing recorded yet
-    _log(client, admin_token, emp["id"], "2025-03-11", "10:00", "18:00")
-    _log(client, admin_token, emp["id"], "2025-03-12", "10:00", "19:00")
-    _log(client, admin_token, emp["id"], "2025-03-13", "10:00")                       # never checked out
-    _log(client, admin_token, emp["id"], "2025-03-14", "11:00", "19:00")              # late (grace ends 10:30): allowed
+    _log(client, admin_token, emp["id"], "2025-03-11", at("10:00"), at("18:00"))
+    _log(client, admin_token, emp["id"], "2025-03-12", at("10:00"), at("19:00"))
+    _log(client, admin_token, emp["id"], "2025-03-13", at("10:00"))                       # never checked out
+    _log(client, admin_token, emp["id"], "2025-03-14", at("11:00"), at("19:00"))              # late (grace ends 10:30): allowed
     for day in ("2025-03-17", "2025-03-18", "2025-03-19"):                           # 3 more late: the 4th is cut
-        _log(client, admin_token, emp["id"], day, "11:00", "19:00")
+        _log(client, admin_token, emp["id"], day, at("11:00"), at("19:00"))
     r = client.post(url, headers=auth(admin_token), json={})
     assert r.status_code == 200, r.text
     pay = r.json()

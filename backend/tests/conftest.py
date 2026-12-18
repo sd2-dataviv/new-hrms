@@ -20,6 +20,8 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
+from sqlalchemy import String, event
+from sqlalchemy.orm import Mapper
 
 from app.models.attendance import is_weekend_day
 # --api-report=FILE.html: a Playwright-style HTML report of the tests and their HTTP calls (tests/api_report.py)
@@ -30,6 +32,20 @@ BASE_URL = os.environ.get("HR_API_URL", "http://localhost:8020")
 ADMIN = ("admin@company.com", "admin123")
 ALICE = ("alice@company.com", "employee123")   # employee, id 2
 BOB = ("bob@company.com", "employee123")       # employee, id 3
+
+
+@event.listens_for(Mapper, "before_insert")
+@event.listens_for(Mapper, "before_update")
+def _as_strict_as_postgres(mapper, _connection, obj):
+    """SQLite stores any length; Postgres refuses the save."""
+    for prop in mapper.column_attrs:
+        col = prop.columns[0]
+        size = getattr(col.type, "length", None)
+        if not size or not isinstance(col.type, String):
+            continue
+        value = obj.__dict__.get(prop.key)
+        if isinstance(value, str) and len(value) > size:
+            raise AssertionError(f"{col}: {len(value)} characters, the column holds {size}")
 
 
 def _portal_mode() -> str:
@@ -99,7 +115,11 @@ def _token(client, creds) -> str:
 
 @pytest.fixture(scope="session")
 def admin_token(client):
-    return _token(client, ADMIN)
+    token = _token(client, ADMIN)
+    for year in (date.today().year, date.today().year + 1):     # leave needs the year's holiday list
+        if not client.get("/api/holidays", headers=auth(token), params={"year": year}).json():
+            client.post("/api/holidays", headers=auth(token), json={"date": f"{year}-01-26", "name": "Republic Day"})
+    return token
 
 
 @pytest.fixture(scope="session")
@@ -138,6 +158,12 @@ def bob_id(client, bob_token):
 DB_CONTAINER = os.environ.get("HR_DB_CONTAINER", "hr-postgres")
 
 
+def run_sql(statement: str) -> None:
+    import subprocess
+    subprocess.run(["docker", "exec", DB_CONTAINER, "psql", "-U", "hr_user", "-d", "hr_manager", "-v", "ON_ERROR_STOP=1",
+                    "-c", statement], capture_output=True, text=True, check=True)
+
+
 def outbox_code(event: str, candidate_id: int) -> str:
     """A person's own one-time code (the API masks these): read from message_logs in the database."""
     import subprocess
@@ -159,6 +185,13 @@ def auth(token: str) -> dict:
 def unique_name(prefix: str) -> str:
     """`prefix` plus a short random suffix, e.g. "QA 3f9c2a"."""
     return f"{prefix} {uuid.uuid4().hex[:6]}"
+
+
+def add_department(client, token: str, name: str) -> str:
+    """The department exists before anyone is put in it."""
+    r = client.post("/api/departments", headers=auth(token), json={"name": name})
+    assert r.status_code in (200, 201, 409), r.text
+    return name
 
 
 def free_weekday(client, token: str, employee_id: int, start: date | None = None) -> date:

@@ -123,14 +123,17 @@ export function useI18n() {
     fmtNumber: (n) => Number(n).toLocaleString() }
 }
 
-/* A small language switch: <LanguagePicker /> (compact = just the select) */
-export function LanguagePicker({ className = '', compact = false, save = true }) {
+/* A small language switch: <LanguagePicker /> (compact = just the select; tiny = a code like EN on phones) */
+export function LanguagePicker({ className = '', compact = false, save = true, tiny = false }) {
   const { lang, setLang, t } = useI18n()
   return (
-    <label className={`inline-flex items-center gap-1.5 text-sm ${className}`}>
+    <label className={`inline-flex items-center gap-1.5 text-sm ${tiny ? 'relative shrink-0 rounded-lg focus-within:ring-2 focus-within:ring-brand-500' : ''} ${className}`}>
       {!compact && <span className="text-slate-500">{t('common.language')}</span>}
+      {tiny && (
+        <span aria-hidden="true" className="sm:hidden inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg border border-slate-200 bg-white text-sm font-medium uppercase text-slate-700">{lang}</span>
+      )}
       <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value, { save })}
-        className="rounded-md border border-slate-200 bg-white px-2 py-1 min-h-11 sm:min-h-0 text-sm text-slate-700 max-w-[7rem] sm:max-w-[11rem]">
+        className={`rounded-md border border-slate-200 bg-white px-2 py-1 min-h-11 sm:min-h-0 text-sm text-slate-700 max-w-[7rem] sm:max-w-[11rem] ${tiny ? 'max-sm:absolute max-sm:inset-0 max-sm:w-full max-sm:opacity-0' : ''}`}>
         {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}{l.beta ? ' (beta)' : ''}</option>)}
       </select>
     </label>

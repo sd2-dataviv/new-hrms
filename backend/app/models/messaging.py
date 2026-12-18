@@ -18,7 +18,7 @@ class MessageLog(Base):
     employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=True, index=True)
     candidate_id = Column(Integer, ForeignKey("candidates.id", ondelete="CASCADE"), nullable=True, index=True)  # Phase 11 B
     channel     = Column(String(10), nullable=False)          # whatsapp / sms
-    to          = Column(String(20), nullable=False)          # E.164, e.g. +919876543210
+    to          = Column(String(254), nullable=False)         # E.164, e.g. +919876543210, or an email
     event       = Column(String(30), nullable=False)          # payslip_ready, leave_approved, ..., test
     language    = Column(String(5), nullable=False, default="en")
     template    = Column(String(80), nullable=True)           # the WhatsApp template used

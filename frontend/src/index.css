@@ -93,6 +93,15 @@
   }
 
   /* Scrollbars that don't shout. */
+  /* a shadow at the side where a long tab bar goes on */
+  [role='tablist'].overflow-x-auto {
+    background:
+      linear-gradient(to right, rgb(248 250 252) 40%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, rgb(248 250 252) 40%, transparent) right / 2.5rem 100% no-repeat local,
+      linear-gradient(to right, rgb(15 23 42 / 0.18), transparent) left / 0.75rem 100% no-repeat scroll,
+      linear-gradient(to left, rgb(15 23 42 / 0.18), transparent) right / 0.75rem 100% no-repeat scroll;
+    scrollbar-width: thin;
+  }
   .scroll-thin {
     scrollbar-width: thin;
     scrollbar-color: rgb(148 163 184 / 0.5) transparent;

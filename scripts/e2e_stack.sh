@@ -47,6 +47,10 @@ reset() {
   # the dump's own owner and grants don't exist here; everything belongs to hr_user
   psql_db pg_restore -U hr_user -d hr_manager --no-owner --no-acl /baseline/db.dump
   rm -f "$SESSION"
+  # leave booked into next year needs that year's holiday list; the kept copy may be older
+  psql_db psql -U hr_user -d hr_manager -qc "insert into holidays (date, name, location_id)
+    select make_date(extract(year from now())::int + 1, 1, 26), 'Republic Day', null
+    where not exists (select 1 from holidays where extract(year from date) = extract(year from now()) + 1)"
   up
   echo "reset to: $(psql_db cat /baseline/info.txt 2>/dev/null)"
 }

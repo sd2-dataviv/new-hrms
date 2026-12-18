@@ -1,2 +1,4 @@
 # Tests that may be skipped without failing the run: "test pattern | reason" (scripts/test_gate.py).
 # A pattern is file/class::test name, with * allowed.
+tests.test_recruit_live::test_26_public_rate_limit | rate limits are off on hrms-runs
+tests.test_recruit_live::test_28_retention_scheduler_run | a nightly job, covered by tests/test_recruit_bc.py

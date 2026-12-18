@@ -5,6 +5,7 @@ limit budget. Kept deliberately few for that reason — see conftest for why
 token fixtures are session-scoped.
 """
 
+import time
 import uuid
 
 import pytest
@@ -78,6 +79,9 @@ class TestRotation:
         original = fresh_session["refresh_token"]
         successor = client.post("/api/auth/refresh", json={"refresh_token": original}).json()["refresh_token"]
 
+        # Seconds later it is another tab of the same browser: refused, nothing ended
+        assert client.post("/api/auth/refresh", json={"refresh_token": original}).status_code == 409
+        time.sleep(11)
         replay = client.post("/api/auth/refresh", json={"refresh_token": original})
         assert replay.status_code == 401
         assert "reuse" in replay.text.lower()

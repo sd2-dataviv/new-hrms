@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from conftest import auth, do_login, unique_name
+from conftest import add_department, auth, do_login, unique_name
 
 
 def new_user_payload(role="employee", **extra):
@@ -62,9 +62,12 @@ class TestCreateUser:
         assert "team.read" in me["permissions"]
 
     def test_department_is_linked_not_just_named(self, client, admin_token, created):
-        """A typed department name must become (or join) a real Department,
+        """A typed department name must join a real Department,
         otherwise the person is missing from its roster and headcount."""
         dept_name = unique_name("Dept")
+        refused = client.post("/api/employees", headers=auth(admin_token), json=new_user_payload(department=dept_name))
+        assert refused.status_code == 422                       # no new department from a typo
+        add_department(client, admin_token, dept_name)
         r = client.post("/api/employees", headers=auth(admin_token),
                         json=new_user_payload(department=dept_name))
         assert r.status_code == 201, r.text

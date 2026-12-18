@@ -18,6 +18,7 @@ const nextMonday = (weeks = 0) => {
   const d = new Date(); d.setDate(d.getDate() + 1)
   while (d.getDay() !== 1) d.setDate(d.getDate() + 1)
   d.setDate(d.getDate() + 7 * weeks)
+  while (d.getFullYear() > new Date().getFullYear()) d.setDate(d.getDate() - 7)   // balances are per year
   return d
 }
 async function expectFieldError(page, id, text) {

@@ -55,9 +55,9 @@ def test_consent_decides_who_gets_a_decision(client, staff):
     r = client.put(f"/api/employees/{kavya['id']}", headers=kavya["token"], json={"whatsapp_opt_in": True})
     assert r.status_code == 200 and r.json()["whatsapp_opt_in"] is True
     assert client.get("/api/auth/me", headers=kavya["token"]).json()["whatsapp_opt_in"] is True
-    day = (date.today() + timedelta(days=200 + uuid.uuid4().int % 100)).isoformat()
+    day = (date.today() + timedelta(days=2 + uuid.uuid4().int % 25)).isoformat()
     for p in (kavya, nasser):
-        ot = client.post("/api/overtime", headers=h, json={"employee_id": p["id"], "date": day, "hours": 2})
+        ot = client.post("/api/overtime", headers=h, json={"employee_id": p["id"], "date": day, "hours": 2, "reason": "Dispatch"})
         assert ot.status_code == 201, ot.text
     got = [m for m in _log_for(client, h, kavya["id"]) if m["event"] == "overtime_approved"]
     assert got and got[0]["language"] == "hi" and got[0]["status"] == "test" and "2 घंटे" in got[0]["body"]

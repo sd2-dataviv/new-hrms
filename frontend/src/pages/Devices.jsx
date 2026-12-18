@@ -172,7 +172,7 @@ function Cameras() {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-slate-500 flex-1 min-w-0 basis-full sm:basis-0">IP cameras are the main source of attendance. An <b>entry</b> camera checks people in, an <b>exit</b> camera checks them out; <b>both</b> goes by the time of day. A camera silent for 10 minutes alerts HR.</p>
         <button className="btn-secondary text-xs" onClick={() => check.mutate()} disabled={check.isPending}><RefreshCw size={14} /> Check Now</button>
-        <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add Camera</button>
+        {cams.length > 0 && <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add Camera</button>}
       </div>
       <div className="grid grid-cols-3 gap-3 text-center">
         <div className="card p-3"><p className="text-xs text-slate-500">Cameras</p><p className="text-xl font-bold">{active.length}</p></div>

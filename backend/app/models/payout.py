@@ -114,7 +114,7 @@ class PayoutLine(Base):
     account_masked  = Column(String(40), nullable=True)
     account_hash    = Column(String(64), nullable=True)
     ifsc            = Column(String(11), nullable=True)
-    pay_mode        = Column(String(5), nullable=True)       # IMPS / NEFT / RTGS (or the file's code)
+    pay_mode        = Column(String(5), nullable=True)       # IMPS / NEFT / RTGS / IFT (same bank)
     flags           = Column(JSON, nullable=True)            # ["bank_changed", "over_limit", "same_account"]
     status          = Column(String(10), nullable=False, default="ready")
     rzp_payout_id   = Column(String(40), nullable=True, index=True)

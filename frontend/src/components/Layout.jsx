@@ -148,7 +148,7 @@ export default function Layout() {
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-3 px-4 sm:px-6 lg:px-8 shrink-0">
+        <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-1.5 sm:gap-3 px-3 sm:px-6 lg:px-8 shrink-0">
           <button
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden -ms-1 p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
@@ -164,7 +164,7 @@ export default function Layout() {
           {/* Phase 10 B: Ctrl K search over pages, people and places */}
           <CommandPalette />
           <ScopeBadge />
-          <LanguagePicker compact />
+          <LanguagePicker compact tiny />
           <InstallAppButton />
           <LivePunchToggle />
           <LivePunchAlerts />
@@ -181,7 +181,7 @@ export default function Layout() {
         </header>
 
         <OfflineBanner />
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8">
           <div className="mx-auto w-full max-w-7xl">
             <MfaSetupBanner />
             <PlanBanner />

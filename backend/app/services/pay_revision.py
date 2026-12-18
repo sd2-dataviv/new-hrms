@@ -605,7 +605,7 @@ def approve(db: Session, hr: Employee, rev: PayRevision, request=None, on: date 
         jc = JobChange(employee_id=ln.employee_id, kind=kind, effective_date=rev.effective_date,
                        before={k: cur.get(k) for k in clean}, after=clean, status="approved", proposed_by=ln.proposed_by,
                        decided_by=hr.id, decided_at=now, source="revision", revision_id=rev.id,
-                       reason=f"{rev.name}" + (f": {ln.comment}" if ln.comment else ""))
+                       reason=(f"{rev.name}" + (f": {ln.comment}" if ln.comment else ""))[:500])
         db.add(jc)
         db.flush()
         ln.job_change_id = jc.id

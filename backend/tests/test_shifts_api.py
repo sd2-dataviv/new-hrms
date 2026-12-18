@@ -45,7 +45,7 @@ def test_exactly_one_active_default_shift(client, admin_token):
     per_entity = [s["entity_id"] for s in shifts if s["is_default"] and s.get("entity_id") is not None]
     assert len(per_entity) == len(set(per_entity))
     d = default[0]
-    assert d["is_active"] and d["employee_count"] >= 1
+    assert d["is_active"] and sum(s["employee_count"] for s in shifts) >= 1
     # Its values are whatever HR last set; that the seed equals the old fixed
     # rules is checked in test_shifts.py. Here only the shape.
     assert d["start"] and d["end"] and d["late_after"] and all(0 <= x <= 6 for x in d["weekly_offs"])

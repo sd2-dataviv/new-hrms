@@ -12,7 +12,7 @@ import EmptyState from '../components/EmptyState'
 import { useAuth } from '../context/AuthContext'
 import { relativeToSite, osmLink } from '../services/geo'
 import * as queue from '../services/offlineQueue'
-import { useI18n, LanguagePicker } from '../i18n'
+import { useI18n } from '../i18n'
 import { errorText } from '../services/errors'
 import { InductionNudge } from '../components/learningCommon'   // 34 J
 import { FieldPunchCard } from '../components/fieldCommon'       // 34 I1
@@ -289,7 +289,7 @@ function Timeline({ punches, waiting = [], tz }) {
           {p.inside_geofence === true && <span className="px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-700">{t('punch.timeline.atSite')}</span>}
           {p.lat != null && (
             <a href={osmLink(p.lat, p.lng)} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-brand-600" title={t('punch.timeline.where')}>
-              <MapPin size={15} />
+              <MapPin size={15} className="shrink-0" />
             </a>
           )}
         </li>
@@ -461,9 +461,6 @@ export default function Punch() {
 
   return (
     <div className="mx-auto w-full max-w-md space-y-4">
-      <div className="flex justify-end">
-        <LanguagePicker compact />
-      </div>
       <div className="text-center">
         <p className="text-4xl font-semibold tabular-nums text-slate-900" data-testid="punch-clock">{clock}</p>
         <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">

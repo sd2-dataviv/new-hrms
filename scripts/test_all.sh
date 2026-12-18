@@ -31,14 +31,15 @@ py() { # name, marker, pytest args...
 unit() { py unit unit "$@"; }
 
 integration() {
-  bash scripts/e2e_stack.sh up > "$OUT/stack.log" 2>&1 || { note stack 1; return; }
-  export FACE_STUB_URL=http://127.0.0.1:9051 HR_BACKEND_CONTAINER=hrms-runs-backend-1
+  RUNS_WEBHOOK_ALLOW_PRIVATE=true bash scripts/e2e_stack.sh up > "$OUT/stack.log" 2>&1 || { note stack 1; return; }
+  export FACE_STUB_URL=http://127.0.0.1:9051 HR_BACKEND_CONTAINER=hrms-runs-backend-1 HR_DB_CONTAINER=hrms-runs-db-1
   HR_API_URL=http://127.0.0.1:8051 py integration "not unit and not llm and not hr_only" "$@"
   HR_API_URL=http://127.0.0.1:8052 py hr_only "hr_only and not unit" "$@"
 }
 
 e2e() {
   local p
+  bash scripts/e2e_stack.sh up > "$OUT/stack-e2e.log" 2>&1 || { note stack-e2e 1; return; }   # private webhooks refused again
   for p in desktop mobile; do
     E2E_REPORTER=line,json PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/e2e-$p.json" \
       bash scripts/e2e_stack.sh test "$@" --project=$p --pass-with-no-tests > "$OUT/e2e-$p.log" 2>&1

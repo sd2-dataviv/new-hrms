@@ -122,9 +122,9 @@ test('ATT-01 days HR logged with 480 active minutes are present in the monthly r
   const me = await apiAs(p.creds)
   const mine = await (await me.get('/api/analytics/me/attendance?month=12&year=2026')).json()
   expect(mine.days.map((d) => `${d.date}:${d.status}`)).toEqual(days.map((d) => `${d}:present`))
-  // the advance counts the same days (6 + the Sunday off = 7), as the tester saw
+  // the advance counts at least these days (6 + the Sunday off); a day the site's camera was down is paid too (47 A)
   const adv = await (await me.get('/api/advances/me')).json()
-  if (adv.earned) expect.soft(adv.earned.paid_days).toBe(7)
+  if (adv.earned) expect.soft(adv.earned.paid_days).toBeGreaterThanOrEqual(7)
   await me.dispose()
 })
 

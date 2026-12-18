@@ -298,3 +298,19 @@ def test_a_missing_number_blocks_the_file_and_leaves_a_draft(db, route, file, fi
     row, = C.list_exceptions(db=db)
     assert row["status"] == "resolved" and row["resolved_at"] and C.list_exceptions(open_only=True, db=db) == []
     assert call(**ask).status_code == 200
+
+
+@pytest.mark.parametrize("route", ["pf_ecr", "esic_file", "bank_file"])
+def test_a_file_to_submit_is_never_empty(db, route):
+    from app.routers import compliance as C
+    hr, _ = people(db)
+    for st in db.query(EmployeeStatutory):
+        st.bank_account, st.bank_ifsc = "50100123456789", "HDFC0000123"
+    db.commit()
+    call = getattr(C, route)
+    ask = dict(year=2026, request=None, db=db, current_user=hr)
+    assert call(month=10, **ask).status_code == 200
+    with pytest.raises(Exception) as err:
+        call(month=9, **ask)
+    assert err.value.status_code == 409 and err.value.code == "nothing_to_file"
+    assert "No final payroll for September 2026" in err.value.detail

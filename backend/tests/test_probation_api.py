@@ -18,9 +18,7 @@ def test_a_probation_from_start_to_extension(client, admin_token, people):
     worker = people(manager_id=boss["id"], join_date=str(date.today() - timedelta(days=35)))
     outsider = people("manager")
     assert client.post(f"/api/probation/employees/{worker['id']}/start", headers=auth(boss["token"]), json={}).status_code == 403
-    r = client.post(f"/api/probation/employees/{worker['id']}/start", headers=h, json={})
-    assert r.status_code == 200, r.text
-    view = r.json()
+    view = client.get(f"/api/probation/employees/{worker['id']}", headers=h).json()        # starts by itself on joining
     assert view["status"] == "probation" and [x["kind"] for x in view["reviews"]][-1] == "decision"
     assert client.post(f"/api/probation/employees/{worker['id']}/start", headers=h, json={}).status_code == 409
 

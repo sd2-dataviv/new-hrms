@@ -620,7 +620,7 @@ def leave_due(db: Session, employee: Employee, last_day: date, rules: dict) -> d
     negative encashment. 38 A: every encashable yearly type (earned by default)."""
     from app.models.leave import LeaveBalance
     from app.services import internship, leave_types
-    from app.services.leave_policy import carry_caps, entitled_days
+    from app.services.leave_policy import carry_caps, entitled_days, unused_days
     from app.services.probation import policy_for
     year, join = last_day.year, to_date(employee.join_date)
     begin, year_end = date(year, 1, 1), date(year, 12, 31)
@@ -667,8 +667,7 @@ def leave_due(db: Session, employee: Employee, last_day: date, rules: dict) -> d
             over = round(over - left, 2)
             warnings.append(f"{name}: {-left:g} day(s) more taken than earned by {last_day:%d %b %Y}. Nothing is "
                             "recovered by itself: choose what to do with them before approving.")
-        unused = max(0.0, float(before.total_days or 0) - float(before.used_days or 0)) if before else 0.0
-        if unused and caps.get(kind, 0) > 0 and not carried:
+        if caps.get(kind, 0) > 0 and not carried and unused_days(db, employee, kind, year - 1, before):
             warnings.append(f"{name}: the year end of {year - 1} has not been run, so days carried into "
                             f"{year} are not in this F&F. Run it on Leaves, then save again.")
     what = "earned-leave" if kinds == ["earned"] else "leave"

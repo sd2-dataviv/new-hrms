@@ -188,7 +188,7 @@ def test_vault_number_uses_the_rule(db, people):
 
 def test_assistant_kept_out_of_pay(client, people):
     a, ravi = people["assistant"], people["ravi"]
-    for path in ("/api/payroll/runs", f"/api/payroll/{ravi.id}", "/api/compliance/bank-file.csv?year=2026&month=1",
+    for path in ("/api/payroll/runs", f"/api/payroll/{ravi.id}", "/api/compliance/cash-register.xlsx?year=2026&month=1",
                  "/api/compliance/files?year=2026&month=1", "/api/tax/declarations", "/api/pay-grades",
                  "/api/pay-revisions"):
         assert client.get(path, headers=auth(a)).status_code == 403, path
@@ -204,7 +204,7 @@ def test_payroll_officer_kept_out_of_reviews_and_helpdesk(client, people):
     assert client.get("/api/help/settings", headers=auth(p)).status_code == 403
     assert client.get("/api/help/admin/categories", headers=auth(p)).status_code == 403
     assert client.get("/api/payroll/runs", headers=auth(p)).status_code == 200
-    assert client.get("/api/compliance/bank-file.csv?year=2026&month=1", headers=auth(p)).status_code == 200
+    assert client.get("/api/compliance/cash-register.xlsx?year=2026&month=1", headers=auth(p)).status_code == 200
     assert client.get("/api/help/settings", headers=auth(people["full"])).status_code == 200
     from app.services import helpdesk, performance
     assert not performance.is_hr(p) and performance.is_hr(people["full"]) and performance.is_hr(people["assistant"])
@@ -247,13 +247,13 @@ def test_auditor_own_password_change_allowed(db, people):
 
 def test_auditor_exports_are_logged(client, db, people):
     au = people["auditor"]
-    r = client.get("/api/compliance/bank-file.csv?year=2026&month=1", headers=auth(au))
+    r = client.get("/api/compliance/cash-register.xlsx?year=2026&month=1", headers=auth(au))
     assert r.status_code == 200
     row = db.query(AuditLog).filter(AuditLog.action == "auditor_export").one()
-    assert row.performed_by == au.id and row.details["path"] == "/api/compliance/bank-file.csv"
+    assert row.performed_by == au.id and row.details["path"] == "/api/compliance/cash-register.xlsx"
     client.get("/api/employees", headers=auth(au))                          # a plain read: not an export
     assert db.query(AuditLog).filter(AuditLog.action == "auditor_export").count() == 1
-    client.get("/api/compliance/bank-file.csv?year=2026&month=1", headers=auth(people["full"]))
+    client.get("/api/compliance/cash-register.xlsx?year=2026&month=1", headers=auth(people["full"]))
     assert db.query(AuditLog).filter(AuditLog.action == "auditor_export").count() == 1   # full HR: not this log
 
 
@@ -314,8 +314,8 @@ def test_a_signed_out_session_ends_at_once(client, db, people):
 def test_every_hr_export_is_logged(client, db, people):
     """35 B7: full HR's files are logged too (not as auditor_export); a plain read is not."""
     full = people["full"]
-    client.get("/api/compliance/bank-file.csv?year=2026&month=1", headers=auth(full))
+    client.get("/api/compliance/cash-register.xlsx?year=2026&month=1", headers=auth(full))
     row = db.query(AuditLog).filter(AuditLog.action == "hr_export").one()
-    assert row.performed_by == full.id and row.details["path"] == "/api/compliance/bank-file.csv"
+    assert row.performed_by == full.id and row.details["path"] == "/api/compliance/cash-register.xlsx"
     client.get("/api/employees", headers=auth(full))
     assert db.query(AuditLog).filter(AuditLog.action == "hr_export").count() == 1

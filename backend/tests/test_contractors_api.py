@@ -43,7 +43,7 @@ def make_staff(client, admin_token):
             client.put(f"/api/employees/{eid}", headers=auth(admin_token), json={"is_active": False})
 
 
-def work(client, token, emp_id, days, login="10:00", logout="19:00"):
+def work(client, token, emp_id, days, login="09:00", logout="18:00"):
     for d in days:
         day = f"{YEAR}-{MONTH:02d}-{d:02d}"
         r = client.post("/api/attendance/log", headers=auth(token), json={

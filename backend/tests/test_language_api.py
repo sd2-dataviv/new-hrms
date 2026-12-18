@@ -15,6 +15,8 @@ def test_an_employee_sets_their_language(client, alice_token, alice_id, bob_id):
         # Not someone else's, and the self-service limit still holds (no role change)
         assert client.put(f"/api/employees/{bob_id}", headers=t, json={"language": "ar"}).status_code == 403
         r = client.put(f"/api/employees/{alice_id}", headers=t, json={"language": "ar", "role": "admin"})
-        assert r.status_code == 200 and r.json()["role"] == "employee" and r.json()["language"] == "ar"
+        assert r.status_code == 403
+        me = client.get("/api/auth/me", headers=t).json()
+        assert me["role"] == "employee" and me["language"] == "hi"
     finally:
         client.put(f"/api/employees/{alice_id}", headers=t, json={"language": "en"})

@@ -680,6 +680,15 @@ def _must_be_complete(rows: list, file: str) -> None:
                             "their employee page. Until then you can download a draft report.", code="missing_numbers")
 
 
+def _not_empty(rows: list, in_file: list, year: int, month: int, nobody: str) -> None:
+    """A file to submit is never empty: it would look like a filed month."""
+    if not in_file:
+        when = f"{calendar.month_name[month]} {year}"
+        raise AppError(409, f"{nobody} in {when}, so there is no file to make." if rows else
+                       f"No final payroll for {when} yet. Finalise it on Payroll, then download the file.",
+                       code="nothing_to_file")
+
+
 def _tag(entity_id: Optional[int]) -> str:
     return f"_{entity_id}" if entity_id else ""
 
@@ -736,6 +745,7 @@ def pf_ecr(year: int, month: int, request: Request, entity_id: Optional[int] = N
     _month(year, month)
     rows = _one_company(db, year, month, entity_id, "PF ECR")
     _must_be_complete(rows, "pf_ecr")
+    _not_empty(rows, statutory_files.pf_rows(rows)[0], year, month, "Nobody has PF")
     text = statutory_files.pf_ecr(rows)
     log_action(db, "statutory_file_downloaded", current_user.id,
                {"file": "pf_ecr", "year": year, "month": month, "entity_id": entity_id},
@@ -750,6 +760,7 @@ def esic_file(year: int, month: int, request: Request, entity_id: Optional[int] 
     _month(year, month)
     rows = _one_company(db, year, month, entity_id, "ESIC return")
     _must_be_complete(rows, "esic")
+    _not_empty(rows, statutory_files.esi_rows(rows)[0], year, month, "Nobody has ESI")
     headers, data = statutory_files.esic_sheet(rows)
     book = excel.Book()
     book.sheet("ESIC", headers, data)
@@ -763,11 +774,14 @@ def esic_file(year: int, month: int, request: Request, entity_id: Optional[int] 
 def bank_file(year: int, month: int, request: Request, entity_id: Optional[int] = None, db: Session = Depends(get_db),
               current_user: Employee = Depends(require_pay_hr)):
     _month(year, month)
+    rows = statutory_files.month_rows(db, year, month, entity_id=entity_id)
+    lines = statutory_files.bank_rows(rows, year, month)
+    _not_empty(rows, lines, year, month, "Nobody with bank details is paid")
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(statutory_files.BANK_HEADERS)
     w.writerows([[excel.csv_safe(c) for c in row]                     # 37 B3: no formulas from names
-                 for row in statutory_files.bank_rows(statutory_files.month_rows(db, year, month, entity_id=entity_id), year, month)])
+                 for row in lines])
     log_action(db, "statutory_file_downloaded", current_user.id, {"file": "bank_neft", "year": year, "month": month},
                request=request, resource_type="compliance")
     return Response(out.getvalue(), media_type="text/csv",

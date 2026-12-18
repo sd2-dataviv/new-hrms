@@ -272,6 +272,17 @@ def carry_caps(db: Session | None = None) -> dict[str, float]:
     return leave_types.carry_caps(db, caps) if db is not None else caps
 
 
+def unused_days(db: Session, emp: Employee, kind: str, year: int, row: LeaveBalance | None) -> float:
+    """Days of a year not taken. A balance is first made when it is looked at: without a row nothing was taken, so the
+    year's entitlement is left, if the company was already on HR Manager that year."""
+    if row is not None:
+        return max(0.0, float(row.total_days or 0) - float(row.used_days or 0))
+    from app.services import office_mode, org_scope
+    ent = org_scope.entity_of(db, emp)
+    since = office_mode.go_live_of(ent) or getattr(ent, "created_at", None)
+    return entitled_days(db, emp.id, kind, year) if since is not None and since.year <= year else 0.0
+
+
 def run_year_end(db: Session, year: int) -> dict:
     """Carry each active employee's unused days from `year - 1` into `year`, up
     to the cap per type. Safe to run again: a balance's carried part is
@@ -289,8 +300,9 @@ def run_year_end(db: Session, year: int) -> dict:
         off = {c for c, t in cat.items() if t.yearly and not t.active}          # switched off: still carried
         for kind in [c for c in cat if c in mine or c in off]:
             prev = bals.get((emp.id, kind, year - 1))
-            unused = max(0.0, (prev.total_days or 0) - (prev.used_days or 0)) if prev else 0.0
-            carry = round(min(unused, caps.get(kind, 0.0)), 2)
+            cap = caps.get(kind, 0.0)
+            unused = unused_days(db, emp, kind, year - 1, prev) if cap > 0 and (prev or kind in mine) else 0.0
+            carry = round(min(unused, cap), 2)
             cur = bals.get((emp.id, kind, year))
             if cur is None:
                 if kind not in mine and carry <= 0:

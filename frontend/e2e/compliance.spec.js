@@ -121,5 +121,5 @@ test('HR works out a full & final with gratuity', async ({ page, loginAs }) => {
   await expect(p).toContainText(`Suresh ${tag}`)
   await expect(p).toContainText('Gratuity')
   await expect(p).toContainText('15/26 × 18,000.00 × 7 year(s)')        // 1 Apr 2018 .. 31 Mar 2025: 7 years
-  await expect(page.getByTestId('fnf-total')).toContainText('83,076.93')               // gratuity 72,692.31 + 15 earned days 10,384.62
+  await expect(page.getByTestId('fnf-total')).toContainText('98,672.54')   // March 23,211.00 + gratuity 72,692.31 + 4 earned days (48 A4) 2,769.23
 })

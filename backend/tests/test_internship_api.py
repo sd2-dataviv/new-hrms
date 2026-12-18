@@ -15,7 +15,7 @@ GOOD = {"learning": 4, "quality": 3, "attitude": 5, "attendance": 4}
 def test_an_internship_from_start_to_certificate(client, admin_token, people):
     h = auth(admin_token)
     mentor = people("manager")
-    intern = people(manager_id=mentor["id"])
+    intern = people(manager_id=mentor["id"], employment_type="intern")
     outsider = people("manager")
     body = {"employee_id": intern["id"], "end_date": str(date.today() + timedelta(days=5)), "mentor_id": mentor["id"],
             "stipend": 8000, "college": {"name": "COEP", "coordinator_email": "tp@coep.ac.in"}}

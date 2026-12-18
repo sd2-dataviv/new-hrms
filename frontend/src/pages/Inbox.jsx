@@ -244,6 +244,7 @@ export default function Inbox() {
   const qc = useQueryClient()
   const { can } = useAuth()
   const [filter, setFilter] = useState('all')
+  const [allFilters, setAllFilters] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
   const [failed, setFailed] = useState({})          // key -> { item, text }: stays listed until it works or is dismissed
   const [busy, setBusy] = useState(() => new Set())
@@ -358,6 +359,7 @@ export default function Inbox() {
       <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
         {FILTERS.map(([key, label]) => {
           const n = chipCount(key)
+          if (!allFilters && !n && key !== 'all' && key !== filter) return null
           return (
             <button key={key} type="button" aria-pressed={filter === key} data-testid={`inbox-filter-${key}`}
               onClick={() => { setFilter(key); setSelected(new Set()) }}
@@ -368,6 +370,10 @@ export default function Inbox() {
             </button>
           )
         })}
+        <button type="button" onClick={() => setAllFilters((v) => !v)} aria-expanded={allFilters} data-testid="inbox-more-filters"
+          className="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:underline">
+          {allFilters ? 'Fewer Filters' : 'More Filters'}
+        </button>
       </div>
 
       {isLoading ? <LoadingSpinner /> : isError ? (

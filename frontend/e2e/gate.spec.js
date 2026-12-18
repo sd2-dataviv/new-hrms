@@ -38,7 +38,13 @@ test('a gate pass: asked, approved, out and in at the desk', async ({ page, logi
   page.on('pageerror', (e) => errors.push(e.message))
   const out = ist(10).time
   const back = ist(70).time
-  // 42: only inside Alice's shift on a working day (no weekly off, holiday or leave)
+  // 42: only inside Alice's shift on a working day (no weekly off, holiday or leave); the demo data may have her on leave
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  for (const l of await (await admin.get(`/api/leaves/history/${alice.user.id}`)).json()) {
+    if (l.status === 'approved' && l.start_date <= day && day <= l.end_date) {
+      await admin.put(`/api/leaves/${l.id}/cancel`, { data: { note: 'The gate test needs her at work today' } })
+    }
+  }
   const probe = await alice.post('/api/gate/passes', { data: { kind: 'official', out_time: out, back_time: back, reason: 'Probe' } })
   if (probe.status() === 201) await alice.post(`/api/gate/passes/${(await probe.json()).id}/cancel`)
   test.skip(probe.status() === 422, `not a working time for Alice now: ${await probe.text()}`)

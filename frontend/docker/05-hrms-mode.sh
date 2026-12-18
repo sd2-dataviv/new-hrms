@@ -15,7 +15,7 @@
 #   LISTEN_PORT     TLS_MODE=off only (default 5175)
 #   SERVER_NAME     nginx server_name (default _ = any name)
 #   PUBLIC_HTTPS_PORT  files mode: the HTTPS port users reach, if not 443 (for the redirect)
-#   HSTS_MAX_AGE    files / proxy mode, seconds (default 31536000 = 1 year; 0 = no HSTS header)
+#   HSTS_MAX_AGE    seconds (default 31536000 = 1 year; 0 = no HSTS header; TLS_MODE=off: only when set)
 #   HSTS_INCLUDE_SUBDOMAINS  true to add includeSubDomains (default false)
 #   CLOUDFLARE_ANALYTICS  on to allow Cloudflare's Web Analytics beacon in the CSP (default off)
 #   ICLOCK_ALLOW    who may push biometric punches to /iclock and /api/iclock: "all"
@@ -37,6 +37,7 @@ fail() { echo "05-hrms-mode.sh: $*" >&2; exit 1; }
 TLS_MODE=$(printf '%s' "${TLS_MODE:-off}" | tr 'A-Z' 'a-z')
 LISTEN_PORT="${LISTEN_PORT:-5175}"
 SERVER_NAME="${SERVER_NAME:-_}"
+HSTS_ASKED="${HSTS_MAX_AGE:-0}"
 HSTS_MAX_AGE="${HSTS_MAX_AGE:-31536000}"
 ICLOCK_ALLOW="${ICLOCK_ALLOW:-all}"
 REAL_IP_FROM="${REAL_IP_FROM:-}"
@@ -67,6 +68,8 @@ HSTS=""
 case "$TLS_MODE" in
   off)
     printf 'listen %s;\nserver_name %s;\n' "$LISTEN_PORT" "$SERVER_NAME" > "$OUT/listen.conf"
+    # behind a tunnel that ends HTTPS (Cloudflare): only when HSTS_MAX_AGE is set; browsers ignore it on plain HTTP
+    if [ "$HSTS_ASKED" -gt 0 ]; then HSTS=yes; fi
     ;;
   proxy)
     {

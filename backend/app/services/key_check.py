@@ -45,7 +45,7 @@ def state() -> dict:
 def _sealed_columns(json_type: bool):
     from app.core.database import Base
     kind = fieldcrypt.SealedJSON if json_type else fieldcrypt.SealedString
-    for t in Base.metadata.sorted_tables:
+    for t in Base.metadata.tables.values():
         for c in t.columns:
             if isinstance(c.type, kind):
                 yield t, c
@@ -76,7 +76,7 @@ def _secretbox_readable(db) -> bool:
     from app.core.database import Base
     have = set(inspect(db.connection()).get_table_names())
     seen = False
-    for t in Base.metadata.sorted_tables:
+    for t in Base.metadata.tables.values():
         for c in t.columns:
             if t.name not in have or not isinstance(c.type, (String, Text)) or isinstance(c.type, fieldcrypt.SealedString):
                 continue

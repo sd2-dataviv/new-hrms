@@ -5,6 +5,13 @@ services:
     volumes:
       # the copy reset goes back to (scripts/e2e_stack.sh baseline)
       - baseline:/baseline
+  # the integration tests post webhooks to the face stub on this private network (scripts/test_all.sh)
+  backend:
+    environment:
+      WEBHOOK_ALLOW_PRIVATE: "${RUNS_WEBHOOK_ALLOW_PRIVATE:-false}"
+  backend-hr:
+    environment:
+      WEBHOOK_ALLOW_PRIVATE: "${RUNS_WEBHOOK_ALLOW_PRIVATE:-false}"
   frontend:
     ports: !override
       - "127.0.0.1:${E2E_WEB_PORT:-5205}:5175"

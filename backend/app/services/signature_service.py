@@ -17,6 +17,8 @@ import hmac
 import os
 from datetime import datetime
 
+from fastapi import HTTPException
+
 from app.core.config import settings
 
 
@@ -55,7 +57,12 @@ def verify(doc) -> dict:
         return {"verified": False, "reason": "no_hash_recorded",
                 "detail": "Generated before integrity hashing existed."}
 
-    actual = hash_file(doc.file_path)
+    try:
+        actual = hash_file(doc.file_path)
+    except HTTPException as e:
+        if e.status_code != 409:
+            raise
+        actual = ""                                             # sealed, and changed on disk
     if actual is None:
         return {"verified": False, "reason": "file_missing",
                 "detail": "The stored file is no longer on disk."}

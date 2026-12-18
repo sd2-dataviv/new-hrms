@@ -631,7 +631,7 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     if case.journey is not None and case.journey.status == "active":
         open_titles = [t.title for t in case.journey.tasks if t.status in ("open", "blocked")]
         if open_titles:
-            case.closed_note = f"Clearance still open at the end: {', '.join(open_titles)[:280]}"
+            case.closed_note = f"Clearance still open at the end: {', '.join(open_titles)}"[:300]
     db.commit()
     try:                                                        # face recognition stops knowing them
         face_model.delete(db, emp.email)

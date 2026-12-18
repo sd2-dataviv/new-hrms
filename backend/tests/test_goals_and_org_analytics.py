@@ -152,8 +152,9 @@ class TestOrgAnalytics:
     def test_manager_filter_narrows_to_that_team(self, client, admin_token):
         body = client.get("/api/analytics/org/headcount",
                           headers=auth(admin_token), params={"manager_id": 4}).json()
-        # Carol has exactly two reports.
-        assert body["active_employees"] == 2
+        people = client.get("/api/employees", headers=auth(admin_token)).json()
+        team = [p for p in people if p["reporting_manager_id"] == 4 and p["is_active"]]
+        assert 2 <= body["active_employees"] == len(team) < len(people)
 
     def test_filters_endpoint_lists_real_values(self, client, admin_token):
         body = client.get("/api/analytics/org/filters", headers=auth(admin_token)).json()

@@ -13,7 +13,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import auth, do_login, free_weekday
+from conftest import add_department, auth, do_login, free_weekday
 
 TAG = uuid.uuid4().hex[:6]
 
@@ -40,7 +40,7 @@ def people(client, admin_token):
 
 
 def leave(client, who, admin_token, days=1):
-    start = free_weekday(client, admin_token, who["id"], date.today() + timedelta(days=400 + random.randint(0, 300)))
+    start = free_weekday(client, admin_token, who["id"], date.today() + timedelta(days=30 + random.randint(0, 300)))
     r = client.post("/api/leaves/request", headers=auth(who["token"]), json={
         "leave_type": "casual", "start_date": str(start), "end_date": str(start + timedelta(days=days - 1)),
         "reason": "Family function"})
@@ -148,7 +148,8 @@ def test_a_stand_in_approves_while_the_manager_is_away(client, admin_token, peop
 def test_approval_sla_settings_and_run(client, admin_token, alice_token):
     h = auth(admin_token)
     before = client.get("/api/workflow/sla", headers=h).json()
-    assert set(before) == {"leave", "overtime", "correction", "expense", "expense_hr", "travel", "travel_hr"}
+    assert set(before) == {"leave", "overtime", "correction", "expense", "expense_hr", "travel", "travel_hr",
+                           "headcount_plan"}
     try:
         r = client.put("/api/workflow/sla", headers=h, json={"overtime": {"remind_hours": 6, "escalate_hours": 18}})
         assert r.status_code == 200 and r.json()["overtime"] == {"remind_hours": 6, "escalate_hours": 18}
@@ -180,6 +181,8 @@ def test_an_automation_runs_on_its_event(client, admin_token, people, alice_toke
     rid = r.json()["id"]
     try:
         boss = people("manager")
+        add_department(client, admin_token, "Stores")
+        add_department(client, admin_token, dept)
         people(manager_id=boss["id"], sign_in=False, department="Stores")        # no match
         new = people(manager_id=boss["id"], sign_in=False, department=dept)
         got = client.get(f"/api/workflow/automations/{rid}/runs", headers=h).json()

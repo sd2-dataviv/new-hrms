@@ -698,7 +698,8 @@ def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[
                      "email": (e.email if e else getattr(s, "email", "")) or "",
                      "phone": (e.phone if e else getattr(s, "phone", "")) or "", "bank_name": s.bank_name or "",
                      "ref": f"HRMS{ln.id}", "bene_code": code})
-        ln.pay_mode = ln.pay_mode or bank_files.pay_type(ln.amount, s.bank_ifsc, acct.ifsc if acct else None).upper()
+        kind = bank_files.pay_type(ln.amount, s.bank_ifsc, acct.ifsc if acct else None)
+        ln.pay_mode = ln.pay_mode or ("IFT" if kind == "same_bank" else kind.upper())     # within the bank
     data, ext = bank_files.render(layout, rows, acct.account_number if acct else None, acct.ifsc if acct else None,
                                   date.today())
     b.file_name = f"Payments_{b.id}_{layout.preset or 'custom'}.{ext}"
@@ -920,7 +921,7 @@ def send(db: Session, b: PayoutBatch) -> PayoutBatch:
                          ln.idempotency_key, purpose="vendor bill" if ln.payee_id else "salary")
         except RazorpayXError as e:
             if e.status is None:                                             # no answer: same key next time
-                ln.failure_reason = f"{e} (it will be sent again with the same key)"
+                ln.failure_reason = f"{str(e)[:250]} (it will be sent again with the same key)"
                 db.commit()
                 continue
             ln.status, ln.failure_reason = "failed", str(e)[:300]

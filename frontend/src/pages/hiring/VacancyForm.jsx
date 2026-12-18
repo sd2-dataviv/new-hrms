@@ -383,7 +383,7 @@ function Inner({ vacancy }) {
         </div>
       </section>
 
-      <div className="sticky bottom-0 z-10 -mx-1 px-1 py-3 bg-slate-50/95 backdrop-blur border-t border-slate-200 flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-14 lg:bottom-0 z-10 -mx-1 px-1 py-3 bg-slate-50/95 backdrop-blur border-t border-slate-200 flex flex-wrap items-center gap-2">
         <div className="me-auto min-w-0"><FormError text={formErr} testid="vacancy-form-error" /></div>
         {vacancy && <Badge>{vacancy.status}</Badge>}
         <Link to={id ? `/hiring/vacancies/${id}` : '/hiring/vacancies'} className="btn-secondary">Cancel</Link>

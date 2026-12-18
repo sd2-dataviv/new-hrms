@@ -162,7 +162,8 @@ def test_safety_incidents_and_ppe(client, h, carol, alice_token, alice_id):
     a = auth(alice_token)
     when = (datetime.now(ZoneInfo("Asia/Kolkata")) - timedelta(hours=2)).replace(microsecond=0, tzinfo=None).isoformat()
     r = client.post("/api/shopfloor/incidents", headers=a, json={
-        "occurred_at": when, "kind": "near_miss", "description": f"Forklift reversed close to a worker {TAG}"})
+        "occurred_at": when, "kind": "near_miss", "description": f"Forklift reversed close to a worker {TAG}",
+        "people": [alice_id]})
     assert r.status_code == 201, r.text                               # anyone may report
     inc = r.json()
     assert inc["status"] == "open" and inc["kind_label"]

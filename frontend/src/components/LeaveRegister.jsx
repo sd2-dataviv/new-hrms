@@ -143,7 +143,10 @@ export default function LeaveRegister({ typeLabel, renderPerson }) {
       {isLoading ? <LoadingSpinner /> : isError ? (
         <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.reg.failed')} testId="leave-reg-error" />
       ) : !rows.length ? (
-        <EmptyState icon={Users} title={t('lv.reg.none')} compact testid="leave-reg-empty" />
+        <>
+          <p className="text-sm text-slate-500" aria-live="polite" data-testid="leave-reg-count">{t('lv.reg.count', { n: data?.total ?? 0 })}</p>
+          <EmptyState icon={Users} title={t('lv.reg.none')} compact testid="leave-reg-empty" />
+        </>
       ) : (
         <>
           <p className="text-sm text-slate-500" aria-live="polite" data-testid="leave-reg-count">{t('lv.reg.count', { n: data.total })}</p>

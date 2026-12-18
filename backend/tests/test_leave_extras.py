@@ -193,6 +193,25 @@ def test_year_end_carries_unused_days_up_to_the_cap(db, alice, bob):
     assert get(alice, "earned").total_days == 25
 
 
+def test_year_end_carries_for_someone_who_never_opened_leaves(db, alice, bob):
+    """Their balance row is made when first looked at: without one they took nothing, and keep the days."""
+    from datetime import datetime
+    from app.models.org import LegalEntity
+    from app.services import india_compliance
+    ent = LegalEntity(name="Works", country="IN", currency="INR", timezone="Asia/Kolkata", payroll_pack="india",
+                      is_default=True, created_at=datetime(2026, 3, 1))
+    db.add(ent)
+    alice.join_date, bob.join_date = date(2020, 1, 1), date(2026, 7, 10)
+    db.commit()
+    due = india_compliance.leave_due(db, alice, date(2027, 1, 8), india_compliance.rules_of(ent))
+    assert any("year end of 2026 has not been run" in w for w in due["warnings"])
+    leave_policy.run_year_end(db, 2027)
+    get = lambda who: db.query(LeaveBalance).filter_by(employee_id=who.id, leave_type="earned", year=2027).one()  # noqa: E731
+    assert get(alice).carried_days == 15 and get(bob).carried_days == 7.5                      # bob: joined in July
+    leave_policy.run_year_end(db, 2026)                                                        # 2025: not on HR Manager yet
+    assert not db.query(LeaveBalance).filter(LeaveBalance.year == 2026, LeaveBalance.carried_days > 0).count()
+
+
 def test_carry_caps_follow_the_setting(monkeypatch):
     monkeypatch.setattr(settings, "LEAVE_CARRY_FORWARD", "earned:10, casual:2, sick:bad")
     assert leave_policy.carry_caps() == {"sick": 0.0, "casual": 2.0, "earned": 10.0}

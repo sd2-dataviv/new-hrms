@@ -64,3 +64,4 @@ mobile/android/capacitor-cordova-android-plugins/build/
 
 # 48 A1: logs and result files of scripts/test_all.sh
 /test-results/
+qa-output/

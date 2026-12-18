@@ -14,6 +14,10 @@ services:
       SYSTEM_ROOT_EMAIL: "root@hrms-qa.example"
       SYSTEM_ROOT_NAME: "System Root"
       SECRET_KEY: "${SECRET_KEY_5195:?set SECRET_KEY_5195 in .env}"
+      # 49 A5: a key of its own for stored files and ID numbers
+      FILES_KEY: "${FILES_KEY_5195:?set FILES_KEY_5195 in .env}"
+      # 49 A4: on the public address, as in production (the test file turns it off)
+      RATE_LIMIT_ENABLED: "true"
       # 2026-12-14: the real face model (project-420, as on 5185) instead of the stub; values from .env
       FACE_MODEL_URL: "${FACE_MODEL_URL_5195:-${FACE_MODEL_URL_5185:?set FACE_MODEL_URL_5185 in .env}}"
       FACE_MODEL_API_KEY: "${FACE_MODEL_API_KEY_5195:-${FACE_MODEL_API_KEY_5185:-}}"
@@ -36,6 +40,8 @@ services:
     environment:
       # Cloudflare adds its Web Analytics beacon on the public address (as on 5185)
       CLOUDFLARE_ANALYTICS: "on"
+      # 49 A3: Cloudflare serves it over HTTPS only (30 days)
+      HSTS_MAX_AGE: "2592000"
 
 volumes:
   hrms5195_stored: {}

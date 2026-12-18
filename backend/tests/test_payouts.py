@@ -144,6 +144,7 @@ def test_maker_checker_code_limits_and_the_file(db):
     hdfc = db.query(BankFileLayout).filter_by(preset="hdfc").one()
     svc.save_account(db, maker, None, {"layout_id": hdfc.id})
     data, name = svc.bank_file(db, maker, b)
+    assert "IFT" in {ln.pay_mode for ln in b.lines}                      # the same bank as the company
     text = data.decode()
     assert name.endswith("_hdfc.csv") and "50100000000" in text and text.startswith("I,")    # same bank: I
     svc.mark_sent(db, maker, b)

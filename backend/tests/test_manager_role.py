@@ -178,9 +178,12 @@ class TestEmployeeCannotUseTeamRoutes:
 
 
 class TestManagerDashboardAndNotifications:
-    def test_team_summary_is_manager_scoped(self, client, manager_token):
+    def test_team_summary_is_manager_scoped(self, client, manager_token, admin_token):
         body = client.get("/api/team/summary", headers=auth(manager_token)).json()
-        assert body["team_size"] == 2
+        members = client.get("/api/team/members", headers=auth(manager_token)).json()
+        members = members if isinstance(members, list) else members["members"]
+        everyone = client.get("/api/employees", headers=auth(admin_token)).json()
+        assert 2 <= body["team_size"] == len(members) < len(everyone)
         for section in ("attendance", "tasks", "goals"):
             assert section in body
 

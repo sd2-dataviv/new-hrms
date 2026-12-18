@@ -89,7 +89,7 @@ def test_the_offer_from_letter_to_signed_pdf(client, hr):
     s = client.post(f"/api/offers/{o.json()['id']}/send", headers={**h, "Origin": "https://hr.example"})
     assert s.status_code == 200, s.text
     sent = s.json()
-    assert sent["link"].startswith("https://hr.example/offer/") and sent["message"] == "test" and sent["otp_required"]
+    assert "hr.example" not in sent["link"] and "/offer/" in sent["link"] and sent["message"] == "test" and sent["otp_required"]
     token = sent["link"].rsplit("/", 1)[1]
     pub = f"/api/public/offer/{token}"
 

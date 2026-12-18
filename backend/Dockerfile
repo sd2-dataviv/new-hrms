@@ -12,7 +12,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# No apt-get step. Every pinned dependency (bcrypt, cryptography, psycopg2-binary,
+# 49 A1: the security fixes out since the base image was made
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+
+# No build tools. Every pinned dependency (bcrypt, cryptography, psycopg2-binary,
 # reportlab, Pillow, lxml, ...) ships a prebuilt manylinux wheel for Python 3.11,
 # so no compiler is needed. The old `apt-get install build-essential ...` pulled
 # ~84 MB (57 packages) from deb.debian.org on every uncached build, and on a slow

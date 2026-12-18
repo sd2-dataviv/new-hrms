@@ -82,7 +82,7 @@ def test_a_policy_to_accept_and_a_new_version(client, admin_token, people):
     p = client.post("/api/hr-policies", headers=h, json={"policy_name": f"Phones on the floor {uuid.uuid4().hex[:5]}",
                                                          "category": "conduct", "description": "No phones near machines."}).json()
     try:
-        assert client.post(f"/api/vault/policies/{p['id']}/ack", headers=w).status_code == 409    # not published
+        assert client.post(f"/api/vault/policies/{p['id']}/ack", headers=w).status_code == 404    # not published: not shown
         assert client.post(f"/api/vault/policies/{p['id']}/publish", headers=w, json={}).status_code == 403
         pub = client.post(f"/api/vault/policies/{p['id']}/publish", headers=h, json={"require_ack": True}).json()
         assert pub["version"] == 1 and pub["status"]["acknowledged"] == 0

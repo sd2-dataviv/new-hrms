@@ -113,6 +113,16 @@ def test_access_ends_and_alumni_can_still_sign_in(db):
     assert not exits.is_alumni(db, gone)                                # no alumni login after absconding
 
 
+def test_access_ends_with_a_long_list_of_open_clearance_tasks(db):
+    hr, boss, ravi = team(db)
+    c = exits.start_by_hr(db, hr, ravi, "absconding", "No show", TODAY)
+    for t in c.journey.tasks:
+        t.title = f"{t.title} {'x' * 80}"[:120]
+    db.commit()
+    exits.end_access(db, c, hr)
+    assert not ravi.is_active and c.status == "completed" and len(c.closed_note) == 300
+
+
 def test_the_exit_interview_stays_private(db):
     hr, boss, ravi = team(db)
     c = exits.resign(db, ravi, "relocation", None, None)

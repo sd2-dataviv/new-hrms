@@ -131,7 +131,7 @@ def test_uae_full_and_final(client, gulf):
     years = ((date(2025, 3, 31) - date(2020, 3, 1)).days + 1) / 365
     assert by["eosb"]["amount"] == round(9000 * 12 / 365 * (21 * 5 + 30 * (years - 5)), 2)
     assert by["air_ticket"]["amount"] == 600                                     # Jan..Mar 2025
-    assert by["leave_encashment"]["detail"].startswith("30 earned-leave day(s)")
+    assert by["leave_encashment"]["detail"].startswith("7 earned-leave day(s)")      # Jan..Mar of 30 a year
 
 
 def test_saudi_gosi_mudad_and_nationals(client, gulf):

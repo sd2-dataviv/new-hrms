@@ -160,7 +160,7 @@ def test_only_hr_imports(client, alice_token):
 def test_bulk_import_in_the_hr_only_portal(client, admin_token):
     h = auth(admin_token)
     kinds = {k["kind"] for k in client.get("/api/imports/kinds", headers=h).json()}
-    assert kinds == {"employees", "leave_balances", "loans", "allowances", "assets"}     # assets: Phase 14 C
+    assert kinds == {"employees", "leave_balances", "loans", "allowances", "assets", "ytd"}
     t = client.get("/api/imports/employees/template.xlsx", headers=h)
     assert t.status_code == 200 and t.content[:2] == b"PK"
     chk = _upload(client, h, "/api/imports/employees/check", _csv(EMP_KEYS, [[f"H{TAG}1", "Check only"]]))

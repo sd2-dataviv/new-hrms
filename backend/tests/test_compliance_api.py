@@ -13,7 +13,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import auth, do_login, unique_name
+from conftest import auth, do_login, free_weekday, run_sql, unique_name
 
 MONTH, YEAR = 3, 2025
 
@@ -120,11 +120,12 @@ def test_factory_payroll_rules(client, admin_token, factory):
     text = " ".join(p["warnings"])
     assert "not approved before" in text and "Below the minimum wage" in text and "Factories Act limits" in text
 
-    # HR approves the overtime after the day: it is paid, at least twice the rate
-    ot = client.post("/api/overtime", headers=h, json={"employee_id": w["id"], "date": "2025-03-04", "hours": 4})
-    assert ot.status_code == 201 and ot.json()["status"] == "approved", ot.text
-    assert client.post("/api/overtime", headers=h, json={"employee_id": w["id"], "date": "2025-03-04",
-                                                         "hours": 1}).status_code == 409
+    # Approved overtime is paid, at least twice the rate. Through the API only within 62 days: added in the database here
+    late = client.post("/api/overtime", headers=h, json={"employee_id": w["id"], "date": "2025-03-04", "hours": 4,
+                                                          "reason": "Dispatch"})
+    assert late.status_code == 422 and late.json()["errors"][0]["field"] == "date"
+    run_sql("insert into overtime_approvals (employee_id, date, hours, reason, status, decided_at, created_at) "
+            f"values ({int(w['id'])}, '2025-03-04', 4, 'Dispatch', 'approved', now(), now())")
     p = _pay(client, h, w["id"])
     assert p["unapproved_ot_hours"] == 0 and p["overtime_pay"] > 0 and p["overtime_hours"] > 0
     assert p["loan_recovery"] == 500                                   # computing again: the same instalment
@@ -168,7 +169,9 @@ def test_statutory_details_and_month_files(client, admin_token, factory):
     assert len(line) == 11 and int(line[4]) == min(int(line[3]), 15000)   # EPS wages: up to the ceiling
     neft = client.get(f"/api/compliance/bank-file.csv?year={YEAR}&month={MONTH}", headers=h)
     assert neft.status_code == 200 and acct in neft.text and "HDFC0001234" in neft.text
-    for path in ("esic.xlsx", "cash-register.xlsx", "registers.xlsx"):
+    none = client.get(f"/api/compliance/esic.xlsx?year={YEAR}&month={MONTH}{one}", headers=h)
+    assert none.status_code == 409 and none.json()["code"] == "nothing_to_file"      # above the ESI ceiling
+    for path in ("cash-register.xlsx", "registers.xlsx"):
         x = client.get(f"/api/compliance/{path}?year={YEAR}&month={MONTH}{one}", headers=h)
         assert x.status_code == 200 and x.content[:2] == b"PK", path
     assert client.get("/api/compliance/bonus?fy=2024", headers=h).status_code == 200
@@ -232,8 +235,8 @@ def test_overtime_requests(client, alice_token, bob_token, alice_id, admin_id):
     carol = do_login(client, ("carol@company.com", "employee123"))["access_token"]
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     assert client.post("/api/overtime", headers=auth(alice_token),
-                       json={"date": yesterday, "hours": 2}).status_code == 400
-    day = date(2031, 5, 5) + timedelta(days=random.randint(0, 300))
+                       json={"date": yesterday, "hours": 2}).status_code == 422       # the reason is missing
+    day = free_weekday(client, alice_token, alice_id, date.today() + timedelta(days=random.randint(2, 25)))
     r = client.post("/api/overtime", headers=auth(alice_token), json={"date": day.isoformat(), "hours": 2,
                                                                        "reason": "dispatch"})
     assert r.status_code == 201 and r.json()["status"] == "pending", r.text
@@ -249,7 +252,7 @@ def test_overtime_requests(client, alice_token, bob_token, alice_id, admin_id):
         assert client.post(f"/api/overtime/{ot['id']}/reject", headers=auth(carol)).status_code == 400
         # The HR Head is not Carol's report: she can't approve hours for them
         assert client.post("/api/overtime", headers=auth(carol), json={
-            "employee_id": admin_id, "date": day.isoformat(), "hours": 1}).status_code == 403
+            "employee_id": admin_id, "date": day.isoformat(), "hours": 1, "reason": "dispatch"}).status_code == 403
     finally:
         c = client.post(f"/api/overtime/{ot['id']}/cancel", headers=auth(alice_token))
         assert c.status_code == 200 and c.json()["status"] == "cancelled", c.text

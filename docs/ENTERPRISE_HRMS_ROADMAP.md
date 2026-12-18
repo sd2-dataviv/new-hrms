@@ -8950,8 +8950,8 @@ Office, payroll, ESI, go-live, organisation and shift specs plus the factory spe
 Start the stacks (check data, backups) → commit what is pending → A1 → A2, A3, A4, A6 → A5 → B → C on hrms-runs →
 5195. 5185 only when the user says. §47 B goes to 5195 with it.
 
-### 48 as built (2026-12-17, code and unit tests; not deployed, screens not yet seen in a browser)
-Migration `f2b4d6e8a1c3` (after `d1f3a5c7e9b2`), not run on any database yet.
+### 48 as built (on 5195 2026-12-17, with §47 B; not on 5185)
+Migration `f2b4d6e8a1c3` (after `d1f3a5c7e9b2`).
 - **A1** `scripts/test_all.sh` (unit | integration | e2e | all) with `scripts/test_gate.py`: non-zero on a failure, a test
   that did not run, or a skip missing from `scripts/allowed_skips.txt`. Logs in `test-results/<date>/`. Never pipe it.
 - **A2** `services/key_check.py`: a sealed check value tested at start; a wrong key gives 503 `encryption_key_mismatch`,
@@ -8973,7 +8973,7 @@ Migration `f2b4d6e8a1c3` (after `d1f3a5c7e9b2`), not run on any database yet.
   site keeps the factory list. **B7** Allow More Codes on the joiner. **B8** PF wages are kept without a salary structure too. **B9** Times on the
   joiner timeline. **B10** Copy receivers show Copy Sent.
 - Tests: `test_test_gate_48`, `test_key_check_48`, `test_signatories_48`, `test_workflow_fixes_48`, `test_file_links_48` and the
-  changed suites. The API tests and Playwright specs that send letters follow the signing step, but have not been run yet.
+  changed suites. The API tests and Playwright specs that send letters follow the signing step.
 
 ### 48 file links (2026-12-17, asked by the user: nobody may take a document or photo by its link)
 - Every route that serves a file was read. Each needs a sign-in (bearer header, so a copied address opens nothing) and
@@ -8984,7 +8984,94 @@ Migration `f2b4d6e8a1c3` (after `d1f3a5c7e9b2`), not run on any database yet.
 - Limit: a person who is allowed to open a document can still save it or take a screenshot.
 - Checked live on 5195 (the build before §48) without signing in: 688 GET addresses, every document and photo address
   answers 401; the 13 that answer 200 are public by design (careers page, sign-in settings, health, punch machines).
-  Repeat after the deploy, for the new addresses.
+  Repeated after the deploy: the new addresses answer 401 too.
 
-### Not deployed and not started
-§47 B and §48 wait for disk space to build the images. §47 C, D and E are not started; C needs its own plan first.
+### 48 follow-up, found while checking 5195 (2026-12-17, on 5195)
+- **Year end lost leave.** A balance row is made when it is first looked at, so a person who never opened Leaves had no row
+  and `run_year_end` carried 0 for them (12 of 23 people on 5195). `leave_policy.unused_days` now takes the year's
+  entitlement when there is no row, if the company was on HR Manager that year (go-live, else the day it was made). The
+  F&F warns about a year end not run for them too.
+- **Empty files.** PF ECR, ESIC and the bank file answer 409 `nothing_to_file` when the month has no final payroll or
+  nobody in the file (they used to download empty).
+- The letter flow was walked through on 5195 in the browser: signatory added, an old draft made again, signed on a phone
+  from the inbox, then ready for HR to send.
+
+### 48 follow-up 2, found by the integration tests (2026-12-17, on 5195)
+The integration tests had not run for some rounds: 49 of 480 failed. 47 were out of date (overtime needs a reason, a
+department must exist, 2027 holidays, the database container); two were real. `tests/conftest.py` now refuses a text longer
+than its column, as Postgres does (SQLite does not), and that found two more:
+- **A leaver kept their sign-in.** Ending access (the button and the nightly job) failed when the open clearance tasks made
+  a note over 300 characters. The note is cut now.
+- **No bank file for salaries.** `payout_lines.pay_mode` holds 5 characters and the code wrote SAME_BANK, so the file failed
+  whenever a person banks with the company's own bank. It writes IFT.
+- **No signing code by email.** `message_logs.to` held 20 characters, so a signer with only an email got neither the link
+  nor the code. 254 now (migration `5a0ae241274b`).
+- A PDF changed on the disk: Verify says "content modified" (it answered 409 since files are encrypted).
+
+### On 5185 (2026-12-18 12:33)
+§45, §46 A, §47 A and B, §48 and both follow-ups, after unit (2527), integration (516) and browser tests (721 + the 15
+fixed specs, 155) passed on the same images. Backup `hrms-backups/5185/hrms-20261218-123109`; migrations b7d9f1a3c5e6 to
+5a0ae241274b ran as hrms_app; old images tagged `:before-rel48-5185`. §49 is not on 5185 (its OpenSSL is still 3.5.9).
+The year end on 1 January now carries leave for the 11 people with no 2026 balance row. Five people on 5185 have a
+joining date of 1 Nov 2027 (ids 4 to 8), so they get no 2026 leave: a data entry for HR to check.
+
+### Not started
+§47 C, D and E; C needs its own plan first.
+
+## 49. Tester report of 2026-12-17 (Codex, the assigned tester)
+
+Source: `qa-output/HRMS_SENIOR_QA_REPORT_2026-12-17.md` (not in git: traces and screenshots). Each finding was checked again.
+
+### Already done
+- 5195 was on an old build: updated (§47 B, §48). The six decisions are live there.
+- Empty PF / ESIC / bank files: refused (§48 follow-up).
+- The browser failures: the F&F total and the two leave specs were out-of-date tests, changed. The others passed on
+  hrms-runs (`test-results/20261217-185458`); they depended on the audit stack's data.
+
+### A. Security
+- **A1** System packages: `apt-get upgrade` in the backend image (libssl3t64 3.5.9 -> 3.5.10, libzstd1 +deb13u1 are out; the
+  current `python:3.11-slim` does not have them yet). Same check for the frontend image.
+- **A2** `/system/login` answers the whole internet on both public sites; `SYSTEM_ALLOW_IPS` is empty. Cloudflare Access on
+  `/system*` and `/api/system*` (the user's account), and the IP list as a second lock.
+- **A3** HSTS on the public sites (Cloudflare or nginx, HTTPS only).
+- **A4** The general rate limit on 5195 (off in the test compose; on 5185 it is on).
+- **A5** 5195: a `FILES_KEY` of its own, files and sealed fields sealed again (5185 has one).
+- **A6** Scan uploads for malware (ClamAV): refused when infected, held when the scanner is down. Larger: needs about 1 GB
+  of memory.
+- **A7** The web refresh token from localStorage to an HttpOnly cookie. Larger: touches sign-in, SSO and the mobile app.
+
+### B. Screens
+- **B1** Phone header: the page title is cut to one letter ("I.."). **B2** Phone inbox: 25 filter chips; only those with
+  items, the rest under More. **B3** Long tab bars (Compliance, Payroll, Organisation): show that there is more.
+  **B4** Phone bottom bar over content. **B5** One language choice on Punch.
+
+### C. Tests and speed
+- **C1** A browser test that copies a file's address and opens it signed out, as another employee and after sign-out.
+- **C2** More phone specs (14 of 747 today). **C3** Split the 6 MB main script. **C4** Real-model AI tests on their own run.
+
+### Order
+A1, A3, A4, A5, B1-B5, C1 first; then A6, C2-C4; A7 alone, last. A2 needs the user.
+
+### As built (first batch, on 5195 2026-12-17/18)
+- **A1** The backend image runs `apt-get upgrade`: OpenSSL 3.5.10. The frontend image already did (`apk upgrade`).
+- **A3** HSTS (30 days) from nginx when `HSTS_MAX_AGE` is set (5195; behind Cloudflare's HTTPS).
+- **A4** The rate limit is on for 5195. **A5** 5195 has its own `FILES_KEY_5195`; every value and its 27 files were
+  sealed again with it (`key_check rotate`), backups `hrms-backups/5195/nimbus-*-before-49-20261217-1933`.
+- **B1-B5** On phones the language picker is a small code (EN), so the page title fits; the Inbox shows only filters with
+  items, the rest under More Filters; long tab bars fade at the edge; the bottom bar leaves room; Punch and Field have one
+  language choice.
+- **C1** `frontend/e2e/file_links_49.spec.js`: a copied file address answers 401 signed out and 404 to another employee.
+- **The tester's stack** (`hrms-audit`, 5215): `scripts/tester_stack.sh status | update | fresh` builds the code in this
+  folder with the label `hrms.source` and says for each stack whether it runs that code. `AGENTS.md` tells the tester to
+  check it first and to put the fingerprint in each report.
+- **Test stacks:** the integration tests run with private webhooks allowed (the face stub), the browser tests without;
+  each reset adds the next year's holiday list when the kept copy has none.
+
+### Tester retest of 2026-12-18
+- **Verdict:** of its 9 open items, 6 (contract registers and wages, discipline, e-sign, careers logo, manpower) failed
+  because 5215 held the plain demo company, while the browser specs are written for the hrms-runs company (Shreeji
+  India and UAE, Nexora IT, Pune Plant, Production and Quality). One (ATT-01) ran an old copy of the spec.
+- **Fixed:** Devices shows one Add Camera button when there are no cameras; the Leave Register shows its People count
+  also when nothing matches.
+- **Tester stack:** `scripts/tester_stack.sh suite-data` backs up 5215 and loads hrms-runs' kept copy; AGENTS.md says
+  to use it before a spec run. On it the 9 specs pass on 5215 (90 tests, code 8a7a069b30b2).

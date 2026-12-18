@@ -9,7 +9,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { splitErrors } from '../components/expenseCommon'
-import { useI18n, LanguagePicker } from '../i18n'
+import { useI18n } from '../i18n'
 import { useGeolocation } from './Punch'
 import { FieldMap, useFieldMe, useBackgroundState } from '../components/fieldCommon'
 import { batterySettings, canTrack } from '../native'
@@ -365,7 +365,6 @@ export default function Field() {
           <p className="text-sm text-slate-600">{t('field.subtitle')}</p>
         </div>
         {me.is_lead && <Link to="/field/team" className="btn-secondary min-h-11 sm:min-h-0"><Users size={15} aria-hidden="true" /> {t('field.team')}</Link>}
-        <LanguagePicker compact />
       </div>
       {!me.enabled ? (
         <p className="card p-4 text-sm text-slate-700" data-testid="field-off">{t('field.off')}</p>

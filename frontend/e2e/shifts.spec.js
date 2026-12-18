@@ -59,6 +59,12 @@ test.describe('HR Head', () => {
 
     // 2. Roster: Alice on it for today only
     const alice = (await (await admin.get('/api/employees')).json()).find((e) => e.email === 'alice@company.com')
+    for (const l of await (await admin.get(`/api/leaves/history/${alice.id}`)).json()) {   // the demo data may have her on leave today
+      if (l.status === 'approved' && l.start_date <= today() && today() <= l.end_date) {
+        const c = await admin.put(`/api/leaves/${l.id}/cancel`, { data: { note: 'The shift test needs her at work today' } })
+        expect(c.ok(), await c.text()).toBeTruthy()
+      }
+    }
     await page.getByRole('tab', { name: 'Roster' }).click()
     await page.getByLabel('Select Alice').first().check()
     await page.locator('#ro-shift').selectOption({ label: `${shiftName} (07:00–16:00)` })

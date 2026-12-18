@@ -37,7 +37,7 @@ test('Group HR adds a UAE entity with a division, and a site in it', async ({ pa
   const card = page.getByTestId(`entity-${entity.id}`)
   await expect(card).toContainText('AED · Asia/Dubai · weekend Sat–Sun')
   await card.getByLabel(`New division of ABC FZE ${tag}`).fill('Packaging')
-  await card.getByRole('button', { name: 'Add' }).click()
+  await card.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(card).toContainText('Packaging')
 
   await page.goto('/attendance')

@@ -19,7 +19,7 @@ import pytest
 
 from conftest import BASE_URL, auth
 
-DB = ["docker", "exec", "hrms-e2e2-db-1", "psql", "-U", "hr_user", "-d", "hr_manager", "-t", "-A", "-c"]
+DB = ["docker", "exec", os.environ.get("HR_DB_CONTAINER", "hr-postgres"), "psql", "-U", "hr_user", "-d", "hr_manager", "-t", "-A", "-c"]
 TAG = "QA" + uuid.uuid4().hex[:6].upper()
 CAROL = ("carol@company.com", "employee123")
 ALICE = ("alice@company.com", "employee123")
@@ -823,7 +823,7 @@ def test_98_cleanup_second_vacancy(client, hr):
     if "drive" in S:
         client.put(f"/api/recruit/interviews/drives/{S['drive']}", headers=hr, json={"status": "cancelled"})
     if "vac2" in S:
-        ok(client.post(f"/api/recruit/vacancies/{S['vac2']}/status", headers=hr, json={"status": "closed"}))
+        ok(client.post(f"/api/recruit/vacancies/{S['vac2']}/status", headers=hr, json={"status": "closed", "reject_open": True, "message": "The test run is over"}))
     for k in ("m_ok", "m_ko", "m_walk", "m_hook", "m_form"):
         if S.get(k):
             client.post(f"/api/recruit/applicants/{S[k]}/erase", headers=hr, json={"reason": f"{TAG} test run"})
@@ -840,7 +840,7 @@ def test_99_cleanup(client, hr):
     if "vac" in S:
         v = client.get(f"/api/recruit/vacancies/{S['vac']}", headers=hr).json()
         if v.get("status") in ("draft", "open", "paused"):
-            client.post(f"/api/recruit/vacancies/{S['vac']}/status", headers=hr, json={"status": "closed"})
+            client.post(f"/api/recruit/vacancies/{S['vac']}/status", headers=hr, json={"status": "closed", "reject_open": True, "message": "The test run is over"})
     for k in ("a1", "a_agency", "a_mail", "a_ref"):
         if k in S:
             client.post(f"/api/recruit/applicants/{S[k]}/erase", headers=hr, json={"reason": f"{TAG} test run"})
