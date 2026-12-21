@@ -391,7 +391,7 @@ function SendMany({ onClose }) {
             <div className="space-y-2">
               <label className="sr-only" htmlFor="sm-filter">Find people</label>
               <input id="sm-filter" type="search" className={sel} placeholder="Find by name, code or department" value={filter} onChange={(e) => setFilter(e.target.value)} />
-              <div className="max-h-56 overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100" role="group" aria-label="People" {...errProps('sm-people', errs.people)} data-testid="sm-people">
+              <div className="relative max-h-56 overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100" role="group" aria-label="People" {...errProps('sm-people', errs.people)} data-testid="sm-people">
                 {people.isLoading ? <p className="p-3 text-sm text-slate-500">Loading people…</p> : shown.map((p) => (
                   <label key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm min-h-11 sm:min-h-0">
                     <input type="checkbox" checked={chosen.includes(String(p.id))} disabled={busy} data-testid={`sm-person-${p.id}`}

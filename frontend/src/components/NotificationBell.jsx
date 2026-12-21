@@ -136,7 +136,7 @@ export default function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-96 overflow-y-auto">
+          <div className="relative max-h-96 overflow-y-auto">
             {!feed ? (
               <p className="px-4 py-6 text-sm text-slate-400 text-center">{t('common.loading')}</p>
             ) : feed.notifications.length === 0 ? (

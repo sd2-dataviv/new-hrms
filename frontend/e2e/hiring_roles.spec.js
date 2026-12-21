@@ -1,7 +1,7 @@
 // Roadmap 29: a manager raises a requisition and HR approves it and makes the vacancy; an employee sees internal
 // jobs and refers someone (no Hiring area); a walk-in drive gives a token, checks it in at the gate, and the
 // candidate's token page shows the number and the QR.
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, openMenu } from './fixtures.js'
 import { SITE, tag, newPhone, openVacancy, closeVacancy } from './recruit.js'
 
 const TAG = tag()
@@ -83,6 +83,7 @@ test('an employee sees internal jobs, refers a friend and sees the referral; no 
   await expect(job.getByTestId('ref-form')).toBeHidden()
   await expect(page.getByTestId('ref-mine-row').filter({ hasText: friend })).toContainText(vac.title)
   // no Hiring for an employee
+  await openMenu(page)
   await expect(page.locator('a[href="/hiring"]')).toHaveCount(0)
   await page.goto('/hiring/vacancies')
   await expect(page).not.toHaveURL(/\/hiring/)

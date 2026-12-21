@@ -16,10 +16,11 @@ import { useI18n } from '../i18n'
 import { errorText } from '../services/errors'
 import { InductionNudge } from '../components/learningCommon'   // 34 J
 import { FieldPunchCard } from '../components/fieldCommon'       // 34 I1
+import { ModuleOn } from '../components/ModuleOff'              // 50 E
 
 // label: the message key (punch.js) of the button's text
 const ACTIONS = {
-  in:          { label: 'punch.action.in',          icon: LogIn,  cls: 'bg-green-700 hover:bg-green-800 text-white' },
+  in:          { label: 'punch.action.in',          icon: LogIn,  cls: 'bg-emerald-700 hover:bg-emerald-800 text-white' },
   break_start: { label: 'punch.action.break_start', icon: Coffee, cls: 'bg-amber-700 hover:bg-amber-800 text-white' },
   break_end:   { label: 'punch.action.break_end',   icon: Play,   cls: 'bg-brand-600 hover:bg-brand-700 text-white' },
   out:         { label: 'punch.action.out',         icon: LogOut, cls: 'bg-slate-800 hover:bg-slate-900 text-white' },
@@ -254,7 +255,7 @@ function SiteStatus({ site, geo }) {
   } else if (!rel) {
     text = t('punch.site.noFence', { accuracy, site: site.name })
   } else if (rel.inside) {
-    tone = 'border-green-200 bg-green-50 text-green-800'
+    tone = 'border-emerald-200 bg-emerald-50 text-emerald-800'
     icon = <MapPinCheck size={18} />
     text = t('punch.site.inside', { site: site.name, distance: fmtDistance(rel.distance), accuracy })
   } else {
@@ -284,9 +285,9 @@ function Timeline({ punches, waiting = [], tz }) {
           <span className="flex-1 text-slate-700">{KIND_TEXT[p.kind] ? t(KIND_TEXT[p.kind]) : p.label}{p.source !== 'selfie' && <span className="text-xs text-slate-400"> · {p.source}</span>}
             {p.offline && <span className="text-xs text-slate-400"> · {t('punch.timeline.sentLater')}</span>}</span>
           {p.flagged && (
-            <span className="px-2 py-0.5 rounded-full text-xs bg-red-100 text-red-700" title={p.flag_reason}>{t('punch.timeline.flagged')}</span>
+            <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15" title={p.flag_reason}>{t('punch.timeline.flagged')}</span>
           )}
-          {p.inside_geofence === true && <span className="px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-700">{t('punch.timeline.atSite')}</span>}
+          {p.inside_geofence === true && <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/15">{t('punch.timeline.atSite')}</span>}
           {p.lat != null && (
             <a href={osmLink(p.lat, p.lng)} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-brand-600" title={t('punch.timeline.where')}>
               <MapPin size={15} className="shrink-0" />
@@ -298,7 +299,7 @@ function Timeline({ punches, waiting = [], tz }) {
         <li key={w.client_uuid} className="flex items-center gap-3 text-sm" data-testid="punch-waiting">
           <span className="w-12 tabular-nums font-medium text-slate-500">{timeIn(w.captured_at, tz)}</span>
           <span className="flex-1 text-slate-500">{KIND_TEXT[w.kind] && t(KIND_TEXT[w.kind])}</span>
-          <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-600 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/15 flex items-center gap-1">
             <CloudUpload size={12} /> {t('punch.timeline.waiting')}
           </span>
         </li>
@@ -468,7 +469,7 @@ export default function Punch() {
         </p>
       </div>
 
-      {online && <InductionNudge />}
+      {online && <ModuleOn path="/learning"><InductionNudge /></ModuleOn>}
       {(!online || st.cached) && (
         <div className="flex items-start gap-2.5 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-3 text-sm text-slate-700" data-testid="offline-banner">
           <WifiOff size={18} className="mt-0.5 shrink-0" />
@@ -483,12 +484,12 @@ export default function Punch() {
         </div>
       )}
 
-      <div className="card p-4 space-y-1.5">
+      <div className="card p-4 sm:p-5 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <p className="font-semibold text-slate-900 min-w-0" data-testid="punch-state">
             {sinceText && STATE_SINCE[state] ? t(STATE_SINCE[state], { time: sinceText }) : t(STATE_TEXT[state])}
           </p>
-          <button type="button" onClick={() => refetch()} className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100" title={t('punch.refresh')} aria-label={t('punch.refresh')}>
+          <button type="button" onClick={() => refetch()} className="-m-2.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-700" title={t('punch.refresh')} aria-label={t('punch.refresh')}>
             <RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />
           </button>
         </div>
@@ -501,20 +502,20 @@ export default function Punch() {
       </div>
 
       <SiteStatus site={st.site} geo={geo} />
-      {online && <FieldPunchCard />}
+      {online && <ModuleOn path="/field"><FieldPunchCard /></ModuleOn>}
 
       {method === 'both' && (
-        <div className="flex rounded-lg border border-slate-200 p-0.5 text-sm" role="group" data-testid="punch-mode">
+        <div className="flex gap-1 rounded-[10px] border border-slate-200 bg-white p-1 text-sm" role="group" data-testid="punch-mode">
           {[[false, 'punch.mode.button'], [true, 'punch.mode.face']].map(([face, label]) => (
             <button key={label} type="button" aria-pressed={faceChosen === face} onClick={() => setFaceChosen(face)}
-              className={`flex-1 rounded-md py-1.5 font-medium ${faceChosen === face ? 'bg-brand-600 text-white' : 'text-slate-600'}`}>
+              className={`flex-1 min-h-10 rounded-lg py-1.5 font-medium transition-colors sm:min-h-9 ${faceChosen === face ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}>
               {t(label)}
             </button>
           ))}
         </div>
       )}
       {!byButton && <div className="card overflow-hidden">
-        <div className="relative bg-slate-900 aspect-[4/3]">
+        <div className={`relative bg-slate-900 ${cam.error && !preview ? 'aspect-video' : 'aspect-[4/3]'}`}>
           <video {...cam.videoProps} playsInline muted autoPlay
             className={`absolute inset-0 h-full w-full object-cover -scale-x-100 ${cam.ready ? '' : 'opacity-0'}`} />
           {!cam.ready && (preview ? (
@@ -542,19 +543,19 @@ export default function Punch() {
           const A = ACTIONS[kind]
           return (
             <button key={kind} type="button" onClick={() => punch(kind)} disabled={!!busy || needPhoto}
-              className={`flex items-center justify-center gap-2 rounded-xl py-4 text-base font-semibold shadow-sm disabled:opacity-50 ${A.cls}`}>
+              className={`flex min-h-14 items-center justify-center gap-2 rounded-xl px-4 py-4 text-base font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:ring-1 disabled:ring-inset disabled:ring-slate-200 ${A.cls}`}>
               {busy === kind ? <Loader2 size={18} className="animate-spin" /> : <A.icon size={18} />}
               {busy === kind ? t('punch.checking') : t(A.label)}
             </button>
           )
         })}
       </div>
-      <p className="text-xs text-center text-slate-400 flex items-center justify-center gap-1">
-        <LocateFixed size={12} /> {t(byButton ? 'punch.privacyButton' : 'punch.privacy')}
+      <p className="text-xs text-center text-slate-500 text-balance">
+        <LocateFixed size={12} className="inline-block align-[-2px]" /> {t(byButton ? 'punch.privacyButton' : 'punch.privacy')}
       </p>
 
-      <div className="card p-4">
-        <h2 className="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-1.5"><Clock size={15} /> {t('common.today')}</h2>
+      <div className="card p-4 sm:p-5">
+        <h2 className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-1.5"><Clock size={15} /> {t('common.today')}</h2>
         <Timeline punches={st.punches} waiting={waiting} tz={st.timezone} />
       </div>
 

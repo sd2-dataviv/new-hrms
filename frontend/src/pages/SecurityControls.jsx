@@ -12,6 +12,7 @@ import { blobError, splitErrors } from '../components/expenseCommon'
 import { FieldError, errProps } from '../components/journeyCommon'
 import EmptyState from '../components/EmptyState'
 import { checkField } from '../services/validate'
+import { cssColor } from '../services/themeColors'
 
 /* Roadmap 35 B1: /security/controls. Live ISO 27001 / SOC 2 checks, the tamper checks of the audit log and the
  * daily record, checks confirmed by hand, 90 days of history. Group HR edits; the auditor HR role reads. */
@@ -116,12 +117,12 @@ function CheckRow({ c, canEdit, attestText, onDone }) {
 
 function History({ rows }) {
   if (!rows?.length) return <p className="text-sm text-slate-500">The first daily record is made tonight (or press Record Now).</p>
-  const axis = { fontSize: 11, fill: '#666666' }
+  const axis = { fontSize: 11, fill: cssColor('--slate-500') }
   return (
     <div style={{ height: 220 }} data-testid="controls-history">
       <ResponsiveContainer>
         <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={cssColor('--slate-200')} />
           <XAxis dataKey="day" tick={axis} tickFormatter={(d) => d.slice(5)} minTickGap={16} />
           <YAxis tick={axis} allowDecimals={false} />
           <Tooltip />

@@ -142,7 +142,8 @@ export default function MeeraChat({ entityId, name = 'Meera' }) {
   }, [open])
 
   useEffect(() => {
-    try { endRef.current?.scrollIntoView({ block: 'end' }) } catch { /* old browsers */ }
+    const log = endRef.current?.parentElement      // only the chat log scrolls, not the page
+    if (log) log.scrollTop = log.scrollHeight
   }, [msgs.length, busy, open])
 
   const close = () => { show(false); setTimeout(() => buttonRef.current?.focus(), 0) }
@@ -233,7 +234,7 @@ export default function MeeraChat({ entityId, name = 'Meera' }) {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3" role="log" aria-live="polite" aria-relevant="additions" aria-label={t('careers.chatLog')}>
+      <div className="relative flex-1 overflow-y-auto px-4 py-3 space-y-3" role="log" aria-live="polite" aria-relevant="additions" aria-label={t('careers.chatLog')}>
         {info && <p className="text-sm text-slate-500 text-center">{info}</p>}
         {msgs.map((m, i) => {
           const mine = m.author === 'candidate'

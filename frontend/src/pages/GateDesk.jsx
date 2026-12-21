@@ -54,7 +54,7 @@ function HostPicker({ value, onPick, error }) {
       </div>
       <FieldError id="gd-host-error" text={error} />
       {(list.data || []).length > 0 && (
-        <ul className="mt-1 rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-56 overflow-y-auto" data-testid="gate-host-list">
+        <ul className="relative mt-1 rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-56 overflow-y-auto" data-testid="gate-host-list">
           {list.data.map((h) => (
             <li key={h.id}>
               <button type="button" className="w-full text-start px-3 py-2 min-h-11 sm:min-h-0 text-sm hover:bg-slate-50" onClick={() => { onPick(h); setQ('') }} data-testid={`gate-host-${h.id}`}>

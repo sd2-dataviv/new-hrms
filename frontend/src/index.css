@@ -3,6 +3,38 @@
 @tailwind utilities;
 
 @layer base {
+  /* 50 F: the colours as RGB channels (tailwind.config.js reads them). Calm Light: neutral greys, indigo brand;
+     slate-400/500 stay at 4.5:1 or more on white and slate-50/100 (Phase 17 E) */
+  :root {
+    --slate-50: 247 247 248;
+    --slate-100: 240 240 243;
+    --slate-200: 230 230 235;
+    --slate-300: 212 212 219;
+    --slate-400: 95 95 107;
+    --slate-500: 86 86 97;
+    --slate-600: 69 69 79;
+    --slate-700: 54 54 62;
+    --slate-800: 34 34 40;
+    --slate-900: 24 24 27;
+    --slate-950: 12 12 15;
+
+    --brand-50: 238 240 255;
+    --brand-100: 224 228 255;
+    --brand-200: 199 205 254;
+    --brand-300: 165 176 252;
+    --brand-400: 129 140 248;
+    --brand-500: 99 102 241;
+    --brand-600: 79 70 229;
+    --brand-700: 67 56 202;
+    --brand-800: 55 48 163;
+    --brand-900: 49 46 129;
+    --brand-950: 30 27 75;
+
+    --ink-800: 28 28 34;
+    --ink-900: 20 20 24;
+    --ink-950: 12 12 15;
+  }
+
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -22,7 +54,7 @@
    strings, so the look stays consistent and changes in one place. */
 @layer components {
   .card {
-    @apply bg-white rounded-xl border border-slate-200/80 shadow-card;
+    @apply bg-white rounded-[14px] border border-slate-200;
   }
 
   .page-title {
@@ -42,7 +74,7 @@
   }
 
   .input {
-    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-50 disabled:text-slate-500;
+    @apply w-full rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-50 disabled:text-slate-500;
   }
 
   /* 40 B: a field with a problem, and the * of a required one */
@@ -66,7 +98,7 @@
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-4 disabled:opacity-60 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-[10px] px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-4 disabled:opacity-60 disabled:cursor-not-allowed;
   }
 
   .btn-primary {
@@ -78,7 +110,12 @@
   }
 
   .table-head {
-    @apply bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase tracking-wider;
+    @apply bg-slate-50 text-xs font-medium text-slate-500;
+  }
+
+  /* A status or category chip; the page adds the tone, e.g. bg-emerald-50 text-emerald-700 ring-emerald-600/15 */
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ring-slate-500/15;
   }
 
   /* An inactive row or card: a grey tint, not opacity (faded text fell below 4.5:1) */
@@ -89,22 +126,26 @@
   .modal-backdrop {
     /* !m-0: modals are rendered inside pages' `space-y-*` stacks, which would
        otherwise push this fixed overlay down by the stack gap. */
-    @apply fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm !m-0;
+    @apply fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm !m-0;
   }
 
   /* Scrollbars that don't shout. */
-  /* a shadow at the side where a long tab bar goes on */
+  /* a shadow at the side where a long tab bar goes on; the cover is the colour behind the bar */
   [role='tablist'].overflow-x-auto {
+    --tab-cover: var(--slate-50);
     background:
-      linear-gradient(to right, rgb(248 250 252) 40%, transparent) left / 2.5rem 100% no-repeat local,
-      linear-gradient(to left, rgb(248 250 252) 40%, transparent) right / 2.5rem 100% no-repeat local,
-      linear-gradient(to right, rgb(15 23 42 / 0.18), transparent) left / 0.75rem 100% no-repeat scroll,
-      linear-gradient(to left, rgb(15 23 42 / 0.18), transparent) right / 0.75rem 100% no-repeat scroll;
+      linear-gradient(to right, rgb(var(--tab-cover)) 40%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, rgb(var(--tab-cover)) 40%, transparent) right / 2.5rem 100% no-repeat local,
+      linear-gradient(to right, rgb(var(--slate-900) / 0.18), transparent) left / 0.75rem 100% no-repeat scroll,
+      linear-gradient(to left, rgb(var(--slate-900) / 0.18), transparent) right / 0.75rem 100% no-repeat scroll;
     scrollbar-width: thin;
+  }
+  :is(.card, [role='dialog']) [role='tablist'].overflow-x-auto {
+    --tab-cover: 255 255 255;
   }
   .scroll-thin {
     scrollbar-width: thin;
-    scrollbar-color: rgb(148 163 184 / 0.5) transparent;
+    scrollbar-color: rgb(var(--slate-300)) transparent;
   }
 }
 

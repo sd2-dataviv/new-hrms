@@ -8,9 +8,10 @@ import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { FormError } from './expenseCommon'
 import EmptyState from './EmptyState'
+import { useAiMonth } from './ai/AiProvider'   // plan G
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
-const TONE = { ok: 'bg-green-100 text-green-700', warnings: 'bg-amber-100 text-amber-800', failed: 'bg-red-100 text-red-700', final: 'bg-blue-100 text-blue-700', skipped: 'bg-slate-100 text-slate-600' }
+const TONE = { ok: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15', warnings: 'bg-amber-50 text-amber-800 ring-amber-600/20', failed: 'bg-red-50 text-red-700 ring-red-600/15', final: 'bg-blue-50 text-blue-700 ring-blue-600/15', skipped: 'bg-slate-100 text-slate-600 ring-slate-500/15' }
 const LABEL = { ok: 'OK', warnings: 'Warnings', failed: 'Failed', final: 'Was final', skipped: 'Skipped' }
 async function saveBlob(path) {
   try {
@@ -59,6 +60,8 @@ export default function PayrollRun() {
     refetchInterval: (q) => (q.state.data && q.state.data.status !== 'running' ? false : 2000),
   })
   const run = full && full.status === 'running' && progress?.id === full.id ? { ...full, ...progress, results: full.results || [] } : full
+  // plan G: a question asked from this tab is about the open run's month, else the month chosen above
+  useAiMonth(run ? run.year : form.year, run ? run.month : form.month)
   useEffect(() => {
     if (full?.status === 'running' && progress?.id === full.id && progress.status !== 'running') {
       qc.invalidateQueries({ queryKey: ['payroll-run', runId] })
@@ -134,7 +137,7 @@ Reason for finalising early:`, '')
             <optgroup label="A site">{sites.filter((x) => x.is_active).map((x) => <option key={x.id} value={`s:${x.id}`}>{x.name}</option>)}</optgroup>
           </select></div>
         <button className="btn-primary" disabled={start.isPending || running}>{start.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} {start.isPending ? 'Starting…' : 'Run Payroll'}</button>
-        <p className="md:col-span-4 text-xs text-slate-400">Each person's pay is computed as a draft (final ones are left as they are). Check the results, then finalise: final payslips are locked, shown to the employee and used for the monthly files. On the 1st of each month last month runs by itself.</p>
+        <p className="md:col-span-4 text-xs text-slate-500">Each person's pay is computed as a draft (final ones are left as they are). Check the results, then finalise: final payslips are locked, shown to the employee and used for the monthly files. On the 1st of each month last month runs by itself.</p>
         {notComputed.length > 0 && (
           <p className="md:col-span-4 flex items-start gap-1.5 text-xs font-medium text-amber-800" data-testid="run-advances-not-computed">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> Salary advances paid to {notComputed.length} {notComputed.length === 1 ? 'person' : 'people'} not computed yet: {notComputed.map((x) => x.name).join(', ')}
@@ -155,13 +158,13 @@ Reason for finalising early:`, '')
             <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/payroll/runs/${run.id}.xlsx`)} disabled={running}><Download size={14} /> Excel</button>
           </div>
           <div>
-            <div className="flex justify-between text-xs text-slate-500 mb-1"><span>{running ? 'Computing…' : run.status === 'failed' ? `Failed: ${run.error}` : 'Done'}</span><span data-testid="run-progress">{run.done} / {run.total}</span></div>
-            <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full ${run.status === 'failed' ? 'bg-red-500' : 'bg-brand-600'} transition-all`} style={{ width: `${pct}%` }} /></div>
+            <div className="flex justify-between gap-3 text-xs text-slate-500 mb-1.5"><span>{running ? 'Computing…' : run.status === 'failed' ? `Failed: ${run.error}` : 'Done'}</span><span className="shrink-0 tabular-nums" data-testid="run-progress">{run.done} / {run.total}</span></div>
+            <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full rounded-full ${run.status === 'failed' ? 'bg-red-500' : 'bg-brand-600'} transition-all`} style={{ width: `${pct}%` }} /></div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Show">
             {[['all', `All ${run.results.length}`], ['ok', `OK ${run.ok}`], ['warnings', `Warnings ${run.warned}`], ['failed', `Failed ${run.failed}`], ...(run.locked ? [['final', `Was final ${run.locked}`]] : []), ...(skipped ? [['skipped', `Skipped ${skipped}`]] : [])].map(([k, l]) => (
               <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}
-                className={`px-3 py-1 rounded-full border text-xs ${filter === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
+                className={`inline-flex min-h-10 items-center px-3 py-1 rounded-full border text-xs font-medium tabular-nums sm:min-h-0 ${filter === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}>{l}</button>
             ))}
             <span className="flex-1" />
             {okDrafts.length > 0 && <button className="btn-primary text-xs" disabled={finalise.isPending} onClick={() => finalise.mutate(okDrafts.map((r) => r.record_id))}><Check size={14} /> {finalise.isPending ? 'Finalising…' : `Finalise All OK (${okDrafts.length})`}</button>}
@@ -170,17 +173,17 @@ Reason for finalising early:`, '')
           <FormError text={finErr} testid="run-finalise-error" />
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[720px]" data-testid="run-table">
-              <thead className="table-head"><tr>{['', 'Employee', 'Result', 'Gross', 'Net', 'Payslip', 'Notes'].map((h, i) => <th key={i} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['', 'Employee', 'Result', 'Gross', 'Net', 'Payslip', 'Notes'].map((h, i) => <th key={i} className={`px-3 py-2 font-medium whitespace-nowrap ${i === 3 || i === 4 ? 'text-end' : 'text-start'}`}>{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
-                  <tr key={r.employee_id} data-testid={`run-row-${r.employee_id}`}>
+                  <tr key={r.employee_id} className="hover:bg-slate-50" data-testid={`run-row-${r.employee_id}`}>
                     <td className="px-3 py-2">{r.record_status === 'draft' && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.record_id)} onChange={() => toggle(r.record_id)} />}</td>
                     <td className="px-3 py-2 font-medium text-slate-900 max-w-[14rem] truncate" title={r.name}>{r.name}</td>
-                    <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${TONE[r.status]}`}>{LABEL[r.status]}</span></td>
-                    <td className="px-3 py-2">{r.gross != null ? money(r.gross, r.currency) : '—'}</td>
-                    <td className="px-3 py-2 font-medium">{r.net != null ? money(r.net, r.currency) : '—'}</td>
+                    <td className="px-3 py-2"><span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ring-1 ring-inset ${TONE[r.status]}`}>{LABEL[r.status]}</span></td>
+                    <td className="px-3 py-2 text-end tabular-nums whitespace-nowrap">{r.gross != null ? money(r.gross, r.currency) : '—'}</td>
+                    <td className="px-3 py-2 text-end font-medium text-slate-900 tabular-nums whitespace-nowrap">{r.net != null ? money(r.net, r.currency) : '—'}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      {r.record_status === 'final' ? <span className="text-xs text-blue-700">Final <button className="ml-1 text-slate-500 hover:text-red-600" aria-label={`Reopen ${r.name}`} onClick={() => reopen.mutate(r.record_id)}><RotateCcw size={12} /></button></span>
+                      {r.record_status === 'final' ? <span className="text-xs text-blue-700">Final <button className="ml-1 inline-flex rounded p-1 align-middle text-slate-500 hover:bg-slate-100 hover:text-red-600" aria-label={`Reopen ${r.name}`} onClick={() => reopen.mutate(r.record_id)}><RotateCcw size={12} /></button></span>
                         : r.record_status === 'draft' ? <span className="text-xs text-slate-500">Draft <button className="ml-1 text-brand-700 hover:underline" aria-label={`Finalise ${r.name}`} onClick={() => finalise.mutate([r.record_id])}>Finalise</button></span> : '—'}
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-600 max-w-md">
@@ -199,15 +202,15 @@ Reason for finalising early:`, '')
       )}
 
       {runs.length > 0 && (
-        <div className="card p-4">
-          <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><History size={15} aria-hidden="true" /> History</h3>
+        <div className="card p-5">
+          <h3 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5"><History size={15} aria-hidden="true" /> History</h3>
           <ul className="divide-y divide-slate-100 text-sm" data-testid="run-history">
             {runs.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-3 py-2">
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                 <button className="font-medium text-brand-700 hover:underline" onClick={() => { setRunId(r.id); setFilter('all'); setPicked(new Set()) }}>#{r.id} · {MONTHS[r.month - 1]} {r.year}</button>
                 <span className="text-xs text-slate-500">{r.trigger === 'auto' ? 'automatic' : 'by HR'} · {new Date(r.started_at + 'Z').toLocaleString()}</span>
                 <span className="flex-1" />
-                <span className="text-xs">{r.status === 'running' ? `running ${r.done}/${r.total}` : `${r.ok} OK · ${r.warned} warnings · ${r.failed} failed`}</span>
+                <span className="text-xs text-slate-600 tabular-nums">{r.status === 'running' ? `running ${r.done}/${r.total}` : `${r.ok} OK · ${r.warned} warnings · ${r.failed} failed`}</span>
               </li>
             ))}
           </ul>

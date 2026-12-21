@@ -14,6 +14,13 @@ from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/hr-policies", tags=["HR Policies"])
 CONTENT = ("policy_name", "description", "effective_date")
+NOT_SEARCHED = {"policy", "policies", "rule", "rules", "the", "our", "for", "and", "what", "company"}
+
+
+def _words(search: str | None) -> list[str]:
+    """The words of a search, without the ones every policy question has."""
+    import re
+    return [w for w in re.findall(r"\w+", (search or "").lower()) if len(w) > 1 and w not in NOT_SEARCHED][:6]
 
 
 # ── List (everyone can read active policies) ──────────────────────────────────
@@ -31,12 +38,15 @@ def list_policies(
         q = q.filter(HRPolicy.is_active == True)  # noqa: E712
     if category:
         q = q.filter(HRPolicy.category == category)
-    if search:
-        like = f"%{search}%"
-        q = q.filter(
-            or_(HRPolicy.policy_name.ilike(like), HRPolicy.description.ilike(like))
-        )
-    rows = q.order_by(HRPolicy.category, HRPolicy.policy_name).all()
+    words = _words(search)
+    if words:
+        def has(w):
+            return or_(HRPolicy.policy_name.ilike(f"%{w}%"), HRPolicy.description.ilike(f"%{w}%"))
+        # every word ("carry-forward" finds "Carry Forward"); none has all of them: any of them
+        rows = q.filter(*map(has, words)).order_by(HRPolicy.category, HRPolicy.policy_name).all() \
+            or q.filter(or_(*map(has, words))).order_by(HRPolicy.category, HRPolicy.policy_name).all()
+    else:
+        rows = q.order_by(HRPolicy.category, HRPolicy.policy_name).all()
     if current_user.role != "admin":
         from app.services import vault
         rows = [p for p in rows if p.published_at is not None and not (p.audience or {}).get("access_only")

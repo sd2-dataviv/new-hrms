@@ -1,11 +1,12 @@
 """
 Attendance devices for HR (Phase 7 A): CCTV cameras first, then biometric machines.
 
-  GET/POST /devices/servers, PUT/DELETE /devices/servers/{id}      face-model servers (Group HR)
+  GET/POST /devices/servers, PUT/DELETE /devices/servers/{id}      face models, one the default (Group HR changes)
   POST     /devices/servers/{id}/secret                             a new webhook secret (shown once)
   GET      /devices/cameras                                         cameras with their state
   POST     /devices/cameras, PUT/DELETE /devices/cameras/{id}       added to / removed from their server
-  POST     /devices/cameras/import                                  the server's cameras HRMS doesn't know yet
+  GET      /devices/cameras/available?server_id=                    a model's cameras not added here yet
+  POST     /devices/cameras/import                                  the ones HR picked from that list
   GET      /devices/cameras/{id}/snapshot
   POST     /devices/cameras/{id}/retry                              the model tries a camera that won't open, now (roadmap 25)
   GET      /devices/biometric, PUT /devices/biometric/{id}          machines (new ones wait for HR)
@@ -80,62 +81,141 @@ class ServerIn(_Named):
     url: str = Field(..., min_length=8, max_length=300)
     api_key: Optional[str] = Field(None, max_length=200)
     location_ids: list[int] = []
+    is_default: bool = False
+    camera_url: Optional[str] = Field(None, max_length=500)       # a typed live-view camera (older forms)
+    live_camera_id: Optional[int] = None                          # the live view's camera, from Devices -> Cameras
+    aie_project_id: Optional[str] = Field(None, max_length=100)   # the watchdog restarts this project
 
 
 class ServerUpdate(_Named):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     url: Optional[str] = Field(None, min_length=8, max_length=300)
-    api_key: Optional[str] = Field(None, max_length=200)     # "" clears it
+    api_key: Optional[str] = Field(None, max_length=200)     # "" clears it; a new address without one: cleared
     location_ids: Optional[list[int]] = None
     is_active: Optional[bool] = None
+    is_default: Optional[bool] = None                         # True: this one becomes the default
+    camera_url: Optional[str] = Field(None, max_length=500)   # "" clears it; the masked one sent back: kept
+    live_camera_id: Optional[int] = None                      # None = the model's own CAMERA_URL
+    aie_project_id: Optional[str] = Field(None, max_length=100)
 
 
 def _server_view(s: FaceServer, secret: str | None = None) -> dict:
-    out = {"id": s.id, "name": s.name, "url": s.url, "has_api_key": bool(s.api_key_enc),
+    key = secretbox.open_(s.api_key_enc) or ""
+    out = {"id": s.id, "name": s.name, "url": s.url, "has_api_key": bool(key),
+           "api_key_hint": f"…{key[-4:]}" if len(key) >= 8 else ("set" if key else ""),
            "location_ids": s.location_ids or [], "is_active": s.is_active, "online": s.online,
-           "last_check_at": _iso(s.last_check_at), "last_error": s.last_error, "info": s.info}
+           "last_check_at": _iso(s.last_check_at), "last_error": s.last_error, "info": s.info,
+           "is_default": bool(s.is_default), "default": bool(s.is_default),
+           "camera_url": secretbox.hide_password(secretbox.open_(s.camera_url_enc) or ""),
+           "live_camera_id": s.live_camera_id, "aie_project_id": s.aie_project_id or ""}
     if secret:
         out["webhook_secret"] = secret       # shown once: put it in that model's ATTENDANCE_WEBHOOK_SECRET
     return out
 
 
 def _check_url(url: str) -> str:
+    """Plants run the model on their LAN, so private addresses are fine; cloud metadata and link-local are not."""
+    import ipaddress
+    from urllib.parse import urlparse
     url = url.strip().rstrip("/")
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(400, "The server address starts with http:// or https://")
+    u = urlparse(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise _field("url", "The address starts with http:// or https://")
+    if u.username or u.password:
+        raise _field("url", "Don't put a user name or password in the address")
+    host = u.hostname.lower()
+    try:
+        ip = ipaddress.ip_address(host)
+        bad = ip.is_link_local or ip.is_multicast or ip.is_unspecified
+    except ValueError:
+        bad = host in ("metadata.google.internal", "metadata")
+    if bad:
+        raise _field("url", "That address is not allowed (a link-local or cloud metadata address)")
     return url
+
+
+def _field(name: str, msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", name], "msg": msg, "type": "value_error"}])
+
+
+def _unique(db: Session, s_id: int | None, name: str | None, url: str | None) -> None:
+    for o in db.query(FaceServer).execution_options(skip_scope=True).filter(FaceServer.id != (s_id or 0)):
+        if name and o.name.lower() == name.lower():
+            raise _field("name", f"A face model called {o.name} already exists")
+        if url and face_model.same_url(o.url, url):
+            raise _field("url", f"This model is already added as {o.name}")
+
+
+def _make_default(db: Session, s: FaceServer) -> None:
+    db.query(FaceServer).filter(FaceServer.id != s.id).update({FaceServer.is_default: False}, synchronize_session=False)
+    s.is_default, s.is_active = True, True
+
+
+def _camera_url(value: str | None, old_enc: str | None) -> str | None:
+    """The sealed camera address: None keeps it (also the masked one sent back), "" clears it."""
+    if value is None:
+        return old_enc
+    value = value.strip()
+    if ":***@" in value:
+        if value != secretbox.hide_password(secretbox.open_(old_enc) or ""):
+            raise _field("camera_url", "Type the camera's password again (it is hidden as ***)")
+        return old_enc
+    if value and not value.lower().startswith(("rtsp://", "rtsps://", "http://", "https://")):
+        raise _field("camera_url", "The camera address starts with rtsp:// (or http:// for an MJPEG camera)")
+    return secretbox.seal(value) if value else None
+
+
+def _live_camera(db: Session, s: FaceServer, camera_id: int | None) -> int | None:
+    """The live view's camera: one of this model's cameras with its address saved here."""
+    if not camera_id:
+        return None
+    c = db.query(Camera).execution_options(skip_scope=True).filter(Camera.id == camera_id).first()
+    if c is None or not c.is_active or c.server_id not in (s.id, None):
+        raise _field("live_camera_id", "Pick one of this model's cameras")
+    if not c.url_enc:
+        raise _field("live_camera_id", f"{c.name} has no address saved here: add it on Devices -> Cameras")
+    return c.id
+
+
+def _health(db: Session, s: FaceServer) -> None:
+    try:
+        s.info, s.online, s.last_error = face_model.health(db, server=s), True, None
+    except face_model.FaceModelError as err:
+        s.online, s.last_error = False, err.detail[:300]
+    s.last_check_at = datetime.utcnow()
 
 
 @router.get("/servers")
 def list_servers(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
-    cfg = face_model.get_config(db)
-    default = {"id": None, "name": "Default (Face Attendance settings)", "url": cfg["url"],
-               "has_api_key": bool(cfg["api_key"]), "location_ids": [], "is_active": True, "online": None,
-               "default": True}
-    return [default] + [_server_view(s) for s in db.query(FaceServer).order_by(FaceServer.name)]
+    rows = db.query(FaceServer).order_by(FaceServer.is_default.desc(), FaceServer.name).all()
+    return [_server_view(s) for s in rows]
 
 
 @router.post("/servers", status_code=201)
 def add_server(payload: ServerIn, request: Request, db: Session = Depends(get_db),
                current_user: Employee = Depends(_group_hr)):
-    if db.query(FaceServer).filter(FaceServer.name.ilike(payload.name.strip())).first():
-        raise HTTPException(409, f"A server called {payload.name} already exists")
+    name, url = payload.name.strip(), _check_url(payload.url)
+    _unique(db, None, name, url)
     from app.services.login_security import not_own_password
-    not_own_password(current_user, {"server's API key": payload.api_key})
+    not_own_password(current_user, {"model's API key": payload.api_key})
     secret = device_service.new_secret()
-    s = FaceServer(name=payload.name.strip(), url=_check_url(payload.url), api_key_enc=secretbox.seal(payload.api_key),
-                   secret_enc=secretbox.seal(secret), location_ids=payload.location_ids)
+    s = FaceServer(name=name, url=url, api_key_enc=secretbox.seal(payload.api_key) if payload.api_key else None,
+                   secret_enc=secretbox.seal(secret), location_ids=payload.location_ids,
+                   camera_url_enc=_camera_url(payload.camera_url or "", None),
+                   aie_project_id=(payload.aie_project_id or "").strip() or None)
     db.add(s)
+    db.flush()
+    s.live_camera_id = _live_camera(db, s, payload.live_camera_id)
+    if s.live_camera_id:
+        s.camera_url_enc = None
+    if payload.is_default or face_model.default_server(db) is None:     # the first model is the default
+        _make_default(db, s)
     db.commit()
     db.refresh(s)
-    try:
-        s.info, s.online = face_model.health(db, server=s), True
-    except face_model.FaceModelError as err:
-        s.online, s.last_error = False, err.detail[:300]
-    s.last_check_at = datetime.utcnow()
+    _health(db, s)
     db.commit()
-    log_action(db, "face_server_added", current_user.id, {"name": s.name, "url": s.url}, request=request,
-               resource_type="face_server", resource_id=s.id)
+    log_action(db, "face_server_added", current_user.id, {"name": s.name, "url": s.url, "default": s.is_default},
+               request=request, resource_type="face_server", resource_id=s.id)
     return _server_view(s, secret)
 
 
@@ -144,22 +224,43 @@ def update_server(server_id: int, payload: ServerUpdate, request: Request, db: S
                   current_user: Employee = Depends(_group_hr)):
     s = db.get(FaceServer, server_id)
     if s is None:
-        raise HTTPException(404, "Server not found")
+        raise HTTPException(404, "Face model not found")
     data = payload.model_dump(exclude_unset=True)
-    if data.get("name"):
-        s.name = data["name"].strip()
-    if data.get("url"):
-        s.url = _check_url(data["url"])
+    name = data["name"].strip() if data.get("name") else None
+    url = _check_url(data["url"]) if data.get("url") else None
+    _unique(db, s.id, name, url)
     if "api_key" in data:
         from app.services.login_security import not_own_password
-        not_own_password(current_user, {"server's API key": data["api_key"]})
+        not_own_password(current_user, {"model's API key": data["api_key"]})
         s.api_key_enc = secretbox.seal(data["api_key"]) if data["api_key"] else None
+    elif url and not face_model.same_url(url, s.url):
+        s.api_key_enc = None                  # a key is never sent to another address: typed again if needed
+    if name:
+        s.name = name
+    if url:
+        s.url = url
+    if "camera_url" in data:
+        s.camera_url_enc = _camera_url(data["camera_url"], s.camera_url_enc)
+    if "live_camera_id" in data:
+        s.live_camera_id = _live_camera(db, s, data["live_camera_id"])
+        if s.live_camera_id:
+            s.camera_url_enc = None           # a picked camera replaces a typed address
+    if "aie_project_id" in data:
+        s.aie_project_id = (data["aie_project_id"] or "").strip() or None
     if data.get("location_ids") is not None:
         s.location_ids = data["location_ids"]
     if data.get("is_active") is not None:
+        if data["is_active"] is False and s.is_default:
+            raise _field("is_active", "Make another model the default first")
         s.is_active = data["is_active"]
+    if data.get("is_default"):
+        _make_default(db, s)
+    if url or "api_key" in data:
+        _health(db, s)
     db.commit()
-    log_action(db, "face_server_updated", current_user.id, {k: v for k, v in data.items() if k != "api_key"},
+    log_action(db, "face_server_updated", current_user.id,
+               {k: v for k, v in data.items() if k not in ("api_key", "camera_url")} |
+               {"api_key_changed": "api_key" in data, "camera_changed": "camera_url" in data},
                request=request, resource_type="face_server", resource_id=s.id)
     return _server_view(s)
 
@@ -169,7 +270,7 @@ def new_server_secret(server_id: int, request: Request, db: Session = Depends(ge
                       current_user: Employee = Depends(_group_hr)):
     s = db.get(FaceServer, server_id)
     if s is None:
-        raise HTTPException(404, "Server not found")
+        raise HTTPException(404, "Face model not found")
     secret = device_service.new_secret()
     s.secret_enc = secretbox.seal(secret)
     db.commit()
@@ -183,9 +284,11 @@ def delete_server(server_id: int, request: Request, db: Session = Depends(get_db
                   current_user: Employee = Depends(_group_hr)):
     s = db.get(FaceServer, server_id)
     if s is None:
-        raise HTTPException(404, "Server not found")
+        raise HTTPException(404, "Face model not found")
     if db.query(Camera).filter(Camera.server_id == s.id, Camera.is_active == True).count():  # noqa: E712
-        raise HTTPException(409, "Move or remove this server's cameras first")
+        raise HTTPException(409, "Move or remove this model's cameras first")
+    if s.is_default and db.query(FaceServer.id).filter(FaceServer.id != s.id).first():
+        raise HTTPException(409, "Make another model the default first")
     db.delete(s)
     db.commit()
     log_action(db, "face_server_deleted", current_user.id, {"name": s.name}, request=request,
@@ -197,7 +300,7 @@ def delete_server(server_id: int, request: Request, db: Session = Depends(get_db
 
 class CameraIn(_Named):
     name: str = Field(..., min_length=2, max_length=100)
-    server_id: Optional[int] = None                 # None: the default server
+    server_id: Optional[int] = None                 # None: the default model
     location_id: int
     direction: Direction = "both"
     url: str = Field(..., min_length=8, max_length=500)   # rtsp://user:password@host:554/...
@@ -211,7 +314,8 @@ class CameraUpdate(_Named):
     is_active: Optional[bool] = None
 
 
-def _camera_view(db: Session, c: Camera, today_counts: dict | None = None, same_as: dict | None = None) -> dict:
+def _camera_view(db: Session, c: Camera, today_counts: dict | None = None, same_as: dict | None = None,
+                 last_seen: dict | None = None) -> dict:
     from app.services import camera_status
     return {"id": c.id, "name": c.name, "server_id": c.server_id, "server": c.server.name if c.server else "Default",
             "location_id": c.location_id, "location": c.location.name if c.location else None,
@@ -223,15 +327,35 @@ def _camera_view(db: Session, c: Camera, today_counts: dict | None = None, same_
             "today": (today_counts or {}).get(c.id, 0),
             # roadmap 25: what is wrong in words, when the model tries again, the same camera added twice
             "status": camera_status.describe(c.state, c.last_error_code, c.last_error),
-            "next_try_at": _iso(c.next_try_at), "same_as": (same_as or {}).get(c.id, [])}
+            "next_try_at": _iso(c.next_try_at), "same_as": (same_as or {}).get(c.id, []),
+            "last_seen": (last_seen or {}).get(c.id)}
+
+
+def _last_seen(db: Session, since: datetime) -> dict:
+    """{camera id: {name, time}}: the last person each camera punched since `since` (the site's local time)."""
+    from sqlalchemy import func
+    last = (db.query(func.max(AttendancePunch.id)).filter(AttendancePunch.camera_id.isnot(None),
+                                                          AttendancePunch.punched_at >= since)
+            .group_by(AttendancePunch.camera_id))
+    rows = (db.query(AttendancePunch.camera_id, AttendancePunch.punched_at, Employee.name)
+            .join(Employee, Employee.id == AttendancePunch.employee_id).filter(AttendancePunch.id.in_(last)).all())
+    return {cid: {"name": name, "time": at.strftime("%H:%M")} for cid, at, name in rows}
 
 
 def _server(db: Session, server_id: int | None) -> FaceServer | None:
+    """A model by id; None: the default one (None again when there is none: cameras from before)."""
     if server_id is None:
-        return None
+        return face_model.default_server(db)
     s = db.get(FaceServer, server_id)
     if s is None:
-        raise HTTPException(404, "Server not found")
+        raise HTTPException(404, "Face model not found")
+    return s
+
+
+def _server_for_new(db: Session, server_id: int | None) -> FaceServer:
+    s = _server(db, server_id)
+    if s is None:
+        raise HTTPException(400, face_model.NO_MODEL)
     return s
 
 
@@ -240,6 +364,21 @@ def _site(db: Session, location_id: int) -> Location:
     if loc is None:
         raise HTTPException(404, "Site not found")
     return loc
+
+
+def _on_model_already(db: Session, server: FaceServer, url: str) -> dict | None:
+    """The model already runs this camera (added there, or from its own .env): this HRMS uses that one."""
+    from app.services import camera_status
+    key = camera_status.camera_key(url)
+    listed = _model(face_model.cameras, db, server=server).get("cameras") or []
+    m = next((c for c in listed if c.get("id") and camera_status.camera_key(c.get("url")) == key), None)
+    if m is None:
+        return None
+    known = (db.query(Camera).execution_options(skip_scope=True)
+             .filter(Camera.server_id == server.id, Camera.model_camera_id == str(m["id"])).first())
+    if known is not None:
+        raise _field("url", f"This camera is already added here as {known.name}")
+    return m
 
 
 def _rtsp(url: str) -> str:
@@ -260,20 +399,31 @@ def list_cameras(db: Session = Depends(get_db), current_user: Employee = Depends
     cams = db.query(Camera).order_by(Camera.is_active.desc(), Camera.name).all()
     from app.services import camera_status
     same = camera_status.same_cameras([(c.id, c.name, secretbox.open_(c.url_enc)) for c in cams if c.is_active])
-    return [_camera_view(db, c, counts, same) for c in cams]
+    seen = _last_seen(db, datetime.combine(today, datetime.min.time()))
+    return [_camera_view(db, c, counts, same, seen) for c in cams]
 
 
 @router.post("/cameras", status_code=201)
 def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db),
                current_user: Employee = Depends(require_admin)):
-    server = _server(db, payload.server_id)
+    server = _server_for_new(db, payload.server_id)
     _site(db, payload.location_id)
     url = _rtsp(payload.url)
-    made = _model(face_model.add_camera, db, payload.name.strip(), url, server=server)
-    c = Camera(name=payload.name.strip(), server_id=payload.server_id, location_id=payload.location_id,
+    adopted = False
+    try:
+        made = face_model.add_camera(db, payload.name.strip(), url, server=server)
+    except face_model.FaceModelError as err:
+        made = _on_model_already(db, server, url) if err.status_code == 409 else None
+        if made is None:
+            raise HTTPException(err.status_code, err.detail)
+        adopted = True
+    c = Camera(name=payload.name.strip(), server_id=server.id, location_id=payload.location_id,
                direction=payload.direction, url_enc=secretbox.seal(url), model_camera_id=str(made.get("id") or ""),
                state=made.get("state"))
     db.add(c)
+    db.flush()
+    if adopted:                           # punches the model sent under its own name for it
+        device_service.link_earlier_punches(db, c, made.get("name"))
     db.commit()
     db.refresh(c)
     log_action(db, "camera_added", current_user.id,
@@ -338,6 +488,8 @@ def delete_camera(camera_id: int, request: Request, db: Session = Depends(get_db
         except face_model.FaceModelError:
             pass
     name = c.name
+    db.query(FaceServer).filter(FaceServer.live_camera_id == c.id).update({FaceServer.live_camera_id: None},
+                                                                        synchronize_session=False)
     db.delete(c)
     db.commit()
     log_action(db, "camera_deleted", current_user.id, {"name": name}, request=request, resource_type="camera",
@@ -348,24 +500,42 @@ def delete_camera(camera_id: int, request: Request, db: Session = Depends(get_db
 class ImportIn(BaseModel):
     server_id: Optional[int] = None
     location_id: int
+    model_camera_ids: list[str] = Field(..., min_length=1, max_length=200)   # the ones HR ticked
+
+
+def _not_known(db: Session, server: FaceServer) -> list[dict]:
+    """The model's cameras this HRMS has not added (a shared model lists other companies' too)."""
+    listed = _model(face_model.cameras, db, server=server).get("cameras") or []
+    known = {c.model_camera_id for c in db.query(Camera).execution_options(skip_scope=True)
+             .filter(Camera.server_id == server.id)}
+    return [m for m in listed if str(m.get("id") or "") and str(m.get("id")) not in known]
+
+
+@router.get("/cameras/available")
+def available_cameras(server_id: Optional[int] = None, db: Session = Depends(get_db),
+                      _: Employee = Depends(require_admin)):
+    """A model's cameras not added here yet, for HR to pick from (names and states only)."""
+    server = _server_for_new(db, server_id)
+    return [{"id": str(m.get("id")), "name": m.get("name") or f"Camera {m.get('id')}", "state": m.get("state")}
+            for m in _not_known(db, server)]
 
 
 @router.post("/cameras/import")
 def import_cameras(payload: ImportIn, request: Request, db: Session = Depends(get_db),
                    current_user: Employee = Depends(require_admin)):
-    """The server's cameras HRMS doesn't know yet, put at a site with direction "both"."""
-    server = _server(db, payload.server_id)
+    """The model's cameras HR picked, put at a site with direction "both"."""
+    server = _server_for_new(db, payload.server_id)
     _site(db, payload.location_id)
-    listed = _model(face_model.cameras, db, server=server).get("cameras") or []
-    known = {c.model_camera_id for c in db.query(Camera).execution_options(skip_scope=True)
-             .filter(Camera.server_id == payload.server_id if payload.server_id else Camera.server_id.is_(None))}
+    picked = {str(i) for i in payload.model_camera_ids}
     added = []
-    for m in listed:
-        mid = str(m.get("id") or "")
-        if mid and mid not in known:
-            c = Camera(name=(m.get("name") or f"Camera {mid}")[:100], server_id=payload.server_id,
+    for m in _not_known(db, server):
+        mid = str(m.get("id"))
+        if mid in picked:
+            c = Camera(name=(m.get("name") or f"Camera {mid}")[:100], server_id=server.id,
                        location_id=payload.location_id, direction="both", model_camera_id=mid, state=m.get("state"))
             db.add(c)
+            db.flush()
+            device_service.link_earlier_punches(db, c, m.get("name"))
             added.append(c)
     db.commit()
     log_action(db, "cameras_imported", current_user.id, {"count": len(added), "site": payload.location_id},

@@ -680,7 +680,7 @@ def signed_pdf(db: Session, c: Candidate, o: Offer, sig: dict, drawing: bytes | 
         sig["sealed"] = False
     os.makedirs(OFFERS_DIR, exist_ok=True)
     name = f"{prefix}-{c.id}-v{o.version}-{secrets.token_hex(6)}.pdf"
-    filestore.write(os.path.join(OFFERS_DIR, name), pdf)
+    filestore.write(os.path.join(OFFERS_DIR, name), pdf, scan=False)
     return name, sha(pdf)
 
 
@@ -715,7 +715,7 @@ def countersigned_pdf(db: Session, c: Candidate, o: Offer, hr_name: str, hr_draw
         import logging
         logging.getLogger(__name__).warning("PDF seal failed: %s", ex)
     name = f"{(o.kind or 'offer')}-{c.id}-v{o.version}-countersigned-{secrets.token_hex(6)}.pdf"
-    filestore.write(os.path.join(OFFERS_DIR, name), pdf)
+    filestore.write(os.path.join(OFFERS_DIR, name), pdf, scan=False)
     return name, sha(pdf)
 
 

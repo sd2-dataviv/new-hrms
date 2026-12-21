@@ -1,8 +1,8 @@
 """
 Attendance devices (Phase 7 A): CCTV cameras first, then biometric machines.
 
-  FaceServer        a face-model server (one per plant): its URL, API key, its own webhook secret
-                    (no row: the default server, the Face Attendance page / .env settings)
+  FaceServer        a face model (Devices -> Face Models): its URL, API key, its own webhook secret; one is the
+                    default (cameras and sites without their own model, the Face Attendance page)
   Camera            an IP camera: site, server, direction (entry / exit / both / watch), RTSP address
   DeviceOutage      a camera or machine that stopped sending: from when to when
   BiometricDevice   a ZKTeco / eSSL machine or turnstile pushing punches (ADMS), by serial number
@@ -38,6 +38,10 @@ class FaceServer(Base):
     last_check_at   = Column(DateTime, nullable=True)
     last_error      = Column(String(300), nullable=True)
     info            = Column(JSON, nullable=True)           # its /api/v1/health answer
+    is_default      = Column(Boolean, nullable=False, default=False)
+    camera_url_enc  = Column(Text, nullable=True)           # a typed live-view camera (from before the camera list)
+    live_camera_id  = Column(Integer, nullable=True)        # the live view's camera (Devices -> Cameras); none = CAMERA_URL
+    aie_project_id  = Column(String(100), nullable=True)    # the watchdog restarts this AI Ecosystem project
     created_at      = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 

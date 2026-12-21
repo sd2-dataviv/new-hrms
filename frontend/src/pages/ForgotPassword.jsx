@@ -230,7 +230,7 @@ export default function ForgotPassword() {
     <div className="relative min-h-screen bg-white">
       <LanguagePicker compact save={false} className="absolute top-4 end-4" />
       <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-4 py-16 sm:px-0" data-testid="forgot-page">
-        <div className="mb-8 inline-flex self-start rounded-xl bg-ink-950 px-4 py-3"><BrandMark /></div>
+        <BrandMark className="mb-8 self-start" />
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{t('login.forgotTitle')}</h1>
         <p className="mt-1.5 text-sm text-slate-500">{t('login.forgotSub')}</p>
         <div className="mt-6">

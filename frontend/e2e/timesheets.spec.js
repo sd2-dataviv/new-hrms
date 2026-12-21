@@ -2,7 +2,7 @@
 //
 // A new manager and a new employee reporting to them are made for this file
 // (and retired afterwards), so the demo accounts are untouched.
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, openMenu } from './fixtures.js'
 
 const tag = Math.random().toString(36).slice(2, 7)
 const iso = (d) => d.toISOString().slice(0, 10)
@@ -148,6 +148,7 @@ test('TimeGuard lists the exception, the manager marks it OK, and summarises', a
 
 test('employees have no Timesheets page', async ({ page }) => {
   await openAs(page, workerCreds, '/dashboard')
+  await openMenu(page)
   await expect(page.getByRole('link', { name: 'Timesheets' })).toHaveCount(0)
   await page.goto('/timesheets')
   await expect(page).toHaveURL(/\/dashboard/)

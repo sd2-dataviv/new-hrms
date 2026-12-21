@@ -7,8 +7,7 @@ import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
 import { errorText } from '../services/errors'
-import { visibleNavGroups, navLabel } from './Sidebar'
-import { usePlan } from '../services/plan'
+import { visiblePages, navLabel, useMenuShown } from './Sidebar'
 
 /* Phase 10 B: Ctrl K (Cmd K on a Mac) or the header's Search button.
  * Pages (the menu this person has), People and Places (sites, shifts, lines) from /api/search.
@@ -29,8 +28,8 @@ function useDebounced(value, ms) {
 
 function Palette({ onClose }) {
   const navigate = useNavigate()
-  const { can } = useAuth()
-  const { data: plan } = usePlan()   // 34 D
+  const { can, user } = useAuth()
+  const { plan, shown } = useMenuShown(user)   // 34 D: the plan's modules; My Cases, Group HR pages
   const { t } = useI18n()
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -48,10 +47,10 @@ function Palette({ onClose }) {
   }, [onClose])
 
   const pages = useMemo(() => {
-    const all = visibleNavGroups(can, plan).flatMap((g) => g.items.map((i) => ({ ...i, name: navLabel(t, i), group: g.label })))
+    const all = visiblePages(can, plan, shown).map((i) => ({ ...i, name: navLabel(t, i) }))
     const s = term.toLowerCase()
     return s ? all.filter((p) => p.name.toLowerCase().includes(s) || p.label.toLowerCase().includes(s)) : all
-  }, [can, plan, t, term])
+  }, [can, plan, shown.cases, shown.ai, t, term])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data, isFetching, isError, error } = useQuery({
     queryKey: ['search', debounced],

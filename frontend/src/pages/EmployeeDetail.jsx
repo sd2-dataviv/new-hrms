@@ -30,6 +30,7 @@ import { AgreementsFor } from '../components/esignCommon'   // 28 R
 import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { blobError } from '../components/expenseCommon'
+import { useAiRecord } from '../components/ai/AiProvider'   // plan G
 
 const LABEL_OPTIONS = [
   { value: 'id_proof',    label: 'ID Proof' },
@@ -236,7 +237,7 @@ function MoreDetails({ custom }) {
         {rows.map(([f, v]) => (
           <div key={f.key} className="flex justify-between gap-3 text-sm border-b border-slate-50 pb-2" data-testid={`cf-value-${f.key}`}>
             <dt className="text-slate-500 min-w-0">{f.label}</dt>
-            <dd className={v === null ? 'text-slate-300' : 'font-medium text-slate-900 text-end min-w-0 [overflow-wrap:anywhere]'}>{v ?? '—'}</dd>
+            <dd className={v === null ? 'text-slate-400' : 'font-medium text-slate-900 text-end min-w-0 [overflow-wrap:anywhere]'}>{v ?? '—'}</dd>
           </div>
         ))}
       </dl>
@@ -360,6 +361,8 @@ export default function EmployeeDetail() {
     queryKey: ['employee-shift', id],
     queryFn: () => api.get(`/api/shifts/employee/${id}`).then((r) => r.data),
   })
+  // plan G: a question asked from this page is about this person
+  useAiRecord(employee ? { kind: 'employee', id: employee.id, label: employee.name } : null)
 
   if (empLoading) return <LoadingSpinner />
   if (empError) {

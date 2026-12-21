@@ -312,7 +312,7 @@ export function BillRead({ ln, currency }) {
       {o.text && (
         <details>
           <summary className="cursor-pointer text-brand-700 min-h-11 sm:min-h-0 inline-flex items-center">The text read from the bill</summary>
-          <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-[11px] text-slate-700 max-h-60 overflow-auto"
+          <pre className="relative mt-1 whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-[11px] text-slate-700 max-h-60 overflow-auto"
             data-testid={`line-ocr-text-${ln.id}`}>{o.text}</pre>
         </details>
       )}

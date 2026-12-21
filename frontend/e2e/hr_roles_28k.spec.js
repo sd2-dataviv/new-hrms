@@ -1,6 +1,6 @@
 // 28 K smoke: full HR builds a role on Roles and access (and copies a built-in one); a person given a view-only
 // role reads employees, can't add a holiday or open compliance, and sees only their areas in the menu.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, openMenu } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const PASSWORD = `Rk-${TAG}-Strong-2026!`
@@ -63,7 +63,7 @@ test('a view-only person reads, is refused changes, and sees only their areas', 
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await loginAs(viewerCreds, '/employees')
-  const nav = page.getByRole('navigation').first()
+  const nav = await openMenu(page, { space: 'manage' })                       // every group open
   await expect(nav.getByRole('link', { name: 'Employees', exact: true })).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Compliance', exact: true })).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Income Tax', exact: true })).toHaveCount(0)

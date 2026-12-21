@@ -9075,3 +9075,433 @@ A1, A3, A4, A5, B1-B5, C1 first; then A6, C2-C4; A7 alone, last. A2 needs the us
   also when nothing matches.
 - **Tester stack:** `scripts/tester_stack.sh suite-data` backs up 5215 and loads hrms-runs' kept copy; AGENTS.md says
   to use it before a spec run. On it the 9 specs pass on 5215 (90 tests, code 8a7a069b30b2).
+
+### As built (A6, malware scan of uploads, on 5195 2026-12-18)
+- **Where:** every stored file goes through `filestore.write`, so the scan sits there (39 callers). ClamAV (clamd,
+  INSTREAM) in a `clamav` service of the 5195 compose file; `CLAMAV_HOST` empty = no scan (test stacks, 5185 for now).
+- **Infected:** refused with 422 "This file has a virus (name) and was not saved"; nothing is written.
+- **Scanner down or unclear answer:** the file is kept but held (a `.held` marker beside it): reading it answers 409
+  "waiting for its virus check". The `held_files_scan` job (every 5 minutes) releases clean files and deletes infected
+  ones; it stops at the first 'down'.
+- **Not scanned:** files the app made itself (generated letters, signed PDFs, F&F letters, the re-encoded profile photo)
+  pass `scan=False`; so does the one-off encrypt/rotate pass.
+- **Seen by HR:** System Health has a "Virus scan of uploads" card (Working / Not answering / Off).
+- **Tests:** unit `test_malware_scan_49.py` (8, with a fake clamd); `malware_scan_49.spec.js` (health card; a virus
+  test file refused where the scanner is on). Live on 5195: clean upload 201, EICAR refused 422.
+- **Not on 5185 yet.** Needs about 1 GB of memory for the scanner.
+
+### As built (C3, a smaller main script, 2026-12-18; on 5215 and the tester images, not yet on 5195/5185)
+- **Before:** the main script was 6.0 MB (about 1.7 MB gzip) because about 85 pages and the texts of all ten languages
+  were in it. **Now:** 909 KB (261 KB gzip), plus `vendor-react` 184 KB and a language chunk (150-260 KB) only for
+  the signed-in person's language.
+- **Pages:** every page but Login, Forgot / Set Password, Punch and My Dashboard is loaded when first opened.
+  `<Routes>` and the shell's `<Outlet />` have a Suspense: the menu stays, the page shows a spinner for a moment.
+- **Languages:** `src/i18n/messages/*.js` are unchanged; `src/i18n/areas.js` lists them in merge order and a Vite
+  plugin (`languageChunks` in vite.config.js) makes `virtual:messages/<code>`. English is in the main script; the
+  provider shows the app once the chosen language is loaded (no flash of English); offline, English shows.
+- **Libraries:** `vendor-react` and `vendor-charts` are chunks of their own (cached between releases).
+- **Tests:** i18n, languages beta, careers, learning, devices, leave register, file links (22) and the 14 phone specs
+  pass on 5215.
+- **Note:** a new message area must be added to `src/i18n/areas.js`.
+
+### As built (face model address from the app, 2026-12-18; on 5195 only)
+- **Before:** `FACE_MODEL_URL` / `FACE_MODEL_API_KEY` in `.env` won over the page and greyed its fields, so an address could
+  not be changed in the app. **Now:** the address saved on Face Attendance → Model Connection wins in every environment;
+  `.env` is only the default until one is saved. **Use Server Default** (shown once an address is saved and `.env` has
+  one) goes back to it, with its key; the page names the default under the address.
+- **The key stays with its address:** the `.env` key is used only for the `.env` address; a new address typed on the page
+  gets no key until one is entered (the saved key was already treated this way).
+- **Errors say where:** "The face model at <address> answered HTTP 502. Is its server running? ..."; the live link
+  line says the same for 502/503/504. The API Key box says whether its key is saved here or comes from `.env`.
+- Tests: `test_face_model_config.py` (3 for the new order), `test_sweep_time_site.py` (the key, a new address, back to
+  the default), `test_model_link.py` (the 502 words), `face_address_ui.spec.js` (2).
+
+### As built (one Face Models list, a central model, 2026-12-19; on 5195 only)
+- **Before:** the default model was set on Face Attendance → Model Connection (app settings and `.env`), other models
+  on Devices → Face Servers, and cameras on both pages: the same thing in two places. **Now:** one list,
+  *Devices → Face Models*, with Edit, Make Default, New Secret and Remove. One active row is the default; it serves
+  Face Attendance and every site without a model of its own. Face Attendance shows the default (name, address,
+  online) and links to the list. Cameras are only on *Devices → Cameras*; Face Attendance takes its capture
+  cameras from there. One snapshot component (`CameraSnapshot.jsx`) for both pages.
+- **No fixed address:** with no model, Face Attendance and Cameras say "No Face Model Set Yet" and point to the list;
+  Add Camera is off. The 5195 compose no longer needs `FACE_MODEL_URL_5185`.
+- **Changed without a restart:** the live link re-reads the list every 15 s (one link per model address).
+- **First start (migration `b7d9f1a3c5e2` + `face_model.adopt_settings`):** once per database, the address saved on
+  the page (or else `.env`'s) becomes the default row (a row with the same address is marked, not copied), with its
+  key (the `.env` key only for the `.env` address), live-view camera and `AIE_PROJECT_ID`; cameras with no model move
+  to it; the live link keeps its place. A marker row stops a second run.
+- **The rules on the list:** the address is checked (no metadata / link-local host, no password in it); one row per
+  address and per name; a new address without a key drops the old key; the default can't be switched off, nor
+  removed while other models are there; a model with cameras can't be removed; the first model is the default.
+- **A central model shared by several HRMS:** Face Attendance's registered faces show only this company's people
+  (an employee, or an e-mail on its domain). *Import Cameras* lists the model's cameras not added here and adds only
+  the ones HR ticks. *Unknown Faces and Photos* on Face Attendance sets the unknown-faces rule (this company's domain
+  or skip all) and the photo days (`.env` only the default).
+- **Watchdog:** the AI Ecosystem project is a field on each model; the watchdog restarts the default model's.
+- **Removed:** `/face/cameras*` (list, add, remove, retry, snapshot) and the address fields of `PUT /face/settings`.
+- **Later, on the model (Attendence project):** a key per HRMS, so each HRMS gets only its own detections.
+- **Punch picture fix:** Attendance's face picture showed only its alt text: the blob address was freed as soon as it
+  was set (the effect re-ran on its own state). One hook, `services/useBlobUrl.js`, now serves the Attendance, Camera
+  Log and Not Matched pictures; `devices.spec.js` sends a real JPEG and checks the picture really loads.
+- **Add Camera, a camera the model already runs:** the model's 409 "already added" no longer stops it: the HRMS finds
+  that camera in the model's list (`camera_status.camera_key`, the password and port written any way) and uses it; one
+  already here says so on the address field.
+- **Cameras, live:** every camera's picture can be open at once (Show All Pictures), refreshed each second while the
+  tab is shown (Live · time); Big View (`CameraViewer`, on `<body>`) fills the screen with zoom 1-3× (+/-, Esc).
+  Each card names its last face today (`last_seen`). A punch names its camera, also one from before the camera was
+  added here; the face picture shows time and camera, beside its button and never cut off by the table.
+- **"Platform camera N" punches:** the model names a camera it was given on `/ws/cv` "Platform camera N". Punches it
+  sent before the HRMS had that camera now move to the HRMS camera (`device_service.link_earlier_punches`): when
+  Add Camera adopts it, when it is imported, and once per run in the minute camera check. Only with one face model
+  (with two, the same name could be the other's camera).
+- **Live View Camera is picked, not typed:** Face Models → Edit lists this model's cameras (Devices → Cameras) or
+  the model's own `CAMERA_URL`; `face_servers.live_camera_id` (migration `c3e5a7b9d1f4`). A picked camera replaces
+  a typed address; a camera removed here clears it; an older typed address can be kept.
+- Tests: `test_face_model_config.py` (7), `test_sweep_time_site.py` (address, default, import picking, options,
+  status, earlier punches, live camera pick), `test_camera_errors.py`, `test_model_link.py`,
+  `test_face_watchdog.py`; `face_models.spec.js` (4).
+
+## 50. The sidebar in two spaces, and Settings behind a gear (plan 2026-12-19, step A approved)
+
+The plan, with a clickable mock-up and the research behind it (Zoho People, greytHR, BambooHR, Keka, NN/g, GitLab):
+https://claude.ai/artifact/57NZ1MsgVMtZsABmNYZ4bW. HR saw 82 links in one list of 4 headings; "Workforce" alone held 42.
+The user's decisions: the spaces are called My Space / Manage; managers get Manage; Settings comes in two passes (links
+to setup where it is today, real settings pages later); pins are saved on the server.
+
+- **A. Two spaces and new groups (built 2026-12-19; on 5195 the same day, frontend only, rollback image `hr-frontend:before-sidebar-a`):** `Sidebar.jsx` keeps one list (`navItems`);
+  each page has its group in My Space (Home, My Work, My Pay & Papers, Grow, Company) and/or Manage (Home, People,
+  Hiring & Onboarding, Time & Attendance, Pay & Compliance, Performance & Learning, Workplace, Insights, Settings).
+  A page in both shows in Manage only with its team or HR permission (`manageNeeds`). Employees see no switch; HR
+  starts in Manage, others in My Space; a page only in the other space shows that space. Groups open and close
+  (kept per person in this browser); the open page's group opens itself. The name at the bottom opens a profile menu:
+  My Profile, Sign-in Security, Privacy, Stand-in While Away (approvers), Leaving the Company, Change Password, Sign
+  Out. Setup pages sit in one Settings group until step B. Addresses are unchanged; Ctrl K lists every page
+  (`visiblePages`). Employees no longer see Documents (its letters are in My Documents); Access Review is in Manage ›
+  People for managers and HR (managers confirm their team there); Workflow's menu item is HR's (a manager's Stand-in
+  is in the profile menu). 18 new labels in 10 languages. Found in the Chrome check and fixed: two quick group clicks
+  kept only the last; sign-out now clears the page data cache, so the next person on that browser sees none of it.
+  Tests: `e2e/sidebar_spaces.spec.js` (6 desktop + 1 phone); menu helpers `openMenu` / `openProfileMenu` in
+  `e2e/fixtures.js`; 12 specs that clicked menu links updated; on 5215: 92 passed (1 old-data failure in
+  discipline_43b, fixed: its afterAll now closes its cases).
+  Full suite 2026-12-19/21: unit 2561 passed; integration 475 passed, 2 failed (the AI server
+  ollama.datavivservers.in unreachable); hr_only 39 passed. The browser run stopped at 426/752 when the machine
+  restarted overnight; its one real failure, a11y colour contrast on every HR page, was the group counts in
+  `text-slate-400` (#5f6b7d on the dark menu, about 3:1), now `text-slate-300` (12.7:1); on 5195 2026-12-21
+  (rollback `before-a11y-fix`). The 14 failed files rerun on 5215: 124 passed. Fixed 2026-12-21: while permissions
+  loaded after a page load, HR briefly saw the employee menu. Now the menu shows a grey placeholder (`nav-loading`,
+  `aria-busy`) until `/api/auth/me` answers (`meChecked`). On 5195 with step F. A second browser run on 2026-12-21
+  stuck at 157/752: the Docker VM (7.6 GB) ran out of memory with all four stacks, the infra stack and a second
+  Playwright run going at once. 5185 was slow to answer for about 5 minutes. The run was stopped. Since then, 5215
+  is stopped during a full run and the suite stack is stopped after it.
+- **E. The menu follows the kind of company (approved and built 2026-12-19; on 5195 the same day, rollback images `hr-backend:before-company-kind` / `hr-frontend:before-company-kind`):** root picks each company's
+  kind in System Console → Add / Edit Company: Factory, Office, IT & Software or All Features. The kind switches
+  feature modules on or off (Factory Floor, Face & CCTV, Contract Labour, Manpower Plan, Gate & Visitors, Field
+  Staff, Project Timesheets, Goals & Check-ins, Interns, Hiring, Learning, AI), kept in `legal_entities.rules` next
+  to `pay_mode`; root can switch any module. The menu, Ctrl K and dashboard links hide modules that are off, using
+  the cloud plan's `modules_off` check (34 D), one list; HR sees what is on in any company they cover. Data is kept.
+  The server refuses a module only when it is off in every company. Existing companies start as All Features. The
+  kind fills in pay mode and the new-site punch (Factory: attendance pay, face; Office / IT: fixed pay, button).
+  *Backend as built (2026-12-19):* `services/company_kind.py` holds the one list (12 modules, presets, pay mode);
+  `GET /api/system/company-kinds`; root's company add / edit take `kind` and `modules_off`; `/api/plan` adds
+  `company_off` (apart from the cloud's `modules_off`); HR sees both on `/api/org/entities` and gets a 403 if it sends
+  them; `plan_gate.py` answers 403 `module_off_company` for a module off in every active company (10 s cache, cleared
+  on a company change) and `check_ai` follows "ai". Tests: `tests/test_company_kind_50e.py`.
+  *Frontend as built:* `services/plan.js` `MODULE_PATHS` has every module and `hiddenByPlan` reads `company_off`
+  (the cloud's `modules_off` only in cloud mode); `components/ModuleOff.jsx` shows "Not Switched On" around the routed
+  page in `Layout.jsx`; dashboard and Punch links to off pages hidden; System Console Add / Edit Company: "What Kind Of
+  Company Is This?" cards, a switch per module (page names from `navItems`), "Changed" marks, pay mode filled on Add,
+  a kind chip in the list; Add Site pre-selects Factory / Office from the kind; Organisation shows the kind and what is
+  off. Also fixed: on Add Company, By Attendance looked chosen while pay mode was empty. Tests: `e2e/company_kind_50e.spec.js`
+  (4; makes a test root inside the backend container, never on 5185, switched off at the end); on 5215 56 passed
+  with sidebar, smoke, okr, timesheets, contract labour, shifts, devices and face models. Not done: background jobs
+  of a switched-off module (e.g. timesheet reminders) still run.
+- **F. A modern look (plan 2026-12-19; Calm Light approved 2026-12-21; preview with 3 looks in the artifact):** today has a dark
+  navy menu, 7,156 fixed slate classes, 1,220 brand, 2,293 status colours and no dark mode. F1: slate / brand / white /
+  status colours in `tailwind.config.js` point to CSS variables (`rgb(var(--x) / <alpha-value>)`), today's values in
+  `index.css`, charts read the tokens; no visible change (screenshots identical). F2: the chosen look's values and the
+  shared classes restyled (recommended Calm Light: light menu, indigo accent, borders not shadows). F3: key screens
+  polished. F4: dark mode (Light / Dark / System in the profile menu, saved per person). F5 (optional): a company's
+  colour and logo set by root. WCAG AA contrast check on every token pair at each step.
+  *Approved 2026-12-21 with Calm Light* (Inter kept; F4 and F5 later, ask first). F1 + F2 + F3 built and on 5195
+  2026-12-21: rollback images `hr-backend:before-calm-light` / `hr-frontend:before-calm-light`. 5185 is not touched.
+  Nothing is committed. On the built 5215 image: look, smoke, sidebar, a11y, punch and sweep_leaves passed 45 of 45
+  on desktop and 8 of 8 on phone.
+  *F1 as built:* every step of `slate`, `brand` and `ink` in `tailwind.config.js` is `rgb(var(--slate-500) /
+  <alpha-value>)`, with the channel triples in `index.css` `:root`. White and the status colours are not tokens yet (F4).
+  Charts and maps read the tokens through `services/themeColors.js` `cssColor('--brand-600')`, because SVG attributes
+  can't use `var()`. Checked: 72 of 72 computed colours were the same before and after on three pages.
+  *F2 as built:* the Calm Light values.
+  - Neutral greys: slate-50 #f7f7f8 … slate-900 #18181b. Slate-400 #5f5f6b and slate-500 #565661 stay ≥ 4.5:1 on white.
+  - Indigo brand: brand-600 #4f46e5, brand-700 #4338ca, brand-50 #eef0ff.
+  - Ink: #0c0c0f to #1c1c22.
+  - The theme colour in `index.html` and the manifest is #4f46e5.
+
+  Shared classes:
+  - `.card`: white, slate-200 border, 14px radius, no shadow.
+  - `.btn` and `.input`: 10px radius.
+  - `.table-head`: 12px, slate-500 on slate-50, not upper case.
+  - The modal backdrop: slate-900/40 with blur.
+  - `shadow-pop` is softer.
+
+  Restyled:
+  - Sidebar (classes only): white with a slate-200 border; a segmented My Space / Manage switch; the active item
+    brand-50 / brand-700.
+  - Login hero: light brand-50 with soft gradients.
+  - System Console and its sign-in: stay dark on purpose (`bg-ink-950`).
+
+  Tests:
+  - `scripts/check-contrast.mjs` reads the tokens from `index.css`, checks 29 text/background pairs (exits 1 on a
+    failure) and lists light-text warnings in the screens.
+  - `e2e/look_50f.spec.js`: the menu, active item, card, button, table head, theme colour, 10 screens with no console
+    errors, and axe colour contrast on the menu and top bar for HR and an employee, desktop and phone. Every colour
+    is read from the tokens.
+  - qa37 specs: the leave card is now found by its testid, not `div.rounded-xl`.
+
+  *F3 as built (class-level only: no text, testid, aria, route or behaviour changed):*
+  - **Shared:**
+    - a `.chip` class;
+    - EmptyState: a slate-100 circle;
+    - a two-tone spinner;
+    - the hiring Badge uses `.chip`;
+    - the tab-bar fade follows its surface (`--tab-cover`).
+  - **Employees:**
+    - The Department column broke mid-word ("Productio n"). The cause was `[overflow-wrap:anywhere]` in an auto-width table; it is now `break-words` with a min and max width. The same fix went into the Leaves type cells and the Attendance place/shift cells.
+    - 40px touch targets on phone.
+  - **Attendance and Leaves:** stat tiles, status chips, tables with one-line dates and times and right-aligned numbers, Leaves tabs as a white pill on a slate-100 track, and tinted Approve / Reject buttons. The year-end form is no longer squeezed on phone.
+  - **Dashboard and My Dashboard:** one stat-tile look and tidier lists. Chart axes and grid come from the tokens. "Idle Hours" was a 1.4:1 line and is now slate-400 and dashed. The trend lines are darkened to 3:1.
+  - **Payroll and the run:** soft chips, right-aligned tabular amounts, larger buttons.
+  - **Inbox:** row hover, and 40px buttons on phone.
+  - **Punch:**
+    - Disabled Punch In is a readable grey; before it was a washed-out green.
+    - With no camera the box is shorter, so the help text stays above the tab bar.
+  - **Contrast:** 13 light-text spots fixed (dashes, icons). 4 decorative icons are left, marked `aria-hidden`.
+  - **Tests (5215 API, dev server, one worker):**
+    - People, time, leaves and sweeps specs: 185 of 186 passed. The one failure, `sweep_leaves` "a month is finalised before it ends", logged attendance on Sunday on a Monday. It now uses the last weekday, and its early-month skip is in `scripts/allowed_skips.txt`.
+    - Dashboard, inbox, punch, payroll and salary specs: 26 of 27 passed on desktop. The failure is the manifest test, which fails only on the dev server.
+    - Responsive and phone specs: 6 + 8 passed.
+    - axe found no violations on any polished page.
+- **Scroll and layout fixes (2026-12-21, from the owner's AI Assistant screenshot):**
+  - **What was wrong:** on the AI Assistant a long chat scrolled the whole page. The menu was cut off, empty space
+    was left below, and every streamed word pulled the reader back down.
+  - **Three causes:**
+    1. `scrollIntoView` moves the window too.
+    2. Screen-reader text (`sr-only`, which is `position: absolute`) inside a scroll box that is not `relative`
+       escapes the box and stretches the page.
+    3. A fixed `calc(100dvh - …)` height ignores banners.
+  - **Fill mode** (`Layout.jsx` `FILL_PAGES`: `/llm-query`, `/hiring/conversations`):
+    - The shell is `h-dvh` and only `main` scrolls; `main` is `relative`.
+    - The chat list scrolls itself. It follows new text only while the reader is at the bottom; otherwise a
+      "Jump to Latest" button shows (`ai.latest`, 10 languages).
+    - Hiring Conversations lost its `calc()` height (it now uses `flex-1` with a 20rem minimum).
+  - **Every page** (`components/PageScroll.jsx`):
+    - A page opened from the menu starts at its top; Back / Forward and `#links` keep their place.
+    - While a dialog (`.modal-backdrop` or `aria-modal="true"`) is open, the page behind does not scroll. The lost
+      scrollbar's width is padded, so nothing jumps.
+    - The Leaves and Performance tab strips scroll sideways only (`showInStrip`), not the page.
+    - 38 in-page scroll boxes, including the menu, the notification list and the report column pickers, are now
+      `relative`, so their hidden text cannot stretch a page.
+  - **Tests:**
+    - `e2e/ai_layout.spec.js`: a long chat, Jump to Latest, a short window, phone, and 16 main pages not stretched
+      (desktop and phone).
+    - `e2e/page_scroll.spec.js`: the menu opens a page at its top, a dialog holds the page still, Conversations
+      fills the screen.
+    - `crawl_all.spec.js` gained a `tall` check (anything below the app shell, with the culprit) and `CRAWL_QUICK=1`
+      (pages only, no axe or dialogs).
+    - The first quick crawl, as HR on desktop and phone over 129 pages, found one page: Conversations, where
+      "10 unread" screen-reader text was 900px down. It is fixed.
+    - On 5215 (build c562d5db4d68), with one worker:
+      - Related specs passed: 155 of 155 on desktop and 11 of 11 on phone. They were page_scroll, ai_layout,
+        sidebar_spaces, smoke, look_50f, responsive, performance, leave_extras, hiring_interviews, careers,
+        report_builder and a11y.
+      - The quick crawl as HR and as an employee, desktop and phone, about 130 pages each: no `tall` and no
+        `sideways` findings.
+  - **On 5195 2026-12-21** (rollback `hr-backend:before-scroll-fix` / `hr-frontend:before-scroll-fix`). Checked in
+    Chrome:
+    - A real AI answer scrolled only inside the list. The window stayed at 0 and the page height equalled the
+      screen, with the MFA banner showing.
+    - Conversations ends on screen.
+    - Opening a page from the menu starts it at its top.
+    - The search dialog locks the page and unlocks it on Esc.
+    - No console errors.
+    - 5185 is not touched.
+- **B. Settings ⚙** (next, after an OK): a /settings page with its own side menu in 8 sections and search.
+- **C. Pins and a slim menu**, **D. real settings pages** for setup now in buttons and tabs (optional).
+
+## 51. The AI Assistant knows the app, keeps chats, reads files and takes voice (2026-12-21, asked by the user)
+
+The user's screenshot: asked to help with updating the leave policy, the assistant said it was "not possible" and
+sent them to a "Policy management section", which does not exist. They then asked where policies are managed,
+whether a chat can be continued later, whether documents and photos can be attached, whether context can be given
+by voice, and whether the assistant knows every module. The five answers (checked in the code) and what was built
+for each:
+
+- **A. It named a page that does not exist.** It had 141 tools and no map of the app.
+  - `frontend/scripts/build-app-map.mjs` reads the menu (`Sidebar.jsx` `navItems`, the group names, `plan.js`
+    `MODULE_PATHS`) and writes `backend/app/ai/app_map.json` (86 pages); `--check` fails when the menu changed and
+    the map did not. `backend/app/ai/app_notes.json` says, for every page, what it is for, the words people search
+    with (English and Hinglish) and, for 52 pages, the real steps of a task (86 tasks).
+  - `services/app_map.py`: `pages_for(db, user)` (the menu's own rules: permissions, `manageNeeds`, modules that
+    are off, the kind of company), `find(db, user, text)` (by words, no model), `mentioned(pages, answer)`.
+  - Each question: the pages that fit (`AI_PLACES`, 4) are written into the model's instructions under "Where
+    things are", with the rule: name a page only as written there; if it is not listed, say you are not sure;
+    never make up a page, menu or section name.
+  - The pages an answer names come as a `links` event; the chat shows them as "Open HR Policies" buttons.
+  - `GET /api/app/pages?q=` and the MCP tool `search_app_pages` (tool 142) give the same list to the model and to
+    outside AI apps.
+- **B. "Not possible" for "updating".** Change tools were offered only for exact words; "updating", "modify",
+  "revise" and "amend" missed, so only read tools were offered.
+  - `ACTION_VERBS` now also match their "-ing" form and 20 more verbs (modify, revise, amend, rename, replace,
+    extend, reschedule, activate, revoke, reset…), more Hinglish (badalna, sudharo, karna, chahta…), Hindi and
+    Urdu in their own letters, and the Arabic nouns people ask with (تعديل, تحديث…). A question in Bengali to
+    Malayalam letters, for which there is no word list, never rules a change out.
+  - Never the "-ed" form: "show approved leaves" is a state, not a request. Nor "-ing" where it is a noun
+    (settings, closing balance, onboarding, hiring).
+  - A change is still only proposed: the person sees the Approve card.
+- **C. A chat was lost on reload or New Chat.** Now saved.
+  - Tables `ai_conversations`, `ai_messages`, `ai_attachments` (migration `d5f7a9c1e3b6`). The question is kept
+    before the answer starts; the answer with its steps, time, page links, an Approve card or a document card when
+    the stream ends, also when the person presses Stop.
+  - `POST /api/llm/query/stream` takes `save` and `conversation_id`; in a saved chat the server reads the history
+    itself. The first event is `conversation {id, title, created}`. Without `save` nothing is kept (the old way).
+  - `GET /api/llm/conversations?q=` (titles and what was said), `GET / PATCH / DELETE
+    /api/llm/conversations/{id}`. A person opens only their own chats; another id is 404. HR still sees each
+    question and answer as a trace under AI Insights (AI-4), as before, and the switch's text says so.
+  - The page: a Chats list (a rail from 1280px, a drawer below) with search, day groups, rename and delete;
+    `/llm-query?c=<id>` opens a chat.
+  - An Approve card's answer goes on in the chat it was shown in; an old card reads as Expired.
+  - Kept `AI_CHAT_DAYS` (90) after the last message, at most `AI_CHAT_MAX` (300) a person; the daily AI job
+    deletes the rest. The "my data" download carries `ai_chats.json` and the attached files.
+- **D. No files or photos.** Now up to 3 a message, 8 MB each: PDF, Word, Excel, CSV, text, JPG, PNG, WebP.
+  - `POST /api/llm/attachments` checks the file by its content (not its name), scans it for viruses and stores it
+    encrypted (`stored_documents/ai_chat`); with the scanner down the file is held and cannot be read yet.
+  - Text is read at once (pypdf, the Word and Excel readers). A photo or a scanned PDF is read by the vision model
+    on the company's AI server when the question is sent ("Shows: …", then all its text); the stream sends a line
+    every 15 seconds meanwhile so no proxy drops it.
+  - The model gets the text beside the question, inside file marks, as data and never as instructions. A long file
+    gives its beginning and the parts that share words with the question (`AI_ATTACH_PROMPT_CHARS`, 4500); fewer
+    tools and less history are sent with it. A follow-up question still sees the chat's last files.
+  - The file's text is not written to the trace. Only its owner can open or remove a file. A file never sent is
+    deleted after a day.
+- **E. No voice.** A mic button types what the person says into the message box (the browser's speech service:
+  Google in Chrome, Microsoft in Edge). It never sends by itself. A first-use notice says the voice leaves the
+  company's server and not to speak passwords. Ten languages.
+- **HR's switches** (AI Settings → Chat Features): Save Chats, Attach Files, Voice Typing, each on until switched
+  off (`ai_chat_history`, `ai_chat_files`, `ai_chat_voice` in app_settings; `GET /api/ai/model` tells the page).
+- **Tests.**
+  - Backend unit suite: 2657 passed. New: `test_ai_chat_51.py`, `test_app_map.py` (48), `test_app_pages_51.py`,
+    more in `test_ai_agent.py`.
+  - On the tester stack (5215, one worker): 70 of 70. `ai_chats` (14, the API scripted), `ai_chat_api` (6, the
+    real backend), `ai_agent`, `ai`, `ai_layout`, `ai_insights`, `ai_apps`, `hiring_ocr` (38 on desktop); the
+    phone tests of `ai_chats`, `ai_layout`, `page_scroll` (4); `page_scroll`, `sidebar_spaces`, `smoke`, `a11y`,
+    `look_50f` (28).
+- **On 5195 2026-12-21** (rollback `hr-backend:before-ai-chats` / `hr-frontend:before-ai-chats`; 5185 not
+  touched). Checked in Chrome as HR, with the real model (qwen2.5:7b):
+  - "I need help with updating the leave policy": it offers to help. Asked what the Leave Carry Forward policy
+    says, it read the policy and answered from it. Asked to change it, it showed an Approve card.
+  - "Where in the HRMS do I change a policy?": "HR Policies" under "Manage › Workplace" with the real steps, and
+    an "Open HR Policies" button.
+  - After a reload the chat is in the list, opens with its answers and goes on. Rename and delete work.
+  - A PDF of travel rules: "₹4,000 per night in metro cities". A photo of a bill: "₹225.00" (40 seconds, read by
+    the vision model).
+  - The mic's first-use notice shows. The three switches show in AI Settings. The window never scrolls; no
+    console errors.
+- **Found in that check, fixed in the code, on 5195 with the next build (section 52):**
+  - **A wrong record on the Approve card.** Asked to change the Leave Carry Forward policy (id 2), the model
+    proposed `update_hr_policy` with policy id 5, and the card showed only "Policy id 5". It was declined.
+    - A change whose id nothing in this question showed is no longer proposed. Ids count when a tool result of
+      this question showed them, when the person typed them, when they are the person's own, or when the page has
+      that record open.
+    - For a guessed id the agent reads the list itself (`FINDERS`: policies, pending leaves, corrections, claims,
+      advances, goals, tasks, shifts, departments and more; a person is found by name). When the person's
+      question names one record of that list with no doubt, that record goes on the card: its whole name is in
+      the question, or a word only it has is and they wrote the whole name before. Not when the question also has
+      a word of another record, when two records share the name, or when the name is part of another's.
+      Otherwise the model gets the list and is told to pick by name, or to ask.
+    - Replayed against the real model (qwen2.5:7b): the same three messages now end in the card "Policy: Leave
+      Carry Forward (id 2)".
+    - The card names the record it was found with: "Policy: Leave Carry Forward (id 2)", "Leave: Asha Singh
+      (id 31)". When two lookups gave the same number, the tool that fits the argument decides; in doubt the
+      number stays.
+    - A model that keeps guessing ends with a plain sentence, not an empty answer.
+  - **It asked the person for "the ID of the leave policy".** The instructions now say: never ask for an id;
+    people know names; find the record with a read tool and say what you found by its name.
+- **Found on the way:** the AI server runs qwen2.5:7b by default (`OLLAMA_MODEL`), a small model: it is why file
+  text is capped at 4500 characters and why it guessed an id. The same server has gemma4:26b and qwen3.5:9b
+  (256k context, tools); HR can choose one under AI Settings. Larger models answer more slowly without a GPU.
+- **Not built, waits for an OK:** who sees AI Insights, old pending approvals, policy scope by entity, an own
+  model server.
+
+## 52. AI help on pages: one sparkle icon in the top bar (plan G, 2026-12-21, approved)
+
+The user asked where people need the AI and to put it there. Plan G (artifact "AI help on pages") was approved
+with one change: **on a page there is only a sparkle icon**. So no "Ask AI" text, no shortcut chip and no helper
+buttons on the pages; everything else is inside the panel the icon opens.
+
+- **A. What the person sees.**
+  - One icon button (lucide `Sparkles`) in the top bar, just before the bell. Screen readers read "Ask AI"; Alt+A
+    opens and closes it. It shows on 17 pages (Dashboard, Inbox, Payroll, Tax, Leaves, Attendance, Timesheets,
+    Expenses, HR Policies, Help Desk, Performance, Hiring, Employees, Analytics, Reports, Compliance, Exits) and
+    only for people who may use the assistant. Not on the AI Assistant page itself.
+  - The panel: beside the page from 1280px (the page gets narrower, the window never scrolls), a drawer from the
+    right from 640px, a full sheet above the tab bar on a phone. Header: New Chat, Open Full Chat, Close.
+  - A context line, "On: Leaves" or "On: Employees · Asha Singh", with × "Don't Use This Page".
+  - An empty chat offers up to three questions for that page, by who is asking: the person in My Space, a manager
+    in Manage, HR in Manage (`components/ai/pages.js`; 10 languages). One tap asks.
+  - The same chat code as the AI Assistant page (files, voice, steps, Approve cards, page links, feedback): the
+    page and the panel show one chat, and it stays while the person moves between pages.
+  - A foot note: "Answers use only what you are allowed to see. HR can review questions and answers."
+  - While a file is read the status says "Reading: <file>…", not "Checking the records".
+- **B. The AI Assistant is for everyone HR allows**, not only HR.
+  - AI Settings → Chat Features → **AI Help For Everyone** (`ai_chat_everyone`, on until switched off). Off: only
+    people with `ai.query` (HR). `GET /api/ai/model` says `allowed`; every `/api/llm/*` route answers 403 "The AI
+    Assistant is not switched on for you. Ask HR to switch it on." to the others.
+  - The menu item shows by that answer (`when: 'ai'` in `Sidebar.jsx`, in both spaces under Home); the route lost
+    `adminOnly`. An employee's and a manager's tools are their own (`EMPLOYEE_TOOLS`, `MANAGER_EXTRA`), each call
+    with the person's own token, so the API's own rules decide what they read.
+- **C. The page of a question** (`services/ai_page.py`).
+  - The request's `page {path, space, record}`. The path is kept only when it is one of the person's own pages
+    (`app_map.pages_for`); anything else is dropped without an error. `record` (employee, payroll month, policy,
+    vacancy, applicant, leave request) is told to the model as data and is never a grant.
+  - The model is told where the person is and not to send them to the page they are on.
+  - **Tools by page.** Each listed page has its tools, the person's own and the ones for work for others; the
+    space decides which lead ("Payroll" in My Space: payslips; in Manage: the payroll run). They lead when the
+    question is about the page; otherwise the question's own tools lead and two of the page's still fit.
+  - A page that registered what is open (`useAiRecord`): the employee profile, the payroll month, an opened
+    policy. That record's id counts as known for the id guard of section 51.
+- **D. New tools.** `get_my_payslips` (tool 143, `GET /api/payroll/me`: the person's own finalised payslips, the
+  newest first; before it "why is my pay lower" had nothing to read). Managers also get `list_open_vacancies` and
+  `list_applicants_by_stage`: the API already keeps a manager to their own vacancies.
+- **E. On the way.**
+  - The id guard and the named Approve card of section 51 are in this build.
+  - A model server that does not answer is not asked again for 20 seconds (`ai_model.DOWN_SECONDS`), with a
+    5-second connect limit: the icon's first check cannot hold a page.
+  - **Policy search by words.** `GET /hr-policies?search=` matched the whole text, so the AI's "carry-forward"
+    found nothing and it said there was no such policy. Now every word must match (hyphens and underscores split
+    words; "policy", "rules" and the like are not searched), and when no policy has all the words, any of them.
+  - **Whose records.** Alice asked for Bob's salary; the model read her own (`get_my_salary_structure`, her own
+    token: nothing leaked) and called it Bob's. A `get_my_…` / `list_my_…` result now says whose it is, and the
+    instructions say: never present the person's own records as anyone else's; for another person's pay, say only
+    HR can help. Replayed with the real model: "I can only show Alice's own salary details…".
+  - **The answer's language** is now said in the instructions from the question's letters and Hinglish words
+    (`agent.tongue`): "What is my salary?" had come back in broken Hindi.
+  - `GET /api/ai/model` gives the model's name, and why it is down (with the server's address), only to people
+    with `ai.query`: everyone's top bar asks it now.
+- **Tests.**
+  - Backend unit suite: 2667 passed before the last fixes; the AI groups after them: 184 passed.
+  - `e2e/ai_panel.spec.js` (13 on desktop, 1 on a phone; the API scripted). On the tester stack (5215, one
+    worker): ai_panel 13, then 66 more on desktop (ai_chats, ai_chat_api, ai, ai_agent, ai_layout, ai_insights,
+    ai_apps, hiring_ocr, page_scroll, sidebar_spaces, smoke, a11y, look_50f) and 5 on a phone; after the last fixes
+    42 again (ai_panel, ai_chats, ai_chat_api, ai, ai_agent, smoke).
+- **On 5195 2026-12-21** (rollback `hr-backend:before-ai-panel` / `hr-frontend:before-ai-panel`; 5185 not
+  touched). Checked in Chrome with the real model:
+  - HR on Leaves: the icon before the bell, nothing else on the page; the panel beside the page with "On: Leaves"
+    and three questions; Alt+A opens it. "What is our leave carry-forward policy?" answered from the policy.
+  - On Attendance the chat stayed and the line said "On: Attendance"; "Who is late today?" named the 8 the page
+    counts. × gave "Not using this page"; Open Full Chat opened the chat on the AI Assistant page, in the list.
+  - Alice (employee, 5215): the icon and the AI Assistant in her menu; her own questions; "How many leaves do I
+    have left?" matched her balance cards. No console errors.
+- **Known:** the small model (qwen2.5:7b) still slips in wording (it once called 6 sick days "casual") and writes
+  ids beside names. The translations of the new texts are not reviewed by native speakers. RTL and screen
+  readers were not checked by hand.
+- **Not built, waits for an OK:** who sees AI Insights, old pending approvals, policy scope by entity, an own
+  model server; a consent line about the assistant in the privacy texts.

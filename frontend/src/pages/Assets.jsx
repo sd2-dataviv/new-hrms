@@ -580,7 +580,7 @@ function CategoryForm({ cat, people, onClose }) {
         <input id="acf-owners-search" type="search" className="input min-h-11 sm:min-h-0" value={find} onChange={(e) => setFind(e.target.value)}
           placeholder="Find a person by name or code" {...errProps('acf-owners-search', errors.owners)} />
         <FieldError id="acf-owners-search-error" text={errors.owners} />
-        <ul className="max-h-56 overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100" aria-label="People">
+        <ul className="relative max-h-56 overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100" aria-label="People">
           {shown.map((p) => (
             <li key={p.id}>
               <label className="flex items-center gap-2.5 px-3 py-2 min-h-11 cursor-pointer hover:bg-slate-50">

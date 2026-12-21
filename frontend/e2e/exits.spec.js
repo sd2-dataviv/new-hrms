@@ -3,7 +3,7 @@
 // records a charge in clearance, HR makes the F&F (clearance still open: with a reason)
 // and the letters and ends access; the person then signs in as alumni and sees only
 // their payslips and letters.
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, sidebar } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 let admin, boss, worker, exitId, journeyId
@@ -113,4 +113,5 @@ test('as alumni they see only their payslips and letters', async ({ page }) => {
   await page.goto('/inbox')
   await expect(page).toHaveURL(/\/alumni/)                                           // everything else goes here
   await expect(page.getByRole('link', { name: /^Inbox/ })).toHaveCount(0)
+  await expect(sidebar(page)).toHaveCount(0)                                          // the alumni page has no menu
 })

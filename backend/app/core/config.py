@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     FILES_KEY: str = ""
     FILES_KEY_OLD: str = ""
     EXTRA_FILE_ROOTS: str = ""
+    # A6: the malware scanner (ClamAV, clamd); empty host = no scan
+    CLAMAV_HOST: str = ""
+    CLAMAV_PORT: int = 3310
+    CLAMAV_TIMEOUT: int = 30
     # The AI (assistant, reviews, TimeGuard summary): an Ollama server. These
     # are only the starting values: an HR Head can change the server and pick
     # the model on the AI settings window (services/ai_model.py); no model
@@ -126,6 +130,16 @@ class Settings(BaseSettings):
     AI_EMBED_TIMEOUT_SECONDS: float = 3
     AI_ROUTE_MIN_SCORE: float = 0.30   # similarity (plus AI_ROUTE_BOOST when its words match) to offer a tool
     AI_ROUTE_BOOST: float = 0.15
+    # 51: saved chats, files in a chat, and the places of the app the model is told about
+    AI_CHAT_DAYS: int = 90             # a chat nobody went on with for this long is deleted; 0 = kept
+    AI_CHAT_MAX: int = 300             # saved chats a person; the oldest go first
+    AI_PLACES: int = 4                 # pages named to the model per question
+    AI_ATTACH_MAX_MB: int = 8
+    AI_ATTACH_MAX_FILES: int = 3       # in one message
+    AI_ATTACH_PER_DAY: int = 60        # uploads a person a day
+    AI_ATTACH_PROMPT_CHARS: int = 4500 # of the files' text, given to the model (a 4096-token context holds no more)
+    AI_ATTACH_ORPHAN_HOURS: int = 24   # a file uploaded but never sent
+    AI_ATTACH_OCR_PAGES: int = 3       # of a scanned PDF
     # Phase 9: where the WhatsApp Cloud API and Twilio live. Only the test stack changes
     # these (to its mock providers); never set them in production.
     META_GRAPH_URL: str = "https://graph.facebook.com"

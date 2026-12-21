@@ -10,7 +10,7 @@ import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
-import { navGroups } from '../components/Sidebar'
+import { navItems } from '../components/Sidebar'
 
 /* Roadmap 28 K: /settings/roles. Full Group HR builds HR roles from the areas (None / View / Change) and the
  * switches, or copies a built-in HR access or another role. Who has a role is set on the employee. */
@@ -35,7 +35,7 @@ function LevelPicker({ area, value, onChange, disabled }) {
 }
 
 function MenuPreview({ areas }) {
-  const pages = navGroups.flatMap((g) => g.items).filter((i) => i.area && areas[i.area])
+  const pages = navItems.filter((i) => i.area && areas[i.area])
   return (
     <div className="rounded-lg bg-slate-50 p-3 text-sm" data-testid="role-preview">
       <p className="font-medium text-slate-700">HR Pages in Their Menu</p>

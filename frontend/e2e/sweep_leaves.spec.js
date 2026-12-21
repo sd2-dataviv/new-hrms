@@ -165,9 +165,11 @@ test('HR pages the waiting requests', async () => {
 
 test('a month is finalised before it ends only with a reason', async () => {
   const now = new Date()
-  test.skip(now.getDate() === 1, 'no earlier day of this month to log')
+  // the last weekday before today: a weekend day counts as no attendance
+  const day = new Date(now)
+  do { day.setDate(day.getDate() - 1) } while (day.getMonth() === now.getMonth() && [0, 6].includes(day.getDay()))
+  test.skip(day.getMonth() !== now.getMonth(), 'no earlier working day of this month to log')
   const p = await addPerson('Early', { monthly_salary: 30000, join_date: '2024-01-01' })
-  const day = new Date(now); day.setDate(now.getDate() - 1)
   const d = iso(day)
   const logged = await admin.post('/api/attendance/log', { data: { employee_id: p.id, date: d, login_time: `${d}T09:00:00`, logout_time: `${d}T18:00:00` } })
   expect(logged.ok(), await logged.text()).toBeTruthy()

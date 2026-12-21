@@ -1,17 +1,15 @@
 """
 Face attendance from inside the HRMS, through the face-attendance model's API.
 
-  GET/PUT /face/settings          model address, API key, default camera (change: Group HR)
+  GET/PUT /face/settings          the default model (shown; set on Devices -> Face Models), liveness, selfie
+                                  photos, unknown faces, photo days (change: Group HR)
   GET     /face/status            is the model up, who is enrolled (HR Head)
   GET     /face/watchdog          the model watchdog: up/down, restarts on the AI Ecosystem (HR Head)
   POST    /face/employees/{id}    register an employee's face from photos (HR Head)
   DELETE  /face/employees/{id}    remove an employee's face (HR Head)
   POST    /face/checkin           punch with a photo (+ kind, GPS) (any signed-in user)
   WS      /face/stream            live camera with names, relayed from the model (Group HR)
-  GET/POST /face/cameras          always-on CCTV cameras the model reads by itself (Group HR)
-  DELETE  /face/cameras/{id}      stop and remove one (Group HR)
-  POST    /face/cameras/{id}/retry   try a camera that won't open again, now (Group HR; roadmap 25)
-  GET     /face/cameras/{id}/snapshot   its latest picture with names (Group HR)
+  (CCTV cameras: Devices -> Cameras, routers/devices.py)
 
 The browser only ever talks to the HRMS; the model's address and API key stay here.
 """
@@ -21,18 +19,17 @@ from typing import List, Optional
 
 import websockets
 import websockets.exceptions
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, WebSocket
 from jwt import PyJWTError as JWTError
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.dependencies import get_current_user, require_admin, require_group_hr
 from app.core.security import decode_token
 from app.models.attendance import AttendancePunch
 from app.models.employee import Employee
-from app.services import face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, secretbox, selfie_photos
+from app.services import face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, selfie_photos
 from app.services.attendance_punch import (
     EXPLICIT_KINDS,
     KIND_LABEL,
@@ -73,27 +70,29 @@ async def _read_photo(upload: UploadFile) -> tuple[str, bytes, str]:
 
 # ------------------------------------------------------------------ settings
 class FaceSettingsIn(BaseModel):
-    url: Optional[str] = None          # e.g. https://project-212.instaviv.in
-    api_key: Optional[str] = None      # the API_KEY from the model's .env; omit to keep
-    camera_url: Optional[str] = None   # rtsp://...; empty = the model's own CAMERA_URL
     liveness_mode: Optional[str] = None          # off / flag / block (a face that fails the anti-spoof check)
     liveness_threshold: Optional[float] = Field(None, ge=0.3, le=0.99)
     keep_selfie_photos: Optional[bool] = None    # 46 A: the punch selfie kept as proof
+    unknown_faces: Optional[str] = None          # domain / off (services/face_options.py)
+    photo_days: Optional[int] = Field(None, ge=0, le=3650)
+
+
+def _model_summary(db: Session) -> dict | None:
+    """The default face model, for the page (it is changed on Devices -> Face Models)."""
+    s = face_model.default_server(db)
+    if s is None:
+        return None
+    return {"id": s.id, "name": s.name, "url": s.url, "online": s.online, "last_error": s.last_error,
+            "has_api_key": bool(s.api_key_enc), "has_camera": bool(s.live_camera_id or s.camera_url_enc)}
 
 
 def _settings_view(db: Session) -> dict:
-    cfg = face_model.get_config(db)
-    key = cfg["api_key"]
+    from app.services import face_options
     return {
-        "url": cfg["url"],
-        "api_key_set": bool(key),
-        "api_key_hint": f"…{key[-4:]}" if len(key) >= 8 else ("set" if key else ""),
-        "camera_url": secretbox.hide_password(cfg["camera_url"]),     # the camera's password never leaves
-        # Set in .env: the page shows them but can't change them
-        "url_from_env": bool(settings.FACE_MODEL_URL),
-        "api_key_from_env": bool(settings.FACE_MODEL_API_KEY),
+        "model": _model_summary(db),
         "liveness": liveness.get_config(db),
         "keep_selfie_photos": selfie_photos.keep(db),
+        **face_options.view(db),
     }
 
 
@@ -117,69 +116,21 @@ def get_settings(db: Session = Depends(get_db), _: Employee = Depends(require_ad
     return _settings_view(db)
 
 
-def _url_error(msg: str) -> HTTPException:
-    return HTTPException(422, [{"loc": ["body", "url"], "msg": msg, "type": "value_error"}])
-
-
-def _check_model_url(url: str) -> str:
-    """Plants run the model on their LAN, so private addresses are fine; cloud metadata and link-local are not."""
-    import ipaddress
-    from urllib.parse import urlparse
-    u = urlparse(url.strip())
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise _url_error("Give the full address, starting with https://")
-    if u.username or u.password:
-        raise _url_error("Don't put a user name or password in the address")
-    host = u.hostname.lower()
-    try:
-        ip = ipaddress.ip_address(host)
-        bad = ip.is_link_local or ip.is_multicast or ip.is_unspecified
-    except ValueError:
-        bad = host in ("metadata.google.internal", "metadata")
-    if bad:
-        raise _url_error("That address is not allowed (a link-local or cloud metadata address)")
-    return url.strip().rstrip("/")
-
-
 @router.put("/settings")
 def put_settings(payload: FaceSettingsIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_group_hr)):
-    url, api_key = payload.url, payload.api_key
-    if url is not None and url.strip():
-        if not url.strip().startswith(("http://", "https://")):
-            raise _url_error("The model address must start with http:// or https://, e.g. https://project-212.instaviv.in")
-        url = _check_model_url(url)
+    from app.services import face_options
     if payload.liveness_mode is not None and payload.liveness_mode not in liveness.MODES:
         raise HTTPException(422, f"liveness_mode must be one of {', '.join(liveness.MODES)}")
-    from app.services.login_security import not_own_password
-    not_own_password(current_user, {"model's API key": api_key})
-    old = face_model.get_config(db)
-    old_url, camera_url = old["url"], payload.camera_url
-    if camera_url is not None and ":***@" in camera_url:
-        # the page sent back the masked address: unchanged, or the password must be typed again
-        if camera_url.strip() != secretbox.hide_password(old["camera_url"]):
-            raise HTTPException(422, [{"loc": ["body", "camera_url"], "type": "value_error",
-                                       "msg": "Type the camera's password again (it is hidden as ***)"}])
-        camera_url = None
-    if url is not None and not settings.FACE_MODEL_URL and url.strip().rstrip("/") != old_url and api_key is None:
-        # the stored key is never sent to a new address
-        if settings.FACE_MODEL_API_KEY:
-            raise _url_error("The API key is set in .env: change the model address there too")
-        api_key = ""
-    face_model.save_config(db, url=url, api_key=api_key, camera_url=camera_url)
+    if payload.unknown_faces is not None and payload.unknown_faces not in face_options.UNKNOWN_MODES:
+        raise HTTPException(422, f"unknown_faces must be one of {', '.join(face_options.UNKNOWN_MODES)}")
     liveness.save_config(db, mode=payload.liveness_mode, threshold=payload.liveness_threshold)
     selfie_photos.set_keep(db, payload.keep_selfie_photos)
-    log_action(db, "face_settings_updated", current_user.id,
-               {"url": url, "api_key_changed": api_key is not None, "keep_selfie_photos": payload.keep_selfie_photos,
-                "camera_changed": camera_url is not None,
-                "liveness_mode": payload.liveness_mode, "liveness_threshold": payload.liveness_threshold},
-               request=request, resource_type="settings", resource_id="face_model")
-    view = _settings_view(db)
-    try:
-        view["health"] = face_model.health(db)
-    except face_model.FaceModelError as err:
-        view["error"] = err.detail
-    return view
+    face_options.save(db, unknown=payload.unknown_faces, days=payload.photo_days)
+    db.commit()
+    log_action(db, "face_settings_updated", current_user.id, payload.model_dump(exclude_none=True),
+               request=request, resource_type="settings", resource_id="face")
+    return _settings_view(db)
 
 
 # -------------------------------------------------------------------- status
@@ -195,6 +146,12 @@ def status(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     if org_scope.current(db) is not None:
         # a scoped HR Head sees only their own entities' people
         enrolled = [p for p in enrolled if p["employee_id"] is not None]
+    else:
+        # a model shared by several HRMS: only this company's people (an employee, or its e-mail domain)
+        from app.services.face_events import company_domains
+        domains = company_domains(db)
+        enrolled = [p for p in enrolled if p["employee_id"] is not None or
+                    ((p.get("employee") or {}).get("email") or "").lower().rpartition("@")[2] in domains]
     return {"health": health, "people": enrolled}
 
 
@@ -229,7 +186,7 @@ async def register_face(employee_id: int, request: Request,
 
 
 class CameraRegisterIn(BaseModel):
-    camera_id: str          # an always-on camera of the model (GET /face/cameras)
+    camera_id: int          # a camera on Devices -> Cameras (it is on its own face model)
     replace: bool = False
 
 
@@ -237,9 +194,14 @@ class CameraRegisterIn(BaseModel):
 async def register_face_from_camera(employee_id: int, payload: CameraRegisterIn, request: Request,
                                     db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     """Register the employee standing in front of a CCTV camera (the model watches it for ~8 s)."""
+    from app.models.device import Camera
     emp = _employee_or_404(db, employee_id)
+    cam = db.get(Camera, payload.camera_id)
+    if cam is None or not cam.is_active or not cam.model_camera_id:
+        raise HTTPException(404, "Camera not found")
+    server = cam.server if cam.server is not None else face_model.default_server(db)
     result = await asyncio.to_thread(_model_call, face_model.register_from_camera, db,
-                                     payload.camera_id, emp.email, emp.name, payload.replace)
+                                     cam.model_camera_id, emp.email, emp.name, payload.replace, server)
     log_action(db, "face_registered", current_user.id,
                {"email": emp.email, "samples_added": result.get("samples_added"), "replace": payload.replace,
                 "camera": result.get("camera")},
@@ -439,60 +401,6 @@ def button_punch(body: ButtonPunchIn, request: Request, db: Session = Depends(ge
                 "inside_geofence": geo.inside},
                request=request, resource_type="attendance", resource_id=current_user.id)
     return punch
-
-
-# -------------------------------------------------------------- CCTV cameras
-class CameraIn(BaseModel):
-    name: str
-    url: str    # rtsp://user:password@host:554/...; the model hides the password in what it returns
-
-
-@router.get("/cameras")
-def list_cameras(db: Session = Depends(get_db), _: Employee = Depends(require_group_hr)):
-    """The model's cameras, each with `status` (label, tone, what is wrong, what to do) and `same_as`
-    (other entries reading the same camera, e.g. Channels/101 and channels/101). Roadmap 25."""
-    from app.services import camera_status
-    body = _model_call(face_model.cameras, db)
-    cams = body.get("cameras") or []
-    same = camera_status.same_cameras([(c.get("id"), c.get("name"), c.get("url")) for c in cams])
-    for c in cams:
-        c["status"] = camera_status.describe(c.get("state"), c.get("error_code"), c.get("error"), c.get("reason"))
-        c["same_as"] = same.get(c.get("id"), [])
-        c.setdefault("can_retry", False)                  # an older model has no Retry now
-    return body
-
-
-@router.post("/cameras/{camera_id}/retry")
-def retry_camera(camera_id: str, request: Request, db: Session = Depends(get_db),
-                 current_user: Employee = Depends(require_group_hr)):
-    result = _model_call(face_model.retry_camera, db, camera_id)
-    log_action(db, "face_camera_retry", current_user.id, {"camera_id": camera_id, "retried": result.get("retried")},
-               request=request, resource_type="camera", resource_id=camera_id)
-    return result
-
-
-@router.post("/cameras", status_code=201)
-def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db),
-               current_user: Employee = Depends(require_group_hr)):
-    result = _model_call(face_model.add_camera, db, payload.name, payload.url)
-    log_action(db, "face_camera_added", current_user.id, {"name": result.get("name"), "url": result.get("url")},
-               request=request, resource_type="camera", resource_id=result.get("id"))
-    return result
-
-
-@router.delete("/cameras/{camera_id}")
-def remove_camera(camera_id: str, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(require_group_hr)):
-    result = _model_call(face_model.remove_camera, db, camera_id)
-    log_action(db, "face_camera_removed", current_user.id, {"camera_id": camera_id},
-               request=request, resource_type="camera", resource_id=camera_id)
-    return result
-
-
-@router.get("/cameras/{camera_id}/snapshot")
-def camera_snapshot(camera_id: str, db: Session = Depends(get_db), _: Employee = Depends(require_group_hr)):
-    jpeg = _model_call(face_model.camera_snapshot, db, camera_id)
-    return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------- live camera

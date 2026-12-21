@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css'
 import { LocateFixed, Pentagon, Trash2, Loader2 } from 'lucide-react'
 import { fmtDistance } from '../services/geo'
 import { focusFirstError, invalidProps } from '../services/validate'
+import { cssColor } from '../services/themeColors'
 
 const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
 
@@ -78,7 +79,7 @@ export default function GeofenceEditor({ location, saving, onSave, onCancel }) {
     const lat = num(f.latitude)
     const lng = num(f.longitude)
     const area = f.polygon.length >= 3
-    const colour = f.geofence_mode === 'strict' ? '#dc2626' : f.geofence_mode === 'lenient' ? '#d97706' : '#2557e0'
+    const colour = f.geofence_mode === 'strict' ? '#dc2626' : f.geofence_mode === 'lenient' ? '#d97706' : cssColor('--brand-600')
     if (f.polygon.length) {
       const shape = area ? L.polygon(f.polygon, { color: colour, weight: 2, fillOpacity: 0.15 })
         : L.polyline(f.polygon, { color: colour, weight: 2, dashArray: '4 4' })

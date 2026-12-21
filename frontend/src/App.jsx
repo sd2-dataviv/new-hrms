@@ -6,96 +6,105 @@ import Layout from './components/Layout'
 import Login from './pages/Login'
 import ForgotPassword from './pages/ForgotPassword'   // roadmap 17: public, no app shell
 import SetPassword from './pages/SetPassword'         // roadmap 20: the invitation link, public
-import SystemLogin from './pages/system/SystemLogin'  // roadmap 20: the system root
-import SystemConsole from './pages/system/SystemConsole'
-import Dashboard from './pages/Dashboard'
 import MyDashboard from './pages/MyDashboard'
-import ManagerDashboard from './pages/ManagerDashboard'
 import { useAuth } from './context/AuthContext'
-import Employees from './pages/Employees'
-import EmployeeDetail from './pages/EmployeeDetail'
-import Attendance from './pages/Attendance'
-import CameraLog from './pages/CameraLog'
-import Payroll from './pages/Payroll'
-import Documents from './pages/Documents'
-import Analytics from './pages/Analytics'
-import AuditLogs from './pages/AuditLogs'
-import Attrition from './pages/Attrition'
-import Leaves from './pages/Leaves'
-import HRPolicies from './pages/HRPolicies'
-import Reviews from './pages/Reviews'
-import FaceAttendance from './pages/FaceAttendance'
-import Shifts from './pages/Shifts'
 import Punch from './pages/Punch'
-import Kiosk from './pages/Kiosk'
-import Agencies from './pages/Agencies'
-import Reports from './pages/Reports'
-import Organisation from './pages/Organisation'
-import Messaging from './pages/Messaging'
-import ShopFloor from './pages/ShopFloor'
-import Timesheets from './pages/Timesheets'
-import OAuthConsent from './pages/OAuthConsent'   // AI-3
-import AiInsights from './pages/AiInsights'       // AI-4
-import AgentInbox from './pages/AgentInbox'       // 47 B
-import FactoryDashboard from './pages/FactoryDashboard'
-import Inbox from './pages/Inbox'
-import Journeys, { JourneyDetail } from './pages/Journeys'
-import Probation, { ProbationReview, ProbationPerson } from './pages/Probation'
-import Interns, { InternDetail } from './pages/Interns'
-import Joiners, { JoinerDetail } from './pages/Joiners'
-import OfferLink from './pages/OfferLink'
-import JoinLink from './pages/JoinLink'
-import Exits, { ExitDetail } from './pages/Exits'
-import MyExit from './pages/MyExit'
-import Alumni from './pages/Alumni'
-import Expenses from './pages/Expenses'
-import MyTax from './pages/MyTax'
-import MyBenefits from './pages/MyBenefits'
-import TaxAdmin, { TaxDeclarationPage } from './pages/TaxAdmin'
-import ExpenseClaim from './pages/ExpenseClaim'
-import ExpenseTrip from './pages/ExpenseTrip'
-import Help, { HelpArticlePage } from './pages/Help'
-import HelpTicket from './pages/HelpTicket'
-import Helpdesk from './pages/Helpdesk'
-import MyAssets from './pages/MyAssets'
-import Gate from './pages/Gate'               // Roadmap 33
-import GateDesk from './pages/GateDesk'
-import Assets from './pages/Assets'
-import AssetDetail from './pages/AssetDetail'
-import MyDocuments from './pages/MyDocuments'
-import PolicyRead from './pages/PolicyRead'
-import DocumentsCheck from './pages/DocumentsCheck'
-import MyProfile from './pages/MyProfile'                 // Phase 14 F
-import InstallApp from './pages/InstallApp'               // roadmap 34 E1
-import ProfileChanges from './pages/ProfileChanges'
-import Directory from './pages/Directory'
-import OrgChart from './pages/OrgChart'
-import Performance from './pages/Performance'             // Phase 15 B
-import ReviewCycle from './pages/ReviewCycle'
-import ReviewForm from './pages/ReviewForm'
-import PipPage from './pages/PipPage'
-import JobChanges from './pages/JobChanges'               // Phase 15 D
-import PayGrades from './pages/PayGrades'
-import SalaryStructures from './pages/SalaryStructures'
-import PayRevisions from './pages/PayRevisions'
-import PayRevision from './pages/PayRevision'
-import Surveys from './pages/Surveys'                     // Phase 16 A
-import SurveyAnswer from './pages/SurveyAnswer'
-import Feed from './pages/Feed'                           // Phase 16 B
-import Awards from './pages/Awards'
-import SsoSettings from './pages/SsoSettings'             // Phase 17 B
-import SsoCallback from './pages/SsoCallback'
-import ReportBuilder from './pages/ReportBuilder'         // Phase 17 D
-import ReportCheck from './pages/ReportCheck'           // 35 A
-import Security from './pages/Security'                   // Phase 17 A
-import Privacy from './pages/Privacy'                     // Phase 17 C
-import Okrs from './pages/Okrs'                           // Phase 15 C
-import OkrDetail from './pages/OkrDetail'
-import Feedback from './pages/Feedback'
-import OneOnOnes from './pages/OneOnOnes'
-import OneOnOne from './pages/OneOnOne'
 import LoadingSpinner from './components/LoadingSpinner'
 import NativeApp from './components/NativeApp'   // 34 E2: the phone app
+import PageScroll from './components/PageScroll'
+const SystemLogin = lazy(() => import('./pages/system/SystemLogin'))  // roadmap 20: the system root
+const SystemConsole = lazy(() => import('./pages/system/SystemConsole'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const ManagerDashboard = lazy(() => import('./pages/ManagerDashboard'))
+const Employees = lazy(() => import('./pages/Employees'))
+const EmployeeDetail = lazy(() => import('./pages/EmployeeDetail'))
+const Attendance = lazy(() => import('./pages/Attendance'))
+const CameraLog = lazy(() => import('./pages/CameraLog'))
+const Payroll = lazy(() => import('./pages/Payroll'))
+const Documents = lazy(() => import('./pages/Documents'))
+const Analytics = lazy(() => import('./pages/Analytics'))
+const AuditLogs = lazy(() => import('./pages/AuditLogs'))
+const Attrition = lazy(() => import('./pages/Attrition'))
+const Leaves = lazy(() => import('./pages/Leaves'))
+const HRPolicies = lazy(() => import('./pages/HRPolicies'))
+const Reviews = lazy(() => import('./pages/Reviews'))
+const FaceAttendance = lazy(() => import('./pages/FaceAttendance'))
+const Shifts = lazy(() => import('./pages/Shifts'))
+const Kiosk = lazy(() => import('./pages/Kiosk'))
+const Agencies = lazy(() => import('./pages/Agencies'))
+const Reports = lazy(() => import('./pages/Reports'))
+const Organisation = lazy(() => import('./pages/Organisation'))
+const Messaging = lazy(() => import('./pages/Messaging'))
+const ShopFloor = lazy(() => import('./pages/ShopFloor'))
+const Timesheets = lazy(() => import('./pages/Timesheets'))
+const OAuthConsent = lazy(() => import('./pages/OAuthConsent'))   // AI-3
+const AiInsights = lazy(() => import('./pages/AiInsights'))       // AI-4
+const AgentInbox = lazy(() => import('./pages/AgentInbox'))       // 47 B
+const FactoryDashboard = lazy(() => import('./pages/FactoryDashboard'))
+const Inbox = lazy(() => import('./pages/Inbox'))
+const Journeys = lazy(() => import('./pages/Journeys'))
+const JourneyDetail = lazy(() => import('./pages/Journeys').then((m) => ({ default: m.JourneyDetail })))
+const Probation = lazy(() => import('./pages/Probation'))
+const ProbationReview = lazy(() => import('./pages/Probation').then((m) => ({ default: m.ProbationReview })))
+const ProbationPerson = lazy(() => import('./pages/Probation').then((m) => ({ default: m.ProbationPerson })))
+const Interns = lazy(() => import('./pages/Interns'))
+const InternDetail = lazy(() => import('./pages/Interns').then((m) => ({ default: m.InternDetail })))
+const Joiners = lazy(() => import('./pages/Joiners'))
+const JoinerDetail = lazy(() => import('./pages/Joiners').then((m) => ({ default: m.JoinerDetail })))
+const OfferLink = lazy(() => import('./pages/OfferLink'))
+const JoinLink = lazy(() => import('./pages/JoinLink'))
+const Exits = lazy(() => import('./pages/Exits'))
+const ExitDetail = lazy(() => import('./pages/Exits').then((m) => ({ default: m.ExitDetail })))
+const MyExit = lazy(() => import('./pages/MyExit'))
+const Alumni = lazy(() => import('./pages/Alumni'))
+const Expenses = lazy(() => import('./pages/Expenses'))
+const MyTax = lazy(() => import('./pages/MyTax'))
+const MyBenefits = lazy(() => import('./pages/MyBenefits'))
+const TaxAdmin = lazy(() => import('./pages/TaxAdmin'))
+const TaxDeclarationPage = lazy(() => import('./pages/TaxAdmin').then((m) => ({ default: m.TaxDeclarationPage })))
+const ExpenseClaim = lazy(() => import('./pages/ExpenseClaim'))
+const ExpenseTrip = lazy(() => import('./pages/ExpenseTrip'))
+const Help = lazy(() => import('./pages/Help'))
+const HelpArticlePage = lazy(() => import('./pages/Help').then((m) => ({ default: m.HelpArticlePage })))
+const HelpTicket = lazy(() => import('./pages/HelpTicket'))
+const Helpdesk = lazy(() => import('./pages/Helpdesk'))
+const MyAssets = lazy(() => import('./pages/MyAssets'))
+const Gate = lazy(() => import('./pages/Gate'))               // Roadmap 33
+const GateDesk = lazy(() => import('./pages/GateDesk'))
+const Assets = lazy(() => import('./pages/Assets'))
+const AssetDetail = lazy(() => import('./pages/AssetDetail'))
+const MyDocuments = lazy(() => import('./pages/MyDocuments'))
+const PolicyRead = lazy(() => import('./pages/PolicyRead'))
+const DocumentsCheck = lazy(() => import('./pages/DocumentsCheck'))
+const MyProfile = lazy(() => import('./pages/MyProfile'))                 // Phase 14 F
+const InstallApp = lazy(() => import('./pages/InstallApp'))               // roadmap 34 E1
+const ProfileChanges = lazy(() => import('./pages/ProfileChanges'))
+const Directory = lazy(() => import('./pages/Directory'))
+const OrgChart = lazy(() => import('./pages/OrgChart'))
+const Performance = lazy(() => import('./pages/Performance'))             // Phase 15 B
+const ReviewCycle = lazy(() => import('./pages/ReviewCycle'))
+const ReviewForm = lazy(() => import('./pages/ReviewForm'))
+const PipPage = lazy(() => import('./pages/PipPage'))
+const JobChanges = lazy(() => import('./pages/JobChanges'))               // Phase 15 D
+const PayGrades = lazy(() => import('./pages/PayGrades'))
+const SalaryStructures = lazy(() => import('./pages/SalaryStructures'))
+const PayRevisions = lazy(() => import('./pages/PayRevisions'))
+const PayRevision = lazy(() => import('./pages/PayRevision'))
+const Surveys = lazy(() => import('./pages/Surveys'))                     // Phase 16 A
+const SurveyAnswer = lazy(() => import('./pages/SurveyAnswer'))
+const Feed = lazy(() => import('./pages/Feed'))                           // Phase 16 B
+const Awards = lazy(() => import('./pages/Awards'))
+const SsoSettings = lazy(() => import('./pages/SsoSettings'))             // Phase 17 B
+const SsoCallback = lazy(() => import('./pages/SsoCallback'))
+const ReportBuilder = lazy(() => import('./pages/ReportBuilder'))         // Phase 17 D
+const ReportCheck = lazy(() => import('./pages/ReportCheck'))           // 35 A
+const Security = lazy(() => import('./pages/Security'))                   // Phase 17 A
+const Privacy = lazy(() => import('./pages/Privacy'))                     // Phase 17 C
+const Okrs = lazy(() => import('./pages/Okrs'))                           // Phase 15 C
+const OkrDetail = lazy(() => import('./pages/OkrDetail'))
+const Feedback = lazy(() => import('./pages/Feedback'))
+const OneOnOnes = lazy(() => import('./pages/OneOnOnes'))
+const OneOnOne = lazy(() => import('./pages/OneOnOne'))
 const Billing = lazy(() => import('./pages/Billing'))   // 34 D
 // Roadmap 28 R: loaded when first opened (keeps the main bundle under the offline cache's size limit)
 const Agreements = lazy(() => import('./pages/Agreements'))
@@ -178,6 +187,8 @@ export default function App() {
   return (
     <AuthProvider>
       <NativeApp />
+      <PageScroll />
+      <Suspense fallback={<LoadingSpinner />}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -234,7 +245,8 @@ export default function App() {
           <Route path="employees/import" element={<ProtectedRoute adminOnly>{later(<BulkImport />)}</ProtectedRoute>} />
           <Route path="employees/:id" element={<ProtectedRoute adminOnly><EmployeeDetail /></ProtectedRoute>} />
           <Route path="analytics" element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
-          <Route path="llm-query" element={<ProtectedRoute adminOnly>{later(<LLMQuery />)}</ProtectedRoute>} />
+          {/* plan G: for everyone HR lets use it (the page says so when it is not switched on for them) */}
+          <Route path="llm-query" element={later(<LLMQuery />)} />
           <Route path="ai-insights" element={<ProtectedRoute adminOnly><AiInsights /></ProtectedRoute>} />
           <Route path="agents" element={<ProtectedRoute adminOnly><AgentInbox /></ProtectedRoute>} />
           <Route path="attrition" element={<ProtectedRoute adminOnly><Attrition /></ProtectedRoute>} />
@@ -398,6 +410,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>
+      </Suspense>
     </AuthProvider>
   )
 }

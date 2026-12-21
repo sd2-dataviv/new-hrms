@@ -16,6 +16,7 @@ import EmptyState from '../components/EmptyState'
 import { checkForm, focusFirstError, confirmDiscard } from '../services/validate'
 import KpiUpdates from '../components/KpiUpdates'          // 43 C
 import Leaderboards from '../components/Leaderboards'      // 43 C
+import { showInStrip } from '../components/PageScroll'
 
 /* Phase 15 B: performance.
  *   Mine    my reviews (the rating only after the release), feedback colleagues asked me for, my improvement plan
@@ -342,7 +343,7 @@ export default function Performance() {
   const tab = tabs.some(([k]) => k === asked) ? asked : 'mine'
   const todo = q.data ? q.data.team.filter((f) => f.can_edit).length : 0
   const strip = useRef(null)
-  useEffect(() => { strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [tab, tabs.length])
+  useEffect(() => { showInStrip(strip.current, strip.current?.querySelector('[aria-selected="true"]')) }, [tab, tabs.length])
   return (
     <div className="space-y-4 max-w-4xl" data-testid="performance-page">
       <div>

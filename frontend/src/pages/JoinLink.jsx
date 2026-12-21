@@ -813,7 +813,7 @@ function ConsentSection({ f, ctx, locked, onSaved, onNext }) {
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       {lang !== 'en' && <p className="text-sm text-slate-600">{t('join.consentInEnglish')}</p>}
-      <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-300 bg-white p-4 text-base leading-relaxed whitespace-pre-line focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30"
+      <div className="relative max-h-72 overflow-y-auto rounded-xl border border-slate-300 bg-white p-4 text-base leading-relaxed whitespace-pre-line focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30"
         tabIndex={0} role="region" aria-label={t('join.consentBox')} lang="en" dir="ltr" data-testid="jc-text">
         {f.consent_text}
       </div>

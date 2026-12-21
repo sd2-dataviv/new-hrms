@@ -177,16 +177,16 @@ def _clean(raw: str) -> str:
     return re.sub(r"\n\s*\n+", "\n", raw).strip()
 
 
-def _ask(url: str, api_key: str, model: dict, jpeg: bytes) -> str:
+def _ask(url: str, api_key: str, model: dict, jpeg: bytes, system: str = SYSTEM, timeout: float = PAGE_TIMEOUT) -> str:
     body = {"model": model["name"], "stream": False, "options": {"temperature": 0, "num_predict": 4096},
-            "messages": [{"role": "system", "content": SYSTEM},
+            "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": "The text in this image:",
                           "images": [base64.b64encode(jpeg).decode()]}]}
     if model.get("thinking"):
         body["think"] = False
     head = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     try:
-        r = httpx.post(f"{url}/api/chat", json=body, headers=head, timeout=PAGE_TIMEOUT)
+        r = httpx.post(f"{url}/api/chat", json=body, headers=head, timeout=timeout)
     except httpx.HTTPError as err:
         raise OcrUnavailable(f"The AI server did not answer ({type(err).__name__}).") from err
     if r.status_code != 200:
@@ -197,16 +197,18 @@ def _ask(url: str, api_key: str, model: dict, jpeg: bytes) -> str:
         raise OcrUnavailable("The AI server's answer was not JSON.") from err
 
 
-def read(db: Session, data: bytes, filename: str) -> Ocr:
+def read(db: Session, data: bytes, filename: str, system: str = SYSTEM, wait: float = WAIT_TURN,
+         max_pages: int = MAX_PAGES, timeout: float = PAGE_TIMEOUT) -> Ocr:
+    """system / wait / max_pages / timeout: a chat reads with its own words and does not wait as long (51)."""
     from app.services import ai_model
-    pages = pages_of(data, filename)
+    pages = pages_of(data, filename)[:max_pages]
     model, _ = choose(db)
     cfg = ai_model.get_config(db)
-    if not _turn.acquire(timeout=WAIT_TURN):
+    if not _turn.acquire(timeout=wait):
         raise OcrUnavailable("The AI is busy reading other files.")
     started = time.monotonic()
     try:
-        texts = [_clean(_ask(cfg["url"], cfg["api_key"], model, p)) for p in pages]
+        texts = [_clean(_ask(cfg["url"], cfg["api_key"], model, p, system, timeout)) for p in pages]
     finally:
         _turn.release()
     return Ocr("\n".join(t for t in texts if t), model["name"], len(pages), round(time.monotonic() - started, 1))

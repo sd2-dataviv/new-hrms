@@ -1146,7 +1146,7 @@ def _to_vault(db: Session, r: SignRequest, employee_id: int, pdf: bytes) -> None
     from app.services import filestore, signature_service
     name = f"signed_agreement_{employee_id}_{r.id}_{secrets.token_hex(4)}.pdf"
     path = os.path.join(DOCS_DIR, name)
-    filestore.write(path, pdf)
+    filestore.write(path, pdf, scan=False)
     db.add(Document(employee_id=employee_id, document_type="signed_agreement", filename=name, file_path=path,
                     created_by=r.created_by, status="published", published_at=datetime.utcnow(),
                     published_by=r.created_by, is_confidential=True, content_hash=signature_service.content_hash(pdf)))

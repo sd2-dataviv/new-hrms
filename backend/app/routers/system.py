@@ -8,6 +8,7 @@ system_user_id.
   /api/system/auth/*                 sign-in: password, then a code to the email (or the authenticator)
   /api/system/me, /me/app/*          the root's own account; the optional authenticator app
   /api/system/companies              legal entities
+  /api/system/company-kinds          50 E: kinds of company and the modules each switches off
   /api/system/factories              sites under a company
   /api/system/admins                 HR Heads: one or more companies, or Group (all)
   /api/system/roots                  other system roots
@@ -36,7 +37,7 @@ from app.models.system_user import SystemUser
 from app.core.versioning import version_of
 from app.routers.locations import PunchFields
 from app.routers.org import COUNTRIES, EntityIn, EntityUpdate, change_entity, make_entity
-from app.services import office_mode, password_links, system_root
+from app.services import company_kind, office_mode, password_links, system_root
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/system", tags=["System root"])
@@ -169,6 +170,7 @@ def _company_view(db: Session, e: LegalEntity) -> dict:
             "registration": e.registration or {}, "version": version_of(e),
             "pay_mode": office_mode.pay_mode_of(e), "go_live": office_mode.go_live_iso(e),
             "needs_check_pay": office_mode.needs_check_pay_of(e),
+            "kind": company_kind.kind_of(e), "modules_off": company_kind.off_of(e),
             "factories": factories, "admins": admins}
 
 
@@ -177,6 +179,12 @@ def root_countries(_: SystemUser = Depends(Root)):
     from app.routers.org import COUNTRIES
     return [{"code": k, "name": v["name"], "currency": v["currency"], "timezone": v["timezone"],
              "weekend": v["weekend"]} for k, v in COUNTRIES.items()]
+
+
+@router.get("/company-kinds")
+def root_company_kinds(_: SystemUser = Depends(Root)):
+    """50 E: the kinds of company, the modules and each kind's preset (modules off) and pay mode."""
+    return company_kind.catalog()
 
 
 @router.get("/companies")
@@ -194,9 +202,12 @@ def root_add_company(data: EntityIn, request: Request, db: Session = Depends(get
         from app.services import location_service
         data.go_live = location_service.now_in(data.timezone or COUNTRIES.get(data.country, {}).get(
             "timezone") or location_service.FALLBACK_TIMEZONE).date()
+    if data.kind is None:                                  # 50 E: all features unless chosen
+        data.kind = "all"
     e = make_entity(db, data)
-    _audit(db, root, "entity_created", {"name": e.name, "country": e.country, "currency": e.currency}, request,
-           "legal_entity", e.id)
+    _audit(db, root, "entity_created", {"name": e.name, "country": e.country, "currency": e.currency,
+                                        "kind": company_kind.kind_of(e), "modules_off": company_kind.off_of(e)},
+           request, "legal_entity", e.id)
     return _company_view(db, e)
 
 

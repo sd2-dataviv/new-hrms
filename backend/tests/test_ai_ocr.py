@@ -112,7 +112,7 @@ def test_read_cleans_and_uses_one_turn(db, monkeypatch):
     answers = iter(["```\nName:  Sunil\n\n\nPhone: 98765 43210\n```", "NO_TEXT"])
     seen = []
 
-    def ask(url, key, model, jpeg):
+    def ask(url, key, model, jpeg, *chat):
         seen.append((model["name"], jpeg[:2]))
         assert not ai_ocr._turn.acquire(blocking=False)                 # one OCR at a time
         return next(answers)

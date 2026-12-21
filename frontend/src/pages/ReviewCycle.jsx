@@ -36,7 +36,7 @@ function Checks({ id, legend, options, value, onChange, disabled }) {
     <fieldset className="min-w-0">
       <legend className="label">{legend}</legend>
       {!options.length ? <p className="text-xs text-slate-500">None set up.</p> : (
-        <div className="max-h-40 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1" data-testid={id}>
+        <div className="relative max-h-40 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1" data-testid={id}>
           {options.map((o) => (
             <label key={o.id} className="flex items-center gap-2 text-sm min-h-9">
               <input type="checkbox" className="h-4 w-4" disabled={disabled} checked={set.has(o.id)}

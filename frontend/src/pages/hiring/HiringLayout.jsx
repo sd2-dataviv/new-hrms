@@ -3,6 +3,7 @@ import { Briefcase, ClipboardList, FileStack, Users, Settings, UserSearch, Calen
 import { useAuth } from '../../context/AuthContext'
 import { MessagesSquare, Megaphone, Gift, BarChart3 } from 'lucide-react'
 import NeedsHrBadge from './NeedsHrBadge'
+import { isFillPage } from '../../components/Layout'
 
 /* Roadmap 29: the Hiring area. Each tab is a nested route under /hiring (App.jsx).
  * To add a tab: append { to, label, icon, roles, order, also?, Badge? } here and its <Route> under /hiring in App.jsx.
@@ -27,7 +28,7 @@ export default function HiringLayout() {
   const seg = pathname.replace(/^\/hiring\/?/, '').split('/')[0]
   const tabs = TABS.filter((t) => !t.roles || t.roles.includes(user?.role)).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="space-y-4" data-testid="hiring-area">
+    <div className={`space-y-4 ${isFillPage(pathname) ? 'flex-1 min-h-0 flex flex-col' : ''}`} data-testid="hiring-area">
       <div>
         <h1 className="page-title flex items-center gap-2"><Users size={22} className="text-brand-600" aria-hidden="true" /> Hiring</h1>
         <p className="page-subtitle">Vacancies, applicants and the pipeline up to selection.</p>

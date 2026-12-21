@@ -21,12 +21,12 @@ export default function MessageConsent() {
   if (!me) return null
   return (
     <div className="card p-4 flex flex-wrap items-center gap-3" data-testid="message-consent">
-      <MessageCircle size={18} className="text-green-600" />
+      <MessageCircle size={18} className="text-emerald-600" />
       <div className="flex-1 min-w-[200px]">
         <p className="text-sm font-medium text-slate-900">{t('msg.title')}</p>
         <p className="text-xs text-slate-500">{me.phone ? t('msg.hint', { phone: me.phone }) : t('msg.no_phone')}</p>
       </div>
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex min-h-10 items-center gap-2 text-sm text-slate-700">
         <input type="checkbox" aria-label={t('msg.title')} disabled={!me.phone || save.isPending} checked={yes}
           onChange={(e) => { setYes(e.target.checked); save.mutate(e.target.checked) }} />
         {t('msg.yes')}

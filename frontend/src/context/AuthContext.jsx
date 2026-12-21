@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import api, { PASSWORD_CHANGE_EVENT, isPasswordChangeRequired } from '../services/api'
 import { SSO_FINGERPRINT_KEY } from '../services/platformSso'
@@ -34,6 +35,7 @@ export function afterSignIn(search = window.location.search) {
 export const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
+  const queryClient = useQueryClient()
   const [user, setUser] = useState(() => {
     try {
       const stored = localStorage.getItem('user')
@@ -221,6 +223,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem(SSO_FINGERPRINT_KEY)
     setUser(null)
     navigate('/login')
+    queryClient.clear()           // the next person on this browser sees none of this one's data
     toast.success('Logged out successfully')
   }
 

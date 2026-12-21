@@ -127,7 +127,7 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
   const [noteErr, setNoteErr] = useState('')
   const when = parseWhen(item.created_at)
   return (
-    <li className={`px-4 py-3 ${error ? 'bg-red-50/50' : ''}`} data-testid={`inbox-${k}`}>
+    <li className={`px-4 py-3 ${error ? 'bg-red-50/50' : 'hover:bg-slate-50'}`} data-testid={`inbox-${k}`}>
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex items-start gap-3 min-w-0 flex-1">
           {canAct ? (
@@ -136,12 +136,12 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
           ) : <span className="w-4 shrink-0" aria-hidden="true" />}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${KIND_TONE[item.kind] || 'bg-slate-100 text-slate-600'}`}>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${KIND_TONE[item.kind] || 'bg-slate-100 text-slate-600'}`}>
                 {KIND_LABEL[item.kind] || item.kind}
               </span>
               <p className="text-sm font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{item.title}</p>
               {item.overdue && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700" data-testid={`inbox-overdue-${k}`}>Overdue</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15" data-testid={`inbox-overdue-${k}`}>Overdue</span>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -154,10 +154,10 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
         <div className="flex items-center gap-2 shrink-0 ps-7 sm:ps-0">
           {item.kind === 'feed_report' && !gone ? (                  // Phase 16 B: a reported comment, hide or keep
             <>
-              {item.link && <Link to={item.link} className="btn-secondary px-3 py-1.5 text-xs" aria-label={`Open ${item.title}`}><ExternalLink size={14} /> Open</Link>}
+              {item.link && <Link to={item.link} className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}><ExternalLink size={14} /> Open</Link>}
               {(item.actions || []).map((a) => (
                 <button key={a.action} type="button" disabled={busy} data-testid={`inbox-${a.action}-${k}`} aria-label={`${a.label} ${item.title}`}
-                  className={a.action === 'hide' ? 'btn-primary bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs' : 'btn-secondary px-3 py-1.5 text-xs'}
+                  className={a.action === 'hide' ? 'btn-primary bg-red-600 hover:bg-red-700 min-h-10 px-3 py-1.5 text-xs sm:min-h-0' : 'btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0'}
                   onClick={() => onAct(item, a.action)}>
                   {busy ? <Loader2 size={14} className="animate-spin" /> : a.action === 'hide' ? <EyeOff size={14} /> : <Check size={14} />} {a.label}
                 </button>
@@ -165,12 +165,12 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
             </>
           ) : canAct ? (
             <>
-              <button type="button" className="btn-secondary px-3 py-1.5 text-xs" disabled={busy}
+              <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
                 aria-label={`${rejectLabel} ${item.title}`}
                 onClick={() => (reject?.needs_note ? setNoting((v) => !v) : onAct(item, 'reject'))}>
                 <X size={14} /> {rejectLabel}
               </button>
-              <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy}
+              <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
                 aria-label={`Approve ${item.title}`} onClick={() => onAct(item, 'approve')}>
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve
               </button>
@@ -178,26 +178,26 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
           ) : single ? (
             <>
               {item.link && (
-                <Link to={item.link} className="btn-secondary px-3 py-1.5 text-xs" aria-label={`Open ${item.title}`}>
+                <Link to={item.link} className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
                   <ExternalLink size={14} /> Open
                 </Link>
               )}
-              <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy} data-testid={`inbox-single-${k}`}
+              <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy} data-testid={`inbox-single-${k}`}
                 aria-label={`${single.label || 'Approve'} ${item.title}`} onClick={() => onAct(item, 'approve')}>
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {single.label || 'Approve'}
               </button>
             </>
           ) : canDone ? (
-            <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy}
+            <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
               aria-label={`Mark done ${item.title}`} onClick={() => onAct(item, 'done')}>
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Mark Done
             </button>
           ) : gone ? (
-            <button type="button" className="btn-secondary px-3 py-1.5 text-xs" aria-label={`Dismiss ${item.title}`} onClick={() => onDismiss(k)}>
+            <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Dismiss ${item.title}`} onClick={() => onDismiss(k)}>
               Dismiss
             </button>
           ) : item.link ? (
-            <Link to={item.link} className="btn-secondary px-3 py-1.5 text-xs" aria-label={`Open ${item.title}`}>
+            <Link to={item.link} className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
               <ExternalLink size={14} /> Open
             </Link>
           ) : null}
@@ -223,8 +223,8 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
             {noteErr && <p id={`inbox-note-${k}-error`} className="text-xs text-red-600 mt-1">{noteErr}</p>}
           </div>
           <div className="flex gap-2">
-            <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setNoting(false)}>Cancel</button>
-            <button type="submit" className="btn-primary px-3 py-1.5 text-xs bg-red-600 hover:bg-red-700" disabled={busy}
+            <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" onClick={() => setNoting(false)}>Cancel</button>
+            <button type="submit" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0 bg-red-600 hover:bg-red-700" disabled={busy}
               aria-label={`Confirm ${rejectLabel.toLowerCase()} ${item.title}`}>
               {busy && <Loader2 size={14} className="animate-spin" />} {rejectLabel}
             </button>
@@ -338,18 +338,18 @@ export default function Inbox() {
   const dismiss = (k) => setFailed((f) => { const n = { ...f }; delete n[k]; return n })
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title flex items-center gap-2"><InboxIcon size={22} className="text-brand-600" aria-hidden="true" /> Inbox</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="page-subtitle">
             <span data-testid="inbox-total">{counts.total || 0} waiting</span>
             {counts.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="inbox-overdue-count">{counts.overdue} overdue</span></>}
             <span className="hidden sm:inline"> · Requests from your team and things that need a look, from every page.</span>
           </p>
         </div>
         {can('team.timesheet.approve') && (
-          <Link to="/workflow?tab=stand-in" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline"
+          <Link to="/workflow?tab=stand-in" className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline sm:min-h-0"
             data-testid="inbox-standin-link">
             <UserCheck size={15} /> Going away? Set a stand-in
           </Link>
@@ -363,15 +363,15 @@ export default function Inbox() {
           return (
             <button key={key} type="button" aria-pressed={filter === key} data-testid={`inbox-filter-${key}`}
               onClick={() => { setFilter(key); setSelected(new Set()) }}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${filter === key
-                ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}>
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1 text-sm sm:min-h-0 ${filter === key
+                ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}>
               {label}
-              <span className={`text-xs ${filter === key ? 'text-white' : 'text-slate-400'}`}>{n}</span>
+              <span className={`text-xs tabular-nums ${filter === key ? 'text-white' : 'text-slate-500'}`}>{n}</span>
             </button>
           )
         })}
         <button type="button" onClick={() => setAllFilters((v) => !v)} aria-expanded={allFilters} data-testid="inbox-more-filters"
-          className="inline-flex items-center rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:underline">
+          className="inline-flex min-h-10 items-center rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:underline sm:min-h-0">
           {allFilters ? 'Fewer Filters' : 'More Filters'}
         </button>
       </div>
@@ -384,8 +384,8 @@ export default function Inbox() {
       ) : (
         <div className="card overflow-hidden">
           {selectable.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-slate-100 bg-slate-50/70">
-              <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer select-none">
+            <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-slate-200 bg-slate-50">
+              <label className="flex min-h-10 items-center gap-2 text-sm text-slate-600 cursor-pointer select-none sm:min-h-0">
                 <input type="checkbox" className="rounded border-slate-300 text-brand-600" checked={allChosen} data-testid="inbox-select-all"
                   onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map(keyOf)) : new Set())} />
                 Select all
@@ -398,11 +398,11 @@ export default function Inbox() {
                 </div>
               )}
               <div className="flex flex-wrap gap-2 ms-auto">
-                <button type="button" className="btn-secondary px-3 py-1.5 text-xs" data-testid="bulk-reject"
+                <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-reject"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('reject')}>
                   {bulkRunning === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Reject Selected ({chosen.length})
                 </button>
-                <button type="button" className="btn-primary px-3 py-1.5 text-xs" data-testid="bulk-approve"
+                <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-approve"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('approve')}>
                   {bulkRunning === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve Selected ({chosen.length})
                 </button>

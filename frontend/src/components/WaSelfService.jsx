@@ -332,7 +332,7 @@ ${t}` : ''}` })
         </button>
       </div>
       <div className="rounded-xl bg-[#efeae2] p-3">
-        <ol ref={logRef} className="h-80 overflow-y-auto space-y-2" role="log" aria-live="polite" aria-label={name ? `Chat as ${name}` : 'Chat'} data-testid="wa-chat-log">
+        <ol ref={logRef} className="relative h-80 overflow-y-auto space-y-2" role="log" aria-live="polite" aria-label={name ? `Chat as ${name}` : 'Chat'} data-testid="wa-chat-log">
           {!chat.length && <li className="text-center text-xs text-slate-600 pt-4">{who ? 'Say “hi” to see the menu.' : 'Choose an employee to start.'}</li>}
           {chat.map((m) => <Bubble key={m.id} m={m} onPick={pick} busy={send.isPending} />)}
           {send.isPending && <li className="text-xs text-slate-500" aria-hidden="true"><Loader2 size={14} className="inline animate-spin" /> …</li>}
@@ -377,7 +377,7 @@ function Conversations() {
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the conversations" testId="wa-conv-error" />
       ) : !list.length ? <EmptyState icon={MessageSquare} title="No Messages Yet" text="Messages from workers show up here." compact testid="wa-conv-empty" /> : (
         <div className="grid gap-3 md:grid-cols-[16rem_1fr]">
-          <ul className="space-y-1 md:max-h-[28rem] md:overflow-y-auto" aria-label="Numbers">
+          <ul className="relative space-y-1 md:max-h-[28rem] md:overflow-y-auto" aria-label="Numbers">
             {list.map((c) => (
               <li key={c.phone}>
                 <button type="button" onClick={() => setOpen(c.phone)} aria-pressed={open === c.phone} data-testid={`wa-conv-${c.phone}`}
@@ -390,7 +390,7 @@ function Conversations() {
           </ul>
           <div className="min-w-0 rounded-xl bg-slate-50 p-3" data-testid="wa-conv-messages">
             {!cur ? <p className="text-sm text-slate-500">Open a number to see its messages.</p> : (
-              <ol className="space-y-2 md:max-h-[28rem] md:overflow-y-auto" aria-label={`Messages with ${label(cur)}`}>
+              <ol className="relative space-y-2 md:max-h-[28rem] md:overflow-y-auto" aria-label={`Messages with ${label(cur)}`}>
                 {cur.messages.map((m) => (
                   <li key={m.id} className={`flex ${m.direction === 'in' ? 'justify-end' : 'justify-start'}`}>
                     <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.direction === 'in' ? 'bg-emerald-100 rounded-ee-sm' : 'bg-white rounded-ss-sm'}`}>

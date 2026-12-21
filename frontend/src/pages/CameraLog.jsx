@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, ChevronRight, Download, Flag, ScanFace } from 'lucide-react'
@@ -6,6 +6,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
+import useBlobUrl from '../services/useBlobUrl'
 
 /* 2026-11-24: who was seen where on a day. Per person: how often each camera / machine / kiosk / the
  * Punch page saw them, first and last time, where the check-in and check-out came from, and every
@@ -32,15 +33,7 @@ function Outcome({ value, label }) {
 }
 
 function Photo({ id }) {
-  const [src, setSrc] = useState(null)
-  useEffect(() => {
-    let url = null
-    let live = true
-    api.get(`/api/attendance/punches/${id}/photo`, { responseType: 'blob' })
-      .then((r) => { if (live) { url = URL.createObjectURL(r.data); setSrc(url) } })
-      .catch(() => {})
-    return () => { live = false; if (url) URL.revokeObjectURL(url) }
-  }, [id])
+  const src = useBlobUrl(`/api/attendance/punches/${id}/photo`)
   return src ? <img src={src} alt="Face on camera" className="h-10 w-10 rounded object-cover" /> : <span className="h-10 w-10 rounded bg-slate-100 inline-block" />
 }
 

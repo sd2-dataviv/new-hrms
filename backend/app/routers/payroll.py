@@ -237,6 +237,18 @@ def reopen(record_id: int, request: Request, db: Session = Depends(get_db),
     return {"id": record.id, "status": record.status}
 
 
+# Before "/{employee_id}": "me" is not a number
+@router.get("/me", response_model=list[PayrollRecordResponse])
+def my_payslips(months: int = Query(3, ge=1, le=24), db: Session = Depends(get_db),
+                current_user: Employee = Depends(get_current_user)):
+    """Plan G: the signed-in person's own last finalised payslips, newest first (the AI Assistant's
+    "why is my pay lower than last month")."""
+    return (db.query(PayrollRecord).options(joinedload(PayrollRecord.employee))
+            .filter(PayrollRecord.employee_id == current_user.id, PayrollRecord.status == "final")
+            .order_by(PayrollRecord.year.desc(), PayrollRecord.month.desc(), PayrollRecord.id.desc())
+            .limit(months).all())
+
+
 # Last: "/{employee_id}" would otherwise catch "/runs".
 @router.get("/{employee_id}", response_model=list[PayrollRecordResponse])
 def get_employee_payroll(

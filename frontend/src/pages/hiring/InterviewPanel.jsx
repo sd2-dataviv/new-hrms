@@ -50,7 +50,7 @@ function PanelMatrix({ appId }) {
             {p.matrix.map((m) => (
               <tr key={m.criterion}>
                 <th scope="row" className="px-3 py-1.5 text-start font-normal text-slate-700">{m.criterion}</th>
-                {p.columns.map((c) => <td key={c.key} className="px-3 py-1.5 text-center tabular-nums">{m.scores[c.key] ?? <span className="text-slate-300">—</span>}</td>)}
+                {p.columns.map((c) => <td key={c.key} className="px-3 py-1.5 text-center tabular-nums">{m.scores[c.key] ?? <span className="text-slate-400">—</span>}</td>)}
                 <td className="px-3 py-1.5 text-center tabular-nums font-semibold">{m.average ?? '—'}</td>
               </tr>
             ))}

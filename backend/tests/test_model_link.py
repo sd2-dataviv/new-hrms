@@ -174,11 +174,15 @@ def test_cannot_reach_the_model(db, setup):  # noqa: F811
     run(scenario())
 
 
-def test_targets_and_the_url(db, monkeypatch):  # noqa: F811
-    from app.services import face_model
-    monkeypatch.setattr(face_model, "get_config", lambda db: {"url": "https://project-322.example.in", "api_key": "k"})
+def test_targets_and_the_url(db):  # noqa: F811
+    from app.models.device import FaceServer
+    from app.services import secretbox
+    s = FaceServer(name="Central", url="https://project-322.example.in", secret_enc="x", location_ids=[], is_default=True,
+                   api_key_enc=secretbox.seal("k"))
+    db.add(s); db.flush()
     got = model_link.targets(db)
-    assert [(t["key"], t["url"]) for t in got] == [("default", "https://project-322.example.in")]
+    assert [(t["key"], t["url"], t["api_key"], t["default"]) for t in got] == \
+        [(f"server:{s.id}", "https://project-322.example.in", "k", True)]
     assert model_link.ws_url(got[0], None) == "wss://project-322.example.in/ws/detections"
     assert model_link.ws_url(got[0], {"log_id": "L1", "last_id": 42}) == \
         "wss://project-322.example.in/ws/detections?after=42&log_id=L1"
@@ -192,34 +196,29 @@ def test_why_the_link_is_down_in_words():
     assert "no live link" in model_link._explain(Refused(403), url) and "2026-11-24" in model_link._explain(Refused(403), url)
     assert "no live link" in model_link._explain(Refused(404), url)
     assert "check its API key" in model_link._explain(Refused(401), url)
+    assert model_link._explain(Refused(502), url).endswith("answered HTTP 502: is its server running?")
+    assert model_link._explain(Refused(500), url) == f"The model at {url} answered HTTP 500"
     assert "Can't reach the model" in model_link._explain(ConnectionRefusedError(), url)
 
 
-def test_unmatched_off_skips_even_our_domain(db, setup, monkeypatch):  # noqa: F811
-    from app.core.config import settings
-    from app.services import face_events
-    monkeypatch.setattr(settings, "MODEL_LINK_UNMATCHED", "off")
+def test_unmatched_off_skips_even_our_domain(db, setup):  # noqa: F811
+    from app.services import face_events, face_options
+    face_options.save(db, unknown="off")
     r = face_events.process(db, None, {"email": "newperson@example.test", "name": "New", "camera_id": "m18"}, via="link")
     assert r["skipped"] is True and db.query(UnmatchedFace).count() == 0
-    monkeypatch.setattr(settings, "MODEL_LINK_UNMATCHED", "domain")
+    face_options.save(db, unknown="domain")
     r = face_events.process(db, None, {"email": "newperson@example.test", "name": "New", "camera_id": "m18"}, via="link")
     assert r["recorded"] is False and not r.get("skipped") and db.query(UnmatchedFace).count() == 1
 
 
-def test_one_link_per_model_address(db, monkeypatch):  # noqa: F811
+def test_one_link_per_model_address(db):  # noqa: F811
     from app.models.device import FaceServer
-    from app.services import device_service, face_model
-    a = FaceServer(name="Plant AI", url="http://face:9000", secret_enc="x", location_ids=[])
-    b = FaceServer(name="Plant AI copy", url="http://face:9000/", secret_enc="x", location_ids=[])
-    db.add_all([a, b]); db.flush()
-    monkeypatch.setattr(face_model, "get_config", lambda db: {"url": "http://FACE:9000/", "api_key": ""})
-    monkeypatch.setattr(face_model, "server_config", lambda s: {"url": s.url, "api_key": ""})
-    got = model_link.targets(db)
-    assert [t["key"] for t in got] == [f"server:{a.id}"] and got[0]["covers_default"]
-    # a camera added under the default model still counts on the one link left
-    cam = Camera(name="Gate", model_camera_id="c1", server_id=None)
+    from app.services import device_service
+    a = FaceServer(name="Plant AI", url="http://face:9000", secret_enc="x", location_ids=[], is_default=True)
+    b = FaceServer(name="Plant AI copy", url="http://FACE:9000/", secret_enc="x", location_ids=[])
+    off = FaceServer(name="Old", url="http://old:9000", secret_enc="x", location_ids=[], is_active=False)
+    db.add_all([a, b, off]); db.flush()
+    assert [t["key"] for t in model_link.targets(db)] == [f"server:{a.id}"]
+    cam = Camera(name="Gate", model_camera_id="c1", server_id=a.id)
     db.add(cam); db.flush()
-    assert device_service.camera_for(db, a, "c1") is None
-    assert device_service.camera_for(db, a, "c1", also_default=True).id == cam.id
-    monkeypatch.setattr(face_model, "get_config", lambda db: {"url": "http://other:9000", "api_key": ""})
-    assert [t["key"] for t in model_link.targets(db)] == ["default", f"server:{a.id}"]
+    assert device_service.camera_for(db, a, "c1").id == cam.id and device_service.camera_for(db, b, "c1") is None

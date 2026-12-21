@@ -600,7 +600,7 @@ def make_letters(db: Session, case: ExitCase, hr: Employee) -> dict:
         name = f"{kind}_{emp.id}_v{version}_{datetime.utcnow():%Y%m%d_%H%M%S}.pdf"
         path = os.path.join(DOCS_DIR, name)
         from app.services import filestore            # 28 O: encrypted at rest
-        filestore.write(path, pdf)
+        filestore.write(path, pdf, scan=False)
         doc = Document(employee_id=emp.id, document_type=kind, filename=name, file_path=path, created_by=hr.id,
                        html_content=html, status="published", published_at=datetime.utcnow(), published_by=hr.id,
                        version=version, content_hash=signature_service.content_hash(pdf))

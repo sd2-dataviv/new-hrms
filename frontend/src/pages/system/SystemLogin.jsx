@@ -67,10 +67,10 @@ export default function SystemLogin() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-900 flex items-center justify-center px-4 py-10">
+    <main className="min-h-screen bg-ink-950 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-2.5 mb-6 text-white">
-          <div className="h-9 w-9 rounded-lg bg-indigo-500 flex items-center justify-center"><ShieldCheck size={18} aria-hidden="true" /></div>
+          <div className="h-9 w-9 rounded-lg bg-brand-600 flex items-center justify-center"><ShieldCheck size={18} aria-hidden="true" /></div>
           <div>
             <p className="font-semibold leading-tight">System Console</p>
             <p className="text-xs text-slate-300">For the people who run this installation</p>

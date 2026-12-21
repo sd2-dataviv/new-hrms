@@ -527,6 +527,11 @@ def health() -> dict:
             "time": _iso(_now())}
 
 
+def _scan_state() -> dict:
+    from app.services import malware_scan
+    return malware_scan.status()
+
+
 def details(db) -> dict:
     """For HR: the public answer plus every job's heartbeat, recent server errors, the disk and counts."""
     from app.core.config import settings
@@ -547,6 +552,7 @@ def details(db) -> dict:
             "disk": disk(),
             "backup": backup_state(db),
             "encryption": _key_state(),
+            "malware_scan": _scan_state(),
             "alerts": {"email": bool((getattr(settings, "IT_ALERT_EMAIL", "") or "").strip())},
             "counts": {"active_employees": db.query(Employee.id).filter(Employee.is_active == True).count(),  # noqa: E712
                        "active_sites": db.query(Location.id).filter(Location.is_active == True).count(),  # noqa: E712

@@ -8,6 +8,7 @@ import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
 import { canTrack, startTrack, stopTrack, trackState } from '../native'
+import { cssColor } from '../services/themeColors'
 
 /* Roadmap 34 I1: field staff. The person's status (useFieldMe), the trail sender while the app is open and they
  * are on duty with consent (FieldTracker, in the layout), the map (Leaflet), the Punch page card and the
@@ -195,7 +196,7 @@ export function FieldMap({ points = [], visits = [], places = [], zones = [], st
       if (!people.length) all.push([z.latitude, z.longitude])
     })
     places.forEach((p) => {
-      L.circle([p.latitude, p.longitude], { radius: p.radius_m || 100, color: '#64748b', weight: 1, fillOpacity: 0.08 })
+      L.circle([p.latitude, p.longitude], { radius: p.radius_m || 100, color: cssColor('--slate-500'), weight: 1, fillOpacity: 0.08 })
         .bindTooltip(p.name).addTo(g)
       all.push([p.latitude, p.longitude])
     })
@@ -219,7 +220,7 @@ export function FieldMap({ points = [], visits = [], places = [], zones = [], st
     })
     people.forEach((p) => {
       if (p.lat == null) return
-      L.circleMarker([p.lat, p.lng], { radius: 8, color: '#1e293b', fillColor: p.color || '#f59e0b', fillOpacity: 0.9, weight: 2 })
+      L.circleMarker([p.lat, p.lng], { radius: 8, color: cssColor('--slate-800'), fillColor: p.color || '#f59e0b', fillOpacity: 0.9, weight: 2 })
         .bindTooltip(p.label, { permanent: people.length <= 15, direction: 'top' }).addTo(g)
       all.push([p.lat, p.lng])
     })

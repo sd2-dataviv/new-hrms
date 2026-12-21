@@ -104,7 +104,7 @@ export default function SetPassword() {
     <main className="min-h-screen bg-slate-50 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-between mb-6">
-          <div className="inline-flex rounded-xl bg-ink-950 px-4 py-3"><BrandMark /></div>
+          <BrandMark />
           <LanguagePicker />
         </div>
         <div className="card p-6 space-y-5">

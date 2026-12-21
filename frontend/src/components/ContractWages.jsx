@@ -201,7 +201,7 @@ function RowErrors({ title, errors, testid, onClose }) {
         <p className="text-sm font-medium text-rose-800 flex-1">{title} ({errors.length})</p>
         {onClose && <button type="button" onClick={onClose} aria-label="Hide the errors" className="p-1 rounded-md text-rose-500 hover:bg-rose-100"><X size={15} /></button>}
       </div>
-      <ul className="text-xs text-rose-800 space-y-0.5 max-h-48 overflow-y-auto" tabIndex={0}>
+      <ul className="relative text-xs text-rose-800 space-y-0.5 max-h-48 overflow-y-auto" tabIndex={0}>
         {errors.map((e, i) => <li key={i}>Row {e.row}{e.column ? ` (${e.column})` : ''}: {e.error}</li>)}
       </ul>
     </div>

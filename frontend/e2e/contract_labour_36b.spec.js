@@ -1,7 +1,7 @@
 // 36 A-B as a manual tester: contractor and licence forms, work orders, the register, caps and expiry alerts,
 // the worker's card in My documents, who may open the page, empty lists and the phone layout.
 import fs from 'node:fs'
-import { test, expect, apiAs, dbValue, ensureDepartment } from './fixtures.js'
+import { test, expect, apiAs, dbValue, ensureDepartment, openMenu } from './fixtures.js'
 
 const TAG = Date.now().toString(36).slice(-6)
 const AGENCY = `CL36b Agency ${TAG}`
@@ -415,6 +415,7 @@ test('the contract worker downloads their employment card from My documents', as
 test('an employee cannot open contract labour, in the app or the API, and has no card', async ({ page, loginAs }) => {
   await loginAs('alice', '/contract-labour')
   await expect(page).toHaveURL(/\/dashboard/)
+  await openMenu(page)
   await expect(page.getByRole('link', { name: 'Contract Labour' })).toHaveCount(0)
   const me = page.waitForResponse((r) => r.url().includes('/api/contract-labour/me'))
   await page.goto('/my-documents')

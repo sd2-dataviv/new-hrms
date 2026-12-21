@@ -31,10 +31,12 @@ from app.models.app_setting import AppSetting
 
 URL_KEY, API_KEY_KEY, MODEL_KEY = "ai_ollama_url", "ai_ollama_api_key", "ai_model"
 CACHE_SECONDS = 60
+DOWN_SECONDS = 20                  # a server that did not answer is not asked again for this long
 LIST_TIMEOUT = 15
+CONNECT_TIMEOUT = 5
 CHAT_TIMEOUT = 180
 
-_cache: dict[str, tuple[float, list[dict]]] = {}
+_cache: dict[str, tuple[float, list[dict] | str]] = {}      # the models, or why there are none
 _clients: dict[tuple[str, str], OpenAI] = {}
 
 
@@ -95,20 +97,28 @@ def list_models(url: str, api_key: str = "", force: bool = False) -> list[dict]:
     if not url:
         raise AIUnavailable("No AI server is set. An HR Head can add it under AI settings.")
     hit = _cache.get(url)
-    if hit and not force and time.monotonic() - hit[0] < CACHE_SECONDS:
+    if hit and not force and time.monotonic() - hit[0] < (DOWN_SECONDS if isinstance(hit[1], str) else CACHE_SECONDS):
+        if isinstance(hit[1], str):
+            raise AIUnavailable(hit[1])
         return hit[1]
+
+    def down(why: str, err: Exception | None = None):
+        # plan G: every page asks whether the AI is there; a dead server must not hold each of them 15 seconds
+        _cache[url] = (time.monotonic(), why)
+        raise AIUnavailable(why) from err
     try:
-        r = httpx.get(f"{url}/api/tags", headers=_headers(api_key), timeout=LIST_TIMEOUT)
+        r = httpx.get(f"{url}/api/tags", headers=_headers(api_key),
+                      timeout=httpx.Timeout(LIST_TIMEOUT, connect=CONNECT_TIMEOUT))
     except httpx.HTTPError as err:
-        raise AIUnavailable(f"Can't reach the AI server at {url} ({type(err).__name__}).") from err
+        down(f"Can't reach the AI server at {url} ({type(err).__name__}).", err)
     if r.status_code in (401, 403):
-        raise AIUnavailable("The AI server refused the API key. Check it under AI settings.")
+        down("The AI server refused the API key. Check it under AI settings.")
     if r.status_code != 200:
-        raise AIUnavailable(f"The AI server at {url} answered {r.status_code}; is it an Ollama server?")
+        down(f"The AI server at {url} answered {r.status_code}; is it an Ollama server?")
     try:
         raw = r.json().get("models", [])
     except ValueError as err:
-        raise AIUnavailable(f"{url} did not answer like an Ollama server.") from err
+        down(f"{url} did not answer like an Ollama server.", err)
     models = []
     for m in raw:
         details = m.get("details") or {}

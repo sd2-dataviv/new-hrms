@@ -150,13 +150,19 @@ def gate(method: str, path: str, p: dict | None) -> tuple[int, str, str] | None:
 
 
 def check_ai(db: Session | None = None) -> str | None:
-    """A reason the AI may not be used (the plan turns it off), or None."""
+    """A reason the AI may not be used (the plan, or 50 E: every company, turns it off), or None."""
+    from app.services import company_kind
     try:
         p = plan(db)
     except Exception:  # noqa: BLE001  (a stand-in session in tests, no table yet)
         return None
     if isinstance(p, dict) and "ai" in modules_off(p):
         return "AI is not in your plan. An admin can add it on the Billing page."
+    try:
+        if "ai" in company_kind.off_everywhere(db):
+            return company_kind.off_text("ai")
+    except Exception:  # noqa: BLE001
+        return None
     return None
 
 

@@ -98,7 +98,7 @@ function ShareForm({ doc, onDone }) {
       <label htmlFor={fid} className="sr-only">Find a manager</label>
       <input id={fid} type="search" maxLength={100} className="input min-h-11 sm:min-h-0" placeholder="Find a manager…" value={find} onChange={(e) => setFind(e.target.value)} />
       {people.isLoading ? <LoadingSpinner size="sm" /> : (
-        <div className="max-h-44 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100">
+        <div className="relative max-h-44 overflow-y-auto rounded-md border border-slate-200 bg-white divide-y divide-slate-100">
           {shown.map((p) => (
             <label key={p.id} className="flex items-center gap-2.5 px-3 py-2 min-h-11 sm:min-h-0 text-sm cursor-pointer hover:bg-slate-50">
               <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand-600 shrink-0" checked={chosen.includes(p.id)}

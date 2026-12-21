@@ -6,7 +6,8 @@ import { test, expect, apiAs, API_URL, FACE_STUB_URL } from './fixtures.js'
 
 const tag = Math.random().toString(36).slice(2, 7)
 const SECRET = process.env.E2E_WEBHOOK_SECRET || 'e2e-webhook-secret'
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(120, 48)]).toString('base64')
+// a real 8x8 JPEG, so the browser can show it
+const JPEG = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDfoooryT0j/9k='
 let admin, site, worker, cam
 
 test.describe.configure({ mode: 'serial' })
@@ -52,6 +53,26 @@ test('HR adds an entry camera; a detection punches in with its name and picture'
   await expect(page.getByText(`CCTV · Gate ${tag}`).first()).toBeVisible()
   await page.getByRole('button', { name: 'Face picture' }).first().click()
   await expect(page.getByAltText('Face at the punch')).toBeVisible()
+  // the picture really shows (a freed blob address leaves only the alt text)
+  await expect.poll(() => page.getByAltText('Face at the punch').evaluate((img) => img.complete && img.naturalWidth)).toBeGreaterThan(0)
+  // shown at its full size, not squeezed to the icon's width
+  expect((await page.getByAltText('Face at the punch').boundingBox()).width).toBeGreaterThan(100)
+  await expect(page.getByAltText('Face at the punch')).toBeInViewport({ ratio: 1 })   // never cut off by the table
+})
+
+test('the live picture opens big and zooms; the card names the last face', async ({ page, loginAs }) => {
+  await loginAs('admin', '/devices')
+  const card = page.getByTestId(`camera-${cam.id}`)
+  await expect(card.getByTestId(`camera-last-${cam.id}`)).toContainText(`Imran ${tag}`)
+  await card.getByRole('button', { name: 'Live Picture' }).click()
+  await expect(card.getByText(/Live · /)).toBeVisible()
+  await card.getByRole('button', { name: 'Open the big view' }).click()
+  const big = page.getByTestId('camera-viewer')
+  await expect(big).toContainText(`Gate ${tag}`)
+  await big.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(big).toContainText('1.5×')
+  await page.keyboard.press('Escape')
+  await expect(big).toBeHidden()
 })
 
 test('the camera goes offline: counted, and shown on Attendance', async ({ page, loginAs }) => {

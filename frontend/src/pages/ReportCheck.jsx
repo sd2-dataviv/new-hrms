@@ -60,7 +60,7 @@ function Components({ value, onChange, from, to, err }) {
   return (
     <fieldset className="min-w-0 sm:col-span-2" data-testid="rc-components">
       <legend className="label">Pay lines <span className="font-normal text-slate-400">(up to 12)</span></legend>
-      <div className="max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-3">
+      <div className="relative max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-3">
         {q.data.map((c) => (
           <label key={c.key} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
             <input type="checkbox" className="h-4 w-4 shrink-0" checked={chosen.has(c.key)} disabled={!chosen.has(c.key) && chosen.size >= 12}

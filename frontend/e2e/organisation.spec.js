@@ -3,6 +3,7 @@
 import { test, expect, apiAs } from './fixtures.js'
 
 const tag = Math.random().toString(36).slice(2, 7)
+const idNumber = `784-1990-${String(Date.now()).slice(-7)}-1`      // its own each run: one ID number, one person
 const hrCreds = { email: `uae.hr.${tag}@company.com`, password: 'Welcome@123' }
 let admin, entity, site, hr, worker
 
@@ -85,7 +86,7 @@ test('HR records a residence ID that expires soon; it is listed and flagged', as
   const box = page.getByTestId('id-documents')
   await box.getByRole('button', { name: 'Add' }).click()
   await box.locator('#idd-kind').selectOption('residence_id')
-  await box.locator('#idd-number').fill('784-1990-1234567-1')
+  await box.locator('#idd-number').fill(idNumber)
   await box.locator('#idd-expiry').fill(iso)
   await box.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Residence ID (Emirates ID / Iqama) saved')).toBeVisible()

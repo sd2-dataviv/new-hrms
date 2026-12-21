@@ -9,6 +9,7 @@ import LoadError from '../components/LoadError'
 import { FieldError, fmtDay, fmtWhen } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { useVaultRefresh, FileButton, PolicyVersion } from '../components/vaultCommon'
+import { useAiRecord } from '../components/ai/AiProvider'   // plan G
 
 /* Phase 14 D: one policy to read (everyone it is published for; HR sees any). The text keeps its line
  * breaks; the PDF, when HR attached one, opens in the viewer. A policy that needs an acknowledgement has a
@@ -27,6 +28,8 @@ export default function PolicyRead() {
     onSuccess: () => { toast.success('Thank you. You accepted the policy.'); setError(''); refresh() },
     onError: (e) => { const r = splitErrors(e, [], 'Could not save your acceptance'); setError(r.text || r.toast); toast.error(r.toast) },
   })
+  // plan G: a question asked from this page is about this policy
+  useAiRecord(q.data ? { kind: 'policy', id, label: q.data.policy_name } : null)
 
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) {

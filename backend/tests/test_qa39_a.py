@@ -162,3 +162,21 @@ def test_state_codes_and_calculator_notes(db):
     comps = [{"code": "basic", "label": "Basic", "calc": "pct_ctc", "value": 50}, {"code": "special", "label": "Special", "calc": "balance"}]
     out = svc.calculator(db, {"components": comps, "ctc_annual": 600000, "state": "XX"})
     assert any("Unknown state" in w for w in out["warnings"]) and any("whole CTC is gross" in w for w in out["warnings"])
+
+
+def test_a_policy_search_matches_its_words(db):  # noqa: F811
+    """The AI searched "carry-forward" and found nothing: the policy is "Leave Carry Forward"."""
+    from app.models.hr_policy import HRPolicy
+    from app.routers import hr_policies
+    hr = make_employee(db, "Pia", role="admin")
+    for name, text in (("Leave Carry Forward", "Earned leaves carry up to 30 days."),
+                       ("Notice Period", "The notice period is 60 days."), ("Work From Home", "Two days a week.")):
+        db.add(HRPolicy(policy_name=name, category="leave", description=text, is_active=True))
+    db.commit()
+
+    def find(s):
+        return [p.policy_name for p in hr_policies.list_policies(None, s, True, db, hr)]
+    assert find("carry-forward") == find("Carry Forward policy") == ["Leave Carry Forward"]
+    assert find("work_from_home") == ["Work From Home"]
+    assert set(find("notice carry")) == {"Leave Carry Forward", "Notice Period"}     # none has both: either
+    assert len(find("policy")) == len(find(None)) == 3

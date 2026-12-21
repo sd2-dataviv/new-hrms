@@ -585,6 +585,21 @@ def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str,
                     files.append((f"files/uploads/{fn}", os.path.join(folder, fn)))
     except ImportError:
         pass
+    try:                                              # 51: saved chats with the AI Assistant and their files
+        from app.models.ai_chat import AiAttachment, AiConversation, AiMessage
+        from app.services import ai_files, filestore
+        chats = _rows(db, AiConversation, AiConversation.employee_id == uid, order=AiConversation.created_at)
+        ids = [c["id"] for c in chats]
+        data["ai_chats.json"] = {
+            "chats": chats,
+            "messages": _rows(db, AiMessage, AiMessage.conversation_id.in_(ids), order=AiMessage.id) if ids else [],
+            "files": _rows(db, AiAttachment, AiAttachment.employee_id == uid, order=AiAttachment.created_at)}
+        for a in db.query(AiAttachment).filter(AiAttachment.employee_id == uid):
+            p = ai_files.path(a.stored)
+            if os.path.isfile(p) and not filestore.is_held(p):
+                files.append((f"files/ai_chat/{a.id[:8]}_{os.path.basename(a.name)}", p))
+    except ImportError:
+        pass
     docs["files_included"] = [z for z, _ in files]
     data["documents.json"] = docs
     return data, files
@@ -596,7 +611,8 @@ README = ("Everything this HR system holds about you, as of {when} (UTC).\n\n"
           "leave.json       your leave requests and balances\n"
           "payroll.json     your final payslips\n"
           "requests.json    tax declarations, loans, expenses, profile changes, helpdesk tickets, goals, ...\n"
-          "documents.json   your letters and ID documents; files/ holds the files themselves\n\n"
+          "documents.json   your letters and ID documents; files/ holds the files themselves\n"
+          "ai_chats.json    your saved chats with the AI Assistant; files/ai_chat/ the files you attached\n\n"
           "Something wrong? Ask for a correction from My profile -> Ask to change.\n")
 
 

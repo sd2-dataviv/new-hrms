@@ -37,7 +37,7 @@ const HR_MANAGES = [
   { icon: BarChart3,    label: 'Analytics and attrition' },
 ]
 
-/** Compact version for the dark brand panel. */
+/** Compact version for the sign-in page's brand panel. */
 export function AccessGuideCompact({ hrOnly = true }) {
   const steps = hrOnly ? STEPS.hr : STEPS.all
   return (
@@ -48,14 +48,14 @@ export function AccessGuideCompact({ hrOnly = true }) {
           {steps.map(({ icon: Icon, title, text }, i) => (
             <li key={title} className="flex gap-3">
               <div className="relative flex flex-col items-center">
-                <div className="h-8 w-8 rounded-lg bg-white/5 ring-1 ring-white/10 flex items-center justify-center">
-                  <Icon size={15} className="text-brand-300" />
+                <div className="h-8 w-8 rounded-lg bg-white ring-1 ring-brand-100 flex items-center justify-center">
+                  <Icon size={15} className="text-brand-600" />
                 </div>
-                {i < steps.length - 1 && <span className="mt-1 w-px flex-1 bg-white/10" />}
+                {i < steps.length - 1 && <span className="mt-1 w-px flex-1 bg-brand-200" />}
               </div>
               <div className="pb-1">
-                <p className="text-sm font-medium text-white">{title}</p>
-                <p className="text-xs leading-relaxed text-slate-400">{text}</p>
+                <p className="text-sm font-medium text-slate-900">{title}</p>
+                <p className="text-xs leading-relaxed text-slate-600">{text}</p>
               </div>
             </li>
           ))}
@@ -67,9 +67,9 @@ export function AccessGuideCompact({ hrOnly = true }) {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">What the HR Team Manages</p>
           <div className="mt-4 grid grid-cols-2 gap-2">
             {HR_MANAGES.map(({ icon: Icon, label }) => (
-              <div key={label} className="flex items-center gap-2 rounded-lg bg-white/[0.03] ring-1 ring-white/10 px-3 py-2">
-                <Icon size={14} className="shrink-0 text-brand-300" />
-                <span className="text-xs text-slate-300">{label}</span>
+              <div key={label} className="flex items-center gap-2 rounded-lg bg-white/70 ring-1 ring-brand-100 px-3 py-2">
+                <Icon size={14} className="shrink-0 text-brand-600" />
+                <span className="text-xs text-slate-700">{label}</span>
               </div>
             ))}
           </div>
@@ -82,10 +82,10 @@ export function AccessGuideCompact({ hrOnly = true }) {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Who Signs In</p>
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {WORKSPACES.map(({ role, icon: Icon, lands }) => (
-              <div key={role} className="rounded-xl bg-white/[0.03] ring-1 ring-white/10 p-3 min-w-0">
-                <Icon size={16} className="text-brand-300" />
-                <p className="mt-2 text-sm font-medium text-white">{ROLES[role].label}</p>
-                <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{ROLES[role].summary}</p>
+              <div key={role} className="rounded-xl bg-white/70 ring-1 ring-brand-100 p-3 min-w-0">
+                <Icon size={16} className="text-brand-600" />
+                <p className="mt-2 text-sm font-medium text-slate-900">{ROLES[role].label}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-slate-600">{ROLES[role].summary}</p>
                 <p className="mt-2 text-[11px] text-slate-500">→ {lands}</p>
               </div>
             ))}
@@ -110,8 +110,8 @@ function StepRow({ steps }) {
           </div>
           {i < steps.length - 1 && (
             <>
-              <ArrowRight size={16} className="hidden sm:block shrink-0 text-slate-300" />
-              <ArrowDown size={16} className="sm:hidden shrink-0 text-slate-300" />
+              <ArrowRight size={16} className="hidden sm:block shrink-0 text-slate-400" aria-hidden="true" />
+              <ArrowDown size={16} className="sm:hidden shrink-0 text-slate-400" aria-hidden="true" />
             </>
           )}
         </div>

@@ -218,6 +218,49 @@ export const test = base.extend({
   },
 })
 
+/** The main menu (pages such as Exits have an <aside> of their own). */
+export const sidebar = (page) => page.locator('aside:has([data-testid="profile-menu-button"])')
+
+// On a phone the menu is a drawer: the tab bar's More opens it
+async function showSidebar(page) {
+  const menu = sidebar(page)
+  await expect(menu.getByTestId('profile-menu-button')).toBeAttached()
+  const shown = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); return r.right > 1 && r.left < window.innerWidth - 1 })
+  if (!shown) {
+    await page.getByTestId('mobile-tabbar').locator('button').last().click()
+    await expect(menu).toBeInViewport()
+  }
+  return menu
+}
+
+/** Sidebar plan A: the whole menu of one space. `space` ('me' / 'manage') is picked when the person has the
+ *  switch; then every closed group is opened (a closed group's links are not in the page). Gives the menu. */
+export async function openMenu(page, { space } = {}) {
+  const menu = await showSidebar(page)
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {})   // permissions, plan and scope shape it
+  if (space) {
+    const pick = menu.getByTestId(`nav-space-${space}`)
+    await pick.waitFor({ timeout: 5000 }).catch(() => {})     // employees have no switch
+    if (await pick.count()) {
+      if ((await pick.getAttribute('aria-pressed')) !== 'true') await pick.click()
+      await expect(pick).toHaveAttribute('aria-pressed', 'true')
+    }
+  }
+  const closed = menu.locator('[data-testid^="nav-group-"][aria-expanded="false"]')
+  for (let n = 0; n < 20 && await closed.count(); n++) await closed.first().click()
+  await expect(closed).toHaveCount(0)
+  return menu
+}
+
+/** The menu under the person's name (My Profile, Sign-in Security, Leaving the Company, Change password...). */
+export async function openProfileMenu(page) {
+  const menu = await showSidebar(page)
+  await menu.getByTestId('profile-menu-button').click()
+  const list = page.getByTestId('profile-menu')
+  await expect(list).toBeVisible()
+  return list
+}
+
 // 28 O: a small drawn signature for API accepts, and drawing one on the pad in the page
 export const SIGNATURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAUCAYAAADRA14pAAAAuElEQVR42u2XwQ2AIAxFKQt4dAf3n8UdPDqBnkgIEqDw25LIv5hoUv7jN011bmmpWdt+PPFzRnkp2FmgUx+ELpjqvk6aATT48JKwVknnzgzvCAkabjH3XSPpmq8u4FYYTehSF6VnEvL2LKC5vgiZqiZ0TwBV4N6iUnW47csClkgG3Sk9vkgyDRQ00hNZTNaRST/qiTRS5UKj2reYcHyI1jrI2cJQnj4trb37au/iJou99qBc/9J/0gv/upfGQ7sM7QAAAABJRU5ErkJggg=='
 /** 48 A5: the signed-in HR person as an authorised signatory of the joiner's company. */

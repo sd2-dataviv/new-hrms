@@ -70,8 +70,14 @@ baseline() {
 }
 
 run_tests() {
-  until mkdir "$LOCK" 2>/dev/null; do echo "another run holds $LOCK; waiting"; sleep 10; done
-  trap 'rmdir "$LOCK"' EXIT
+  until mkdir "$LOCK" 2>/dev/null; do
+    # a run that was killed leaves its lock behind: take it over once its process is gone
+    holder=$(cat "$LOCK/pid" 2>/dev/null)
+    if [[ -n $holder ]] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
+    echo "another run holds $LOCK; waiting"; sleep 10
+  done
+  echo $$ > "$LOCK/pid"
+  trap 'rm -rf "$LOCK"' EXIT
   curl -sf -o /dev/null "http://127.0.0.1:$E2E_API_PORT/api/health" || up
   local project=(--project=desktop)
   for a in "$@"; do [[ $a == --project* ]] && project=(); done

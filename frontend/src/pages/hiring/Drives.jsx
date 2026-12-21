@@ -89,7 +89,7 @@ export function DriveDialog({ drive, onClose, onSaved }) {
         <fieldset>
           <legend className="label">Vacancies</legend>
           {!v.location_id ? <p className="text-sm text-slate-500">Pick the site first.</p> : choices.length === 0 ? <p className="text-sm text-slate-500">No open vacancies in this site's company.</p> : (
-            <ul className="grid gap-1 sm:grid-cols-2 max-h-48 overflow-y-auto scroll-thin" data-testid="drive-vacancies">
+            <ul className="relative grid gap-1 sm:grid-cols-2 max-h-48 overflow-y-auto scroll-thin" data-testid="drive-vacancies">
               {choices.map((x) => (
                 <li key={x.id}>
                   <label className="flex items-center gap-2 rounded-md border border-slate-200 px-2.5 min-h-10 text-sm cursor-pointer">

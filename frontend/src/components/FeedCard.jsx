@@ -12,9 +12,9 @@ export default function FeedCard() {
   const q = useQuery({ queryKey: ['feed-card'], queryFn: () => api.get('/api/feed', { params: { limit: 3 } }).then((r) => r.data) })
   const items = (q.data?.items || []).slice(0, 3)
   return (
-    <section className="card p-4 space-y-3" data-testid="feed-card" aria-labelledby="feed-card-title">
+    <section className="card p-5 space-y-3" data-testid="feed-card" aria-labelledby="feed-card-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="feed-card-title" className="font-semibold text-slate-900 flex items-center gap-2">
+        <h2 id="feed-card-title" className="text-sm font-semibold text-slate-900 flex items-center gap-2">
           <Newspaper size={16} className="text-brand-600" aria-hidden="true" /> Company Feed
         </h2>
         <Link to="/feed" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="feed-card-open">
@@ -31,7 +31,7 @@ export default function FeedCard() {
         <ul className="divide-y divide-slate-100">
           {items.map((it) => (
             <li key={it.key} data-testid={`feed-card-${it.key}`}>
-              <Link to={it.source === 'post' ? `/feed?post=${it.id}` : '/feed'} className="block py-2 min-h-11 hover:bg-slate-50 rounded-lg px-1">
+              <Link to={it.source === 'post' ? `/feed?post=${it.id}` : '/feed'} className="block py-2.5 min-h-11 hover:bg-slate-50 rounded-lg -mx-2 px-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <KindBadge kind={it.kind} />
                   {it.pinned && <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700"><Pin size={11} aria-hidden="true" /> Pinned</span>}

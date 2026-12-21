@@ -1,7 +1,7 @@
 // Phase 15 C smoke: OKRs, Feedback and 1:1s open without errors. A worker on a 390px phone creates a personal
 // objective aligned to a company one, with 2 key results, and checks in; the manager sees it on the team tab.
 // Someone gives praise and it shows in the feed. A 1:1 with a private note: the report never sees the note.
-import { test, expect, apiAs, apiLogin } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, openMenu, openProfileMenu } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const PRIVATE = `Ready for shift lead ${TAG}`
@@ -164,7 +164,11 @@ test('a 1:1 with a private note: the report never sees it', async ({ browser, pa
 test('round 3: a 1:1 is cancelled only with a reason; the manager reads it and marks it read in one click', async ({ page, loginAs }) => {
   expect((await workerApi.post(`/api/one-on-ones/${nextId}/cancel`, { data: {} })).status()).toBe(422)
   await loginAs(worker.creds, `/one-on-ones/${nextId}`)
-  await expect(page.getByRole('link', { name: 'Exits' })).toHaveAttribute('href', '/my-exit')   // an employee resigns from the menu
+  await expect((await openMenu(page)).getByRole('link', { name: 'Exits', exact: true })).toHaveCount(0)
+  await openProfileMenu(page)                                                  // an employee resigns from the profile menu
+  await expect(page.getByTestId('sidebar-leaving-link')).toHaveAttribute('href', '/my-exit')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('profile-menu')).toHaveCount(0)
   await page.getByTestId('o3-cancel').click()
   await page.getByTestId('o3-cancel-yes').click()
   await expect(page.locator('#o3-cancel-reason-error')).toContainText('Say why')
@@ -176,7 +180,8 @@ test('round 3: a 1:1 is cancelled only with a reason; the manager reads it and m
   await expect(page.getByTestId('o3-cancelled')).toContainText(`On leave that week ${TAG}`)
 
   await loginAs(boss.creds, '/dashboard')
-  await expect(page.getByRole('link', { name: 'Exits' })).toHaveAttribute('href', '/exits')     // a manager: the team's exits
+  const menu = await openMenu(page, { space: 'manage' })                       // a manager: the team's exits, Manage › People
+  await expect(menu.getByRole('link', { name: 'Exits', exact: true })).toHaveAttribute('href', '/exits')
   const bell = page.getByRole('button', { name: /^Notifications, \d+ unread/ }).first()
   await bell.click()
   await expect(page.getByText(`Reason: On leave that week ${TAG}`).first()).toBeVisible()

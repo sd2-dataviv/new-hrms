@@ -7,6 +7,7 @@ let admin, bob, carol, goal, boards
 const now = new Date()
 const last = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 const LAST = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`
+const TITLE = 'Cut rework on line 2'
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
@@ -15,12 +16,16 @@ test.beforeAll(async () => {
   await admin.post('/api/leaderboards/starters')
   boards = await (await admin.get('/api/leaderboards')).json()
   const me = await (await bob.get('/api/auth/me')).json()
-  const r = await admin.post('/api/goals', { data: { employee_id: me.id, title: 'Cut rework on line 2', category: 'kpi', target_value: 100, unit: '%' } })
+  // an earlier run's goal would pull Bob's score down
+  const old = (await (await admin.get(`/api/goals?employee_id=${me.id}&status=active`)).json()).goals
+  for (const g of old.filter((g) => g.title === TITLE)) await admin.put(`/api/goals/${g.id}`, { data: { status: 'cancelled' } })
+  const r = await admin.post('/api/goals', { data: { employee_id: me.id, title: TITLE, category: 'kpi', target_value: 100, unit: '%' } })
   expect(r.status()).toBe(201)
   goal = await r.json()
 })
 
 test.afterAll(async () => {
+  if (goal) await admin.put(`/api/goals/${goal.id}`, { data: { status: 'cancelled' } })
   await admin.dispose()
   await bob.dispose()
   await carol.dispose()
@@ -60,9 +65,13 @@ test('an update with a comment reaches the manager; My Rank shows the goal board
   await expect(mine).toContainText('35% done')
 
   await page.goto('/')
-  const rank = page.getByTestId(`my-rank-${byStarter('goal_achievers').id}`)
+  const board = byStarter('goal_achievers')
+  const rank = page.getByTestId(`my-rank-${board.id}`)
   await expect(rank).toContainText('Goal Achievers')
-  await expect(rank).toContainText(/Rank 1 of \d+/)
+  // the place the server gives Bob (other people's goals on this database decide if it is the first)
+  const said = (await (await bob.get('/api/leaderboards/me')).json()).find((b) => b.id === board.id)
+  expect(said.me.rank).toBeGreaterThanOrEqual(1)
+  await expect(rank).toContainText(`Rank ${said.me.rank} of ${said.me.of}`)
 
   const feed = await (await carol.get('/api/kpi-updates')).json()
   expect(feed.items.some((u) => u.comment === 'New fixture on station 3')).toBeTruthy()

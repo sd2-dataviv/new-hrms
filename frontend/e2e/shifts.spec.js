@@ -1,5 +1,5 @@
 // Phase 1: shifts, attendance policies and the roster.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, openMenu } from './fixtures.js'
 
 const today = () => new Date().toLocaleDateString('en-CA')    // YYYY-MM-DD, the browser's local day
 const unique = (p) => `${p} ${Math.random().toString(36).slice(2, 7)}`
@@ -105,6 +105,7 @@ test.describe('HR Head', () => {
 test.describe('Employee', () => {
   test('has no Shifts page', async ({ page, loginAs }) => {
     await loginAs('bob')
+    await openMenu(page)
     await expect(page.getByRole('link', { name: 'Shifts' })).toHaveCount(0)
     await page.goto('/shifts')
     await expect(page).toHaveURL(/\/dashboard/)

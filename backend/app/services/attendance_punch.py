@@ -358,7 +358,8 @@ def punch_view(p: AttendancePunch) -> dict:
         # Phase 7 A: which camera / machine (device_id holds its name), and a face picture kept as proof
         "camera_id": p.camera_id,
         "biometric_id": p.biometric_id,
-        "device": p.device_id if (p.camera_id or p.biometric_id) else None,
+        # a camera punch from before its camera was added here still names the model's camera
+        "device": p.device_id if (p.camera_id or p.biometric_id or p.source == "camera") else None,
         "has_photo": bool(p.photo_path),
         "outcome": p.outcome,           # check_in / check_out / lunch / present / break_*; null = older punch
     }

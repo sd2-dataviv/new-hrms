@@ -93,7 +93,7 @@ def save(db: Session, emp: Employee, data: bytes) -> Employee:
     jpeg = clean(data)
     os.makedirs(PHOTO_DIR, exist_ok=True)
     stored = f"p{emp.id}-{secrets.token_hex(8)}.jpg"
-    filestore.write(os.path.join(PHOTO_DIR, stored), jpeg)
+    filestore.write(os.path.join(PHOTO_DIR, stored), jpeg, scan=False)
     old = emp.photo_path
     emp.photo_path, emp.photo_at = stored, datetime.utcnow()
     db.commit()

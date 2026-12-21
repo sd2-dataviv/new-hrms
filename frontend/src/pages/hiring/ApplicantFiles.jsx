@@ -98,12 +98,12 @@ export default function ApplicantFiles({ applicant, hr }) {
             : error ? <p className="p-4 text-sm text-red-700" role="alert">{error}</p>
               : isPdf && url ? <iframe src={url} title={`Resume of ${applicant.name}`} className="w-full h-[70vh] bg-white" />
                 : isImg && url ? <img src={url} alt={`Resume of ${applicant.name}`} className="max-h-[70vh] mx-auto" />
-                  : applicant.resume_text ? <pre className="p-3 text-xs whitespace-pre-wrap max-h-[70vh] overflow-auto font-sans text-slate-700">{applicant.resume_text}</pre>
+                  : applicant.resume_text ? <pre className="relative p-3 text-xs whitespace-pre-wrap max-h-[70vh] overflow-auto font-sans text-slate-700">{applicant.resume_text}</pre>
                     : <p className="p-4 text-sm text-slate-500">No preview for this file: download it.</p>}
           {applicant.parsed?.ocr && applicant.parsed?.file_id === file.id && applicant.resume_text && (
             <details className="border-t border-slate-200 bg-white" data-testid="applicant-ocr-text">
               <summary className="px-3 py-1.5 text-xs text-slate-600 cursor-pointer">Text the AI read from this {isPdf ? 'scan' : 'photo'} ({applicant.parsed.ocr.model}, {applicant.parsed.ocr.pages} page{applicant.parsed.ocr.pages === 1 ? '' : 's'})</summary>
-              <pre dir="auto" className="p-3 text-xs whitespace-pre-wrap max-h-[50vh] overflow-auto font-sans text-slate-700">{applicant.resume_text}</pre>
+              <pre dir="auto" className="relative p-3 text-xs whitespace-pre-wrap max-h-[50vh] overflow-auto font-sans text-slate-700">{applicant.resume_text}</pre>
             </details>
           )}
         </div>

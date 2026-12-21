@@ -165,7 +165,7 @@ export default function DocumentCard({ doc }) {
 
       {/* ── Full-screen modal ── */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col" style={{ background: '#e5e7eb' }} role="dialog" aria-modal="true" aria-label={DOC_LABELS[doc.doc_type] || doc.doc_type}>
+        <div className="fixed inset-0 z-50 flex flex-col" style={{ background: 'rgb(var(--slate-200))' }} role="dialog" aria-modal="true" aria-label={DOC_LABELS[doc.doc_type] || doc.doc_type}>
 
           {/* Toolbar */}
           <div className="bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-sm">
@@ -250,7 +250,7 @@ export default function DocumentCard({ doc }) {
           <div className="flex-1 overflow-auto py-4 sm:py-10 px-2 sm:px-4">
             {loading ? (
               <div className="flex flex-col items-center justify-center h-full gap-3 text-slate-400">
-                <Loader2 size={30} className="animate-spin text-brand-400" />
+                <Loader2 size={30} className="animate-spin text-brand-600" aria-hidden="true" />
                 <p className="text-sm">Loading the document…</p>
               </div>
             ) : (
@@ -286,7 +286,7 @@ export default function DocumentCard({ doc }) {
                       minHeight: '297mm',
                       padding: '20mm 22mm',
                       boxSizing: 'border-box',
-                      caretColor: '#1e44c0',
+                      caretColor: 'rgb(var(--brand-700))',
                     }}
                   />
                 )}

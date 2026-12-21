@@ -515,7 +515,7 @@ function AddPeople({ run, onChanged }) {
           {emps.isLoading ? <LoadingSpinner /> : emps.isError ? (
             <LoadError compact error={emps.error} onRetry={emps.refetch} retrying={emps.isFetching} fallback="Could not load the employees" />
           ) : (
-            <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100" role="group" aria-label="Pick people" data-testid="offcycle-pick">
+            <div className="relative max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100" role="group" aria-label="Pick people" data-testid="offcycle-pick">
               {!shown.length && <p className="p-3 text-sm text-slate-400">No one to add{search ? ' for this search' : ''}.</p>}
               {shown.map((e) => (
                 <label key={e.id} className="flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer hover:bg-slate-50">

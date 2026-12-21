@@ -75,7 +75,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
       {d.messages.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-slate-500 mb-1 flex items-center gap-1"><MessageSquare size={12} aria-hidden="true" /> Conversation (latest {d.messages.length})</p>
-          <ol className="space-y-1 max-h-64 overflow-y-auto scroll-thin text-sm" tabIndex={0} aria-label="Conversation">
+          <ol className="relative space-y-1 max-h-64 overflow-y-auto scroll-thin text-sm" tabIndex={0} aria-label="Conversation">
             {d.messages.map((m) => (
               <li key={m.id} className={`rounded-md px-2.5 py-1.5 ${m.author === 'candidate' ? 'bg-white border border-slate-200' : m.channel === 'note' ? 'bg-amber-50' : 'bg-brand-50'}`}>
                 <span className="text-xs text-slate-500">{m.author}{m.channel ? ` · ${m.channel}` : ''} · {fmtWhen(m.created_at)}</span>

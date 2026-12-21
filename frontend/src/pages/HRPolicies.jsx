@@ -228,7 +228,7 @@ function PickList({ id, label, rows, value, onChange, disabled }) {
           onChange={(e) => setFind(e.target.value)} aria-label={`Find ${label.toLowerCase()}`} disabled={disabled} />
       )}
       {!rows.length ? <p className="text-xs text-slate-500">None set up.</p> : (
-        <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+        <div className="relative max-h-40 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
           {shown.map((r) => (
             <label key={r.id} className="flex items-center gap-2.5 px-3 py-2 min-h-11 sm:min-h-0 text-sm cursor-pointer hover:bg-slate-50">
               <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand-600 shrink-0" checked={value.includes(r.id)}
@@ -447,7 +447,7 @@ function AckPanel({ policy }) {
           <ChevronDown size={14} className="transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
         {pending.length ? (
-          <ul className="mt-1 max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-md bg-white border border-slate-100" data-testid={`pol-pending-${policy.id}`}>
+          <ul className="relative mt-1 max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-md bg-white border border-slate-100" data-testid={`pol-pending-${policy.id}`}>
             {pending.map((e) => (
               <li key={e.id} className="px-3 py-2 text-sm flex flex-wrap gap-x-2">
                 <Link to={`/employees/${e.id}`} className="text-brand-700 hover:underline break-words">{e.name}</Link>
@@ -464,7 +464,7 @@ function AckPanel({ policy }) {
           <ChevronDown size={14} className="transition-transform group-open:rotate-180" aria-hidden="true" />
         </summary>
         {done.length ? (
-          <ul className="mt-1 max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-md bg-white border border-slate-100" data-testid={`pol-done-${policy.id}`}>
+          <ul className="relative mt-1 max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-md bg-white border border-slate-100" data-testid={`pol-done-${policy.id}`}>
             {done.map((e) => (
               <li key={e.id} className="px-3 py-2 text-sm flex flex-wrap justify-between gap-x-2">
                 <span className="break-words">{e.name}</span><span className="text-xs text-slate-500 self-center">{fmtWhen(e.at)}</span>

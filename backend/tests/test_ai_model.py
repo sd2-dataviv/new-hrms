@@ -143,6 +143,22 @@ def test_list_is_cached_for_a_minute(server):
     assert len(server.calls) == 2
 
 
+def test_a_server_that_is_down_is_not_asked_again_at_once(server, monkeypatch):
+    """Plan G: every page asks whether the AI is there."""
+    server.status = None
+    for _ in range(3):
+        with pytest.raises(ai_model.AIUnavailable, match="Can't reach the AI server"):
+            ai_model.list_models(SERVER)
+    assert len(server.calls) == 1
+    with pytest.raises(ai_model.AIUnavailable):
+        ai_model.list_models(SERVER, force=True)                    # HR's Check button asks again
+    assert len(server.calls) == 2
+    server.status = 200
+    clock = ai_model.time.monotonic()
+    monkeypatch.setattr(ai_model.time, "monotonic", lambda: clock + ai_model.DOWN_SECONDS + 1)
+    assert ai_model.list_models(SERVER) and len(server.calls) == 3    # and again once the wait is over
+
+
 @pytest.mark.parametrize("status, text", [
     (None, "Can't reach the AI server"),
     (401, "refused the API key"),

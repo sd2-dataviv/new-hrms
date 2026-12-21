@@ -189,7 +189,7 @@ function ValueInput({ f, flt, onChange, cat, id, err }) {
       return (
         <fieldset className="min-w-0" {...describe}>
           <legend className="sr-only">Values</legend>
-          <div className="max-h-40 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3">
+          <div className="relative max-h-40 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3">
             {f.options.map((o, i) => (
               <label key={o} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
                 <input type="checkbox" className="h-4 w-4 shrink-0" id={i === 0 ? id : undefined} checked={set.has(o)}
@@ -455,7 +455,7 @@ function SharePanel({ report }) {
         <input id="rb-share-q" className="input" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {targets.isLoading ? <LoadingSpinner size="sm" /> : targets.error ? <LoadError error={targets.error} onRetry={targets.refetch} compact /> : (
-        <div className="max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1" data-testid="rb-share-list">
+        <div className="relative max-h-48 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1" data-testid="rb-share-list">
           {list.length === 0 && <EmptyState compact title="No One Matches" text={q ? 'Try another name.' : 'There are no HR users or managers to share with yet.'} />}
           {list.map((p) => (
             <label key={p.id} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
@@ -554,7 +554,7 @@ function SchedulePanel({ report }) {
         <fieldset className="min-w-0" data-testid="rb-sched-people">
           <legend className="label">Tell in the app <span className="font-normal text-slate-400">(people it is shared with)</span></legend>
           {canTell.length === 0 ? <p className="text-xs text-slate-500">Share the report first to pick people.</p> : (
-            <div className="max-h-40 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1">
+            <div className="relative max-h-40 overflow-y-auto scroll-thin rounded-lg border border-slate-200 p-2 space-y-1">
               {canTell.map((p) => (
                 <label key={p.id} className="flex items-center gap-2 text-sm min-h-9 min-w-0">
                   <input type="checkbox" className="h-4 w-4 shrink-0" checked={people.includes(p.id)} data-testid={`rb-sched-person-${p.id}`}

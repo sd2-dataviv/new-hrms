@@ -122,7 +122,7 @@ test('an approved leave cancelled before it starts gives the days back to the ba
   await boss.dispose()
 
   await signIn(page, P.staff.creds, '/leaves')
-  const card = page.locator('div.rounded-xl').filter({ hasText: 'Casual Leave' })
+  const card = page.locator('div[data-testid^="leave-balance-"]').filter({ hasText: 'Casual Leave' })
   await expect(card).toContainText(`Used: ${before + 2}`)
   await page.getByRole('button', { name: 'My History' }).click()
   const btn = page.getByTestId(`leave-cancel-${lv.id}`)

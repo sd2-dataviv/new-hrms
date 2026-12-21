@@ -136,7 +136,7 @@ export default function PipelineBoard({ vacancyId, hr }) {
                 <h4 className="flex items-center justify-between px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
                   {STAGE_LABEL[s]} <span className="rounded-full bg-white px-2 py-0.5 tabular-nums text-slate-700">{counts[s] || 0}</span>
                 </h4>
-                <ul className="space-y-2 max-h-[65vh] overflow-y-auto scroll-thin">
+                <ul className="relative space-y-2 max-h-[65vh] overflow-y-auto scroll-thin">
                   {(stages[s] || []).map((c) => <Card key={c.id} c={c} hr={hr} onMove={setMoving} vacancyId={vacancyId} />)}
                   {!(stages[s] || []).length && <li className="text-xs text-slate-400 px-1 py-3 text-center">None</li>}
                 </ul>

@@ -84,7 +84,7 @@ function Spark({ months, values, m }) {
   return (
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-11" onMouseMove={move} onMouseLeave={() => setHover(null)} aria-hidden="true">
-        {m.target != null && <line x1={P} x2={W - P} y1={y(m.target)} y2={y(m.target)} stroke="#94a3b8" strokeDasharray="3 3" strokeWidth="1" />}
+        {m.target != null && <line x1={P} x2={W - P} y1={y(m.target)} y2={y(m.target)} className="stroke-slate-400/60" strokeDasharray="3 3" strokeWidth="1" />}
         {segs.map((s, i) => (s.length > 1
           ? <polyline key={i} points={s.map((p) => p.join(',')).join(' ')} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-brand-600" />
           : <circle key={i} cx={s[0][0]} cy={s[0][1]} r="2.5" className="fill-brand-600" />))}
@@ -202,7 +202,7 @@ function TargetsForm({ data, onClose }) {
   return (
         <form className="space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); save.mutate({ desktop: f.desktop, targets: Object.fromEntries(Object.entries(f.targets).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)])) }) }}>
           <p className="text-sm text-slate-600">A team worse than its target two months running goes to HR's and the manager's Inbox. Leave a box empty for no target.</p>
-          <div className="grid gap-3 sm:grid-cols-2 max-h-[50dvh] overflow-y-auto pe-1">
+          <div className="relative grid gap-3 sm:grid-cols-2 max-h-[50dvh] overflow-y-auto pe-1">
             {data.measures.filter((m) => m.better).map((m) => (
               <label key={m.key} className="block">
                 <span className="block text-xs font-medium text-slate-600 mb-1">{m.label}{m.unit ? ` (${m.unit})` : ''} · {m.better === 'up' ? 'at least' : 'at most'}</span>

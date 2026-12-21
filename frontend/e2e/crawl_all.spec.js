@@ -1,13 +1,16 @@
 // QA crawl (checklist 10-15): every route in App.jsx x roles x desktop/phone; findings go to CRAWL_REPORT as JSON lines.
 // Report mode by default; CRAWL_STRICT=1 fails on 5xx, page errors and blank pages.
-// Filters: CRAWL_ROLES=admin,carol  CRAWL_VPS=phone  CRAWL_ROUTES=<regex on the route pattern>  CRAWL_PARTS=2
+// Filters: CRAWL_ROLES=admin,carol  CRAWL_VPS=phone  CRAWL_ROUTES=<regex on the route pattern>  CRAWL_PARTS=2  CRAWL_QUICK=1
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { devices } from '@playwright/test'
 import { test, expect, apiAs, apiLogin } from './fixtures.js'
 
-const OUT = process.env.CRAWL_REPORT || 'C:/Users/Abhishek/AppData/Local/Temp/claude/s/799253603862/scratchpad/crawl_report.jsonl'
+const OUT = process.env.CRAWL_REPORT || path.join(os.tmpdir(), 'hrms-crawl_report.jsonl')
 const STRICT = process.env.CRAWL_STRICT === '1'
+const QUICK = process.env.CRAWL_QUICK === '1'   // pages only: no axe, no Add dialogs
 const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean)
 const ROLES = list(process.env.CRAWL_ROLES).length ? list(process.env.CRAWL_ROLES) : ['public', 'admin', 'carol', 'alice']
 const VP_NAMES = list(process.env.CRAWL_VPS).length ? list(process.env.CRAWL_VPS) : ['desktop', 'phone']
@@ -272,9 +275,43 @@ function scanPage({ keys, prefixes }) {
     culprits = over.filter((el) => !over.some((o) => o !== el && el.contains(o))).slice(0, 4)
       .map((el) => `${desc(el)} (right ${Math.round(el.getBoundingClientRect().right)}px)`)
   }
+  // empty space below the app: something (often absolute or screen-reader text) reaches past the shell's bottom
+  const shell = document.querySelector('[data-testid="app-shell"]')
+  let tall = null
+  if (shell) {
+    const sh = document.documentElement.scrollHeight
+    const y = window.scrollY
+    const bottom = shell.getBoundingClientRect().bottom + y
+    if (sh > bottom + 1) {
+      // no box clips it: a scroll box clips an absolute element only from its containing block up
+      const escapes = (el) => {
+        const pos = getComputedStyle(el).position
+        if (pos === 'fixed') return false
+        let seek = pos === 'absolute'
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          const cs = getComputedStyle(p)
+          if (cs.position === 'fixed') return false
+          if (seek) { if (cs.position === 'static' && cs.transform === 'none') continue; seek = false }
+          if (cs.overflowY !== 'visible') return false
+          if (cs.position === 'absolute') seek = true
+        }
+        return true
+      }
+      const under = []
+      for (const el of document.querySelectorAll('body *')) {
+        const r = el.getBoundingClientRect()
+        if ((!r.width && !r.height) || r.bottom + y <= bottom + 1) continue
+        if (escapes(el)) under.push(el)
+        if (under.length > 300) break
+      }
+      tall = { scrollHeight: sh, shellBottom: Math.round(bottom),
+        culprits: under.filter((el) => !under.some((o) => o !== el && el.contains(o))).slice(0, 4)
+          .map((el) => `${desc(el)} (bottom ${Math.round(el.getBoundingClientRect().bottom + y)}px)`) }
+    }
+  }
   return {
     hasMain: !!main, textLen: pageText.length, pageText: pageText.slice(0, 300), bad, raw: [...raw].slice(0, 20), title,
-    spinner, alerts, crash, sideways: sw > iw + 1 ? { scrollWidth: sw, innerWidth: iw, culprits } : null,
+    spinner, alerts, crash, sideways: sw > iw + 1 ? { scrollWidth: sw, innerWidth: iw, culprits } : null, tall,
   }
 }
 
@@ -527,12 +564,13 @@ async function visit(page, st, v) {
     for (const x of s.raw) add('raw-key', { key: x })
     for (const x of s.title) if (!(v.pattern.includes(':') && x.where === 'h1')) add('title-case', x)
     if (s.sideways) add('sideways', s.sideways)
+    if (s.tall) add('tall', s.tall)
     if (v.probe) {
       const detail = b.gets.filter((g) => /\/\d+(\/|\?|$)|\/[A-Z]+-\d/.test(g.url))
       add('idor-probe', { detail, text: s.pageText.slice(0, 200), message_shown: s.alerts.length > 0 || ALLOW_MSG.test(s.pageText) })
     }
   }
-  if (st.vp === 'desktop' && !s.error) {
+  if (st.vp === 'desktop' && !s.error && !QUICK) {
     try {
       const r = await new AxeBuilder({ page }).withTags(AXE_TAGS).options({ resultTypes: ['violations'] }).analyze()
       for (const x of r.violations.filter((y) => ['serious', 'critical'].includes(y.impact))) {
@@ -541,7 +579,7 @@ async function visit(page, st, v) {
       }
     } catch (e) { add('crawler-error', { step: 'axe', error: firstLine(e) }) }
   }
-  if (!s.error && !s.crash && s.textLen >= 2) {
+  if (!s.error && !s.crash && s.textLen >= 2 && !QUICK) {
     try { await addDialog(page, st, add) } catch (e) { add('crawler-error', { step: 'dialog', error: firstLine(e) }) }
   }
   report({ kind: 'visit', ...base, final, ms, idle, status: 'ok', note: v.note, probe: v.probe || undefined })

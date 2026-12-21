@@ -150,6 +150,9 @@ class HRClient:
     async def get_payroll_record(self, access_token: str, record_id: int):
         return await self._request("GET", f"/payroll/record/{record_id}", access_token)
 
+    async def my_payslips(self, access_token: str, params: dict | None = None):
+        return await self._request("GET", "/payroll/me", access_token, params=params)
+
     # --------------------------------------------- analytics (org-wide) --
 
     async def get_dashboard(self, access_token: str):
@@ -348,6 +351,11 @@ class HRClient:
 
     async def headcount_plan(self, access_token: str, params: dict | None = None):
         return await self._request("GET", "/manpower/current", access_token, params=params)
+
+    # ------------------------------------------------------------ the app map --  (51)
+
+    async def app_pages(self, access_token: str, params: dict | None = None):
+        return await self._request("GET", "/app/pages", access_token, params=params)
 
 
 client = HRClient()

@@ -45,7 +45,7 @@ from app.models.org import (
     LegalEntity,
 )
 from app.models.shift import Shift
-from app.services import india_compliance, office_mode, org_scope
+from app.services import company_kind, india_compliance, office_mode, org_scope
 from app.services.audit_service import log_action
 from app.services.shift_service import default_shift
 
@@ -84,6 +84,19 @@ class EntityFields(BaseModel):
     pay_mode: Optional[Literal["attendance", "fixed"]] = None
     go_live: Optional[date] = None
     needs_check_pay: Optional[Literal["paid", "unpaid"]] = None    # 47 A
+    # 50 E: the system root's only (HR gets a 403); see services/company_kind.py
+    kind: Optional[str] = None
+    modules_off: Optional[list[str]] = Field(None, max_length=50)
+
+    @field_validator("kind")
+    @classmethod
+    def valid_kind(cls, v):
+        return company_kind.check_kind(v)
+
+    @field_validator("modules_off")
+    @classmethod
+    def valid_modules(cls, v):
+        return company_kind.check_modules(v)
 
     @field_validator("rules")
     @classmethod
@@ -92,7 +105,7 @@ class EntityFields(BaseModel):
             return v
         out = {}
         for k, val in v.items():
-            if k in office_mode.RULE_KEYS:                 # 45: sent as pay_mode / go_live, not here
+            if k in office_mode.RULE_KEYS or k in company_kind.RULE_KEYS:   # 45 / 50 E: sent on their own
                 continue
             if k not in ALL_RULE_DEFAULTS:
                 raise ValueError(f"Unknown rule {k}")
@@ -334,11 +347,13 @@ def _entity_view(e: LegalEntity) -> dict:
             "country_name": COUNTRIES.get(e.country, {}).get("name", e.country), "currency": e.currency,
             "timezone": e.timezone, "weekend_days": e.weekend_days or [], "payroll_pack": e.payroll_pack,
             "registration": e.registration or {}, "address": e.address, "is_default": e.is_default,
-            "rules": {k: v for k, v in india_compliance.rules_of(e).items() if k not in office_mode.RULE_KEYS},
+            "rules": {k: v for k, v in india_compliance.rules_of(e).items()
+                      if k not in office_mode.RULE_KEYS and k not in company_kind.RULE_KEYS},
             "factory": bool((e.rules or {}).get("factory")) and e.payroll_pack == "india",
             "is_active": e.is_active, "version": version_of(e),
             "pay_mode": office_mode.pay_mode_of(e), "go_live": office_mode.go_live_iso(e),
             "needs_check_pay": office_mode.needs_check_pay_of(e),
+            "kind": company_kind.kind_of(e), "modules_off": company_kind.off_of(e),
             "divisions": [{"id": d.id, "name": d.name, "code": d.code, "is_active": d.is_active,
                            "version": version_of(d)} for d in e.divisions]}
 
@@ -392,7 +407,8 @@ def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
                     currency=payload.currency or pack["currency"], timezone=payload.timezone or pack["timezone"],
                     weekend_days=payload.weekend_days if payload.weekend_days is not None else pack["weekend"],
                     payroll_pack=pack["pack"], registration=payload.registration or {}, address=payload.address,
-                    rules={**(payload.rules or {}), **office_mode.settings_in(payload)})
+                    rules={**(payload.rules or {}), **office_mode.settings_in(payload),
+                           **company_kind.settings_in(payload)})
     db.add(e)
     db.flush()
     # Its own default shift: the company default's hours, the entity's weekend
@@ -407,13 +423,20 @@ def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
                      ot_round_minutes=base.ot_round_minutes or 0, weekly_offs=list(e.weekend_days),
                      is_default=True, is_active=True, entity_id=e.id))
     db.commit()
+    company_kind.forget()
     db.refresh(e)
     return e
+
+
+def _no_kind(payload: EntityFields) -> None:
+    if company_kind.sent(payload):                        # 50 E: the System Console's
+        raise HTTPException(403, company_kind.ONLY_ROOT)
 
 
 @router.post("/entities", status_code=201)
 def add_entity(payload: EntityIn, request: Request, db: Session = Depends(get_db),
                current_user: Employee = Depends(require_group_hr)):
+    _no_kind(payload)
     e = make_entity(db, payload)
     log_action(db, "entity_created", current_user.id, {"name": e.name, "country": e.country, "currency": e.currency},
                request=request, resource_type="legal_entity", resource_id=e.id)
@@ -458,6 +481,7 @@ def update_entity(entity_id: int, payload: EntityUpdate, request: Request, db: S
                   current_user: Employee = Depends(require_admin),
                   if_match: Optional[str] = Header(None, alias="If-Match")):
     e = _entity_or_404(db, entity_id)
+    _no_kind(payload)
     _ensure_may_edit(db, current_user, e, payload)
     check_version(e, if_match, f"The entity {e.name}")
     changes = change_entity(db, e, payload)
@@ -479,8 +503,9 @@ def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
         changes.pop("name", None)
     elif changes["name"].lower() != (e.name or "").lower():
         _entity_name_free(db, changes["name"], e.id)
-    office = office_mode.settings_in(payload)              # 45 D / E: kept in rules
-    changes.pop("pay_mode", None), changes.pop("go_live", None), changes.pop("needs_check_pay", None)
+    office = {**office_mode.settings_in(payload), **company_kind.settings_in(payload)}   # 45 D / E, 50 E: in rules
+    for k in (*office_mode.RULE_KEYS, *company_kind.RULE_KEYS):
+        changes.pop(k, None)
     if office:
         changes["rules"] = {**(changes.get("rules") or {}), **office}
     old_weekend = list(e.weekend_days or [])
@@ -496,6 +521,7 @@ def change_entity(db: Session, e: LegalEntity, payload: EntityUpdate) -> dict:
         changes[k] = v
     office_mode.forget(db)
     db.commit()
+    company_kind.forget()
     db.refresh(e)
     return changes
 

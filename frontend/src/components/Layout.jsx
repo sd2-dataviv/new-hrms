@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import ErrorBoundary from './ErrorBoundary'
 import LoadingSpinner from './LoadingSpinner'
 import OfflineBanner from './OfflineBanner'
 import { Menu, LogOut } from 'lucide-react'
-import Sidebar, { navGroups, initials } from './Sidebar'
+import Sidebar, { itemForPath, initials } from './Sidebar'
 import NotificationBell from './NotificationBell'
 import LivePunchAlerts, { LivePunchToggle } from './LivePunchAlerts'   // 2026-11-24
 import CommandPalette from './CommandPalette'
@@ -25,6 +25,10 @@ import { FieldTracker } from './fieldCommon'  // 34 I1: location while on duty, 
 import { isNative } from '../native'   // 34 E2
 import RoleForPage from './RoleForPage'   // 28 K
 import UserPhoto from './UserPhoto'
+import ModuleGate, { ModuleOn } from './ModuleOff'   // 50 E: a feature off for the company
+import AiProvider from './ai/AiProvider'   // plan G: AI help on pages (one chat above the pages)
+import AskAiButton from './ai/AskAiButton'
+import AiPanel from './ai/AiPanel'
 
 const titleFor = (pathname) => {
   if (pathname === '/employees/import') return 'Bulk Import'
@@ -39,11 +43,7 @@ const titleFor = (pathname) => {
   if (pathname === '/documents/check') return 'Check Documents'   // HR (not "Documents", the letters page)
   if (pathname.startsWith('/policies/')) return 'HR Policies'     // one policy to read
   if (pathname === '/asset-register' || pathname.startsWith('/asset-register/')) return 'Assets'   // the register and one asset
-  for (const g of navGroups) {
-    const hit = g.items.find((i) => pathname === i.to || pathname.startsWith(`${i.to}/`))
-    if (hit) return hit.label
-  }
-  return ''
+  return itemForPath(pathname)?.label || ''
 }
 
 // The translation key of the page's name: a special page's own, else its menu item's (not the first path part:
@@ -57,16 +57,19 @@ const keyFor = (pathname) => {
   if (pathname.startsWith('/privacy/admin')) return 'nav.privacy/admin'
   if (pathname === '/documents/check') return 'nav.documents/check'
   if (pathname.startsWith('/policies/')) return 'nav.hr-policies'
-  for (const g of navGroups) {
-    const hit = g.items.find((i) => pathname === i.to || pathname.startsWith(`${i.to}/`))
-    if (hit) return `nav.${hit.key || hit.to.slice(1)}`
-  }
+  const hit = itemForPath(pathname)
+  if (hit) return `nav.${hit.key || hit.to.split('?')[0].slice(1)}`
   return `nav.${pathname.split('/')[1] || 'dashboard'}`
 }
+
+// Chat pages fill the screen and scroll inside; the window itself never scrolls there
+const FILL_PAGES = ['/llm-query', '/hiring/conversations']
+export const isFillPage = (pathname) => FILL_PAGES.includes(pathname)
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const { pathname } = useLocation()
+  const fill = isFillPage(pathname)
   const { user, logout, passwordChanged } = useAuth()
   const { t } = useI18n()
   const page = titleFor(pathname)
@@ -98,7 +101,7 @@ export default function Layout() {
   if (user?.must_change_password) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-6 bg-slate-50 p-4" data-testid="force-password-change">
-        <div className="inline-flex rounded-xl bg-ink-950 px-4 py-3"><BrandMark /></div>
+        <BrandMark />
         <ChangePasswordModal forced onDone={passwordChanged} />
         <button type="button" onClick={logout} className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800">
           <LogOut size={14} className="rtl:rotate-180" /> Sign out
@@ -114,7 +117,7 @@ export default function Layout() {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col" data-testid="alumni-shell">
         <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-2 sm:gap-3 px-4 sm:px-6 shrink-0">
-          <div className="hidden sm:inline-flex rounded-lg bg-ink-950 px-2.5 py-1.5"><BrandMark /></div>
+          <BrandMark className="hidden sm:flex" />
           <p className="sm:hidden text-sm font-medium text-slate-900 truncate min-w-0">{t('nav.alumni')}</p>
           <div className="flex-1" />
           <LanguagePicker compact />
@@ -127,7 +130,7 @@ export default function Layout() {
         <OfflineBanner />
         <main className="flex-1 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto w-full max-w-3xl">
-            <ErrorBoundary key={pathname}><ConsentGate><Outlet /></ConsentGate></ErrorBoundary>
+            <ErrorBoundary key={pathname}><ConsentGate><Suspense fallback={<LoadingSpinner />}><Outlet /></Suspense></ConsentGate></ErrorBoundary>
           </div>
         </main>
       </div>
@@ -136,19 +139,20 @@ export default function Layout() {
   if (pathname === '/alumni') return <Navigate to="/dashboard" replace />
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <AiProvider>
+    <div className={`flex bg-slate-50 ${fill ? 'h-dvh overflow-hidden' : 'min-h-screen'}`} data-testid="app-shell">
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/50 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-[2px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-1.5 sm:gap-3 px-3 sm:px-6 lg:px-8 shrink-0">
+      <div className={`flex-1 flex flex-col min-w-0 ${fill ? 'min-h-0' : ''}`}>
+        <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-1 sm:gap-3 px-3 sm:px-6 lg:px-8 shrink-0">
           <button
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden -ms-1 p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
@@ -168,6 +172,8 @@ export default function Layout() {
           <InstallAppButton />
           <LivePunchToggle />
           <LivePunchAlerts />
+          {/* plan G: on a page the AI is this one sparkle icon; everything else is in the panel it opens */}
+          <AskAiButton />
           <NotificationBell />
           <div className="hidden sm:flex items-center gap-3 ps-3 ms-1 border-s border-slate-200">
             <div className="text-end leading-tight">
@@ -181,17 +187,19 @@ export default function Layout() {
         </header>
 
         <OfflineBanner />
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8">
-          <div className="mx-auto w-full max-w-7xl">
+        <main className={`flex-1 p-4 sm:p-6 lg:p-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8 ${fill ? 'relative min-h-0 overflow-y-auto flex flex-col' : ''}`}>
+          <div className={`mx-auto w-full max-w-7xl ${fill ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
             <MfaSetupBanner />
             <PlanBanner />
             <VerifyEmailBanner />
-            <ErrorBoundary key={pathname}><ConsentGate><RoleForPage><Outlet /></RoleForPage></ConsentGate></ErrorBoundary>
+            <ErrorBoundary key={pathname}><ConsentGate><RoleForPage><ModuleGate title={title}><Suspense fallback={<LoadingSpinner />}><Outlet /></Suspense></ModuleGate></RoleForPage></ConsentGate></ErrorBoundary>
           </div>
         </main>
       </div>
+      <AiPanel />
       <MobileTabBar onMore={() => setSidebarOpen(true)} />
-      <FieldTracker />
+      <ModuleOn path="/field"><FieldTracker /></ModuleOn>
     </div>
+    </AiProvider>
   )
 }

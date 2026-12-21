@@ -1,9 +1,11 @@
 // 43 B smoke: a manager raises a case (status only), HR sends the show-cause, the person reads and signs for the
 // letter and replies under My Cases, HR gives a warning, the person appeals and it is set aside; who sees what;
 // phone layout.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, openMenu } from './fixtures.js'
 
 let admin, bob, carol, bobId, caseId, caseNo
+const made = []          // closed in afterAll, so the next run starts clean
+const told = async () => (await (await bob.get('/api/discipline/mine/count')).json()).count
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
@@ -13,11 +15,15 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  for (const id of made) {     // closed, penalty or appeal already: 409, left as it is
+    await admin.post(`/api/discipline/cases/${id}/close`, { data: { outcome: 'withdrawn', text: 'E2E clean-up after the run' } })
+  }
   for (const c of [admin, bob, carol]) await c.dispose()
 })
 
 test.describe.serial('a disciplinary case end to end', () => {
   test('a manager raises a case and sees only its stage', async ({ page, loginAs }) => {
+    const before = await told()          // cases closed in the last 30 days still show under My Cases
     await loginAs('carol', '/employment-relations')
     await page.getByTestId('er-new').click()
     const form = page.getByTestId('er-new-dialog')
@@ -31,13 +37,14 @@ test.describe.serial('a disciplinary case end to end', () => {
     await expect(page.getByTestId('er-case-description')).toHaveCount(0)
     caseId = new URL(page.url()).searchParams.get('case')
     expect(caseId).toBeTruthy()
+    made.push(caseId)
     const view = await (await carol.get(`/api/discipline/cases/${caseId}`)).json()
     caseNo = view.number
     expect(view.description).toBeUndefined()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('er-raised')).toContainText(caseNo)
     expect((await bob.get(`/api/discipline/cases/${caseId}`)).status()).toBe(404)
-    expect((await (await bob.get('/api/discipline/mine/count')).json()).count).toBe(0)
+    expect(await told()).toBe(before)     // not shown to the person while under review
   })
 
   test('HR finds it in the register and sends the show-cause notice', async ({ page, loginAs }) => {
@@ -62,7 +69,7 @@ test.describe.serial('a disciplinary case end to end', () => {
 
   test('the person sees My Cases, reads and signs for the letter, and replies', async ({ page, loginAs }) => {
     await loginAs('bob', '/dashboard')
-    await page.getByRole('link', { name: 'My Cases' }).first().click()
+    await (await openMenu(page, { space: 'me' })).getByRole('link', { name: 'My Cases' }).click()   // My Space › My Pay & Papers
     const card = page.getByTestId(`my-case-${caseId}`)
     await expect(card).toContainText(caseNo)
     await expect(card.getByTestId('my-case-stage')).toHaveText('Waiting for your reply')
@@ -113,16 +120,17 @@ test.describe.serial('a disciplinary case end to end', () => {
 
 test('the register and My Cases fit a phone @mobile', async ({ page, loginAs }) => {
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-  const made = await (await admin.post('/api/discipline/cases', { multipart: { data: JSON.stringify({
+  const one = await (await admin.post('/api/discipline/cases', { multipart: { data: JSON.stringify({
     employee_id: bobId, category: 'lateness', incident_date: new Date().toISOString().slice(0, 10), description: 'Late on five days running' }) } })).json()
-  await admin.post(`/api/discipline/cases/${made.id}/show-cause`, { data: { charges: 'Late on five days running this week' } })
+  made.push(one.id)
+  await admin.post(`/api/discipline/cases/${one.id}/show-cause`, { data: { charges: 'Late on five days running this week' } })
   await loginAs('admin', '/employment-relations')
-  await expect(page.getByTestId(`er-card-${made.id}`)).toBeVisible()
+  await expect(page.getByTestId(`er-card-${one.id}`)).toBeVisible()
   expect(await overflow()).toBeLessThanOrEqual(1)
-  await page.getByTestId(`er-card-${made.id}`).click()
+  await page.getByTestId(`er-card-${one.id}`).click()
   await expect(page.getByTestId('er-actions')).toBeVisible()
   expect(await overflow()).toBeLessThanOrEqual(1)
   await loginAs('bob', '/my-cases')
-  await expect(page.getByTestId(`my-case-${made.id}`)).toBeVisible()
+  await expect(page.getByTestId(`my-case-${one.id}`)).toBeVisible()
   expect(await overflow()).toBeLessThanOrEqual(1)
 })

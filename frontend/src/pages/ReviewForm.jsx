@@ -231,7 +231,7 @@ function Nominate({ d }) {
       </div>
       <FieldError id="nom-q-error" text={err} />
       {q.trim().length >= 2 && (
-        <ul className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-48 overflow-y-auto scroll-thin" data-testid="nom-results">
+        <ul className="relative rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-48 overflow-y-auto scroll-thin" data-testid="nom-results">
           {(people.data || []).filter((p) => !taken.has(p.id) && !chosen.some((c) => c.id === p.id)).map((p) => (
             <li key={p.id}>
               <button type="button" className="w-full text-start px-3 min-h-11 text-sm hover:bg-slate-50 flex items-center gap-2"

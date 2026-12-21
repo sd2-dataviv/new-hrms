@@ -118,7 +118,7 @@ test('leave over the new year with one day left this year: this year\'s extra da
   // each year drops by its own days: this year 1 paid + the rest unpaid, next year all paid
   await mine.reload()
   await mine.getByRole('button', { name: 'My Balance' }).click()
-  const card = mine.locator('div.rounded-xl').filter({ hasText: 'Casual Leave' })
+  const card = mine.locator('div[data-testid^="leave-balance-"]').filter({ hasText: 'Casual Leave' })
   await expect(card).toContainText('Used: 1')
   await expect(card).toContainText(`LOP: ${part[Y].days - 1}d`)
   await expect(card).toContainText('/ 1 days')
@@ -141,7 +141,7 @@ test('leave over the new year with enough days in both years is paid, and each y
   expect((await ok.json()).status).toBe('approved')
 
   await page.getByRole('button', { name: 'My Balance' }).click()
-  const card = page.locator('div.rounded-xl').filter({ hasText: 'Casual Leave' })
+  const card = page.locator('div[data-testid^="leave-balance-"]').filter({ hasText: 'Casual Leave' })
   await expect(card).toContainText(`Used: ${part[Y].days}`)
   await expect(card).toContainText(String(12 - part[Y].days))
   await expect(card).not.toContainText('LOP')

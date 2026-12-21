@@ -71,14 +71,14 @@ def company_domains(db: Session) -> set[str]:
 
 
 def process(db: Session, server, d: dict, *, via: str = "webhook", seen_at: datetime | None = None,
-            domains: set[str] | None = None, also_default: bool = False) -> dict:
+            domains: set[str] | None = None) -> dict:
     """d: email, name, camera_id, camera_name, liveness, photo. `seen_at` already parsed (None = now).
     via "webhook" or "link". Returns the webhook's answer (recorded / punch / reason ...)."""
     email = (d.get("email") or "").strip().lower()
     score = d.get("score")
     if score is not None and score < MIN_SCORE:
         return {"recorded": False, "reason": f"Match too low ({score:.2f}, needs {MIN_SCORE})", "email": email}
-    camera = device_service.camera_for(db, server, d.get("camera_id"), also_default=also_default)
+    camera = device_service.camera_for(db, server, d.get("camera_id"))
     if camera is not None and camera.direction == "watch":
         return {"recorded": False, "reason": f"{camera.name} is a watch-only camera", "email": email}
 
@@ -86,7 +86,8 @@ def process(db: Session, server, d: dict, *, via: str = "webhook", seen_at: date
     if employee is None and via == "link":
         domain = email.split("@", 1)[1] if "@" in email else ""
         ours = domain in (domains if domains is not None else company_domains(db))
-        if settings.MODEL_LINK_UNMATCHED == "off" or not ours:
+        from app.services import face_options
+        if face_options.unknown_faces(db) == "off" or not ours:
             return {"recorded": False, "skipped": True, "reason": "not one of this company's people", "email": email}
     # A face that failed the liveness check (a photo or a screen held up to the camera) in "block" mode:
     # nothing recorded, nobody created, HR told.

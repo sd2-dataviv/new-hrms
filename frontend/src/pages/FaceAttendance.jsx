@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plug, Video, VideoOff, UserPlus, Trash2, CheckCircle2, AlertTriangle, ImagePlus, Cctv, Eye, EyeOff, Plus, ScanFace } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Loader2, Plug, Video, VideoOff, UserPlus, Trash2, CheckCircle2, AlertTriangle, ImagePlus, Cctv, ScanFace } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import CameraSnapshot from '../components/CameraSnapshot'
 import { API_BASE } from '../services/config'
 import { errorText } from '../services/errors'
-import { CameraBadge, CameraProblem } from '../components/CameraStatus'
 import EmployeePick from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import LoadingSpinner from '../components/LoadingSpinner'
-import { splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 
 const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
@@ -36,82 +36,35 @@ function Section({ title, hint, children, right }) {
   )
 }
 
-/* ------------------------------------------------------------ connection */
+/* ------------------------------------------------------------ the default model */
 function Connection() {
-  const qc = useQueryClient()
-  const { data: settings } = useQuery({
+  const { data: settings, isLoading } = useQuery({
     queryKey: ['face-settings'],
     queryFn: () => api.get('/api/face/settings').then((r) => r.data),
   })
-  const [form, setForm] = useState({ url: '', api_key: '', camera_url: '' })
-  const [result, setResult] = useState(null)
-  const [errors, setErrors] = useState({})
-  useEffect(() => {
-    if (settings) setForm((f) => ({ ...f, url: settings.url || '', camera_url: settings.camera_url || '' }))
-  }, [settings])
-
-  const save = useMutation({
-    mutationFn: () => api.put('/api/face/settings', {
-      ...(settings?.url_from_env ? {} : { url: form.url.trim() }),
-      camera_url: form.camera_url.trim(),
-      ...(form.api_key.trim() ? { api_key: form.api_key.trim() } : {}),
-    }).then((r) => r.data),
-    onSuccess: (data) => {
-      setResult(data)
-      setForm((f) => ({ ...f, api_key: '' }))
-      qc.invalidateQueries({ queryKey: ['face-settings'] })
-      qc.invalidateQueries({ queryKey: ['face-status'] })
-      data.error ? toast.error('Saved, but the model did not answer') : toast.success('Connected to the face model')
-    },
-    onError: (e) => {
-      // an address the server refuses (a private or metadata address, the masked camera password) shows under it
-      const r = splitErrors(e, ['url', 'camera_url'], 'Could not save')
-      setErrors(r.fields)
-      if (Object.keys(r.fields).length) focusFirstError()
-      else toast.error(r.toast)
-    },
-  })
-
-  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
-  const submit = (e) => {
-    e.preventDefault()
-    const errs = checkForm(form, { url: { required: true, label: 'Model address' } })
-    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
-    save.mutate()
-  }
+  const { data: scope } = useQuery({ queryKey: ['org-scope'], queryFn: () => api.get('/api/org/scope').then((r) => r.data) })
+  const m = settings?.model
+  const manage = scope?.group_hr
+    ? <Link to="/devices?tab=servers" className="btn-secondary text-sm"><Plug size={15} /> Manage Face Models</Link> : null
   return (
-    <Section title="Model Connection"
-      hint="Where the face-attendance model runs (its own server, reached by URL) and its API key. Greyed out when set in the HRMS's .env (FACE_MODEL_URL, FACE_MODEL_API_KEY).">
-      <form id="face-conn" noValidate onSubmit={submit} className="grid gap-3 md:grid-cols-2">
-        <div className="min-w-0">
-          <label className="label label-req" htmlFor="face-url">Model Address</label>
-          <input id="face-url" className="input" placeholder="http://face-server:5091" value={form.url} onChange={set('url')} inputMode="url"
-            disabled={settings?.url_from_env} title={settings?.url_from_env ? "Set by FACE_MODEL_URL in the HRMS's .env" : undefined} {...invalidProps('face-url', errors.url)} />
-          <Msg id="face-url" text={errors.url} />
+    <Section title="Face Model" right={manage}
+      hint="The face-attendance model this page uses (the default one). Models, their addresses and API keys are set on Devices → Face Models; cameras on Devices → Cameras.">
+      {isLoading && <LoadingSpinner size="sm" />}
+      {!isLoading && !m && (
+        <EmptyState icon={Plug} title="No Face Model Set Yet" compact testid="no-face-model"
+          text={scope?.group_hr ? 'Add the face-attendance model on Devices → Face Models.' : 'Group HR adds it on Devices → Face Models.'} />
+      )}
+      {m && (
+        <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="face-model">
+          <span className="font-medium text-slate-900">{m.name}</span>
+          <span className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{m.url}</span>
+          {m.online === false
+            ? <span className="flex items-center gap-1 text-rose-600"><AlertTriangle size={14} /> Not answering</span>
+            : m.online ? <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 size={14} /> Online</span> : null}
+          {!m.has_api_key && <span className="text-amber-700">No API key</span>}
+          {m.online === false && m.last_error && <span className="basis-full text-xs text-rose-600 [overflow-wrap:anywhere]">{m.last_error}</span>}
         </div>
-        <div className="min-w-0">
-          <label className="label" htmlFor="face-key">API Key <span className="font-normal text-slate-400">(API_KEY in the model's .env)</span></label>
-          <input id="face-key" className="input font-mono" type="password" autoComplete="new-password" value={form.api_key} onChange={set('api_key')}
-            disabled={settings?.api_key_from_env} title={settings?.api_key_from_env ? "Set by FACE_MODEL_API_KEY in the HRMS's .env" : undefined}
-            placeholder={settings?.api_key_set ? `saved ${settings.api_key_hint} — leave empty to keep` : 'not set'} />
-        </div>
-        <div className="md:col-span-2 min-w-0">
-          <label className="label" htmlFor="face-cam">Default Camera <span className="font-normal text-slate-400">(optional; empty = the model's own CAMERA_URL)</span></label>
-          <input id="face-cam" className="input font-mono" placeholder="rtsp://user:password@192.168.0.141:554/Streaming/Channels/101"
-            value={form.camera_url} onChange={set('camera_url')} {...invalidProps('face-cam', errors.camera_url)} />
-          <Msg id="face-cam" text={errors.camera_url} />
-          {form.camera_url.includes(':***@') && <p className="text-xs text-slate-500 mt-1">The password is hidden (***): leave it to keep the saved one, or type the full address.</p>}
-        </div>
-      </form>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" form="face-conn" className="btn-primary" disabled={save.isPending}>
-          {save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plug size={15} />} {save.isPending ? 'Saving…' : 'Save & Test'}
-        </button>
-        {result && (result.error
-          ? <span className="flex items-center gap-1.5 text-sm text-rose-600 min-w-0 [overflow-wrap:anywhere]"><AlertTriangle size={15} className="shrink-0" /> {result.error}</span>
-          : <span className="flex items-center gap-1.5 text-sm text-emerald-600"><CheckCircle2 size={15} />
-              Connected — {result.health?.device === 'cuda' ? 'GPU' : 'CPU'}, {result.health?.enrolled_people} people enrolled</span>)}
-      </div>
+      )}
       <ModelLink />
     </Section>
   )
@@ -241,163 +194,47 @@ function SelfiePhotos() {
   )
 }
 
-/* ----------------------------------------------------------- CCTV cameras
- * Phase 7 A: cameras with a site and a direction are managed on Devices; this
- * list is the default face model's own (kept for registering faces from a camera). */
-// Roadmap 25: a problem is shown by <CameraProblem>; this line is for a camera that works.
-const cameraNote = (c) => {
-  if (c.state !== 'running') return c.state === 'connecting' || c.state === 'starting' ? 'Opening the camera…' : ''
-  const seen = (c.people_now || []).length ? c.people_now.join(', ') : 'nobody recognised'
-  const last = c.last_frame_at ? ' · last frame ' + c.last_frame_at.slice(11, 19) : ''
-  return `In view now: ${seen}${last}`
-}
-
-// The camera's latest picture, refreshed every 2 s while shown.
-function Snapshot({ id }) {
-  const [src, setSrc] = useState(null)
-  const [missing, setMissing] = useState(false)
-  useEffect(() => {
-    let alive = true
-    let url = null
-    let timer
-    const load = async () => {
-      try {
-        const r = await api.get(`/api/face/cameras/${id}/snapshot`, { responseType: 'blob' })
-        if (!alive) return
-        const next = URL.createObjectURL(r.data)
-        if (url) URL.revokeObjectURL(url)
-        url = next
-        setSrc(next); setMissing(false)
-      } catch {
-        if (alive) setMissing(true)
-      }
-      if (alive) timer = setTimeout(load, 2000)
-    }
-    load()
-    return () => { alive = false; clearTimeout(timer); if (url) URL.revokeObjectURL(url) }
-  }, [id])
-  return (
-    <div className="relative aspect-video rounded-lg bg-slate-900 overflow-hidden flex items-center justify-center">
-      {src && <img src={src} alt="Camera snapshot" className="w-full h-full object-contain" />}
-      {!src && <p className="text-sm text-slate-300">{missing ? 'No picture from this camera yet.' : 'Loading…'}</p>}
-    </div>
-  )
-}
-
-function CctvCameras() {
+/* Faces no employee has (a model shared by several HRMS sends everyone's), and how long face photos stay */
+function FaceOptions() {
   const qc = useQueryClient()
-  const [form, setForm] = useState({ name: '', url: '' })
-  const [errors, setErrors] = useState({})
-  const [viewing, setViewing] = useState(null)
-  const cams = useQuery({
-    queryKey: ['face-cameras'],
-    queryFn: () => api.get('/api/face/cameras').then((r) => r.data),
-    refetchInterval: 5000,
-    retry: false,
+  const { data: settings } = useQuery({ queryKey: ['face-settings'], queryFn: () => api.get('/api/face/settings').then((r) => r.data) })
+  const [days, setDays] = useState(null)
+  const [err, setErr] = useState('')
+  const save = useMutation({
+    mutationFn: (body) => api.put('/api/face/settings', body).then((r) => r.data),
+    onSuccess: (d) => { qc.setQueryData(['face-settings'], (old) => ({ ...(old || {}), ...d })); setDays(null); toast.success('Saved') },
+    onError: (e) => toast.error(errorText(e, 'Could not save')),
   })
-
-  const add = useMutation({
-    mutationFn: () => api.post('/api/face/cameras', { name: form.name.trim(), url: form.url.trim() }).then((r) => r.data),
-    onSuccess: (cam) => {
-      toast.success(`Added ${cam.name}. The model is connecting to it.`)
-      setForm({ name: '', url: '' }); setErrors({})
-      qc.invalidateQueries({ queryKey: ['face-cameras'] })
-    },
-    onError: (e) => toast.error(errorText(e, 'Could not add the camera')),
-  })
-  const remove = useMutation({
-    mutationFn: (id) => api.delete(`/api/face/cameras/${id}`).then((r) => r.data),
-    onSuccess: (_, id) => {
-      toast.success('Camera removed')
-      if (viewing === id) setViewing(null)
-      qc.invalidateQueries({ queryKey: ['face-cameras'] })
-    },
-    onError: (e) => toast.error(errorText(e, 'Could not remove the camera')),
-  })
-  const retry = useMutation({
-    mutationFn: (id) => api.post(`/api/face/cameras/${id}/retry`).then((r) => r.data),
-    onSuccess: (d) => {
-      if (d.retried) toast.success('Trying the camera again now')
-      else toast('The camera is not waiting: it is connected or already connecting')
-      qc.invalidateQueries({ queryKey: ['face-cameras'] })
-    },
-    onError: (e) => toast.error(errorText(e, 'Could not retry the camera')),
-  })
-
-  const list = cams.data?.cameras || []
-  const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
-  const submit = (e) => {
-    e.preventDefault()
-    const errs = checkForm({ name: form.name.trim(), url: form.url.trim() }, { name: { required: true, label: 'Name' }, url: { required: true, label: 'RTSP address' } })
-    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
-    add.mutate()
-  }
+  if (!settings || settings.unknown_faces === undefined) return null
+  const unknown = (save.isPending && save.variables?.unknown_faces) || settings.unknown_faces    // the pick shows at once
   return (
-    <Section title="CCTV Cameras"
-      hint="The model reads these cameras by itself, all the time, and marks attendance for every registered employee who walks past. No browser needs to stay open.">
-      <p className="mb-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">Give each camera its <b>site</b> and <b>entry / exit</b> direction, see which are offline and add more face-model servers on <a href="/devices" className="underline font-medium">Devices</a>.</p>
-      {cams.isError && (
-        <p className="text-sm text-rose-600" data-testid="face-model-down">
-          <b>The face model server isn't answering</b>, so the cameras can't be listed (the cameras themselves may be fine): {errorText(cams.error, 'not reachable')}
-        </p>
-      )}
-      {!cams.isError && list.length === 0 && !cams.isLoading && (
-        <EmptyState icon={Cctv} title="No Cameras Yet" text="Add the RTSP address of an IP camera below." compact />
-      )}
-      {list.length > 0 && (
-        <ul className="divide-y divide-slate-100">
-          {list.map((c) => {
-            const note = cameraNote(c)
-            return (
-              <li key={c.id} className="py-3 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Cctv size={16} className="text-slate-400" aria-hidden="true" />
-                      <span className="font-medium text-slate-800 [overflow-wrap:anywhere]">{c.name}</span>
-                      <CameraBadge status={c.status} fallback={c.state} />
-                      {c.source === 'env' && <span className="text-xs text-slate-400">from the model's .env</span>}
-                      {c.source === 'platform' && <span className="text-xs text-slate-400">from the AI Ecosystem</span>}
-                    </div>
-                    <p className="text-xs font-mono text-slate-500 mt-1 break-all">{c.url}</p>
-                    {note && <p className="text-xs mt-1 text-slate-500">{note}</p>}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button type="button" className="btn-secondary" onClick={() => setViewing(viewing === c.id ? null : c.id)}>
-                      {viewing === c.id ? <><EyeOff size={15} /> Hide</> : <><Eye size={15} /> View</>}
-                    </button>
-                    {c.source !== 'env' && (
-                      <button type="button" className="p-2 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Remove this camera" aria-label={`Remove ${c.name}`}
-                        disabled={remove.isPending} onClick={() => { if (window.confirm(`Remove the camera ${c.name} from the face model? It stops marking attendance.`)) remove.mutate(c.id) }}>
-                        <Trash2 size={15} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <CameraProblem status={c.status} lastFrameAt={c.last_frame_at} nextTryAt={c.next_try_at}
-                  canRetry={c.can_retry} onRetry={() => retry.mutate(c.id)} retrying={retry.isPending && retry.variables === c.id}
-                  sameAs={c.same_as} />
-                {viewing === c.id && <Snapshot id={c.id} />}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      <form noValidate onSubmit={submit} className="grid gap-3 md:grid-cols-[200px_1fr_auto] items-start">
-        <div className="min-w-0">
-          <label className="label label-req" htmlFor="fc-name">Name</label>
-          <input id="fc-name" className="input" placeholder="Main gate" value={form.name} onChange={set('name')} {...invalidProps('fc-name', errors.name)} />
-          <Msg id="fc-name" text={errors.name} />
+    <Section title={<span className="flex items-center gap-2"><ScanFace size={16} aria-hidden="true" /> Unknown Faces and Photos</span>}
+      hint="A face the model knows but no employee here has: with a model shared by other companies, theirs arrive too.">
+      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Faces no employee has">
+        {[['domain', "Keep This Company's", "Kept on Devices → Not Matched when the e-mail is on this company's domain; other companies' people are skipped."],
+          ['off', 'Skip All', 'Never kept: only employees punch.']].map(([v, label, text]) => (
+          <label key={v} className={`rounded-lg border px-3 py-2 text-sm cursor-pointer ${unknown === v ? 'border-brand-400 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}`}>
+            <span className="flex items-center gap-2 font-medium text-slate-900">
+              <input type="radio" name="unknown-faces" checked={unknown === v} disabled={save.isPending} onChange={() => save.mutate({ unknown_faces: v })} /> {label}
+            </span>
+            <span className="block text-xs text-slate-500 mt-0.5">{text}</span>
+          </label>
+        ))}
+      </div>
+      <form noValidate className="flex flex-wrap items-start gap-3" onSubmit={(e) => {
+        e.preventDefault()
+        const m = checkForm({ d: days ?? '' }, { d: { required: true, label: 'Days', number: true, minNum: 0, maxNum: 3650 } }).d
+        setErr(m || '')
+        if (m) { focusFirstError(); return }
+        save.mutate({ photo_days: Math.round(Number(days)) })
+      }}>
+        <div>
+          <label className="label" htmlFor="photo-days">Keep Face Photos For <span className="font-normal text-slate-400">(days; 0 = keep)</span></label>
+          <input id="photo-days" type="number" min="0" max="3650" step="1" inputMode="numeric" className="input w-28"
+            value={days ?? settings.photo_days} onChange={(e) => { setDays(e.target.value); setErr('') }} {...invalidProps('photo-days', err)} />
+          <Msg id="photo-days" text={err} />
         </div>
-        <div className="min-w-0">
-          <label className="label label-req" htmlFor="fc-url">RTSP address</label>
-          <input id="fc-url" className="input font-mono" placeholder="rtsp://user:password@192.168.0.12:554/Streaming/Channels/101"
-            value={form.url} onChange={set('url')} {...invalidProps('fc-url', errors.url)} />
-          <Msg id="fc-url" text={errors.url} />
-        </div>
-        <button type="submit" className="btn-primary md:mt-6 justify-center" disabled={add.isPending}>
-          {add.isPending ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} {add.isPending ? 'Saving…' : 'Add Camera'}
-        </button>
+        <button type="submit" className="btn-secondary sm:mt-6" disabled={save.isPending || days === null}>{save.isPending ? 'Saving…' : 'Save Days'}</button>
       </form>
     </Section>
   )
@@ -465,7 +302,7 @@ function LiveCamera() {
   }
 
   return (
-    <Section title="Live Camera" hint="Watch the default camera live, at full speed, while this page is open. Attendance from CCTV runs on its own (see CCTV cameras)."
+    <Section title="Live Camera" hint="Watch the default model's live view camera at full speed while this page is open. Attendance from CCTV runs on its own (Devices → Cameras)."
       right={running
         ? <button type="button" className="btn-secondary" onClick={stop}><VideoOff size={15} /> Stop</button>
         : <button type="button" className="btn-primary" onClick={() => start()}><Video size={15} /> Start</button>}>
@@ -483,7 +320,7 @@ function LiveCamera() {
         </div>
         <div>
           <h3 className="text-sm font-medium text-slate-700 mb-2">Recent Punches</h3>
-          <ul className="space-y-2 max-h-80 overflow-auto text-sm">
+          <ul className="relative space-y-2 max-h-80 overflow-auto text-sm">
             {events.length === 0 && <li className="text-slate-400">Nothing yet.</li>}
             {events.map((e) => (
               <li key={e.id} className="border-b border-slate-100 pb-2 [overflow-wrap:anywhere]">
@@ -529,16 +366,16 @@ function People() {
     onError: (e) => toast.error(errorText(e, 'Could not register the face')),
   })
 
-  // The model's always-on cameras; a face can be captured straight from one
+  // This company's cameras (Devices); a face can be captured straight from one
   const cams = useQuery({
-    queryKey: ['face-cameras'],
-    queryFn: () => api.get('/api/face/cameras').then((r) => r.data),
+    queryKey: ['cameras'],
+    queryFn: () => api.get('/api/devices/cameras').then((r) => r.data),
     retry: false,
   })
-  const cameraList = cams.data?.cameras || []
+  const cameraList = (cams.data || []).filter((c) => c.is_active && c.model_camera_id)
 
   const capture = useMutation({
-    mutationFn: () => api.post(`/api/face/employees/${empId}/camera`, { camera_id: camId, replace }).then((r) => r.data),
+    mutationFn: () => api.post(`/api/face/employees/${empId}/camera`, { camera_id: Number(camId), replace }).then((r) => r.data),
     onSuccess: (d) => {
       toast.success(`Registered ${d.name} from ${d.camera}: ${d.samples_added} pictures used`)
       setReplace(false)
@@ -604,7 +441,7 @@ function People() {
                   The employee stands close to the camera, faces it and turns their head slightly left and right
                   while it captures. Only they should be in view.
                 </p>
-                <Snapshot id={camId} />
+                <CameraSnapshot id={camId} />
               </>
             )}
           </div>
@@ -662,12 +499,12 @@ export default function FaceAttendance() {
     <div className="space-y-5">
       <div>
         <h1 className="page-title">Face Attendance</h1>
-        <p className="text-sm text-slate-500 mt-0.5">Connect the face-attendance model, add CCTV cameras, watch them and manage registered faces.</p>
+        <p className="text-sm text-slate-500 mt-0.5">The face model's checks, the live camera and registered faces. Models and cameras are on Devices.</p>
       </div>
       <Connection />
       <Liveness />
       <SelfiePhotos />
-      <CctvCameras />
+      <FaceOptions />
       <LiveCamera />
       <People />
     </div>

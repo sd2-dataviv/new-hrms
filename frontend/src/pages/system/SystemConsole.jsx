@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import {
   Building2, Factory, UserCog, ShieldCheck, ScrollText, KeyRound, LogOut, Plus, Loader2, Copy, Mail,
-  Pencil, Power, RotateCcw, X, CheckCircle2,
+  Pencil, Power, RotateCcw, X, CheckCircle2, Laptop, LayoutGrid,
 } from 'lucide-react'
 import sys, { clearSystemSession, systemToken } from '../../services/systemApi'
+import { navItems } from '../../components/Sidebar'
+import { MODULE_PATHS } from '../../services/plan'
 import { LANGS } from '../../i18n/langs'
 import { fieldErrors } from '../../services/errors'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../../services/validate'
@@ -33,9 +35,9 @@ function msg(err, fallback = 'Something went wrong') {
   return fallback
 }
 
-// Server field errors under their fields; the rest as one message
+// Server field errors under their fields ("modules_off.0" under modules_off); the rest as one message
 function split(err, shown, fallback) {
-  const fields = fieldErrors(err)
+  const fields = Object.fromEntries(Object.entries(fieldErrors(err)).map(([k, v]) => [k.split('.')[0], v]))
   const hidden = Object.keys(fields).some((k) => !shown.includes(k))
   return { fields, text: Object.keys(fields).length && !hidden ? '' : msg(err, fallback) }
 }
@@ -111,39 +113,128 @@ function InviteResult({ name, email, invite, onClose }) {
   )
 }
 
+// ─────────────────────────────────────────────────────────────── 50 E: the kind of company and its features
+
+const KIND_ICON = { factory: Factory, office: Building2, it: Laptop, all: LayoutGrid }
+const useKinds = () => useQuery({ queryKey: ['sys', 'company-kinds'], queryFn: () => sys.get('/api/system/company-kinds').then((r) => r.data), staleTime: 10 * 60_000 })
+const kindLabel = (kinds, key) => kinds?.kinds?.find((k) => k.key === (key || 'all'))?.label || ''
+
+// A module's pages by their menu names (the menu's own list, so a page added there shows here too)
+function modulePages(key) {
+  const under = (to) => (MODULE_PATHS[key] || []).some((p) => to === p || to.startsWith(`${p}/`))
+  return [...new Set(navItems.filter((i) => !i.profile && under(i.to.split('?')[0])).map((i) => i.label))]
+}
+
+// Four cards, one radio group (arrow keys move between them)
+function KindChoice({ kinds, value, onChange, err }) {
+  return (
+    <fieldset aria-describedby={err ? 'co-kind-error' : undefined} data-testid="sys-co-kind">
+      <legend className="label label-req">What Kind Of Company Is This?</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {kinds.map((k) => {
+          const Icon = KIND_ICON[k.key] || Building2
+          return (
+            <label key={k.key} className="relative block cursor-pointer">
+              <input type="radio" name="co-kind" value={k.key} checked={value === k.key} onChange={() => onChange(k.key)}
+                className="peer sr-only" data-testid={`sys-co-kind-${k.key}`} aria-invalid={err ? true : undefined} />
+              <span className="flex h-full flex-col gap-0.5 rounded-lg border border-slate-200 p-3 text-sm hover:border-slate-300 peer-checked:border-brand-600 peer-checked:bg-brand-50 peer-checked:ring-1 peer-checked:ring-brand-600 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500">
+                <span className="flex items-center gap-2 font-medium text-slate-900"><Icon size={16} className="shrink-0 text-brand-600" aria-hidden="true" /> {k.label}</span>
+                {k.description && <span className="text-xs text-slate-500">{k.description}</span>}
+              </span>
+            </label>
+          )
+        })}
+      </div>
+      <FieldError id="co-kind-error" text={err} />
+    </fieldset>
+  )
+}
+
+// A switch per module, set from the kind's preset; "Changed" where the root differs from it
+function FeatureSwitches({ modules, preset, off, onToggle, onReset, err }) {
+  const differs = (key) => preset.includes(key) !== off.includes(key)
+  return (
+    <fieldset className="rounded-lg border border-slate-200 p-3" aria-describedby={err ? 'co-modules-error' : undefined} data-testid="sys-co-features">
+      <legend className="px-1 text-xs font-semibold text-slate-600">Features</legend>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="min-w-0 flex-1 text-xs text-slate-500">Set by the kind of company. A feature switched off leaves the menu, and its pages are refused.</p>
+        {modules.some((m) => differs(m.key)) && (
+          <button type="button" className="min-h-11 text-xs font-medium text-brand-700 hover:underline sm:min-h-0" onClick={onReset} data-testid="sys-co-features-reset">Use the Preset</button>
+        )}
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {modules.map((m) => {
+          const on = !off.includes(m.key)
+          const pages = modulePages(m.key)
+          return (
+            <li key={m.key} className="flex items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p id={`co-mod-${m.key}`} className="text-sm font-medium text-slate-900">{m.label}
+                  {differs(m.key) && <span className="ms-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800" data-testid={`sys-co-mod-changed-${m.key}`}>Changed</span>}</p>
+                {pages.length > 0 && <p id={`co-mod-${m.key}-pages`} className="text-xs text-slate-500 [overflow-wrap:anywhere]">{pages.join(' · ')}</p>}
+              </div>
+              <button type="button" role="switch" aria-checked={on} aria-labelledby={`co-mod-${m.key}`} aria-describedby={pages.length ? `co-mod-${m.key}-pages` : undefined}
+                onClick={() => onToggle(m.key)} data-testid={`sys-co-mod-${m.key}`}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${on ? 'bg-brand-600' : 'bg-slate-300'}`}>
+                <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${on ? 'translate-x-6' : 'translate-x-1'}`} />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      <FieldError id="co-modules-error" text={err} />
+    </fieldset>
+  )
+}
+
 // ─────────────────────────────────────────────────────────────── companies
 
 function CompanyForm({ initial, countries, onClose }) {
   const qc = useQueryClient()
   const edit = !!initial
+  const kindsQ = useKinds()
+  const kd = kindsQ.data
   const [f, setF] = useState(initial ? {
     name: initial.name, legal_name: initial.legal_name || '', address: initial.address || '', weekend_days: initial.weekend_days || [],
     registration: Object.entries(initial.registration || {}).map(([k, v]) => `${k}: ${v}`).join('\n'),
     pay_mode: initial.pay_mode || 'attendance', go_live: initial.go_live || '',
-  } : { name: '', legal_name: '', country: 'IN', address: '', weekend_days: null, registration: '', pay_mode: '', go_live: localToday() })
+    kind: initial.kind || 'all', modules_off: initial.modules_off || [],    // a company from before 50 E: All Features
+  } : { name: '', legal_name: '', country: 'IN', address: '', weekend_days: null, registration: '', pay_mode: '', go_live: localToday(),
+    kind: '', modules_off: [] })
   const weekend = f.weekend_days ?? countries.find((c) => c.code === f.country)?.weekend ?? []
   const toggleDay = (d) => set('weekend_days', weekend.includes(d) ? weekend.filter((x) => x !== d) : [...weekend, d].sort())
   const [errors, setErrors] = useState({})
   const [formErr, setFormErr] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [payPicked, setPayPicked] = useState(edit)     // Add: the kind fills pay mode until the root picks one
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setDirty(true); setErrors((x) => ({ ...x, [k]: '' })) }
+  const setOffice = (k, v) => { if (k === 'pay_mode') setPayPicked(true); set(k, v) }
+  const preset = kd?.presets?.[f.kind] || []
+  const pickKind = (k) => {
+    const pay = !payPicked && kd?.pay_mode?.[k]
+    setF((x) => ({ ...x, kind: k, modules_off: [...(kd?.presets?.[k] || [])], ...(pay ? { pay_mode: pay } : {}) }))
+    setDirty(true)
+    setErrors((x) => ({ ...x, kind: '', modules_off: '', ...(pay ? { pay_mode: '' } : {}) }))
+  }
+  const toggleModule = (k) => set('modules_off', f.modules_off.includes(k) ? f.modules_off.filter((x) => x !== k) : [...f.modules_off, k])
   const save = useMutation({
     mutationFn: () => {
       const registration = Object.fromEntries(f.registration.split('\n').map((l) => l.split(':'))
         .map(([k, ...v]) => [k.trim(), v.join(':').trim()]).filter(([k]) => k))
       const body = { name: f.name.trim(), legal_name: f.legal_name.trim() || null, address: f.address.trim() || null,
-        weekend_days: weekend, registration, pay_mode: f.pay_mode, go_live: f.go_live || null }
+        weekend_days: weekend, registration, pay_mode: f.pay_mode, go_live: f.go_live || null, kind: f.kind, modules_off: f.modules_off }
       return edit ? sys.put(`/api/system/companies/${initial.id}`, body) : sys.post('/api/system/companies', { ...body, country: f.country })
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['sys'] }); toast.success(edit ? 'Company saved' : 'Company added'); onClose() },
     onError: (e) => {
-      const x = split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration'], 'Could not save the company')
+      const x = split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration', 'kind', 'modules_off'], 'Could not save the company')
       setErrors(x.fields); setFormErr(x.text); toast.error(msg(e, 'Could not save the company')); focusFirstError()
     },
   })
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(f, { name: NAME, legal_name: { max: 200 }, address: { max: 500 } })
+    if (!f.kind) errs.kind = 'Choose what kind of company this is'
     if (!f.pay_mode) errs.pay_mode = 'Choose how salary is paid'
     if (weekend.length > 3) errs.weekend_days = 'Up to 3 weekend days'
 
@@ -168,6 +259,17 @@ function CompanyForm({ initial, countries, onClose }) {
             </select>
           </Field>
         )}
+        {kindsQ.isLoading && <p className="text-sm text-slate-500 flex items-center gap-1.5"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Loading the kinds of company…</p>}
+        {kindsQ.isError && (
+          <p className="text-sm text-red-600" role="alert">{msg(kindsQ.error, 'Could not load the kinds of company')}{' '}
+            <button type="button" className="font-medium underline" onClick={() => kindsQ.refetch()}>Try Again</button></p>
+        )}
+        {kd && <KindChoice kinds={kd.kinds || []} value={f.kind} onChange={pickKind} err={errors.kind} />}
+        {kd && f.kind && (
+          <FeatureSwitches modules={kd.modules || []} preset={preset} off={f.modules_off} onToggle={toggleModule}
+            onReset={() => set('modules_off', [...preset])} err={errors.modules_off} />
+        )}
+        {!kd && <FieldError id="co-kind-error" text={errors.kind} />}
         <Field id="co-address" label="Address" err={errors.address}>
           <textarea id="co-address" className="input" rows={2} maxLength={500} value={f.address} onChange={(e) => set('address', e.target.value)} {...invalidProps('co-address', errors.address)} />
         </Field>
@@ -184,7 +286,7 @@ function CompanyForm({ initial, countries, onClose }) {
         <Field id="co-reg" label="Registration Numbers" err={errors.registration} hint='One per line, e.g. "PAN: ABCDE1234F", "TAN: BLRA12345B"'>
           <textarea id="co-reg" className="input font-mono text-xs" rows={2} value={f.registration} onChange={(e) => set('registration', e.target.value)} {...invalidProps('co-reg', errors.registration)} />
         </Field>
-        <OfficeSettings form={f} set={set} idPrefix="sys-co" />
+        <OfficeSettings form={f} set={setOffice} idPrefix="sys-co" />
         <FieldError id="co-pay-error" text={errors.pay_mode} />
         <FormError text={formErr} testid="sys-co-error" />
         <div className="flex flex-wrap justify-end gap-2">
@@ -200,6 +302,8 @@ function Companies() {
   const qc = useQueryClient()
   const { data: rows = [], isLoading } = useQuery({ queryKey: ['sys', 'companies'], queryFn: () => sys.get('/api/system/companies').then((r) => r.data) })
   const { data: countries = [] } = useQuery({ queryKey: ['sys', 'countries'], queryFn: () => sys.get('/api/system/countries').then((r) => r.data) })
+  const { data: kd } = useKinds()
+  const moduleName = (k) => kd?.modules?.find((m) => m.key === k)?.label || k
   const [form, setForm] = useState(null)       // 'new' | company
   const toggle = useMutation({
     mutationFn: (c) => sys.put(`/api/system/companies/${c.id}`, { is_active: !c.is_active }),
@@ -223,7 +327,10 @@ function Companies() {
             {rows.map((c) => (
               <tr key={c.id}>
                 <td className="px-3 py-2 max-w-[16rem]"><p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{c.name}{c.is_default && <span className="ms-2 text-xs text-slate-400">default</span>}</p>
-                  {c.legal_name && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{c.legal_name}</p>}</td>
+                  {c.legal_name && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{c.legal_name}</p>}
+                  {kd && <span className="mt-1 inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700" data-testid={`sys-co-kind-chip-${c.id}`}
+                    title={c.modules_off?.length ? `Off: ${c.modules_off.map(moduleName).join(', ')}` : 'Every feature on'}>
+                    {kindLabel(kd, c.kind)}{c.modules_off?.length ? ` · ${c.modules_off.length} off` : ''}</span>}</td>
                 <td className="px-3 py-2">{c.country_name}</td><td className="px-3 py-2">{c.currency}</td>
                 <td className="px-3 py-2">{c.factories}</td><td className="px-3 py-2">{c.admins}</td>
                 <td className="px-3 py-2"><Status s={c.is_active ? 'active' : 'inactive'} /></td>
@@ -244,16 +351,30 @@ function Companies() {
 
 // ─────────────────────────────────────────────────────────────── factories
 
+// 50 E: a new site of a factory company starts as a Factory, of an office or IT company as an Office
+const SITE_KIND = { factory: true, office: false, it: false }
+const siteKindOf = (company) => {
+  const fac = SITE_KIND[company?.kind] ?? null
+  return { is_factory: fac, punch_method: fac === null ? '' : fac ? 'face' : 'button' }
+}
+
 function FactoryForm({ initial, companies, onClose }) {
   const qc = useQueryClient()
   const edit = !!initial
+  const first = companies.find((c) => c.is_active)
   const [f, setF] = useState(initial ? { name: initial.name, timezone: initial.timezone, state: initial.state || '',
     is_factory: !!initial.is_factory, punch_method: initial.punch_method || 'face' }
-    : { company_id: companies.find((c) => c.is_active)?.id || '', name: '', timezone: '', state: '', is_factory: null, punch_method: '' })
+    : { company_id: first?.id || '', name: '', timezone: '', state: '', ...siteKindOf(first) })
   const [errors, setErrors] = useState({})
   const [formErr, setFormErr] = useState('')
   const [dirty, setDirty] = useState(false)
+  const [kindPicked, setKindPicked] = useState(false)    // the root chose Office / Factory by hand
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setDirty(true); setErrors((x) => ({ ...x, [k]: '' })) }
+  const pickCompany = (id) => {
+    set('company_id', id)
+    if (!kindPicked) setF((x) => ({ ...x, ...siteKindOf(companies.find((c) => String(c.id) === String(id))) }))
+  }
+  const fromCompany = !edit && !kindPicked && f.is_factory !== null
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(f, {
@@ -284,7 +405,7 @@ function FactoryForm({ initial, companies, onClose }) {
       <form className="space-y-3" onSubmit={submit} noValidate>
         {!edit && (
           <Field id="fa-co" label="Company" req err={errors.company_id}>
-            <select id="fa-co" className="input" value={f.company_id} onChange={(e) => set('company_id', e.target.value)} data-testid="sys-fa-company" {...invalidProps('fa-co', errors.company_id)}>
+            <select id="fa-co" className="input" value={f.company_id} onChange={(e) => pickCompany(e.target.value)} data-testid="sys-fa-company" {...invalidProps('fa-co', errors.company_id)}>
               {companies.filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
@@ -303,10 +424,11 @@ function FactoryForm({ initial, companies, onClose }) {
           {[[false, 'Office', 'Staff punch with a button on the Punch page'], [true, 'Factory', 'Face photo, cameras or machines; Factories Act rules']].map(([fac, label, hint]) => (
             <label key={label} className="flex items-start gap-2 text-sm">
               <input type="radio" name="fa-kind" className="mt-1" checked={f.is_factory === fac} data-testid={`sys-fa-kind-${fac ? 'factory' : 'office'}`}
-                onChange={() => { set('is_factory', fac); setF((x) => ({ ...x, is_factory: fac, punch_method: fac ? 'face' : 'button' })) }} />
+                onChange={() => { set('is_factory', fac); setKindPicked(true); setF((x) => ({ ...x, is_factory: fac, punch_method: fac ? 'face' : 'button' })) }} />
               <span><b className="font-medium">{label}</b><span className="block text-xs text-slate-500">{hint}</span></span>
             </label>
           ))}
+          {fromCompany && <p className="text-xs text-slate-500" data-testid="sys-fa-kind-from-company">Chosen from the company's kind; change it if this site differs.</p>}
           {errors.is_factory && <p id="fa-kind-error" className="field-error" role="alert">{errors.is_factory}</p>}
         </fieldset>
         {f.is_factory !== null && (
@@ -758,10 +880,10 @@ export default function SystemConsole() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-slate-900 text-white">
+      <header className="bg-ink-950 text-white">
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="h-8 w-8 shrink-0 rounded-lg bg-indigo-500 flex items-center justify-center"><ShieldCheck size={16} aria-hidden="true" /></div>
+            <div className="h-8 w-8 shrink-0 rounded-lg bg-brand-600 flex items-center justify-center"><ShieldCheck size={16} aria-hidden="true" /></div>
             <div className="min-w-0"><p className="font-semibold leading-tight">System Console</p><p className="truncate text-xs text-slate-300" title={me?.name || ''}>{me?.name || ''}</p></div>
           </div>
           <button type="button" onClick={signOut} className="flex items-center gap-1.5 text-sm text-slate-300 hover:text-white min-h-11 px-2" data-testid="sys-signout">
@@ -770,7 +892,7 @@ export default function SystemConsole() {
         <nav className="mx-auto max-w-6xl px-2 flex gap-1 overflow-x-auto" aria-label="System console">
           {TABS.map(([k, label, Icon]) => (
             <button key={k} type="button" onClick={() => setParams({ tab: k })} aria-current={tab === k ? 'page' : undefined}
-              className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm border-b-2 ${tab === k ? 'border-indigo-400 text-white' : 'border-transparent text-slate-300 hover:text-white'}`}
+              className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm border-b-2 ${tab === k ? 'border-brand-400 text-white' : 'border-transparent text-slate-300 hover:text-white'}`}
               data-testid={`sys-tab-${k}`}>
               <Icon size={15} aria-hidden="true" /> {label}</button>
           ))}

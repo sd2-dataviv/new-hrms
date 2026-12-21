@@ -1,17 +1,32 @@
 import { useQuery } from '@tanstack/react-query'
 import api from './api'
 
-// 34 D: menu paths of each module the cloud plan can switch off
+// 34 D / 50 E: each module's pages, which the cloud plan or the company's kind can switch off
 export const MODULE_PATHS = {
   payroll: ['/payroll', '/pay-grades', '/salary-structures', '/pay-revisions', '/salary-benchmarks', '/tax'],
-  hiring: ['/hiring', '/jobs', '/my-interviews'],
-  learning: ['/learning'],
+  factory: ['/factory', '/shop-floor'],
+  cameras: ['/face-attendance'],
+  contract: ['/contract-labour', '/agencies'],
+  manpower: ['/manpower'],
   gate: ['/gate'],
   field: ['/field'],
-  ai: ['/llm-query', '/reviews', '/ai-insights'],
+  timesheets: ['/timesheets'],
+  goals: ['/okrs', '/feedback', '/one-on-ones'],
+  interns: ['/interns'],
+  hiring: ['/hiring', '/jobs', '/my-interviews'],
+  learning: ['/learning'],
+  ai: ['/llm-query', '/reviews', '/ai-insights', '/agents'],
 }
 
-// {cloud: false} when standalone (nothing hidden)
+// 50 E: the only copy of these names here (HR can't read /api/system)
+export const KIND_LABELS = { factory: 'Factory', office: 'Office', it: 'IT & Software', all: 'All Features' }
+export const MODULE_LABELS = {
+  factory: 'Factory Floor', cameras: 'Face & CCTV Attendance', contract: 'Contract Labour', manpower: 'Manpower Plan',
+  gate: 'Gate & Visitors', field: 'Field Staff', timesheets: 'Project Timesheets', goals: 'Goals & Check-ins',
+  interns: 'Interns', hiring: 'Hiring', learning: 'Learning', ai: 'AI',
+}
+
+// {cloud: false} when standalone; company_off: the modules off in the person's company
 export function usePlan(enabled = true) {
   return useQuery({
     queryKey: ['plan'],
@@ -22,8 +37,27 @@ export function usePlan(enabled = true) {
   })
 }
 
+const under = (to, m) => (MODULE_PATHS[m] || []).some((p) => to === p || to.startsWith(`${p}/`))
+
 export function hiddenByPlan(plan, to) {
-  if (!plan?.cloud) return false
-  return (plan.modules_off || []).some((m) =>
-    (MODULE_PATHS[m] || []).some((p) => to === p || to.startsWith(`${p}/`)))
+  if (!plan || !to) return false
+  const path = to.split('?')[0]
+  const off = [...(plan.company_off || []), ...(plan.cloud ? plan.modules_off || [] : [])]
+  return off.some((m) => under(path, m))
+}
+
+// The company module a page belongs to (any / off for this person), else null
+export function companyModuleOf(to) {
+  const path = (to || '').split('?')[0]
+  return Object.keys(MODULE_LABELS).find((m) => under(path, m)) || null
+}
+export function companyOffModule(plan, to) {
+  const path = (to || '').split('?')[0]
+  return (plan?.company_off || []).find((m) => under(path, m)) || null
+}
+
+// Is the page at this address off? (nothing is while the plan loads)
+export function usePageOff() {
+  const { data: plan } = usePlan()
+  return (to) => hiddenByPlan(plan, to)
 }

@@ -19,3 +19,4 @@ from app.mcp import esign_tools  # noqa: F401  28 R: documents to sign
 from app.mcp import pay_tools                  # §26 / §28: pay, tax, advances, claims, benefits, helpdesk, benchmarks
 from app.mcp import recruit_tools  # noqa: F401  29 G: vacancies, applicants, talent pool, interviews, funnel
 from app.mcp import manpower_tools  # noqa: F401  34 B: the headcount plan against actuals
+from app.mcp import app_tools  # noqa: F401  51: where things are in the app

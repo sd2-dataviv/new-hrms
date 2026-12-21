@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, XCircle, Clock3, AlertTriangle, Loader2, Users } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, XCircle, Clock3, AlertTriangle, Loader2, Users, Thermometer, Coffee, Palmtree, Gift, Timer, House } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -19,25 +19,26 @@ import { withSavedCopy } from '../services/savedCopy'
 import EmployeePick, { usePick } from '../components/EmployeePick'
 import LeaveTypesAdmin from '../components/LeaveTypesAdmin'
 import LeaveRegister from '../components/LeaveRegister'
+import { showInStrip } from '../components/PageScroll'
 import { eligibilityText, leaveRulesText, leaveTypeName, paySplitText, useLeaveTypeNames, useLeaveTypes } from '../services/leaveTypes'
 
 const LEAVE_COLORS = {
-  sick:    { bg: 'bg-red-50',    text: 'text-red-700',    bar: 'bg-red-400' },
-  casual:  { bg: 'bg-blue-50',   text: 'text-blue-700',   bar: 'bg-blue-400' },
-  earned:  { bg: 'bg-green-50',  text: 'text-green-700',  bar: 'bg-green-400' },   // stored as 'earned'
-  comp_off: { bg: 'bg-violet-50', text: 'text-violet-700', bar: 'bg-violet-400' },
-  short:   { bg: 'bg-amber-50',  text: 'text-amber-700',  bar: 'bg-amber-400' },
-  wfh:     { bg: 'bg-sky-50',    text: 'text-sky-700',    bar: 'bg-sky-400' },
+  sick:    { bg: 'bg-red-50',    text: 'text-red-700',    bar: 'bg-red-400',    ring: 'ring-red-600/15',    icon: Thermometer },
+  casual:  { bg: 'bg-blue-50',   text: 'text-blue-700',   bar: 'bg-blue-400',   ring: 'ring-blue-600/15',   icon: Coffee },
+  earned:  { bg: 'bg-green-50',  text: 'text-green-700',  bar: 'bg-green-400',  ring: 'ring-green-600/15',  icon: Palmtree },   // stored as 'earned'
+  comp_off: { bg: 'bg-violet-50', text: 'text-violet-700', bar: 'bg-violet-400', ring: 'ring-violet-600/15', icon: Gift },
+  short:   { bg: 'bg-amber-50',  text: 'text-amber-700',  bar: 'bg-amber-400',  ring: 'ring-amber-600/20',  icon: Timer },
+  wfh:     { bg: 'bg-sky-50',    text: 'text-sky-700',    bar: 'bg-sky-400',    ring: 'ring-sky-600/20',    icon: House },
 }
 
 // 38 A: HR's own types get a colour of their own from these
 const MORE_COLORS = [
-  { bg: 'bg-rose-50', text: 'text-rose-700', bar: 'bg-rose-400' },
-  { bg: 'bg-emerald-50', text: 'text-emerald-700', bar: 'bg-emerald-400' },
-  { bg: 'bg-indigo-50', text: 'text-indigo-700', bar: 'bg-indigo-400' },
-  { bg: 'bg-teal-50', text: 'text-teal-700', bar: 'bg-teal-400' },
-  { bg: 'bg-fuchsia-50', text: 'text-fuchsia-700', bar: 'bg-fuchsia-400' },
-  { bg: 'bg-orange-50', text: 'text-orange-700', bar: 'bg-orange-400' },
+  { bg: 'bg-rose-50', text: 'text-rose-700', bar: 'bg-rose-400', ring: 'ring-rose-600/15' },
+  { bg: 'bg-emerald-50', text: 'text-emerald-700', bar: 'bg-emerald-400', ring: 'ring-emerald-600/15' },
+  { bg: 'bg-indigo-50', text: 'text-indigo-700', bar: 'bg-indigo-400', ring: 'ring-indigo-600/15' },
+  { bg: 'bg-teal-50', text: 'text-teal-700', bar: 'bg-teal-400', ring: 'ring-teal-600/20' },
+  { bg: 'bg-fuchsia-50', text: 'text-fuchsia-700', bar: 'bg-fuchsia-400', ring: 'ring-fuchsia-600/15' },
+  { bg: 'bg-orange-50', text: 'text-orange-700', bar: 'bg-orange-400', ring: 'ring-orange-600/20' },
 ]
 const colorOf = (k) => LEAVE_COLORS[k] || MORE_COLORS[[...(k || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % MORE_COLORS.length]
 
@@ -60,10 +61,10 @@ function useEventText() {
 const statusLabel = (t, s) => (['pending', 'pending_hr', 'approved', 'rejected', 'cancelled'].includes(s) ? t(`lv.st.${s}`) : s)
 
 const STATUS_BADGE = {
-  pending:  'bg-yellow-100 text-yellow-700',
-  pending_hr: 'bg-orange-100 text-orange-700',
-  approved: 'bg-green-100 text-green-700',
-  rejected: 'bg-red-100 text-red-700',
+  pending:  'bg-amber-50 text-amber-700 ring-amber-600/20',
+  pending_hr: 'bg-orange-50 text-orange-700 ring-orange-600/20',
+  approved: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
+  rejected: 'bg-red-50 text-red-700 ring-red-600/15',
   cancelled: 'bg-slate-100 text-slate-600',
 }
 
@@ -86,26 +87,30 @@ export function BalanceCards({ employeeId }) {
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
       {balances.map((b) => {
         const c = colorOf(b.leave_type)
+        const Icon = c.icon || CalendarDays
         const pct = b.total_days > 0 ? Math.round((b.remaining_days / b.total_days) * 100) : 0
         return (
-          <div key={b.leave_type} className={`rounded-xl p-5 ${c.bg} border border-white shadow-sm`} data-testid={`leave-balance-${b.leave_type}`}>
-            <p className={`text-xs font-semibold uppercase tracking-wide ${c.text} mb-3 [overflow-wrap:anywhere]`}>
-              {typeLabel(b.leave_type)}
-              {b.active === false && (
-                <span className="ms-2 rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-medium normal-case text-slate-500"
-                  data-testid={`leave-balance-off-${b.leave_type}`}>{t('lv.switched_off')}</span>
-              )}
-            </p>
-            <div className="flex items-end justify-between mb-2">
-              <span className={`text-3xl font-bold ${c.text}`}>{b.remaining_days}</span>
+          <div key={b.leave_type} className="card p-5" data-testid={`leave-balance-${b.leave_type}`}>
+            <div className="flex items-start justify-between gap-3 mb-2">
+              <p className="min-w-0 text-sm font-medium text-slate-700 break-words">
+                {typeLabel(b.leave_type)}
+                {b.active === false && (
+                  <span className="chip ms-2 bg-slate-100 text-slate-600"
+                    data-testid={`leave-balance-off-${b.leave_type}`}>{t('lv.switched_off')}</span>
+                )}
+              </p>
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-[10px] ${c.bg} ${c.text}`}><Icon size={18} aria-hidden="true" /></span>
+            </div>
+            <div className="flex items-end justify-between gap-2 mb-3">
+              <span className="text-2xl font-semibold text-slate-900 tabular-nums">{b.remaining_days}</span>
               <span className="text-sm text-slate-500">{t('lv.of_days', { n: b.total_days })}</span>
             </div>
-            <div className="w-full bg-white/60 rounded-full h-2 mb-2">
-              <div className={`${c.bar} h-2 rounded-full`} style={{ width: `${pct}%` }} />
+            <div className="w-full bg-slate-100 rounded-full h-1.5 mb-2">
+              <div className={`${c.bar} h-1.5 rounded-full`} style={{ width: `${pct}%` }} />
             </div>
-            <div className="flex justify-between text-xs text-slate-500 mt-1">
+            <div className="flex justify-between gap-2 text-xs text-slate-500 mt-1">
               <span>{t('lv.used', { n: b.used_days })}{b.carried_days > 0 ? t('lv.carried', { n: b.carried_days }) : ''}</span>
-              {b.lop_days > 0 && <span className="text-red-500">{t('lv.lop', { n: b.lop_days })}</span>}
+              {b.lop_days > 0 && <span className="text-red-700">{t('lv.lop', { n: b.lop_days })}</span>}
             </div>
             {b.pending_days > 0 && (
               <p className="mt-1 text-xs text-amber-700" data-testid={`leave-balance-pending-${b.leave_type}`}>{t('lv.pending_days', { n: b.pending_days })}</p>
@@ -244,7 +249,7 @@ function RequestForm({ onSuccess }) {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 sm:p-6 max-w-lg">
+    <div className="card p-5 sm:p-6 max-w-lg">
       <h3 className="section-title">{t('leave.request_title')}</h3>
       <form onSubmit={handle} noValidate className="space-y-4">
         {canFileFor && (people.data || []).some((p) => p.id !== user.id) && (
@@ -394,7 +399,7 @@ function RequestForm({ onSuccess }) {
         <button
           type="submit"
           disabled={mutation.isPending}
-          className="w-full bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium py-2.5 rounded-lg flex items-center justify-center gap-2 disabled:opacity-60"
+          className="btn-primary w-full py-2.5"
         >
           {mutation.isPending && <Loader2 size={15} className="animate-spin" />}
           {mutation.isPending ? t('join.sending') : t('leave.submit')}
@@ -437,27 +442,27 @@ export function HistoryTable({ employeeId, onRequest }) {
   if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.history_failed')} testId="leave-history-error" />
 
   return (
-    <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
+    <div className="card overflow-x-auto">
       <table className="w-full min-w-full sm:min-w-[640px] text-sm">
         <thead className="table-head">
           <tr>
             {['type', 'from', 'to', 'days', 'status', 'lop', 'reason', 'action'].map((h) => (
-              <th key={h} className="px-4 py-3 text-start font-medium">{t(`lv.col.${h}`)}</th>
+              <th key={h} className={`px-4 py-3 font-medium whitespace-nowrap ${h === 'days' ? 'text-end' : 'text-start'}`}>{t(`lv.col.${h}`)}</th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-50">
+        <tbody className="divide-y divide-slate-100">
           {requests.map((r) => (
-            <tr key={r.id} className="hover:bg-slate-50">
-              <td className="px-4 py-3 font-medium text-slate-700 [overflow-wrap:anywhere]">
+            <tr key={r.id} className="hover:bg-slate-50 transition-colors">
+              <td className="px-4 py-3 font-medium text-slate-900 min-w-[8rem] break-words">
                 {typeLabel(r.leave_type)}
                 {r.event_date && <div className="text-xs font-normal text-slate-500" data-testid={`leave-event-${r.id}`}>{eventText(r)}</div>}
               </td>
-              <td className="px-4 py-3 text-slate-500">{r.start_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.start_date)}</div>}</td>
-              <td className="px-4 py-3 text-slate-500">{r.end_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.end_date)}</div>}</td>
-              <td className="px-4 py-3 text-slate-700">{daysText(t, r)}</td>
+              <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{r.start_date}{showHijri && <div className="text-xs text-slate-500">{hijri(r.start_date)}</div>}</td>
+              <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{r.end_date}{showHijri && <div className="text-xs text-slate-500">{hijri(r.end_date)}</div>}</td>
+              <td className="px-4 py-3 text-end text-slate-700 tabular-nums">{daysText(t, r)}</td>
               <td className="px-4 py-3">
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_BADGE[r.status]}`}>
+                <span className={`chip ${STATUS_BADGE[r.status] || 'bg-slate-100 text-slate-600'}`}>
                   {r.status === 'approved' && <CheckCircle2 size={11} />}
                   {r.status === 'rejected' && <XCircle size={11} />}
                   {(r.status === 'pending' || r.status === 'pending_hr') && <Clock3 size={11} />}
@@ -469,7 +474,7 @@ export function HistoryTable({ employeeId, onRequest }) {
               </td>
               <td className="px-4 py-3">
                 {r.is_lop ? (
-                  <span className="text-xs text-red-600 font-medium flex items-center gap-1">
+                  <span className="text-xs text-red-700 font-medium flex items-center gap-1 whitespace-nowrap">
                     <AlertTriangle size={11} /> {t('lv.lop_days', { n: r.lop_days })}
                   </span>
                 ) : <span className="text-slate-400 text-xs">—</span>}
@@ -477,7 +482,7 @@ export function HistoryTable({ employeeId, onRequest }) {
               <td className="px-4 py-3 text-slate-500 max-w-[180px] truncate" title={r.reason || undefined}>{r.reason || '—'}</td>
               <td className="px-4 py-3">
                 {canCancel(r) && (
-                  <button type="button" className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                  <button type="button" className="inline-flex items-center min-h-10 sm:min-h-0 text-xs font-medium text-red-700 hover:underline whitespace-nowrap disabled:opacity-50"
                     disabled={cancel.isPending} data-testid={`leave-cancel-${r.id}`}
                     onClick={() => { if (window.confirm(t('lv.cancel_confirm'))) cancel.mutate(r.id) }}>
                     {r.status === 'approved' ? t('lv.cancel_leave') : t('lv.withdraw')}
@@ -564,9 +569,9 @@ function PendingApprovals({ orgWide }) {
   if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.pending_failed')} testId="leave-pending-error" />
 
   return (
-    <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
+    <div className="card overflow-x-auto">
       {total > 0 && (
-        <div className="px-4 py-2 bg-yellow-50 border-b border-yellow-100 text-xs font-medium text-yellow-700">
+        <div className="px-4 py-2.5 bg-amber-50/70 border-b border-amber-100 text-xs font-medium text-amber-800">
           {total === 1 ? t('lv.awaiting_one') : t('lv.awaiting', { n: total })}
         </div>
       )}
@@ -574,24 +579,24 @@ function PendingApprovals({ orgWide }) {
         <thead className="table-head">
           <tr>
             {['employee', 'type', 'from', 'to', 'days', 'lop', 'reason', 'action'].map((h) => (
-              <th key={h} className="px-4 py-3 text-start font-medium">{t(`lv.col.${h}`)}</th>
+              <th key={h} className={`px-4 py-3 font-medium whitespace-nowrap ${h === 'days' ? 'text-end' : 'text-start'}`}>{t(`lv.col.${h}`)}</th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-50">
+        <tbody className="divide-y divide-slate-100">
           {pending.map((r) => (
-            <tr key={r.id} className="hover:bg-slate-50">
+            <tr key={r.id} className="hover:bg-slate-50 transition-colors">
               <td className="px-4 py-3">
                 <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={r.employee_name || undefined}>{r.employee_name || t('lv.employee_n', { id: r.employee_id })}</div>
                 <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={r.employee_email || undefined}>{r.employee_email || t('lv.id', { id: r.employee_id })}</div>
               </td>
-              <td className="px-4 py-3 text-slate-700">
+              <td className="px-4 py-3 text-slate-900 min-w-[8rem]">
                 {typeLabel(r.leave_type)}
-                {r.status === 'pending_hr' && <div className="text-xs text-orange-700" data-testid={`pending-hr-${r.id}`}>{t('lv.mgr_ok')}</div>}
+                {r.status === 'pending_hr' &&<div className="text-xs text-orange-700" data-testid={`pending-hr-${r.id}`}>{t('lv.mgr_ok')}</div>}
                 {r.event_date && <div className="text-xs text-slate-500" data-testid={`pending-event-${r.id}`}>{eventText(r)}</div>}
                 {openWarnings(r) && (
                   <div className="mt-1 space-y-0.5" data-testid={`pending-warn-${r.id}`}>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                    <span className="chip bg-amber-50 text-amber-800 ring-amber-600/20">
                       <AlertTriangle size={11} aria-hidden="true" /> {t('lv.warn')}
                     </span>
                     {openWarnings(r).map((w) => <div key={w.check} className="max-w-[16rem] text-xs text-amber-800">{eligibilityText(t, w)}</div>)}
@@ -603,17 +608,17 @@ function PendingApprovals({ orgWide }) {
                   </div>
                 )}
               </td>
-              <td className="px-4 py-3 text-slate-500">{r.start_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.start_date)}</div>}</td>
-              <td className="px-4 py-3 text-slate-500">{r.end_date}{showHijri && <div className="text-xs text-slate-400">{hijri(r.end_date)}</div>}</td>
-              <td className="px-4 py-3 text-slate-700">{daysText(t, r)}</td>
+              <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{r.start_date}{showHijri && <div className="text-xs text-slate-500">{hijri(r.start_date)}</div>}</td>
+              <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{r.end_date}{showHijri && <div className="text-xs text-slate-500">{hijri(r.end_date)}</div>}</td>
+              <td className="px-4 py-3 text-end text-slate-700 tabular-nums">{daysText(t, r)}</td>
               <td className="px-4 py-3">
                 {r.is_lop
-                  ? <span className="text-xs text-red-600 font-medium">{t('lv.lop_days', { n: r.lop_days })}</span>
+                  ? <span className="text-xs text-red-700 font-medium whitespace-nowrap">{t('lv.lop_days', { n: r.lop_days })}</span>
                   : <span className="text-slate-400 text-xs">—</span>}
               </td>
               <td className="px-4 py-3 text-slate-500 max-w-[160px] truncate" title={r.reason || undefined}>{r.reason || '—'}</td>
               <td className="px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => {
                       if (askWhy(r)) { setOverriding(overriding === r.id ? null : r.id); setWhy(''); setWhyErr(''); setRejecting(null) }
@@ -622,7 +627,7 @@ function PendingApprovals({ orgWide }) {
                     disabled={approve.isPending}
                     aria-expanded={askWhy(r) ? overriding === r.id : undefined}
                     data-testid={`leave-approve-${r.id}`}
-                    className="flex items-center gap-1 text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
+                    className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 rounded-lg px-2.5 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 hover:bg-emerald-100 disabled:opacity-50"
                   >
                     <CheckCircle2 size={13} /> {t('lv.approve')}
                   </button>
@@ -631,7 +636,7 @@ function PendingApprovals({ orgWide }) {
                     disabled={reject.isPending}
                     aria-expanded={rejecting === r.id}
                     data-testid={`leave-reject-open-${r.id}`}
-                    className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
+                    className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 rounded-lg px-2.5 py-1.5 text-xs font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15 hover:bg-red-100 disabled:opacity-50"
                   >
                     <XCircle size={13} /> {t('lv.reject')}
                   </button>
@@ -717,31 +722,31 @@ function TeamCalendar() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-slate-500">{t('lv.team.hint')}</p>
         <div className="flex items-center gap-1">
-          <button type="button" className="btn-secondary px-2 py-1.5" onClick={() => setMonth((m) => shiftMonth(m, -1))}
+          <button type="button" className="btn-secondary h-10 w-10 p-0" onClick={() => setMonth((m) => shiftMonth(m, -1))}
             aria-label={t('lv.team.prev')} data-testid="leave-team-prev"><ChevronLeft size={16} className="rtl:rotate-180" /></button>
-          <span className="min-w-[9rem] text-center text-sm font-medium text-slate-700" aria-live="polite" data-testid="leave-team-month">{title}</span>
-          <button type="button" className="btn-secondary px-2 py-1.5" onClick={() => setMonth((m) => shiftMonth(m, 1))}
+          <span className="min-w-[9rem] text-center text-sm font-medium text-slate-900" aria-live="polite" data-testid="leave-team-month">{title}</span>
+          <button type="button" className="btn-secondary h-10 w-10 p-0" onClick={() => setMonth((m) => shiftMonth(m, 1))}
             aria-label={t('lv.team.next')} data-testid="leave-team-next"><ChevronRight size={16} className="rtl:rotate-180" /></button>
         </div>
       </div>
       {isLoading ? <LoadingSpinner /> : isError ? (
         <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('lv.team.failed')} testId="leave-team-error" />
       ) : !items.length ? (
-        <EmptyState icon={Users} title={t('lv.team.none')} compact testid="leave-team-empty" />
+        <div className="card"><EmptyState icon={Users} title={t('lv.team.none')} compact testid="leave-team-empty" /></div>
       ) : (
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-white shadow-sm" data-testid="leave-team-list">
+        <ul className="card divide-y divide-slate-100" data-testid="leave-team-list">
           {items.map((x) => {
-            const c = x.leave_type ? colorOf(x.leave_type) : { bg: 'bg-slate-100', text: 'text-slate-700' }
+            const c = x.leave_type ? colorOf(x.leave_type) : { bg: 'bg-slate-100', text: 'text-slate-700', ring: '' }
             return (
-              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-testid={`leave-team-${x.id}`}>
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3" data-testid={`leave-team-${x.id}`}>
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-800 [overflow-wrap:anywhere]">{x.mine ? t('lv.team.you') : x.name}</p>
+                  <p className="font-medium text-slate-900 break-words">{x.mine ? t('lv.team.you') : x.name}</p>
                   <p className="text-xs text-slate-500">
                     {x.start_date === x.end_date ? x.start_date : `${x.start_date} – ${x.end_date}`}
                     {x.half_day ? ` · ${t('lv.team.half')}` : ''}
                   </p>
                 </div>
-                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${c.bg} ${c.text}`} data-testid={`leave-team-type-${x.id}`}>
+                <span className={`chip shrink-0 ${c.bg} ${c.text} ${c.ring}`} data-testid={`leave-team-type-${x.id}`}>
                   {typeOf(x)}
                 </span>
               </li>
@@ -774,32 +779,32 @@ export default function Leaves() {
   const tab = tabs.includes(asked) ? asked : (canApprove ? 'pending' : 'balance')
   const setTab = (id) => { const n = new URLSearchParams(params); n.set('tab', id); setParams(n) }
   const strip = useRef(null)
-  useEffect(() => {          // a phone: keep the open tab in sight in the scrolling strip
-    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  useEffect(() => {          // a phone: keep the open tab in sight in the scrolling strip (the page stays put)
+    showInStrip(strip.current, strip.current?.querySelector('[aria-pressed="true"]'))
   }, [tab])
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div>
         <h1 className="page-title flex items-center gap-2">
           <CalendarDays size={24} className="text-brand-600" />
           {t('lv.title')}
         </h1>
-        <p className="text-sm text-slate-500 mt-0.5">{t('lv.subtitle')}</p>
+        <p className="page-subtitle">{t('lv.subtitle')}</p>
       </div>
 
-      {/* Tabs */}
-      <div ref={strip} className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap">
+      {/* Tabs: a white pill on a slate-100 track, as the menu's space switch */}
+      <div ref={strip} className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap scroll-thin">
         {tabs.map((id) => (
           <button
             key={id}
             onClick={() => setTab(id)}
             aria-pressed={tab === id}
             data-testid={`leave-tab-${id}`}
-            className={`shrink-0 px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+            className={`shrink-0 min-h-10 px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
               tab === id
-                ? 'bg-white text-brand-600 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-brand-700 shadow-sm ring-1 ring-slate-900/5'
+                : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
             }`}
           >
             {t(`lv.tab.${id}`)}

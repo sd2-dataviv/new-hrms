@@ -114,7 +114,7 @@ export function RatingBadge({ value, scale, testid, size = 'sm' }) {
       <span className="text-slate-700">{labelOf(scale, value)}</span>
       <span className="inline-flex" aria-hidden="true">
         {Array.from({ length: n }, (_, i) => (
-          <Star key={i} size={size === 'lg' ? 16 : 12} className={i < value ? 'fill-amber-400 text-amber-400' : 'text-slate-300'} />
+          <Star key={i} size={size === 'lg' ? 16 : 12} className={i < value ? 'fill-amber-400 text-amber-400' : 'text-slate-300'} aria-hidden="true" />
         ))}
       </span>
     </span>

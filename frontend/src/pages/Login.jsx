@@ -481,22 +481,22 @@ export default function Login() {
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-white">
       {/* Brand panel — hidden on small screens, where the form is the page. */}
-      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-ink-950 p-12 text-white">
+      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-brand-50 border-e border-brand-100 p-12 text-slate-900">
         <div
-          className="absolute inset-0 opacity-60"
+          className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(60% 50% at 20% 10%, rgb(37 87 224 / 0.45), transparent 70%), radial-gradient(50% 40% at 90% 90%, rgb(96 150 250 / 0.25), transparent 70%)',
+              'radial-gradient(60% 50% at 20% 10%, rgb(var(--brand-200) / 0.55), transparent 70%), radial-gradient(50% 40% at 90% 90%, rgb(var(--brand-100) / 0.9), transparent 70%)',
           }}
           aria-hidden="true"
         />
         <BrandMark className="relative" />
 
         <div className="relative max-w-md">
-          <h1 className="text-3xl font-semibold tracking-tight leading-tight">
+          <h1 className="text-3xl font-semibold tracking-tight leading-tight text-slate-900">
             {hrOnly ? t('login.brandTitleHr') : t('login.brandTitle')}
           </h1>
-          <p className="mt-3 text-slate-400">
+          <p className="mt-3 text-slate-600">
             {hrOnly ? t('login.brandTextHr') : t('login.brandText')}
           </p>
           <div className="mt-10">
@@ -511,7 +511,7 @@ export default function Login() {
         {/* Not signed in yet: the choice is kept in this browser only */}
         <LanguagePicker compact save={false} className="absolute top-4 end-4" />
         <div className="w-full max-w-sm">
-          <div className="lg:hidden mb-10 inline-flex rounded-xl bg-ink-950 px-4 py-3">
+          <div className="lg:hidden mb-10 inline-flex">
             <BrandMark />
           </div>
 

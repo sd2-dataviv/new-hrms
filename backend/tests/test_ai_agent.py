@@ -179,6 +179,184 @@ def test_a_change_waits_for_approval(db, hr):  # noqa: F811
     assert action.status == "pending" and action.expires_at > datetime.utcnow()
 
 
+# 51: a record is changed only after it was looked up; the card names it
+
+LEAVES = {"status": "SUCCESS", "data": [{"id": 31, "employee_id": 7, "employee_name": "Asha Singh", "days": 2},
+                                        {"id": 32, "employee_id": 9, "employee_name": "Ravi Kumar", "days": 1}]}
+
+
+def test_a_guessed_id_never_reaches_the_approve_card(db, hr):  # noqa: F811
+    """The model once put policy 5 on the card for a policy that is number 2."""
+    box = FakeBox({"get_leave_balance": LEAVES})
+    model = ScriptedModel([{"calls": [("approve_leave", {"leave_id": 5})]},          # a guess
+                           {"calls": [("get_leave_balance", {})]},                     # told to look: it does
+                           {"calls": [("approve_leave", {"leave_id": 31})]}])
+    evs = events(agent.stream("approve Asha's leave", db, hr, [], "tok", toolbox=box, llm=model))
+    assert kinds(evs) == ["status", "tool", "confirm", "done"]
+    told = json.loads(next(m for m in model.seen[0]["messages"] if m["role"] == "tool")["content"])["result"]
+    assert told["status"] == "ERROR" and "leave_id=5" in told["message"] and "read tool" in told["message"]
+    assert box.calls == [("get_leave_balance", {})]                                    # nothing was changed
+    shown = {d["label"]: d["value"] for d in evs[2]["details"]}
+    assert shown == {"Leave": "Asha Singh (id 31)"}                                    # by name, not a bare number
+    assert db.query(AiPendingAction).count() == 1
+
+
+class WideBox(FakeBox):
+    """The toolbox with the lists a guessed id is looked up in."""
+    EXTRA = ("get_pending_leaves", "list_expense_claims", "approve_expense_claim", "search_hr_policies")
+
+    def tools(self):
+        have = {t["name"] for t in TOOLS}
+        return TOOLS + [{"name": n, "description": f"{n} tool", "parameters": {"type": "object"}, "policy": policy_of(n)}
+                        for n in self.EXTRA if n not in have]
+
+
+def test_the_list_is_read_for_a_model_that_guessed(db, hr):  # noqa: F811
+    """A small model does not look the record up when told to: the list is read for it, and it picks by name."""
+    box = WideBox({"get_pending_leaves": LEAVES})
+    model = ScriptedModel([{"calls": [("approve_leave", {"leave_id": 5})]},
+                           {"calls": [("approve_leave", {"leave_id": 32})]}])
+    evs = events(agent.stream("approve Ravi's leave", db, hr, [], "tok", toolbox=box, llm=model))
+    assert kinds(evs) == ["status", "tool", "confirm", "done"] and evs[0]["tool"] == "get_pending_leaves"
+    assert box.calls == [("get_pending_leaves", {})]
+    told = json.loads(next(m for m in model.seen[0]["messages"] if m["role"] == "tool")["content"])["result"]
+    assert told["status"] == "ERROR" and "pick the one the person means by its name" in told["message"]
+    assert [r["employee_name"] for r in told["found"]["get_pending_leaves"]] == ["Asha Singh", "Ravi Kumar"]
+    assert {d["label"]: d["value"] for d in evs[2]["details"]} == {"Leave": "Ravi Kumar (id 32)"}
+
+    # the same list is not read twice, and what HR decides is every claim, a manager their team's
+    turn = agent._Turn(db, hr, box, box.tools())
+    assert turn.finders({"claim_id": 9, "leave_id": 8}) == [("list_expense_claims", {"scope": "all"}), ("get_pending_leaves", {})]
+    turn.looked.add("get_pending_leaves")
+    assert turn.finders({"leave_id": 8, "employee_id": 77}) == []             # a person is found by name
+    boss = make_employee(db, "Boss", role="manager")
+    mine = agent._Turn(db, boss, box, [t for t in box.tools() if agent.allowed_for(boss, t)])
+    assert mine.finders({"claim_id": 9}) == [("list_expense_claims", {"scope": "team"})]
+    assert mine.finders({"policy_id": 99}) == [("search_hr_policies", {})]
+
+
+POLICIES = {"status": "SUCCESS", "data": [
+    {"id": 1, "policy_name": "Annual Leave Entitlement"}, {"id": 2, "policy_name": "Leave Carry Forward"},
+    {"id": 3, "policy_name": "Leave Without Pay (LOP)"}, {"id": 5, "policy_name": "Working Hours & Overtime"},
+    {"id": 6, "policy_name": "Notice Period"}]}
+
+
+class PolicyBox(WideBox):
+    EXTRA = WideBox.EXTRA + ("update_hr_policy",)
+
+
+def test_the_record_the_person_named_goes_on_the_card(db, hr):  # noqa: F811
+    """The model guesses policy 5; the person wrote "Leave Carry Forward": policy 2 is proposed, by its name."""
+    box = PolicyBox({"search_hr_policies": POLICIES})
+    model = ScriptedModel([{"calls": [("update_hr_policy", {"policy_id": 5, "description": "45 days"})]}])
+    history = [{"role": "user", "content": "I need help with updating the leave policy"},
+               {"role": "assistant", "content": "Which one?"},
+               {"role": "user", "content": "The Leave Carry Forward policy. What does it say now?"},
+               {"role": "assistant", "content": "Up to 30 days carry forward."}]
+    evs = events(agent.stream("Yes, change the maximum carry forward to 45 days.", db, hr, history, "tok",
+                              toolbox=box, llm=model))
+    assert kinds(evs) == ["status", "tool", "confirm", "done"] and len(model.seen) == 1     # no second guess needed
+    assert {d["label"]: d["value"] for d in evs[2]["details"]} == {"Policy": "Leave Carry Forward (id 2)",
+                                                                   "Description": "45 days"}
+    action = db.query(AiPendingAction).one()
+    assert action.args == {"policy_id": 2, "description": "45 days"}
+    assert json.loads(action.state["messages"][-1]["tool_calls"][0]["function"]["arguments"])["policy_id"] == 2
+
+
+def test_without_the_name_the_model_picks_from_the_list(db, hr):  # noqa: F811
+    """"carry forward" alone is not the policy's name: no card is made up, the model gets the list."""
+    box = PolicyBox({"search_hr_policies": POLICIES})
+    model = ScriptedModel([{"calls": [("update_hr_policy", {"policy_id": 5, "description": "45 days"})]},
+                           {"text": "Which policy do you mean: Leave Carry Forward?"}])
+    evs = events(agent.stream("change the carry forward policy to 45 days", db, hr, [], "tok", toolbox=box, llm=model))
+    assert kinds(evs) == ["status", "tool", "text", "done"] and db.query(AiPendingAction).count() == 0
+    told = json.loads(next(m for m in model.seen[1]["messages"] if m["role"] == "tool")["content"])["result"]
+    assert "use the names, never the ids" in told["message"] and len(told["found"]["search_hr_policies"]) == 5
+
+
+def test_a_named_record_is_only_taken_when_there_is_no_doubt():
+    names = {r["id"]: r["policy_name"] for r in POLICIES["data"]}
+
+    def meant(*said, of=names, kind="policy"):
+        return agent._meant(of, list(said), kind)
+    assert meant("The Leave Carry Forward policy. What does it say now?") == 2             # the whole name
+    assert meant("change the leave without pay policy") == 3                               # without "(LOP)"
+    assert meant("Change the Working Hours & Overtime policy") == 5
+    assert meant("make overtime double") is None                                           # a word is not a name
+    assert meant("change carry forward to 45", "the Leave Carry Forward policy") == 2      # a word, the name before
+    assert meant("yes, do it", "the Leave Carry Forward policy") is None                   # this one names nothing
+    assert meant("now the overtime rule", "the Leave Carry Forward policy") is None        # they moved on
+    assert meant("update the leave policy") is None                                        # three have "leave"
+    assert meant("notice period and working hours") is None                                # two are meant
+    assert meant("the notice period, and overtime too") is None
+    assert meant() is None and meant("x", of={}) is None
+    # a name inside another's, the same name twice, a name too short to be sure of
+    assert meant("update the leave policy", of={7: "Leave", **names}) is None
+    assert meant("the leave carry forward policy", of={7: "Leave", **names}) == 2
+    people = {31: "Asha Singh", 32: "Ravi Kumar", 33: "Asha Rao"}
+    assert meant("approve Ravi's leave", of=people, kind="leave") is None
+    assert meant("approve Asha Rao's leave", of=people, kind="leave") == 33
+    assert meant("approve Ravi Kumar's leave", of={**people, 34: "Ravi Kumar"}, kind="leave") is None
+    assert meant("move it to IT", of={1: "IT", 2: "Sales"}, kind="department") is None
+    assert meant("move Asha to Sales", of={1: "IT", 2: "Sales"}, kind="department") == 2
+
+
+def test_only_the_lists_own_records_can_be_named():
+    """A leave request is named by its person: the person's own id in the row is not a second leave."""
+    seen, own = {}, {}
+    agent._note(seen, "get_pending_leaves", [
+        {"id": 14, "employee_id": 31, "employee_name": "Asha Singh", "leave_type": {"id": 2, "name": "Casual"}},
+        {"id": 15, "employee": {"id": 32, "name": "Ravi Kumar"}, "employee_name": "Ravi Kumar"}], own=own)
+    assert own == {14: "Asha Singh", 15: "Ravi Kumar"} and {14, 15, 31, 32, 2} <= set(seen)
+    wrapped = {}
+    agent._note({}, "search_hr_policies", {"items": POLICIES["data"], "total": 5}, own=wrapped)
+    assert wrapped[2] == "Leave Carry Forward" and len(wrapped) == 5
+
+
+def test_an_id_the_person_gave_or_has_open_is_theirs_to_use(db, hr):  # noqa: F811
+    def card_for(question, history=None, page=None, args=None):
+        model = ScriptedModel([{"calls": [("approve_leave", args or {"leave_id": 45})]}])
+        return kinds(events(agent.stream(question, db, hr, history or [], "tok", toolbox=FakeBox(), llm=model, page=page)))
+
+    assert card_for("approve leave request 45") == ["confirm", "done"]
+    assert card_for("yes, approve it", [{"role": "user", "content": "what about leave 45?"},
+                                        {"role": "assistant", "content": "It is pending."}]) == ["confirm", "done"]
+    assert card_for("approve this", page={"path": "/leaves", "label": "Leaves", "where": "x", "what": "", "words": [],
+                                          "space": None, "record": {"kind": "leave_request", "id": "45", "label": ""}}
+                    ) == ["confirm", "done"]
+    turn = agent._Turn(db, hr, FakeBox(), [])                  # their own id; a month or a count is not an id
+    assert turn.unknown({"employee_id": hr.id, "month": 11, "days": 3}) == []
+    assert turn.unknown({"employee_id": hr.id + 50, "shift_ids": [hr.id, 77]}) == [f"employee_id={hr.id + 50}", "shift_ids=77"]
+    # said by the assistant earlier, or by nobody: not enough
+    assert card_for("yes, approve it", [{"role": "assistant", "content": "Leave 45 is pending."}]) == ["text", "done"]
+
+
+def test_a_model_that_keeps_guessing_ends_with_plain_words(db, hr, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(settings, "AI_MAX_TOOL_CALLS", 2)
+    model = ScriptedModel([{"calls": [("approve_leave", {"leave_id": 5})]}] * 4)
+    evs = events(agent.stream("approve Asha's leave", db, hr, [], "tok", toolbox=FakeBox(), llm=model))
+    assert kinds(evs) == ["text", "done"] and evs[0]["text"] == agent.NO_ANSWER
+    assert db.query(AiPendingAction).count() == 0
+
+
+def test_the_card_names_a_record_only_when_there_is_no_doubt():
+    seen = {}
+    agent._note(seen, "list_employees", [{"id": 2, "name": "Bob Rao"}, {"id": 3, "name": "Carol"}])
+    agent._note(seen, "search_hr_policies", {"items": [{"id": 2, "policy_name": "Leave Carry Forward"}]})
+    agent._note(seen, "get_pending_leaves", [{"id": 31, "employee_id": 3, "employee_name": "Carol", "manager_ids": [2, 8]}])
+    assert set(seen) == {2, 3, 8, 31}
+
+    def shown(tool, args):
+        return {d["label"]: d["value"] for d in agent.card(tool, args, seen)["details"]}
+    assert shown("update_hr_policy", {"policy_id": 2, "description": "45 days"}) == {
+        "Policy": "Leave Carry Forward (id 2)", "Description": "45 days"}     # employee 2 is not meant
+    assert shown("update_employee", {"employee_id": 2}) == {"Employee": "Bob Rao (id 2)"}
+    assert shown("approve_leave", {"leave_id": 31}) == {"Leave": "Carol (id 31)"}
+    assert shown("update_task", {"task_id": 2}) == {"Task id": 2}             # two names, neither a task: the number
+    assert shown("update_task", {"task_id": 8}) == {"Task id": 8}             # seen without a name
+    assert agent.card("create_employee", NEW)["details"][0] == {"label": "Name", "value": "Ravi Kumar"}
+
+
 def test_approve_runs_it_once_then_the_assistant_goes_on(db, hr):  # noqa: F811
     _, evs = propose(db, hr)
     box = FakeBox({"create_employee": {"status": "SUCCESS", "data": {"id": 42, "name": "Ravi Kumar"}}})
@@ -481,3 +659,28 @@ def test_a_write_call_without_intent_is_refused_to_the_model(db, hr):  # noqa: F
     assert "confirm" not in kinds(evs) and box.calls == []
     assert "only asks for information" in model.seen[1]["messages"][-1]["content"]
     assert db.query(AiPendingAction).count() == 0
+
+
+def test_own_records_are_never_given_as_someone_elses(db, hr):  # noqa: F811
+    """Asked for Bob's salary, the model called get_my_salary_structure (the asker's own) and called it Bob's."""
+    worker = make_employee(db, "Alice", role="employee")
+    told = json.loads(agent._for_model("get_my_salary_structure", {"status": "SUCCESS", "data": {"ctc": 1}}, worker))
+    assert told["whose"].startswith("Alice (the person asking)") and told["result"]["data"] == {"ctc": 1}
+    assert "whose" not in json.loads(agent._for_model("list_employees", {"status": "SUCCESS"}, worker))
+    assert "show only Alice's own records" in agent.system_prompt(worker)
+
+
+def test_the_answer_is_in_the_language_of_the_question():
+    """"What is my salary?" got a Hindi answer: the language is said, not left to a small model."""
+    t = agent.tongue
+    assert t("What is my salary?") == t("show me my leaves") == t("Who is late today?") == "English"
+    assert t("mera salary kitna hai?").startswith("Hinglish") and t("leave kaise apply karu, batao").startswith("Hinglish")
+    assert "Devanagari" in t("मेरी छुट्टी कितनी है?") and "Arabic or Urdu" in t("كم رصيد إجازتي؟")
+    assert "same letters" in t("எனது விடுப்பு எவ்வளவு?") and t("Pay ₹500 — why?") == "English"
+    assert "Write the answer in English" in agent.system_prompt(make_employee_stub(), question="What is my salary?")
+
+
+def make_employee_stub():
+    class U:
+        name, role, id = "Alice", "employee", 7
+    return U()

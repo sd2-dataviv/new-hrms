@@ -311,7 +311,7 @@ def generate_document(
     file_path = os.path.join(DOCS_DIR, filename)
 
     from app.services import filestore            # 28 O: encrypted at rest
-    filestore.write(file_path, pdf_bytes)
+    filestore.write(file_path, pdf_bytes, scan=False)
 
     validity = DEFAULT_VALIDITY_DAYS.get(payload.document_type)
     doc = Document(

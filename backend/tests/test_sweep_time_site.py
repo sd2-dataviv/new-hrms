@@ -204,64 +204,278 @@ def test_h1_malformed_serials_are_refused_and_old_waiting_ones_do_not_fill_the_c
 
 def test_h2_face_settings_are_group_hr_only(org):
     from app.core.dependencies import require_group_hr
+    from app.routers import devices as devices_router
     assert require_group_hr(db=org.db, current_user=org.group) is org.group
     code, _ = status_of(require_group_hr, db=org.db, current_user=org.uae_hr)
     assert code == 403
     routes = {(r.path, tuple(sorted(r.methods))): r for r in face_router.router.routes if hasattr(r, "methods")}
-    for path, methods in [("/face/settings", ("PUT",)), ("/face/cameras", ("GET",)), ("/face/cameras", ("POST",)),
-                          ("/face/cameras/{camera_id}", ("DELETE",)), ("/face/cameras/{camera_id}/retry", ("POST",)),
-                          ("/face/cameras/{camera_id}/snapshot", ("GET",))]:
-        deps = [d.call for d in routes[(path, methods)].dependant.dependencies]
-        assert require_group_hr in deps, path
+    assert require_group_hr in [d.call for d in routes[("/face/settings", ("PUT",))].dependant.dependencies]
+    assert not [p for p, _ in routes if p.startswith("/face/cameras")]        # cameras: Devices only
+    routes = {(r.path, tuple(sorted(r.methods))): r for r in devices_router.router.routes if hasattr(r, "methods")}
+    for path, methods in [("/devices/servers", ("POST",)), ("/devices/servers/{server_id}", ("PUT",)),
+                          ("/devices/servers/{server_id}", ("DELETE",)), ("/devices/servers/{server_id}/secret", ("POST",))]:
+        assert devices_router._group_hr in [d.call for d in routes[(path, methods)].dependant.dependencies], path
+
+
+def _add_model(org, **fields):
+    from app.routers import devices as devices_router
+    return devices_router.add_server(devices_router.ServerIn(**fields), request=None, db=org.db, current_user=org.group)
+
+
+def _change_model(org, server_id, **fields):
+    from app.routers import devices as devices_router
+    return devices_router.update_server(server_id, devices_router.ServerUpdate(**fields), request=None, db=org.db,
+                                        current_user=org.group)
 
 
 def test_h2_no_metadata_address_and_the_key_stays_with_its_address(org, monkeypatch):
+    from app.routers import devices as devices_router
     db = org.db
     monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
-    monkeypatch.setattr(face_model.settings, "FACE_MODEL_URL", "")
-    monkeypatch.setattr(face_model.settings, "FACE_MODEL_API_KEY", "")
-    face_model.save_config(db, url="https://model.example", api_key="the-model-key-123")
+    m = _add_model(org, name="Central", url="https://model.example", api_key="the-model-key-123")
+    assert m["is_default"] is True and face_model.get_config(db)["api_key"] == "the-model-key-123"   # the first one
     for bad in ("http://169.254.169.254", "http://metadata.google.internal", "http://user:pw@10.0.0.5:9000"):
-        code, detail = status_of(face_router.put_settings, face_router.FaceSettingsIn(url=bad), request=None, db=db,
-                                 current_user=org.group)
+        code, detail = status_of(devices_router.update_server, m["id"], devices_router.ServerUpdate(url=bad),
+                                 request=None, db=db, current_user=org.group)
         assert code == 422 and ("not allowed" in field_msg(detail, "url") or "password" in field_msg(detail, "url"))
     assert face_model.get_config(db)["api_key"] == "the-model-key-123"
-    # a plant's LAN model is fine (the key is entered again for a new address)
-    face_router.put_settings(face_router.FaceSettingsIn(url="http://10.0.0.5:9000", api_key="lan-key-123456"),
-                             request=None, db=db, current_user=org.group)
-    assert face_model.get_config(db)["url"] == "http://10.0.0.5:9000"
-    face_router.put_settings(face_router.FaceSettingsIn(url="https://model.example", api_key="the-model-key-123"),
-                             request=None, db=db, current_user=org.group)
     # the same address: the key is kept; a new address without a key: the old key is not sent there
-    face_router.put_settings(face_router.FaceSettingsIn(url="https://model.example"), request=None, db=db,
-                             current_user=org.group)
+    _change_model(org, m["id"], url="https://model.example/")
     assert face_model.get_config(db)["api_key"] == "the-model-key-123"
-    out = face_router.put_settings(face_router.FaceSettingsIn(url="https://other.example"), request=None, db=db,
-                                   current_user=org.group)
-    assert out["api_key_set"] is False and face_model.get_config(db)["api_key"] == ""
-    # a key set in .env would follow any new address: the address is changed there too
-    monkeypatch.setattr(face_model.settings, "FACE_MODEL_API_KEY", "env-key")
-    code, detail = status_of(face_router.put_settings, face_router.FaceSettingsIn(url="https://third.example"),
+    out = _change_model(org, m["id"], url="http://10.0.0.5:9000")             # a plant's LAN model is fine
+    assert out["has_api_key"] is False and face_model.get_config(db) == {"url": "http://10.0.0.5:9000", "api_key": "", "camera_url": ""}
+    # one model per address, one name per model
+    code, detail = status_of(devices_router.add_server, devices_router.ServerIn(name="Again", url="HTTP://10.0.0.5:9000/"),
                              request=None, db=db, current_user=org.group)
-    assert code == 422 and ".env" in field_msg(detail, "url")
+    assert code == 422 and "already added as Central" in field_msg(detail, "url")
+    code, detail = status_of(devices_router.add_server, devices_router.ServerIn(name="central", url="https://b.example"),
+                             request=None, db=db, current_user=org.group)
+    assert code == 422 and "already exists" in field_msg(detail, "name")
+
+
+def test_h2_one_default_model_and_moving_it(org, monkeypatch):
+    from app.models.device import Camera
+    from app.routers import devices as devices_router
+    db = org.db
+    monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
+    monkeypatch.setattr(face_model, "add_camera", lambda db, name, url, server=None: {"id": f"m-{server.id}", "state": "running"})
+    a = _add_model(org, name="Central", url="https://a.example", api_key="key-a-123456")
+    b = _add_model(org, name="Plant 2", url="https://b.example")
+    assert (a["is_default"], b["is_default"]) == (True, False)
+    # a camera with no model named goes to the default one
+    site = org.db.query(__import__("app.models.location", fromlist=["Location"]).Location).first()
+    cam = devices_router.add_camera(devices_router.CameraIn(name="Gate", location_id=site.id, url="rtsp://10.0.0.9/ch1"),
+                                    request=None, db=db, current_user=org.group)
+    assert cam["server_id"] == a["id"]
+    _change_model(org, b["id"], is_default=True)
+    assert face_model.default_server(db).id == b["id"] and [s["is_default"] for s in devices_router.list_servers(db=db)] == [True, False]
+    code, _ = status_of(devices_router.update_server, b["id"], devices_router.ServerUpdate(is_active=False),
+                        request=None, db=db, current_user=org.group)
+    assert code == 422                                              # the default stays on
+    code, _ = status_of(devices_router.delete_server, a["id"], request=None, db=db, current_user=org.group)
+    assert code == 409                                              # its camera first
+    db.query(Camera).delete(); db.commit()
+    code, _ = status_of(devices_router.delete_server, b["id"], request=None, db=db, current_user=org.group)
+    assert code == 409                                              # another model is there: move the default first
+    devices_router.delete_server(a["id"], request=None, db=db, current_user=org.group)
+    devices_router.delete_server(b["id"], request=None, db=db, current_user=org.group)
+    assert face_model.default_server(db) is None and face_model.get_config(db)["url"] == ""
+    with pytest.raises(face_model.FaceModelError) as err:
+        face_model.people(db)
+    assert err.value.status_code == 400 and "No face model is set" in err.value.detail
 
 
 def test_m12_the_camera_password_is_hidden_and_kept(org, monkeypatch):
+    from app.routers import devices as devices_router
     db = org.db
     monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
-    monkeypatch.setattr(face_model.settings, "FACE_MODEL_URL", "")
-    face_model.save_config(db, url="https://model.example", camera_url="rtsp://admin:S3cret@10.0.0.9:554/ch1")
-    view = face_router.get_settings(db=db, _=org.group)
+    m = _add_model(org, name="Central", url="https://model.example", camera_url="rtsp://admin:S3cret@10.0.0.9:554/ch1")
+    view = devices_router.list_servers(db=db)[0]
     assert view["camera_url"] == "rtsp://admin:***@10.0.0.9:554/ch1" and "S3cret" not in str(view)
     # the masked value sent back keeps the saved password
-    face_router.put_settings(face_router.FaceSettingsIn(url="https://model.example", camera_url=view["camera_url"]),
-                             request=None, db=db, current_user=org.group)
+    _change_model(org, m["id"], camera_url=view["camera_url"])
     assert face_model.get_config(db)["camera_url"] == "rtsp://admin:S3cret@10.0.0.9:554/ch1"
-    code, detail = status_of(face_router.put_settings,
-                             face_router.FaceSettingsIn(url="https://model.example",
-                                                        camera_url="rtsp://admin:***@10.0.0.10:554/ch1"),
+    code, detail = status_of(devices_router.update_server, m["id"],
+                             devices_router.ServerUpdate(camera_url="rtsp://admin:***@10.0.0.10:554/ch1"),
                              request=None, db=db, current_user=org.group)
     assert code == 422 and "password again" in field_msg(detail, "camera_url")
+
+
+def test_h2_import_adds_only_the_picked_cameras_of_a_shared_model(org, monkeypatch):
+    from app.models.device import Camera
+    from app.models.location import Location
+    from app.routers import devices as devices_router
+    db = org.db
+    monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
+    code, detail = status_of(devices_router.available_cameras, None, db=db, _=org.group)
+    assert code == 400 and "No face model is set" in detail
+    _add_model(org, name="Central", url="https://model.example")
+    listed = {"cameras": [{"id": "g1", "name": "Gate", "state": "running"},
+                          {"id": "o9", "name": "Other company's gate", "state": "running"},
+                          {"id": "c2", "name": "Canteen", "state": "error"}]}
+    monkeypatch.setattr(face_model, "cameras", lambda db, server=None: listed)
+    assert [c["id"] for c in devices_router.available_cameras(None, db=db, _=org.group)] == ["g1", "o9", "c2"]
+    site = db.query(Location).first()
+    out = devices_router.import_cameras(devices_router.ImportIn(location_id=site.id, model_camera_ids=["g1", "c2"]),
+                                       request=None, db=db, current_user=org.group)
+    assert out["imported"] == 2 and sorted(c.model_camera_id for c in db.query(Camera)) == ["c2", "g1"]
+    assert [c["id"] for c in devices_router.available_cameras(None, db=db, _=org.group)] == ["o9"]
+    out = devices_router.import_cameras(devices_router.ImportIn(location_id=site.id, model_camera_ids=["g1"]),
+                                       request=None, db=db, current_user=org.group)
+    assert out["imported"] == 0                                     # never twice
+
+
+def test_h2_adding_a_camera_the_model_already_runs_uses_that_one(org, monkeypatch):
+    from app.models.device import Camera
+    from app.models.location import Location
+    from app.routers import devices as devices_router
+    db = org.db
+    monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
+    _add_model(org, name="Central", url="https://model.example")
+
+    def already(db, name, url, server=None):
+        raise face_model.FaceModelError(409, "This camera is already added.")
+    monkeypatch.setattr(face_model, "add_camera", already)
+    monkeypatch.setattr(face_model, "cameras", lambda db, server=None: {"cameras": [
+        {"id": "platform-1", "name": "Platform camera 1", "state": "running",
+         "url": "rtsp://admin:***@10.0.0.9:554/Streaming/Channels/101"}]})
+    site = db.query(Location).first()
+
+    def add(name, url):
+        return devices_router.add_camera(devices_router.CameraIn(name=name, location_id=site.id, url=url),
+                                         request=None, db=db, current_user=org.group)
+    cam = add("Main Gate", "rtsp://admin:p@ss@2026@10.0.0.9/Streaming/Channels/101/")     # written another way
+    assert (cam["name"], db.query(Camera).one().model_camera_id) == ("Main Gate", "platform-1")
+    code, detail = status_of(add, "Gate Again", "rtsp://admin:x@10.0.0.9:554/Streaming/Channels/101")
+    assert code == 422 and "already added here as Main Gate" in field_msg(detail, "url")
+    code, detail = status_of(add, "Other", "rtsp://admin:x@10.0.0.77:554/Streaming/Channels/101")
+    assert (code, detail) == (409, "This camera is already added.")            # not on the list: the model's words
+
+
+def test_h2_a_camera_card_names_its_last_face_and_older_punches_name_the_camera(org, monkeypatch):
+    from app.models.device import Camera
+    from app.routers import devices as devices_router
+    from app.services import attendance_punch, location_service
+    db = org.db
+    site = db.query(Location).first()
+    cam = Camera(name="Gate", location_id=site.id, direction="both", model_camera_id="m1", is_active=True,
+                 url_enc=None)
+    db.add(cam)
+    db.flush()
+    now = location_service.now_in(location_service.timezone_for(db, org.group)).replace(tzinfo=None, microsecond=0)
+    log = AttendanceLog(employee_id=org.sam.id, date=now.date(), login_time=now)
+    db.add(log)
+    db.flush()
+    for minutes, cid, device in ((-30, cam.id, "Gate"), (-5, cam.id, "Gate"), (-2, None, "Platform camera 2")):
+        db.add(AttendancePunch(employee_id=org.sam.id, log_id=log.id, kind="sighting", source="camera",
+                               punched_at=now + timedelta(minutes=minutes), camera_id=cid, device_id=device))
+    db.commit()
+    view = next(c for c in devices_router.list_cameras(db=db, current_user=org.group) if c["id"] == cam.id)
+    assert view["last_seen"] == {"name": org.sam.name, "time": (now - timedelta(minutes=5)).strftime("%H:%M")}
+    older = db.query(AttendancePunch).filter(AttendancePunch.camera_id.is_(None)).one()
+    assert attendance_punch.punch_view(older)["device"] == "Platform camera 2"     # before its camera was added here
+
+
+def _camera_punch(db, emp, device, camera_id=None):
+    now = datetime(2026, 12, 18, 10, 0)
+    log = AttendanceLog(employee_id=emp.id, date=now.date(), login_time=now)
+    db.add(log)
+    db.flush()
+    p = AttendancePunch(employee_id=emp.id, log_id=log.id, kind="sighting", source="camera", punched_at=now,
+                        camera_id=camera_id, device_id=device)
+    db.add(p)
+    db.commit()
+    return p
+
+
+def test_h2_punches_from_before_a_camera_was_added_move_to_it(org, monkeypatch):
+    from app.models.device import Camera
+    from app.routers import devices as devices_router
+    db = org.db
+    monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
+    monkeypatch.setattr(device_service, "_LINKED", set())
+    m = _add_model(org, name="Central", url="https://model.example")
+    first = _camera_punch(db, org.sam, "Platform camera 1")
+    other = _camera_punch(db, org.sam, "Platform camera 9")
+
+    def already(db, name, url, server=None):
+        raise face_model.FaceModelError(409, "This camera is already added.")
+    monkeypatch.setattr(face_model, "add_camera", already)
+    monkeypatch.setattr(face_model, "cameras", lambda db, server=None: {"cameras": [
+        {"id": "platform-1", "name": "Platform camera 1", "state": "running", "url": "rtsp://admin:***@10.0.0.9/ch1"}]})
+    site = db.query(Location).first()
+    cam = devices_router.add_camera(devices_router.CameraIn(name="Main Gate", location_id=site.id,
+                                                            url="rtsp://admin:x@10.0.0.9/ch1"),
+                                    request=None, db=db, current_user=org.group)
+    db.refresh(first)
+    db.refresh(other)
+    assert (first.camera_id, first.device_id) == (cam["id"], "Main Gate")
+    assert (other.camera_id, other.device_id) == (None, "Platform camera 9")
+    # a camera already here: the minute check moves the punches sent under the model's name
+    canteen = Camera(name="Canteen", server_id=m["id"], location_id=site.id, direction="both",
+                     model_camera_id="c9", is_active=True)
+    db.add(canteen)
+    db.commit()
+    device_service.check_health(db, fetch=lambda srv: {"cameras": [
+        {"id": "platform-1", "name": "Platform camera 1", "state": "running"},
+        {"id": "c9", "name": "Platform camera 9", "state": "running"}]})
+    db.refresh(other)
+    assert (other.camera_id, other.device_id) == (canteen.id, "Canteen")
+    # with two models the same name could be another model's camera: left as it is
+    _add_model(org, name="Second", url="https://model2.example")
+    later = _camera_punch(db, org.sam, "Platform camera 1")
+    assert device_service.link_earlier_punches(db, canteen, "Platform camera 1") == 0
+    db.refresh(later)
+    assert later.camera_id is None
+
+
+def test_h2_the_live_view_camera_is_picked_from_the_cameras(org, monkeypatch):
+    from app.models.device import Camera
+    from app.routers import devices as devices_router
+    from app.services import secretbox
+    db = org.db
+    monkeypatch.setattr(face_model, "health", lambda db, server=None: {"ok": True})
+    monkeypatch.setattr(face_model, "remove_camera", lambda *a, **k: None)
+    m = _add_model(org, name="Central", url="https://model.example", camera_url="rtsp://admin:old@10.0.0.5/ch1")
+    other = _add_model(org, name="Second", url="https://model2.example")
+    site = db.query(Location).first()
+
+    def camera(name, server_id, url):
+        c = Camera(name=name, server_id=server_id, location_id=site.id, direction="both", is_active=True,
+                   model_camera_id=name.lower(), url_enc=secretbox.seal(url) if url else None)
+        db.add(c)
+        db.commit()
+        return c
+    gate = camera("Gate", m["id"], "rtsp://admin:S3cret@10.0.0.12/ch1")
+    imported = camera("Canteen", m["id"], None)
+    theirs = camera("Their Gate", other["id"], "rtsp://admin:x@10.0.0.99/ch1")
+    view = _change_model(org, m["id"], live_camera_id=gate.id)
+    assert (view["live_camera_id"], view["camera_url"]) == (gate.id, "")            # the typed one is gone
+    assert face_model.get_config(db)["camera_url"] == "rtsp://admin:S3cret@10.0.0.12/ch1"
+    for cam, words in ((imported, "no address saved here"), (theirs, "Pick one of this model's cameras")):
+        code, detail = status_of(devices_router.update_server, m["id"], devices_router.ServerUpdate(live_camera_id=cam.id),
+                                 request=None, db=db, current_user=org.group)
+        assert code == 422 and words in field_msg(detail, "live_camera_id")
+    devices_router.delete_camera(gate.id, request=None, db=db, current_user=org.group)
+    assert devices_router.list_servers(db=db)[0]["live_camera_id"] is None
+    assert face_model.get_config(db)["camera_url"] == ""                              # the model's own camera
+
+
+def test_h2_unknown_faces_and_photo_days_are_set_on_the_page(org, monkeypatch):
+    from app.core.config import settings
+    from app.services import face_options
+    db = org.db
+    monkeypatch.setattr(settings, "MODEL_LINK_UNMATCHED", "domain")
+    monkeypatch.setattr(settings, "FACE_PHOTO_RETENTION_DAYS", 90)
+    assert face_options.view(db) == {"unknown_faces": "domain", "photo_days": 90}        # .env: the default
+    got = face_router.put_settings(face_router.FaceSettingsIn(unknown_faces="off", photo_days=30), request=None,
+                                   db=db, current_user=org.group)
+    assert (got["unknown_faces"], got["photo_days"]) == ("off", 30) and face_options.unknown_faces(db) == "off"
+    code, _ = status_of(face_router.put_settings, face_router.FaceSettingsIn(unknown_faces="everyone"),
+                        request=None, db=db, current_user=org.group)
+    assert code == 422
+    with pytest.raises(ValueError):
+        face_router.FaceSettingsIn(photo_days=-1)
 
 
 def test_h3_face_status_shows_a_scoped_hr_only_their_people(org, monkeypatch):
@@ -269,7 +483,8 @@ def test_h3_face_status_shows_a_scoped_hr_only_their_people(org, monkeypatch):
     people = [{"label": "raj", "employee": {"email": "raj@x.test"}}, {"label": "omar", "employee": {"email": "omar@x.test"}},
               {"label": "x", "employee": {"email": "stranger@y.test"}}]
     monkeypatch.setattr(face_model, "people", lambda db, server=None: {"people": [dict(p) for p in people]})
-    assert len(face_router.status(db=org.db, _=org.group)["people"]) == 3
+    # a central model holds other companies' faces too: only this company's people are listed
+    assert [p["label"] for p in face_router.status(db=org.db, _=org.group)["people"]] == ["raj", "omar"]
     scoped(org, org.uae_hr)
     assert [p["label"] for p in face_router.status(db=org.db, _=org.uae_hr)["people"]] == ["omar"]
 

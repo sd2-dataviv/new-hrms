@@ -550,7 +550,7 @@ function Canteen() {
           <span className="text-sm text-slate-500" data-testid="canteen-count">{ticked.size} ticked</span>
         </div>
         {peopleLoading || isLoading ? <LoadingSpinner /> : isError ? <LoadError error={error} onRetry={refetch} retrying={isFetching} compact testId="canteen-load-error" /> : (
-          <div className="card p-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3 max-h-96 overflow-y-auto" data-testid="canteen-list">
+          <div className="relative card p-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3 max-h-96 overflow-y-auto" data-testid="canteen-list">
             {shownPeople.length === 0 && <p className="p-2 text-sm text-slate-400">No one found.</p>}
             {shownPeople.map((p) => (
               <label key={p.id} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-slate-50 cursor-pointer">

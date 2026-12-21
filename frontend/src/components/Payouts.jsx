@@ -794,7 +794,7 @@ function FileSteps({ batch, onChanged }) {
         <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label="Mark paid" noValidate
           onSubmit={(e) => { e.preventDefault(); setError(''); paid.mutate() }}>
           <p className="text-sm text-slate-700">Tick the lines the bank did <strong>not</strong> pay; every other line is marked paid.</p>
-          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white" role="group" aria-label="Failed lines">
+          <div className="relative max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white" role="group" aria-label="Failed lines">
             {processing.map((l) => (
               <div key={l.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
                 <label className="flex items-center gap-2 min-w-0 sm:min-w-[14rem] flex-1">

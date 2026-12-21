@@ -7,11 +7,19 @@ import { errorText } from '../services/errors'
 import { splitErrors, FormError } from './expenseCommon'
 import { focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import LoadingSpinner from './LoadingSpinner'
+import { useI18n } from '../i18n'
+
+// 51, plan G: who gets the AI Assistant and what it offers; each can be switched off for the company
+const FEATURES = ['everyone', 'history', 'files', 'voice']
+// before: a larger area to tap than the switch itself
+const SWITCH = "relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full transition before:absolute before:-inset-2 before:content-[''] "
+  + 'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30 disabled:opacity-60'
 
 /* Which AI server and model the HRMS uses (HR Head). The model list comes
  * live from the server; "Auto" uses the largest model that can chat and use
  * tools. Changes apply at once. */
 export default function AISettingsModal({ onClose }) {
+  const { t } = useI18n()
   const qc = useQueryClient()
   const [refresh, setRefresh] = useState(0)
   const { data, isLoading, isFetching } = useQuery({
@@ -36,6 +44,8 @@ export default function AISettingsModal({ onClose }) {
     onSuccess: (d, body) => {
       qc.setQueryData(['ai-settings', refresh], d)
       qc.invalidateQueries({ queryKey: ['ai-model'] })
+      // a switch: what is typed above stays
+      if (body && FEATURES.some((k) => k in body)) { toast.success(t('ai.set.saved')); return }
       setUrl(null); setKey(''); setTest(null); setErrors({}); setFormErr('')
       if (body && 'ocr_model' in body) { toast.success(`Saved: photos are read by ${d.ocr?.active || 'no model'}`); return }
       toast.success(d.error ? 'Saved, but the server has a problem' : `Saved: using ${d.active?.model}`)
@@ -174,6 +184,33 @@ export default function AISettingsModal({ onClose }) {
                   </span>
                 )}
               </div>
+
+              {data.features && (
+                <div className="space-y-2 border-t border-slate-100 pt-3" data-testid="ai-features">
+                  <h3 className="text-sm font-semibold text-slate-700">{t('ai.set.title')}</h3>
+                  <ul className="rounded-lg border border-slate-200 divide-y divide-slate-100">
+                    {FEATURES.filter((key) => key in data.features).map((key) => {
+                      const on = !!data.features[key]
+                      return (
+                        <li key={key} className="flex items-start gap-4 px-3 py-3">
+                          <div className="min-w-0 flex-1">
+                            <p id={`ai-feature-${key}-name`} className="text-sm font-medium text-slate-900">{t(`ai.set.${key}`)}</p>
+                            <p id={`ai-feature-${key}-hint`} className="mt-0.5 text-xs text-slate-500">
+                              {t(`ai.set.${key}Hint`)}
+                              {key === 'history' && data.chat_days > 0 && ` ${t('ai.set.historyDays', { days: data.chat_days })}`}
+                            </p>
+                          </div>
+                          <button type="button" role="switch" aria-checked={on} aria-labelledby={`ai-feature-${key}-name`} aria-describedby={`ai-feature-${key}-hint`}
+                            disabled={save.isPending} onClick={() => save.mutate({ [key]: !on })} data-testid={`ai-feature-${key}`}
+                            className={`${SWITCH} ${on ? 'bg-brand-600' : 'bg-slate-300'}`}>
+                            <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${on ? 'translate-x-6 rtl:-translate-x-6' : 'translate-x-1 rtl:-translate-x-1'}`} />
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )}
             </>
           )}
         </div>

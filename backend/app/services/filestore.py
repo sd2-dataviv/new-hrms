@@ -95,21 +95,78 @@ def unseal(blob: bytes) -> bytes:
     raise SealedKeyError()
 
 
-def write(path: str, data: bytes) -> str:
+HELD = ".held"                                  # beside a file waiting for its virus check
+
+
+def is_held(path: str) -> bool:
+    return bool(path) and os.path.exists(path + HELD)
+
+
+def write(path: str, data: bytes, scan: bool = True) -> str:
+    """Encrypt and write. scan=False only for files the app made itself (a PDF it just built).
+    A6: an infected upload is refused (422); with the scanner down the file is kept but held until it is checked."""
+    from app.services import malware_scan
+    verdict = ""
+    if scan and malware_scan.enabled():
+        verdict, why = malware_scan.scan(data)
+        if verdict == malware_scan.INFECTED:
+            log.warning("File refused, virus found: %s", why)
+            raise HTTPException(422, f"This file has a virus ({why}) and was not saved")
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     blob = seal(data)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".tmp-")
     with os.fdopen(fd, "wb") as fh:
         fh.write(blob)
     os.replace(tmp, path)
+    if verdict == malware_scan.DOWN:
+        with open(path + HELD, "w") as fh:
+            fh.write("waiting for a virus check")
+    elif os.path.exists(path + HELD):                 # a clean copy written over a held one
+        os.remove(path + HELD)
     return path
 
 
 def read(path: str) -> bytes:
     if not path or not os.path.exists(path):
         raise HTTPException(404, "The file is missing")
+    if is_held(path):
+        raise HTTPException(409, "This file is waiting for its virus check: try again in a few minutes")
     with open(path, "rb") as fh:
         return unseal(fh.read())
+
+
+def check_held(roots: list[str] | None = None) -> dict:
+    """The scheduler's job: files held while the scanner was down are checked; clean ones are released, infected
+    ones deleted. Stops at the first 'down' (the rest would fail the same way)."""
+    from app.services import malware_scan
+    released = removed = waiting = 0
+    if not malware_scan.enabled():
+        return {"released": 0, "removed": 0, "waiting": 0}
+    for root in roots or stored_roots():
+        for dirpath, _dirs, names in os.walk(root):
+            for n in names:
+                if not n.endswith(HELD):
+                    continue
+                marker = os.path.join(dirpath, n)
+                p = marker[:-len(HELD)]
+                try:
+                    data = unseal(open(p, "rb").read()) if os.path.exists(p) else b""
+                except (OSError, HTTPException):
+                    waiting += 1
+                    continue
+                verdict, why = malware_scan.scan(data)
+                if verdict == malware_scan.DOWN:
+                    return {"released": released, "removed": removed, "waiting": waiting + 1, "down": True}
+                if verdict == malware_scan.INFECTED:
+                    log.warning("Held file deleted, virus found (%s): %s", why, os.path.basename(p))
+                    for x in (p, marker):
+                        if os.path.exists(x):
+                            os.remove(x)
+                    removed += 1
+                else:
+                    os.remove(marker)
+                    released += 1
+    return {"released": released, "removed": removed, "waiting": waiting}
 
 
 def sha256_of(path: str) -> str | None:
@@ -165,7 +222,7 @@ def encrypt_existing(roots: list[str] | None = None, rotate: bool = False) -> di
     for root in roots or stored_roots():
         for dirpath, _dirs, names in os.walk(root):
             for n in names:
-                if n.startswith(".tmp-"):
+                if n.startswith(".tmp-") or n.endswith(HELD):
                     continue
                 p = os.path.join(dirpath, n)
                 try:
@@ -173,12 +230,12 @@ def encrypt_existing(roots: list[str] | None = None, rotate: bool = False) -> di
                         data = fh.read()
                     if is_encrypted(data):
                         if rotate and data[len(MAGIC):len(MAGIC) + 4] != current:
-                            write(p, unseal(data))
+                            write(p, unseal(data), scan=False)
                             done += 1
                         else:
                             already += 1
                         continue
-                    write(p, data)
+                    write(p, data, scan=False)
                     done += 1
                 except (OSError, HTTPException):                # unreadable, or sealed with a key we lack
                     failed += 1

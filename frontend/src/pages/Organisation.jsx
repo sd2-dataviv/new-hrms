@@ -20,6 +20,7 @@ import Signatories from '../components/Signatories'
 import ProbationPolicies from '../components/ProbationPolicies'
 import InternshipRules from '../components/InternshipRules'
 import DepartmentsAdmin from '../components/DepartmentsAdmin'
+import { KIND_LABELS, MODULE_LABELS } from '../services/plan'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // Phase 6 B: the Factories Act and statutory rules of an India entity (all data; confirm with your advisor)
@@ -280,6 +281,11 @@ function Entities({ groupHR, ownIds = [] }) {
               {e.factory && <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-medium" data-testid={`factory-${e.id}`}>
                 Factory · overtime ≥ {e.rules.ot_multiplier_min}× · {e.rules.max_daily_hours} h a day, {e.rules.max_weekly_hours} h a week{e.rules.ot_requires_approval ? ' · overtime approved first' : ''}</span>}</p>
             {(groupHR || ownIds.includes(e.id)) && <button className="p-1.5 text-slate-400 hover:text-brand-600" aria-label={`Edit ${e.name}`} onClick={() => setEditing(e)}><Pencil size={15} /></button>}
+          </div>
+          {/* 50 E: read-only here; the system admin sets it in the System Console */}
+          <div className="text-xs text-slate-600" data-testid={`entity-kind-${e.id}`}>
+            <p>Kind Of Company: <b className="font-medium text-slate-800">{KIND_LABELS[e.kind || 'all'] || e.kind}</b> · set by the system admin</p>
+            {e.modules_off?.length > 0 && <p className="[overflow-wrap:anywhere]" data-testid={`entity-off-${e.id}`}>Off: {e.modules_off.map((m) => MODULE_LABELS[m] || m).join(', ')}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-xs text-slate-500">Divisions:</span>

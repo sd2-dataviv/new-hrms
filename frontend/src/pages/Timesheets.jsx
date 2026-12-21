@@ -277,8 +277,8 @@ function SignOff() {
                   <td className="px-3 py-2 tabular-nums">{r.absent}</td>
                   <td className="px-3 py-2 tabular-nums">{r.leave}</td>
                   <td className="px-3 py-2 tabular-nums">{r.overtime_hours}h</td>
-                  <td className="px-3 py-2">{r.pending_corrections ? <Badge tone="bg-amber-100 text-amber-700">{r.pending_corrections} Pending</Badge> : <span className="text-slate-300">—</span>}</td>
-                  <td className="px-3 py-2">{r.open_exceptions ? <Badge tone="bg-red-100 text-red-700">{r.open_exceptions} Open</Badge> : <span className="text-slate-300">—</span>}</td>
+                  <td className="px-3 py-2">{r.pending_corrections ? <Badge tone="bg-amber-100 text-amber-700">{r.pending_corrections} Pending</Badge> : <span className="text-slate-400">—</span>}</td>
+                  <td className="px-3 py-2">{r.open_exceptions ? <Badge tone="bg-red-100 text-red-700">{r.open_exceptions} Open</Badge> : <span className="text-slate-400">—</span>}</td>
                   <td className="px-3 py-2">
                     {r.signed
                       ? <Badge tone="bg-green-100 text-green-700" title={r.signed_at}>Signed by {r.signed_by}</Badge>

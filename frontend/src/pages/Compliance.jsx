@@ -63,7 +63,7 @@ function MissingPanel({ id, what, file, people, ym, entity, onClose }) {
   return (
     <form onSubmit={go} noValidate className="basis-full rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3 text-sm" data-testid={`${id}-panel`}>
       <p className="text-amber-900">This file is blocked: <strong>{people.length}</strong> {people.length === 1 ? 'person has' : 'people have'} no {what} ({money(total, 'INR')} deducted). Add it on their employee page, then download.</p>
-      <ul className="max-h-48 overflow-y-auto divide-y divide-amber-100">
+      <ul className="relative max-h-48 overflow-y-auto divide-y divide-amber-100">
         {people.map((p) => (
           <li key={p.employee_id} className="flex justify-between gap-3 py-1">
             <Link to={`/employees/${p.employee_id}`} className="text-brand-700 hover:underline [overflow-wrap:anywhere]">{p.name}</Link>

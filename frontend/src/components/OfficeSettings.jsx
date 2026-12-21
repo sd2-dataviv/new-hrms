@@ -6,7 +6,7 @@ export function OfficeSettings({ form, set, idPrefix = 'en' }) {
       <div role="radiogroup" aria-label="How salary is paid" className="space-y-1">
         <label className="flex items-start gap-2 text-sm"><input type="radio" name={`${idPrefix}-pay-mode`} className="mt-1" checked={form.pay_mode === 'fixed'} onChange={() => set('pay_mode', 'fixed')} data-testid={`${idPrefix}-pay-fixed`} />
           <span><b className="font-medium">Fixed Monthly</b><span className="block text-xs text-slate-500">Offices: every working day is paid, unless it is unpaid leave or HR marks an unpaid absence. A day without a punch shows "No Punch".</span></span></label>
-        <label className="flex items-start gap-2 text-sm"><input type="radio" name={`${idPrefix}-pay-mode`} className="mt-1" checked={form.pay_mode !== 'fixed'} onChange={() => set('pay_mode', 'attendance')} data-testid={`${idPrefix}-pay-attendance`} />
+        <label className="flex items-start gap-2 text-sm"><input type="radio" name={`${idPrefix}-pay-mode`} className="mt-1" checked={form.pay_mode === 'attendance'} onChange={() => set('pay_mode', 'attendance')} data-testid={`${idPrefix}-pay-attendance`} />
           <span><b className="font-medium">By Attendance</b><span className="block text-xs text-slate-500">Factories: a working day without a punch is absent and not paid.</span></span></label>
       </div>
       {form.pay_mode !== 'fixed' && (

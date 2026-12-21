@@ -190,9 +190,12 @@ Edit `backend/.env`, then `./deploy/hrms.sh up -d` (recreates the containers tha
   (or 443 if it supports HTTPS); it pushes to `/iclock`. Set `ICLOCK_ALLOW` to the factory
   networks (e.g. `10.20.0.0/16,192.168.1.0/24`): others get 403. `all` (the default) lets anyone
   who knows a machine's serial number push punches. In proxy mode set `REAL_IP_FROM` too.
-- **Face model (cameras)**: `FACE_MODEL_URL` + `FACE_MODEL_API_KEY` (the model's own address as this
-  server reaches it); the model calls the HRMS back at `https://<domain>/api/attendance/detected`
-  with `ATTENDANCE_WEBHOOK_SECRET`.
+- **Face model (cameras)**: Group HR adds it in the app, on *Devices → Face Models* (its address as this server
+  reaches it, and its API key); one model is the **default** (*Make Default*), the others serve the sites ticked on
+  them. Changes apply without a restart (the live link re-reads the list every 15 s). `FACE_MODEL_URL` /
+  `FACE_MODEL_API_KEY` in `backend/.env` are read once, on the first start, to make the first default row; after
+  that only the list counts. Unknown faces and how long face photos stay are set on *Face Attendance*. A model
+  that posts the older way calls `https://<domain>/api/attendance/detected` with its model's webhook secret.
 - **Ollama (AI features)**: `OLLAMA_URL` (+ `OLLAMA_API_KEY`); empty = AI off. HR picks the model
   on *AI settings*.
 - **Desktop agent (employees' PCs)**: in its `.env`, `API_URL=https://<domain>/api` (not port

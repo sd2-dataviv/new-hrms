@@ -43,27 +43,18 @@ def _now() -> str:
 # ─────────────────────────────────────────────────────────────── what to connect to
 
 def targets(db) -> list[dict]:
-    """[{key, name, url, api_key, server_id}]: the default model, then each active face server."""
+    """[{key, name, url, api_key, server_id}]: one link per active face model (Devices -> Face Models)."""
     from app.models.device import FaceServer
     from app.services import face_model
-    servers, seen = [], set()
+    out, seen = [], set()
     for s in db.query(FaceServer).execution_options(skip_scope=True).filter(FaceServer.is_active == True).order_by(FaceServer.id):  # noqa: E712
         c = face_model.server_config(s)
         # one link per model address: two links to one model record every check-in twice
         if c["url"] and _same(c["url"]) not in seen:
             seen.add(_same(c["url"]))
-            servers.append({"key": f"server:{s.id}", "name": s.name, "url": c["url"], "api_key": c["api_key"],
-                            "server_id": s.id})
-    cfg = face_model.get_config(db)
-    # the default model is skipped when a face server (which knows its site) already links to it
-    if cfg.get("url") and _same(cfg["url"]) in seen:
-        for t in servers:
-            if _same(t["url"]) == _same(cfg["url"]):
-                t["covers_default"] = True
-    elif cfg.get("url"):
-        return [{"key": "default", "name": "Face model", "url": cfg["url"], "api_key": cfg.get("api_key") or "",
-                 "server_id": None}] + servers
-    return servers
+            out.append({"key": f"server:{s.id}", "name": s.name, "url": c["url"], "api_key": c["api_key"],
+                        "server_id": s.id, "default": bool(s.is_default)})
+    return out
 
 
 def _same(url: str) -> str:
@@ -152,8 +143,7 @@ def _one(db, server, t: dict, msg: dict, domains_cache: dict) -> dict:
         seen = face_events.parse_seen_at(msg.get("seen_at"))
     except face_events.SeenAtError as err:
         return {"recorded": False, "reason": str(err)}
-    return face_events.process(db, server, msg, via="link", seen_at=seen, domains=domains_cache["domains"],
-                               also_default=bool(t.get("covers_default")))
+    return face_events.process(db, server, msg, via="link", seen_at=seen, domains=domains_cache["domains"])
 
 
 def handle(session_factory, t: dict, msg: dict, domains_cache: dict) -> dict:
@@ -314,6 +304,8 @@ def _explain(err: Exception, url: str) -> str:
                 f"version of the model or later")
     if status == 401:
         return f"The model at {url} refused the link (HTTP 401): check its API key"
+    if status in (502, 503, 504):
+        return f"The model at {url} answered HTTP {status}: is its server running?"
     if status:
         return f"The model at {url} answered HTTP {status}"
     code = getattr(err, "code", None) or getattr(getattr(err, "rcvd", None), "code", None)

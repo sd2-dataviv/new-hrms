@@ -1,7 +1,7 @@
 // Roadmap 40: what a manual tester checks first on the main forms. Required marks, field errors (red border,
 // message under the field, focus), format / range / date checks, server errors on the field, "Saving…" and no
 // double send, asking before unsaved changes are lost, Title Case, empty states, a phone width, console errors.
-import { test, expect, apiAs, dbValue } from './fixtures.js'
+import { test, expect, apiAs, dbValue, openMenu, sidebar } from './fixtures.js'
 
 const RED = 'rgb(239, 68, 68)'          // Tailwind red-500: .input[aria-invalid="true"]
 const PHONE = { width: 390, height: 844 }
@@ -607,24 +607,37 @@ test('add applicant and the travel request ask before dropping typed details', a
 /* ─────────────────────────────────────────── Title Case */
 
 test('sidebar labels are in Title Case (HR and an employee)', async ({ page, loginAs }) => {
-  const labels = async () => page.evaluate(() => [...document.querySelectorAll('aside nav a')].map((a) => {
+  // the links of every open group, the group headings (without their item count) and the space switch
+  const labels = async () => sidebar(page).evaluate((menu) => [...menu.querySelectorAll('nav a')].map((a) => {
     const c = a.cloneNode(true)
     c.querySelectorAll('[data-testid="inbox-badge"]').forEach((x) => x.remove())
     return c.textContent.trim()
   }))
+  const headings = async () => sidebar(page).evaluate((menu) => [
+    ...[...menu.querySelectorAll('[data-testid^="nav-group-"]')].map((b) => b.textContent.replace(/\s*\d+\s*$/, '').trim()),
+    ...[...menu.querySelectorAll('[data-testid^="nav-space-"]')].map((b) => b.textContent.trim()),
+  ])
   await loginAs('admin', '/dashboard')
-  await expect(page.locator('aside nav a', { hasText: 'Manpower Plan' })).toBeVisible()      // the HR menu has loaded
-  const hr = await labels()
-  expect(hr.length).toBeGreaterThan(30)
+  await openMenu(page, { space: 'manage' })
+  await expect(sidebar(page).locator('nav a', { hasText: 'Manpower Plan' })).toBeVisible()      // the HR menu has loaded
+  const manage = await labels()
+  const groups = await headings()
+  await openMenu(page, { space: 'me' })
+  await expect(sidebar(page).locator('nav a', { hasText: 'My Documents' })).toBeVisible()
+  const hr = [...new Set([...manage, ...await labels()])]
+  groups.push(...await headings())
+  expect(hr.length).toBeGreaterThan(50)
   expect(hr).toContain('Manpower Plan')
   expect(hr.filter((l) => lowerWords(l).length)).toEqual([])
-  const groups = await page.locator('aside nav p').allTextContents()
+  expect(groups).toEqual(expect.arrayContaining(['Settings', 'People', 'My Work', 'My Pay & Papers', 'My Space', 'Manage']))
   expect(groups.filter((l) => lowerWords(l).length)).toEqual([])
 
   await loginAs('alice', '/dashboard')
-  await expect(page.locator('aside nav a', { hasText: 'My Documents' })).toBeVisible()
+  await openMenu(page)
+  await expect(sidebar(page).locator('nav a', { hasText: 'My Documents' })).toBeVisible()
   await settle(page)
   expect((await labels()).filter((l) => lowerWords(l).length)).toEqual([])
+  expect((await headings()).filter((l) => lowerWords(l).length)).toEqual([])
 })
 
 test('page titles, tabs and table headers are in Title Case on the main pages', async ({ page, loginAs }) => {

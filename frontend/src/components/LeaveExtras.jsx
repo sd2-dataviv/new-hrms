@@ -16,9 +16,9 @@ const reasonText = (t, r = '') => (REASONS[r] ? t(REASONS[r]) : r.startsWith('Ho
 const claimStatus = (t, s) => (['pending', 'approved', 'rejected'].includes(s) ? t(`lv.st.${s}`) : s)
 
 const CLAIM_BADGE = {
-  pending: 'bg-yellow-100 text-yellow-700',
-  approved: 'bg-green-100 text-green-700',
-  rejected: 'bg-red-100 text-red-700',
+  pending: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+  approved: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
+  rejected: 'bg-red-50 text-red-700 ring-red-600/15',
 }
 
 /* Comp-off balance and this month's short-leave allowance, beside the day balances. */
@@ -33,20 +33,26 @@ export function ExtrasCards({ employeeId }) {
   const { comp_off: co, short } = data
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="leave-extras">
-      <div className="rounded-xl p-5 bg-violet-50 border border-white shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-violet-700 mb-3 flex items-center gap-1.5"><Gift size={13} /> {t('lv.type.comp_off')}</p>
-        <div className="flex items-end justify-between">
-          <span className="text-3xl font-bold text-violet-700" data-testid="comp-off-left">{co.remaining_days}</span>
+      <div className="card p-5">
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <p className="min-w-0 text-sm font-medium text-slate-700">{t('lv.type.comp_off')}</p>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-violet-50 text-violet-700"><Gift size={18} aria-hidden="true" /></span>
+        </div>
+        <div className="flex items-end justify-between gap-2">
+          <span className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid="comp-off-left">{co.remaining_days}</span>
           <span className="text-sm text-slate-500">{t('lv.x.to_use')}</span>
         </div>
         <p className="text-xs text-slate-500 mt-2">
           {co.next_expiry ? t('lv.x.expires', { date: fmtDate(co.next_expiry, DAY) }) : t('lv.x.earned_by')}
         </p>
       </div>
-      <div className="rounded-xl p-5 bg-amber-50 border border-white shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 mb-3 flex items-center gap-1.5"><Timer size={13} /> {t('lv.x.short')}</p>
-        <div className="flex items-end justify-between">
-          <span className="text-3xl font-bold text-amber-700" data-testid="short-left">{t('lv.x.h', { n: short.remaining_hours })}</span>
+      <div className="card p-5">
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <p className="min-w-0 text-sm font-medium text-slate-700">{t('lv.x.short')}</p>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-amber-50 text-amber-700"><Timer size={18} aria-hidden="true" /></span>
+        </div>
+        <div className="flex items-end justify-between gap-2">
+          <span className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid="short-left">{t('lv.x.h', { n: short.remaining_hours })}</span>
           <span className="text-sm text-slate-500">{t('lv.x.of_h', { n: short.hours_per_month })}</span>
         </div>
         <p className="text-xs text-slate-500 mt-2">{t('lv.x.short_hint')}</p>
@@ -109,7 +115,7 @@ export function CompOffPanel() {
               <li key={c.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                 <span className="font-medium text-slate-900 w-32">{fmt(c.worked_date)}</span>
                 <span className="text-slate-700">{t('lv.c.day', { n: c.days })}</span>
-                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CLAIM_BADGE[c.status]}`}>{claimStatus(t, c.status)}</span>
+                <span className={`chip ${CLAIM_BADGE[c.status] || 'bg-slate-100 text-slate-600'}`}>{claimStatus(t, c.status)}</span>
                 <span className="text-slate-500 flex-1">
                   {c.status === 'approved' && t('lv.c.used', { n: c.used_days, date: fmt(c.expires_on) })}
                   {c.decision_note && ` · "${c.decision_note}"`}
@@ -143,7 +149,7 @@ export function CompOffQueue() {
   if (!claims.length) return null
   return (
     <div className="card overflow-hidden" data-testid="comp-off-queue">
-      <div className="px-4 py-2 bg-violet-50 border-b border-violet-100 text-xs font-medium text-violet-700">
+      <div className="px-4 py-2.5 bg-violet-50 border-b border-violet-100 text-xs font-medium text-violet-700">
         {claims.length === 1 ? t('lv.q.awaiting_one') : t('lv.q.awaiting', { n: claims.length })}
       </div>
       <ul className="divide-y divide-slate-100">
@@ -152,12 +158,12 @@ export function CompOffQueue() {
             <span className="font-medium text-slate-900 w-44 max-w-full truncate" title={c.employee_name}>{c.employee_name}</span>
             <span className="text-slate-600 flex-1">{t('lv.q.worked', { date: fmt(c.worked_date), reason: reasonText(t, c.reason), n: c.days })}</span>
             <button onClick={() => decide.mutate({ id: c.id, ok: true })} disabled={decide.isPending}
-              className="flex items-center gap-1 text-xs bg-green-50 hover:bg-green-100 text-green-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
+              className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 rounded-lg px-2.5 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 hover:bg-emerald-100 disabled:opacity-50"
               aria-label={t('lv.q.approve_for', { name: c.employee_name })}>
               <CheckCircle2 size={13} /> {t('lv.approve')}
             </button>
             <button onClick={() => decide.mutate({ id: c.id, ok: false })} disabled={decide.isPending}
-              className="flex items-center gap-1 text-xs bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1.5 rounded-lg font-medium disabled:opacity-50"
+              className="inline-flex items-center gap-1 min-h-10 sm:min-h-0 rounded-lg px-2.5 py-1.5 text-xs font-medium bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15 hover:bg-red-100 disabled:opacity-50"
               aria-label={t('lv.q.reject_for', { name: c.employee_name })}>
               <XCircle size={13} /> {t('lv.reject')}
             </button>
@@ -180,15 +186,16 @@ export function YearEndButton() {
     onError: (e) => toast.error(errorText(e, t('lv.y.failed'))),
   })
   return (
-    <form className="card p-4 flex flex-wrap items-end gap-3" data-testid="year-end" noValidate
+    <form className="card p-5 flex flex-wrap items-end gap-3" data-testid="year-end" noValidate
       onSubmit={(e) => {
         e.preventDefault()
         const m = checkField(year, { required: true, label: t('lv.y.into'), integer: true, number: true })
         setErr(m)
         if (!m) run.mutate()
       }}>
-      <div className="flex-1 min-w-0 sm:min-w-[16rem]">
-        <p className="text-sm font-semibold text-slate-800">{t('lv.y.title')}</p>
+      {/* a full row on a phone, so the hint is not squeezed beside the year */}
+      <div className="flex-1 basis-full sm:basis-0 min-w-0 sm:min-w-[16rem]">
+        <p className="text-sm font-semibold text-slate-900">{t('lv.y.title')}</p>
         <p className="text-xs text-slate-500">{t('lv.y.hint')}</p>
       </div>
       <div>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive, KeyRound,
+  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive, KeyRound, ShieldCheck,
 } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
@@ -153,6 +153,12 @@ export default function SystemHealth() {
             <Chip status={{ ok: 'ok', wrong_key: 'down' }[key.status] || (key.message ? 'degraded' : 'unknown')}
               label={{ ok: 'Right key', wrong_key: 'Wrong key', old_key_missing: 'An old key is missing', secret_key: 'SECRET_KEY changed' }[key.status] || 'Not checked'} />
             {key.message && <p className="text-xs text-red-700 mt-1" data-testid="health-encryption-message">{key.message}</p>}
+          </Fact>
+          <Fact icon={ShieldCheck} label="Virus scan of uploads">
+            {h.malware_scan?.enabled
+              ? <Chip status={h.malware_scan.state === 'up' ? 'ok' : 'degraded'}
+                  label={h.malware_scan.state === 'up' ? 'Working' : 'Not answering: new files are held'} />
+              : <span className="text-sm text-slate-500" data-testid="health-scan-off">Off: files are not scanned (set CLAMAV_HOST)</span>}
           </Fact>
           <Fact icon={Bug} label="Server errors, last 24 h">
             <Chip status={h.counts?.server_errors_24h ? 'degraded' : 'ok'} label={String(h.counts?.server_errors_24h ?? 0)} />

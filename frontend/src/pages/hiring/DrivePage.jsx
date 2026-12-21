@@ -141,7 +141,7 @@ function IssueDialog({ drive, vacancies, onClose }) {
                 <fieldset>
                   <legend className="sr-only">Applicants found</legend>
                   {(found.data?.items || []).length === 0 ? <p className="text-sm text-slate-500">Nobody found: give a new walk-in token instead.</p> : (
-                    <ul className="max-h-52 overflow-y-auto scroll-thin space-y-1">
+                    <ul className="relative max-h-52 overflow-y-auto scroll-thin space-y-1">
                       {found.data.items.map((a) => (
                         <li key={a.id}>
                           <label className={`flex items-center gap-2 rounded-md border px-2.5 min-h-10 text-sm cursor-pointer ${pick?.id === a.id ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>

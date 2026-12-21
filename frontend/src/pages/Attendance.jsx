@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Clock, Plus, X, Loader2, ChevronLeft, ChevronRight, CalendarDays, MapPin, Pencil, AlertTriangle, PartyPopper, Fingerprint, ChevronDown, Lock, FilePen, Tablet, Camera, CameraOff, ScanFace, Ban } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -18,30 +19,31 @@ import { hijri, useHijri } from '../services/hijri'
 import { fmtDistance, osmLink } from '../services/geo'
 import EmployeePick, { useDebounced, usePeopleByIds } from '../components/EmployeePick'
 import LoadError from '../components/LoadError'
+import useBlobUrl from '../services/useBlobUrl'
 import { useI18n } from '../i18n'
 import { leaveTypeName, useLeaveTypeNames } from '../services/leaveTypes'
 
 // The backend derives every status (services/attendance_status.py); this only names and colours them.
 const STATUS = {
-  present:        ['Present',        'bg-green-100 text-green-700'],
-  late:           ['Late',           'bg-amber-100 text-amber-700'],
-  half_day:       ['Half Day',       'bg-orange-100 text-orange-700'],
-  absent:         ['Absent',         'bg-red-100 text-red-700'],
-  not_checked_in: ['Not Checked In', 'bg-slate-100 text-slate-500'],
-  weekend:        ['Weekend',        'bg-blue-100 text-blue-700'],
-  holiday:        ['Holiday',        'bg-purple-100 text-purple-700'],
-  sick_leave:     ['Sick Leave',     'bg-pink-100 text-pink-700'],
-  casual_leave:   ['Casual Leave',   'bg-cyan-100 text-cyan-700'],
-  paid_leave:     ['Paid Leave',     'bg-teal-100 text-teal-700'],
-  unpaid_leave:   ['Unpaid Leave',   'bg-rose-100 text-rose-700'],
-  comp_off_leave: ['Comp-off',       'bg-violet-100 text-violet-700'],
-  wfh:            ['Work from Home', 'bg-sky-100 text-sky-700'],
+  present:        ['Present',        'bg-emerald-50 text-emerald-700 ring-emerald-600/15'],
+  late:           ['Late',           'bg-amber-50 text-amber-700 ring-amber-600/20'],
+  half_day:       ['Half Day',       'bg-orange-50 text-orange-700 ring-orange-600/20'],
+  absent:         ['Absent',         'bg-red-50 text-red-700 ring-red-600/15'],
+  not_checked_in: ['Not Checked In', 'bg-slate-100 text-slate-600'],
+  weekend:        ['Weekend',        'bg-blue-50 text-blue-700 ring-blue-600/15'],
+  holiday:        ['Holiday',        'bg-purple-50 text-purple-700 ring-purple-600/15'],
+  sick_leave:     ['Sick Leave',     'bg-pink-50 text-pink-700 ring-pink-600/15'],
+  casual_leave:   ['Casual Leave',   'bg-cyan-50 text-cyan-700 ring-cyan-600/20'],
+  paid_leave:     ['Paid Leave',     'bg-teal-50 text-teal-700 ring-teal-600/20'],
+  unpaid_leave:   ['Unpaid Leave',   'bg-rose-50 text-rose-700 ring-rose-600/15'],
+  comp_off_leave: ['Comp-off',       'bg-violet-50 text-violet-700 ring-violet-600/15'],
+  wfh:            ['Work from Home', 'bg-sky-50 text-sky-700 ring-sky-600/20'],
   upcoming:       ['Upcoming',       'bg-slate-50 text-slate-400'],
   not_joined:     ['Not Joined Yet', 'bg-slate-50 text-slate-400'],   // before the joining date
   left:           ['Left',           'bg-slate-50 text-slate-400'],   // after the last working day
-  no_punch:       ['No Punch',       'bg-yellow-50 text-yellow-700'], // 45: fixed salary, paid
+  no_punch:       ['No Punch',       'bg-yellow-50 text-yellow-800 ring-yellow-600/20'], // 45: fixed salary, paid
   before_go_live: ['Before Go-live', 'bg-slate-50 text-slate-400'],
-  needs_check:    ['Needs Check',    'bg-amber-100 text-amber-800'],  // 47 A: no punch, camera was down
+  needs_check:    ['Needs Check',    'bg-amber-50 text-amber-800 ring-amber-600/20'],  // 47 A: no punch, camera was down
 }
 const PRESENT = ['present', 'late', 'half_day']
 const LEAVE = ['sick_leave', 'casual_leave', 'paid_leave', 'unpaid_leave']
@@ -62,21 +64,25 @@ function useStatusLabel() {
 
 function StatusBadge({ status }) {
   const statusLabel = useStatusLabel()
-  const cls = STATUS[status]?.[1] || (isLeave(status) ? 'bg-teal-100 text-teal-700' : 'bg-slate-100 text-slate-500')
-  return <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${cls}`}>{statusLabel(status)}</span>
+  const cls = STATUS[status]?.[1] || (isLeave(status) ? 'bg-teal-50 text-teal-700 ring-teal-600/20' : 'bg-slate-100 text-slate-600')
+  return <span className={`chip ${cls}`}>{statusLabel(status)}</span>
 }
 
+// a tile's colour dot (six tiles a row leave no room for an icon square)
 const TONES = {
-  green: 'text-green-700', amber: 'text-amber-700', orange: 'text-orange-700',
-  gray: 'text-slate-600', indigo: 'text-brand-700', red: 'text-red-700', teal: 'text-teal-700',
-  purple: 'text-purple-700',
+  green: 'bg-emerald-500', amber: 'bg-amber-500', orange: 'bg-orange-500',
+  gray: 'bg-slate-400', indigo: 'bg-brand-500', red: 'bg-red-500', teal: 'bg-teal-500',
+  purple: 'bg-purple-500',
 }
 
 function StatCard({ label, value, tone = 'gray' }) {
   return (
-    <div className="rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2.5">
-      <div className={`text-xl font-bold ${TONES[tone] || TONES.gray}`}>{value}</div>
-      <div className="text-xs text-slate-500 mt-0.5">{label}</div>
+    <div className="rounded-[12px] border border-slate-200 bg-white px-4 py-3">
+      <div className="flex items-center gap-1.5 text-sm text-slate-500">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${TONES[tone] || TONES.gray}`} aria-hidden="true" />
+        <span className="min-w-0 break-words">{label}</span>
+      </div>
+      <div className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{value}</div>
     </div>
   )
 }
@@ -414,25 +420,46 @@ const hm = (mins) => `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, 
 const SOURCE = { selfie: 'selfie', camera: 'CCTV', manual: 'manual', agent: 'desktop', kiosk: 'kiosk', biometric: 'biometric', web: 'button' }
 
 // The face picture kept with a CCTV punch (Phase 7 A), fetched with the session's token
-function PunchPhoto({ id }) {
-  const [src, setSrc] = useState(null)
+function PunchPhoto({ id, caption }) {
   const [open, setOpen] = useState(false)
+  const [asked, setAsked] = useState(false)          // fetched on the first open, kept after
+  const [pos, setPos] = useState(null)
+  const btn = useRef(null)
+  const pop = useRef(null)
+  const src = useBlobUrl(`/api/attendance/punches/${id}/photo`, asked)
   useEffect(() => {
-    if (!open || src) return
-    let url
-    api.get(`/api/attendance/punches/${id}/photo`, { responseType: 'blob' })
-      .then((r) => { url = URL.createObjectURL(r.data); setSrc(url) })
-      .catch(() => setSrc(''))
-    return () => { if (url) URL.revokeObjectURL(url) }
-  }, [open, id, src])
+    if (!open) return undefined
+    // on <body>, beside the button: a table's scroll box would cut it off; above it when there is no room below
+    const place = () => {
+      const r = btn.current?.getBoundingClientRect()
+      if (!r) return
+      const h = 190
+      const top = r.bottom + 4 + h > window.innerHeight && r.top - 4 - h > 0 ? r.top - 4 - h : r.bottom + 4
+      setPos({ top, left: Math.min(r.left, window.innerWidth - 136) })
+    }
+    place()
+    const away = (e) => { if (!pop.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
   return (
     <span className="relative">
-      <button type="button" className="text-slate-400 hover:text-brand-600" title="Face picture" aria-label="Face picture" onClick={() => setOpen(!open)}><Camera size={13} /></button>
-      {open && (
-        <span className="absolute z-20 left-0 top-5 rounded-lg border border-slate-200 bg-white p-1 shadow-pop">
-          {src ? <img src={src} alt="Face at the punch" className="h-28 w-28 object-cover rounded" /> : <span className="block p-2 text-slate-500 w-28">{src === '' ? 'Deleted after the retention period' : 'Loading…'}</span>}
-        </span>
-      )}
+      <button ref={btn} type="button" className="text-slate-400 hover:text-brand-600" title="Face picture" aria-label="Face picture" aria-expanded={open}
+        onClick={() => { setOpen(!open); setAsked(true) }}><Camera size={13} /></button>
+      {open && pos && createPortal(
+        <span ref={pop} className="fixed z-50 block w-max rounded-lg border border-slate-200 bg-white p-1 shadow-pop" style={{ top: pos.top, left: pos.left }} data-testid="punch-photo">
+          {src ? <img src={src} alt="Face at the punch" className="block h-36 w-28 max-w-none object-cover rounded" /> : <span className="block p-2 text-slate-500 w-28">{src === '' ? 'Deleted after the retention period' : 'Loading…'}</span>}
+          {caption && <span className="block w-28 px-0.5 pt-1 text-[11px] leading-tight text-slate-600 [overflow-wrap:anywhere]">{caption}</span>}
+        </span>, document.body)}
     </span>
   )
 }
@@ -447,7 +474,7 @@ function PunchTimeline({ punches }) {
           <span className="font-semibold tabular-nums text-slate-900">{p.time}</span>
           <span className="text-slate-700">{p.label}</span>
           <span className="text-slate-400">{SOURCE[p.source] || p.source}{p.device ? ` · ${p.device}` : ''}</span>
-          {p.has_photo && <PunchPhoto id={p.id} />}
+          {p.has_photo && <PunchPhoto id={p.id} caption={[p.time, p.device].filter(Boolean).join(' · ')} />}
           {p.offline && <span className="px-1.5 rounded bg-slate-100 text-slate-600" title="Taken without a connection, sent later">offline</span>}
           {p.distance_m != null && (
             <span className={p.inside_geofence ? 'text-green-700' : 'text-red-700'}>
@@ -543,8 +570,8 @@ function CorrectionModal({ row, date, onClose }) {
 }
 
 const CORR_TONE = {
-  pending: 'bg-amber-100 text-amber-700', approved: 'bg-green-100 text-green-700',
-  rejected: 'bg-red-100 text-red-700', cancelled: 'bg-slate-100 text-slate-500',
+  pending: 'bg-amber-50 text-amber-700 ring-amber-600/20', approved: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
+  rejected: 'bg-red-50 text-red-700 ring-red-600/15', cancelled: 'bg-slate-100 text-slate-600',
 }
 
 /* Your own correction requests and what became of them. */
@@ -591,18 +618,18 @@ function MyCorrections() {
   if (!data.length) return null
   const times = (c) => [c.login_time, c.lunch_time, c.logout_time].map((x) => x || '—').join(' / ')
   return (
-    <div className="card p-4" data-testid="my-corrections">
-      <h2 className="text-sm font-semibold text-slate-700 mb-2">My Correction Requests</h2>
-      <ul className="divide-y divide-slate-50">
+    <div className="card p-5" data-testid="my-corrections">
+      <h2 className="text-sm font-semibold text-slate-900 mb-2">My Correction Requests</h2>
+      <ul className="divide-y divide-slate-100">
         {data.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+          <li key={c.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
             <span className="w-28 font-medium text-slate-900">{c.date}</span>
             <span className="tabular-nums text-slate-700">{times(c)}</span>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CORR_TONE[c.status]}`}>{c.status}</span>
+            <span className={`chip ${CORR_TONE[c.status] || 'bg-slate-100 text-slate-600'}`}>{c.status}</span>
             {c.decision_note && <span className="text-xs text-slate-500">“{c.decision_note}”</span>}
             <span className="flex-1" />
             {c.status === 'pending' && (
-              <button onClick={() => cancel.mutate(c.id)} className="text-xs font-medium text-slate-500 hover:text-red-600">Cancel</button>
+              <button onClick={() => cancel.mutate(c.id)} className="min-h-10 sm:min-h-0 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-red-50 hover:text-red-700">Cancel</button>
             )}
           </li>
         ))}
@@ -707,37 +734,37 @@ export default function Attendance() {
       {p.punches?.length ? (
         <button onClick={() => setOpen((o) => ({ ...o, [p.employee_id]: !o[p.employee_id] }))}
           data-testid={`punches-${p.employee_id}`} aria-expanded={!!open[p.employee_id]}
-          className="flex items-center gap-1 text-sm text-brand-700 hover:text-brand-800 whitespace-nowrap">
+          className="flex items-center gap-1 min-h-10 sm:min-h-0 text-sm font-medium text-brand-700 hover:text-brand-800 whitespace-nowrap">
           {p.punches.length} {p.punches.length === 1 ? 'punch' : 'punches'}
-          <ChevronDown size={14} className={open[p.employee_id] ? 'rotate-180' : ''} />
+          <ChevronDown size={14} className={`transition-transform ${open[p.employee_id] ? 'rotate-180' : ''}`} />
         </button>
-      ) : <span className="text-slate-300">—</span>}
-      {p.worked_minutes != null && <div className="text-xs text-slate-400 mt-0.5">worked {hm(p.worked_minutes)}</div>}
+      ) : <span className="text-slate-400">—</span>}
+      {p.worked_minutes != null && <div className="text-xs text-slate-500 mt-0.5 whitespace-nowrap tabular-nums">worked {hm(p.worked_minutes)}</div>}
     </>
   )
   const dayStatus = (p) => (
     <>
       <StatusBadge status={p.status} />
       {p.half_leave && (
-        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
+        <span className="chip ms-1 bg-cyan-50 text-cyan-700 ring-cyan-600/20"
           data-testid={`half-leave-${p.employee_id}`} title={`${statusLabel(p.leave)}, ${p.half_leave} half`}>
           ½ leave ({p.half_leave} half)
         </span>
       )}
       {p.leave_parts?.length > 0 && (
-        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-50 text-cyan-700"
+        <span className="chip ms-1 bg-cyan-50 text-cyan-700 ring-cyan-600/20"
           data-testid={`leave-parts-${p.employee_id}`}>
           {p.leave_parts.map((x) => `½ ${statusLabel(x)}`).join(' + ')}
         </span>
       )}
       {p.flagged && (
-        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700"
+        <span className="chip ms-1 bg-red-50 text-red-700 ring-red-600/15"
           data-testid={`flagged-${p.employee_id}`} title={p.punches.filter((x) => x.flagged).map((x) => `${x.time} ${x.flag_reason}`).join(' · ')}>
           Flagged
         </span>
       )}
       {p.via === 'office_network' && (
-        <span className="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-green-50 text-green-700"
+        <span className="chip ms-1 bg-emerald-50 text-emerald-700 ring-emerald-600/15"
           data-testid={`office-network-${p.employee_id}`}>Office Network</span>
       )}
       {p.note && <div className="text-xs text-slate-500 mt-0.5" data-testid={`day-note-${p.employee_id}`}>{p.note}</div>}
@@ -783,40 +810,35 @@ export default function Attendance() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
           <h1 className="page-title">Attendance</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Daily punches: check-in, lunch, check-out and every punch with its location (24-hour, each office's local time)</p>
+          <p className="page-subtitle">Daily punches: check-in, lunch, check-out and every punch with its location (24-hour, each office's local time)</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isAdmin && (
             <>
-              <button onClick={() => setShowHolidays(true)}
-                className="flex items-center gap-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2 rounded-lg">
+              <button onClick={() => setShowHolidays(true)} className="btn-secondary min-h-11 sm:min-h-0">
                 <PartyPopper size={16} /> Holidays
               </button>
-              <button onClick={() => setShowLocations(true)}
-                className="flex items-center gap-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2 rounded-lg">
+              <button onClick={() => setShowLocations(true)} className="btn-secondary min-h-11 sm:min-h-0">
                 <MapPin size={16} /> Locations
               </button>
-              <button onClick={() => setShowKiosks(true)}
-                className="flex items-center gap-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2 rounded-lg">
+              <button onClick={() => setShowKiosks(true)} className="btn-secondary min-h-11 sm:min-h-0">
                 <Tablet size={16} /> Kiosks
               </button>
             </>
           )}
-          <Link to="/camera-log" data-testid="camera-log-link"
-            className="flex items-center gap-2 border border-slate-200 text-slate-700 hover:bg-slate-50 text-sm font-medium px-4 py-2 rounded-lg">
+          <Link to="/camera-log" data-testid="camera-log-link" className="btn-secondary min-h-11 sm:min-h-0">
             <ScanFace size={16} /> Camera Log
           </Link>
           <Link to="/punch"
-            className="flex items-center gap-2 border border-brand-600 text-brand-700 hover:bg-brand-50 text-sm font-medium px-4 py-2 rounded-lg">
+            className="btn border border-brand-600 bg-white text-brand-700 shadow-sm hover:bg-brand-50 focus-visible:ring-brand-500/30 min-h-11 sm:min-h-0">
             <Fingerprint size={16} /> Punch
           </Link>
           {isAdmin && (   // staff punch, or ask for a correction (the server takes only today from them)
-            <button onClick={() => setShowModal(true)}
-              className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-lg">
+            <button onClick={() => setShowModal(true)} className="btn-primary min-h-11 sm:min-h-0">
               <Plus size={16} /> Log Attendance
             </button>
           )}
@@ -827,52 +849,52 @@ export default function Attendance() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <button onClick={() => setDate(shiftDay(date, -1))}
-            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50" title="Previous day">
+            className="grid h-10 w-10 place-items-center rounded-[10px] border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50" title="Previous day">
             <ChevronLeft size={16} />
           </button>
-          <div className="flex items-center gap-2 border border-slate-200 rounded-lg px-3 py-1.5">
+          <div className="flex h-10 items-center gap-2 rounded-[10px] border border-slate-300 bg-white px-3 shadow-sm focus-within:border-brand-500 focus-within:ring-4 focus-within:ring-brand-500/15">
             <CalendarDays size={15} className="text-slate-400" />
             <input type="date" value={date} max={todayStr()} onChange={(e) => setDate(e.target.value)}
-              className="text-sm focus:outline-none" aria-label="Day" />
+              className="bg-transparent text-sm text-slate-900 focus:outline-none" aria-label="Day" />
           </div>
           <button onClick={() => setDate(shiftDay(date, 1))} disabled={isToday}
-            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40" title="Next day">
+            className="grid h-10 w-10 place-items-center rounded-[10px] border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white" title="Next day">
             <ChevronRight size={16} />
           </button>
           {!isToday && (
             <button onClick={() => setDate(todayStr())}
-              className="text-sm text-brand-600 hover:text-brand-700 font-medium px-2">Today</button>
+              className="h-10 rounded-[10px] px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Today</button>
           )}
         </div>
-        <div className="text-sm text-slate-500 min-w-0">
-          <span className="font-medium text-slate-700">{prettyDate}{showHijri && <span className="ml-2 text-xs font-normal text-slate-500" data-testid="hijri-date">{hijri(date)}</span>}</span>
+        <div className="text-sm text-slate-500 min-w-0 tabular-nums">
+          <span className="font-medium text-slate-900">{prettyDate}{showHijri && <span className="ms-2 text-xs font-normal text-slate-500" data-testid="hijri-date">{hijri(date)}</span>}</span>
           <span className="mx-2">·</span>
-          <span className="text-green-700 font-medium">{present} present</span>
+          <span className="text-emerald-700 font-medium">{present} present</span>
           <span className="mx-2">·</span>
           <span className="text-amber-700 font-medium">{lateCount} late</span>
           <span className="mx-2">·</span>
           <span className="text-teal-700 font-medium">{onLeave} on leave</span>
           <span className="mx-2">·</span>
           <span className="text-red-700 font-medium">{absent} absent</span>
-          {notIn > 0 && (<><span className="mx-2">·</span><span className="font-medium">{notIn} not checked in</span></>)}
+          {notIn > 0 && (<><span className="mx-2">·</span><span className="font-medium text-slate-700">{notIn} not checked in</span></>)}
         </div>
       </div>
 
       {/* Monthly summary */}
-      <div className="card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <h2 className="text-sm font-semibold text-slate-700">Monthly Summary — {monthLabel}</h2>
+      <div className="card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="text-sm font-semibold text-slate-900">Monthly Summary — {monthLabel}</h2>
           {user?.role === 'admin' && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <EmployeePick value={empId} onChange={(e) => setEmpId(e.target.value)} aria-label="Employee for the monthly summary"
-                className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                searchClassName="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="input w-full sm:w-56 min-h-11 sm:min-h-0"
+                searchClassName="input w-full sm:w-64 min-h-11 sm:min-h-0"
                 placeholder="Select employee…" optionLabel={(e) => e.name} />
             </div>
           )}
         </div>
         {!empId ? (
-          <p className="text-sm text-slate-400">Select an employee to see their monthly summary.</p>
+          <p className="text-sm text-slate-500">Select an employee to see their monthly summary.</p>
         ) : reportFailed ? (
           <LoadError compact error={reportError} onRetry={reportRetry} retrying={reportFetching}
             fallback="Could not load the monthly summary" testId="monthly-report-error" />
@@ -880,7 +902,7 @@ export default function Attendance() {
           <LoadingSpinner size="sm" />
         ) : (
           <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
               <StatCard label="Present Days" value={report.present_days} tone="green" />
               <StatCard label="Absent" value={report.absent_days} tone="red" />
               <StatCard label="Late" value={report.late_count} tone="amber" />
@@ -888,7 +910,7 @@ export default function Attendance() {
               <StatCard label="Overtime" value={`${report.overtime_hours}h`} tone="indigo" />
               <StatCard label="Attendance" value={`${report.attendance_percentage}%`} tone="green" />
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3" data-testid="monthly-leave-cards">
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3" data-testid="monthly-leave-cards">
               {/* every type with days this month (HR's own too), then unpaid */}
               {Object.entries(report.leave_by_type || {}).filter(([, n]) => n > 0).map(([code, n]) => (
                 <StatCard key={code} label={statusLabel(`${code}_leave`)} value={n} tone="teal" />
@@ -913,14 +935,14 @@ export default function Attendance() {
           {sites.length > 1 && (
             <>
               <label className="text-sm text-slate-500 flex items-center gap-1" htmlFor="att-site"><MapPin size={14} aria-hidden="true" /> Site</label>
-              <select id="att-site" data-testid="att-site" value={site} onChange={(e) => chooseSite(e.target.value)} className="input w-auto max-w-full">
+              <select id="att-site" data-testid="att-site" value={site} onChange={(e) => chooseSite(e.target.value)} className="input w-auto max-w-full min-h-11 sm:min-h-0">
                 <option value="">All sites</option>
                 {sites.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
               </select>
             </>
           )}
           <label className="sr-only" htmlFor="att-status">Status</label>
-          <select id="att-status" data-testid="att-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input w-auto">
+          <select id="att-status" data-testid="att-status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="input w-auto min-h-11 sm:min-h-0">
             <option value="">Everyone</option>
             <option value="present">Present</option>
             <option value="late">Late</option>
@@ -929,7 +951,7 @@ export default function Attendance() {
             <option value="not_checked_in">Not checked in</option>
           </select>
           <input type="search" aria-label="Search people on this day" placeholder="Search by name, email or code" value={search}
-            onChange={(e) => setSearch(e.target.value)} className="input w-auto flex-1 min-w-[12rem]" data-testid="att-search" />
+            onChange={(e) => setSearch(e.target.value)} className="input w-auto flex-1 min-w-[12rem] min-h-11 sm:min-h-0" data-testid="att-search" />
         </div>
       )}
 
@@ -948,9 +970,9 @@ export default function Attendance() {
                     </div>
                     <div className="shrink-0 text-right">{dayStatus(p)}</div>
                   </div>
-                  <dl className="grid grid-cols-3 gap-2 mt-3 text-sm">
+                  <dl className="grid grid-cols-3 gap-2 mt-3 rounded-[10px] bg-slate-50 px-3 py-2 text-sm">
                     {[['Check-in', p.check_in], ['Lunch', p.lunch], ['Check-out', p.check_out]].map(([k, v]) => (
-                      <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className="text-slate-800 tabular-nums">{v || '—'}</dd></div>
+                      <div key={k}><dt className="text-xs text-slate-500">{k}</dt><dd className={`tabular-nums ${v ? 'font-medium text-slate-900' : 'text-slate-400'}`}>{v || '—'}</dd></div>
                     ))}
                   </dl>
                   <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
@@ -972,35 +994,35 @@ export default function Attendance() {
             <thead className="table-head">
               <tr>
                 {['Employee', 'Location', 'Shift', 'Check-in', 'Lunch', 'Check-out', 'Punches', 'Status', ''].map((h) => (
-                  <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
+                  <th key={h} className="px-4 py-3 text-start font-medium whitespace-nowrap">{h}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-slate-100">
               {punches.map((p) => (
                 <Fragment key={p.employee_id}>
-                <tr className="hover:bg-slate-50">
+                <tr className="hover:bg-slate-50 transition-colors">
                   <td className="px-4 py-3">
                     <div className="font-medium text-slate-900 max-w-[14rem] truncate" title={p.name || undefined}>{p.name || `Employee #${p.employee_id}`}</div>
                     <div className="text-xs text-slate-500 max-w-[14rem] truncate" title={p.email || undefined}>{p.email || `ID: ${p.employee_id}`}</div>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="text-slate-700">{p.location || '—'}</div>
-                    <div className="text-xs text-slate-400">{p.timezone}</div>
+                    <div className={`min-w-[6rem] break-words ${p.location ? 'text-slate-700' : 'text-slate-400'}`}>{p.location || '—'}</div>
+                    <div className="text-xs text-slate-500">{p.timezone}</div>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="text-slate-700">{p.shift || '—'}</div>
-                    <div className="text-xs text-slate-400 tabular-nums">{p.shift_hours}</div>
+                    <div className={`min-w-[6rem] break-words ${p.shift ? 'text-slate-700' : 'text-slate-400'}`}>{p.shift || '—'}</div>
+                    <div className="text-xs text-slate-500 tabular-nums whitespace-nowrap">{p.shift_hours}</div>
                   </td>
-                  <td className="px-4 py-3 text-slate-700">{p.check_in || '—'}</td>
-                  <td className="px-4 py-3 text-slate-700">{p.lunch || '—'}</td>
-                  <td className="px-4 py-3 text-slate-700">{p.check_out || '—'}</td>
+                  {[p.check_in, p.lunch, p.check_out].map((v, i) => (
+                    <td key={i} className={`px-4 py-3 tabular-nums whitespace-nowrap ${v ? 'text-slate-900' : 'text-slate-400'}`}>{v || '—'}</td>
+                  ))}
                   <td className="px-4 py-3">{punchToggle(p)}</td>
                   <td className="px-4 py-3">{dayStatus(p)}</td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">{dayActions(p, false)}</td>
+                  <td className="px-4 py-3 text-end whitespace-nowrap">{dayActions(p, false)}</td>
                 </tr>
                 {open[p.employee_id] && p.punches?.length > 0 && (
-                  <tr className="bg-slate-50/60">
+                  <tr className="bg-slate-50">
                     <td colSpan={9} className="px-4 py-3"><PunchTimeline punches={p.punches} /></td>
                   </tr>
                 )}
@@ -1016,11 +1038,11 @@ export default function Attendance() {
           </table>
           )}
           {isAdmin && total > size && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="att-pages">
-              <span>{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 text-sm text-slate-600" data-testid="att-pages">
+              <span className="tabular-nums">{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
               <span className="flex gap-2">
-                <button type="button" className="btn-secondary px-3 py-1" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-                <button type="button" className="btn-secondary px-3 py-1" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+                <button type="button" className="btn-secondary px-3 py-1.5 min-h-11 sm:min-h-0" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <button type="button" className="btn-secondary px-3 py-1.5 min-h-11 sm:min-h-0" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
               </span>
             </div>
           )}

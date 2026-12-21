@@ -1,35 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import api from '../services/api'
-import common from './messages/common'
-import nav from './messages/nav'
-import punch from './messages/punch'
-import kiosk from './messages/kiosk'
-import login from './messages/login'
-import worker from './messages/worker'
-import payslip from './messages/payslip'
-import offer from './messages/offer'
-import join from './messages/join'
-import setpassword from './messages/setpassword'   // roadmap 20
-import ai from './messages/ai'
-import sign from './messages/sign'             // roadmap 28 R
-import advance from './messages/advance'       // roadmap 28 I: the worker's salary advance
-import dashboard from './messages/dashboard'   // roadmap 29 A: the worker's own screens
-import documents from './messages/documents'
-import help from './messages/help'
-import notify from './messages/notify'
-import careers from './messages/careers'     // roadmap 29 D/E: the candidate's public pages
-import referrals from './messages/referrals' // roadmap 29 F: Jobs & referrals
-import gate from './messages/gate'           // roadmap 33: gate passes, visitors, the gate desk
-import leaves from './messages/leaves'       // the Leaves page
-import app from './messages/app'             // roadmap 34 E1: phone notifications, installing the app
-import learning from './messages/learning'   // roadmap 34 J: my courses, the course player, the certificate check
-import access from './messages/access'       // roadmap 34 K: the manager's access review
-import field from './messages/field'         // roadmap 34 I1: field visits
-import leaderboard from './messages/leaderboard'   // roadmap 43 C: My Rank
-import cases from './messages/cases'             // roadmap 43 B: My Cases
-import photo from './messages/photo'             // my profile photo
-import profile from './messages/profile'         // My Profile and its cards
 import { ALL_LANGS, LANGS } from './langs'
+import en from 'virtual:messages/en'          // 49 C3: English is in the main script; the other languages load on demand
 
 export { LANGS }
 
@@ -43,9 +15,17 @@ export { LANGS }
  * The language: the signed-in employee's own (saved on their account), else this
  * browser's last choice (localStorage "lang"), else the browser's language.
  */
-const AREAS = [common, nav, punch, kiosk, login, worker, payslip, offer, join, setpassword, ai, sign, advance,
-  dashboard, documents, help, notify, careers, referrals, gate, leaves, app, learning, access, field, leaderboard, cases, photo, profile]
-const MESSAGES = Object.fromEntries(ALL_LANGS.map(({ code }) => [code, Object.assign({}, ...AREAS.map((a) => a[code] || {}))]))
+const LOADERS = {
+  hi: () => import('virtual:messages/hi'), ar: () => import('virtual:messages/ar'), mr: () => import('virtual:messages/mr'),
+  ta: () => import('virtual:messages/ta'), te: () => import('virtual:messages/te'), kn: () => import('virtual:messages/kn'),
+  bn: () => import('virtual:messages/bn'), ml: () => import('virtual:messages/ml'), ur: () => import('virtual:messages/ur'),
+}
+const MESSAGES = { en }
+// the texts of one language, loaded once; when it can't be loaded (offline) English shows
+export function loadLang(code) {
+  if (MESSAGES[code] || !LOADERS[code]) return Promise.resolve()
+  return LOADERS[code]().then((m) => { MESSAGES[code] = m.default }, () => {})
+}
 // A candidate's own pages (offer / pre-boarding links) keep their language apart from the HR
 // app's, so a candidate's choice on a shared computer never switches an HR tab (and back)
 const isPublicPage = () => typeof window !== 'undefined' && /^\/(offer|join|sign|careers|interview|hiring\/agency)\//.test(window.location.pathname)
@@ -70,6 +50,10 @@ const I18nContext = createContext(null)
 
 export function I18nProvider({ children }) {
   const [lang, setLangState] = useState(initial)
+  const [ready, setReady] = useState(() => !!MESSAGES[lang])
+  // a language is shown once its texts are here (no flash of English)
+  const show = useCallback((code) => loadLang(code).then(() => setLangState(code)), [])
+  useEffect(() => { loadLang(lang).then(() => setReady(true)) }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const meta = LANGS.find((l) => l.code === lang) || LANGS[0]
 
   useEffect(() => {
@@ -82,7 +66,7 @@ export function I18nProvider({ children }) {
     if (isPublicPage() || !localStorage.getItem('token')) return
     api.get('/api/auth/me').then(({ data }) => {
       if (data?.language && data.language !== lang && LANGS.some((l) => l.code === data.language)) {
-        setLangState(data.language)
+        show(data.language)
         try { localStorage.setItem(KEY, data.language) } catch { /* ignore */ }
       }
     }).catch(() => {})
@@ -91,7 +75,7 @@ export function I18nProvider({ children }) {
 
   const setLang = useCallback((code, { save = true } = {}) => {
     if (!LANGS.some((l) => l.code === code)) return
-    setLangState(code)
+    show(code)
     try { localStorage.setItem(KEY, code) } catch { /* ignore */ }
     if (!save) return
     // Saved on the account when signed in (an employee may change their own)
@@ -100,7 +84,7 @@ export function I18nProvider({ children }) {
       const id = user?.employee_id ?? user?.id
       if (id && localStorage.getItem('token')) api.put(`/api/employees/${id}`, { language: code }).catch(() => {})
     } catch { /* ignore */ }
-  }, [])
+  }, [show])
 
   const value = useMemo(() => {
     const t = (key, vars) => translate(lang, key, vars)
@@ -111,7 +95,7 @@ export function I18nProvider({ children }) {
     return { lang, setLang, t, dir: meta.dir, locale: meta.locale, fmtTime, fmtDate, fmtNumber }
   }, [lang, meta, setLang])
 
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
+  return ready ? <I18nContext.Provider value={value}>{children}</I18nContext.Provider> : null
 }
 
 export function useI18n() {

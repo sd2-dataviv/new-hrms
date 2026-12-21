@@ -2,6 +2,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { cellText } from './reportBuilderCommon'
+import { cssColor } from '../services/themeColors'
 
 /* Roadmap 35 A: a saved report's chart (bar, line, pie or one big number) from its result.
  * Series colours: the validated categorical order (dataviz reference palette), never cycled. */
@@ -35,10 +36,10 @@ function rowsFor(result, chart, ys) {
 }
 
 const fmt = (v) => (isNum(v) ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '–')
-const axis = { fontSize: 11, fill: '#666666' }
 
 export default function ReportChart({ result, chart, height = 260, testid = 'rb-chart' }) {
   if (!result || !chart?.type) return null
+  const axis = { fontSize: 11, fill: cssColor('--slate-500') }
   const cols = result.columns || []
   const label = (k) => cols.find((c) => c.key === k)?.label || k
   const ys = chartSeries(result, chart)
@@ -89,8 +90,8 @@ export default function ReportChart({ result, chart, height = 260, testid = 'rb-
     <div data-testid={testid} role="img" aria-label={`${chart.type === 'line' ? 'Line' : 'Bar'} chart of ${ys.map(label).join(', ')} by ${label(chart.x)}`}>
       <ResponsiveContainer width="100%" height={height}>
         <Chart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }} barCategoryGap="20%" barGap={2}>
-          <CartesianGrid stroke="#eef0f3" vertical={false} />
-          <XAxis dataKey="_x" tick={axis} tickLine={false} axisLine={{ stroke: '#d1d5db' }} interval="preserveStartEnd" minTickGap={8} />
+          <CartesianGrid stroke={cssColor('--slate-100')} vertical={false} />
+          <XAxis dataKey="_x" tick={axis} tickLine={false} axisLine={{ stroke: cssColor('--slate-300') }} interval="preserveStartEnd" minTickGap={8} />
           <YAxis tick={axis} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => v.toLocaleString(undefined, { notation: 'compact' })} />
           {tip}
           {legend}

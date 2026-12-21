@@ -41,12 +41,13 @@ def new_secret() -> str:
 
 
 def server_for_secret(db: Session, secret: str | None, default_secret: str | None = None) -> tuple[bool, FaceServer | None]:
-    """(known, server): the default server (ATTENDANCE_WEBHOOK_SECRET) is (True, None)."""
+    """(known, model): a model's own secret, or ATTENDANCE_WEBHOOK_SECRET for the default model."""
     if not secret:
         return False, None
+    from app.services import face_model
     default_secret = settings.ATTENDANCE_WEBHOOK_SECRET if default_secret is None else default_secret
     if default_secret and secrets.compare_digest(secret.encode(), default_secret.encode()):
-        return True, None
+        return True, face_model.default_server(db)
     for srv in db.query(FaceServer).execution_options(skip_scope=True).filter(FaceServer.is_active == True):  # noqa: E712
         value = secretbox.open_(srv.secret_enc)
         if value and secrets.compare_digest(secret.encode(), value.encode()):     # bytes: a non-ASCII header can't 500
@@ -54,17 +55,30 @@ def server_for_secret(db: Session, secret: str | None, default_secret: str | Non
     return False, None
 
 
-def camera_for(db: Session, server: FaceServer | None, model_camera_id: str | None,
-               also_default: bool = False) -> Camera | None:
-    """also_default: this server is the same model as the default one, so its cameras count too."""
+def camera_for(db: Session, server: FaceServer | None, model_camera_id: str | None) -> Camera | None:
+    """The HRMS camera for a model's camera id (server None: cameras kept from before any model was set)."""
     if not model_camera_id:
         return None
     q = (db.query(Camera).execution_options(skip_scope=True)
          .filter(Camera.model_camera_id == str(model_camera_id), Camera.is_active == True))  # noqa: E712
-    if server is None:
-        return q.filter(Camera.server_id.is_(None)).first()
-    return q.filter(Camera.server_id == server.id).first() or (
-        q.filter(Camera.server_id.is_(None)).first() if also_default else None)
+    return q.filter(Camera.server_id == server.id if server is not None else Camera.server_id.is_(None)).first()
+
+
+_LINKED: set = set()          # (camera id, model name) linked by check_health since this process started
+
+
+def link_earlier_punches(db: Session, camera: Camera, model_name: str | None) -> int:
+    """Punches the model sent under its own camera name (e.g. "Platform camera 1") before this HRMS
+    had the camera: now under this camera. Only with one face model, where that name is unambiguous."""
+    from app.models.attendance import AttendancePunch
+    name = (model_name or "").strip()
+    if not name or not camera.id or db.query(FaceServer).execution_options(skip_scope=True).count() != 1:
+        return 0
+    return (db.query(AttendancePunch)
+            .filter(AttendancePunch.source == "camera", AttendancePunch.camera_id.is_(None),
+                    AttendancePunch.device_id == name)
+            .update({AttendancePunch.camera_id: camera.id, AttendancePunch.device_id: camera.name},
+                    synchronize_session=False))
 
 
 def direction_of(direction: str | None) -> str | None:
@@ -114,10 +128,11 @@ def save_photo_bytes(data: bytes | None, prefix: str) -> str | None:
 
 
 def purge_photos(db: Session, today: date | None = None) -> int:
-    """Delete face pictures older than FACE_PHOTO_RETENTION_DAYS (punches and unmatched faces)."""
+    """Delete face pictures older than the days HR set (Face Attendance page; punches and unmatched faces)."""
     from app.models.attendance import AttendancePunch
     from app.models.device import UnmatchedFace
-    days = settings.FACE_PHOTO_RETENTION_DAYS
+    from app.services import face_options
+    days = face_options.photo_days(db)
     if days <= 0:
         return 0
     cutoff = datetime.combine((today or date.today()) - timedelta(days=days), datetime.min.time())
@@ -266,6 +281,10 @@ def check_health(db: Session, now: datetime | None = None, fetch=None) -> dict:
         c.last_error_code = (info.get("error_code") or None) and str(info.get("error_code"))[:20]   # roadmap 25
         c.next_try_at = _parse_time(info.get("next_try_at"))
         c.people_now = info.get("people_now") or []
+        model_name = str(info.get("name") or "")
+        if model_name and model_name != c.name and (c.id, model_name) not in _LINKED:
+            link_earlier_punches(db, c, model_name)          # once per run: punches sent before it was added
+            _LINKED.add((c.id, model_name))
         last = _parse_time(info.get("last_frame_at"))
         if last:
             c.last_frame_at = last

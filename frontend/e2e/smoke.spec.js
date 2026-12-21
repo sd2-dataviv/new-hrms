@@ -1,11 +1,12 @@
 // Phase 0 baseline: the stack is up, each role signs in and lands on its own dashboard.
-import { test, expect, ACCOUNTS, formSignIn } from './fixtures.js'
+import { test, expect, ACCOUNTS, formSignIn, openMenu } from './fixtures.js'
 
 test('HR Head signs in through the login form', async ({ page }) => {
   await page.goto('/login')
   await formSignIn(page, 'admin')
   await expect(page).toHaveURL(/\/dashboard/)
-  await expect(page.getByRole('link', { name: 'Employees' })).toBeVisible()
+  const menu = await openMenu(page, { space: 'manage' })
+  await expect(menu.getByRole('link', { name: 'Employees', exact: true })).toBeVisible()
 })
 
 test('wrong password is refused', async ({ page }) => {
@@ -18,7 +19,8 @@ test('wrong password is refused', async ({ page }) => {
 
 test('employee sees self-service navigation only', async ({ page, loginAs }) => {
   await loginAs('alice')
-  await expect(page.getByRole('link', { name: 'Attendance' })).toBeVisible()
+  const menu = await openMenu(page)
+  await expect(menu.getByRole('link', { name: 'Attendance', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Employees' })).toHaveCount(0)
 })
 

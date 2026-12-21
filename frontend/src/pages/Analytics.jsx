@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+import { cssColor } from '../services/themeColors'
 
 // 43 A: this year's leave: used of entitled by type (one meter each), and requests by department
 function LeaveUse() {
@@ -124,11 +125,11 @@ export default function Analytics() {
           {deptData.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={deptData} barSize={40}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke={cssColor('--slate-200')} />
                 <XAxis dataKey="department" tick={{ fontSize: 12 }} />
                 <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="employees" fill="#2557e0" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="employees" fill={cssColor('--brand-600')} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -141,12 +142,12 @@ export default function Analytics() {
           {prodChartData.length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
               <LineChart data={prodChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke={cssColor('--slate-200')} />
                 <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="Active hrs" stroke="#2557e0" strokeWidth={2} dot={{ r: 4 }} />
+                <Line type="monotone" dataKey="Active hrs" stroke={cssColor('--brand-600')} strokeWidth={2} dot={{ r: 4 }} />
                 <Line type="monotone" dataKey="Score %" stroke="#10B981" strokeWidth={2} dot={{ r: 4 }} />
               </LineChart>
             </ResponsiveContainer>

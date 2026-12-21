@@ -94,7 +94,7 @@ def fake_model(monkeypatch, status, body):
         calls.append((method, url))
         return httpx.Response(status, json=body, request=httpx.Request(method, url))
     monkeypatch.setattr(face_model.httpx, "request", request)
-    monkeypatch.setattr(face_model, "get_config", lambda db: {"url": "http://model:8000", "api_key": "k", "camera_url": ""})
+    monkeypatch.setattr(face_model, "server_config", lambda s: {"url": "http://model:8000", "api_key": "k", "camera_url": ""})
     return calls
 
 
@@ -126,25 +126,6 @@ def app_for(db, hr, *routers):  # noqa: F811
     api.dependency_overrides[require_admin] = lambda: hr
     api.dependency_overrides[get_current_user] = lambda: hr
     return TestClient(api)
-
-
-def test_face_page_list_has_status_duplicates_and_retry(db, monkeypatch):  # noqa: F811
-    hr = make_employee(db, "HR", role="admin")
-    cams = {"cameras": [
-        {"id": "p1", "name": "Platform camera 1", "url": "rtsp://admin:***@192.168.0.12:554/Streaming/Channels/101",
-         "state": "error", "error": OLD_TEXT},
-        {"id": "p2", "name": "Platform camera 2", "url": "rtsp://admin:***@192.168.0.12:554/streaming/channels/101",
-         "state": "error", "error_code": "unreachable", "reason": "The camera isn't answering.",
-         "error": "The camera isn't answering. Trying again in 30s.", "next_try_at": "2026-11-20T10:00:30+05:30",
-         "can_retry": True}]}
-    monkeypatch.setattr(face_model, "cameras", lambda db, server=None: cams)
-    monkeypatch.setattr(face_model, "retry_camera", lambda db, cid, server=None: {"retried": True, "id": cid})
-    c = app_for(db, hr, (face_router.router, "/api"))
-    got = {x["id"]: x for x in c.get("/api/face/cameras").json()["cameras"]}
-    assert got["p1"]["status"]["label"] == "Can't connect" and got["p1"]["can_retry"] is False
-    assert got["p2"]["status"]["label"] == "Offline" and got["p2"]["can_retry"] is True
-    assert got["p1"]["same_as"] == ["Platform camera 2"]
-    assert c.post("/api/face/cameras/p2/retry").json()["retried"] is True
 
 
 # ── Devices: the health check keeps the reason ──────────────────────────────

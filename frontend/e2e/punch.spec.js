@@ -4,7 +4,7 @@
 // there are made for this file and retired afterwards, so the demo accounts'
 // attendance is untouched. The fake camera's frames go to the face stub, which
 // "sees" whoever setFace() names.
-import { test, expect, apiAs, apiLogin, setFace } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, setFace, sidebar } from './fixtures.js'
 
 const SITE = { latitude: 17.4474, longitude: 78.3762 }
 const FAR = { latitude: 17.46, longitude: 78.3762, accuracy: 15 }      // ~1.4 km north
@@ -156,5 +156,9 @@ test('phone: bottom tabs lead to the punch page @mobile', async ({ page, loginAs
   await expect(page).toHaveURL(/\/punch$/)
   await expect(page.getByTestId('shift-hint')).toContainText('Your shift today')
   await tabs.getByRole('button', { name: 'More' }).click()
-  await expect(page.getByRole('link', { name: 'Payroll' })).toBeVisible()
+  const menu = sidebar(page)
+  await expect(menu).toBeInViewport()                                          // the menu drawer
+  await expect(menu.getByTestId('nav-group-Work')).toHaveAttribute('aria-expanded', 'true')   // Punch's group
+  await menu.getByTestId('nav-group-PayPapers').click()
+  await expect(menu.getByRole('link', { name: 'Payroll' })).toBeVisible()
 })

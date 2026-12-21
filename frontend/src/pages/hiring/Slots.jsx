@@ -135,7 +135,7 @@ function SuggestForm({ vacancyId, round, people, onMade }) {
               <button type="button" className="text-brand-700 hover:underline" onClick={() => setPicked(new Set(found.map((x) => x.starts_at)))}>All</button>
               <button type="button" className="text-brand-700 hover:underline" onClick={() => setPicked(new Set())}>None</button>
             </div>
-            <ul className="grid gap-1 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-h-72 overflow-y-auto scroll-thin">
+            <ul className="relative grid gap-1 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-h-72 overflow-y-auto scroll-thin">
               {found.map((x) => (
                 <li key={x.starts_at}>
                   <label className="flex items-center gap-2 rounded-md border border-slate-200 px-2.5 min-h-10 text-sm cursor-pointer">

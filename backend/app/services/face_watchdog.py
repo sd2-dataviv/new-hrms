@@ -3,19 +3,19 @@ Keeps the face-attendance model running while the HRMS runs.
 
 The model runs on the AI Ecosystem, which starts it but does not restart it
 when it stops. Every FACE_WATCHDOG_INTERVAL_SECONDS the scheduler calls
-check(), which asks the model's /api/v1/health or /health (the address on the Face Attendance
-page, FACE_MODEL_URL by default). After FACE_WATCHDOG_FAILURES failed checks
-in a row it signs in to the AI Ecosystem API as AIE_EMAIL and restarts the
-model's project there:
+check(), which asks the default face model's /api/v1/health or /health (Devices -> Face
+Models). After FACE_WATCHDOG_FAILURES failed checks in a row it signs in to the AI
+Ecosystem API as AIE_EMAIL and restarts that model's own project there (set with the
+model; AIE_PROJECT_ID in .env only seeds the first model):
 
-    POST {AIE_API_URL}/projects/controll-models/{AIE_PROJECT_ID}
+    POST {AIE_API_URL}/projects/controll-models/<project>
     X-Auth-Token: <token from POST /users/login>
     {"status": "stop"}, then {"status": "start"}
 
 which is what the platform's own Stop / Start buttons do. The model then needs
 time to load, so the next restart waits FACE_WATCHDOG_RESTART_WAIT_SECONDS.
 
-Off until AIE_EMAIL, AIE_PASSWORD and AIE_PROJECT_ID are set. state() is what
+Off until AIE_EMAIL and AIE_PASSWORD are set and the default model has a project. state() is what
 GET /face/watchdog shows.
 """
 import threading
@@ -39,13 +39,20 @@ _token = None                 # AI Ecosystem session, reused until it is refused
 _last_restart_at = None       # time.monotonic() of the last restart
 
 
-def enabled() -> bool:
-    return bool(settings.AIE_EMAIL and settings.AIE_PASSWORD and settings.AIE_PROJECT_ID)
+def signed_in() -> bool:
+    return bool(settings.AIE_EMAIL and settings.AIE_PASSWORD)
+
+
+def enabled(project: str | None = None) -> bool:
+    if project is None:
+        project = _target()["project"]
+    return bool(signed_in() and project)
 
 
 def state() -> dict:
+    project = _target()["project"] or None
     with _lock:
-        return {"enabled": enabled(), "project_id": settings.AIE_PROJECT_ID or None, **_state}
+        return {"enabled": enabled(project or ""), "project_id": project, **_state}
 
 
 def _now() -> str:
@@ -57,13 +64,16 @@ def _set(**values):
         _state.update(values)
 
 
-def _model_url() -> str:
+def _target() -> dict:
+    """The default model's address and its AI Ecosystem project."""
     from app.core.database import SessionLocal
     from app.services import face_model
 
     db = SessionLocal()
     try:
-        return face_model.get_config(db)["url"]
+        s = face_model.default_server(db)
+        return {"url": face_model.clean_url(s.url) if s else "",
+                "project": (s.aie_project_id or "").strip() if s else ""}
     finally:
         db.close()
 
@@ -111,40 +121,39 @@ def _login() -> str:
     return token
 
 
-def _control(status: str):
+def _control(status: str, project: str):
     """Send stop / start for the project; signs in again once if the session expired."""
     global _token
     for attempt in (1, 2):
         if _token is None:
             _token = _login()
-        resp = httpx.post(f"{_base()}/projects/controll-models/{settings.AIE_PROJECT_ID}",
+        resp = httpx.post(f"{_base()}/projects/controll-models/{project}",
                           json={"status": status}, headers={"X-Auth-Token": _token}, timeout=TIMEOUT)
         if resp.status_code in (401, 403) and attempt == 1:
             _token = None
             continue
         if resp.status_code >= 400:
-            raise RuntimeError(f"AI Ecosystem refused '{status}' for project {settings.AIE_PROJECT_ID} "
+            raise RuntimeError(f"AI Ecosystem refused '{status}' for project {project} "
                                f"(HTTP {resp.status_code}): {resp.text[:200]}")
         return
 
 
-def restart_model():
+def restart_model(project: str):
     """Stop (it may be half up) and start the model's project on the AI Ecosystem."""
     try:
-        _control("stop")
+        _control("stop", project)
     except RuntimeError as err:
         print(f"[WATCHDOG] Stop before restart failed, starting anyway: {err}")
     time.sleep(STOP_START_GAP_SECONDS)
-    _control("start")
+    _control("start", project)
 
 
 def check():
     """One round: look at the model's health, restart the model when it has been down long enough."""
     global _last_restart_at
-    if not enabled():
-        return
-    url = _model_url()
-    if not url:
+    target = _target()
+    url, project = target["url"], target["project"]
+    if not url or not enabled(project):
         return
     now = _now()
     if _healthy(url):
@@ -165,9 +174,9 @@ def check():
 
     _last_restart_at = time.monotonic()
     print(f"[WATCHDOG] Face model at {url} down for {failures} checks; "
-          f"restarting AI Ecosystem project {settings.AIE_PROJECT_ID}")
+          f"restarting AI Ecosystem project {project}")
     try:
-        restart_model()
+        restart_model(project)
     except Exception as err:
         print(f"[WATCHDOG] Restart failed: {err}")
         _set(last_error=f"{now}: {err}")

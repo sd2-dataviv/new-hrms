@@ -18,9 +18,11 @@ services:
       FILES_KEY: "${FILES_KEY_5195:?set FILES_KEY_5195 in .env}"
       # 49 A4: on the public address, as in production (the test file turns it off)
       RATE_LIMIT_ENABLED: "true"
-      # 2026-12-14: the real face model (project-420, as on 5185) instead of the stub; values from .env
-      FACE_MODEL_URL: "${FACE_MODEL_URL_5195:-${FACE_MODEL_URL_5185:?set FACE_MODEL_URL_5185 in .env}}"
-      FACE_MODEL_API_KEY: "${FACE_MODEL_API_KEY_5195:-${FACE_MODEL_API_KEY_5185:-}}"
+      # face models are added in the app (Devices -> Face Models); no fixed address here
+      FACE_MODEL_URL: "${FACE_MODEL_URL_5195:-}"
+      FACE_MODEL_API_KEY: "${FACE_MODEL_API_KEY_5195:-}"
+      # 49 A6: uploads are scanned by the clamav service below; down = files are held, not lost
+      CLAMAV_HOST: "clamav"
       ATTENDANCE_WEBHOOK_SECRET: "${ATTENDANCE_WEBHOOK_SECRET_5195:-${ATTENDANCE_WEBHOOK_SECRET_5185:?set ATTENDANCE_WEBHOOK_SECRET_5185 in .env}}"
     volumes:
       # 37 B9: uploaded / generated files survive rebuilds and both backends see the same ones
@@ -35,6 +37,18 @@ services:
       - hrms5195_empdocs:/app/employee_documents
   face-stub:
     restart: unless-stopped
+  clamav:
+    # 49 A6: the malware scanner (about 1 GB of memory); its signatures are kept between restarts
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - hrms5195_clamdb:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
   frontend:
     restart: unless-stopped
     environment:
@@ -46,3 +60,4 @@ services:
 volumes:
   hrms5195_stored: {}
   hrms5195_empdocs: {}
+  hrms5195_clamdb: {}

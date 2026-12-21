@@ -24,6 +24,9 @@ export default {
     'common.offline': 'No internet connection',
     'common.search_people': 'Search people',
     'common.search_people_hint': 'Type a name or code to search',
+    'common.module_off.title': 'Not Switched On',
+    'common.module_off.text': '{feature} is not switched on for your company. The system admin can switch it on.',
+    'common.module_off.back': 'Back to Dashboard',
   },
   hi: {
     'common.language': 'भाषा',
@@ -49,6 +52,9 @@ export default {
     'common.offline': 'इंटरनेट कनेक्शन नहीं है',
     'common.search_people': 'लोग खोजें',
     'common.search_people_hint': 'खोजने के लिए नाम या कोड लिखें',
+    'common.module_off.title': 'चालू नहीं है',
+    'common.module_off.text': '{feature} आपकी कंपनी के लिए चालू नहीं है। सिस्टम एडमिन इसे चालू कर सकते हैं।',
+    'common.module_off.back': 'डैशबोर्ड पर वापस जाएँ',
   },
   ar: {
     'common.language': 'اللغة',
@@ -74,6 +80,9 @@ export default {
     'common.offline': 'لا يوجد اتصال بالإنترنت',
     'common.search_people': 'ابحث عن الأشخاص',
     'common.search_people_hint': 'اكتب اسمًا أو رمزًا للبحث',
+    'common.module_off.title': 'غير مفعّلة',
+    'common.module_off.text': '{feature} غير مفعّلة لشركتك. يمكن لمسؤول النظام تفعيلها.',
+    'common.module_off.back': 'العودة إلى لوحة التحكم',
   },
   mr: {
     'common.language': 'भाषा',
@@ -99,6 +108,9 @@ export default {
     'common.offline': 'इंटरनेट कनेक्शन नाही',
     'common.search_people': 'लोक शोधा',
     'common.search_people_hint': 'शोधण्यासाठी नाव किंवा कोड लिहा',
+    'common.module_off.title': 'सुरू केलेले नाही',
+    'common.module_off.text': '{feature} तुमच्या कंपनीसाठी सुरू केलेले नाही. सिस्टम ॲडमिन ते सुरू करू शकतात.',
+    'common.module_off.back': 'डॅशबोर्डवर परत जा',
   },
   ta: {
     'common.language': 'மொழி',
@@ -124,6 +136,9 @@ export default {
     'common.offline': 'இணைய இணைப்பு இல்லை',
     'common.search_people': 'ஆட்களைத் தேடு',
     'common.search_people_hint': 'தேட பெயர் அல்லது கோடை டைப் செய்யவும்',
+    'common.module_off.title': 'இயக்கப்படவில்லை',
+    'common.module_off.text': '{feature} உங்கள் நிறுவனத்திற்கு இயக்கப்படவில்லை. சிஸ்டம் நிர்வாகி இதை இயக்கலாம்.',
+    'common.module_off.back': 'டாஷ்போர்டுக்குத் திரும்பு',
   },
   te: {
     'common.language': 'భాష',
@@ -149,6 +164,9 @@ export default {
     'common.offline': 'ఇంటర్నెట్ కనెక్షన్ లేదు',
     'common.search_people': 'వ్యక్తులను వెతకండి',
     'common.search_people_hint': 'వెతకడానికి పేరు లేదా కోడ్ టైప్ చేయండి',
+    'common.module_off.title': 'ఆన్ చేయలేదు',
+    'common.module_off.text': '{feature} మీ కంపెనీకి ఆన్ చేయలేదు. సిస్టమ్ అడ్మిన్ దీన్ని ఆన్ చేయగలరు.',
+    'common.module_off.back': 'డాష్‌బోర్డ్‌కు తిరిగి వెళ్లండి',
   },
   kn: {
     'common.language': 'ಭಾಷೆ',
@@ -174,6 +192,9 @@ export default {
     'common.offline': 'ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಇಲ್ಲ',
     'common.search_people': 'ಜನರನ್ನು ಹುಡುಕಿ',
     'common.search_people_hint': 'ಹುಡುಕಲು ಹೆಸರು ಅಥವಾ ಕೋಡ್ ಟೈಪ್ ಮಾಡಿ',
+    'common.module_off.title': 'ಆನ್ ಮಾಡಿಲ್ಲ',
+    'common.module_off.text': '{feature} ನಿಮ್ಮ ಕಂಪನಿಗೆ ಆನ್ ಮಾಡಿಲ್ಲ. ಸಿಸ್ಟಮ್ ಅಡ್ಮಿನ್ ಇದನ್ನು ಆನ್ ಮಾಡಬಹುದು.',
+    'common.module_off.back': 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಿ',
   },
   bn: {
     'common.language': 'ভাষা',
@@ -199,6 +220,9 @@ export default {
     'common.offline': 'ইন্টারনেট সংযোগ নেই',
     'common.search_people': 'লোক খুঁজুন',
     'common.search_people_hint': 'খুঁজতে নাম বা কোড লিখুন',
+    'common.module_off.title': 'চালু করা নেই',
+    'common.module_off.text': '{feature} আপনার কোম্পানির জন্য চালু করা নেই। সিস্টেম অ্যাডমিন এটি চালু করতে পারেন।',
+    'common.module_off.back': 'ড্যাশবোর্ডে ফিরে যান',
   },
   ml: {
     'common.language': 'ഭാഷ',
@@ -224,6 +248,9 @@ export default {
     'common.offline': 'ഇന്റർനെറ്റ് കണക്ഷൻ ഇല്ല',
     'common.search_people': 'ആളുകളെ തിരയുക',
     'common.search_people_hint': 'തിരയാൻ പേരോ കോഡോ ടൈപ്പ് ചെയ്യുക',
+    'common.module_off.title': 'ഓണാക്കിയിട്ടില്ല',
+    'common.module_off.text': '{feature} നിങ്ങളുടെ കമ്പനിക്കായി ഓണാക്കിയിട്ടില്ല. സിസ്റ്റം അഡ്മിന് ഇത് ഓണാക്കാം.',
+    'common.module_off.back': 'ഡാഷ്‌ബോർഡിലേക്ക് മടങ്ങുക',
   },
   ur: {
     'common.language': 'زبان',
@@ -249,5 +276,8 @@ export default {
     'common.offline': 'انٹرنیٹ نہیں ہے',
     'common.search_people': 'لوگ تلاش کریں',
     'common.search_people_hint': 'تلاش کے لیے نام یا کوڈ لکھیں',
+    'common.module_off.title': 'آن نہیں ہے',
+    'common.module_off.text': '{feature} آپ کی کمپنی کے لیے آن نہیں ہے۔ سسٹم ایڈمن اسے آن کر سکتے ہیں۔',
+    'common.module_off.back': 'ڈیش بورڈ پر واپس جائیں',
   },
 }

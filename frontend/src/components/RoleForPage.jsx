@@ -1,6 +1,6 @@
 import { useLocation } from 'react-router-dom'
 import { AuthContext, useAuth } from '../context/AuthContext'
-import { navGroups } from './Sidebar'
+import { navItems } from './Sidebar'
 
 /* Roadmap 28 K: on a page outside a custom HR role's areas the person sees it as an employee (or a manager),
  * the same as the server answers them there: their own data, no HR buttons. */
@@ -14,7 +14,7 @@ const SHARED = {
 }
 const PAGES = Object.entries({
   ...SHARED,
-  ...Object.fromEntries(navGroups.flatMap((g) => g.items).filter((i) => i.area).map((i) => [i.to, i.area])),
+  ...Object.fromEntries(navItems.filter((i) => i.area).map((i) => [i.to, i.area])),
 }).sort((a, b) => b[0].length - a[0].length)
 
 export function areaForPage(pathname) {

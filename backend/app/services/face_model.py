@@ -1,23 +1,26 @@
 """
 Client for the face-attendance model (the separate Attendence project, its /api/v1 API).
 
-The model is reached at its stable address, FACE_MODEL_URL in .env (on the AI
-Ecosystem its project sub-domain, https://project-<id>.instaviv.in: ports change,
-that doesn't), with FACE_MODEL_API_KEY. Set in .env, these win over anything
-saved on the Face Attendance page, so a stale saved address can't hide them; the
-page's values (app_settings) apply when .env leaves them empty. The default
-camera is always the page's. The API key never leaves the backend.
+Every model is a row of face_servers (Devices -> Face Models), set in the app in every environment.
+One is the default: the Face Attendance page, and cameras and sites without a model of their own.
+FACE_MODEL_URL / FACE_MODEL_API_KEY in .env (and the address the Face Attendance page used to keep)
+only seed the first row, once (adopt_settings). A model's key goes only to its own address.
+The API key never leaves the backend.
 """
 from urllib.parse import quote
 
 import httpx
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.app_setting import AppSetting
 
-URL_KEY, API_KEY_KEY, CAMERA_KEY = "face_model_url", "face_model_api_key", "face_camera_url"
 TIMEOUT = httpx.Timeout(30.0, connect=5.0)
+NO_MODEL = "No face model is set. Add one on Devices \u2192 Face Models."
+ADOPTED_KEY = "face_models.adopted"
+# where the Face Attendance page kept the default model before the one list
+OLD_URL_KEY, OLD_API_KEY_KEY, OLD_CAMERA_KEY = "face_model_url", "face_model_api_key", "face_camera_url"
 
 
 class FaceModelError(Exception):
@@ -27,45 +30,119 @@ class FaceModelError(Exception):
         self.detail = detail
 
 
-def _get(db: Session, key: str) -> str | None:
-    row = db.get(AppSetting, key)
-    return row.value if row else None
+def clean_url(url: str | None) -> str:
+    return (url or "").strip().rstrip("/")
 
 
-def get_config(db: Session) -> dict:
-    return {
-        "url": (settings.FACE_MODEL_URL or _get(db, URL_KEY) or "").rstrip("/"),
-        "api_key": settings.FACE_MODEL_API_KEY or _get(db, API_KEY_KEY) or "",
-        "camera_url": _get(db, CAMERA_KEY) or "",
-    }
+def same_url(a: str | None, b: str | None) -> bool:
+    return clean_url(a).lower() == clean_url(b).lower()
 
 
-def save_config(db: Session, url: str | None = None, api_key: str | None = None,
-                camera_url: str | None = None) -> None:
-    """Store the given values (None = leave unchanged, "" = clear)."""
-    for key, value in ((URL_KEY, url), (API_KEY_KEY, api_key), (CAMERA_KEY, camera_url)):
-        if value is None:
-            continue
-        row = db.get(AppSetting, key)
-        if row is None:
-            db.add(AppSetting(key=key, value=value.strip()))
-        else:
-            row.value = value.strip()
-    db.commit()
+def default_server(db: Session):
+    from app.models.device import FaceServer
+    return (db.query(FaceServer).execution_options(skip_scope=True)
+            .filter(FaceServer.is_default == True, FaceServer.is_active == True)  # noqa: E712
+            .order_by(FaceServer.id).first())
+
+
+def _live_camera_url(server) -> str:
+    """The picked camera's address (Devices -> Cameras), else a typed one, else "" (the model's CAMERA_URL)."""
+    from sqlalchemy.orm import object_session
+    from app.models.device import Camera
+    from app.services import secretbox
+    db = object_session(server) if getattr(server, "live_camera_id", None) else None
+    if db is not None:
+        cam = (db.query(Camera).execution_options(skip_scope=True)
+               .filter(Camera.id == server.live_camera_id, Camera.is_active == True).first())  # noqa: E712
+        if cam is not None and cam.url_enc:
+            return secretbox.open_(cam.url_enc) or ""
+    return secretbox.open_(server.camera_url_enc) or ""
 
 
 def server_config(server) -> dict:
-    """A FaceServer's address and key (Phase 7 A: one face-model server per plant)."""
+    """A model's address, key and live-view camera ({} values when there is no model)."""
     from app.services import secretbox
-    return {"url": (server.url or "").rstrip("/"), "api_key": secretbox.open_(server.api_key_enc) or "", "camera_url": ""}
+    if server is None:
+        return {"url": "", "api_key": "", "camera_url": ""}
+    return {"url": clean_url(server.url), "api_key": secretbox.open_(server.api_key_enc) or "",
+            "camera_url": _live_camera_url(server)}
+
+
+def get_config(db: Session) -> dict:
+    """The default model's address, key and camera."""
+    return server_config(default_server(db))
+
+
+def adopt_settings(db: Session) -> bool:
+    """Once per database: the address the Face Attendance page kept (or else .env's) becomes the default
+    row, its cameras (no model of their own) move to it, and the live link keeps its place.
+    The first process to write the marker does it; the others skip."""
+    from app.models.device import Camera, FaceServer
+    from app.services import device_service, secretbox
+    if db.get(AppSetting, ADOPTED_KEY) is not None:
+        return False
+    db.add(AppSetting(key=ADOPTED_KEY, value="1"))
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return False
+
+    def old(key):
+        row = db.get(AppSetting, key)
+        return (row.value or "").strip() if row else ""
+
+    saved_url, env_url = clean_url(old(OLD_URL_KEY)), clean_url(settings.FACE_MODEL_URL)
+    url = saved_url or env_url
+    key = old(OLD_API_KEY_KEY) or (settings.FACE_MODEL_API_KEY if url and same_url(url, env_url) else "")
+    camera = old(OLD_CAMERA_KEY)
+    default = None
+    if url and default_server(db) is None:
+        default = next((s for s in db.query(FaceServer).execution_options(skip_scope=True)
+                        if same_url(s.url, url)), None)
+        if default is None:
+            name = "Face Model"
+            while db.query(FaceServer.id).filter(FaceServer.name == name).first():
+                name += " (default)"
+            default = FaceServer(name=name, url=url, location_ids=[],
+                                 secret_enc=secretbox.seal(settings.ATTENDANCE_WEBHOOK_SECRET or device_service.new_secret()))
+            db.add(default)
+        default.is_default, default.is_active = True, True
+        if key and not default.api_key_enc:
+            default.api_key_enc = secretbox.seal(key)
+    elif default_server(db) is None:
+        # nothing set before: the first model already in the list becomes the default
+        default = (db.query(FaceServer).execution_options(skip_scope=True)
+                   .filter(FaceServer.is_active == True).order_by(FaceServer.id).first())  # noqa: E712
+        if default is not None:
+            default.is_default = True
+    if default is not None:
+        if camera and not default.camera_url_enc:
+            default.camera_url_enc = secretbox.seal(camera)
+        if settings.AIE_PROJECT_ID and not default.aie_project_id:
+            default.aie_project_id = settings.AIE_PROJECT_ID
+        db.flush()
+        db.query(Camera).filter(Camera.server_id.is_(None)).update({Camera.server_id: default.id},
+                                                                   synchronize_session=False)
+        from app.services import model_link
+        cursor = db.get(AppSetting, model_link.CURSOR_KEY.format("default"))
+        new_key = model_link.CURSOR_KEY.format(f"server:{default.id}")
+        if cursor is not None and db.get(AppSetting, new_key) is None:
+            db.add(AppSetting(key=new_key, value=cursor.value))
+    for k in (OLD_URL_KEY, OLD_API_KEY_KEY, OLD_CAMERA_KEY):
+        row = db.get(AppSetting, k)
+        if row is not None:
+            db.delete(row)
+    db.commit()
+    return default is not None
 
 
 def _send(db: Session, method: str, path: str, server=None, **kwargs) -> httpx.Response:
     """One call to the model (the default one, or `server`); raises FaceModelError for an
     unset address, no answer or an error."""
-    cfg = server_config(server) if server is not None else get_config(db)
+    cfg = server_config(server if server is not None else default_server(db))
     if not cfg["url"]:
-        raise FaceModelError(400, "The face model's address is not set. Set it on the Face Attendance page.")
+        raise FaceModelError(400, NO_MODEL)
     headers = {"X-API-Key": cfg["api_key"]} if cfg["api_key"] else {}
     try:
         resp = httpx.request(method, f"{cfg['url']}{path}", headers=headers, timeout=TIMEOUT, **kwargs)
@@ -78,9 +155,11 @@ def _send(db: Session, method: str, path: str, server=None, **kwargs) -> httpx.R
             body = {}
         detail = body.get("detail") if isinstance(body, dict) else None
         if not isinstance(detail, str):
-            detail = f"The face model answered HTTP {resp.status_code}."
+            detail = f"The face model at {cfg['url']} answered HTTP {resp.status_code}."
+            if resp.status_code in (502, 503, 504):
+                detail += " Is its server running? Its address is on Devices \u2192 Face Models."
         if resp.status_code in (401, 503):
-            detail += " Check the model's API key on the Face Attendance page."
+            detail += " Check the model's API key on Devices \u2192 Face Models."
         # The model's own 4xx (bad photo, duplicate face, ...) pass through as-is;
         # anything else is the model failing, which is a 502 from our side.
         raise FaceModelError(resp.status_code if 400 <= resp.status_code < 500 and resp.status_code != 401 else 502, detail)
@@ -108,9 +187,9 @@ def register(db: Session, email: str, name: str, images: list[tuple[str, bytes, 
                     data={"email": email, "name": name, "replace": str(replace).lower()}, files=files)
 
 
-def register_from_camera(db: Session, camera_id: str, email: str, name: str, replace: bool) -> dict:
+def register_from_camera(db: Session, camera_id: str, email: str, name: str, replace: bool, server=None) -> dict:
     """The model watches its CCTV camera for a few seconds and registers the one person in front of it."""
-    return _request(db, "POST", f"/api/v1/cameras/{quote(camera_id, safe='')}/register",
+    return _request(db, "POST", f"/api/v1/cameras/{quote(camera_id, safe='')}/register", server=server,
                     json={"email": email, "name": name, "replace": replace})
 
 
@@ -158,7 +237,7 @@ def stream_url(db: Session, camera_url: str | None = None) -> str:
     """The model's live-camera WebSocket. With no camera, the model uses its CAMERA_URL."""
     cfg = get_config(db)
     if not cfg["url"]:
-        raise FaceModelError(400, "The face model's address is not set. Set it on the Face Attendance page.")
+        raise FaceModelError(400, NO_MODEL)
     base = cfg["url"].replace("https://", "wss://", 1).replace("http://", "ws://", 1)
     camera = camera_url if camera_url is not None else cfg["camera_url"]
     query = f"?camera_id={quote(camera, safe='')}" if camera else ""

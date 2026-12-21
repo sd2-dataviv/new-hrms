@@ -47,7 +47,7 @@ function PeoplePicker({ value, onChange, label = 'People', error, required = fal
       <input id="lrn-pp-q" type="search" className="input text-sm" placeholder="Type a name or code" value={q} onChange={(e) => setQ(e.target.value)} {...invalidProps('lrn-pp-q', error)} />
       <FieldError id="lrn-pp-q-error" text={error} />
       {q && (
-        <ul className="max-h-48 overflow-auto rounded border border-slate-200 divide-y divide-slate-100">
+        <ul className="relative max-h-48 overflow-auto rounded border border-slate-200 divide-y divide-slate-100">
           {(found.data || []).filter((p) => !value.includes(p.id)).map((p) => (
             <li key={p.id}>
               <button type="button" className="w-full text-start px-2 py-1.5 text-sm hover:bg-slate-50"

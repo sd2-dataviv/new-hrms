@@ -2,7 +2,7 @@
 // message has all three languages with the same {placeholders}; the sign-in page
 // switches language; an employee's saved language follows them; their own
 // payslips show in it.
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, openMenu } from './fixtures.js'
 import common from '../src/i18n/messages/common.js'
 import nav from '../src/i18n/messages/nav.js'
 import punch from '../src/i18n/messages/punch.js'
@@ -53,7 +53,9 @@ test("an employee's saved language follows them, and their payslips show in it",
     await loginAs('alice', '/payroll')
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
     await expect(page.getByRole('heading', { name: payslip.ar['payslip.title'] })).toBeVisible()
-    await expect(page.getByRole('link', { name: nav.ar['nav.punch'] }).first()).toBeVisible()
+    const menu = await openMenu(page)
+    await expect(menu.getByTestId('nav-group-Work')).toContainText(nav.ar['nav.group.Work'])
+    await expect(menu.getByRole('link', { name: nav.ar['nav.punch'] }).first()).toBeVisible()
     await page.goto('/punch')
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
   } finally {

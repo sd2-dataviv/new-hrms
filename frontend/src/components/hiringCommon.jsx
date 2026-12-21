@@ -48,8 +48,8 @@ const STATUS_TONE = {
   interview: 'blue', selected: 'green', withdrawn: 'slate', on_hold: 'amber',
 }
 const TONES = {
-  slate: 'bg-slate-100 text-slate-700', green: 'bg-emerald-50 text-emerald-700', amber: 'bg-amber-50 text-amber-800',
-  red: 'bg-red-50 text-red-700', blue: 'bg-sky-50 text-sky-700', brand: 'bg-brand-50 text-brand-700',
+  slate: 'bg-slate-100 text-slate-700', green: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15', amber: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+  red: 'bg-red-50 text-red-700 ring-red-600/15', blue: 'bg-sky-50 text-sky-700 ring-sky-600/15', brand: 'bg-brand-50 text-brand-700 ring-brand-600/15',
 }
 
 export const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1).replace(/_/g, ' ') : '')
@@ -59,7 +59,7 @@ export const csv = (s) => String(s || '').split(',').map((x) => x.trim()).filter
 export const lines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean)
 
 export function Badge({ tone = 'slate', children, testid, title }) {
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${TONES[tone] || TONES.slate}`}
+  return <span className={`chip ${TONES[tone] || TONES.slate}`}
     data-testid={testid} title={title}>{children}</span>
 }
 export function StatusBadge({ status, testid }) {

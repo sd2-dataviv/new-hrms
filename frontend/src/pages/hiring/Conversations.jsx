@@ -108,7 +108,10 @@ function Message({ m, name }) {
 function Messages({ list, name }) {
   const end = useRef(null)
   const last = list[list.length - 1]?.id
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [last])
+  useEffect(() => {        // only the message list scrolls, not the page
+    const box = end.current?.closest('[data-scroll]')
+    if (box) box.scrollTop = box.scrollHeight
+  }, [last])
   if (!list.length) return <EmptyState compact icon={MessageCircle} title="No Messages Yet" text="Write below to start the chat." />
   return (
     <ol className="space-y-2 p-3" aria-label="Messages" aria-live="polite">
@@ -247,7 +250,7 @@ function ApplicantThread({ id, row, onBack }) {
           </ul>
         )}
       </header>
-      <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50/60"><Messages list={messages} name={a.name} /></div>
+      <div data-scroll className="relative flex-1 min-h-0 overflow-y-auto bg-slate-50/60"><Messages list={messages} name={a.name} /></div>
       <Composer path={path} canNote applications={open} />
     </div>
   )
@@ -272,7 +275,7 @@ function SessionThread({ id, onBack }) {
         {s.handover ? <Badge tone="brand"><UserRound size={11} aria-hidden="true" /> HR has it</Badge> : <Badge tone="blue"><Bot size={11} aria-hidden="true" /> Meera answers</Badge>}
         <HandButtons meeraActive={!s.handover} path={path} />
       </header>
-      <div className="flex-1 min-h-0 overflow-y-auto bg-slate-50/60"><Messages list={s.messages} name={s.name} /></div>
+      <div data-scroll className="relative flex-1 min-h-0 overflow-y-auto bg-slate-50/60"><Messages list={s.messages} name={s.name} /></div>
       <Composer path={path} canNote />
     </div>
   )
@@ -304,7 +307,7 @@ export default function Conversations() {
     setParams(next, { replace: true })
   }
   return (
-    <div className="space-y-3" data-testid="conversations-page">
+    <div className="flex-1 min-h-0 flex flex-col space-y-3" data-testid="conversations-page">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[12rem]">
           <label className="label" htmlFor="conv-q">Search</label>
@@ -320,8 +323,9 @@ export default function Conversations() {
           <input type="checkbox" checked={visitors} onChange={(e) => setVisitors(e.target.checked)} data-testid="conv-visitors-filter" /> Live visitors
         </label>
       </div>
-      <div className="card overflow-hidden grid lg:grid-cols-[22rem_1fr] h-[calc(100dvh-17rem)] min-h-[28rem]">
-        <div className={`border-e border-slate-200 overflow-y-auto ${selected ? 'hidden lg:block' : ''}`}>
+      {/* fills the screen below the filters (Layout's fill mode); no guessed calc() height */}
+      <div className="card overflow-hidden grid grid-rows-[minmax(0,1fr)] lg:grid-cols-[22rem_1fr] flex-1 min-h-[20rem]">
+        <div className={`relative border-e border-slate-200 overflow-y-auto ${selected ? 'hidden lg:block' : ''}`}>
           {list.isLoading ? <LoadingSpinner /> : list.isError ? <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} compact />
             : rows.length === 0 ? (needs || words || visitors
               ? <EmptyState compact icon={Search} testid="conv-empty" title="Nothing Matches" text="Try other words or clear the filters." />

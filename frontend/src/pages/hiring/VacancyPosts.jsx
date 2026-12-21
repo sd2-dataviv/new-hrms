@@ -55,7 +55,7 @@ export function KitDialog({ kit, onClose }) {
                   </div>
                   <div dir={dirOf(x.lang)} className="space-y-1">
                     <p className="font-medium break-words">{x.title}</p>
-                    {x.description && <p className="whitespace-pre-wrap break-words text-slate-700 max-h-40 overflow-y-auto">{x.description}</p>}
+                    {x.description && <p className="relative whitespace-pre-wrap break-words text-slate-700 max-h-40 overflow-y-auto">{x.description}</p>}
                     <p className="text-slate-600 break-words bg-slate-50 rounded p-2">{x.share}</p>
                   </div>
                 </li>

@@ -19,6 +19,7 @@ import SurveyCard from '../components/SurveyCard'   // Phase 16 A
 import { InductionNudge, LearningCard } from '../components/learningCommon'   // 34 J
 import FeedCard from '../components/FeedCard'       // Phase 16 B
 import { MyInternship } from '../components/InternshipCard'
+import { ModuleOn } from '../components/ModuleOff'   // 50 E
 import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
 import { focusFirstError } from '../services/validate'
@@ -26,6 +27,7 @@ import { CustomFieldInputs, customPayload, useCustomFields } from '../components
 import { myPoliciesQuery } from '../components/vaultCommon'
 import { useI18n } from '../i18n'
 import { leaveTypeName, useLeaveTypeNames } from '../services/leaveTypes'
+import { cssColor } from '../services/themeColors'
 
 /* Phase 14 D: policies waiting to be accepted, and my documents expiring (or expired) */
 function VaultNudges() {
@@ -70,22 +72,22 @@ function VaultNudges() {
 function Stat({ icon: Icon, label, value, suffix, tone = 'indigo', hint }) {
   const tones = {
     indigo: 'bg-brand-50 text-brand-600',
-    green:  'bg-green-50 text-green-600',
+    green:  'bg-emerald-50 text-emerald-600',
     amber:  'bg-amber-50 text-amber-600',
     rose:   'bg-rose-50 text-rose-600',
   }
   return (
     <div className="card p-5">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-sm text-slate-500">{label}</p>
-          <p className="mt-1 text-2xl font-semibold text-slate-900">
+          <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">
             {value}
-            {suffix && <span className="text-base font-normal text-slate-400 ms-0.5">{suffix}</span>}
+            {suffix && <span className="text-base font-normal text-slate-500 ms-0.5">{suffix}</span>}
           </p>
-          {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+          {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
         </div>
-        <div className={`p-2.5 rounded-lg shrink-0 ${tones[tone]}`}>
+        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] ${tones[tone]}`}>
           <Icon size={20} aria-hidden="true" />
         </div>
       </div>
@@ -129,7 +131,7 @@ function MyDetails() {
     <form onSubmit={submit} noValidate className="card p-5 space-y-4" data-testid="my-custom-fields">
       <div className="flex flex-wrap items-center gap-2">
         <UserCog size={18} className="text-brand-600" aria-hidden="true" />
-        <h2 className="text-sm font-semibold text-slate-700">{t('dash.my_details')}</h2>
+        <h2 className="text-sm font-semibold text-slate-900">{t('dash.my_details')}</h2>
         <p className="text-xs text-slate-400 ms-auto">{t('dash.hr_can_see')}</p>
       </div>
       <CustomFieldInputs fields={fields} values={values} onChange={setValues} errors={errors} disabled={save.isPending} />
@@ -169,7 +171,7 @@ export default function MyDashboard() {
       {/* Identity */}
       <div>
         <h1 className="page-title [overflow-wrap:anywhere]">{t('dash.welcome', { name: employee.name })}</h1>
-        <p className="text-sm text-slate-500 mt-0.5 [overflow-wrap:anywhere]">
+        <p className="page-subtitle [overflow-wrap:anywhere]">
           {employee.designation} · {employee.department}
           {employee.reporting_manager && <> · {t('dash.reports_to', { name: employee.reporting_manager })}</>}
         </p>
@@ -178,15 +180,14 @@ export default function MyDashboard() {
       <MyProbation />
       <PerformanceCard />
       <MyRankCard />
-      <InductionNudge />
-      <LearningCard />
+      <ModuleOn path="/learning"><InductionNudge /><LearningCard /></ModuleOn>
       <SurveyCard />
-      <MyInternship />
+      <ModuleOn path="/interns"><MyInternship /></ModuleOn>
       <FeedCard />
 
       {/* This month */}
       <div>
-        <h2 className="text-sm font-semibold text-slate-700 mb-3">
+        <h2 className="text-sm font-semibold text-slate-900 mb-3">
           {t('dash.performance', { period: monthLabel(`${period.year}-${String(period.month).padStart(2, '0')}`, 'long') })}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -215,18 +216,19 @@ export default function MyDashboard() {
         <div className="card p-5">
           <div className="flex items-center gap-2 mb-4">
             <Activity size={18} className="text-brand-600" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-slate-700">{t('dash.trend')}</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{t('dash.trend')}</h2>
           </div>
           <ResponsiveContainer width="100%" height={260}>
             <LineChart data={trend.series} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="label" tickFormatter={(v) => monthLabel(v)} tick={{ fontSize: 12, fill: '#64748b' }} />
-              <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: '#64748b' }} />
+              <CartesianGrid strokeDasharray="3 3" stroke={cssColor('--slate-200')} />
+              <XAxis dataKey="label" tickFormatter={(v) => monthLabel(v)} tick={{ fontSize: 12, fill: cssColor('--slate-500') }} axisLine={{ stroke: cssColor('--slate-200') }} tickLine={false} />
+              <YAxis domain={[0, 100]} tick={{ fontSize: 12, fill: cssColor('--slate-500') }} axisLine={{ stroke: cssColor('--slate-200') }} tickLine={false} />
               <Tooltip labelFormatter={(v) => monthLabel(v, 'long')} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Line type="monotone" dataKey="attendance_percentage" name={t('dash.att_pct')} stroke="#16a34a" strokeWidth={2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="productivity_score"   name={t('dash.prod_pct')} stroke="#1e44c0" strokeWidth={2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="punctuality_score"    name={t('dash.punc_pct')} stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+              {/* legend words in grey: the green and amber lines are too light for 12px text */}
+              <Legend wrapperStyle={{ fontSize: 12, left: 0, width: '100%' }} formatter={(v) => <span style={{ color: cssColor('--slate-600') }}>{v}</span>} />
+              <Line type="monotone" dataKey="attendance_percentage" name={t('dash.att_pct')} stroke="#059669" strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="productivity_score"   name={t('dash.prod_pct')} stroke={cssColor('--brand-600')} strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="punctuality_score"    name={t('dash.punc_pct')} stroke="#d97706" strokeWidth={2} dot={{ r: 3 }} />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -237,10 +239,10 @@ export default function MyDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <CalendarDays size={18} className="text-brand-600" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-slate-700">{t('dash.leave_balance')}</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{t('dash.leave_balance')}</h2>
           </div>
           {pending_leave_requests > 0 && (
-            <span className="text-xs bg-amber-50 text-amber-700 px-2 py-1 rounded-full">
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20">
               {t(pending_leave_requests > 1 ? 'dash.pending_many' : 'dash.pending_one', { n: pending_leave_requests })}
             </span>
           )}
@@ -251,18 +253,18 @@ export default function MyDashboard() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {leave.by_type.map((b) => (
-              <div key={b.leave_type} className="border border-slate-100 rounded-lg p-4">
-                <p className="text-xs uppercase tracking-wide text-slate-400 mb-1 truncate" title={leaveName(b.leave_type)}>{leaveName(b.leave_type)}</p>
+              <div key={b.leave_type} className="border border-slate-200 rounded-[10px] p-4">
+                <p className="text-sm text-slate-500 mb-1 truncate" title={leaveName(b.leave_type)}>{leaveName(b.leave_type)}</p>
                 {b.active === false && (
                   <p className="text-[11px] text-slate-500 -mt-0.5 mb-1" data-testid={`dash-leave-off-${b.leave_type}`}>{t('lv.switched_off')}</p>
                 )}
-                <p className="text-xl font-semibold text-slate-900">
+                <p className="text-xl font-semibold text-slate-900 tabular-nums">
                   {b.remaining}
-                  <span className="text-sm font-normal text-slate-400"> {t('dash.days_left', { total: b.total })}</span>
+                  <span className="text-sm font-normal text-slate-500"> {t('dash.days_left', { total: b.total })}</span>
                 </p>
-                <div className="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div className="mt-2.5 h-1.5 bg-slate-100 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-brand-500"
+                    className="h-full rounded-full bg-brand-600"
                     style={{ width: `${b.total ? (b.used / b.total) * 100 : 0}%` }}
                   />
                 </div>

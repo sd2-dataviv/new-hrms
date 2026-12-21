@@ -578,7 +578,9 @@ def test_mcp_tools_call_the_hiring_pages_and_are_hr_only(monkeypatch):
     names = ("list_open_vacancies", "list_applicants_by_stage", "search_talent_pool", "get_interview_schedule",
              "get_hiring_funnel")
     assert all(policy_of(n) == "read" for n in names)
-    assert not set(names) & (agent.EMPLOYEE_TOOLS | agent.MANAGER_EXTRA)
+    assert not set(names) & agent.EMPLOYEE_TOOLS
+    # plan G: a manager reads their own vacancies and applicants (the API gives a manager only those)
+    assert set(names) & agent.MANAGER_EXTRA == {"list_open_vacancies", "list_applicants_by_stage"}
     from app.ai.eval_routing import mcp_tools
     tools = mcp_tools()
     by = {t["name"]: t for t in tools}

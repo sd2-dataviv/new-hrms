@@ -5,8 +5,11 @@ Which AI server and model the HRMS uses (services/ai_model.py).
                                   model, the model in use, the server's models  (HR Head)
   PUT  /ai/settings               change the server / key / model                (HR Head)
   POST /ai/test                   a tiny prompt: does the model answer, how fast (HR Head)
-  GET  /ai/model                  the model in use, for the AI pages            (anyone signed in)
+  GET  /ai/model                  may this person use the AI, and what is on    (anyone signed in)
+                                  the model's name, or why it is down: only for people with ai.query
   "ocr" in the view / ocr_model in the PUT: the vision model that reads photos (roadmap 30 A; "" = Auto)
+  "features" in both and in /ai/model (51): saved chats, files in a chat, voice typing; each can be switched off
+  "everyone" among them, and "allowed" in /ai/model (plan G): the assistant for employees and managers too
 
 Changes apply at once (saved in app_settings) and are audited.
 """
@@ -21,7 +24,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_admin
 from app.models.employee import Employee
-from app.services import ai_model
+from app.services import ai_chat, ai_model
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/ai", tags=["AI settings"])
@@ -50,6 +53,8 @@ def _view(db: Session, refresh: bool = False) -> dict:
     except ai_model.AIUnavailable as err:
         out["error"] = str(err)
     out["ocr"] = _ocr_view(db)
+    out["features"] = ai_chat.features(db)
+    out["chat_days"] = settings.AI_CHAT_DAYS
     return out
 
 
@@ -75,6 +80,10 @@ class AISettingsIn(BaseModel):
     api_key: Optional[str] = Field(default=None, max_length=300)  # omit to keep; "" = none
     model: Optional[str] = Field(default=None, max_length=200)    # "" = Auto
     ocr_model: Optional[str] = Field(default=None, max_length=200)  # "" = Auto
+    history: Optional[bool] = None    # 51: chats are saved
+    files: Optional[bool] = None      # files and photos can be attached
+    voice: Optional[bool] = None      # voice typing (the browser's speech service)
+    everyone: Optional[bool] = None   # plan G: employees and managers too (off: HR only)
 
 
 @router.put("/settings")
@@ -122,10 +131,12 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
         from app.services import ai_ocr
         ai_ocr.save_pinned(db, payload.ocr_model)
     ai_model.save_config(db, url=url, api_key=api_key, model=payload.model)
+    features = ai_chat.save_features(db, history=payload.history, files=payload.files, voice=payload.voice,
+                                     everyone=payload.everyone)
     log_action(db, "ai_settings_updated", current_user.id,
                {"url": url, "old_url": old_url, "new_url": new_url, "model": payload.model,
                 "ocr_model": payload.ocr_model, "api_key_changed": api_key is not None,
-                "api_key_cleared": api_key == "" and payload.api_key is None},
+                "api_key_cleared": api_key == "" and payload.api_key is None, "features": features},
                request=request, resource_type="settings", resource_id="ai_model")
     return _view(db, refresh=url is not None or api_key is not None)
 
@@ -146,9 +157,11 @@ def test_model(db: Session = Depends(get_db), _: Employee = Depends(require_admi
 
 
 @router.get("/model")
-def current_model(db: Session = Depends(get_db), _: Employee = Depends(get_current_user)):
+def current_model(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    chat = {"features": ai_chat.features(db), "attach": ai_chat.limits(), "allowed": ai_chat.allowed(db, user)}
+    hr = ai_chat.is_hr(user)            # plan G: everyone's top bar asks this; the server's address stays with HR
     try:
         choice = ai_model.choose(db)
     except ai_model.AIUnavailable as err:
-        return {"available": False, "error": str(err)}
-    return {"available": True, "model": choice.model, "auto": choice.auto}
+        return {"available": False, **({"error": str(err)} if hr else {}), **chat}
+    return {"available": True, **({"model": choice.model, "auto": choice.auto} if hr else {}), **chat}

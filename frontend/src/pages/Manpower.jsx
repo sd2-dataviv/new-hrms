@@ -16,6 +16,7 @@ import { FieldError } from '../components/journeyCommon'
 import { fmtDay } from '../components/journeyCommon'
 import { Badge, Empty, money } from '../components/hiringCommon'
 import EmptyState from '../components/EmptyState'
+import { cssColor } from '../services/themeColors'
 
 /* 34 B: manpower planning. A plan per company and financial year (department x site x designation, heads per
  * month or quarter, monthly cost per head), approved through the company's levels and then locked; a change is a
@@ -283,11 +284,11 @@ function VsActual({ plan }) {
               <h3 className="section-title">Heads: Planned and Paid</h3>
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={d.series}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke={cssColor('--slate-200')} />
                   <XAxis dataKey="month" tick={{ fontSize: 11 }} /><YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip /><Legend />
-                  <Bar dataKey="planned" name="Planned" fill="#94a3b8" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="paid_heads" name="Paid" fill="#2557e0" radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="planned" name="Planned" fill={cssColor('--slate-400', 0.6)} radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="paid_heads" name="Paid" fill={cssColor('--brand-600')} radius={[3, 3, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -296,11 +297,11 @@ function VsActual({ plan }) {
                 <h3 className="section-title">Cost: Budget and Payroll ({cur})</h3>
                 <ResponsiveContainer width="100%" height={240}>
                   <LineChart data={d.series}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={cssColor('--slate-200')} />
                     <XAxis dataKey="month" tick={{ fontSize: 11 }} /><YAxis tick={{ fontSize: 11 }} />
                     <Tooltip formatter={(v) => money(v, cur)} /><Legend />
-                    <Line type="monotone" dataKey="budget" name="Budget" stroke="#94a3b8" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="actual_cost" name="Payroll cost" stroke="#2557e0" strokeWidth={2} />
+                    <Line type="monotone" dataKey="budget" name="Budget" stroke={cssColor('--slate-400', 0.6)} strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="actual_cost" name="Payroll cost" stroke={cssColor('--brand-600')} strokeWidth={2} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

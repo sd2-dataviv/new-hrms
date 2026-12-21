@@ -53,13 +53,17 @@ def test_the_helper_names_the_field_and_skips_empty_values(hr):
 
 
 def test_face_model_key_refused_and_not_saved(client, db, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(face_model.settings, "FACE_MODEL_URL", "")       # the page's values, not a local .env
-    monkeypatch.setattr(face_model.settings, "FACE_MODEL_API_KEY", "")
-    face_model.save_config(db, url="https://model.example", api_key="the-real-key-abcdef")
-    r = client.put("/api/face/settings", json={"url": "https://model.example", "api_key": MINE})
+    from app.models.device import FaceServer
+    from app.services import secretbox
+    monkeypatch.setattr(face_model, "health", lambda db, server=None: {"status": "ok"})
+    s = FaceServer(name="Central", url="https://model.example", secret_enc=secretbox.seal("x"), location_ids=[],
+                   is_default=True, api_key_enc=secretbox.seal("the-real-key-abcdef"))
+    db.add(s); db.commit()
+    r = client.put(f"/api/devices/servers/{s.id}", json={"api_key": MINE})
     assert r.status_code == 422 and "browser may have filled it in" in r.json()["detail"]
     assert face_model.get_config(db)["api_key"] == "the-real-key-abcdef"          # the old key is kept
-    ok = client.put("/api/face/settings", json={"url": "https://model.example", "api_key": "a-new-model-key-999"})
+    ok = client.put(f"/api/devices/servers/{s.id}", json={"api_key": "a-new-model-key-999"})
+    db.expire_all()
     assert ok.status_code == 200 and face_model.get_config(db)["api_key"] == "a-new-model-key-999"
 
 
@@ -72,4 +76,4 @@ def test_messaging_tokens_refused(client):
 def test_ai_key_and_face_server_key_refused(client):
     assert client.put("/api/ai/settings", json={"api_key": MINE}).status_code == 422
     r = client.post("/api/devices/servers", json={"name": "Plant 2", "url": "https://plant2.example", "api_key": MINE})
-    assert r.status_code == 422 and "server's API key" in r.json()["detail"]
+    assert r.status_code == 422 and "model's API key" in r.json()["detail"]

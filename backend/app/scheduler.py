@@ -561,12 +561,24 @@ def _ai_traces_job():
         alert = tracing.check_health(db)
         if alert:
             print(f"[SCHEDULER] AI alert: {alert['text']}")
+        from app.services import ai_chat                      # 51: old chats and files never sent
+        gone = ai_chat.purge(db)
+        if gone["chats"] or gone["files"]:
+            print(f"[SCHEDULER] Deleted {gone['chats']} old AI chat(s) and {gone['files']} unsent file(s)")
     finally:
         db.close()
 
 
+def _held_files_job():
+    """A6: files held while the malware scanner was down are checked now (released, or deleted if infected)."""
+    from app.services import filestore
+    r = filestore.check_held()
+    if r.get("released") or r.get("removed") or r.get("waiting"):
+        print(f"[SCHEDULER] Held files: {r}")
+
+
 def _photo_retention_job():
-    """Daily: delete face pictures older than FACE_PHOTO_RETENTION_DAYS (and, Phase 10 A,
+    """Daily: delete face pictures older than the days HR set (and, Phase 10 A,
     idempotency records older than a day)."""
     from app.core.database import SessionLocal
     from app.core.idempotency import purge as purge_idempotency
@@ -784,6 +796,7 @@ def _add_jobs() -> None:
              trigger=CronTrigger(day=min(28, max(1, settings.PAYROLL_AUTO_RUN_DAY)), hour=2, minute=0,
                                  timezone="Asia/Kolkata"),
              max_instances=1, coalesce=True)
+    _add(_held_files_job, "held_files_scan", trigger="interval", minutes=5, max_instances=1, coalesce=True)  # 49 A6
     _add(_exits_job, "exits", trigger="interval", minutes=15, max_instances=1, coalesce=True)          # Phase 13
     _add(_payouts_job, "payouts_poll", trigger="interval", minutes=10, max_instances=1, coalesce=True)  # 26 A
     _add(_dues_job, "statutory_dues", trigger=CronTrigger(hour=7, minute=15, timezone="Asia/Kolkata"))  # 26 B
@@ -830,17 +843,18 @@ def _add_jobs() -> None:
     _add(_backup_check_job, "backup_check", trigger="interval", minutes=60, max_instances=1, coalesce=True)  # 31
     _add(_sms_phone_job, "sms_phone_states", trigger="interval", minutes=2, max_instances=1, coalesce=True)
     from app.services import face_watchdog
-    if face_watchdog.enabled():
+    if face_watchdog.signed_in():
+        # each round reads the default model and its project, so a change on Face Models needs no restart
         _add(face_watchdog.check, "face_model_watchdog", trigger="interval",
              seconds=settings.FACE_WATCHDOG_INTERVAL_SECONDS,
              max_instances=1,      # a restart can take a while; never two at once
              coalesce=True)
     print(f"[SCHEDULER] Jobs on — daily alerts at {settings.ALERT_HOUR:02d}:{settings.ALERT_MINUTE:02d} IST")
-    if face_watchdog.enabled():
+    if face_watchdog.signed_in():
         print(f"[SCHEDULER] Face model watchdog every {settings.FACE_WATCHDOG_INTERVAL_SECONDS}s "
-              f"(AI Ecosystem project {settings.AIE_PROJECT_ID})")
+              "(for the default model's AI Ecosystem project)")
     else:
-        print("[SCHEDULER] Face model watchdog off (set AIE_EMAIL, AIE_PASSWORD, AIE_PROJECT_ID)")
+        print("[SCHEDULER] Face model watchdog off (set AIE_EMAIL, AIE_PASSWORD)")
 
 
 def runs_jobs() -> bool:

@@ -1,0 +1,543 @@
+{
+  "about": "Hand-written notes for the app map (app_map.json is the menu itself, made by frontend/scripts/build-app-map.mjs). For each page: `what` it is for (one short line), the other `words` people use for it (English and Roman Hindi), and up to 3 `tasks` with their steps. A name in 'single quotes' is a tab, button or field exactly as on the screen: check the page's code before you change a step, and leave a step out when you are not sure. A task with `needs` is only for people who hold that permission; one with `without` only for people who do not. `build-app-map.mjs --check` says when a page has no note or a note has no page.",
+  "pages": {
+    "/inbox": {
+      "what": "What waits for you: requests to approve, documents to sign and tasks to do.",
+      "words": ["pending approvals", "pending requests", "pending", "my tasks", "waiting for me", "approval list", "notifications", "manzoori"],
+      "tasks": [
+        {"do": "Approve or reject a request that waits for me", "how": "Open Inbox and press 'Approve' or 'Reject' on the request, or 'Open' to see it first. The chips at the top, such as 'Leave', 'Overtime' and 'Corrections', show one kind only."},
+        {"do": "Approve several requests in one go", "how": "In Inbox tick the requests and press 'Approve Selected'."}
+      ]
+    },
+    "/dashboard": {
+      "what": "Your start page: today at a glance; HR and managers see the figures of their people.",
+      "words": ["home", "home page", "start page", "overview", "summary"]
+    },
+    "/feed": {
+      "what": "Company news: HR announcements, birthdays, work anniversaries and praise.",
+      "words": ["announcement", "news", "notice board", "company news", "circular", "birthday", "work anniversary", "suchna", "khabar"],
+      "tasks": [
+        {"do": "Post an announcement to everyone", "how": "Open Feed, press 'New Announcement', write it and press 'Post'. (HR only)", "needs": "employee.write"}
+      ]
+    },
+    "/factory": {
+      "what": "Live plant view for managers: who is in, line staffing and production today.",
+      "words": ["plant", "factory", "plant dashboard", "production dashboard", "live floor", "karkhana"]
+    },
+    "/llm-query": {
+      "what": "Chat with the AI Assistant about HR data and policies; HR sets its model under AI Settings.",
+      "words": ["ai", "assistant", "chat", "chatbot", "ai settings", "ai model", "llm", "model address", "ocr model"],
+      "tasks": [
+        {"do": "Set up or change the AI model", "how": "Open AI Assistant and press 'AI Settings' at the top. Enter the 'Server address' (and the 'API key' if the server needs one), press 'Save', and check it with 'Test Connection'. (HR only)"}
+      ]
+    },
+    "/punch": {
+      "what": "Mark your attendance: punch in, breaks and punch out, by button or by face.",
+      "words": ["punch in", "punch out", "checkin", "checkout", "mark attendance", "hazri lagana", "attendance lagana", "break", "lunch break", "start work", "face punch", "selfie", "हाज़िरी लगाना"],
+      "tasks": [
+        {"do": "Punch in or punch out", "how": "Open Punch and press 'Punch In' when you start and 'Punch Out' when you leave. 'Button' or 'Face' at the top is how you punch."},
+        {"do": "Take a break", "how": "On Punch press 'Start Break', and 'End Break' when you are back."}
+      ]
+    },
+    "/attendance": {
+      "what": "Daily attendance: check-in, lunch, check-out and every punch. HR also keeps holidays, locations and kiosks here.",
+      "words": ["attendance", "hazri", "haziri", "hajri", "hajiri", "upasthiti", "present", "absent", "late", "attendance record", "attendance correction", "missed punch", "forgot to punch", "regularisation", "holiday", "holiday list", "office location", "geofence", "kiosk", "working hours", "हाज़िरी", "हाजिरी", "उपस्थिति"],
+      "tasks": [
+        {"do": "Ask to correct my attendance for a day", "how": "Open Attendance, find the day in your own row and press 'Request a Correction' (the pen icon). Enter the right 'Check-in', 'Lunch' and 'Check-out', fill 'Why are the times wrong?' and press 'Send Request'. Your approver decides."},
+        {"do": "Add a company holiday", "how": "Open Attendance and press 'Holidays'. Enter 'Date' and 'Name', choose 'Applies To' and press 'Add'. For a new year, 'Copy From' brings the same-date holidays of the year before. (HR only)", "needs": "employee.write"},
+        {"do": "Fix or enter the attendance of a person by hand", "how": "Open Attendance: press 'Edit Times' (the pencil) on the row of the person to change the times, or 'Log Attendance' to enter a day. (HR only)", "needs": "employee.write"}
+      ]
+    },
+    "/leaves": {
+      "what": "Apply for leave, see your balance and history; managers approve; HR keeps the leave types here.",
+      "words": ["leave", "chhutti", "chutti", "avkash", "time off", "day off", "vacation", "sick leave", "casual leave", "paid leave", "earned leave", "half day", "short leave", "leave balance", "baki chhutti", "compoff", "wfh", "leave types", "leave register", "team calendar", "छुट्टी", "अवकाश"],
+      "tasks": [
+        {"do": "Apply for leave", "how": "Open Leaves and go to the 'Request Leave' tab. Choose 'Leave Type' and 'Duration', set 'From' and 'To' and press 'Submit Request'. It then shows under 'My History'."},
+        {"do": "See my leave balance, or cancel a leave", "how": "Open Leaves: 'My Balance' shows the days you have left. Under 'My History' press 'Withdraw' on a request that still waits, or 'Cancel Leave' on an approved one that has not started."},
+        {"do": "Approve or reject a leave request", "how": "Open Leaves, go to 'Pending Approvals' and press 'Approve' or 'Reject' on the request. (Managers and HR)", "needs": "team.leave.approve"}
+      ]
+    },
+    "/timesheets": {
+      "what": "Month end for attendance: approve corrections, check exceptions and sign off each person's month.",
+      "words": ["timesheet", "sign off", "month end", "approve correction", "correction requests", "exceptions", "lock attendance", "reopen timesheet", "month closing"],
+      "tasks": [
+        {"do": "Approve or reject an attendance correction", "how": "Open Timesheets, go to the 'Corrections' tab and press 'Approve' or 'Reject' on the request."},
+        {"do": "Sign off the month's timesheets", "how": "Open Timesheets and go to the 'Sign-off' tab. Pick the month, tick the people and press 'Sign Off'. A signed-off month cannot be changed until it is reopened."}
+      ]
+    },
+    "/shifts": {
+      "what": "Shift timings with their late and overtime rules, and the roster: who works which shift.",
+      "words": ["shift", "roster", "shift timing", "night shift", "general shift", "assign shift", "shift change", "duty time", "duty", "weekly off", "grace time", "late mark"],
+      "tasks": [
+        {"do": "Create a shift", "how": "Open Shifts, press 'New Shift', fill the timings and press 'Create Shift'. (HR only)"},
+        {"do": "Assign a shift to people", "how": "Open Shifts and go to the 'Roster' tab. Tick the people, choose the shift under 'Assign Shift', set 'From' and press the 'Assign to' button. (HR only)"}
+      ]
+    },
+    "/shop-floor": {
+      "what": "Factory floor: production entries, operations, line staffing, skills, canteen and safety.",
+      "words": ["production", "production entry", "line staffing", "skill matrix", "canteen", "safety", "incident", "piece rate", "operations"]
+    },
+    "/field/team": {
+      "what": "Field staff on a map: where they are now, alerts, last seen, the day's route and visits.",
+      "words": ["field staff", "gps", "location tracking", "live location", "field visit", "sales staff", "route", "day map"]
+    },
+    "/face-attendance": {
+      "what": "Register people's faces so the cameras and the Punch page can recognise them.",
+      "words": ["face registration", "register face", "face enrol", "enroll face", "face photo", "face recognition", "chehra"]
+    },
+    "/gate": {
+      "what": "Gate passes to go out during work, visitors you invite and material passes.",
+      "words": ["gate pass", "out pass", "visitor", "invite visitor", "guest", "material pass", "bahar jana", "gate"],
+      "tasks": [
+        {"do": "Ask for a gate pass", "how": "Open Gate Pass. Under 'My Gate Passes' fill the form 'Ask for a Gate Pass' and press 'Send to My Manager'."},
+        {"do": "Invite a visitor", "how": "Open Gate Pass and go to the 'My Visitors' tab. Fill the form 'Invite a Visitor' and press 'Invite'. The visitor gets a gate code on their phone."}
+      ]
+    },
+    "/my-interviews": {
+      "what": "Interviews you take as an interviewer, with the scorecard to fill after each.",
+      "words": ["interview", "interviewer", "scorecard", "interview feedback", "candidate rating", "interview schedule"],
+      "tasks": [
+        {"do": "Fill the scorecard after an interview", "how": "Open My Interviews, press 'Scorecard' on the interview, give your ratings and press 'Submit'."}
+      ]
+    },
+    "/payroll": {
+      "what": "Employees: your payslips and salary advance. Pay HR: compute salaries and run the monthly payroll.",
+      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "वेतन", "तनख्वाह", "सैलरी"],
+      "tasks": [
+        {"do": "See or download my payslip", "how": "Open Payroll: your payslips are listed once HR has finalised the month. Press a month to open it and 'Download PDF' to save it.", "without": "payroll.compute"},
+        {"do": "Ask for a salary advance", "how": "Open Payroll, go to the 'Salary Advance' card, enter the 'Amount' and press 'Ask for Advance'. Pay HR decides.", "without": "payroll.compute"},
+        {"do": "Run the monthly payroll", "how": "Open Payroll and go to the 'Run Payroll' tab. Choose 'Month', 'Year' and 'Who', press 'Run Payroll', check the drafts and press 'Finalise All OK'. (Pay HR only)", "needs": "payroll.compute"}
+      ]
+    },
+    "/expenses": {
+      "what": "Claim money you spent for work and ask for travel; managers and HR approve and pay the claims.",
+      "words": ["expense", "claim", "reimbursement", "kharcha", "kharch", "bill", "travel", "trip", "travel request", "conveyance", "petrol", "fuel", "receipt", "paisa wapas", "खर्चा"],
+      "tasks": [
+        {"do": "Claim an expense (reimbursement)", "how": "Open Expenses and press 'New Claim'. Enter 'Name of the claim' and press 'Start the Claim'. On the claim press 'Add an Expense' for each bill and 'Add the Expense', then 'Send for Approval' and 'Yes, Send It'. 'Scan a Bill' starts a claim from a photo of the bill."},
+        {"do": "Ask for travel before a trip", "how": "Open Expenses, press 'Request Travel' and fill the trip. Your trips are under 'My Trips'."},
+        {"do": "Approve a claim of my team", "how": "Open Expenses, go to the 'Team' tab (HR: 'All Claims'), open the claim and press 'Approve'. (Managers and HR)", "needs": "team.read"}
+      ]
+    },
+    "/pay-revisions": {
+      "what": "Salary revisions (increments): managers propose, HR makes and applies them.",
+      "words": ["increment", "salary revision", "raise", "hike", "salary increase", "pay revision", "tankhwah badhana"]
+    },
+    "/tax/admin": {
+      "what": "HR's income tax desk: declarations and proofs to check, settings, tax rules, year end, certificates.",
+      "words": ["tds", "income tax", "tax declarations", "investment proofs", "form16", "tax rules", "tax settings", "year end", "tds certificate"],
+      "tasks": [
+        {"do": "Check an employee's tax declaration and proofs", "how": "Open Income Tax, go to the 'Declarations' tab and open the declaration of the person. (Pay HR only)"}
+      ]
+    },
+    "/compliance": {
+      "what": "Statutory work: overtime, PF / ESI / bank files, dues and challans, minimum wages, bonus, full and final.",
+      "words": ["compliance", "pf", "esi", "esic", "provident fund", "challan", "statutory", "professional tax", "lwf", "minimum wage", "bonus", "gratuity", "fnf", "overtime", "ot", "bank file", "ecr", "loan"],
+      "tasks": [
+        {"do": "Download the PF, ESI or bank file of a month", "how": "Run and finalise the payroll of the month first. Then open Compliance, go to the 'Monthly Files' tab, pick the month and press 'Download' on the file. (Pay HR only)", "needs": "payroll.read.all"}
+      ]
+    },
+    "/contract-labour": {
+      "what": "Contract labour (CLRA): contractors and sites, work orders, workers, wages, registers and alerts.",
+      "words": ["contract labour", "contractor", "contract worker", "clra", "work order", "labour licence", "thekedar", "theka"]
+    },
+    "/tax": {
+      "what": "Your income tax: choose the regime, declare investments, add proofs, get your TDS certificates.",
+      "words": ["tax", "income tax", "tds", "tax declaration", "investment declaration", "80c", "hra", "regime", "old regime", "new regime", "form16", "tax proof", "tax saving", "tax certificate"],
+      "tasks": [
+        {"do": "Declare my investments and choose my tax regime", "how": "Open My Tax, pick under 'Choose Your Regime', fill your declaration and press 'Save'. When it is complete press 'Send to HR'."},
+        {"do": "Add a proof for my tax declaration", "how": "Open My Tax, press 'Add a Proof', attach the file and press 'Add the Proof'."},
+        {"do": "Download my Form 16 (TDS certificate)", "how": "Open My Tax, go to 'Your TDS Certificates' and press 'Download'."}
+      ]
+    },
+    "/benefits": {
+      "what": "Your benefits such as insurance: see the plans, enrol or change, and open your e-card.",
+      "words": ["benefits", "insurance", "health insurance", "medical insurance", "mediclaim", "e-card", "insurance card", "dependents", "nominee", "family cover", "bima"],
+      "tasks": [
+        {"do": "Enrol in a benefit or change my cover", "how": "Open My Benefits, press 'Enrol / Change' on the plan, fill it and press 'Send to HR'."}
+      ]
+    },
+    "/my-documents": {
+      "what": "Your papers: documents you add, policies to accept, documents to sign and letters from HR.",
+      "words": ["document", "upload document", "aadhaar", "pan card", "id proof", "certificate", "letter", "offer letter", "experience letter", "sign document", "esign", "accept policy", "kagaz", "dastavez", "papers", "दस्तावेज़"],
+      "tasks": [
+        {"do": "Upload one of my documents (ID, certificate)", "how": "Open My Documents, press 'Add a Document', choose what it is and the file, and press 'Add the Document'."},
+        {"do": "Sign a document sent to me", "how": "Open My Documents, go to the 'To Sign' tab and press 'Read and Sign' on the document. Draw your signature, type your full name, tick that you agree and press 'Sign'."},
+        {"do": "Get a letter HR made for me", "how": "Open My Documents and go to the 'From HR' tab: the letters are under 'Letters'; press 'Open'."}
+      ]
+    },
+    "/my-assets": {
+      "what": "Company things you hold (laptop, phone, tools): confirm you received them or report one lost.",
+      "words": ["asset", "laptop", "mobile phone", "equipment", "tools", "uniform", "saman", "lost laptop"],
+      "tasks": [
+        {"do": "Confirm I received an asset, or report one lost", "how": "Open My Assets and press 'I Have Received It' on the item, or 'Report It Lost'."}
+      ]
+    },
+    "/my-cases": {
+      "what": "Disciplinary cases about you: read the notice, write your reply, see the outcome, appeal.",
+      "words": ["show cause", "notice", "warning", "disciplinary", "inquiry", "appeal", "suspension", "memo"],
+      "tasks": [
+        {"do": "Reply to a show-cause notice", "how": "Open My Cases, open the case and press 'Write Your Reply'."}
+      ]
+    },
+    "/employees": {
+      "what": "Everyone in the company: add people, edit their details, role and pay, import many at once.",
+      "words": ["employee", "staff", "staff list", "add employee", "new employee", "create user", "employee list", "karmchari", "employee master", "employee details", "bulk import", "import employees", "reset password", "employee code"],
+      "tasks": [
+        {"do": "Add a new employee", "how": "Open Employees and press 'Create User'. Fill 'Full name', 'Work email', the role, 'Department', 'Designation' and the other job details, and press 'Create User'. (HR only)", "needs": "employee.write"},
+        {"do": "Change the details of an employee (department, manager, pay, role)", "how": "Open Employees, press the pencil ('Edit') on the row of the person, change the fields in 'Edit User' and press 'Save Changes'. (HR only)", "needs": "employee.write"},
+        {"do": "Add many employees from a file", "how": "Open Employees and press 'Bulk Import'. Press 'Download Template', fill it, choose the file and press 'Check File', then import the rows. (HR only)", "needs": "employee.write"}
+      ]
+    },
+    "/directory": {
+      "what": "Find a colleague: their job, department, manager and (when they share it) phone.",
+      "words": ["directory", "colleague", "phone number", "contact number", "find employee", "people search", "co-worker", "sahkarmi"]
+    },
+    "/org-chart": {
+      "what": "Who reports to whom: the company's reporting tree.",
+      "words": ["org chart", "organisation chart", "organization chart", "reporting", "hierarchy", "reporting manager", "team structure", "reports to"]
+    },
+    "/profile-changes": {
+      "what": "Changes people asked for in their profile (name, phone, address, bank): HR approves or rejects.",
+      "words": ["profile change", "bank change request", "address change request", "name change", "profile approval", "profile requests"],
+      "tasks": [
+        {"do": "Approve a change someone asked for in their profile", "how": "Open Profile Changes, go to 'To Approve', check the request and press 'Approve' or 'Reject'. (HR only)"}
+      ]
+    },
+    "/job-changes": {
+      "what": "Transfers, promotions and other job changes: propose one, HR approves, it applies on its date.",
+      "words": ["transfer", "promotion", "job change", "designation change", "department change", "demotion", "tabadla"],
+      "tasks": [
+        {"do": "Propose a transfer or promotion", "how": "Open Job Changes, press 'Propose a Change', fill it and press 'Send to HR'."}
+      ]
+    },
+    "/exits": {
+      "what": "People who are leaving: resignations, notice period, clearance and the exit steps.",
+      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation"],
+      "tasks": [
+        {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"}
+      ]
+    },
+    "/employment-relations": {
+      "what": "Disciplinary cases: raise a case, show-cause notice, inquiry, outcome and appeal.",
+      "words": ["disciplinary", "misconduct", "show cause", "warning letter", "inquiry", "enquiry", "suspension", "anushasan"],
+      "tasks": [
+        {"do": "Raise a disciplinary case", "how": "Open Employment Relations, press 'Raise a Case', fill it and press 'Raise the Case'."}
+      ]
+    },
+    "/documents/check": {
+      "what": "Documents people uploaded: verify or reject them, and see the ones that expire soon.",
+      "words": ["verify documents", "document verification", "kyc", "expiring documents", "document approval", "visa expiry", "passport expiry"],
+      "tasks": [
+        {"do": "Verify a document an employee uploaded", "how": "Open Check Documents, go to 'To Check' and press 'Verify' or 'Reject' on the document. (HR only)"}
+      ]
+    },
+    "/hiring": {
+      "what": "Recruitment: vacancies and applicants, requisitions, interviews, walk-in drives, referrals, reports.",
+      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool"],
+      "tasks": [
+        {"do": "Open a new vacancy", "how": "Open Hiring, go to 'Vacancies' and press 'New Vacancy'. Fill at least 'Site' and 'Designation' and press 'Save'. (HR only)", "needs": "employee.write"},
+        {"do": "Add an applicant to a vacancy", "how": "Open Hiring, open the vacancy, press 'Add Applicant', fill their details and press 'Add'."},
+        {"do": "Ask for a new hire (requisition)", "how": "Open Hiring, go to 'Requisitions', press 'New Requisition', fill it and press 'Save and Send for Approval'."}
+      ]
+    },
+    "/manpower": {
+      "what": "The headcount plan by site and department, and the plan against the people you have.",
+      "words": ["manpower", "headcount", "manpower planning", "budgeted strength", "sanctioned strength", "plan vs actual", "workforce plan"]
+    },
+    "/jobs": {
+      "what": "Open jobs in the company: refer someone you know and follow your referrals.",
+      "words": ["refer", "referral", "refer a friend", "job openings", "internal jobs", "open positions", "referral bonus", "naukri"],
+      "tasks": [
+        {"do": "Refer someone for a job", "how": "Open Jobs & Referrals, press 'Refer Someone' on the job, fill their details and press 'Send Referral'."}
+      ]
+    },
+    "/joiners": {
+      "what": "Selected candidates before day one: make the offer, collect their papers, get them on board.",
+      "words": ["joiner", "new joiner", "make offer", "onboarding", "pre-joining", "joining", "new hire", "joining formalities"],
+      "tasks": [
+        {"do": "Add a joiner and make an offer", "how": "Open Joiners, press 'Add a Joiner', fill the form and press 'Add Joiner'. Then open the joiner and press 'Make Offer'. (HR only)"}
+      ]
+    },
+    "/probation": {
+      "what": "People on probation: reviews that end soon or are overdue, to confirm or extend.",
+      "words": ["probation", "confirmation", "confirm employee", "probation review", "extend probation", "probation period", "permanent"]
+    },
+    "/interns": {
+      "what": "Interns and apprentices: start an internship, mentors, stipend and end dates.",
+      "words": ["intern", "internship", "apprentice", "trainee", "stipend", "mentor"],
+      "tasks": [
+        {"do": "Start an internship", "how": "Open Interns, press 'Start an Internship' and fill the form."}
+      ]
+    },
+    "/journeys": {
+      "what": "Onboarding and other checklists: the tasks each person must finish, and yours to do.",
+      "words": ["onboarding checklist", "checklist", "induction", "joining tasks", "onboarding tasks", "journey", "first day"]
+    },
+    "/performance": {
+      "what": "Reviews and KPIs: your self review, your team's reviews, review cycles, KPI updates, leaderboards.",
+      "words": ["performance", "appraisal", "performance review", "self review", "self appraisal", "rating", "kpi", "review cycle", "leaderboard", "pip", "mulyankan"],
+      "tasks": [
+        {"do": "Fill my self review", "how": "Open Performance, go to 'Mine', open the review under 'My Reviews', fill it and press 'Send to Manager'."},
+        {"do": "Start a review cycle", "how": "Open Performance, go to 'Cycles', press 'New Cycle', fill it and press 'Save Draft'. Then open the cycle and launch it. (HR only)", "needs": "employee.write"}
+      ]
+    },
+    "/okrs": {
+      "what": "Goals (OKRs): your objectives and key results, your team's and the company's, with weekly check-ins.",
+      "words": ["okr", "goal", "objective", "key result", "target", "lakshya", "weekly check-in"],
+      "tasks": [
+        {"do": "Set a new goal (objective)", "how": "Open OKRs, press 'New Objective', fill it and press 'Save Objective'."},
+        {"do": "Update the progress of a goal", "how": "Open OKRs, open the objective, fill 'Weekly Check-in' and press 'Check In'."}
+      ]
+    },
+    "/feedback": {
+      "what": "Praise colleagues, give feedback, ask for feedback and read what you received.",
+      "words": ["feedback", "praise", "appreciate", "kudos", "appreciation", "thank a colleague", "tareef", "shabashi"]
+    },
+    "/one-on-ones": {
+      "what": "1:1 meetings with your manager or your people: book one, keep the agenda and notes.",
+      "words": ["1:1", "meeting with manager", "catch up", "one to one meeting"],
+      "tasks": [
+        {"do": "Book a 1:1 meeting", "how": "Open 1:1s, press 'Book a 1:1', choose the person and the time and press 'Book It'."}
+      ]
+    },
+    "/reviews": {
+      "what": "HR writes a person's review with AI: choose the employee, year, period and tone.",
+      "words": ["review write-up", "ai review", "generate review", "write appraisal", "performance summary", "review writing"],
+      "tasks": [
+        {"do": "Write a person's review with AI", "how": "Open Performance Reviews, choose 'Employee', 'Year', 'Review Period' and 'Tone' and press 'Generate Review'. (HR only)"}
+      ]
+    },
+    "/awards": {
+      "what": "Awards and recognition: nominate a colleague; HR sets up the awards.",
+      "words": ["award", "recognition", "nominate", "nomination", "employee of the month", "puraskar", "inaam", "reward"]
+    },
+    "/learning": {
+      "what": "Your courses and trainings: take a course and see your team's learning.",
+      "words": ["course", "training", "learning", "e-learning", "lms", "prashikshan", "induction training", "mandatory training", "quiz"]
+    },
+    "/learning/admin": {
+      "what": "HR's training desk: courses, who must take what (rules), sessions and the report.",
+      "words": ["make a course", "assign training", "training calendar", "classroom session", "training report", "course rules", "training admin"]
+    },
+    "/surveys": {
+      "what": "Surveys HR sent you: answer them here.",
+      "words": ["survey", "poll", "questionnaire", "pulse survey", "engagement survey", "sarvekshan"],
+      "tasks": [
+        {"do": "Answer a survey", "how": "Open Surveys, open one under 'To Answer', answer it and press 'Send My Answers'."}
+      ]
+    },
+    "/surveys/admin": {
+      "what": "HR's surveys: write one, open it to people and read the results.",
+      "words": ["survey results", "survey setup", "engagement survey setup", "survey admin"],
+      "tasks": [
+        {"do": "Make a new survey", "how": "Open Survey Admin and press 'New Survey'. Write the questions, then press 'Open the Survey…' to send it to people. (HR only)"}
+      ]
+    },
+    "/documents": {
+      "what": "HR makes a letter as a PDF (offer, appointment, experience, relieving, warning…) and sends or signs it.",
+      "words": ["letter", "generate letter", "offer letter", "appointment letter", "experience letter", "relieving letter", "warning letter", "promotion letter", "appraisal letter", "employment verification", "document", "letterhead", "patra"],
+      "tasks": [
+        {"do": "Make a letter for an employee (offer, experience, relieving)", "how": "Open Documents, choose the 'Employee' and the 'Document Type' and press 'Generate & Download PDF'. It is then listed under 'Past Documents'. (HR only)"},
+        {"do": "Give a letter to the employee", "how": "Open Documents. Under 'Past Documents' press 'Publish' on the letter: the employee then finds it in My Documents, under 'From HR'. 'Sign' puts the company signature on it. (HR only)"}
+      ]
+    },
+    "/agreements": {
+      "what": "Agreements to e-sign (NDA, contract…): send to one or many people and see who has signed.",
+      "words": ["agreement", "nda", "contract", "esign", "sign request", "service agreement", "send to sign", "bond", "digital signature"],
+      "tasks": [
+        {"do": "Send a document for e-sign", "how": "Open Agreements, press 'New Request', follow the steps and press 'Send to Sign'. (HR only)"}
+      ]
+    },
+    "/hr-policies": {
+      "what": "The company's policies and rules (leave, conduct, pay…): read and accept; HR writes and publishes them.",
+      "words": ["policy", "rules", "company rules", "niyam", "kanoon", "handbook", "employee handbook", "code of conduct", "leave policy", "attendance policy", "notice period policy", "dress code", "नियम", "नीति", "पॉलिसी"],
+      "tasks": [
+        {"do": "Read and accept a company policy", "how": "Open HR Policies and press 'Open' on the policy. Tick 'I have read it' and press 'I Have Read and Accept This Policy'. The link 'The ones you must accept' shows what still waits.", "without": "employee.read.all"},
+        {"do": "Add a new policy", "how": "Open HR Policies and press 'Add Policy'. Fill 'Policy Name', 'Category' and 'Description' and press 'Create Policy'. It is a draft: press 'Publish…' on its card so staff see and accept it. (HR only)", "needs": "policy.write"},
+        {"do": "Change or update a policy", "how": "Open HR Policies and press the pencil ('Edit') on the card of the policy. Change 'Policy Name', 'Category' or 'Description' and press 'Save Changes'. A published policy gets a new version and staff accept it again. (HR only)", "needs": "policy.write"}
+      ]
+    },
+    "/asset-register": {
+      "what": "The company's assets: add them, hand them over to people, take them back, alerts and reports.",
+      "words": ["asset register", "asset", "inventory", "laptop issue", "hand over", "issue asset", "return asset", "asset allocation", "saman"],
+      "tasks": [
+        {"do": "Add an asset to the register", "how": "Open Assets, press 'Add Asset', fill it and press 'Add to the Register'."},
+        {"do": "Give an asset to an employee", "how": "Open Assets, open the asset and press 'Hand Over'."}
+      ]
+    },
+    "/gate/desk": {
+      "what": "The security desk: check gate passes and sign visitors and material in and out.",
+      "words": ["gate desk", "security desk", "security guard", "visitor entry", "visitor register", "gate register"]
+    },
+    "/helpdesk": {
+      "what": "Tickets staff raised: the queue to answer; HR sets articles, categories and the committee.",
+      "words": ["helpdesk", "ticket queue", "ticket", "support queue", "answer ticket", "grievance committee", "sla", "help articles", "ticket categories"],
+      "tasks": [
+        {"do": "Answer a ticket a person raised", "how": "Open Helpdesk, go to 'Queue' and open the ticket to reply."},
+        {"do": "Add a help article", "how": "Open Helpdesk, go to the 'Articles' tab and press 'New Article'. (HR only)", "needs": "employee.write"},
+        {"do": "Add a ticket category", "how": "Open Helpdesk, go to the 'Categories' tab and press 'Add a Category'. (HR only)", "needs": "employee.write"}
+      ]
+    },
+    "/help": {
+      "what": "Read help articles, raise a ticket to HR (also a confidential grievance) and see your tickets.",
+      "words": ["help", "ticket", "raise ticket", "complaint", "shikayat", "grievance", "problem", "issue", "question", "support", "contact", "sawal", "pareshani", "madad", "harassment", "posh", "शिकायत", "मदद"],
+      "tasks": [
+        {"do": "Raise a ticket or a complaint to HR", "how": "Open Help and press 'Raise a Ticket'. Choose what it is about, fill 'In a few words' and 'What happened? What do you need?' and press 'Raise the Ticket'. A category marked 'Confidential' goes only to its committee."},
+        {"do": "See the answer to my ticket", "how": "Open Help: your tickets and their answers are under 'My Tickets' on the same page."}
+      ]
+    },
+    "/analytics": {
+      "what": "Charts for HR: headcount, attendance, leave and attrition trends.",
+      "words": ["analytics", "charts", "headcount", "trends", "hr metrics", "statistics", "graphs"]
+    },
+    "/reports": {
+      "what": "The timesheet (attendance) report as Excel: download a period or e-mail it on a schedule; broadcasts.",
+      "words": ["timesheet report", "attendance report", "attendance excel", "scheduled report", "monthly attendance report", "muster roll", "broadcast"],
+      "tasks": [
+        {"do": "Download the attendance (timesheet) report as Excel", "how": "Open Reports and go to the 'Download' tab. Set 'From' and 'To' (at most 93 days), choose 'Who' and press 'Download'. (HR only)"},
+        {"do": "E-mail the attendance report on a schedule", "how": "Open Reports, go to 'Scheduled Reports', press 'New Schedule', fill it and press 'Save Schedule'. (HR only)"}
+      ]
+    },
+    "/report-builder": {
+      "what": "The reports library (people, attendance, leave, payroll, statutory…) and your own reports, as Excel or CSV.",
+      "words": ["report", "reports library", "leave report", "payroll report", "salary register", "headcount report", "custom report", "report builder", "own report", "export data", "mis"],
+      "tasks": [
+        {"do": "Run a ready report (leave, payroll, people…)", "how": "Open Report Builder and choose a report under 'Reports Library'. It opens ready to run: check the rows and export them as Excel or CSV.", "needs": "employee.read.all"},
+        {"do": "Build my own report", "how": "Open Report Builder and press 'New Report'. Pick a dataset, the fields and the filters, then save it. (HR only)", "needs": "employee.read.all"}
+      ]
+    },
+    "/team-efficiency": {
+      "what": "How each team does against its targets, with an Excel download.",
+      "words": ["team efficiency", "productivity", "efficiency", "team targets", "utilisation"]
+    },
+    "/attrition": {
+      "what": "Who may leave: each person's attrition risk and the reasons behind it.",
+      "words": ["attrition", "attrition risk", "resignation risk", "turnover", "retention", "flight risk"]
+    },
+    "/salary-benchmarks": {
+      "what": "Pay against the market: by role, market data, pay equity and attrition by pay.",
+      "words": ["benchmark", "market salary", "salary survey", "pay equity", "compa ratio", "market data", "salary comparison"]
+    },
+    "/ai-insights": {
+      "what": "What people ask the AI Assistant: all questions, thumbs-down answers, errors and outside apps.",
+      "words": ["ai questions", "ai usage", "ai log", "assistant history", "ai errors", "ai feedback"]
+    },
+    "/agents": {
+      "what": "The AI agents' work for HR to check: their inbox of findings, all items and their activity.",
+      "words": ["ai agents", "agent inbox", "agent findings", "ai suggestions", "agent activity"]
+    },
+    "/organisation": {
+      "what": "Company set-up: entities and divisions, departments, HR access, custom fields, probation and internship rules.",
+      "words": ["organisation", "organization", "company setup", "department", "add department", "entity", "legal entity", "division", "branch", "custom field", "vibhag", "business unit"],
+      "tasks": [
+        {"do": "Add a department", "how": "Open Organisation, go to the 'Departments' tab and press 'Add Department'. Fill 'Name' and 'Code' and press 'Save'. (HR only)"},
+        {"do": "Add a custom field to the employee record", "how": "Open Organisation, go to the 'Custom Fields' tab, fill the form and press 'Add Field'. (HR only)"}
+      ]
+    },
+    "/devices": {
+      "what": "Attendance hardware: CCTV cameras, face models, biometric machines, unmatched punches, outages.",
+      "words": ["device", "camera", "cctv", "ip camera", "biometric", "biometric machine", "fingerprint machine", "face model", "zkteco", "essl", "attendance machine", "punching machine", "rtsp"],
+      "tasks": [
+        {"do": "Add a CCTV camera", "how": "A face model must be set first (the 'Face Models' tab). Then open Devices, go to the 'Cameras' tab and press 'Add Camera'. Fill 'Name', 'Site', 'Direction' and 'Camera address' and press 'Save'. (HR only)"},
+        {"do": "Add a face model", "how": "Open Devices, go to 'Face Models', press 'Add Face Model', fill it and press 'Save & Test'. (Group HR only)"}
+      ]
+    },
+    "/workflow": {
+      "what": "Approvals set-up: stand-ins while someone is away, approval reminders and automations.",
+      "words": ["workflow", "approval reminders", "escalation", "automation", "approval settings"]
+    },
+    "/messaging": {
+      "what": "Messages to staff by WhatsApp, SMS or email, and the WhatsApp self-service set-up.",
+      "words": ["whatsapp", "sms", "message staff", "bulk message", "message template", "self-service"]
+    },
+    "/integrations": {
+      "what": "Links to other systems: accounting, API keys, webhooks, Slack and Teams, AI apps, system health.",
+      "words": ["integration", "api key", "webhook", "tally", "accounting", "slack", "teams", "mcp", "system health"]
+    },
+    "/pay-grades": {
+      "what": "Pay grades and bands: the salary range of each grade.",
+      "words": ["pay grade", "grade", "band", "salary band", "salary range", "pay scale"]
+    },
+    "/salary-structures": {
+      "what": "Salary structure templates (basic, HRA, allowances…) and the CTC calculator.",
+      "words": ["salary structure", "ctc calculator", "salary breakup", "ctc breakup", "basic", "allowance", "salary template", "pay structure"]
+    },
+    "/agencies": {
+      "what": "Manpower agencies that supply contract workers: their details and rates.",
+      "words": ["agency", "manpower agency", "labour supplier", "staffing agency", "vendor"]
+    },
+    "/settings/roles": {
+      "what": "Custom HR roles: choose the areas a role may see or change, then give the role to HR people.",
+      "words": ["role", "access", "permission", "custom role", "access rights", "adhikar", "access control"],
+      "tasks": [
+        {"do": "Make a custom HR role", "how": "Open Roles and Access, press 'New Role', set what it may see and change, and press 'Create Role'. Give it to a person in Employees: 'Edit User', then 'HR access'. (Full HR only)"}
+      ]
+    },
+    "/sso-settings": {
+      "what": "Sign in with Google, Microsoft or another identity provider (SSO).",
+      "words": ["sso", "single sign on", "google login", "microsoft login", "azure ad", "okta", "saml", "identity provider"]
+    },
+    "/security/controls": {
+      "what": "Security controls and their evidence for ISO 27001 and SOC 2, with the registers.",
+      "words": ["iso", "iso 27001", "soc 2", "security controls", "evidence", "risk register", "registers"]
+    },
+    "/privacy/admin": {
+      "what": "HR's privacy desk: notices and consent, retention, legal holds and the breach log.",
+      "words": ["consent report", "privacy notice", "data retention", "legal hold", "data breach", "breach log", "dpdp", "gdpr"]
+    },
+    "/access-review": {
+      "what": "Review who has access: keep or remove each person's access; HR starts a review.",
+      "words": ["access review", "user access review", "access audit", "recertification", "remove access"]
+    },
+    "/audit-logs": {
+      "what": "The audit trail: who did what and when (the latest 100 actions).",
+      "words": ["audit", "audit log", "audit trail", "activity log", "login history", "logs", "track changes"],
+      "tasks": [
+        {"do": "See who changed something", "how": "Open Audit Logs: it lists the latest 100 actions with the person, the action and the time. It has no search or filter. (HR only)"}
+      ]
+    },
+    "/billing": {
+      "what": "The cloud plan and its invoices: change the plan, pay and see the usage.",
+      "words": ["billing", "invoice", "subscription", "plan", "upgrade plan", "payment method", "renewal"]
+    },
+    "/my-profile": {
+      "what": "Your own details: name, phone, address, emergency contact, bank account, photo, calendar links.",
+      "words": ["profile", "personal details", "phone number", "mobile number", "address", "bank account", "bank details", "account number", "ifsc", "emergency contact", "photo", "profile photo", "holiday calendar", "khata", "pata", "naam"],
+      "tasks": [
+        {"do": "Change my phone, address, emergency contact, name or bank account", "how": "Click your name at the bottom of the menu and open My Profile. Press 'Ask to Change' on the row, fill it and press 'Send to HR'. HR approves before it changes; a new name or bank account needs a proof."},
+        {"do": "Change my photo", "how": "In My Profile press 'Change Photo', then 'Take a Photo' or 'Choose a File', and 'Save Photo'."},
+        {"do": "Get the company holidays in my own calendar", "how": "In My Profile find the 'Calendar' card and press 'Get Link' next to 'Holidays'. Then press 'Add to Google Calendar' or 'Add to Outlook'."}
+      ]
+    },
+    "/security": {
+      "what": "Two-step sign-in for your account. Your password: Change password, in the same menu under your name.",
+      "words": ["password", "two-step", "2fa", "otp", "two factor", "authenticator", "signin", "mfa", "password badalna"],
+      "tasks": [
+        {"do": "Change my password", "how": "Click your name at the bottom of the menu and choose 'Change password'."},
+        {"do": "Turn on two-step sign-in", "how": "Click your name at the bottom of the menu, open Sign-in Security and press 'Set Up Two-step Sign-in'."}
+      ]
+    },
+    "/privacy": {
+      "what": "Your data and consents: read the privacy notices and download your own data.",
+      "words": ["privacy", "my data", "download my data", "consent", "data export", "personal data"],
+      "tasks": [
+        {"do": "Download my own data", "how": "Click your name at the bottom of the menu, open Privacy and press 'Download (ZIP)'."}
+      ]
+    },
+    "/workflow?tab=stand-in": {
+      "what": "Going away? Choose who approves in your place, and for which days.",
+      "words": ["stand-in", "delegate", "delegation", "backup approver", "out of office", "who approves while away"],
+      "tasks": [
+        {"do": "Set a stand-in for my approvals while I am away", "how": "Click your name at the bottom of the menu and open Stand-in While Away. Choose 'Who approves instead', then 'From' and 'To' (the last day) and press 'Set Stand-in'."}
+      ]
+    },
+    "/my-exit": {
+      "what": "Resign here: send your resignation, see your notice period and exit steps, or take it back.",
+      "words": ["resign", "resignation", "quit", "naukri chhodna", "job chhodna", "istifa", "notice period", "last working day", "relieving", "इस्तीफा"],
+      "tasks": [
+        {"do": "Resign from the company", "how": "Click your name at the bottom of the menu and open Leaving the Company. Fill the 'Resign' form, press 'Continue' and then 'Yes, Send My Resignation'."},
+        {"do": "Take back my resignation", "how": "Open Leaving the Company and press 'Withdraw My Resignation'."}
+      ]
+    }
+  }
+}

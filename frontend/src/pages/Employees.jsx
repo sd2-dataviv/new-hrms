@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, X, Loader2, ExternalLink, CheckCircle2, Circle, Pencil, Trash2, AlertTriangle, UserPlus, Eye, EyeOff, Wand2, Copy, Inbox, Info, KeyRound, Upload, Mail } from 'lucide-react'
+import { Search, X, Loader2, ExternalLink, CheckCircle2, Circle, Pencil, Trash2, AlertTriangle, UserPlus, Eye, EyeOff, Wand2, Copy, Inbox, Info, KeyRound, Upload, Mail, ShieldCheck, Users, User } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money, payText } from '../services/money'
@@ -113,11 +113,15 @@ const NATIONALITIES = [['IN', 'India'], ['AE', 'United Arab Emirates'], ['SA', '
 const SKILL_GRADES = [['unskilled', 'Unskilled'], ['semi_skilled', 'Semi-skilled'], ['skilled', 'Skilled'], ['highly_skilled', 'Highly skilled']]
 
 const EMP_TYPE_COLORS = {
-  full_time: 'bg-blue-100 text-blue-700',
-  part_time: 'bg-yellow-100 text-yellow-700',
-  contract:  'bg-orange-100 text-orange-700',
-  intern:    'bg-pink-100 text-pink-700',
+  full_time: 'bg-slate-100 text-slate-700',
+  part_time: 'bg-blue-50 text-blue-700 ring-blue-600/15',
+  contract:  'bg-amber-50 text-amber-800 ring-amber-600/20',
+  intern:    'bg-violet-50 text-violet-700 ring-violet-600/15',
 }
+// Calm Light: the role tiles' icon squares, in the role badges' colours
+const ROLE_TILE = { admin: [ShieldCheck, 'bg-violet-50 text-violet-700'], manager: [Users, 'bg-sky-50 text-sky-700'], employee: [User, 'bg-slate-100 text-slate-600'] }
+// a row's icon buttons: 40px on a phone
+const ROW_BTN = 'inline-flex items-center justify-center rounded-lg p-2 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 transition-colors'
 
 function generatePassword() {
   // 12 chars from an unambiguous alphabet (no 0/O, 1/l/I) so it survives
@@ -1215,9 +1219,9 @@ export default function Employees() {
   if (isLoading) return <LoadingSpinner />
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
           <h1 className="page-title">Employees</h1>
           <p className="page-subtitle">
             {hrOnly
@@ -1227,10 +1231,10 @@ export default function Employees() {
         </div>
         {user?.role === 'admin' && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => navigate('/employees/import')} className="btn-secondary">
+            <button type="button" onClick={() => navigate('/employees/import')} className="btn-secondary min-h-11 sm:min-h-0">
               <Upload size={16} /> Bulk Import
             </button>
-            <button type="button" onClick={() => setShowAddModal(true)} className="btn-primary">
+            <button type="button" onClick={() => setShowAddModal(true)} className="btn-primary min-h-11 sm:min-h-0">
               <UserPlus size={16} /> Create User
             </button>
           </div>
@@ -1239,40 +1243,44 @@ export default function Employees() {
 
       {user?.role === 'admin' && <AccessRequests />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {ROLE_ORDER.map((key) => (
-          <div key={key} className="card px-4 py-3 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs text-slate-500">{ROLES[key].label}s</p>
-              <p className="text-xl font-semibold text-slate-900">
-                {listed?.role_counts?.[key] ?? 0}
-              </p>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        {ROLE_ORDER.map((key) => {
+          const [Icon, tint] = ROLE_TILE[key]
+          return (
+            <div key={key} className="card p-4 sm:p-5 flex items-center gap-3">
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[10px] ${tint}`}><Icon size={18} aria-hidden="true" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-slate-500">{ROLES[key].label}s</p>
+                <p className="text-2xl font-semibold text-slate-900 tabular-nums">
+                  {listed?.role_counts?.[key] ?? 0}
+                </p>
+              </div>
+              <RoleBadge role={key} />
             </div>
-            <RoleBadge role={key} />
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1 min-w-0">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input type="search" placeholder="Search by name, email, code or department..." aria-label="Search employees" maxLength={100}
-            value={search} onChange={(e) => setSearch(e.target.value)} className="input ps-9" />
+            value={search} onChange={(e) => setSearch(e.target.value)} className="input ps-9 min-h-11 sm:min-h-0" />
         </div>
         {departments.length > 0 && (
-          <select aria-label="Department" value={deptId} onChange={(e) => setDeptId(e.target.value)} className="input sm:w-auto" data-testid="emp-dept">
+          <select aria-label="Department" value={deptId} onChange={(e) => setDeptId(e.target.value)} className="input sm:w-auto min-h-11 sm:min-h-0" data-testid="emp-dept">
             <option value="">All departments</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
         )}
         {sites.length > 1 && (
-          <select aria-label="Site" value={siteId} onChange={(e) => setSiteId(e.target.value)} className="input sm:w-auto" data-testid="emp-site">
+          <select aria-label="Site" value={siteId} onChange={(e) => setSiteId(e.target.value)} className="input sm:w-auto min-h-11 sm:min-h-0" data-testid="emp-site">
             <option value="">All sites</option>
             {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         )}
         {user?.role === 'admin' && (
-          <label className="flex items-center gap-2 text-sm text-slate-600 whitespace-nowrap cursor-pointer select-none px-1">
+          <label className="flex items-center gap-2 min-h-10 text-sm text-slate-600 whitespace-nowrap cursor-pointer select-none px-1">
             <input type="checkbox" checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
               className="rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
@@ -1286,15 +1294,15 @@ export default function Employees() {
           <thead className="table-head">
             <tr>
               {['Name', 'Department', 'Type', 'Salary', 'Role', 'Profile', 'Status', ''].map((h) => (
-                <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
+                <th key={h} className={`px-4 py-3 font-medium whitespace-nowrap ${h === 'Salary' ? 'text-end' : 'text-start'}`}>{h}</th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-50">
+          <tbody className="divide-y divide-slate-100">
             {filtered.map((emp) => (
               <tr key={emp.id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-4 py-3">
-                  <div className="font-medium text-slate-900 max-w-[18rem] [overflow-wrap:anywhere]">
+                  <div className="font-medium text-slate-900 max-w-[18rem] break-words">
                     {emp.name}
                     {emp.employee_code && <span className="ms-1.5 text-xs font-normal text-slate-400 font-mono" data-testid={`emp-code-${emp.id}`} dir="ltr">#{emp.employee_code}</span>}
                   </div>
@@ -1303,54 +1311,55 @@ export default function Employees() {
                     : <div className="text-xs text-slate-400" data-testid={`emp-no-email-${emp.id}`}>No email</div>}
                   {emp.phone && <div className="text-xs text-slate-400">{emp.phone}</div>}
                   {listFields.some((f) => customValueText(f, emp.custom?.[f.key]) !== null) && (
-                    <div className="text-xs text-slate-400" data-testid={`emp-custom-${emp.id}`}>
+                    <div className="text-xs text-slate-400 max-w-[18rem] break-words" data-testid={`emp-custom-${emp.id}`}>
                       {listFields.map((f) => [f, customValueText(f, emp.custom?.[f.key])]).filter(([, v]) => v !== null)
                         .map(([f, v]) => `${f.label}: ${v}`).join(' · ')}
                     </div>
                   )}
                 </td>
-                <td className="px-4 py-3 text-slate-500">
-                  <div className="max-w-[14rem] [overflow-wrap:anywhere]">{emp.department || '—'}</div>
-                  <div className="text-xs text-slate-400 max-w-[14rem] [overflow-wrap:anywhere]">{emp.designation || ''}</div>
+                {/* break-words, not anywhere: the longest word sets the column's least width (no "Productio n") */}
+                <td className="px-4 py-3">
+                  <div className={`min-w-[7rem] max-w-[14rem] break-words ${emp.department ? 'text-slate-700' : 'text-slate-400'}`}>{emp.department || '—'}</div>
+                  <div className="text-xs text-slate-500 min-w-[7rem] max-w-[14rem] break-words">{emp.designation || ''}</div>
                 </td>
                 <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium capitalize ${EMP_TYPE_COLORS[emp.employment_type] || 'bg-slate-100 text-slate-700'}`}>
+                  <span className={`chip capitalize ${EMP_TYPE_COLORS[emp.employment_type] || 'bg-slate-100 text-slate-700'}`}>
                     {emp.employment_type?.replaceAll('_', ' ') || 'Full Time'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                <td className="px-4 py-3 text-end text-slate-700 whitespace-nowrap tabular-nums">
                   {isMasked(emp.monthly_salary)
                     ? <span title="Hidden: your HR access doesn't include pay" data-testid={`emp-salary-masked-${emp.id}`}>{emp.monthly_salary}<span className="sr-only"> (hidden)</span></span>
                     : (payText(emp) ?? money(0, emp.currency))}
                 </td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 whitespace-nowrap">
                   <RoleBadge role={emp.role} />
                 </td>
                 <td className="px-4 py-3">
                   {emp.profile_complete
-                    ? <CheckCircle2 size={16} className="text-green-500" />
-                    : <Circle size={16} className="text-slate-300" />}
+                    ? <CheckCircle2 size={16} className="text-emerald-600" />
+                    : <Circle size={16} className="text-slate-400" />}
                 </td>
                 <td className="px-4 py-3">
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${emp.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                  <span className={`chip ${emp.is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/15' : 'bg-red-50 text-red-700 ring-red-600/15'}`}>
                     {emp.is_active ? 'Active' : 'Inactive'}
                   </span>
                 </td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-1">
+                <td className="px-3 py-2">
+                  <div className="flex items-center justify-end gap-0.5">
                     {user?.role === 'admin' && (
-                      <button type="button" onClick={() => setEditEmployee(emp)} className="p-1.5 rounded text-slate-400 hover:text-brand-600"
+                      <button type="button" onClick={() => setEditEmployee(emp)} className={`${ROW_BTN} text-slate-400 hover:bg-slate-100 hover:text-brand-700`}
                         aria-label={`Edit ${emp.name}`} title="Edit">
                         <Pencil size={14} />
                       </button>
                     )}
                     {user?.role === 'admin' && emp.id !== user.id && (
-                      <button type="button" onClick={() => setDeleteEmployee(emp)} className="p-1.5 rounded text-slate-400 hover:text-red-600"
+                      <button type="button" onClick={() => setDeleteEmployee(emp)} className={`${ROW_BTN} text-slate-400 hover:bg-red-50 hover:text-red-700`}
                         title="Delete employee" aria-label={`Delete ${emp.name}`}>
                         <Trash2 size={14} />
                       </button>
                     )}
-                    <Link to={`/employees/${emp.id}`} className="p-1.5 rounded text-brand-600 hover:text-brand-800" aria-label={`Open ${emp.name}'s profile`}>
+                    <Link to={`/employees/${emp.id}`} className={`${ROW_BTN} text-brand-600 hover:bg-brand-50 hover:text-brand-700`} aria-label={`Open ${emp.name}'s profile`}>
                       <ExternalLink size={15} aria-hidden="true" />
                     </Link>
                   </div>
@@ -1359,6 +1368,8 @@ export default function Employees() {
             ))}
             {filtered.length === 0 && (
               <tr><td colSpan={8}>
+                {/* in view on a phone, where the table is wider than the card */}
+                <div className="sticky start-0 max-w-[calc(100vw-2.25rem)]">
                 {listQ.isError
                   ? <LoadError error={listQ.error} onRetry={listQ.refetch} retrying={listQ.isFetching} fallback="Could not load the employees" testId="emp-load-error" />
                   : q || deptId || siteId
@@ -1366,16 +1377,17 @@ export default function Employees() {
                   : <EmptyState icon={UserPlus} title="No Employees Found" testid="emp-empty"
                       text={user?.role === 'admin' ? 'Create a user, or add many at once with Bulk import.' : 'People you can see show here.'}
                       action={user?.role === 'admin' ? <button type="button" className="btn-primary" onClick={() => setShowAddModal(true)}><UserPlus size={16} /> Create User</button> : null} />}
+                </div>
               </td></tr>
             )}
           </tbody>
         </table>
         {total > size && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 text-sm text-slate-600" data-testid="emp-pages">
-            <span>{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 text-sm text-slate-600" data-testid="emp-pages">
+            <span className="tabular-nums">{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>
             <span className="flex gap-2">
-              <button type="button" className="btn-secondary px-3 py-1" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-              <button type="button" className="btn-secondary px-3 py-1" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+              <button type="button" className="btn-secondary px-3 py-1.5 min-h-11 sm:min-h-0" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+              <button type="button" className="btn-secondary px-3 py-1.5 min-h-11 sm:min-h-0" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
             </span>
           </div>
         )}

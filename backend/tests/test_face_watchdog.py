@@ -48,9 +48,11 @@ def fake(monkeypatch):
     f = Fake()
     monkeypatch.setattr(wd.httpx, "get", f.get)
     monkeypatch.setattr(wd.httpx, "post", f.post)
-    monkeypatch.setattr(wd, "_model_url", lambda: MODEL)
+    target = {"url": MODEL, "project": "77"}
+    monkeypatch.setattr(wd, "_target", lambda: dict(target))
+    f.target = target
     monkeypatch.setattr(wd, "STOP_START_GAP_SECONDS", 0)
-    for key, value in dict(AIE_API_URL=AIE, AIE_EMAIL="hr@x.test", AIE_PASSWORD="pw", AIE_PROJECT_ID="77",
+    for key, value in dict(AIE_API_URL=AIE, AIE_EMAIL="hr@x.test", AIE_PASSWORD="pw",
                            FACE_WATCHDOG_FAILURES=3, FACE_WATCHDOG_RESTART_WAIT_SECONDS=600).items():
         monkeypatch.setattr(settings, key, value)
     monkeypatch.setattr(wd, "_token", None)
@@ -59,8 +61,8 @@ def fake(monkeypatch):
     return f
 
 
-def test_off_until_the_ai_ecosystem_login_is_set(fake, monkeypatch):
-    monkeypatch.setattr(settings, "AIE_PROJECT_ID", "")
+def test_off_until_the_default_model_has_a_project(fake, monkeypatch):
+    fake.target["project"] = ""
     wd.check()
     assert fake.calls == [] and wd.state()["enabled"] is False
 

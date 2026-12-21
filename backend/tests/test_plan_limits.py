@@ -16,7 +16,7 @@ from app.core.plan_gate import PlanGateMiddleware
 from app.models.employee import Employee
 from app.models.org import LegalEntity
 from app.models.system_user import SystemUser
-from app.services import ai_model, cloud_plan
+from app.services import ai_model, cloud_plan, company_kind
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.unit
@@ -28,10 +28,12 @@ PLAN = {"plan": "starter", "label": "Starter", "max_employees": 3, "state": "act
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     cloud_plan.forget()
+    company_kind.forget()
     cloud_plan.install_limit()
     monkeypatch.setattr(settings, "CLOUD_SECRET", SECRET)
     yield
     cloud_plan.forget()
+    company_kind.forget()
 
 
 def signed_headers(method, path, body: bytes, secret=SECRET, ts=None):
@@ -51,6 +53,7 @@ def api(db):
     hr = make_employee(db, "Hr", role="admin")
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_current_user] = lambda: hr
+    company_kind.off_everywhere(db)                       # 50 E: the gate reads the test database, not SessionLocal
     for path in ("/api/payroll/runs", "/api/employees", "/api/gate/passes", "/api/llm/query", "/api/auth/me",
                  "/api/iclock/cdata"):
         app.add_api_route(path, lambda: {"ok": True}, methods=["GET", "POST"])
@@ -134,12 +137,12 @@ def test_standalone_is_unchanged(db, api):
         make_employee(db, f"P{i}")
     assert api.get("/api/payroll/runs").status_code == 200
     assert api.post("/api/gate/passes").status_code == 200
-    assert api.get("/api/plan").json() == {"cloud": False}
+    assert api.get("/api/plan").json() == {"cloud": False, "company_off": []}
     assert cloud_plan.check_ai(db) is None
     assert api.get("/api/billing").status_code == 404                        # Billing is for cloud accounts
     push(api, PLAN)
     push(api, None)                                                           # cleared: standalone again
-    assert api.get("/api/plan").json() == {"cloud": False}
+    assert api.get("/api/plan").json() == {"cloud": False, "company_off": []}
 
 
 def test_bootstrap_first_admin_by_the_system_root(api, db, monkeypatch):

@@ -10,6 +10,7 @@ import api from '../services/api'
 import { fmtWhen } from './journeyCommon'
 import { splitErrors } from './expenseCommon'
 import { Avatar } from './profileCommon'
+import { usePageOff } from '../services/plan'
 
 /* Phase 16 B: what the feed screens share (pages/Feed.jsx, components/FeedCard.jsx, pages/Awards.jsx).
  * A post's photo needs the sign-in header, so it is fetched through the api client as a blob and shown from an
@@ -81,7 +82,7 @@ export function FeedImage({ url, alt = '', testid }) {
   }, [url])
   if (failed) {
     return (
-      <div className="w-full h-24 rounded-lg bg-slate-50 flex items-center justify-center text-slate-300" role="img"
+      <div className="w-full h-24 rounded-lg bg-slate-50 flex items-center justify-center text-slate-400" role="img"
         aria-label={alt || 'Photo not available'} title="Photo not available" data-testid={testid ? `${testid}-missing` : undefined}>
         <ImageOff size={28} aria-hidden="true" />
       </div>
@@ -310,6 +311,7 @@ function Who({ item }) {
  * all: every comment (the post opened on its own); otherwise the last 3 and a "See all" link. */
 export function PostCard({ item, hr = false, all = false }) {
   const shown = item.comments || []
+  const off = usePageOff()   // 50 E: Feedback switched off for the company
   return (
     <li className={`card p-4 space-y-3 ${item.pinned ? 'border-brand-200' : ''} ${item.hidden ? 'border-dashed bg-slate-50' : ''}`} data-testid={`feed-item-${item.key}`}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -328,11 +330,11 @@ export function PostCard({ item, hr = false, all = false }) {
         {hr && item.reads && <span className="inline-flex items-center gap-1 font-medium text-slate-700" data-testid={`feed-reads-${item.id}`}><Eye size={12} aria-hidden="true" /> {readText(item.reads)}</span>}
         {hr && item.whatsapp && <span className="inline-flex items-center gap-1"><Smartphone size={12} aria-hidden="true" /> Also sent on WhatsApp</span>}
       </div>
-      {item.read_only ? (
+      {item.read_only ? (off(item.link || '/feedback') ? null : (
         <Link to={item.link || '/feedback'} className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
           <ExternalLink size={14} aria-hidden="true" /> Open in Feedback
         </Link>
-      ) : (
+      )) : (
         <>
           <ReactionBar item={item} />
           {(shown.length > 0 || item.comment_count > 0) && (

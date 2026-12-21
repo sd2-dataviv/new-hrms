@@ -3,7 +3,7 @@
   POST /api/cloud/plan        signed: the plan (limits, modules, billing state); null = standalone
   GET  /api/cloud/usage       signed: active employees, the plan, the database version
   POST /api/cloud/bootstrap   signed: the client's company and first Admin, made by the system root
-  GET  /api/plan              signed in: what the menu hides ({"cloud": false} when standalone)
+  GET  /api/plan              signed in: what the menu hides ({"cloud": false, "company_off"} when standalone)
   GET  /api/billing           Admin: plan, usage and invoices from the control plane
   POST /api/billing/upgrade   Admin: a plan change (a payment link, or an invoice for bank transfer)
 """
@@ -121,13 +121,15 @@ def cloud_bootstrap(request: Request, body: bytes = Depends(signed), db: Session
 
 
 @router.get("/plan")
-def my_plan(db: Session = Depends(get_db), _: Employee = Depends(get_current_user)):
+def my_plan(db: Session = Depends(get_db), me: Employee = Depends(get_current_user)):
+    from app.services import company_kind
+    company_off = company_kind.off_for(db, me)            # 50 E: the companies' own, apart from the plan's
     p = cloud_plan.plan(db)
     if not p:
-        return {"cloud": False}
+        return {"cloud": False, "company_off": company_off}
     return {"cloud": True, "plan": p.get("plan"), "label": p.get("label"), "state": p.get("state"),
             "notice": p.get("notice"), "max_employees": p.get("max_employees"),
-            "modules_off": cloud_plan.modules_off(p), "trial_ends": p.get("trial_ends")}
+            "modules_off": cloud_plan.modules_off(p), "trial_ends": p.get("trial_ends"), "company_off": company_off}
 
 
 # ─────────────────────────────────────────────────────────────── the Billing page (via the control plane)
