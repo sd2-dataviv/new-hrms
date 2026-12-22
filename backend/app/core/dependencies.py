@@ -162,6 +162,12 @@ def get_current_user(
         # 35 B7: every file HR takes away is logged, whatever the page
         log_action(db, "hr_export", employee.id, {"path": request.url.path, "query": str(request.query_params)[:300]},
                    request=request, resource_type="export")
+    # 56 C1: a module switched off for the person's company refuses its API too (face punches never)
+    from app.services import company_kind
+    module = company_kind.module_of(request.url.path)
+    if module is not None and module in company_kind.off_for(db, employee):
+        from app.core.errors import AppError
+        raise AppError(403, company_kind.company_off_text(module), "module_off_company")
     # 28 K: a custom HR role without this area acts as an employee (or manager) here: only their own data
     if employee.role == "admin" and employee.hr_access_role_id:
         narrow_for_role(request, employee, db)

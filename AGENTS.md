@@ -77,6 +77,15 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     Expenses (claim), Journeys. Badges from shared parts and labels the server sends are still English (known).
   - System Console opens on **Overview** (roadmap §55): the install's health and each company's state, with a
     Needs Attention list (who acts: the root with a tab link, or HR). Counts only, no names or emails.
+  - **Company limits** (roadmap §56): the root sets active employees, sites and HR accounts per company
+    (System Console -> Companies -> Edit; blank = no limit). Adding past a limit is refused on every path (add,
+    import, reactivate, a move from another company, a new site, a new HR account) with "Your company's limit is
+    N employees. Ask your system admin to raise it."; the import's check step marks the rows past the limit.
+    HR sees a banner from 90 % (Dashboard, Employees); the Overview shows the use. A limit below today's count is
+    allowed: nobody is removed, only new ones are refused (expected, not a bug).
+  - A module the root switched off for a company now also refuses its API for that company's people
+    ("... is switched off for your company"); HR over several companies only where it is off in all of them.
+    Face and CCTV punches are never refused.
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

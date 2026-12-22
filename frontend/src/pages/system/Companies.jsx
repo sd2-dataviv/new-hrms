@@ -14,7 +14,7 @@ import EmptyState from '../../components/EmptyState'
 import LoadError from '../../components/LoadError'
 import { OfficeSettings } from '../../components/OfficeSettings'
 import {
-  Field, IconBtn, NAME, OffConfirm, SkeletonRows, Status, SysModal, kindLabel, msg, presetLabel, split,
+  Field, IconBtn, LIMITS, LIMIT_TONE, NAME, OffConfirm, SkeletonRows, Status, SysModal, kindLabel, limitState, msg, presetLabel, split,
   useCompanies, useKinds, useProfileCatalog,
 } from '../../components/system/sysCommon'
 
@@ -101,6 +101,48 @@ export function Switch({ on, labelledBy, describedBy, onClick, testid, label }) 
   )
 }
 
+const limitNum = (v) => (/^\d+$/.test(String(v).trim()) ? Number(String(v).trim()) : null)
+
+// 56 C: blank = no limit; today's use against the typed number, and a note when it is below today's count
+function LimitFields({ usage, values, onChange, errors }) {
+  return (
+    <fieldset className="rounded-lg border border-slate-200 p-3" data-testid="sys-co-limits">
+      <legend className="px-1 text-xs font-semibold text-slate-600">Limits</legend>
+      <p className="text-xs text-slate-500">Blank means no limit. Adding past a limit is refused.</p>
+      <ul className="divide-y divide-slate-100">
+        {LIMITS.map(({ key, label, max }) => {
+          const id = `co-limit-${key}`
+          const used = usage?.[key]?.used ?? 0
+          const limit = limitNum(values[key])
+          const st = limitState(used, limit)
+          const [word, tone] = LIMIT_TONE[st] || ['', 'text-slate-500']
+          const describedBy = [`${id}-use`, st === 'over' && `${id}-below`, errors[key] && `${id}-error`].filter(Boolean).join(' ')
+          return (
+            <li key={key} className="py-2">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor={id} className="block text-sm font-medium text-slate-900">{label}</label>
+                  <p id={`${id}-use`} className={`text-xs tabular-nums ${tone}`} data-testid={`limit-use-${key}`}>
+                    {limit ? `${used} / ${limit} used` : `${used} used`}{word && ` · ${word}`}</p>
+                </div>
+                <input id={id} type="text" inputMode="numeric" autoComplete="off" dir="ltr" maxLength={String(max).length + 2}
+                  className="input w-28 shrink-0 min-h-11 sm:min-h-0" placeholder="No Limit" value={values[key]}
+                  onChange={(e) => onChange(key, e.target.value)} aria-invalid={errors[key] ? true : undefined} aria-describedby={describedBy}
+                  data-testid={`limit-${key}`} />
+              </div>
+              {st === 'over' && (
+                <p id={`${id}-below`} className="mt-1 text-xs text-amber-800" data-testid={`limit-below-${key}`}>
+                  Below today's count: nobody is removed, but new ones are refused until it is raised.</p>
+              )}
+              <FieldError id={`${id}-error`} text={errors[key]} />
+            </li>
+          )
+        })}
+      </ul>
+    </fieldset>
+  )
+}
+
 function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
   const qc = useQueryClient()
   const edit = !!initial
@@ -127,16 +169,23 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
     setErrors((x) => ({ ...x, kind: '', modules_off: '' }))
   }
   const toggleModule = (k) => set('modules_off', f.modules_off.includes(k) ? f.modules_off.filter((x) => x !== k) : [...f.modules_off, k])
+  const usage = edit ? initial.limits : null
+  const [lim, setLim] = useState(() => Object.fromEntries(LIMITS.map(({ key }) => [key, String(usage?.[key]?.limit ?? '')])))
+  const setLimit = (k, v) => { setLim((x) => ({ ...x, [k]: v })); setDirty(true); setErrors((x) => ({ ...x, [k]: '' })) }
+  const limitBody = Object.fromEntries(LIMITS.map(({ key }) => [key, limitNum(lim[key])]))
+  const limitsChanged = !!usage && LIMITS.some(({ key }) => limitBody[key] !== (usage[key]?.limit ?? null))
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const registration = Object.fromEntries(f.registration.split('\n').map((l) => l.split(':'))
         .map(([k, ...v]) => [k.trim(), v.join(':').trim()]).filter(([k]) => k))
       const body = { name: f.name.trim(), legal_name: f.legal_name.trim() || null, address: f.address.trim() || null, weekend_days: weekend, registration }
       if (!edit) return sys.post('/api/system/companies', { ...body, country: f.country })
-      return sys.put(`/api/system/companies/${initial.id}`, {
+      const r = await sys.put(`/api/system/companies/${initial.id}`, {
         ...body, pay_mode: f.pay_mode, go_live: f.go_live || null, needs_check_pay: f.needs_check_pay,
         ...(legacy && kd ? { kind: f.kind, modules_off: f.modules_off } : {}),
       })
+      if (!limitsChanged) return r
+      return sys.put(`/api/system/companies/${initial.id}/limits`, limitBody).catch((err) => { err.limitsOnly = true; throw err })
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['sys'] })
@@ -145,8 +194,12 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
       onCreated(r.data)
     },
     onError: (e) => {
-      const x = split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration', 'kind', 'modules_off', 'pay_mode'], 'Could not save the company')
-      setErrors(x.fields); setFormErr(x.text); toast.error(msg(e, 'Could not save the company')); focusFirstError()
+      // the details went through and only the limits did not: say so, and show the saved details
+      if (e.limitsOnly) qc.invalidateQueries({ queryKey: ['sys'] })
+      const fallback = e.limitsOnly ? 'The other details are saved, but not the limits' : 'Could not save the company'
+      const x = split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration', 'kind', 'modules_off', 'pay_mode', ...LIMITS.map((l) => l.key)], fallback)
+      setErrors(x.fields); setFormErr(e.limitsOnly ? `${fallback}.${x.text && x.text !== fallback ? ` ${x.text}` : ''}` : x.text)
+      toast.error(msg(e, fallback)); focusFirstError()
     },
   })
   const submit = (e) => {
@@ -154,6 +207,13 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
     const errs = checkForm(f, { name: NAME, legal_name: { max: 200 }, address: { max: 500 } })
     if (legacy && kd && !f.kind) errs.kind = 'Choose what kind of company this is'
     if (weekend.length > 3) errs.weekend_days = 'Up to 3 weekend days'
+    if (usage) {
+      for (const { key, max } of LIMITS) {
+        const v = lim[key].trim()
+        if (v && limitNum(v) === null) errs[key] = 'A whole number, or blank for no limit'
+        else if (v && (limitNum(v) < 1 || limitNum(v) > max)) errs[key] = `From 1 to ${max.toLocaleString('en-IN')}, or blank for no limit`
+      }
+    }
     setErrors(errs); setFormErr('')
     if (Object.keys(errs).length) { focusFirstError(); return }
     save.mutate()
@@ -213,6 +273,7 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
           <textarea id="co-reg" className="input font-mono text-xs" rows={2} dir="ltr" value={f.registration} onChange={(e) => set('registration', e.target.value)} {...invalidProps('co-reg', errors.registration)} />
         </Field>
         {edit && <OfficeSettings form={f} set={set} idPrefix="sys-co" />}
+        {usage && <LimitFields usage={usage} values={lim} onChange={setLimit} errors={errors} />}
         <FieldError id="co-pay-error" text={errors.pay_mode} />
         <FormError text={formErr} testid="sys-co-error" />
         <div className="flex flex-wrap justify-end gap-2">

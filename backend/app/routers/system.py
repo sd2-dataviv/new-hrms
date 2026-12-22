@@ -9,6 +9,7 @@ system_user_id.
   /api/system/me, /me/app/*          the root's own account; the optional authenticator app
   /api/system/overview               55: the install's health and each company's state (counts only)
   /api/system/companies              legal entities
+  /api/system/companies/{id}/limits 56 C2: employees, sites, HR accounts (blank = no limit)
   /api/system/company-kinds          50 E: kinds of company and the modules each switches off
   /api/system/factories              sites under a company
   /api/system/admins                 HR Heads: one or more companies, or Group (all)
@@ -38,7 +39,7 @@ from app.models.system_user import SystemUser
 from app.core.versioning import version_of
 from app.routers.locations import PunchFields
 from app.routers.org import COUNTRIES, EntityIn, EntityUpdate, change_entity, make_entity
-from app.services import company_kind, company_profile, office_mode, password_links, system_root
+from app.services import company_kind, company_limits, company_profile, office_mode, password_links, system_root
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/system", tags=["System root"])
@@ -174,7 +175,8 @@ def _company_view(db: Session, e: LegalEntity) -> dict:
             "kind": company_kind.kind_of(e), "modules_off": company_kind.off_of(e),
             "factories": factories, "admins": admins,
             "setup_done": (e.rules or {}).get("setup_done"),                        # 53
-            "profile_preset": ((e.rules or {}).get("profile") or {}).get("preset")}
+            "profile_preset": ((e.rules or {}).get("profile") or {}).get("preset"),
+            "limits": company_limits.usage(db, e)}                                   # 56 C2
 
 
 @router.get("/overview")
@@ -270,6 +272,28 @@ def root_change_company(company_id: int, payload: EntityUpdate, request: Request
         raise HTTPException(404, "Company not found")
     changes = change_entity(db, e, payload)
     _audit(db, root, "entity_updated", {k: str(v) for k, v in changes.items()}, request, "legal_entity", e.id)
+    return _company_view(db, e)
+
+
+class LimitsIn(BaseModel):
+    employees: Optional[int] = Field(None, ge=1, le=company_limits.MAX["employees"])
+    sites: Optional[int] = Field(None, ge=1, le=company_limits.MAX["sites"])
+    hr: Optional[int] = Field(None, ge=1, le=company_limits.MAX["hr"])
+
+
+@router.put("/companies/{company_id}/limits")
+def root_company_limits(company_id: int, payload: LimitsIn, request: Request, db: Session = Depends(get_db),
+                        root: SystemUser = Depends(Root)):
+    """56 C2: blank = no limit; below today's count is allowed (nobody is removed, new ones are refused)."""
+    e = db.get(LegalEntity, company_id)
+    if e is None:
+        raise HTTPException(404, "Company not found")
+    before = company_limits.limits_of(e)
+    after = company_limits.set_limits(e, payload.model_dump())
+    db.commit()
+    if after != before:
+        _audit(db, root, "company_limits_changed", {"company": e.name, "before": before, "after": after},
+               request, "legal_entity", e.id)
     return _company_view(db, e)
 
 
@@ -494,7 +518,8 @@ def root_change_admin(admin_id: int, payload: AdminUpdate, request: Request, db:
         current = [r.entity_id for r in db.query(HRScope).filter(HRScope.employee_id == emp.id)]
         group = data.get("group", not current)
         ids = _check_companies(db, data.get("company_ids", current), group)
-        _set_scope(db, emp, ids)
+        if sorted(ids) != sorted(current):              # 56: the same companies again add no HR account
+            _set_scope(db, emp, ids)
     db.commit()
     _audit(db, root, "admin_updated", {k: str(v) for k, v in data.items()}, request, "employee", emp.id)
     return _admin_view(db, emp)

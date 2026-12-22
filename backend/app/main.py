@@ -297,6 +297,8 @@ app.include_router(cloud_router.router, prefix="/api")
 from app.routers import setup_checklist  # noqa: E402  53 S3
 app.include_router(setup_checklist.router, prefix="/api")
 _cloud_plan.install_limit()
+from app.services import company_limits as _company_limits  # noqa: E402  56 C2
+_company_limits.install()
 # ZKTeco / eSSL machines call /iclock/... on the server root (and /api/iclock behind the frontend)
 app.include_router(adms.router)
 app.include_router(adms.router,           prefix="/api")

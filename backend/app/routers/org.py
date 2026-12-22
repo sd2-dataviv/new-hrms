@@ -684,13 +684,15 @@ def set_hr_access(employee_id: int, payload: HRAccessIn, request: Request, db: S
             d = db.get(Division, s.division_id)
             if d is None or d.entity_id != s.entity_id:
                 raise HTTPException(400, "That division is not part of that entity")
-    db.query(HRScope).filter(HRScope.employee_id == emp.id).delete()
-    seen = set()
-    for s in payload.scopes:
-        if (s.entity_id, s.division_id) not in seen:
-            seen.add((s.entity_id, s.division_id))
-            db.add(HRScope(employee_id=emp.id, entity_id=s.entity_id, division_id=s.division_id,
-                           created_by=current_user.id))
+    have = {(r.entity_id, r.division_id) for r in db.query(HRScope).filter(HRScope.employee_id == emp.id)}
+    if have != {(s.entity_id, s.division_id) for s in payload.scopes}:     # 56: the same again adds no HR account
+        db.query(HRScope).filter(HRScope.employee_id == emp.id).delete()
+        seen = set()
+        for s in payload.scopes:
+            if (s.entity_id, s.division_id) not in seen:
+                seen.add((s.entity_id, s.division_id))
+                db.add(HRScope(employee_id=emp.id, entity_id=s.entity_id, division_id=s.division_id,
+                               created_by=current_user.id))
     db.commit()
     view = _access_view(db, emp)
     log_action(db, "hr_access_changed", current_user.id, {"employee": emp.email, "scopes": view["scopes"],

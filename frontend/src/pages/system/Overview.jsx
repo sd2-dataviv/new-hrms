@@ -2,14 +2,14 @@ import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowRight, Building2, Camera, CheckCircle2, ClipboardList, Fingerprint, Loader2, MapPin, RefreshCw, SlidersHorizontal, UserCog, Users,
+  ArrowRight, Building2, Camera, CheckCircle2, ClipboardList, Fingerprint, Gauge, Loader2, MapPin, RefreshCw, SlidersHorizontal, UserCog, Users,
 } from 'lucide-react'
 import sys from '../../services/systemApi'
 import EmptyState from '../../components/EmptyState'
 import LoadError from '../../components/LoadError'
 import { ProgressBar } from '../../components/journeyCommon'
 import { Fact, SystemHealthView } from '../../components/SystemHealth'
-import { SkeletonRows, Status, presetLabel, useProfileCatalog, when } from '../../components/system/sysCommon'
+import { LIMITS, LIMIT_TONE, SkeletonRows, Status, presetLabel, useProfileCatalog, when } from '../../components/system/sysCommon'
 
 // 55 D: the root's first screen: each company's state, what needs attention (most serious first) and the server's health
 
@@ -112,12 +112,27 @@ function Issues({ issues, tabLabel, onSeeHealth }) {
 
 const note = (n, text) => (n ? <p className="text-xs text-amber-800">{n} {text}</p> : null)
 
+// 56 C: one limit the root set: "Employees 45 / 50", its state in words and a bar (colour is not the only sign)
+function LimitRow({ label, u, testid }) {
+  const [word, tone, bar] = LIMIT_TONE[u.state] || ['', 'text-slate-900', 'bg-brand-500']
+  const pct = Math.min(100, Math.round(((u.used || 0) / u.limit) * 100))
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1" data-testid={testid}>
+      <span className="text-slate-700">{label}</span>
+      <span className={`tabular-nums ${tone}`}>{u.used ?? 0} / {u.limit}{word && <span className="ms-1.5 text-xs font-medium">· {word}</span>}</span>
+      <span className="col-span-2 block h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+        <span className={`block h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} /></span>
+    </li>
+  )
+}
+
 function CompanyCard({ c, presetName }) {
   const off = c.status === 'off'
   const ck = c.checklist || {}
   const cam = c.cameras || {}
   const ad = c.admins || {}
   const sub = [c.country_name || c.country, c.is_default && 'Default', c.preset && presetName(c.preset)].filter(Boolean).join(' · ')
+  const limited = LIMITS.filter(({ key }) => c.limits?.[key]?.limit)
   return (
     <article className={`card flex flex-col gap-3 p-4 ${off ? 'is-off' : ''}`} aria-labelledby={`ov-co-${c.id}`} data-testid={`ov-company-${c.id}`}>
       <div className="flex items-start gap-2">
@@ -161,6 +176,15 @@ function CompanyCard({ c, presetName }) {
             {note(ad.no_two_step, 'without two-step sign-in')}
           </Fact>
         </div>
+        {limited.length > 0 && (
+          <div className="col-span-2" data-testid={`ov-limits-${c.id}`}>
+            <Fact icon={Gauge} label="Limits" wide>
+              <ul className="mt-1 space-y-2">
+                {limited.map(({ key, short }) => <LimitRow key={key} label={short} u={c.limits[key]} testid={`ov-limit-${c.id}-${key}`} />)}
+              </ul>
+            </Fact>
+          </div>
+        )}
       </div>
     </article>
   )

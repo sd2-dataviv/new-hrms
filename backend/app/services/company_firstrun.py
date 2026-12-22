@@ -69,7 +69,7 @@ def sites_of(db: Session, e) -> list[Location]:
     mine = Location.entity_id == (e.id if e is not None else None)
     if e is None or getattr(e, "is_default", False):
         mine = or_(mine, Location.entity_id.is_(None))
-    return db.query(Location).filter(mine, Location.is_active == True).all()                    # noqa: E712
+    return db.query(Location).execution_options(skip_scope=True).filter(mine, Location.is_active == True).all()  # noqa: E712
 
 
 def people_of(db: Session, e, sites: list[Location] | None = None):
@@ -78,7 +78,7 @@ def people_of(db: Session, e, sites: list[Location] | None = None):
     theirs = Employee.location_id.in_(ids)
     if e is not None:
         theirs = or_(theirs, org_scope._in_entities(db, {e.id})[0])
-    return db.query(Employee).filter(Employee.is_active == True, theirs)                        # noqa: E712
+    return db.query(Employee).execution_options(skip_scope=True).filter(Employee.is_active == True, theirs)  # noqa: E712
 
 
 def _counts(db: Session, e) -> dict:

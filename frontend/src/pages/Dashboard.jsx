@@ -11,6 +11,7 @@ import { InternsEndingCard } from '../components/InternshipCard'
 import { ModuleOn } from '../components/ModuleOff'
 import { DueSoonCard } from '../components/StatutoryDues'
 import PinnedReports from '../components/PinnedReports'
+import CompanyLimitBanner from '../components/CompanyLimitBanner'
 import { useAuth } from '../context/AuthContext'
 import { cssColor } from '../services/themeColors'
 import { SetupChecklistCard } from './SetupChecklist'   // 53 S3
@@ -80,6 +81,7 @@ export default function Dashboard() {
     <div className="space-y-6">
       <h1 className="page-title">Dashboard</h1>
 
+      <CompanyLimitBanner />
       <SetupChecklistCard />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

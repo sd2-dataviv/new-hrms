@@ -6,7 +6,8 @@ Counts and states only: no names, emails or other personal data.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -15,7 +16,8 @@ from app.models.attendance import AttendancePunch
 from app.models.device import Camera
 from app.models.employee import Employee
 from app.models.org import HRScope, LegalEntity
-from app.services import camera_status, company_firstrun, company_kind, monitoring, password_links
+from app.services import (camera_status, company_firstrun, company_kind, company_limits, location_service,
+                          monitoring, password_links)
 
 LEVELS = {"high": 0, "medium": 1, "low": 2}
 INVITE_DAYS = 3                       # an Admin invite older than this needs a nudge
@@ -106,15 +108,18 @@ def company(db: Session, e, group_admins: list[Employee]) -> dict:
     people = company_firstrun.people_of(db, e, sites)
     sub = people.with_entities(Employee.id).subquery()
     theirs = AttendancePunch.employee_id.in_(select(sub.c.id))
-    since = datetime.utcnow() - timedelta(hours=24)
+    tz = e.timezone or location_service.FALLBACK_TIMEZONE     # punches are stored in the site's wall-clock time
+    since = location_service.now_in(tz) - timedelta(hours=24)
     punches = db.query(func.count(AttendancePunch.id)).filter(theirs, AttendancePunch.punched_at >= since).scalar() or 0
     last = db.query(func.max(AttendancePunch.punched_at)).filter(theirs).scalar()
+    last = last.replace(tzinfo=ZoneInfo(tz)).astimezone(timezone.utc).replace(tzinfo=None) if last else None
     staff = people.filter(Employee.role != "admin").count()
     lst = company_firstrun.view(db, e)
     cams = _cameras(db, e, [s.id for s in sites])
     adm = _admins(db, e, group_admins)
     setup = bool((e.rules or {}).get("setup_done"))
     prof = (e.rules or {}).get("profile")
+    limits = company_limits.usage(db, e)
 
     issues = []
     if e.is_active:
@@ -138,6 +143,13 @@ def company(db: Session, e, group_admins: list[Employee]) -> dict:
             issues.append(_issue("cameras_trouble", "medium", f"{n} camera{'s' if n != 1 else ''} not working.", "hr", None, e))
         if lst["total"] and lst["done"] < lst["total"]:
             issues.append(_issue("checklist_open", "low", f"HR's setup list: {lst['done']} of {lst['total']} done.", "hr", None, e))
+        for k, u in limits.items():
+            if u["state"] in ("full", "over"):
+                issues.append(_issue("limit_full", "medium", f"{company_limits.LABELS[k]}: {u['used']} of "
+                                     f"{u['limit']}, the limit is reached; new ones are refused.", "root", "companies", e))
+            elif u["state"] == "near":
+                issues.append(_issue("limit_near", "low", f"{company_limits.LABELS[k]}: {u['used']} of "
+                                     f"{u['limit']}, near the limit.", "root", "companies", e))
     issues = _sorted(issues)
     if not e.is_active:
         status = "off"
@@ -154,7 +166,7 @@ def company(db: Session, e, group_admins: list[Employee]) -> dict:
             "preset": prof.get("preset") if isinstance(prof, dict) else None, "status": status,
             "setup_done": setup, "checklist": {"done": lst["done"], "total": lst["total"], "hidden": lst["hidden"]},
             "people": staff, "sites": len(sites), "punches_24h": punches, "last_punch_at": _iso(last),
-            "cameras": cams, "admins": adm, "issues": issues}
+            "cameras": cams, "admins": adm, "limits": limits, "issues": issues}
 
 
 def view(db: Session) -> dict:

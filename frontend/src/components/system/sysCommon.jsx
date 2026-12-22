@@ -115,6 +115,18 @@ export const useCompanies = () => useQuery({ queryKey: ['sys', 'companies'], que
 export const useKinds = () => useQuery({ queryKey: ['sys', 'company-kinds'], queryFn: () => sys.get('/api/system/company-kinds').then((r) => r.data), staleTime: 10 * 60_000 })
 export const useProfileCatalog = () => useQuery({ queryKey: ['sys', 'profile-catalog'], queryFn: () => sys.get('/api/system/profile-catalog').then((r) => r.data), staleTime: 10 * 60_000 })
 
+// 56 C: a company's own limits (the server's keys and highest numbers) and how full each one is
+export const LIMITS = [
+  { key: 'employees', label: 'Active Employees', short: 'Employees', max: 1_000_000 },
+  { key: 'sites', label: 'Sites', short: 'Sites', max: 10_000 },
+  { key: 'hr', label: 'HR Accounts', short: 'HR Accounts', max: 10_000 },
+]
+export const limitState = (used, limit) => (!limit ? 'none' : used > limit ? 'over' : used === limit ? 'full' : used * 10 >= limit * 9 ? 'near' : 'ok')
+// state: [word, text tone, bar tone]
+export const LIMIT_TONE = {
+  near: ['Near Limit', 'text-amber-800', 'bg-amber-500'], full: ['Full', 'text-red-700', 'bg-red-500'], over: ['Over Limit', 'text-red-700', 'bg-red-500'],
+}
+
 export const kindLabel = (kinds, key) => kinds?.kinds?.find((k) => k.key === (key || 'all'))?.label || ''
 export const presetLabel = (cat, key) => cat?.presets?.find((p) => p.key === key)?.label
   || (key ? key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '')

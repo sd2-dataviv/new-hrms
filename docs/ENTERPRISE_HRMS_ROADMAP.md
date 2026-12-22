@@ -9665,3 +9665,44 @@ The console now opens on **Overview**: one look at the install and every company
   Integrations -> System Health unchanged; no console errors. Fixed on the way: "See System Health" landed in
   the middle of the panel (focus on a tall section); it now scrolls to its top and then focuses it.
 - On 5195 (rollback tags `hr-*:before-55`) and 5215. Not on 5185. Next: C (S4 modules and limits) after its plan.
+
+## 56. Each company's modules and limits (2026-12-22, plan C approved: "yes")
+
+The root now sets how big each company may grow, and a module switched off for a company is off for real.
+
+- **C1, a module off refuses its API too.** `get_current_user` refuses a call to a module switched off for the
+  person's company (403 `module_off_company`, "Goals & Check-ins is switched off for your company. Ask your
+  system admin to switch it on."). HR over several companies is refused only where it is off in all of them;
+  Group HR only where it is off everywhere (as before, in the gate). Face and CCTV punches are never refused.
+  Data is kept: switching the module on again shows it all.
+- **C2, limits per company** (`services/company_limits.py`, kept in `legal_entities.rules["limits"]`): active
+  employees (not HR), active sites, HR accounts (given the company's HR Access, or Group HR whose own site is in
+  it). Blank = no limit. One check at commit covers every path: add, import, reactivate, a move from another
+  company, a new or reactivated site, a new HR account, a role made HR, new HR Access. Refused with 403
+  `company_limit`: "Your company's limit is 50 employees. Ask your system admin to raise it." (with several
+  companies, the company's name instead of "Your company's"). The import's check step marks the rows past the
+  limit, so the good ones still import. A limit below today's count is allowed: nobody is removed, edits go on,
+  only new ones are refused. Saving an Admin or HR Access with the same companies again adds no one. The
+  install's cloud plan limit still applies too (the lower one wins).
+- **C3, where it shows.** System Console -> Companies -> Edit: a Limits section (Active Employees, Sites, HR
+  Accounts) with today's use ("45 / 50 used"), a note when the number is below today's count; saved with
+  `PUT /api/system/companies/{id}/limits`, audited `company_limits_changed`. The Overview card shows each limit
+  that is set with a bar; issues `limit_near` (90 % or more, low) and `limit_full` (medium). HR gets a banner
+  from 90 % on the Dashboard (all limits) and Employees (employees only), from `company_limits` in `/api/plan`.
+- **Fixed on the way (§55).** The Overview counted "punches in the last 24 hours" against UTC and sent the last
+  punch as UTC, but punches are stored in the site's wall-clock time: on 5195 the last punch showed 5 h 30 min
+  ahead (22:04 at 19:33). Both now use the company's timezone; the unit test stores a local punch.
+- **Tests.** Unit: `test_company_limits_56.py` (8: the root's route and audit, employees on every path incl. a
+  move and reactivation, sites, HR accounts incl. the root's Admin route and a role made HR, the banner and the
+  Overview issue, the module refused for one company only, face punches never, the import's check step); the full
+  suite 2698 passed. Browser on hrms-runs (`company_limits_56` new, 10 incl. phone, plus the console, setup,
+  overview, kinds, forms, checklist, import, smoke, UI audit, phone employee, HR roles, a11y specs): 78 passed,
+  1 skipped (alice already has an exit). On the first run Playwright's worker crashed in `a11y` (low memory,
+  0xC0000409); 3 of 3 passed alone.
+- **Chrome on 5195 (2026-12-22).** As root: Companies -> Edit -> Limits (12 used; 10 shows "12 / 10 used · Over
+  Limit" and the note), saved 13 employees and 1 site; the Overview card shows "12 / 13 · Near Limit" and
+  "1 / 1 · Full" with bars and both issues. As HR: the Dashboard shows both lines, Employees only the employees
+  one; at 12 of 12, Add Employee says "Your company's limit is 12 employees. Ask your system admin to raise it."
+  and nobody is made. Both changes are in the audit. Limits cleared again after (5195 has none); no console
+  errors.
+- On 5195 (rollback tags `hr-*:before-56`) and 5215. Not on 5185. Next: E (S6 central settings) after its plan.

@@ -122,9 +122,12 @@ def cloud_bootstrap(request: Request, body: bytes = Depends(signed), db: Session
 
 @router.get("/plan")
 def my_plan(db: Session = Depends(get_db), me: Employee = Depends(get_current_user)):
-    from app.services import company_kind
+    from app.services import company_kind, company_limits
     company_off = company_kind.off_for(db, me)            # 50 E: the companies' own, apart from the plan's
     own = {"company_off": company_off, **_languages(db, me)}
+    near = company_limits.warnings(db, me)                # 56 C2: HR's banner, at 90 % or more
+    if near:
+        own["company_limits"] = near
     p = cloud_plan.plan(db)
     if not p:
         return {"cloud": False, **own}

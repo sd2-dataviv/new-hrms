@@ -452,6 +452,7 @@ def check(db: Session, kind: str, rows: list[tuple[int, dict]], skip_required_cu
     look = _Lookup(db)
     if kind == "employees":
         _check_employees(plan, look, rows, skip_required_custom)
+        _check_limits(db, plan)
     elif kind == "assets":                       # Phase 14 C
         from app.services import assets
         assets.import_check(db, plan, rows)
@@ -649,6 +650,26 @@ def _check_employees(plan: Plan, look: _Lookup, rows, skip_required_custom: bool
                              + (f", {site.name}" if site else "") + ("" if email else ", no email"))
             plan.items.append((n, "update" if existing is not None else "create", d))
     _check_manager_loops(plan, look)
+
+
+def _check_limits(db: Session, plan: Plan) -> None:
+    """56 C2: new people past their company's employee limit (the save refuses them anyway)."""
+    from app.services import company_limits, org_scope
+    scoped = org_scope.first_site_id(db)
+    adds: dict = {}
+    for n, action, d in plan.items:
+        if action == "create":
+            site = d.get("site")
+            sid = site.id if site is not None else scoped if scoped and scoped > 0 else None
+            adds.setdefault(company_limits.home_id(db, sid), []).append(n)
+    for eid, rows in adds.items():
+        got = company_limits.room(db, eid)
+        if got is not None and len(rows) > got[1]:
+            e, left = got
+            text = company_limits.refusal_text(db, e, "employees", company_limits.limits_of(e)["employees"])
+            for n in rows[left:]:
+                plan.err(n, "site", text)
+    plan.items = [it for it in plan.items if it[0] not in plan.error_rows]
 
 
 def _check_manager_loops(plan: Plan, look: _Lookup) -> None:

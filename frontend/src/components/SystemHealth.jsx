@@ -91,11 +91,11 @@ function Chip({ status, label }) {
   )
 }
 
-export function Fact({ icon: Icon, label, children }) {
+export function Fact({ icon: Icon, label, children, wide }) {
   return (
     <div className="flex items-start gap-2 min-w-0">
       <Icon size={16} className="text-slate-400 mt-0.5 shrink-0" aria-hidden="true" />
-      <div className="min-w-0">
+      <div className={`min-w-0 ${wide ? 'flex-1' : ''}`}>
         <p className="text-xs text-slate-500">{label}</p>
         <div className="text-sm text-slate-900 break-words">{children}</div>
       </div>

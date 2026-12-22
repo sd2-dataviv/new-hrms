@@ -3,13 +3,13 @@
     pytest tests/test_system_overview_55.py -v
 """
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 
 from app.models.attendance import AttendanceLog, AttendancePunch
 from app.models.org import HRScope
-from app.services import monitoring, system_overview as so
+from app.services import location_service, monitoring, system_overview as so
 from test_company_kind_50e import company, env, fresh, person, site  # noqa: F401  (fixtures)
 from test_punches import db  # noqa: F401
 
@@ -64,12 +64,14 @@ def test_a_company_from_not_set_up_to_good(db, env, healthy):  # noqa: F811
     log = AttendanceLog(employee_id=worker.id, date=date.today())
     db.add(log)
     db.flush()
-    db.add(AttendancePunch(employee_id=worker.id, log_id=log.id, punched_at=datetime.utcnow() - timedelta(hours=2),
+    at = location_service.now_in("Asia/Kolkata") - timedelta(hours=2)   # punches are in the site's wall-clock time
+    db.add(AttendancePunch(employee_id=worker.id, log_id=log.id, punched_at=at,
                            kind="in", source="face", location_id=pune.id))
     db.commit()
     body = c.get("/api/system/overview").json()
     row = next(x for x in body["companies"] if x["id"] == co.id)
-    assert row["punches_24h"] == 1 and row["last_punch_at"] and "no_punches" not in codes(row["issues"])
+    assert row["punches_24h"] == 1 and "no_punches" not in codes(row["issues"])
+    assert row["last_punch_at"] == (at - timedelta(hours=5, minutes=30)).isoformat() + "Z"     # sent as UTC
     text = json.dumps(body)
     assert "Ravi" not in text and "Asha" not in text and "@" not in json.dumps(body["companies"])   # counts only
 

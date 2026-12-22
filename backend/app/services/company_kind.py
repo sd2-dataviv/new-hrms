@@ -6,6 +6,7 @@
   off_for(db, user)           the modules off in this person's menu (HR: off in every company they cover)
   off_everywhere(db)          the modules off in every active company (cached 10 s, for the API gate)
   gate(path)                  a refusal for a module off in every company, or None
+                              (56 C1: get_current_user refuses one off in the person's own company)
 
 Kept in legal_entities.rules ("kind", "modules_off"), no column of their own; only the system root changes them.
 A company with no kind saved is "all" with nothing off.
@@ -205,6 +206,10 @@ def module_of(path: str) -> str | None:
 
 def off_text(m: str) -> str:
     return f"{MODULES[m][0]} is switched off for every company. The system admin can switch it on in the System Console."
+
+
+def company_off_text(m: str) -> str:
+    return f"{MODULES[m][0]} is switched off for your company. Ask your system admin to switch it on."
 
 
 def gate(path: str) -> tuple[int, str, str] | None:

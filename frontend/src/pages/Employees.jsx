@@ -15,6 +15,7 @@ import RehireForm from '../components/RehireForm'      // roadmap 21
 import { CustomFieldInputs, customPayload, customValueText, useCustomFields } from '../components/CustomFields'
 import EmployeePick, { useDebounced } from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
+import CompanyLimitBanner from '../components/CompanyLimitBanner'
 import { Modal } from '../components/salaryCommon'
 import { useWide } from '../components/ai/common'
 import { ConfirmDialog } from '../components/hiringCommon'
@@ -1247,6 +1248,7 @@ export default function Employees() {
         )}
       </div>
 
+      <CompanyLimitBanner keys={['employees']} />
       {user?.role === 'admin' && <AccessRequests />}
 
       <div className="grid grid-cols-3 gap-2 sm:gap-4" data-testid="emp-role-counts">
