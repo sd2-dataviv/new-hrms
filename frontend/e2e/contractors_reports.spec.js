@@ -71,14 +71,14 @@ test('HR sets how a contract worker is paid on the Employees page', async ({ pag
 })
 
 test('the payroll of agency staff is a contractor statement', async ({ page, loginAs }) => {
-  await loginAs('admin', '/payroll')
+  await loginAs('admin', '/payroll?tab=one')
   await page.locator('label:has-text("Employee") + select').selectOption(String(worker.id))
   await page.locator('label:has-text("Month") + select').selectOption('6')
   await page.locator('label:has-text("Year") + input').fill('2025')
   await page.getByRole('button', { name: 'Compute Payroll' }).click()
   const box = page.getByTestId('payroll-contract')
   await expect(box).toContainText('Contractor statement: no PF, ESI or TDS')
-  await expect(box).toContainText('× 3 day(s) worked')
+  await expect(box).toContainText('× 3 days worked')
 })
 
 test('HR schedules a weekly report, sends it now and downloads it', async ({ page, loginAs }) => {

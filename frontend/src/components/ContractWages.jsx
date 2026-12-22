@@ -11,6 +11,7 @@ import SignaturePad from './SignaturePad'
 import { errorText } from '../services/errors'
 import { focusFirstError, invalidProps, todayISO } from '../services/validate'
 import { splitErrors, FormError } from './expenseCommon'
+import { plural } from '../services/plural'
 
 /* Roadmap 36 C: the principal employer's monthly wage check of each contractor at each site: the wage sheet (from our
    attendance or the contractor's Excel), its findings, the ECR / ESI match, the paid proof and the signed certificate. */
@@ -142,7 +143,7 @@ function CheckPanel({ agencyId, siteId, y, m, onClose }) {
   const run = useMutation({
     mutationFn: () => api.post('/api/contract-labour/wages/run', { agency_id: Number(agencyId), location_id: Number(siteId), year: y, month: m },
       { ...ifMatch(c?.version), ...LONG }).then((r) => r.data),
-    onSuccess: (d) => { setUploadErrors(null); refresh(); toast.success(`Checked ${d.check.summary.workers} worker(s)`) },
+    onSuccess: (d) => { setUploadErrors(null); refresh(); toast.success(`Checked ${plural(d.check.summary.workers, 'worker')}`) },
     onError: (e) => conflict(e, 'Could not run the wage check'),
   })
   const upload = useMutation({
@@ -156,7 +157,7 @@ function CheckPanel({ agencyId, siteId, y, m, onClose }) {
       setUploadErrors(r.errors.length ? r.errors : null)
       refresh()
       if (!r.saved) toast.error('No row could be read: see the errors below')
-      else toast.success(`${r.saved} row(s) saved${r.errors.length ? `, ${r.errors.length} skipped` : ''}`)
+      else toast.success(`${plural(r.saved, 'row')} saved${r.errors.length ? `, ${r.errors.length} skipped` : ''}`)
     },
     onError: (e) => conflict(e, 'Could not read the sheet'),
   })
@@ -169,7 +170,7 @@ function CheckPanel({ agencyId, siteId, y, m, onClose }) {
       <div className="flex flex-wrap items-start gap-2">
         <div className="flex-1 min-w-[14rem]">
           <h2 id="cw-title" className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{d.agency.name} at {d.site.name}, {monthText(y, m)}</h2>
-          <p className="text-xs text-slate-500" data-testid="cw-due">Wages due by {dateText(d.due.on)} ({d.due.headcount} worker(s) punched for this contractor; the {d.due.day}th applies {d.due.day === 10 ? 'from 1,000 workers' : 'under 1,000 workers'}). {d.punched} punched at this site.</p>
+          <p className="text-xs text-slate-500" data-testid="cw-due">Wages due by {dateText(d.due.on)} ({plural(d.due.headcount, 'worker')} punched for this contractor; the {d.due.day}th applies {d.due.day === 10 ? 'from 1,000 workers' : 'under 1,000 workers'}). {d.punched} punched at this site.</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close the wage check" className="p-1 rounded-md text-slate-400 hover:bg-slate-100"><X size={18} /></button>
       </div>
@@ -219,7 +220,7 @@ function Findings({ c }) {
           <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /> {f.msg}</p>
       ))}
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-slate-700 flex-1 min-w-[14rem]" data-testid="cw-summary">{s.workers} worker(s), {s.with_findings} with findings · wages {inr(s.wages)} · net {inr(s.net)}</p>
+        <p className="text-sm text-slate-700 flex-1 min-w-[14rem]" data-testid="cw-summary">{plural(s.workers, 'worker')}, {s.with_findings} with findings · wages {inr(s.wages)} · net {inr(s.net)}</p>
         <label className="sr-only" htmlFor="cw-filter">Show</label>
         <select id="cw-filter" className="input w-auto" value={show} onChange={(e) => setShow(e.target.value)} data-testid="cw-filter">
           <option value="all">All Workers</option><option value="any">With Findings</option>
@@ -275,7 +276,7 @@ function StatFile({ kind, label, accept, part, params, number }) {
       fd.append('kind', kind); fd.append('file', file)
       return api.post('/api/contract-labour/wages/statutory', fd, LONG).then((r) => r.data)
     },
-    onSuccess: (r) => { setErr(''); qc.invalidateQueries({ queryKey: ['contract-labour', 'wages'] }); toast.success(`${label}: ${r.rows} line(s) read${r.errors.length ? `, ${r.errors.length} with errors` : ''}`) },
+    onSuccess: (r) => { setErr(''); qc.invalidateQueries({ queryKey: ['contract-labour', 'wages'] }); toast.success(`${label}: ${plural(r.rows, 'line')} read${r.errors.length ? `, ${r.errors.length} with errors` : ''}`) },
     onError: (e) => setErr(splitErrors(e, [], `Could not read the ${label}`).toast),
   })
   const f = part.file
@@ -292,7 +293,7 @@ function StatFile({ kind, label, accept, part, params, number }) {
       <FormError text={err} testid={`cw-${kind}-error`} />
       {!f ? <p className="text-xs text-slate-500">Not uploaded for this month.</p> : (
         <div className="space-y-1.5 text-xs">
-          <p className="text-slate-600">{f.file_name}: {f.rows} line(s), {whenText(f.uploaded_at)}</p>
+          <p className="text-slate-600">{f.file_name}: {plural(f.rows, 'line')}, {whenText(f.uploaded_at)}</p>
           {f.errors.length > 0 && <RowErrors title="Lines Not Read" errors={f.errors} testid={`cw-${kind}-line-errors`} />}
           {mt && (
             <ul className="space-y-1" data-testid={`cw-${kind}-match`}>

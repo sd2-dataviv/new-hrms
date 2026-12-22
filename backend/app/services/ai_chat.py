@@ -80,10 +80,15 @@ def is_hr(user: Employee) -> bool:
 
 
 def allowed(db: Session, user: Employee) -> bool:
-    """HR (ai.query) always; everyone else who works here while HR keeps the assistant on for all."""
+    """HR (ai.query) always; everyone else who works here while HR keeps the assistant on for all.
+    53: the company's setup can switch it off for the company, or keep it to HR."""
     if not getattr(user, "is_active", True):
         return False
-    return is_hr(user) or features(db)["everyone"]
+    from app.services import company_profile
+    mode = company_profile.answer_for(db, user, "ai")
+    if mode == "off":
+        return False
+    return is_hr(user) or (mode != "hr" and features(db)["everyone"])
 
 
 # ─────────────────────────────────────────────────────────────── one question

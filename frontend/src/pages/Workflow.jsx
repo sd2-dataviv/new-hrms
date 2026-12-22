@@ -15,6 +15,7 @@ import { timeAgo } from './Inbox'
 import { confirmDiscard, focusFirstError } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import Tabs from '../components/Tabs'
+import { plural } from '../services/plural'
 
 /* Phase 10 C: Workflow.
  *   Stand-in            a manager (or HR for them) names who approves for the team while away
@@ -290,7 +291,7 @@ function SlaForm({ initial }) {
   const run = useMutation({
     mutationFn: () => api.post('/api/workflow/sla/run').then((r) => r.data),
     onSuccess: (r) => {
-      const text = `${r?.reminders ?? 0} reminder(s), ${r?.escalations ?? 0} escalation(s) sent`
+      const text = `${plural(r?.reminders ?? 0, 'reminder')}, ${plural(r?.escalations ?? 0, 'escalation')} sent`
       setLastRun(text)
       toast.success(text)
       qc.invalidateQueries({ queryKey: ['inbox'] })

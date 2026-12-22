@@ -285,3 +285,37 @@ def language_for_new(e) -> str | None:
     prof = ((e.rules or {}) if e is not None else {}).get("profile")
     code = prof.get("language") if isinstance(prof, dict) else None
     return code if code in LANGS and code != "en" else None
+
+
+def answer_of(e, key: str):
+    """One answer of the company's setup; None when it was never set up."""
+    prof = ((e.rules or {}) if e is not None else {}).get("profile")
+    return prof.get(key) if isinstance(prof, dict) else None
+
+
+def answer_for(db, emp, key: str):
+    """The answer of the person's own company."""
+    from app.services import org_scope
+    return answer_of(org_scope.entity_of(db, emp), key) if emp is not None else None
+
+
+def signin_refuses(db, emp, way: str) -> bool:
+    """True when the person's company set up its sign-in ways without this one; HR (admin) keeps every way."""
+    if emp is None or emp.role == "admin":
+        return False
+    ways = answer_for(db, emp, "signin")
+    if not isinstance(ways, list) or not ways or way in ways:
+        return False
+    return any(way_works(db, w) for w in ways)       # never lock people out when the chosen ways are not set up
+
+
+def way_works(db, way: str) -> bool:
+    if way == "password":
+        return True
+    if way == "otp":
+        from app.services import login_codes
+        return login_codes.login_enabled(db)
+    if way == "sso":
+        from app.models.sso import SsoProvider
+        return db.query(SsoProvider).filter(SsoProvider.is_active == True).first() is not None  # noqa: E712
+    return False

@@ -329,10 +329,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         if pending or not right:
             _wrong("password_not_set" if pending else "wrong_password")
         from app.services import sso as sso_svc                    # Phase 17 B (after the password: no email probing)
+        from app.services.company_profile import answer_for, signin_refuses as company_signin_refuses, way_works
         if sso_svc.sign_in_blocked(db, employee):
             _deny("scim_blocked", status.HTTP_403_FORBIDDEN, "Your account was turned off by your company's identity provider. Ask HR.")
         if sso_svc.password_login_blocked(db, employee):
             _deny("password_sign_in_off", status.HTTP_403_FORBIDDEN, "Sign in with your company account (single sign-on) on this page.")
+        if company_signin_refuses(db, employee, "password"):         # 53: the company's sign-in ways; HR keeps passwords
+            ways = answer_for(db, employee, "signin")
+            use = " or ".join(w for k, w in (("otp", "a code sent to you"), ("sso", "your company account (Google or Microsoft)")) if k in ways and way_works(db, k))
+            _deny("company_password_off", status.HTTP_403_FORBIDDEN, f"Your company does not use passwords. Sign in with {use}.")
         _portal_gate(employee)
         return _after_password(db, employee, request, payload.device_token)
 

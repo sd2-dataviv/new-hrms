@@ -12,6 +12,7 @@ import { errorText, fieldErrors } from '../services/errors'
 import { FieldError, errProps, fmtDay, fmtWhen } from './journeyCommon'
 import { focusFirstError } from '../services/validate'
 import SignaturePad from './SignaturePad'
+import { Modal } from './salaryCommon'
 import LetterSignatory from './LetterSignatory'
 import EmployeePick from './EmployeePick'
 
@@ -130,43 +131,25 @@ function LinkBox({ result, c }) {
 /* ─────────────────────────────────────────────────────────────── files */
 
 function FilePreview({ view, onClose }) {
-  const closeRef = useRef(null)
-  useEffect(() => {
-    const before = document.activeElement
-    closeRef.current?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [onClose])
   const image = /^image\//.test(view.type || view.file.content_type || '')
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true"
-        aria-labelledby="pb-file-title" data-testid="pb-file-preview">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-          <h2 id="pb-file-title" className="text-base font-semibold text-slate-900 min-w-0 break-words">{view.title}</h2>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close the file"
-            className="p-2 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
-            <X size={18} />
-          </button>
+    <Modal title={view.title} titleId="pb-file-title" size="3xl" testid="pb-file-preview" onClose={onClose}
+      footer={(
+        <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+          <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="pb-file-open">
+            <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
+          </a>
+          <a href={view.url} download={view.file.name || 'file'} className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="pb-file-download">
+            <Download size={15} aria-hidden="true" /> Download
+          </a>
         </div>
-        <div className="p-3 flex-1 min-h-0 overflow-auto space-y-3">
-          {image ? (
-            <img src={view.url} alt={view.title} className="block max-h-[70vh] max-w-full mx-auto object-contain rounded-lg" data-testid="pb-file-image" />
-          ) : (
-            <p className="text-sm text-slate-600">This is a PDF ({view.file.name}). Open it in a new tab or download it.</p>
-          )}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="pb-file-open">
-              <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
-            </a>
-            <a href={view.url} download={view.file.name || 'file'} className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="pb-file-download">
-              <Download size={15} aria-hidden="true" /> Download
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
+      )}>
+      {image ? (
+        <img src={view.url} alt={view.title} className="block max-h-[70vh] max-w-full mx-auto object-contain rounded-lg" data-testid="pb-file-image" />
+      ) : (
+        <p className="text-sm text-slate-600">This is a PDF ({view.file.name}). Open it in a new tab or download it.</p>
+      )}
+    </Modal>
   )
 }
 

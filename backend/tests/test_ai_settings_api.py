@@ -36,9 +36,10 @@ def test_only_hr_can_change_it(client, alice_token, method, path):
     assert getattr(client, method)(path, headers=auth(alice_token), **kwargs).status_code == 403
 
 
-def test_everyone_can_see_which_model_answers(client, alice_token):
-    r = client.get("/api/ai/model", headers=auth(alice_token)).json()
-    assert r["available"] and r["model"]
+def test_only_hr_sees_which_model_answers(client, alice_token, admin_token):
+    r = client.get("/api/ai/model", headers=auth(alice_token)).json()        # 52: the model and server are HR's
+    assert r["available"] and not {"model", "auto", "error"} & set(r)
+    assert client.get("/api/ai/model", headers=auth(admin_token)).json()["model"]
 
 
 def test_pin_a_model_then_back_to_auto(client, admin_token, restore_auto):

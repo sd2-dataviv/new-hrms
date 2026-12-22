@@ -18,6 +18,7 @@ import { checkForm, focusFirstError } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import Tabs from '../components/Tabs'
+import { plural } from '../services/plural'
 
 // The address checks the server makes first (services/webhooks.py check_url); private networks are its call
 function urlProblem(v) {
@@ -174,10 +175,10 @@ function Journal() {
           : error?.response?.status === 400 ? <div className="card"><EmptyState compact icon={BookOpenCheck} title="Nothing to Post for This Month" testid="journal-empty" text={errorText(error, 'No final payroll for this month yet.')} /></div>
             : error ? <LoadError compact error={error} fallback="Could not build the journal" testId="journal-error" />
             : data && (<>
-              <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{data.entity} · dated {data.date} · {data.records} payroll record(s)</p>
+              <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{data.entity} · dated {data.date} · {plural(data.records, 'payroll record')}</p>
               {data.drafts > 0 && (
                 <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800 flex gap-1"><AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                  {data.drafts} payroll record(s) for this month are still drafts and are not in this journal. Finalise them on Payroll → Run payroll.</p>
+                  {plural(data.drafts, 'payroll record')} for this month {data.drafts === 1 ? 'is still a draft and is' : 'are still drafts and are'} not in this journal. Finalise them on Payroll → Run payroll.</p>
               )}
               <div className="card overflow-x-auto">
                 <table className="min-w-full w-full text-sm" data-testid="journal">

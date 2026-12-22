@@ -91,7 +91,7 @@ test('employee asks for a correction, their manager approves it', async ({ page,
 })
 
 test('payroll warns until the month is signed off', async ({ page }) => {
-  await openAs(page, { email: 'admin@company.com', password: 'admin123' }, '/payroll')
+  await openAs(page, { email: 'admin@company.com', password: 'admin123' }, '/payroll?tab=one')
   const [y, m] = prevLast.split('-').map(Number)
   await page.locator('label:has-text("Employee") + select').selectOption(String(worker.id))
   await page.locator('label:has-text("Month") + select').selectOption(String(m))
@@ -115,6 +115,7 @@ test('the manager signs off last month; it is locked until HR reopens it', async
   const hr = await browser.newPage()
   await openAs(hr, { email: 'admin@company.com', password: 'admin123' }, '/attendance')
   await hr.locator('input[type="date"]').first().fill(prevLast)
+  await hr.getByRole('searchbox', { name: 'Search people on this day' }).fill(worker.name)      // the register shows 100 a page
   await expect(hr.getByTestId(`locked-${worker.id}`)).toBeVisible()
   await hr.goto('/timesheets')
   await hr.getByRole('tab', { name: 'Sign-off' }).click()

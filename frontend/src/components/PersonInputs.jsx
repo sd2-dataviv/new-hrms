@@ -190,7 +190,7 @@ export default function PersonInputs({ employeeId, year, month, currency }) {
             <>
               {v.days ? (
                 <p className="text-sm text-slate-700 flex flex-wrap items-center gap-2 mb-2">
-                  <span><strong dir="ltr">{signed(v.days.days)}</strong> day(s): {v.days.reason}</span>
+                  <span><strong dir="ltr">{signed(v.days.days)}</strong> {Math.abs(Number(v.days.days)) === 1 ? 'day' : 'days'}: {v.days.reason}</span>
                   <SourceChip source={v.days.source} />
                   <button type="button" className="text-xs text-slate-500 hover:text-red-600 inline-flex items-center gap-1"
                     onClick={() => daysM.mutate({ days: null, reason: null })}><Trash2 size={12} aria-hidden="true" /> Clear</button>

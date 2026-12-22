@@ -16,6 +16,7 @@ import { CustomFieldInputs, customPayload, customValueText, useCustomFields } fr
 import EmployeePick, { useDebounced } from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import { Modal } from '../components/salaryCommon'
+import { useWide } from '../components/ai/common'
 import { ConfirmDialog } from '../components/hiringCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { checkForm, checkField, focusFirstError, invalidProps, isoDaysFromToday, todayISO, confirmDiscard } from '../services/validate'
@@ -718,7 +719,7 @@ function AddEmployeeModal({ onClose, departments = [] }) {
 
   return (
     <ModalShell
-      title="Create User"
+      title="Add Employee"
       subtitle="Give someone access to HR Manager."
       onClose={close}
       footer={
@@ -728,7 +729,7 @@ function AddEmployeeModal({ onClose, departments = [] }) {
             <button type="button" onClick={close} className="btn-secondary">Cancel</button>
             <button type="submit" form="create-user-form" disabled={mutation.isPending} className="btn-primary">
               {mutation.isPending ? <Loader2 size={15} className="animate-spin" /> : <UserPlus size={15} />}
-              {mutation.isPending ? 'Creating…' : 'Create User'}
+              {mutation.isPending ? 'Adding…' : 'Add Employee'}
             </button>
           </div>
         </div>
@@ -1136,6 +1137,48 @@ function AccessRequests() {
   )
 }
 
+// UI-023: one person on a phone; the name opens the profile, Edit and Delete are 44 px
+function EmployeeCard({ emp, isHR, isMe, onEdit, onDelete }) {
+  const pay = isMasked(emp.monthly_salary) ? null : payText(emp)
+  return (
+    <li className="flex items-start gap-2 px-3 py-3" data-testid={`emp-card-${emp.id}`}>
+      <div className="min-w-0 flex-1">
+        <Link to={`/employees/${emp.id}`} className="flex min-h-11 flex-col justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
+          <span className="font-medium text-slate-900 [overflow-wrap:anywhere]">
+            <bdi>{emp.name}</bdi>
+            {emp.employee_code && <span className="ms-1.5 text-xs font-normal text-slate-400 font-mono" dir="ltr">#{emp.employee_code}</span>}
+          </span>
+          {(emp.department || emp.designation) && (
+            <span className="text-xs text-slate-500 [overflow-wrap:anywhere]">{[emp.designation, emp.department].filter(Boolean).join(' · ')}</span>
+          )}
+        </Link>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          <RoleBadge role={emp.role} />
+          <span className={`chip ${emp.is_active ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/15' : 'bg-red-50 text-red-700 ring-red-600/15'}`}>
+            {emp.is_active ? 'Active' : 'Inactive'}
+          </span>
+          {pay && <span className="text-xs text-slate-500 tabular-nums" dir="ltr">{pay}</span>}
+        </div>
+        {emp.phone && <p className="mt-1 text-xs text-slate-400"><span dir="ltr">{emp.phone}</span></p>}
+      </div>
+      {isHR && (
+        <div className="flex shrink-0 items-center">
+          <button type="button" onClick={onEdit} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-700"
+            aria-label={`Edit ${emp.name}`} title="Edit">
+            <Pencil size={16} aria-hidden="true" />
+          </button>
+          {!isMe && (
+            <button type="button" onClick={onDelete} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700"
+              aria-label={`Delete ${emp.name}`} title="Delete employee">
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
 export default function Employees() {
   const { user } = useAuth()
   const { hrOnly } = usePortalConfig()
@@ -1177,6 +1220,7 @@ export default function Employees() {
   })
 
   const filtered = employees
+  const wide = useWide('(min-width: 640px)')    // UI-023: cards below sm, the table from sm up
 
   if (isLoading) return <LoadingSpinner />
 
@@ -1197,7 +1241,7 @@ export default function Employees() {
               <Upload size={16} /> Bulk Import
             </button>
             <button type="button" onClick={() => setShowAddModal(true)} className="btn-primary min-h-11 sm:min-h-0">
-              <UserPlus size={16} /> Create User
+              <UserPlus size={16} /> Add Employee
             </button>
           </div>
         )}
@@ -1205,19 +1249,19 @@ export default function Employees() {
 
       {user?.role === 'admin' && <AccessRequests />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4" data-testid="emp-role-counts">
         {ROLE_ORDER.map((key) => {
           const [Icon, tint] = ROLE_TILE[key]
           return (
-            <div key={key} className="card p-4 sm:p-5 flex items-center gap-3">
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-[10px] ${tint}`}><Icon size={18} aria-hidden="true" /></span>
+            <div key={key} className="card px-3 py-2.5 sm:p-5 flex items-center gap-3">
+              <span className={`hidden sm:grid h-10 w-10 shrink-0 place-items-center rounded-[10px] ${tint}`}><Icon size={18} aria-hidden="true" /></span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm text-slate-500">{ROLES[key].label}s</p>
-                <p className="text-2xl font-semibold text-slate-900 tabular-nums">
+                <p className="text-xs sm:text-sm text-slate-500 truncate">{ROLES[key].label}s</p>
+                <p className="text-lg sm:text-2xl font-semibold text-slate-900 tabular-nums">
                   {listed?.role_counts?.[key] ?? 0}
                 </p>
               </div>
-              <RoleBadge role={key} />
+              <span className="hidden sm:inline-flex"><RoleBadge role={key} /></span>
             </div>
           )
         })}
@@ -1246,14 +1290,21 @@ export default function Employees() {
             <input type="checkbox" checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
               className="rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
-            Show inactive
+            Show Inactive
           </label>
         )}
       </div>
 
-      <div className="card overflow-x-auto">
-        <table className="w-full text-sm min-w-[720px]">
-          <thead className="table-head">
+      <div className={wide ? 'card overflow-x-auto' : 'card'}>
+        {!wide && filtered.length > 0 && (
+          <ul className="divide-y divide-slate-100" aria-label="Employees" data-testid="emp-cards">
+            {filtered.map((emp) => <EmployeeCard key={emp.id} emp={emp} isHR={user?.role === 'admin'} isMe={emp.id === user?.id}
+              onEdit={() => setEditEmployee(emp)} onDelete={() => setDeleteEmployee(emp)} />)}
+          </ul>
+        )}
+        {(wide || filtered.length === 0) && (
+        <table className={`w-full text-sm ${filtered.length ? 'min-w-[720px]' : ''}`}>
+          <thead className={wide ? 'table-head' : 'sr-only'}>
             <tr>
               {['Name', 'Department', 'Type', 'Salary', 'Role', 'Profile', 'Status', ''].map((h) => (
                 <th key={h} className={`px-4 py-3 font-medium whitespace-nowrap ${h === 'Salary' ? 'text-end' : 'text-start'}`}>{h}</th>
@@ -1337,13 +1388,14 @@ export default function Employees() {
                   : q || deptId || siteId
                   ? <EmptyState icon={Search} title="No Employees Found" text="Nobody matches this search or filter. Try another name, code or department." testid="emp-empty" />
                   : <EmptyState icon={UserPlus} title="No Employees Found" testid="emp-empty"
-                      text={user?.role === 'admin' ? 'Create a user, or add many at once with Bulk import.' : 'People you can see show here.'}
-                      action={user?.role === 'admin' ? <button type="button" className="btn-primary" onClick={() => setShowAddModal(true)}><UserPlus size={16} /> Create User</button> : null} />}
+                      text={user?.role === 'admin' ? 'Add an employee, or add many at once with Bulk Import.' : 'People you can see show here.'}
+                      action={user?.role === 'admin' ? <button type="button" className="btn-primary" onClick={() => setShowAddModal(true)}><UserPlus size={16} /> Add Employee</button> : null} />}
                 </div>
               </td></tr>
             )}
           </tbody>
         </table>
+        )}
         {total > size && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-100 text-sm text-slate-600" data-testid="emp-pages">
             <span className="tabular-nums">{(page - 1) * size + 1}–{Math.min(page * size, total)} of {total.toLocaleString()}</span>

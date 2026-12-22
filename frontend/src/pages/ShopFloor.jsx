@@ -17,6 +17,7 @@ import { money } from '../services/money'
 import { errorText } from '../services/errors'
 import { useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
+import { plural } from '../services/plural'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const nowLocal = () => { const d = new Date(); return `${iso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
@@ -475,8 +476,8 @@ function Skills({ isHR }) {
               <div key={`${x.employee_id}-${x.skill}`} className="flex flex-wrap items-center gap-3 p-3 text-sm">
                 <span className="flex-1"><span className="font-medium">{x.name}</span> · {x.skill}</span>
                 <span className="text-slate-600">{x.certified_until}</span>
-                {x.days_left < 0 ? <Badge tone="bg-red-100 text-red-700">expired {-x.days_left} day(s) ago</Badge>
-                  : <Badge tone="bg-amber-100 text-amber-800">{x.days_left} day(s) left</Badge>}
+                {x.days_left < 0 ? <Badge tone="bg-red-100 text-red-700">expired {plural(-x.days_left, 'day')} ago</Badge>
+                  : <Badge tone="bg-amber-100 text-amber-800">{plural(x.days_left, 'day')} left</Badge>}
               </div>
             ))}
           </div>
@@ -749,7 +750,7 @@ function Safety({ isHR }) {
               <div key={i.id} className="p-3 text-sm space-y-1" data-testid={`incident-${i.id}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-slate-900">{i.kind_label}</span>
-                  <span className="text-slate-500">{i.occurred_at.replace('T', ' ').slice(0, 16)}{i.location ? ` · ${i.location}` : ''}{i.days_lost ? ` · ${i.days_lost} day(s) lost` : ''}</span>
+                  <span className="text-slate-500">{i.occurred_at.replace('T', ' ').slice(0, 16)}{i.location ? ` · ${i.location}` : ''}{i.days_lost ? ` · ${plural(i.days_lost, 'day')} lost` : ''}</span>
                   <span className="flex-1" />
                   <Badge tone={i.status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}>{i.status}</Badge>
                   {isHR && i.status === 'open' && (

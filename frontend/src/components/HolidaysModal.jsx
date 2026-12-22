@@ -11,6 +11,7 @@ import { FormError, splitErrors } from './expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 import { Modal } from './salaryCommon'
 import { useConfirm } from './hiringCommon'
+import { plural } from '../services/plural'
 
 // routers/holidays.py: a date, a name of 1-100, years 2000-2100
 const RULES = {
@@ -50,7 +51,7 @@ export default function HolidaysModal({ onClose }) {
   const leaveNote = (l, added = true) => {
     if (!l) return
     const parts = []
-    if (l.recounted) parts.push(`${l.recounted} waiting leave request(s) counted again ${added ? 'without' : 'with'} the day`)
+    if (l.recounted) parts.push(`${plural(l.recounted, 'waiting leave request')} counted again ${added ? 'without' : 'with'} the day`)
     if (l.cancelled) parts.push(`${l.cancelled} cancelled (only the holiday was asked for)`)
     if (l.approved?.length) parts.push(`approved leave on it: ${l.approved.map((a) => a.employee).join(', ')} (check their balance)`)
     if (parts.length) toast(parts.join('; ') + '.', { duration: 9000 })
@@ -70,7 +71,7 @@ export default function HolidaysModal({ onClose }) {
     onSuccess: (r) => {
       refresh()
       const d = r.data || {}
-      toast.success(`Copied ${d.copied} same-date holiday(s) from ${year - 1}.`)
+      toast.success(`Copied ${plural(d.copied, 'same-date holiday')} from ${year - 1}.`)
       setToSet(d.to_set || []); setSetDates({})
       if (d.skipped?.length) toast(`${d.skipped.length} not copied: ${d.skipped.map((x) => `${x.name} (${x.why})`).join(', ')}`, { duration: 9000 })
       leaveNote(d.leave)

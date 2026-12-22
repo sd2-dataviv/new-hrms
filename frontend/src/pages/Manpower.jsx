@@ -18,6 +18,7 @@ import { Badge, Empty, money, useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
 import EmptyState from '../components/EmptyState'
 import { cssColor } from '../services/themeColors'
+import { plural } from '../services/plural'
 
 /* 34 B: manpower planning. A plan per company and financial year (department x site x designation, heads per
  * month or quarter, monthly cost per head), approved through the company's levels and then locked; a change is a
@@ -61,7 +62,7 @@ function PlanGrid({ plan, look, onSaved }) {
   })
   const upload = useMutation({
     mutationFn: (file) => { const f = new FormData(); f.append('file', file); return api.post(`/api/manpower/plans/${plan.id}/import`, f).then((r) => r.data) },
-    onSuccess: (r) => { toast.success(`${r.lines} line(s) read from the sheet`); onSaved() },
+    onSuccess: (r) => { toast.success(`${plural(r.lines, 'line')} read from the sheet`); onSaved() },
     onError: (e) => {         // the sheet's own rows, without the field's name in front
       const all = problemMessages(e, 'Could not read the sheet')
       const t = all.slice(0, 5).join(' · ') + (all.length > 5 ? ` (and ${all.length - 5} more)` : '')

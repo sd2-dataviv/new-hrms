@@ -13,6 +13,7 @@ import { FieldError, errProps, fmtDay, ProgressBar, todayIso, addDays } from '..
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { BackLink, focusFirst } from '../components/performanceCommon'
 import EmptyState from '../components/EmptyState'
+import { ConfirmDialog, useConfirm } from '../components/hiringCommon'
 import { checkField, confirmDiscard } from '../services/validate'
 import {
   AnonBadge, KIND_LABEL, QUESTION_KINDS, REPEAT_LABEL, SurveyStatus, WORKER_TYPES, useSurveyRefresh,
@@ -271,6 +272,7 @@ function Builder({ id, templateKey, onSaved, onClose }) {
     },
     onError: (e) => onFail(e, 'Could not open it'),
   })
+  const [ask, askDialog] = useConfirm()
   const remove = useMutation({
     mutationFn: () => api.delete(`/api/surveys/admin/${id}`),
     onSuccess: () => { toast.success('Draft deleted'); refresh(); onClose() },
@@ -336,7 +338,7 @@ function Builder({ id, templateKey, onSaved, onClose }) {
             <FieldError id="sb-opens_on-error" text={errors.opens_on} />
           </div>
           <div>
-            <label htmlFor="sb-closes_on" className="label label-req">Last day to answer</label>
+            <label htmlFor="sb-closes_on" className="label label-req">Last Day to Answer</label>
             <input id="sb-closes_on" type="date" className="input min-h-11 sm:min-h-0" value={f.closes_on} min={f.opens_on || undefined} onChange={set('closes_on')} {...errProps('sb-closes_on', errors.closes_on)} data-testid="sb-closes_on" />
             <FieldError id="sb-closes_on-error" text={errors.closes_on} />
           </div>
@@ -417,34 +419,30 @@ function Builder({ id, templateKey, onSaved, onClose }) {
 
       <div className="card p-4 space-y-3">
         <FormError text={error} testid="sb-error" />
-        {confirm ? (
-          <div className="rounded-lg bg-brand-50 p-3 space-y-2" role="alertdialog" aria-labelledby="sb-confirm-text">
-            <p id="sb-confirm-text" className="text-sm text-slate-800">
+        {askDialog}
+        {confirm && (
+          <ConfirmDialog title={f.opens_on > todayIso() ? 'Schedule the Survey?' : 'Open the Survey?'} confirmLabel={open.isPending ? 'Opening…' : 'Open'} cancelLabel="Back"
+            busy={busy} onConfirm={() => open.mutate()} onClose={() => { if (!busy) setConfirm(false) }} testid="sb-confirm" okTestid="sb-open-yes">
+            <p>
               {f.opens_on > todayIso() ? `Schedule it to open on ${fmtDay(f.opens_on)} for ${a?.count ?? '?'} people?`
                 : `Open it now and ask ${a?.count ?? '?'} people (in the app${f.whatsapp ? ', and on WhatsApp if they opted in' : ''})?`} The questions can’t be changed after.
             </p>
-            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirm(false)} disabled={busy}>Back</button>
-              <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => open.mutate()} disabled={busy} data-testid="sb-open-yes">
-                {open.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Rocket size={15} aria-hidden="true" />} {open.isPending ? 'Opening…' : 'Open'}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:justify-end gap-2">
-            {!isNew && (
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700 sm:me-auto" onClick={() => remove.mutate()} disabled={busy || remove.isPending} data-testid="sb-delete">
-                <Trash2 size={15} aria-hidden="true" /> Delete Draft
-              </button>
-            )}
-            <button type="submit" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="sb-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Draft'}
-            </button>
-            <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => { setError(''); if (fieldsOk(true)) setConfirm(true) }} data-testid="sb-open">
-              <Rocket size={15} aria-hidden="true" /> Open the Survey…
-            </button>
-          </div>
+          </ConfirmDialog>
         )}
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:justify-end gap-2">
+          {!isNew && (
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700 sm:me-auto" onClick={async () => { if (await ask({ title: 'Delete This Draft?', text: 'The draft and its questions are removed. This cannot be undone.', confirmLabel: 'Delete', danger: true, testid: 'sb-delete-confirm' })) remove.mutate() }}
+              disabled={busy || remove.isPending} data-testid="sb-delete">
+              <Trash2 size={15} aria-hidden="true" /> Delete Draft
+            </button>
+          )}
+          <button type="submit" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="sb-save">
+            {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Draft'}
+          </button>
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => { setError(''); if (fieldsOk(true)) setConfirm(true) }} data-testid="sb-open">
+            <Rocket size={15} aria-hidden="true" /> Open the Survey…
+          </button>
+        </div>
       </div>
     </form>
   )

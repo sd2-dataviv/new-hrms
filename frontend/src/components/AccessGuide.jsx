@@ -1,8 +1,9 @@
 import {
   UserPlus, KeyRound, LayoutDashboard, ArrowRight, ArrowDown, Building2, Users, User,
-  ShieldCheck, X, Send, BadgeCheck, Wallet, CalendarDays, FileText, BarChart3, Clock,
+  ShieldCheck, Send, BadgeCheck, Wallet, CalendarDays, FileText, BarChart3, Clock,
 } from 'lucide-react'
 import { ROLES } from '../services/roles'
+import { Modal } from './salaryCommon'
 
 /* How access works, in one picture, for both portal modes (see PORTAL_MODE):
  *   hr_only   — only the HR team signs in; everyone else is a record HR manages.
@@ -123,21 +124,9 @@ function StepRow({ steps }) {
 /** Full diagram, in a dialog. */
 export function AccessGuideDialog({ onClose, hrOnly = true }) {
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] overflow-y-auto scroll-thin" role="dialog" aria-modal="true" aria-labelledby="guide-title">
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
-          <div>
-            <h2 id="guide-title" className="text-base font-semibold text-slate-900">How Sign-in Works</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
-              {hrOnly ? 'This is the HR team’s portal. Here is who gets in, and how.' : 'Who can use HR Manager, and what each person sees.'}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="p-1 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="px-6 py-6 space-y-6">
+    <Modal title="How Sign-in Works" titleId="guide-title" size="3xl" onClose={onClose}
+      subtitle={hrOnly ? 'This is the HR team’s portal. Here is who gets in, and how.' : 'Who can use HR Manager, and what each person sees.'}>
+        <div className="space-y-6 sm:p-2">
           <section>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">1 · Getting Access</p>
             <StepRow steps={hrOnly ? STEPS.hr : STEPS.all} />
@@ -216,7 +205,6 @@ export function AccessGuideDialog({ onClose, hrOnly = true }) {
             Access is checked on the server for every request, not just hidden in the screen, and HR actions are recorded in the audit log.
           </p>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

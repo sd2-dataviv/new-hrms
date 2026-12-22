@@ -11,6 +11,7 @@ import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../ser
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { Modal } from '../components/salaryCommon'
 import { useConfirm } from '../components/hiringCommon'
+import { plural } from '../services/plural'
 
 const inr = (n) => `₹${(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`  // agencies: INR for now
 const BASIS = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' }
@@ -56,7 +57,7 @@ function AgencyModal({ agency, shifts, onClose }) {
     if (agency?.is_active && !form.is_active && (agency.staff > 0 || agency.open_orders > 0)
       && !(await ask({
         title: 'Deactivate the Agency?', confirmLabel: 'Deactivate', danger: true,
-        text: `${agency.name} has ${agency.staff} active staff and ${agency.open_orders || 0} open work order(s). `
+        text: `${agency.name} has ${agency.staff} active staff and ${plural(agency.open_orders || 0, 'open work order')}. `
           + 'Deactivate it anyway? Its staff stay linked to it; close its work orders on the Contract Labour page.',
       }))) return
     save.mutate({

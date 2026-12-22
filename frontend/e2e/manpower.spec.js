@@ -150,6 +150,6 @@ test('Import Excel: a bad cell names its row and column, a good sheet fills the 
   await expect(page.getByRole('alert').filter({ hasText: 'Row 2, Apr: "inf" is not a number' }).first()).toBeVisible()
   await expect(page.getByText(/file: Row/)).toHaveCount(0)
   await input.setInputFiles(xlsx([['', '', 'Welder', ...Array(12).fill(2), '30,000', ''], ['', '', 'Helper', ...Array(12).fill(1), 18000, '']]))
-  await expect(page.getByText('2 line(s) read from the sheet')).toBeVisible()
+  await expect(page.getByText('2 lines read from the sheet')).toBeVisible()
   await expect(page.getByTestId('mp-line')).toHaveCount(2)
 })

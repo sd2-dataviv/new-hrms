@@ -30,7 +30,7 @@ test.afterAll(async () => {
 })
 
 test('payroll is paid by day; 3 late days are allowed, the 4th costs 2 hours', async ({ page, loginAs }) => {
-  await loginAs('admin', '/payroll')
+  await loginAs('admin', '/payroll?tab=one')
   await page.locator('label:has-text("Employee") + select').selectOption(String(staff.id))
   await page.locator('label:has-text("Month") + select').selectOption('4')
   await page.locator('label:has-text("Year") + input').fill('2025')

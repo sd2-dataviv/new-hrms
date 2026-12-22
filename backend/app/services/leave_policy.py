@@ -33,6 +33,12 @@ SHORT_MIN_HOURS, SHORT_MAX_HOURS = 0.5, 4.0
 
 # ─────────────────────────────────────────────────────────────── HR approval
 
+def _approvals(db: Session, employee_id: int) -> str | None:
+    from app.models.employee import Employee
+    from app.services import company_profile
+    return company_profile.answer_for(db, db.get(Employee, employee_id), "approvals") if db is not None else None
+
+
 def needs_hr(req: LeaveRequest, db: Session | None = None) -> bool:
     from sqlalchemy.orm import object_session
     lt = leave_types.get(db or object_session(req), req.leave_type)
@@ -43,6 +49,8 @@ def needs_hr(req: LeaveRequest, db: Session | None = None) -> bool:
         return True
     if req.leave_type in ("short", "wfh") or (lt is not None and lt.kind in ("short", "wfh")):
         return False                                    # the manager's approval is enough
+    if _approvals(db or object_session(req), req.employee_id) == "two":
+        return True                                     # 53: "Manager, Then HR" for every leave
     return ((req.days_requested or 0) > settings.LEAVE_HR_APPROVAL_DAYS or bool(req.is_lop)
             or (lt is not None and lt.pays_less))
 

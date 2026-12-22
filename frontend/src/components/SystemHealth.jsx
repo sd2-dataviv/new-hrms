@@ -5,6 +5,7 @@ import {
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
+import { plural } from '../services/plural'
 
 /* Go-live Stage 4: System health for HR (GET /api/health/details): the scheduled jobs' last runs,
  * server errors, the disk, the database version, the face model and the backups. Phone-first: cards, not a wide table. */
@@ -179,7 +180,7 @@ export default function SystemHealth() {
                 <span className="font-medium text-slate-900 sm:w-48 break-words">{j.name}</span>
                 <span>{j.running ? <Chip status="unknown" label="Running" /> : j.last_ok === false ? <Chip status="down" label="Failed" /> : j.last_ok ? <Chip status="ok" /> : <Chip status="unknown" />}</span>
                 <span className="text-xs text-slate-500 sm:flex-1">
-                  Last run {when(j.last_finish || j.last_start)}{j.duration_s != null ? ` · ${j.duration_s} s` : ''} · {j.runs} run(s), {j.failures} failed
+                  Last run {when(j.last_finish || j.last_start)}{j.duration_s != null ? ` · ${j.duration_s} s` : ''} · {plural(j.runs, 'run')}, {j.failures} failed
                   {j.last_error && <span className="block text-red-600 break-words">Error ({when(j.last_error_at)}): {j.last_error}</span>}
                 </span>
               </li>

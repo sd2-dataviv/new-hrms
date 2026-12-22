@@ -323,9 +323,9 @@ test('a stale edit is refused (412) instead of overwriting the other change', as
   expect(audit.changes.designation).toEqual({ from: `Turner ${TAG}`, to: `Turner2 ${TAG}` })
 })
 
-test('Create User shows field errors for <, salary over 1 crore and a joining day out of range', async ({ page, loginAs }) => {
+test('Add Employee shows field errors for <, salary over 1 crore and a joining day out of range', async ({ page, loginAs }) => {
   await loginAs('admin', '/employees')
-  await page.getByRole('button', { name: 'Create User' }).first().click()
+  await page.getByRole('button', { name: 'Add Employee' }).first().click()
   await expect(page.locator('#create-user-form')).toBeVisible()
   await expect(page.locator('#emp-name')).toHaveAttribute('maxlength', '100')
   await expect(page.locator('label[for="emp-name"]')).toHaveClass(/label-req/)
@@ -333,7 +333,7 @@ test('Create User shows field errors for <, salary over 1 crore and a joining da
   await page.locator('#emp-email').fill(`q37.form.${TAG}@company.com`)
   await page.locator('#emp-monthly-salary').fill('10000001')
   await page.locator('#emp-joined').fill('1949-12-31')
-  await page.getByRole('button', { name: 'Create User' }).last().click()
+  await page.getByRole('button', { name: 'Add Employee' }).last().click()
   await expect(page.locator('#emp-name')).toHaveAttribute('aria-invalid', 'true')
   await expect(fieldError(page, 'emp-name')).toHaveText("Can't contain < or >")
   await expect(page.locator('#emp-monthly-salary')).toHaveAttribute('aria-invalid', 'true')
@@ -344,19 +344,19 @@ test('Create User shows field errors for <, salary over 1 crore and a joining da
   expect(dbValue(`select count(*) from employees where email = 'q37.form.${TAG}@company.com'`)).toBe('0')
 })
 
-test('Create User refuses an unknown department under the field; once added under Departments it saves', async ({ page, loginAs }) => {
+test('Add Employee refuses an unknown department under the field; once added under Departments it saves', async ({ page, loginAs }) => {
   const dept = `QA37 New ${TAG}`
   await loginAs('admin', '/employees')
-  await page.getByRole('button', { name: 'Create User' }).first().click()
+  await page.getByRole('button', { name: 'Add Employee' }).first().click()
   await page.locator('#emp-name').fill(`Q37 newdept ${TAG}`)
   await page.locator('#emp-email').fill(`q37.newdept.${TAG}@company.com`)
   await page.locator('#emp-department').fill(dept)
-  await page.getByRole('button', { name: 'Create User' }).last().click()
+  await page.getByRole('button', { name: 'Add Employee' }).last().click()
   await expect(page.locator('#emp-department')).toHaveAttribute('aria-invalid', 'true')
   await expect(fieldError(page, 'emp-department')).toContainText('add it under Organisation')
   await ensureDepartment(admin, dept)
   await page.locator('#emp-department').fill(dept.toLowerCase())             // any case
-  await page.getByRole('button', { name: 'Create User' }).last().click()
+  await page.getByRole('button', { name: 'Add Employee' }).last().click()
   await expect(page.getByRole('heading', { name: 'User Created' })).toBeVisible()
   const id = Number(dbValue(`select id from employees where email = 'q37.newdept.${TAG}@company.com'`))
   P.newdept = { id }
@@ -498,7 +498,7 @@ test('deductions over half the wages are capped with a warning; a negative net p
   const logged = await admin.post('/api/attendance/log', { data: { employee_id: P.pay.id, date: '2026-07-01',
     login_time: '2026-07-01T09:00:00', logout_time: '2026-07-01T18:00:00' } })
   expect(logged.status(), await logged.text()).toBe(200)
-  await loginAs('admin', '/payroll')
+  await loginAs('admin', '/payroll?tab=one')
   await pick(page, 'pay-employee', P.pay)
   await page.locator('#pay-month').selectOption('7')
   await page.locator('#pay-year').fill('2026')

@@ -70,7 +70,7 @@ test('HR adds a joiner, makes and sends the offer', async ({ page, loginAs }) =>
   await page.getByTestId('of-preview').click()
   await expect(page.getByTestId('offer-preview-frame')).toBeVisible()
   await expect(page.frameLocator('[data-testid="offer-preview-frame"]').locator('body')).toContainText('720 per day')
-  await page.getByRole('button', { name: 'Close the preview' }).click()
+  await page.getByTestId('offer-preview').getByRole('button', { name: 'Close', exact: true }).click()
   await signForCompany(page, id)
   await page.getByTestId('of-send').click()
   await expect(page.getByTestId('offer-link')).toBeVisible()

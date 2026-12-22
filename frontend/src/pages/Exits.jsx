@@ -24,6 +24,8 @@ import EmptyState from '../components/EmptyState'
 import { checkForm, focusFirstError, isoDaysFromToday } from '../services/validate'
 import RehireForm from '../components/RehireForm'      // roadmap 21
 import EmployeePick from '../components/EmployeePick'
+import { Modal } from '../components/salaryCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
 
 /* Phase 13: exits, for HR and managers.
  *   /exits       the open exits (filters: status, kind, search); HR also: people on notice without an exit,
@@ -145,7 +147,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
           {people.isError && <LoadError compact error={people.error} onRetry={people.refetch} retrying={people.isFetching} fallback="Could not load the list of people" testId="ex-employee-load-error" />}
         </div>
         <div>
-          <label htmlFor="ex-kind" className="label label-req">Kind of exit</label>
+          <label htmlFor="ex-kind" className="label label-req">Kind of Exit</label>
           <select id="ex-kind" className="input min-h-11 sm:min-h-0" value={f.kind} onChange={set('kind')} disabled={start.isPending} {...errProps('ex-kind', errors.kind)}>
             <option value="">Choose…</option>
             {choices.map((k) => <option key={k} value={k}>{labels.kinds[k] || k}</option>)}
@@ -153,7 +155,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
           <FieldError id="ex-kind-error" text={errors.kind} />
         </div>
         <div>
-          <label htmlFor="ex-last-day" className="label label-req">Last working day</label>
+          <label htmlFor="ex-last-day" className="label label-req">Last Working Day</label>
           <input id="ex-last-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={f.last_day} onChange={set('last_day')} disabled={start.isPending}
             {...errProps('ex-last-day', errors.last_day)} />
           <FieldError id="ex-last-day-error" text={errors.last_day} />
@@ -253,7 +255,7 @@ function ExitSettings({ onClose }) {
             </div>
           </fieldset>
           <div className="max-w-xs">
-            <label htmlFor="ex-alumni-days" className="label">Alumni access (days after the last day)</label>
+            <label htmlFor="ex-alumni-days" className="label">Alumni Access (days after the last day)</label>
             <input id="ex-alumni-days" type="number" inputMode="numeric" min={0} max={1095} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
               value={alumni} disabled={save.isPending} onChange={(e) => { setAlumni(e.target.value); setErrors((er) => ({ ...er, alumni_days: undefined })) }}
               {...errProps('ex-alumni-days', errors.alumni_days)} />
@@ -510,7 +512,7 @@ export default function Exits() {
             </div>
             <div>
               {/* #ex-kind is the filter; while the start form (which has its own #ex-kind) is open, this one steps aside */}
-              <label htmlFor={kindFilterId} className="sr-only">Kind of exit</label>
+              <label htmlFor={kindFilterId} className="sr-only">Kind of Exit</label>
               <select id={kindFilterId} className="input min-h-11 sm:min-h-0" value={kind} onChange={(e) => setKind(e.target.value)}>
                 <option value="">Every kind</option>
                 {meta.kinds.map((k) => <option key={k} value={k}>{labels.kinds[k] || k}</option>)}
@@ -589,7 +591,7 @@ function AckForm({ x }) {
         <FieldError id="ex-ack-note-error" text={errors.note} />
       </div>
       <div className="max-w-xs">
-        <label htmlFor="ex-ack-day" className="label">Propose another last day <span className="font-normal text-slate-400">(optional)</span></label>
+        <label htmlFor="ex-ack-day" className="label">Propose Another Last Day <span className="font-normal text-slate-400">(optional)</span></label>
         <input id="ex-ack-day" type="date" className="input min-h-11 sm:min-h-0" min={todayIso()} value={day} disabled={ack.isPending}
           onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, proposed_last_day: undefined })) }} {...errProps('ex-ack-day', errors.proposed_last_day)} />
         <FieldError id="ex-ack-day-error" text={errors.proposed_last_day} />
@@ -664,7 +666,7 @@ function ApproveForm({ x }) {
         </p>
       </div>
       <div className="max-w-xs">
-        <label htmlFor="ex-approve-day" className="label label-req">Last working day</label>
+        <label htmlFor="ex-approve-day" className="label label-req">Last Working Day</label>
         <input id="ex-approve-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={day} disabled={approve.isPending}
           onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, last_day: undefined, shortfall: undefined })) }} {...errProps('ex-approve-day', errors.last_day)} />
         <FieldError id="ex-approve-day-error" text={errors.last_day} />
@@ -674,7 +676,7 @@ function ApproveForm({ x }) {
       <ShortfallChoice n={n} value={shortfall} onChange={(v) => { setShortfall(v); setErrors((er) => ({ ...er, shortfall: undefined })) }}
         error={errors.shortfall} prefix="ex-shortfall" disabled={approve.isPending} />
       <div className="max-w-xs">
-        <label htmlFor="ex-approve-reports-to" className="label">Their direct reports move to <span className="font-normal text-slate-400">(at the end)</span></label>
+        <label htmlFor="ex-approve-reports-to" className="label">Their Direct Reports Move To <span className="font-normal text-slate-400">(at the end)</span></label>
         <EmployeePick id="ex-approve-reports-to" value={reportsTo} onChange={(e) => setReportsTo(e.target.value)}
           placeholder={x.manager?.name ? `${x.manager.name} (their manager)` : 'Their own manager'} exclude={x.employee?.id}
           testid="ex-approve-reports-to" disabled={approve.isPending} />
@@ -704,29 +706,31 @@ function WithdrawForm({ x }) {
     onSuccess: (data) => { apply(data); setOpen(false); toast.success('Withdrawn: they stay on') },
     onError: (e) => { const text = errorText(e, 'Could not withdraw it'); setError(fieldErrors(e).note || text); toast.error(text) },
   })
-  if (!open) {
-    return (
+  return (
+    <>
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-withdraw-open" onClick={() => { setError(''); setOpen(true) }}>
         <Undo2 size={15} aria-hidden="true" /> Withdraw…
       </button>
-    )
-  }
-  return (
-    <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-2" data-testid="ex-withdraw-form" noValidate
-      onSubmit={(e) => { e.preventDefault(); setError(''); withdraw.mutate({ note: note.trim() || null }) }}>
-      <p className="text-sm text-slate-800">Withdraw {x.kind === 'resignation' ? 'the resignation' : 'this exit'}? {x.employee?.name} stays on as before; their manager and HR are told.</p>
-      <label htmlFor="ex-withdraw-note" className="label">Why <span className="font-normal text-slate-400">(optional)</span></label>
-      <input id="ex-withdraw-note" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={note} disabled={withdraw.isPending}
-        placeholder="e.g. Agreed to stay after a talk" onChange={(e) => { setNote(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}
-        {...errProps('ex-withdraw-note', error)} />
-      <FieldError id="ex-withdraw-note-error" text={error} />
-      <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep It</button>
-        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={withdraw.isPending} data-testid="ex-withdraw-confirm">
-          {withdraw.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Withdraw It
-        </button>
-      </div>
-    </form>
+      {open && (
+        <Modal title={`Withdraw ${x.kind === 'resignation' ? 'the Resignation' : 'This Exit'}?`} onClose={() => setOpen(false)}>
+          <form className="space-y-2" data-testid="ex-withdraw-form" noValidate
+            onSubmit={(e) => { e.preventDefault(); setError(''); withdraw.mutate({ note: note.trim() || null }) }}>
+            <p className="text-sm text-slate-800">Withdraw {x.kind === 'resignation' ? 'the resignation' : 'this exit'}? {x.employee?.name} stays on as before; their manager and HR are told.</p>
+            <label htmlFor="ex-withdraw-note" className="label">Why <span className="font-normal text-slate-400">(optional)</span></label>
+            <input id="ex-withdraw-note" className="input min-h-11 sm:min-h-0" maxLength={300} value={note} disabled={withdraw.isPending}
+              placeholder="e.g. Agreed to stay after a talk" onChange={(e) => { setNote(e.target.value); setError('') }}
+              {...errProps('ex-withdraw-note', error)} />
+            <FieldError id="ex-withdraw-note-error" text={error} />
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Keep It</button>
+              <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={withdraw.isPending} data-testid="ex-withdraw-confirm">
+                {withdraw.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Withdraw It
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -741,15 +745,14 @@ function CancelExitForm({ x }) {
     onSuccess: (data) => { apply(data); setOpen(false); toast.success('Exit cancelled: they stay') },
     onError: (e) => { const text = errorText(e, 'Could not cancel it'); setError(fieldErrors(e).reason || text); toast.error(text) },
   })
-  if (!open) {
-    return (
+  return (
+    <>
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-cancel-open" onClick={() => { setError(''); setOpen(true) }}>
         <Undo2 size={15} aria-hidden="true" /> Cancel Exit…
       </button>
-    )
-  }
-  return (
-    <form className="rounded-lg border border-slate-300 bg-slate-50 p-3 space-y-2" data-testid="ex-cancel-form" noValidate
+      {open && (
+        <Modal title="Cancel the Exit?" onClose={() => { if (!cancel.isPending) setOpen(false) }}>
+    <form className="space-y-2" data-testid="ex-cancel-form" noValidate
       onSubmit={(e) => {
         e.preventDefault()
         // CancelIn: reason 3 to 300 characters
@@ -760,16 +763,19 @@ function CancelExitForm({ x }) {
       }}>
       <p className="text-sm text-slate-700">They stay: the last working day is removed and the clearance tasks are closed.</p>
       <label htmlFor="ex-cancel-reason" className="label label-req">Why</label>
-      <input id="ex-cancel-reason" className="input min-h-11 sm:min-h-0" maxLength={300} autoFocus value={reason} disabled={cancel.isPending}
+      <input id="ex-cancel-reason" className="input min-h-11 sm:min-h-0" maxLength={300} value={reason} disabled={cancel.isPending}
         onChange={(e) => { setReason(e.target.value); setError('') }} placeholder="e.g. Accepted the counter-offer" {...errProps('ex-cancel-reason', error)} />
       <FieldError id="ex-cancel-reason-error" text={error} />
-      <div className="flex flex-col sm:flex-row gap-2 sm:justify-end">
+      <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end pt-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} disabled={cancel.isPending}>Keep the Exit</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={cancel.isPending} data-testid="ex-cancel-confirm">
           {cancel.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} Cancel the Exit
         </button>
       </div>
     </form>
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -787,13 +793,11 @@ function LastDayForm({ x }) {
     onSuccess: (data) => { apply(data); setOpen(false); toast.success(`Last day moved to ${fmtDay(data?.last_day || day)}; the clearance moved with it`) },
     onError: (e) => { const r = splitErrors(e, ['last_day', 'shortfall'], 'Could not change the last day'); setErrors(r.fields); setError(r.text); toast.error(r.toast); focusFirstError() },
   })
-  if (!open) {
-    return (
-      <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-lastday-open" onClick={() => setOpen(true)}>
-        <Pencil size={15} aria-hidden="true" /> Change the Last Day
-      </button>
-    )
-  }
+  const opener = (
+    <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="ex-lastday-open" onClick={() => setOpen(true)}>
+      <Pencil size={15} aria-hidden="true" /> Change the Last Day
+    </button>
+  )
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm({ last_day: day }, { last_day: lastDayRule() })
@@ -804,10 +808,13 @@ function LastDayForm({ x }) {
     save.mutate({ last_day: day, shortfall: n ? shortfall : null })
   }
   return (
-    <form className="rounded-lg border border-slate-200 p-3 space-y-3" onSubmit={submit} noValidate data-testid="ex-lastday-form">
+    <>
+      {opener}
+      {open && <Modal title="Change the Last Day" subtitle={x.employee?.name} onClose={() => setOpen(false)}>
+    <form className="space-y-3" onSubmit={submit} noValidate data-testid="ex-lastday-form">
       <div className="max-w-xs">
-        <label htmlFor="ex-new-day" className="label label-req">New last working day</label>
-        <input id="ex-new-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={day} autoFocus disabled={save.isPending}
+        <label htmlFor="ex-new-day" className="label label-req">New Last Working Day</label>
+        <input id="ex-new-day" type="date" className="input min-h-11 sm:min-h-0" min={isoDaysFromToday(-61)} value={day} disabled={save.isPending}
           onChange={(e) => { setDay(e.target.value); setErrors((er) => ({ ...er, last_day: undefined, shortfall: undefined })) }} {...errProps('ex-new-day', errors.last_day)} />
         <FieldError id="ex-new-day-error" text={errors.last_day} />
         <p className="text-xs text-slate-400 mt-1">Open clearance tasks move with it.</p>
@@ -815,13 +822,15 @@ function LastDayForm({ x }) {
       <ShortfallChoice n={n} value={shortfall} onChange={(v) => { setShortfall(v); setErrors((er) => ({ ...er, shortfall: undefined })) }}
         error={errors.shortfall} prefix="ex-new-shortfall" disabled={save.isPending} />
       <FormError text={error} testid="ex-lastday-error" />
-      <div className="flex flex-col-reverse sm:flex-row gap-2">
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)}>Cancel</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending || day === x.last_day} data-testid="ex-lastday-submit">
           {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CalendarDays size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Last Day'}
         </button>
       </div>
     </form>
+      </Modal>}
+    </>
   )
 }
 
@@ -834,28 +843,19 @@ function EndAccess({ x }) {
     onSuccess: (data) => { apply(data); setOpen(false); toast.success(`${x.employee?.name || 'Their'} access ended`) },
     onError: (e) => { const text = errorText(e, 'Could not end their access'); setError(text); toast.error(text) },
   })
-  if (!open) {
-    return (
-      <div className="space-y-1">
-        <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" data-testid="ex-end-access" onClick={() => { setError(''); setOpen(true) }}>
-          <Power size={15} aria-hidden="true" /> End Access Now…
-        </button>
-        <p className="text-xs text-slate-400">Otherwise it ends by itself at the end of the last day{x.last_day ? ` (${fmtDay(x.last_day)})` : ''}.</p>
-      </div>
-    )
-  }
   return (
-    <div className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" role="alertdialog" aria-labelledby="ex-end-title" aria-describedby="ex-end-text" data-testid="ex-end-access-confirm">
-      <p id="ex-end-title" className="text-sm font-semibold text-red-800">End {x.employee?.name}'s access now?</p>
-      <p id="ex-end-text" className="text-sm text-slate-700">Login off, face recognition off, punches refused; they keep read-only alumni access to payslips and letters for 12 months.</p>
-      <FormError text={error} testid="ex-end-access-error" />
-      <div className="flex flex-col-reverse sm:flex-row gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen(false)} autoFocus>Cancel</button>
-        <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={end.isPending}
-          onClick={() => end.mutate()} data-testid="ex-end-access-yes">
-          {end.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Power size={15} aria-hidden="true" />} End Access Now
-        </button>
-      </div>
+    <div className="space-y-1">
+      <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 justify-center" data-testid="ex-end-access" onClick={() => { setError(''); setOpen(true) }}>
+        <Power size={15} aria-hidden="true" /> End Access Now…
+      </button>
+      <p className="text-xs text-slate-400">Otherwise it ends by itself at the end of the last day{x.last_day ? ` (${fmtDay(x.last_day)})` : ''}.</p>
+      {open && (
+        <ConfirmDialog title={x.employee?.name ? `End ${x.employee.name}'s Access Now?` : 'End Their Access Now?'} confirmLabel="End Access Now" danger busy={end.isPending}
+          onConfirm={() => end.mutate()} onClose={() => setOpen(false)} testid="ex-end-access-confirm" okTestid="ex-end-access-yes">
+          <p>Login off, face recognition off, punches refused; they keep read-only alumni access to payslips and letters for 12 months.</p>
+          <FormError text={error} testid="ex-end-access-error" />
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

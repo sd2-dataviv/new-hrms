@@ -11,6 +11,7 @@ import { splitErrors, FormError } from '../../components/expenseCommon'
 import { usePeople, todayIso } from '../../components/journeyCommon'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard, isoDaysFromToday } from '../../services/validate'
 import { Badge, Field, PeoplePicker, MODES, EMPLOYMENT, PER, money, useSites, useShifts, useLookups, numOrNull, idOrNull, cap } from '../../components/hiringCommon'
+import { plural } from '../../services/plural'
 
 export const IV_STATUS = { scheduled: ['Scheduled', 'blue'], done: ['Done', 'green'], no_show: ['No-show', 'amber'], cancelled: ['Cancelled', 'slate'] }
 export const RESULTS = { pass: ['Pass', 'green'], fail: ['Fail', 'red'], hold: ['Hold', 'amber'] }
@@ -239,7 +240,7 @@ export function RescheduleDialog({ iv, onClose }) {
   return (
     <Modal title={`Reschedule: ${iv.applicant?.name}`} titleId="resched-title" onClose={close} testid="reschedule-dialog">
       <form className="space-y-3" noValidate onSubmit={submit}>
-        <p className="text-sm text-slate-600">{iv.round_name}, now <b>{iv.label}</b> <span className="text-slate-400">({iv.timezone})</span>{iv.reschedules ? ` · moved ${iv.reschedules} time(s)` : ''}</p>
+        <p className="text-sm text-slate-600">{iv.round_name}, now <b>{iv.label}</b> <span className="text-slate-400">({iv.timezone})</span>{iv.reschedules ? ` · moved ${plural(iv.reschedules, 'time')}` : ''}</p>
         <WaySwitch name="resched-way" value={v.way} onChange={(w) => set({ way: w })} />
         {v.way === 'slot' ? (
           <SlotPick id="rs-slot" vacancyId={iv.vacancy?.id} roundNo={iv.round_no} value={v.slot_id} exclude={iv.slot_id} onChange={(id) => set({ slot_id: id })} error={errs.slot_id} />

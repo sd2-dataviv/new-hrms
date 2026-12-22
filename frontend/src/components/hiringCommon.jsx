@@ -1,7 +1,7 @@
 /* Roadmap 29 B–C: shared bits of the Hiring area (labels, badges, lookups, the questions / skills / rounds editors). */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle, Inbox } from 'lucide-react'
+import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle, Inbox, Loader2 } from 'lucide-react'
 import api from '../services/api'
 import { FieldError, errProps, errAt, usePeople } from './journeyCommon'
 import { Modal } from './salaryCommon'
@@ -127,16 +127,17 @@ export function Field({ id, label, hint, error, children, className = '', requir
   )
 }
 
-export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, busy = false, onConfirm, onClose, testid }) {
+export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, busy = false, onConfirm, onClose, testid, okTestid, cancelTestid }) {
   return (
     <Modal title={title} onClose={onClose} testid={testid}>
       <div className="space-y-4">
         <div className="text-sm text-slate-700 space-y-2 [overflow-wrap:anywhere]">{children}</div>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={onClose}
-            data-testid={testid ? `${testid}-cancel` : undefined}>{cancelLabel}</button>
+            data-testid={cancelTestid || (testid ? `${testid}-cancel` : undefined)}>{cancelLabel}</button>
           <button type="button" className={danger ? 'btn bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500/30' : 'btn-primary'}
-            onClick={onConfirm} disabled={busy} data-testid={testid ? `${testid}-ok` : undefined}>{confirmLabel}</button>
+            onClick={onConfirm} disabled={busy} data-testid={okTestid || (testid ? `${testid}-ok` : undefined)}>
+            {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}{confirmLabel}</button>
         </div>
       </div>
     </Modal>

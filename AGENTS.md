@@ -36,38 +36,48 @@ Put the `code in this folder:` value from `status` at the top of every report. A
 
 Demo sign-ins on 5215: `admin@company.com` / `admin123`, `alice@company.com`, `bob@company.com`, `carol@company.com` / `employee123`.
 
-## What Changed Since Your Retest Of 18 December
+## What Changed Since Your Round Of 21 December
 
-Commit `4f33b41` (branch `hrms-49-52`); details in `docs/ENTERPRISE_HRMS_ROADMAP.md` §49 to §52. 5215 already runs it
-(check with `status`). Test these first:
+Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups (branch `hrms-49-52`); details in
+`docs/ENTERPRISE_HRMS_ROADMAP.md` §53. Run `bash scripts/tester_stack.sh status` first; 5215 should be `CURRENT`.
 
-- **AI panel on pages (§52).** A sparkle icon in the top bar, before the bell, on 17 pages (Dashboard, Inbox,
-  Payroll, Tax, Leaves, Attendance, Timesheets, Expenses, HR Policies, Help Desk, Performance, Hiring, Employees,
-  Analytics, Reports, Compliance, Exits). Nothing else of the AI may show on a page. Alt+A opens it.
-  - Beside the page from 1280 px, a drawer from 640 px, a sheet above the tab bar on a phone. The window must never
-    scroll.
-  - "On: <page>" line with ×, three questions per page by who asks (employee, manager in Manage, HR in Manage),
-    New Chat, Open Full Chat, Esc.
-  - The chat stays while moving between pages.
-  - An employee profile, the payroll month and an opened policy are sent with the question.
-- **Who may use the AI.** Employees and managers too, each within their own access. HR can keep it to HR in
-  AI Settings → Chat Features → AI Help For Everyone. Off: no icon, no menu item, every `/api/llm/*` route 403.
-  - Try hard to read what you must not: another person's salary, leave or payslip as alice, bob or carol; a record
-    id typed by hand; an attached file with instructions in it.
-  - `GET /api/ai/model` must not give a non-HR person the model's name or the server's address.
-- **AI Assistant page (§51).** Saved chats (list, search, rename, delete, `?c=<id>`). Files: PDF, Word, Excel, CSV,
-  text and photos, 8 MB, 3 a message. Voice typing. "Open <Page>" buttons under answers.
-  - A change shows an Approve card that names the record ("Policy: Leave Carry Forward (id 2)"); it must never
-    name a record the person did not mean.
-- **Sidebar (§50).** My Space and Manage; the menu by kind of company (set by the root user); the Calm Light look;
-  the scroll fix on every page.
-- **Face models (§49).** Devices → Face Models, one list with one default; live cameras on Face Attendance.
-- **Malware scan (§49 A6).** On 5195 only; 5215 has no scanner, so there a file is accepted unscanned.
+- **Company setup checklist (§53), System Console `/system` → Companies.** The root answers a checklist per company:
+  8 starting points (Small Office, Office or Firm, IT or Startup, Factory in India, Gulf Company, Retail or Shops,
+  Construction or Project Sites, All Features), then Company, Country & Rules (India only), Work & Attendance, Pay,
+  People, Languages & Sign-in, AI, Review.
+  - Review shows the pages per role and the three menus, what is hidden ("data stays"), single-module switches.
+  - After Save the HR app's menus and command palette follow: hidden modules leave the menu only (their API stays
+    with its own rights). Check each role on a small and a big preset, and that switching back brings pages back.
+  - A signed-in person's language menu offers only the company's languages (English always). A new employee gets
+    the setup's "Language for New People".
+  - A new Payroll answer sets the company's salary mode once; a mode changed later in Edit Company stays.
+  - Only the root may read or change a setup (`/api/system/companies/{id}/profile*`); every save is in Audit as
+    `company_setup_saved` with before and after.
+  - Companies list: "Complete Setup" or the preset name; turning a company, site, Admin or root off now asks first.
+- **App UI fixes (UI audit of 21 December, `docs/UI_AUDIT_2026-12-21.md`).**
+  - One shared tab row on 47 pages (arrow keys, Home/End, mirrored in Arabic/Urdu, 44 px on phones).
+  - Dialogs: Tab stays inside, Esc closes only the top one, focus comes back; browser confirm boxes are now
+    in-page dialogs (only "Close without saving?" stays a browser box).
+  - Bell and Inbox tap areas; HR Attendance shows the day's register first, 100 rows a page; Leaves heading and
+    leave bars; `/integrations` empty state.
+  - Employees: "Create User" is now **Add Employee**. Payroll opens on **Run Payroll** for HR (`?tab=one` is the
+    one-person form).
 
-The AI answers from a small model (qwen2.5:7b): a slip in wording is a model note, not a finding; a wrong record, a
-leak or a made-up page is a finding. Known and not to report again: the translations of the new texts have no
-native review; thumbs on a reopened answer do not show the old rating; flaky `contractors_reports` (download wait)
-and `face_models` ("Skip All").
+- **Also new (22 December, afternoon; roadmap §54).**
+  - HR's **Company Setup** checklist: `/setup-checklist` (Settings -> Company Setup) and a card on the HR Dashboard.
+    Items follow the company's setup; items done by the data tick themselves; Mark as Done / Undo for the rest;
+    Hide on the card, "Show on Dashboard" on the page. Attendance opens its dialogs from `?open=holidays|locations`.
+  - The setup answers now act. AI "off"/"hr" closes the assistant (for all / for non-HR). Approvals "none": leave
+    goes straight to HR; "two": every leave goes manager then HR (short leave and WFH stay with the manager).
+    Sign-in ways: a way the company did not choose is refused for employees (HR keeps every way), but only when a
+    chosen way really works (codes on, an SSO provider active).
+  - More dialogs on the shared Modal, 44 px icon buttons on phones, plurals instead of "(s)", HR Policies as a list,
+    Report Builder grouped by area, Employees as cards on phones, Survey "Delete Draft" asks first.
+  - Employee pages now in 10 languages: My Assets, Directory, Org Chart, Feed, Leaving the Company, Inbox, My Tax,
+    Expenses (claim), Journeys. Badges from shared parts and labels the server sends are still English (known).
+
+Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
+`contractors_reports` (download wait). The System Console stays English-only.
 
 Still not done: `/system` behind Cloudflare Access (the owner's step), refresh token in a cookie.
 

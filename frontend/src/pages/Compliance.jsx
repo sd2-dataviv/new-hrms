@@ -19,6 +19,7 @@ import StatutoryDues from '../components/StatutoryDues'
 import StatutoryRates from '../components/StatutoryRates'
 import EmployeePick from '../components/EmployeePick'
 import Tabs from '../components/Tabs'
+import { plural } from '../services/plural'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
@@ -135,7 +136,7 @@ function LeaveDecision({ s, line, onDone }) {
   const set = (k, v) => { setF({ ...f, [k]: v }); setErrs({ ...errs, [k]: undefined, form: undefined }) }
   return (
     <form onSubmit={go} noValidate className="basis-full rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3 text-sm" data-testid={id}>
-      <p className="text-amber-900"><strong>{line.days} day(s)</strong> of leave were taken beyond what was earned, worth {money(line.worth, s.currency)}. Decide what happens before approving.</p>
+      <p className="text-amber-900"><strong>{plural(line.days, 'day')}</strong> of leave were taken beyond what was earned, worth {money(line.worth, s.currency)}. Decide what happens before approving.</p>
       <div>
         <label className="label label-req" htmlFor={`${id}-choice`}>What Happens</label>
         <select id={`${id}-choice`} className="input sm:w-auto" value={f.choice} onChange={(e) => set('choice', e.target.value)} {...invalidProps(`${id}-choice`, errs.choice)}>
@@ -297,7 +298,7 @@ function Files() {
   const isLoading = !data
   const failed = all.error || scoped.error
   const files = [
-    ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && `${data.pf.in_file} member(s)`, { id: 'pf-left', what: 'UAN', file: 'pf_ecr', people: data?.pf.missing_uan || [] }],
+    ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && plural(data.pf.in_file, 'member'), { id: 'pf-left', what: 'UAN', file: 'pf_ecr', people: data?.pf.missing_uan || [] }],
     ['ESIC contribution', `/api/compliance/esic.xlsx?${q}`, data && `${data.esi.in_file} IP(s)`, { id: 'esi-left', what: 'ESIC IP number', file: 'esic', people: data?.esi.missing_ip || [] }],
     ['Bank NEFT file', `/api/compliance/bank-file.csv?${q}`, data && `${data.bank.in_file} · ${money(data.bank.amount, 'INR')}`],
     ['Cash register', `/api/compliance/cash-register.xlsx?${q}`, data && `${data.cash.count} · ${money(data.cash.amount, 'INR')}`],
@@ -331,7 +332,7 @@ function Files() {
         </div>
         {data.drafts > 0 && (
           <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800 flex gap-1" data-testid="files-drafts">
-            <AlertTriangle size={14} className="mt-0.5 shrink-0" />{data.drafts} payroll record(s) for this month are still drafts and are not in these files. Finalise them on Payroll → Run payroll.</p>
+            <AlertTriangle size={14} className="mt-0.5 shrink-0" />{plural(data.drafts, 'payroll record')} for this month {data.drafts === 1 ? 'is still a draft and is' : 'are still drafts and are'} not in these files. Finalise them on Payroll → Run payroll.</p>
         )}
         {missing.length > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 space-y-0.5" data-testid="files-missing">
@@ -379,13 +380,13 @@ function GulfFiles({ ym }) {
         return (
           <div key={e.entity_id} className="card p-4 space-y-2" data-testid={`gulf-entity-${e.entity_id}`}>
             <div className="flex flex-wrap items-center gap-3">
-              <p className="flex-1 min-w-0 font-medium text-slate-900 [overflow-wrap:anywhere]">{e.entity} <span className="text-xs text-slate-400">{e.payroll_records} payroll record(s) · net {money(e.net, e.currency)}
+              <p className="flex-1 min-w-0 font-medium text-slate-900 [overflow-wrap:anywhere]">{e.entity} <span className="text-xs text-slate-400">{plural(e.payroll_records, 'payroll record')} · net {money(e.net, e.currency)}
                 {e.social_employer ? ` · social insurance ${money(e.social_employee + e.social_employer, e.currency)}` : ''}</span></p>
               {files.map(([label, path]) => (
                 <button key={label} className="btn-secondary text-xs" aria-label={`Download ${label} for ${e.entity}`} onClick={() => saveBlob(path)}><Download size={14} /> {label}</button>
               ))}
             </div>
-            {e.drafts > 0 && <p className="text-xs text-blue-700">{e.drafts} still draft(s), not in the files: finalise them on Payroll → Run payroll.</p>}
+            {e.drafts > 0 && <p className="text-xs text-blue-700">{e.drafts} still {e.drafts === 1 ? 'a draft' : 'drafts'}, not in the files: finalise them on Payroll → Run payroll.</p>}
             {e.setup_missing.length > 0 && <p className="text-xs text-red-600 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />Set the {e.setup_missing.join(' and ')} on Organisation → {e.entity} → Country rules.</p>}
             {e.missing.length > 0 && <p className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
               {e.missing.length} left out (no ID no., IBAN{['uae', 'qatar', 'oman'].includes(e.pack) ? ' or bank code' : ''}): {e.missing.slice(0, 3).map((m) => m.name).join(', ')}{e.missing.length > 3 ? ` and ${e.missing.length - 3} more` : ''}</p>}
@@ -835,7 +836,7 @@ function Settlement() {
               <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/settlements/${s.id}.xlsx`)}><Download size={13} /> Excel</button>
               {s.status === 'draft' && <button className="btn-primary text-xs" aria-label={`Approve full and final of ${s.employee_name}`} disabled={!!waiting || approve.isPending} onClick={() => approve.mutate(s.id)}><Check size={13} /> Approve</button>}
               {waiting && <LeaveDecision s={s} line={over} onDone={() => qc.invalidateQueries({ queryKey: ['settlements'] })} />}
-              {s.leave_decision && <p className="basis-full text-xs text-slate-500 [overflow-wrap:anywhere]">Extra leave of {s.leave_decision.days} day(s): {LEAVE_CHOICES.find(([v]) => v === s.leave_decision.choice)?.[1]}. {s.leave_decision.reason} ({s.leave_decision.by_name})</p>}
+              {s.leave_decision && <p className="basis-full text-xs text-slate-500 [overflow-wrap:anywhere]">Extra leave of {plural(s.leave_decision.days, 'day')}: {LEAVE_CHOICES.find(([v]) => v === s.leave_decision.choice)?.[1]}. {s.leave_decision.reason} ({s.leave_decision.by_name})</p>}
             </div>
           )})}
         </div>

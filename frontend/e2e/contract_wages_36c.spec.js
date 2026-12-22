@@ -92,7 +92,7 @@ test("a month's wage check from attendance lists each worker's findings", async 
   await expect(panel).toContainText(`${AGENCY} at ${site.name}`)
   await expect(page.getByTestId('cw-not-run')).toBeVisible()
   await page.getByTestId('cw-run').click()
-  await expect(page.getByTestId('cw-summary')).toContainText('2 worker(s)')
+  await expect(page.getByTestId('cw-summary')).toContainText('2 workers')
   const ravi = page.getByTestId(`cw-worker-${ws.ravi.id}`)
   await expect(ravi).toContainText('Below the Minimum Wage')                    // 400 a day; Maharashtra unskilled ~544
   await expect(ravi).toContainText('Overtime Below Double Rate')
@@ -126,7 +126,7 @@ test('the ECR and ESI list are matched with who punched: a missing worker and wa
 
 test("the contractor's Excel sheet: good rows saved, a bad row listed with its column", async ({ page, loginAs }) => {
   await loginAs('admin', panelUrl())
-  await expect(page.getByTestId('cw-summary')).toContainText('2 worker(s)')
+  await expect(page.getByTestId('cw-summary')).toContainText('2 workers')
   const book = writeXlsx([SHEET,
     [ws.ravi.employee_code, 'Ravi', 3, 1800, 0, 0, 0, 1800, 600, 'day'],
     ['NOPE-ZZZ', 'Nobody', 3, 1800, 0, 0, 0, 1800, null, null],
@@ -136,7 +136,7 @@ test("the contractor's Excel sheet: good rows saved, a bad row listed with its c
   await expect(errors).toContainText('Rows Not Read (2)')
   await expect(errors).toContainText('Row 3 (Employee code): No worker of')
   await expect(errors).toContainText('Row 4 (Days worked): Days worked: 0 to 31')
-  await expect(page.getByTestId('cw-summary')).toContainText('1 worker(s), 0 with findings')
+  await expect(page.getByTestId('cw-summary')).toContainText('1 worker, 0 with findings')
   await expect(page.getByTestId(`cw-worker-${ws.ravi.id}`)).toContainText('OK')
   await expect(page.getByTestId('cw-panel')).toContainText('From contractor.xlsx')
   await page.getByTestId('cw-upload-file').setInputFiles({ name: 'notes.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('not a workbook') })

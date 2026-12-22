@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Settings2, BarChart3, Grid3x3, Rocket, Loader2, Download, Send, AlertTriangle, Users, Save, CheckCircle2, Lock, Scale,
-  ChevronRight, X, Trash2,
+  ChevronRight, Trash2,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -17,6 +17,8 @@ import {
   BackLink, CycleStatus, FormStatus, RatingBadge, POTENTIAL_LABEL, labelOf, usePerfRefresh, focusFirst, downloadFile,
 } from '../components/performanceCommon'
 import Tabs from '../components/Tabs'
+import { ConfirmDialog } from '../components/hiringCommon'
+import { plural } from '../services/plural'
 
 /* Phase 15 B: one review cycle.
  *   Setup        (draft) who is in it: entity / site / department / shop floor or staff, joined on or before a day;
@@ -164,12 +166,12 @@ function Setup({ c }) {
               </select>
             </div>
             <div>
-              <label htmlFor="cy-joined_before" className="label">Joined on or before</label>
+              <label htmlFor="cy-joined_before" className="label">Joined On or Before</label>
               <input id="cy-joined_before" type="date" className="input min-h-11 sm:min-h-0" value={f.joined_before} onChange={set('joined_before')} {...errProps('cy-joined_before', errors.joined_before)} />
               <FieldError id="cy-joined_before-error" text={errors.joined_before} />
             </div>
             <div>
-              <label htmlFor="cy-min_tenure_days" className="label">Minimum tenure (days)</label>
+              <label htmlFor="cy-min_tenure_days" className="label">Minimum Tenure (days)</label>
               <input id="cy-min_tenure_days" type="number" min={0} max={3650} step={1} inputMode="numeric" className="input min-h-11 sm:min-h-0"
                 value={f.min_tenure_days} onChange={set('min_tenure_days')} {...errProps('cy-min_tenure_days', errors.min_tenure_days)} />
               <FieldError id="cy-min_tenure_days-error" text={errors.min_tenure_days} />
@@ -181,19 +183,17 @@ function Setup({ c }) {
         )}
         <FormError text={error} testid="cy-setup-error" />
         <div className="flex flex-wrap justify-end gap-2">
-          {draft && (deleting ? (
-            <div className="flex flex-wrap items-center gap-2 me-auto" role="alertdialog" aria-labelledby="cy-delete-text">
-              <p id="cy-delete-text" className="text-sm text-slate-800">Delete this draft cycle?</p>
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setDeleting(false)} disabled={remove.isPending}>Back</button>
-              <button type="button" className="btn bg-red-600 text-white hover:bg-red-700 min-h-11 sm:min-h-0" onClick={() => remove.mutate()} disabled={remove.isPending} data-testid="cy-delete-yes">
-                {remove.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Delete
-              </button>
-            </div>
-          ) : (
+          {draft && (
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 me-auto text-red-700" onClick={() => setDeleting(true)} data-testid="cy-delete">
               <Trash2 size={15} aria-hidden="true" /> Delete Draft
             </button>
-          ))}
+          )}
+          {draft && deleting && (
+            <ConfirmDialog title="Delete This Draft Cycle?" confirmLabel="Delete" cancelLabel="Back" danger busy={remove.isPending}
+              onConfirm={() => remove.mutate()} onClose={() => { if (!remove.isPending) setDeleting(false) }} testid="cy-delete-confirm" okTestid="cy-delete-yes">
+              <p>The draft and its settings are removed. Nobody has been told about it yet.</p>
+            </ConfirmDialog>
+          )}
           <button type="submit" className="btn-secondary min-h-11 sm:min-h-0 w-full sm:w-auto" disabled={save.isPending} data-testid="cy-save">
             {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
           </button>
@@ -221,20 +221,14 @@ function Setup({ c }) {
                   </ul>
                 </details>
               )}
-              {confirm ? (
-                <div className="rounded-lg bg-brand-50 p-3 space-y-2" role="alertdialog" aria-labelledby="cy-confirm-text">
-                  <p id="cy-confirm-text" className="text-sm text-slate-800">Make {p.count} forms and tell everyone (in the app, and on WhatsApp if they said yes)? This can't be undone.</p>
-                  <div className="flex flex-wrap sm:justify-end gap-2">
-                    <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirm(false)} disabled={launch.isPending}>Back</button>
-                    <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => launch.mutate()} disabled={launch.isPending} data-testid="cy-launch-yes">
-                      {launch.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Rocket size={15} aria-hidden="true" />} {launch.isPending ? 'Launching…' : 'Launch'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => setConfirm(true)} disabled={!p.count} data-testid="cy-launch">
-                  <Rocket size={15} aria-hidden="true" /> Launch for {p.count} {p.count === 1 ? 'person' : 'people'}
-                </button>
+              <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto" onClick={() => setConfirm(true)} disabled={!p.count} data-testid="cy-launch">
+                <Rocket size={15} aria-hidden="true" /> Launch for {plural(p.count, 'person', 'people')}
+              </button>
+              {confirm && (
+                <ConfirmDialog title="Launch the Cycle?" confirmLabel={launch.isPending ? 'Launching…' : 'Launch'} cancelLabel="Back" busy={launch.isPending}
+                  onConfirm={() => launch.mutate()} onClose={() => { if (!launch.isPending) setConfirm(false) }} testid="cy-launch-confirm" okTestid="cy-launch-yes">
+                  <p>Make {plural(p.count, 'form')} and tell everyone (in the app, and on WhatsApp if they said yes)? This can't be undone.</p>
+                </ConfirmDialog>
               )}
             </>
           )}
@@ -280,7 +274,7 @@ function Progress({ c }) {
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 flex-1 sm:flex-none" onClick={exportIt} disabled={busy} data-testid="cy-export">
           {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Excel Report
         </button>
-        {['open', 'calibration'].includes(c.status) && !releasing && (
+        {['open', 'calibration'].includes(c.status) && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 flex-1 sm:flex-none" onClick={() => setReleasing(true)} data-testid="cy-release">
             <Send size={15} aria-hidden="true" /> Release Ratings
           </button>
@@ -292,18 +286,12 @@ function Progress({ c }) {
         )}
       </div>
       {releasing && (
-        <div className="card p-4 space-y-2 border-brand-200" role="alertdialog" aria-labelledby="cy-release-text" data-testid="cy-release-confirm">
-          <p id="cy-release-text" className="text-sm text-slate-800">
-            Each person then sees their final rating and their manager's comments, and is asked to acknowledge it.
-            {notDone > 0 && <strong className="block mt-1 text-amber-800"><AlertTriangle size={13} className="inline -mt-0.5 me-1" aria-hidden="true" />{notDone} review{notDone === 1 ? ' is' : 's are'} not finished: they would be left out.</strong>}
-          </p>
-          <div className="flex flex-wrap sm:justify-end gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setReleasing(false)} disabled={release.isPending}><X size={15} aria-hidden="true" /> Back</button>
-            <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => release.mutate(notDone > 0)} disabled={release.isPending} data-testid="cy-release-yes">
-              {release.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {release.isPending ? 'Releasing…' : notDone > 0 ? 'Release Without Them' : 'Release'}
-            </button>
-          </div>
-        </div>
+        <ConfirmDialog title="Release Ratings?" confirmLabel={release.isPending ? 'Releasing…' : notDone > 0 ? 'Release Without Them' : 'Release'} cancelLabel="Back"
+          busy={release.isPending} onConfirm={() => release.mutate(notDone > 0)} onClose={() => { if (!release.isPending) setReleasing(false) }}
+          testid="cy-release-confirm" okTestid="cy-release-yes">
+          <p>Each person then sees their final rating and their manager's comments, and is asked to acknowledge it.</p>
+          {notDone > 0 && <p className="font-semibold text-amber-800"><AlertTriangle size={13} className="inline -mt-0.5 me-1" aria-hidden="true" />{notDone} review{notDone === 1 ? ' is' : 's are'} not finished: they would be left out.</p>}
+        </ConfirmDialog>
       )}
       {(c.by_department || []).length > 0 && (
         <section className="card p-4" aria-labelledby="cy-dept-title">

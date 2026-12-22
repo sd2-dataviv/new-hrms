@@ -95,7 +95,7 @@ test('workers: the search box finds a worker by name, code, Aadhaar last 4 and U
   await expect.poll(() => urlParam(page, 'q')).toBe(`Ravi ${TAG}`)
   await expect(row('ravi')).toBeVisible()
   await expect(row('sunil')).toHaveCount(0)
-  await expect(page.getByTestId('cl-worker-count')).toContainText('1 contract worker(s) match')
+  await expect(page.getByTestId('cl-worker-count')).toContainText('1 contract worker matches')
   await page.reload()
   await expect(page.getByTestId('cl-search-workers')).toHaveValue(`Ravi ${TAG}`)
   await expect(row('ravi')).toBeVisible()

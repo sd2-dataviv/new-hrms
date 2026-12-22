@@ -18,6 +18,7 @@ import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../ser
 import { FormError, blobError, splitErrors } from './expenseCommon'
 import { dateText, downloadFile } from './taxCommon'
 import Tabs from './Tabs'
+import { plural } from '../services/plural'
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const SHORT = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'short' }))
@@ -721,7 +722,7 @@ function Quarter() {
                 ))}
             </tbody>
           </table>
-          <p className="px-3 py-2 text-xs text-slate-500 border-t border-slate-100">{q.data.people.length} payslip line(s) with TDS {inr(q.data.tds_people)} · challans {inr(q.data.tds_challans)}</p>
+          <p className="px-3 py-2 text-xs text-slate-500 border-t border-slate-100">{plural(q.data.people.length, 'payslip line')} with TDS {inr(q.data.tds_people)} · challans {inr(q.data.tds_challans)}</p>
         </div>
       </>)}
       <DeductorCard openSignal={openSignal} notice={deductorNotice} onSaved={() => setDeductorNotice('')} />

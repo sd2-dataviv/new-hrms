@@ -606,7 +606,7 @@ function UploadSheet({ run, onChanged }) {
       <FormError text={error} testid="offcycle-upload-error" />
       {result && (
         <p className="text-sm text-slate-700 flex items-center gap-1.5" data-testid="offcycle-upload-result">
-          <CheckCircle2 size={15} className="text-green-600" aria-hidden="true" /> Added <strong>{result.added}</strong>{result.errors?.length ? <>, <strong>{result.errors.length}</strong> row(s) not added</> : ''}
+          <CheckCircle2 size={15} className="text-green-600" aria-hidden="true" /> Added <strong>{result.added}</strong>{result.errors?.length ? <>, <strong>{result.errors.length}</strong> {result.errors.length === 1 ? 'row' : 'rows'} not added</> : ''}
         </p>
       )}
       <ProblemsTable list={(result?.errors || []).map((e) => ({ who: e.row ?? '—', message: e.message }))} head="Row" testid="offcycle-upload-errors" />

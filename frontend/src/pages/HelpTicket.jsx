@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError, ReceiptViewer } from '../components/expenseCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
 import {
   useHelpRefresh, CategoryIcon, TicketStatusBadge, BreachBadges, dueLine, breached, isActive, personLine, FilePicker, fetchHelpFile, sizeText,
   RATING_LABELS, PRIORITIES, useHelpText,
@@ -263,7 +264,7 @@ function TeamActions({ t, me }) {
       <h2 id="tk-team-title" className="section-title mb-0">Handle It</h2>
       {can.assign && (
         <div className="space-y-1.5">
-          <label htmlFor="tk-assignee" className="label">Who handles it</label>
+          <label htmlFor="tk-assignee" className="label">Who Handles It</label>
           <div className="flex flex-col sm:flex-row gap-2">
             <select id="tk-assignee" className="input min-h-11 sm:min-h-0 sm:max-w-xs" value={who} disabled={busy}
               onChange={(e) => { setWho(e.target.value); setAssignErr('') }} {...errProps('tk-assignee', assignErr)}>
@@ -385,7 +386,7 @@ function PersonActions({ t }) {
   const busy = status.isPending
   return (
     <section className="card p-4 space-y-3" aria-label={tr('help.your_ticket')} data-testid="tk-person-actions">
-      {mode === null && (
+      {mode !== 'reopen' && (
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
           {can.solve && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} onClick={() => status.mutate('resolved')} data-testid="tk-solve">
@@ -406,18 +407,13 @@ function PersonActions({ t }) {
       )}
       {mode === 'reopen' && <ReopenBox t={t} mine onClose={() => setMode(null)} />}
       {mode === 'withdraw' && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="alertdialog" aria-labelledby="tk-withdraw-q">
-          <p id="tk-withdraw-q" className="text-sm text-red-800">{tr('help.withdraw_q')}</p>
-          <div className="flex flex-col-reverse sm:flex-row gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setMode(null)} disabled={busy}>{tr('help.keep_open')}</button>
-            <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 border-red-600 min-h-11 sm:min-h-0 justify-center" disabled={busy}
-              onClick={() => status.mutate('withdrawn')} data-testid="tk-withdraw-yes">
-              {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />} {tr('help.withdraw_yes')}
-            </button>
-          </div>
-        </div>
+        <ConfirmDialog title={tr('help.withdraw')} confirmLabel={tr('help.withdraw_yes')} cancelLabel={tr('help.keep_open')} danger busy={busy}
+          onConfirm={() => status.mutate('withdrawn')} onClose={() => { if (!busy) { setMode(null); setError('') } }} testid="tk-withdraw-confirm" okTestid="tk-withdraw-yes">
+          <p>{tr('help.withdraw_q')}</p>
+          <FormError text={error} testid="tk-person-error" />
+        </ConfirmDialog>
       )}
-      <FormError text={error} testid="tk-person-error" />
+      {mode !== 'withdraw' && <FormError text={error} testid="tk-person-error" />}
     </section>
   )
 }

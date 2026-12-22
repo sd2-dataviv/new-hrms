@@ -83,7 +83,7 @@ test('HR adds a custom field and it shows on the employee form', async ({ page, 
   await expect(page.getByTestId(`custom-field-${field.key}`)).toBeVisible()
 
   await page.goto('/employees')
-  await page.getByRole('button', { name: /Create user/i }).click()
+  await page.getByRole('button', { name: /Add Employee/i }).click()
   await expect(page.getByTestId('more-details')).toBeVisible()
   await expect(page.locator(`#cf-input-${field.key}`)).toBeVisible()
 })

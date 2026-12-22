@@ -138,7 +138,7 @@ function FeedbackItem({ f, showTo = true, showFrom = true, canToggle = false }) 
           </p>
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
             <FeedbackKind kind={f.kind} />
-            {f.value_tag && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700"><Tag size={11} aria-hidden="true" /> {f.value_tag}</span>}
+            {f.value_tag && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-brand-50 text-brand-700"><Tag size={11} aria-hidden="true" /> {f.value_tag}</span>}
             {f.is_public ? <span className="inline-flex items-center gap-1 text-[11px] text-slate-500"><Globe size={11} aria-hidden="true" /> In the feed</span>
               : <span className="inline-flex items-center gap-1 text-[11px] text-slate-500"><Lock size={11} aria-hidden="true" /> Private</span>}
             <span className="text-[11px] text-slate-500">· {fmtDay(f.created_at)}</span>

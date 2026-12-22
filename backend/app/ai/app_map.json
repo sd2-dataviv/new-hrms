@@ -72,6 +72,7 @@
     {"path":"/salary-benchmarks","label":"Salary Benchmarks","manage":"Insights","permission":"payroll.compute","area":"payroll","modules":["payroll","insights"]},
     {"path":"/ai-insights","label":"AI Insights","manage":"Insights","permission":"audit.read","area":"reports","modules":["ai"]},
     {"path":"/agents","label":"AI Agents","manage":"Insights","permission":"audit.read","area":"reports","modules":["ai"]},
+    {"path":"/setup-checklist","label":"Company Setup","manage":"Settings","permission":"shift.manage","area":"organisation"},
     {"path":"/organisation","label":"Organisation","manage":"Settings","permission":"shift.manage","area":"organisation"},
     {"path":"/devices","label":"Devices","manage":"Settings","permission":"shift.manage","area":"attendance"},
     {"path":"/workflow","label":"Workflow","manage":"Settings","permission":"shift.manage","area":"organisation"},

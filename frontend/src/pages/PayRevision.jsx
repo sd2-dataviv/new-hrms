@@ -12,6 +12,7 @@ import { FieldError, errProps, fmtDay, ProgressBar } from '../components/journey
 import { splitErrors, FormError, blobError } from '../components/expenseCommon'
 import { RevisionStatus, fmtPay, fmtPct, fmtCompa, monthLabel, thisMonth, useJobRefresh } from '../components/jobCommon'
 import { PositionBadge, basisText } from '../components/benchmarkCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
 
 /* Phase 15 D: one pay revision's worksheet. Managers propose for their direct reports while it is open;
  * HR sees everyone, edits the budget and the merit matrix, and moves it on: open → HR review → approved.
@@ -258,26 +259,18 @@ function Steps({ rev, onDone }) {
       {busy && step.variables === s ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Icon size={15} aria-hidden="true" />} {label}
     </button>
   )
-  if (confirming) {
-    return (
-      <div className="card p-4 space-y-2 border-amber-200" role="alertdialog" aria-labelledby="pr-confirm-title" data-testid="pr-confirm">
-        <p id="pr-confirm-title" className="font-semibold text-slate-900">Approve {rev.name}?</p>
-        <p className="text-sm text-slate-600">Each changed line becomes an approved job change from {fmtDay(rev.effective_date)}, with its letter. Months already paid get arrears with the next payroll.</p>
-        <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirming(false)} disabled={busy}>Back</button>
-          <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => step.mutate('approve')} disabled={busy} data-testid="pr-approve-yes">
-            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />} Approve
-          </button>
-        </div>
-      </div>
-    )
-  }
   return (
     <div className="flex flex-wrap gap-2">
       {rev.status === 'draft' && btn('open', Play, 'Open for Managers', true)}
       {rev.status === 'open' && btn('review', Send, 'Send to HR Review', true)}
       {rev.status === 'review' && btn('back', Undo2, 'Back to Managers')}
       {rev.status === 'review' && btn('approve', CheckCircle2, 'Approve', true)}
+      {confirming && (
+        <ConfirmDialog title={`Approve ${rev.name}?`} confirmLabel="Approve" cancelLabel="Back" busy={busy}
+          onConfirm={() => step.mutate('approve')} onClose={() => { if (!busy) setConfirming(false) }} testid="pr-confirm" okTestid="pr-approve-yes">
+          <p>Each changed line becomes an approved job change from {fmtDay(rev.effective_date)}, with its letter. Months already paid get arrears with the next payroll.</p>
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

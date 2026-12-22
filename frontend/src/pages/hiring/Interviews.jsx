@@ -10,6 +10,7 @@ import EmptyState from '../../components/EmptyState'
 import { todayIso, addDays, fmtDay } from '../../components/journeyCommon'
 import { Badge, useVacancyList } from '../../components/hiringCommon'
 import { IvStatusBadge, IV_STATUS, ModeText, RescheduleDialog, StatusDialog, nameList, dayOf } from './interviewCommon'
+import { plural } from '../../services/plural'
 
 // Agenda / open times (HR) under the Interviews tab
 export function InterviewsNav() {
@@ -131,7 +132,7 @@ export default function Interviews({ my = false }) {
         {!my && <label className="flex items-center gap-2 text-sm min-h-10"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} data-testid="interviews-mine" /> Only mine</label>}
       </div>
       <p className="text-xs text-slate-500" aria-live="polite">
-        {fmtDay(from)}{to !== from ? ` to ${fmtDay(to)}` : ''} · {rows.length} interview(s){zones.length ? ` · times are each site's local time (${zones.join(', ')})` : ''}
+        {fmtDay(from)}{to !== from ? ` to ${fmtDay(to)}` : ''} · {plural(rows.length, 'interview')}{zones.length ? ` · times are each site's local time (${zones.join(', ')})` : ''}
       </p>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} /> : rows.length === 0 ? (
         <div className="card"><EmptyState icon={CalendarDays} testid="interviews-empty" title="No Interviews in This Range"

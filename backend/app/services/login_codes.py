@@ -241,6 +241,9 @@ def refusal(db: Session, emp: Employee, purpose: str, cfg: dict | None = None) -
         return "scim_blocked", 403, "Your account was turned off by your company's identity provider. Ask HR."
     if sso.password_login_blocked(db, emp):
         return "password_sign_in_off", 403, "Sign in with your company account (single sign-on) on this page."
+    from app.services.company_profile import signin_refuses
+    if purpose == "login" and signin_refuses(db, emp, "otp"):          # 53: the company's sign-in ways
+        return "company_codes_off", 403, "Your company does not use sign-in codes. Sign in with your password."
     if not _in_limits(db, emp, cfg):
         return "outside_limits", 403, ("Codes are not used for your site. Sign in with your password, or ask HR."
                                        if purpose == "login" else "Ask HR to reset your password.")

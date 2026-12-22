@@ -24,7 +24,7 @@ const PALETTE = [
   'bg-amber-50 text-amber-800 border-amber-200',
   'bg-rose-50 text-rose-800 border-rose-200',
   'bg-teal-50 text-teal-800 border-teal-200',
-  'bg-indigo-50 text-indigo-800 border-indigo-200',
+  'bg-brand-50 text-brand-800 border-brand-200',
 ]
 const colourFor = (id) => PALETTE[(id ?? 0) % PALETTE.length]
 
@@ -177,7 +177,7 @@ function ShiftModal({ shift, onClose }) {
               {field('Grace (Minutes)', 'grace_minutes', { type: 'number', min: 0, max: 240 })}
             </div>
             {night && (
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-indigo-700">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-brand-700">
                 <Moon size={13} /> Night shift: it ends the next morning. Times before the start are the next day.
               </p>
             )}
@@ -286,23 +286,23 @@ function ShiftList({ onEdit, onNew }) {
                 <span className={`inline-block w-2.5 h-2.5 rounded-full border ${colourFor(s.id)}`} />
                 <h3 className="font-semibold text-slate-900 truncate min-w-0" title={s.name}>{s.name}</h3>
                 {s.is_default && <span className="px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700">Default</span>}
-                {s.is_night && <span className="px-2 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700 inline-flex items-center gap-1"><Moon size={11} />Night</span>}
+                {s.is_night && <span className="px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700 inline-flex items-center gap-1"><Moon size={11} />Night</span>}
                 {!s.is_active && <span className="px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
               </div>
               <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{s.start}–{s.end}</p>
             </div>
             <div className="flex shrink-0 items-center">
-              <button onClick={() => onEdit(s)} className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100" title="Edit" aria-label={`Edit ${s.name}`}>
+              <button type="button" onClick={() => onEdit(s)} className="btn-icon text-slate-500 hover:bg-slate-100" title="Edit" aria-label={`Edit ${s.name}`}>
                 <Pencil size={15} />
               </button>
               {s.is_active && !s.is_default && (
                 <button onClick={() => update.mutate({ id: s.id, is_default: true })}
-                  className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100" title="Make default" aria-label={`Make ${s.name} the default`}>
+                  className="btn-icon text-slate-500 hover:bg-slate-100" title="Make Default" aria-label={`Make ${s.name} the default`}>
                   <Star size={15} />
                 </button>
               )}
               {!s.is_default && s.employee_count === 0 && (
-                <button onClick={async () => { if (await ask({ title: 'Delete Shift?', text: `Delete the ${s.name} shift? This can't be undone.`, confirmLabel: 'Delete', danger: true })) remove.mutate(s.id) }} className="p-1.5 rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${s.name}`}>
+                <button onClick={async () => { if (await ask({ title: 'Delete Shift?', text: `Delete the ${s.name} shift? This can't be undone.`, confirmLabel: 'Delete', danger: true })) remove.mutate(s.id) }} className="btn-icon text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${s.name}`}>
                   <Trash2 size={15} />
                 </button>
               )}
@@ -332,8 +332,8 @@ function ShiftList({ onEdit, onNew }) {
                 <Users size={14} /> {s.employee_count}
               </span>
               {!s.is_default && (
-                <button onClick={() => update.mutate({ id: s.id, is_active: !s.is_active })}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-800">
+                <button type="button" onClick={() => update.mutate({ id: s.id, is_active: !s.is_active })} aria-label={`${s.is_active ? 'Deactivate' : 'Activate'} ${s.name}`}
+                  className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 sm:min-h-0 sm:py-1">
                   {s.is_active ? 'Deactivate' : 'Activate'}
                 </button>
               )}

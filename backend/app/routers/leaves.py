@@ -27,6 +27,7 @@ from app.schemas.leave import (
     YearEndIn,
 )
 from app.services.audit_service import LEAVE_APPROVED, LEAVE_REJECTED, log_action
+from app.services import company_profile                 # 53
 from app.services.excel import XLSX
 from app.services import leave_policy, leave_types, location_service
 from app.services.notification_service import notify
@@ -415,6 +416,8 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
                                            + (f" ({waiting:g} in requests waiting for approval)" if waiting else "")
                                            + ". Claim worked holidays / weekly offs first.")
 
+    # 53: "The Owner" approves (no manager step): the request goes straight to HR
+    owner_only = not mark_unpaid and company_profile.answer_for(db, emp, "approvals") == "none"
     req = LeaveRequest(
         employee_id=emp.id,
         leave_type=payload.leave_type,
@@ -427,7 +430,7 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
         hours=hours,
         is_lop=is_lop,
         lop_days=lop_days,
-        status="approved" if mark_unpaid else "pending",
+        status="approved" if mark_unpaid else "pending_hr" if owner_only else "pending",
         approved_by=current_user.id if mark_unpaid else None,
         reason=payload.reason,
         ledger=ledger,
@@ -461,7 +464,7 @@ def _file_leave(payload: LeaveRequestCreate, request: Request, db: Session, curr
     # the approver has no way to know it arrived. Falls back to admins when the
     # employee has no reporting manager set.
     approvers = []
-    if emp.reporting_manager_id:
+    if emp.reporting_manager_id and not owner_only:
         approvers = (
             db.query(Employee)
             .filter(Employee.id == emp.reporting_manager_id, Employee.is_active == True)  # noqa: E712

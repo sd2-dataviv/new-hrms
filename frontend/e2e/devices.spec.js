@@ -81,7 +81,7 @@ test('the camera goes offline: counted, and shown on Attendance', async ({ page,
     body: JSON.stringify({ state: 'error', error: "Can't connect", last_frame_at: old }) })
   await loginAs('admin', '/devices')
   await page.getByRole('button', { name: 'Check now' }).click()
-  await expect(page.getByText(/Checked \d+ camera\(s\): [1-9]\d* offline/)).toBeVisible()
+  await expect(page.getByText(/Checked \d+ cameras?: [1-9]\d* offline/)).toBeVisible()
   await expect(page.getByTestId(`camera-${cam.id}`)).toContainText('Offline since')
   await page.goto('/attendance')
   await expect(page.getByTestId('device-outages')).toContainText(`Gate ${tag}`)
@@ -99,7 +99,7 @@ test('an unknown face waits on Not matched and is linked', async ({ page, loginA
   await expect(list).toContainText(email)
   await list.getByLabel(`Employee for ${email}`).selectOption(String(worker.id))
   await list.getByRole('button', { name: 'Link' }).first().click()
-  await expect(page.getByText(/Linked: \d+ punch\(es\) recorded/)).toBeVisible()
+  await expect(page.getByText(/Linked: \d+ punch(es)? recorded/)).toBeVisible()
 })
 
 test('a biometric machine waits, then HR turns it on', async ({ page, loginAs }) => {

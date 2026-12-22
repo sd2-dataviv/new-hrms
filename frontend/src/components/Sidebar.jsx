@@ -102,6 +102,7 @@ export const navItems = [
   { to: '/agents', area: 'reports', icon: Bot, label: 'AI Agents', permission: 'audit.read', manage: 'Insights' },   // 47 B
 
   // Setup: one Settings group for now; plan step B moves it behind a gear
+  { to: '/setup-checklist', area: 'organisation', icon: ListChecks, label: 'Company Setup', permission: 'shift.manage', manage: 'Settings' },   // 53 S3
   { to: '/organisation', area: 'organisation', icon: Network, label: 'Organisation', permission: 'shift.manage', manage: 'Settings' },
   { to: '/devices', area: 'attendance', icon: Cctv, label: 'Devices', permission: 'shift.manage', manage: 'Settings' },
   { to: '/workflow', area: 'organisation', icon: Workflow, label: 'Workflow', permission: 'shift.manage', manage: 'Settings' },   // a manager: Stand-in, below

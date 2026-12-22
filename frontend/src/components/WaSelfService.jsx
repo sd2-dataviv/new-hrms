@@ -11,6 +11,7 @@ import { splitErrors, FormError } from './expenseCommon'
 import { focusFirst } from './jobCommon'
 import EmployeePick from './EmployeePick'
 import EmptyState from './EmptyState'
+import { ConfirmDialog } from './hiringCommon'
 
 // Roadmap 28 L: self-service on WhatsApp (settings, Meta / Twilio set-up, a test chat, the conversations)
 
@@ -108,7 +109,7 @@ function SettingsCard({ s }) {
         <p className="text-xs text-slate-500 mt-1">“Managers approve leave” shows only to a manager with leave waiting.</p>
       </fieldset>
       <div>
-        <label htmlFor={sid('keep_days')} className="label">Keep what workers typed for</label>
+        <label htmlFor={sid('keep_days')} className="label">Keep What Workers Typed For</label>
         <div className="flex items-center gap-2">
           <input id={sid('keep_days')} type="number" min={7} max={3650} step="1" inputMode="numeric" dir="ltr" className="input w-28 min-h-11 sm:min-h-0" value={v.keep_days}
             onChange={(e) => { setV((x) => ({ ...x, keep_days: e.target.value })); setErrs((x) => ({ ...x, keep_days: '' })); setFormErr('') }} disabled={busy}
@@ -189,24 +190,18 @@ function SetupCard({ s }) {
         <p className="text-xs text-slate-600">In your Meta app → WhatsApp → Configuration: paste the address and token, then subscribe to 'messages'.</p>
         <CopyRow id="wa-meta-webhook" label="Webhook address" value={s.meta_webhook} testid="wa-meta-webhook" />
         <CopyRow id="wa-meta-token" label="Verify token" value={s.verify_token} testid="wa-verify-token">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(true)} disabled={token.isPending} aria-expanded={confirming} data-testid="wa-new-token">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(true)} disabled={token.isPending} aria-haspopup="dialog" data-testid="wa-new-token">
             <KeyRound size={14} aria-hidden="true" /> New Token
           </button>
         </CopyRow>
         {confirming && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2" role="alertdialog" aria-labelledby="wa-token-confirm-title" data-testid="wa-token-confirm">
-            <p id="wa-token-confirm-title" className="text-sm font-semibold text-slate-900">Make a new verify token?</p>
-            <p className="text-xs text-slate-600">The old one stops working: paste the new one in your Meta app and verify again.</p>
-            <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(false)} disabled={token.isPending} autoFocus>Back</button>
-              <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => token.mutate()} disabled={token.isPending} data-testid="wa-new-token-yes">
-                {token.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <KeyRound size={15} aria-hidden="true" />} Make a New Token
-              </button>
-            </div>
-          </div>
+          <ConfirmDialog title="Make a New Verify Token?" confirmLabel="Make a New Token" cancelLabel="Back" busy={token.isPending}
+            onConfirm={() => token.mutate()} onClose={() => { if (!token.isPending) setConfirming(false) }} testid="wa-token-confirm" okTestid="wa-new-token-yes">
+            <p>The old one stops working: paste the new one in your Meta app and verify again.</p>
+          </ConfirmDialog>
         )}
         <form onSubmit={submit} noValidate className="space-y-2" data-testid="wa-secret-form">
-          <label htmlFor="wa-meta-app_secret" className="label">App secret {s.has_app_secret && <span className="font-normal text-emerald-700" data-testid="wa-secret-saved">Saved</span>}</label>
+          <label htmlFor="wa-meta-app_secret" className="label">App Secret {s.has_app_secret && <span className="font-normal text-emerald-700" data-testid="wa-secret-saved">Saved</span>}</label>
           <div className="flex flex-wrap items-center gap-2">
             <input id="wa-meta-app_secret" type="password" autoComplete="new-password" className="input flex-1 min-w-[14rem] min-h-11 sm:min-h-0" value={secret}
               onChange={(e) => { setSecret(e.target.value); setErrs({}); setFormErr('') }} disabled={save.isPending}

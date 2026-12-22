@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  BookOpen, Plus, Pencil, Trash2, Loader2, Search, Send, Upload, Users2, BellRing, AlertTriangle, CheckCircle2, Clock, FileText,
+  BookOpen, Plus, Pencil, Trash2, Loader2, Search, Send, Upload, Users2, BellRing, AlertTriangle, CheckCircle2, Clock,
   ScrollText, ChevronDown,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -17,19 +17,12 @@ import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { Modal } from '../components/salaryCommon'
-import { useConfirm } from '../components/hiringCommon'
+import { useConfirm, cap } from '../components/hiringCommon'
+import { plural } from '../services/plural'
 
 const CATEGORIES = ['all', 'leave', 'salary', 'conduct', 'benefits', 'security', 'general']
-const CATEGORY_LABEL = { security: 'Information security' }
-
-const CATEGORY_COLORS = {
-  leave:    'bg-blue-100 text-blue-700',
-  salary:   'bg-green-100 text-green-700',
-  conduct:  'bg-orange-100 text-orange-700',
-  benefits: 'bg-purple-100 text-purple-700',
-  security: 'bg-red-50 text-red-700',
-  general:  'bg-slate-100 text-slate-700',
-}
+const CATEGORY_LABEL = { all: 'All', leave: 'Leave', salary: 'Salary', conduct: 'Conduct', benefits: 'Benefits', security: 'Information Security', general: 'General' }
+const categoryLabel = (c) => CATEGORY_LABEL[c] || cap(c)
 
 const EMPTY_FORM = { policy_name: '', category: 'general', description: '', effective_date: '', is_active: true, resign_months: '' }
 
@@ -111,7 +104,7 @@ function PolicyModal({ policy, onClose }) {
                 {...invalidProps('pol-category', errors.category)}
               >
                 {CATEGORIES.filter(c => c !== 'all').map(c => (
-                  <option key={c} value={c} className="capitalize">{CATEGORY_LABEL[c] || c.charAt(0).toUpperCase() + c.slice(1)}</option>
+                  <option key={c} value={c}>{categoryLabel(c)}</option>
                 ))}
               </select>
               {errors.category && <p id="pol-category-error" className="field-error" role="alert">{errors.category}</p>}
@@ -131,7 +124,7 @@ function PolicyModal({ policy, onClose }) {
           </div>
 
           <div>
-            <label className="label" htmlFor="pol-resign">Accept again every (months)</label>
+            <label className="label" htmlFor="pol-resign">Accept Again Every (Months)</label>
             <input id="pol-resign" type="number" min={1} max={36} step={1} inputMode="numeric" className="input" value={form.resign_months}
               onChange={(e) => set('resign_months', e.target.value)} placeholder="Empty: once per version (security policies: 12)"
               {...invalidProps('pol-resign', errors.resign_months)} />
@@ -289,7 +282,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
             </span>
           </label>
           <fieldset className="space-y-2">
-            <legend className="label">Who is it for?</legend>
+            <legend className="label">Who Is It For?</legend>
             {[['all', 'Everyone'], ['some', 'Only some companies, sites or departments'], ['hr', 'Only people with HR access']].map(([k, l]) => (
               <label key={k} className="flex items-center gap-3 min-h-11 sm:min-h-9 cursor-pointer text-sm">
                 <input type="radio" name="pp-who" value={k} checked={who === k} onChange={() => { setWho(k); setErrors({}) }} disabled={busy}
@@ -444,37 +437,22 @@ function AckPanel({ policy }) {
   )
 }
 
-// HR's part of one policy card: badges, Publish…, Upload PDF, the acknowledgements
-function PolicyAdmin({ p }) {
-  const [publishing, setPublishing] = useState(false)
+// HR's folded part of one policy row: how it is shared, Upload PDF, the acknowledgements
+function PolicyAdmin({ p, publishing, setPublishing }) {
   const [showAcks, setShowAcks] = useState(false)
   const published = !!p.published_at
   const tracks = published && p.require_ack
+  const facts = [
+    published && `Published ${fmtDay(p.published_at)}`,
+    published && (p.require_ack ? 'Must Accept' : 'To Read Only'),
+    published && (p.audience?.access_only ? 'HR Access Only' : ['entities', 'locations', 'departments'].some((k) => (p.audience?.[k] || []).length) ? 'Some of the Staff' : 'Everyone'),
+    p.resign_months && `Accepted again every ${plural(p.resign_months, 'month')}`,
+    p.file_name && 'PDF attached',
+  ].filter(Boolean)
   return (
-    <div className="mt-3 pt-3 border-t border-slate-100 space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <PolicyVersion p={p} testid={`pol-version-${p.id}`} />
-        {published ? <span className="text-slate-600">Published {fmtDay(p.published_at)}</span>
-          : <span className="px-2 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-800" data-testid={`pol-draft-${p.id}`}>Draft: staff don't see it yet</span>}
-        {published && (
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${p.require_ack ? 'bg-violet-50 text-violet-800' : 'bg-slate-100 text-slate-600'}`}>
-            {p.require_ack ? <><CheckCircle2 size={12} aria-hidden="true" /> Must accept</> : 'To read only'}
-          </span>
-        )}
-        {published && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
-            <Users2 size={12} aria-hidden="true" />
-            {p.audience?.access_only ? 'HR access only' : ['entities', 'locations', 'departments'].some((k) => (p.audience?.[k] || []).length) ? 'Some of the staff' : 'Everyone'}
-          </span>
-        )}
-        {p.resign_months && <span className="text-slate-600">Accepted again every {p.resign_months} months</span>}
-        {p.file_name && <span className="inline-flex items-center gap-1 text-slate-600"><FileText size={12} aria-hidden="true" /> PDF</span>}
-      </div>
+    <div className="space-y-3">
+      {facts.length > 0 && <p className="text-xs text-slate-600">{facts.join(' · ')}</p>}
       <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
-        <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => setPublishing(true)}
-          disabled={!p.is_active} title={p.is_active ? undefined : 'Make it active first'} data-testid={`pol-publish-${p.id}`}>
-          <Send size={15} aria-hidden="true" /> {published ? 'Publish Again…' : 'Publish…'}
-        </button>
         <PdfUpload policy={p} />
         {p.file_name && (
           <FileButton url={`/api/vault/policies/${p.id}/file`} name={p.file_name} title={p.policy_name} label="View PDF" testid={`pol-pdf-view-${p.id}`} className="text-sm" />
@@ -495,6 +473,70 @@ function PolicyAdmin({ p }) {
       {tracks && showAcks && <AckPanel policy={p} />}
       {publishing && <PublishDialog policy={p} onClose={() => setPublishing(false)} onPublished={() => setShowAcks(true)} />}
     </div>
+  )
+}
+
+const iconBtn = 'inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 rounded-lg text-slate-500 transition-colors'
+
+// One policy as a row: name, category, one status chip, date; the text and HR's tools fold open under it
+function PolicyRow({ p, isAdmin, onEdit, onDelete, deleting }) {
+  const [open, setOpen] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const published = !!p.published_at
+  const bodyId = `pol-body-${p.id}`
+  return (
+    <li className={`p-4 ${!p.is_active ? 'is-off' : ''}`} data-testid={`pol-row-${p.id}`}>
+      <div className="flex flex-col sm:flex-row sm:items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold text-slate-900 text-sm min-w-0 [overflow-wrap:anywhere]">{p.policy_name}</h3>
+            {isAdmin && (published ? <PolicyVersion p={p} testid={`pol-version-${p.id}`} />
+              : <span className="chip bg-amber-50 text-amber-800" title="Staff don't see it yet" data-testid={`pol-draft-${p.id}`}>Draft</span>)}
+            {!p.is_active && <span className="chip bg-slate-100 text-slate-600">Inactive</span>}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {categoryLabel(p.category)}{p.effective_date && <> · Effective {fmtDay(p.effective_date)}</>}
+          </p>
+          {!open && p.description && <p className="mt-1 text-sm text-slate-600 line-clamp-1 break-words">{p.description}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1 sm:shrink-0">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" aria-expanded={open} aria-controls={bodyId}
+            onClick={() => setOpen((v) => !v)} data-testid={`pol-view-${p.id}`}>
+            <ChevronDown size={15} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" /> {open ? 'Hide' : 'View'}
+          </button>
+          {isAdmin && (
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setPublishing(true)}
+              disabled={!p.is_active} title={p.is_active ? undefined : 'Make it active first'} data-testid={`pol-publish-${p.id}`}>
+              <Send size={15} aria-hidden="true" /> {published ? 'Publish Again…' : 'Publish…'}
+            </button>
+          )}
+          {!isAdmin && published && (
+            <Link to={`/policies/${p.id}`} className="btn-secondary min-h-11 sm:min-h-0 text-sm">
+              <ScrollText size={15} aria-hidden="true" /> Open (Version {p.version})
+            </Link>
+          )}
+          {isAdmin && (
+            <>
+              <button type="button" onClick={onEdit} className={`${iconBtn} hover:text-brand-700 hover:bg-brand-50`}
+                title="Edit" aria-label={`Edit ${p.policy_name}`}>
+                <Pencil size={15} aria-hidden="true" />
+              </button>
+              <button type="button" onClick={onDelete} disabled={deleting} className={`${iconBtn} hover:text-red-700 hover:bg-red-50`}
+                title="Delete" aria-label={`Delete ${p.policy_name}`}>
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {open && (
+        <div id={bodyId} className="mt-3 pt-3 border-t border-slate-100 space-y-3">
+          <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line break-words">{p.description}</p>
+          {isAdmin && <PolicyAdmin p={p} publishing={publishing} setPublishing={setPublishing} />}
+        </div>
+      )}
+      {!open && publishing && <PublishDialog policy={p} onClose={() => setPublishing(false)} onPublished={() => setOpen(true)} />}
+    </li>
   )
 }
 
@@ -522,7 +564,7 @@ export default function HRPolicies() {
     onSuccess: (res) => {
       qc.invalidateQueries(['hr-policies'])
       // people have accepted it: kept as evidence and switched off instead
-      if (res?.status === 200 && res.data?.archived) toast.success(`Switched off and kept: ${res.data.acceptances} acceptance${res.data.acceptances === 1 ? '' : 's'} on record`)
+      if (res?.status === 200 && res.data?.archived) toast.success(`Switched off and kept: ${plural(res.data.acceptances, 'acceptance')} on record`)
       else toast.success('Policy deleted')
     },
     onError:   (e) => toast.error(errorText(e, 'Could not delete the policy')),
@@ -541,21 +583,17 @@ export default function HRPolicies() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title flex items-center gap-2">
-            <BookOpen size={24} className="text-brand-600" />
+            <BookOpen size={24} className="text-brand-600" aria-hidden="true" />
             HR Policies
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="page-subtitle">
             {isAdmin ? 'Publish a policy so staff read and accept it. The AI assistant also uses these.' : 'Company policies. '}
             {!isAdmin && <Link to="/my-documents?tab=policies" className="text-brand-700 hover:underline">The ones you must accept</Link>}
           </p>
         </div>
         {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setModal('create')}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-lg"
-          >
-            <Plus size={16} /> Add Policy
+          <button type="button" onClick={() => setModal('create')} className="btn-primary min-h-11 sm:min-h-0" data-testid="pol-add">
+            <Plus size={16} aria-hidden="true" /> Add Policy
           </button>
         )}
       </div>
@@ -563,12 +601,13 @@ export default function HRPolicies() {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-auto">
-          <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
           <input
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search policies..."
-            className="ps-9 pe-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 w-full sm:w-56"
+            placeholder="Search policies…"
+            className="input ps-9 w-full sm:w-56"
             aria-label="Search policies"
           />
         </div>
@@ -579,77 +618,29 @@ export default function HRPolicies() {
               type="button"
               aria-pressed={activeCategory === c}
               onClick={() => setActiveCategory(c)}
-              className={`shrink-0 px-3 py-1.5 text-xs font-medium rounded-lg capitalize transition-colors ${
-                activeCategory === c ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              className={`shrink-0 px-3 py-1.5 min-h-11 sm:min-h-0 text-xs font-medium rounded-lg transition-colors ${
+                activeCategory === c ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {CATEGORY_LABEL[c] || c}
+              {categoryLabel(c)}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Policy Cards */}
-      <div className="grid grid-cols-1 gap-4">
-        {policies.map((p) => (
-          <div key={p.id} className={`rounded-xl border shadow-sm p-5 ${!p.is_active ? 'is-off' : 'bg-white border-slate-100'}`}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  <h3 className="font-semibold text-slate-900 text-sm min-w-0 [overflow-wrap:anywhere]">{p.policy_name}</h3>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${CATEGORY_COLORS[p.category] || CATEGORY_COLORS.general}`}>
-                    {CATEGORY_LABEL[p.category] || p.category}
-                  </span>
-                  {!p.is_active && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">Inactive</span>
-                  )}
-                </div>
-                <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line break-words">{p.description}</p>
-                {p.effective_date && (
-                  <p className="text-xs text-slate-400 mt-2">Effective: {p.effective_date}</p>
-                )}
-                {isAdmin && <PolicyAdmin p={p} />}
-                {!isAdmin && p.published_at && (
-                  <Link to={`/policies/${p.id}`} className="mt-2 inline-flex items-center gap-1.5 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0">
-                    <ScrollText size={14} aria-hidden="true" /> Open (Version {p.version})
-                  </Link>
-                )}
-              </div>
-              {isAdmin && (
-                <div className="flex gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setModal(p)}
-                    className="p-1.5 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
-                    title="Edit"
-                    aria-label={`Edit ${p.policy_name}`}
-                  >
-                    <Pencil size={15} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => confirmDelete(p)}
-                    disabled={deleteMutation.isPending}
-                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Delete"
-                    aria-label={`Delete ${p.policy_name}`}
-                  >
-                    <Trash2 size={15} aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-
-        {policies.length === 0 && (
-          <div className="card">
-            <EmptyState icon={BookOpen} title={search.trim() || activeCategory !== 'all' ? 'No Policies Match' : 'No Policies Yet'}
-              text={search.trim() || activeCategory !== 'all' ? 'Try another search or category.' : isAdmin ? 'Add a policy, then publish it so staff read and accept it.' : 'When HR publishes a policy, it shows here.'}
-              action={isAdmin ? <button type="button" className="btn-primary" onClick={() => setModal('create')}><Plus size={16} aria-hidden="true" /> Add Your First Policy</button> : null} />
-          </div>
-        )}
-      </div>
+      {policies.length === 0 ? (
+        <div className="card">
+          <EmptyState icon={BookOpen} title={search.trim() || activeCategory !== 'all' ? 'No Policies Match' : 'No Policies Yet'}
+            text={search.trim() || activeCategory !== 'all' ? 'Try another search or category.' : isAdmin ? 'Add a policy, then publish it so staff read and accept it.' : 'When HR publishes a policy, it shows here.'}
+            action={isAdmin ? <button type="button" className="btn-primary" onClick={() => setModal('create')}><Plus size={16} aria-hidden="true" /> Add Your First Policy</button> : null} />
+        </div>
+      ) : (
+        <ul className="card divide-y divide-slate-100" aria-label="Policies" data-testid="pol-list">
+          {policies.map((p) => (
+            <PolicyRow key={p.id} p={p} isAdmin={isAdmin} onEdit={() => setModal(p)} onDelete={() => confirmDelete(p)} deleting={deleteMutation.isPending} />
+          ))}
+        </ul>
+      )}
 
       {modal && (
         <PolicyModal

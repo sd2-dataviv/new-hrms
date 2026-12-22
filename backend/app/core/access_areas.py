@@ -58,10 +58,10 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                 ("/api/analytics", "/api/reports", "/api/report-builder", "/api/alerts", "/api/ai", "/api/llm",
                  "/api/team-efficiency")),
     "organisation": ("Organisation", "Entities, sites, departments, workflows, integrations, messaging, "
-                     "notifications, billing",
+                     "notifications, billing, setup checklist",
                      ("/api/org", "/api/locations", "/api/departments", "/api/workflow", "/api/integrations",
                       "/api/messaging", "/api/notifications", "/api/billing", "/api/health", "/api/calendar-feeds",
-                      "/api/sso")),
+                      "/api/sso", "/api/setup-checklist")),
     "privacy": ("Privacy", "Consent, retention, legal holds, breaches", ("/api/privacy",)),
     "security": ("Security and audit", "Audit log, security controls and registers, access reviews, "
                  "evidence pack, sign-in security",

@@ -12,14 +12,15 @@ import { splitErrors, FormError } from '../components/expenseCommon'
 import { PostCard, useFeedRefresh, imageProblem } from '../components/feedCommon'
 import EmptyState from '../components/EmptyState'
 import { confirmDiscard } from '../services/validate'
+import { useI18n } from '../i18n'
 
 /* Phase 16 B: the company feed. Posts for my site and department (HR: all of theirs), pinned on top, then the
  * newest; 15 C's public praise appears in the same stream (read-only here). HR writes announcements: who sees
  * it, an optional photo, pinned or not, and "also on WhatsApp" (only to people who said yes to WhatsApp).
  * /feed?post=12 opens one post with all its comments; /feed?compose=1 opens HR's composer. */
 
-const FILTERS = [['', 'All'], ['announcement', 'Announcements'], ['birthday', 'Birthdays'], ['anniversary', 'Anniversaries'],
-  ['welcome', 'New Joiners'], ['award', 'Awards'], ['praise', 'Praise']]
+// the filter chips (labels: feed.f.<kind>)
+const FILTERS = ['', 'announcement', 'birthday', 'anniversary', 'welcome', 'award', 'praise']
 const AUDIENCE_LISTS = [['location_ids', 'Sites', 'locations'], ['department_ids', 'Departments', 'departments'], ['entity_ids', 'Companies', 'entities']]
 const ORDER = ['title', 'text', 'audience.location_ids', 'audience.department_ids', 'audience.entity_ids', 'audience', 'image']
 const idOf = (k) => `feed-${k.replace(/\./g, '-')}`
@@ -183,23 +184,25 @@ function Composer({ onClose }) {
 }
 
 function OnePost({ id, hr, onBack }) {
+  const { t } = useI18n()
   const q = useQuery({ queryKey: ['feed-post', id], queryFn: () => api.get(`/api/feed/posts/${id}`).then((r) => r.data) })
   return (
     <div className="space-y-3" data-testid="feed-one">
       <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onBack} data-testid="feed-back">
-        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> Back to the Feed
+        <ArrowLeft size={15} className="rtl:rotate-180" aria-hidden="true" /> {t('feed.back')}
       </button>
       {q.isLoading ? <LoadingSpinner /> : q.error?.response?.status === 404 ? (
-        <div className="card"><EmptyState icon={Newspaper} testid="feed-one-removed" title="This Post Was Removed"
-          text="It was hidden by HR or no longer exists." /></div>
+        <div className="card"><EmptyState icon={Newspaper} testid="feed-one-removed" title={t('feed.removed')}
+          text={t('feed.removed_text')} /></div>
       ) : q.isError ? (
-        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not open the post" testId="feed-one-error" />
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('feed.open_fail')} testId="feed-one-error" />
       ) : <ul><PostCard item={q.data} hr={hr} all /></ul>}
     </div>
   )
 }
 
 export default function Feed() {
+  const { t } = useI18n()
   const { user } = useAuth()
   const hr = user?.role === 'admin'
   const [params, setParams] = useSearchParams()
@@ -223,11 +226,11 @@ export default function Feed() {
     <div className="space-y-4 max-w-2xl" data-testid="feed-page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><Newspaper size={22} className="text-brand-600" aria-hidden="true" /> Feed</h1>
-          <p className="text-sm text-slate-500 mt-0.5">News for your site and department, celebrations and praise.</p>
+          <h1 className="page-title flex items-center gap-2"><Newspaper size={22} className="text-brand-600" aria-hidden="true" /> {t('nav.feed')}</h1>
+          <p className="text-sm text-slate-500 mt-0.5">{t('feed.subtitle')}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/awards" className="btn-secondary min-h-11 sm:min-h-0"><Trophy size={15} aria-hidden="true" /> Awards</Link>
+          <Link to="/awards" className="btn-secondary min-h-11 sm:min-h-0"><Trophy size={15} aria-hidden="true" /> {t('nav.awards')}</Link>
           {hr && !composing && !postId && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => setComposing(true)} data-testid="feed-compose">
               <Megaphone size={15} aria-hidden="true" /> New Announcement
@@ -240,19 +243,19 @@ export default function Feed() {
       ) : (
         <>
           {composing && <Composer onClose={closeComposer} />}
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
-            {FILTERS.map(([k, label]) => (
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t('feed.show')}>
+            {FILTERS.map((k) => (
               <button key={k || 'all'} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} data-testid={`feed-filter-${k || 'all'}`}
                 className={`rounded-full border px-3 min-h-11 sm:min-h-9 text-sm ${kind === k ? 'border-brand-500 bg-brand-50 text-brand-800 font-semibold' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
-                {label}
+                {t(`feed.f.${k || 'all'}`)}
               </button>
             ))}
           </div>
           {q.isLoading ? <LoadingSpinner /> : q.isError ? (
-            <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the feed" testId="feed-error" />
+            <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('feed.load_error')} testId="feed-error" />
           ) : !items.length ? (
-            <div className="card"><EmptyState icon={Newspaper} testid="feed-empty" title="Nothing Here Yet"
-              text={kind ? 'No posts of this kind yet. Choose All to see everything.' : 'News, celebrations and praise for your site show here.'}
+            <div className="card"><EmptyState icon={Newspaper} testid="feed-empty" title={t('feed.empty')}
+              text={kind ? t('feed.empty_kind') : t('feed.empty_text')}
               action={hr && !composing ? <button type="button" className="btn-primary" onClick={() => setComposing(true)}><Megaphone size={15} aria-hidden="true" /> New Announcement</button> : null} /></div>
           ) : (
             <ul className="space-y-3" data-testid="feed-list">
@@ -261,7 +264,7 @@ export default function Feed() {
           )}
           {q.hasNextPage && (
             <button type="button" className="btn-secondary w-full min-h-11 justify-center" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage} data-testid="feed-more">
-              {q.isFetchingNextPage ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />} Show Older Posts
+              {q.isFetchingNextPage ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />} {t('feed.older')}
             </button>
           )}
         </>

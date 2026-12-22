@@ -54,7 +54,7 @@ function Chip({ map, k, testid }) {
   return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${tone}`} data-testid={testid}>{label}</span>
 }
 function ModeChip({ mode }) {
-  return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${mode === 'payout' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-700'}`}>{MODE[mode] || mode}</span>
+  return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${mode === 'payout' ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-700'}`}>{MODE[mode] || mode}</span>
 }
 function FieldMsg({ id, text }) {
   return text ? <p id={id} className="field-error" role="alert">{text}</p> : null

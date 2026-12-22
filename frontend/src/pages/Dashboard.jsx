@@ -13,6 +13,7 @@ import { DueSoonCard } from '../components/StatutoryDues'
 import PinnedReports from '../components/PinnedReports'
 import { useAuth } from '../context/AuthContext'
 import { cssColor } from '../services/themeColors'
+import { SetupChecklistCard } from './SetupChecklist'   // 53 S3
 
 function StatCard({ icon: Icon, label, value, tone = 'brand' }) {
   const tones = {
@@ -78,6 +79,8 @@ export default function Dashboard() {
   return (
     <div className="space-y-6">
       <h1 className="page-title">Dashboard</h1>
+
+      <SetupChecklistCard />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={Users} label="Total Employees" value={data?.total_employees} tone="brand" />

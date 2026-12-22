@@ -109,6 +109,11 @@
     @apply btn bg-white text-slate-700 border border-slate-300 shadow-sm hover:bg-slate-50 focus-visible:ring-slate-400/30;
   }
 
+  /* An icon-only button: 44 px to tap on phones, compact from sm up; give it aria-label and title */
+  .btn-icon {
+    @apply inline-flex shrink-0 items-center justify-center rounded-md p-1.5 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:opacity-60 disabled:cursor-not-allowed;
+  }
+
   .table-head {
     @apply bg-slate-50 text-xs font-medium text-slate-500;
   }

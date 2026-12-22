@@ -1,8 +1,8 @@
 import { OfficeSettings } from '../components/OfficeSettings'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Network, Plus, Pencil, Loader2, X, ShieldCheck, IdCard, Flag, ListPlus, BadgeCheck, GraduationCap, Building2 } from 'lucide-react'
+import { Network, Plus, Pencil, Loader2, ShieldCheck, IdCard, Flag, ListPlus, BadgeCheck, GraduationCap, Building2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { ifMatch } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -22,6 +22,8 @@ import InternshipRules from '../components/InternshipRules'
 import DepartmentsAdmin from '../components/DepartmentsAdmin'
 import { KIND_LABELS, MODULE_LABELS } from '../services/plan'
 import Tabs from '../components/Tabs'
+import { Modal } from '../components/salaryCommon'
+import { plural } from '../services/plural'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // Phase 6 B: the Factories Act and statutory rules of an India entity (all data; confirm with your advisor)
@@ -73,15 +75,6 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  const closeRef = useRef(close)
-  closeRef.current = close
-  useEffect(() => {
-    const before = document.activeElement
-    document.getElementById('en-name')?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') closeRef.current() }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [])
   const set = (k, v) => { setForm({ ...form, [k]: v }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const setRule = (k, v) => { setForm({ ...form, rules: { ...rules, [k]: v } }); setErrors((er) => ({ ...er, [`rule_${k}`]: undefined, rules: undefined })) }
   const pack = countries.find((c) => c.code === form.country)
@@ -139,13 +132,14 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
   }
   const toggleDay = (d) => set('weekend_days', weekend.includes(d) ? weekend.filter((x) => x !== d) : [...weekend, d].sort())
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="entity-modal-title" className="w-full max-w-lg">
-      <form onSubmit={submit} noValidate className="bg-white rounded-2xl shadow-pop w-full max-w-lg p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="entity-modal">
-        <div className="flex justify-between items-center gap-3">
-          <h2 id="entity-modal-title" className="text-base font-semibold min-w-0 [overflow-wrap:anywhere]">{entity ? `Edit ${entity.name}` : 'New Entity'}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="p-1 text-slate-400"><X size={18} /></button>
+    <Modal title={entity ? `Edit ${entity.name}` : 'New Entity'} titleId="entity-modal-title" testid="entity-modal" onClose={close}
+      footer={(
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={close}>Cancel</button>
+          <button type="submit" form="entity-form" className="btn-primary min-h-11 sm:min-h-0" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </div>
+      )}>
+      <form id="entity-form" onSubmit={submit} noValidate className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label className="label label-req" htmlFor="en-name">Name</label>
             <input id="en-name" className="input" maxLength={120} disabled={limited} placeholder="ABC FZE" value={form.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('en-name', errors.name)} />
@@ -155,7 +149,7 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
               onChange={(e) => setForm({ ...form, country: e.target.value, currency: '', timezone: '', weekend_days: null, rules: entity ? form.rules : null })}>
               {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
             </select></div>
-          <div className="sm:col-span-2"><label className="label" htmlFor="en-legal">Legal name</label>
+          <div className="sm:col-span-2"><label className="label" htmlFor="en-legal">Legal Name</label>
             <input id="en-legal" className="input" maxLength={200} placeholder="ABC Industries FZE" value={form.legal_name} onChange={(e) => set('legal_name', e.target.value)} {...invalidProps('en-legal', errors.legal_name)} />
             {errors.legal_name && <p id="en-legal-error" className="field-error" role="alert">{errors.legal_name}</p>}</div>
           <div><label className="label" htmlFor="en-currency">Currency</label>
@@ -172,7 +166,7 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
           <div className="flex flex-wrap gap-1" role="group" aria-label="Weekend days">
             {DAYS.map((d, i) => (
               <button type="button" key={d} aria-pressed={weekend.includes(i)} onClick={() => toggleDay(i)}
-                className={`px-2.5 py-1 rounded-md text-xs border ${weekend.includes(i) ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{d}</button>
+                className={`px-2.5 py-1 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 rounded-md text-xs border ${weekend.includes(i) ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{d}</button>
             ))}
           </div>
           {errors.weekend_days ? <p className="field-error" role="alert">{errors.weekend_days}</p>
@@ -181,7 +175,7 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
         <OfficeSettings form={form} set={set} />
         {form.country === 'IN' && (
           <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="factory-rules">
-            <legend className="px-1 text-xs font-semibold text-slate-600">Factory rules (Factories Act)</legend>
+            <legend className="px-1 text-xs font-semibold text-slate-600">Factory Rules (Factories Act)</legend>
             <label className="flex items-center gap-2 text-sm"><input id="en-factory" type="checkbox" checked={!!rules.factory} onChange={(e) => setRule('factory', e.target.checked)} /> This entity is a factory</label>
             {rules.factory && <p className="text-xs text-slate-500">The rules apply to people at sites ticked "Factory" (Sites); offices are left out.</p>}
             {rules.factory && (<>
@@ -214,17 +208,12 @@ function EntityModal({ entity, countries, onClose, limited = false }) {
           </fieldset>
         )}
         {GULF_COUNTRIES.includes(form.country) && <GulfRules country={form.country} rules={rules} set={setRule} />}
-        <div><label className="label" htmlFor="en-reg">Registration numbers <span className="font-normal text-slate-400">(one per line, e.g. "Trade licence: 123456", "PAN: ABCDE1234F")</span></label>
+        <div><label className="label" htmlFor="en-reg">Registration Numbers <span className="font-normal text-slate-400">(one per line, e.g. "Trade licence: 123456", "PAN: ABCDE1234F")</span></label>
           <textarea id="en-reg" className="input font-mono text-xs" rows={3} value={form.registration} onChange={(e) => set('registration', e.target.value)} {...invalidProps('en-reg', errors.registration)} />
           {errors.registration && <p id="en-reg-error" className="field-error" role="alert">{errors.registration}</p>}</div>
         <FormError text={error} testid="entity-error" />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
-        </div>
       </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -281,11 +270,11 @@ function Entities({ groupHR, ownIds = [] }) {
               <span className="block text-xs font-normal text-slate-500">{e.legal_name || ''} · {e.country_name} · {e.currency} · {e.timezone} · weekend {e.weekend_days.map((d) => DAYS[d]).join('–') || 'none'}</span>
               {e.factory && <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-medium" data-testid={`factory-${e.id}`}>
                 Factory · overtime ≥ {e.rules.ot_multiplier_min}× · {e.rules.max_daily_hours} h a day, {e.rules.max_weekly_hours} h a week{e.rules.ot_requires_approval ? ' · overtime approved first' : ''}</span>}</p>
-            {(groupHR || ownIds.includes(e.id)) && <button className="p-1.5 text-slate-400 hover:text-brand-600" aria-label={`Edit ${e.name}`} onClick={() => setEditing(e)}><Pencil size={15} /></button>}
+            {(groupHR || ownIds.includes(e.id)) && <button type="button" className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center" aria-label={`Edit ${e.name}`} title={`Edit ${e.name}`} onClick={() => setEditing(e)}><Pencil size={15} aria-hidden="true" /></button>}
           </div>
           {/* 50 E: read-only here; the system admin sets it in the System Console */}
           <div className="text-xs text-slate-600" data-testid={`entity-kind-${e.id}`}>
-            <p>Kind Of Company: <b className="font-medium text-slate-800">{KIND_LABELS[e.kind || 'all'] || e.kind}</b> · set by the system admin</p>
+            <p>Kind of Company: <b className="font-medium text-slate-800">{KIND_LABELS[e.kind || 'all'] || e.kind}</b> · set by the system admin</p>
             {e.modules_off?.length > 0 && <p className="[overflow-wrap:anywhere]" data-testid={`entity-off-${e.id}`}>Off: {e.modules_off.map((m) => MODULE_LABELS[m] || m).join(', ')}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -296,7 +285,7 @@ function Entities({ groupHR, ownIds = [] }) {
                 data-testid={`division-${d.id}`}>
                 {d.name}{!d.is_active && <span className="sr-only sm:not-sr-only"> (Inactive)</span>}
                 {groupHR && (
-                  <button type="button" className="text-[11px] font-medium text-brand-700 hover:underline disabled:opacity-50" disabled={switchDivision.isPending}
+                  <button type="button" className="inline-flex items-center min-h-11 px-1 sm:min-h-0 sm:px-0 text-[11px] font-medium text-brand-700 hover:underline disabled:opacity-50" disabled={switchDivision.isPending}
                     aria-label={`${d.is_active ? 'Switch off' : 'Switch on'} ${d.name}`} onClick={() => switchDivision.mutate(d)} data-testid={`division-switch-${d.id}`}>
                     {d.is_active ? 'Switch Off' : 'Switch On'}
                   </button>
@@ -306,12 +295,12 @@ function Entities({ groupHR, ownIds = [] }) {
             {groupHR && (
               <form className="flex flex-wrap items-start gap-1" noValidate onSubmit={(ev) => submitDivision(ev, e.id)}>
                 <div className="w-40">
-                  <input aria-label={`New division of ${e.name}`} className="input py-1 text-xs" placeholder="New division" maxLength={100}
+                  <input aria-label={`New division of ${e.name}`} className="input text-sm" placeholder="New Division" maxLength={100}
                     value={division[e.id] || ''} onChange={(ev) => { setDivision({ ...division, [e.id]: ev.target.value }); setDivErr({}) }}
                     {...invalidProps(`div-${e.id}`, divErr[e.id])} />
                   {divErr[e.id] && <p id={`div-${e.id}-error`} className="field-error" role="alert">{divErr[e.id]}</p>}
                 </div>
-                <button type="submit" className="btn-secondary text-xs" disabled={addDivision.isPending}>{addDivision.isPending && addDivision.variables?.id === e.id ? 'Adding…' : 'Add'}</button>
+                <button type="submit" className="btn-secondary min-h-11 sm:min-h-0" disabled={addDivision.isPending}>{addDivision.isPending && addDivision.variables?.id === e.id ? 'Adding…' : 'Add'}</button>
               </form>
             )}
           </div>
@@ -344,15 +333,6 @@ function HRAccess() {
     }
     save.mutate({ id: editing.employee_id, scopes })
   }
-  const open = !!editing
-  useEffect(() => {
-    if (!open) return undefined
-    const before = document.activeElement
-    document.querySelector('[data-testid="hr-access-modal"] :is(input:not([disabled]), button)')?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') setEditing(null) }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [open])
   if (isLoading) return <LoadingSpinner />
   if (headsQ.isError) return <LoadError error={headsQ.error} onRetry={headsQ.refetch} retrying={headsQ.isFetching} fallback="Could not load the HR Heads" testId="hr-access-load-error" />
   return (
@@ -366,7 +346,7 @@ function HRAccess() {
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${h.group_hr ? 'bg-brand-50 text-brand-700' : 'bg-amber-100 text-amber-800'}`}>
               {h.group_hr ? 'Group HR (all entities)' : h.scopes.map((s) => s.division ? `${s.entity} › ${s.division}` : s.entity).join(', ')}
             </span>
-            <button className="btn-secondary text-xs" aria-label={`Change access of ${h.name}`}
+            <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Change access of ${h.name}`}
               onClick={() => setEditing({ employee_id: h.employee_id, name: h.name, picks: new Set(h.scopes.map((s) => (s.division_id ? `d:${s.division_id}` : `e:${s.entity_id}`))) })}>
               <ShieldCheck size={14} /> Access
             </button>
@@ -374,27 +354,27 @@ function HRAccess() {
         ))}
       </div>
       {editing && (
-        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setEditing(null)}>
-          <div className="bg-white rounded-2xl shadow-pop w-full max-w-md p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid="hr-access-modal"
-            role="dialog" aria-modal="true" aria-labelledby="hr-access-title">
-            <h2 id="hr-access-title" className="text-base font-semibold [overflow-wrap:anywhere]">What {editing.name} sees</h2>
-            <p className="text-xs text-slate-500">Nothing ticked = Group HR, every entity.</p>
+        <Modal title={`What ${editing.name} Sees`} titleId="hr-access-title" size="md" testid="hr-access-modal" onClose={() => setEditing(null)}
+          subtitle="Nothing ticked = Group HR, every entity."
+          footer={(
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setEditing(null)}>Cancel</button>
+              <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={submit} disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
+            </div>
+          )}>
+          <div className="space-y-3">
             {entities.filter((e) => e.is_active || editing.picks.has(`e:${e.id}`)).map((e) => (
               <div key={e.id} className="space-y-1">
-                <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={editing.picks.has(`e:${e.id}`)} onChange={() => toggle(`e:${e.id}`)} /> {e.name} (all)</label>
+                <label className="flex items-center gap-2 text-sm font-medium min-h-11 sm:min-h-0"><input type="checkbox" checked={editing.picks.has(`e:${e.id}`)} onChange={() => toggle(`e:${e.id}`)} /> {e.name} (all)</label>
                 {e.divisions.map((d) => (
-                  <label key={d.id} className="flex items-center gap-2 text-sm ps-6 text-slate-600">
+                  <label key={d.id} className="flex items-center gap-2 text-sm ps-6 text-slate-600 min-h-11 sm:min-h-0">
                     <input type="checkbox" disabled={editing.picks.has(`e:${e.id}`)} checked={editing.picks.has(`d:${d.id}`)} onChange={() => toggle(`d:${d.id}`)} /> {d.name} only
                   </label>
                 ))}
               </div>
             ))}
-            <div className="flex justify-end gap-2">
-              <button className="btn-secondary" onClick={() => setEditing(null)}>Cancel</button>
-              <button className="btn-primary" onClick={submit} disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )
@@ -422,7 +402,7 @@ function Nationals() {
               {r.target != null && <> · target {r.target}%{r.needed ? ` · ${r.needed} more needed` : ''}</>}
               {r.next && <> · {r.next.band} from {r.next.min}%</>}</p>
             <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full ${r.ok ? 'bg-green-500' : 'bg-red-500'}`} style={{ width: `${Math.min(100, r.percent)}%` }} /></div>
-            {r.no_nationality > 0 && <p className="text-xs text-amber-700">{r.no_nationality} person(s) have no nationality recorded (Employees page).</p>}
+            {r.no_nationality > 0 && <p className="text-xs text-amber-700">{plural(r.no_nationality, 'person has', 'people have')} no nationality recorded (Employees page).</p>}
           </div>
         ))}
       </div>
@@ -438,7 +418,7 @@ function Expiring() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-slate-500">Expired, or expiring within</span>
-        <select aria-label="Days" className="input w-28 py-1" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+        <select aria-label="Days" className="input w-28" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           {[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}
         </select>
       </div>

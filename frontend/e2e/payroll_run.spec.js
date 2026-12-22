@@ -44,7 +44,7 @@ test('HR runs a month for a site and finalises the OK payslips', async ({ page, 
   await expect(page.getByTestId(`run-row-${nisha.id}`)).toContainText('Draft')
 
   await result.getByRole('button', { name: /Finalise All OK \(2\)/ }).click()
-  await expect(page.getByText('2 payslip(s) final')).toBeVisible()
+  await expect(page.getByText('2 payslips final')).toBeVisible()
   await expect(page.getByTestId(`run-row-${nisha.id}`)).toContainText('Final')
   await expect(page.getByTestId(`run-row-${omkar.id}`)).toContainText('Final')
 

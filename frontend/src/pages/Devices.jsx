@@ -19,6 +19,7 @@ import { Modal } from '../components/salaryCommon'
 import { useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
 import EmployeePick from '../components/EmployeePick'
+import { plural } from '../services/plural'
 
 const DIRECTIONS = [['entry', 'Entry (check-in)'], ['exit', 'Exit (check-out)'], ['both', 'Both (by time of day)'], ['watch', 'Watch only (no attendance)']]
 const ago = (iso) => {
@@ -131,7 +132,7 @@ function Cameras() {
   const { data: scope } = useQuery({ queryKey: ['org-scope'], queryFn: () => api.get('/api/org/scope').then((r) => r.data) })
   const noModel = servers.filter((s) => s.is_active).length === 0
   const check = useMutation({ mutationFn: () => api.post('/api/devices/check').then((r) => r.data),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['cameras'] }); toast.success(`Checked ${r.cameras} camera(s): ${r.offline} offline`) },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['cameras'] }); toast.success(`Checked ${plural(r.cameras, 'camera')}: ${r.offline} offline`) },
     onError: (e) => toast.error(errorText(e, 'Could not check the cameras')) })
   const impServer = () => (imp.server_id === '' ? null : Number(imp.server_id))
   const listCams = useMutation({
@@ -141,7 +142,7 @@ function Cameras() {
   })
   const importCams = useMutation({
     mutationFn: () => api.post('/api/devices/cameras/import', { server_id: impServer(), location_id: Number(imp.location_id), model_camera_ids: imp.picked }).then((r) => r.data),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['cameras'] }); toast.success(`${r.imported} camera(s) imported`); setOffer(null) },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['cameras'] }); toast.success(`${plural(r.imported, 'camera')} imported`); setOffer(null) },
     onError: (e) => toast.error(errorText(e, 'Could not import the cameras')),
   })
   const pick = (id) => setImp((x) => ({ ...x, picked: x.picked.includes(id) ? x.picked.filter((y) => y !== id) : [...x.picked, id] }))
@@ -167,9 +168,9 @@ function Cameras() {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-slate-500 flex-1 min-w-0 basis-full sm:basis-0">IP cameras are the main source of attendance. An <b>entry</b> camera checks people in, an <b>exit</b> camera checks them out; <b>both</b> goes by the time of day. A camera silent for 10 minutes alerts HR.</p>
         {active.length > 1 && (shown.length < active.length
-          ? <button className="btn-secondary text-xs" onClick={() => setShown(active.map((c) => c.id))}><ImageIcon size={14} /> Show All Pictures</button>
-          : <button className="btn-secondary text-xs" onClick={() => setShown([])}><ImageIcon size={14} /> Hide All Pictures</button>)}
-        <button className="btn-secondary text-xs" onClick={() => check.mutate()} disabled={check.isPending}><RefreshCw size={14} /> Check Now</button>
+          ? <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setShown(active.map((c) => c.id))}><ImageIcon size={14} /> Show All Pictures</button>
+          : <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setShown([])}><ImageIcon size={14} /> Hide All Pictures</button>)}
+        <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => check.mutate()} disabled={check.isPending}><RefreshCw size={14} /> Check Now</button>
         {cams.length > 0 && <button className="btn-primary" disabled={noModel} onClick={() => setEditing({})}><Plus size={16} /> Add Camera</button>}
       </div>
       <div className="grid grid-cols-3 gap-3 text-center">
@@ -200,7 +201,7 @@ function Cameras() {
                 {c.offline_since && <Pill>Offline since {localTime(c.offline_since)}</Pill>}
               </div>
             </div>
-            <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">Last picture {ago(c.last_frame_at)} · {c.today} punch(es) today{c.people_now.length ? ` · in view: ${c.people_now.join(', ')}` : ''}</p>
+            <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">Last picture {ago(c.last_frame_at)} · {plural(c.today, 'punch', 'punches')} today{c.people_now.length ? ` · in view: ${c.people_now.join(', ')}` : ''}</p>
             {c.last_seen && <p className="text-xs text-slate-700 [overflow-wrap:anywhere]" data-testid={`camera-last-${c.id}`}>Last face: <b>{c.last_seen.name}</b> at {c.last_seen.time}</p>}
             {c.is_active && (
               <CameraProblem status={c.status} lastFrameAt={c.last_frame_at} nextTryAt={c.next_try_at}
@@ -209,11 +210,11 @@ function Cameras() {
             )}
             {shown.includes(c.id) && <CameraSnapshot id={c.id} every={1000} onOpen={() => setBig(c)} />}
             <div className="flex flex-wrap gap-1">
-              <button className="btn-secondary text-xs" aria-pressed={shown.includes(c.id)} onClick={() => toggle(c.id)}><ImageIcon size={13} /> {shown.includes(c.id) ? 'Hide' : 'Live Picture'}</button>
-              <button className="btn-secondary text-xs" aria-label={`Big view of ${c.name}`} onClick={() => setBig(c)}><Maximize2 size={13} /> Big View</button>
-              <button className="btn-secondary text-xs" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={13} /> Edit</button>
+              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-pressed={shown.includes(c.id)} onClick={() => toggle(c.id)}><ImageIcon size={13} /> {shown.includes(c.id) ? 'Hide' : 'Live Picture'}</button>
+              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Big view of ${c.name}`} onClick={() => setBig(c)}><Maximize2 size={13} /> Big View</button>
+              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={13} /> Edit</button>
               <span className="flex-1" />
-              <button className="p-1.5 text-slate-400 hover:text-red-600" aria-label={`Remove ${c.name}`}
+              <button type="button" className="btn-icon text-slate-400 hover:bg-red-50 hover:text-red-600" title="Remove" aria-label={`Remove ${c.name}`}
                 onClick={async () => { if (await ask({ title: 'Remove Camera?', text: `Remove the camera ${c.name}? Its outage history goes with it; past punches stay.`, confirmLabel: 'Remove', danger: true })) remove.mutate(c.id) }}><Trash2 size={14} /></button>
             </div>
           </div>
@@ -383,11 +384,11 @@ function Servers() {
               </div>
               {s.online === false ? <Pill>Offline</Pill> : s.online ? <Pill ok>Online</Pill> : <Pill warn>Not checked</Pill>}
               <div className="flex flex-wrap gap-1">
-                <button className="btn-secondary text-xs" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil size={13} /> Edit</button>
-                {!s.is_default && <button className="btn-secondary text-xs" disabled={change.isPending} onClick={() => change.mutate({ id: s.id, body: { is_default: true } })}>Make Default</button>}
-                <button className="btn-secondary text-xs" disabled={rotate.isPending}
+                <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil size={13} /> Edit</button>
+                {!s.is_default && <button className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={change.isPending} onClick={() => change.mutate({ id: s.id, body: { is_default: true } })}>Make Default</button>}
+                <button className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={rotate.isPending}
                   onClick={async () => { if (await ask({ title: 'Make a New Secret?', text: `Make a new webhook secret for ${s.name}? The old one stops at once.`, confirmLabel: 'New Secret', danger: true })) rotate.mutate(s.id) }}>New Secret</button>
-                <button className="p-1.5 text-slate-400 hover:text-red-600" aria-label={`Remove ${s.name}`} disabled={remove.isPending}
+                <button type="button" className="btn-icon text-slate-400 hover:bg-red-50 hover:text-red-600" title="Remove" aria-label={`Remove ${s.name}`} disabled={remove.isPending}
                   onClick={async () => { if (await ask({ title: 'Remove Face Model?', text: `Remove the face model ${s.name}? Its cameras must be moved or removed first.`, confirmLabel: 'Remove', danger: true })) remove.mutate(s.id) }}><Trash2 size={14} /></button>
               </div>
             </div>
@@ -398,8 +399,8 @@ function Servers() {
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 space-y-1" data-testid="server-secret">
           <p>Only for a model that posts to this HRMS the older way (<code>HR_API_URL</code>): put this in <b>{secret.name}</b>'s <code>.env</code> as <code>ATTENDANCE_WEBHOOK_SECRET</code>. It is shown only now.</p>
           <div className="flex flex-wrap items-center gap-2"><code className="flex-1 min-w-0 break-all bg-white px-2 py-1 rounded">{secret.webhook_secret}</code>
-            <button className="btn-secondary text-xs" onClick={() => { navigator.clipboard?.writeText(secret.webhook_secret); toast.success('Copied') }}><Copy size={13} /> Copy</button>
-            <button className="btn-secondary text-xs" onClick={() => setSecret(null)}>Hide</button></div>
+            <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => { navigator.clipboard?.writeText(secret.webhook_secret); toast.success('Copied') }}><Copy size={13} /> Copy</button>
+            <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setSecret(null)}>Hide</button></div>
         </div>
       )}
       {editing && <ModelForm key={editing.id || 'new'} model={editing.id ? editing : null} sites={sites} first={models.length === 0}
@@ -425,7 +426,7 @@ function Machines() {
     if (file.size >= 5 * 1024 * 1024) { toast.error('The file must be under 5 MB'); return }
     const fd = new FormData()
     fd.append('file', file)
-    try { const r = await api.post('/api/devices/biometric/import', fd); setResult(r.data); toast.success(`${r.data.recorded} punch(es) imported`) }
+    try { const r = await api.post('/api/devices/biometric/import', fd); setResult(r.data); toast.success(`${plural(r.data.recorded, 'punch', 'punches')} imported`) }
     catch (e) { toast.error(errorText(e, 'Could not import the punches')) }
   }
   if (isLoading) return <LoadingSpinner />
@@ -451,7 +452,7 @@ function Machines() {
                       <option value="">—</option>{sites.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
                     <td className="px-3 py-2"><select aria-label={`Direction of ${m.serial}`} className="input py-1" value={v.direction} onChange={(e) => set('direction', e.target.value)}>
                       {DIRECTIONS.map(([x, l]) => <option key={x} value={x}>{l}</option>)}</select></td>
-                    <td className="px-3 py-2 text-xs">{!m.is_active ? <Pill warn>Waiting{m.info?.waiting_punches ? ` · ${m.info.waiting_punches} punch(es)` : ''}</Pill> : m.offline_since ? <Pill>Offline</Pill> : <Pill ok>Online</Pill>}
+                    <td className="px-3 py-2 text-xs">{!m.is_active ? <Pill warn>Waiting{m.info?.waiting_punches ? ` · ${plural(m.info.waiting_punches, 'punch', 'punches')}` : ''}</Pill> : m.offline_since ? <Pill>Offline</Pill> : <Pill ok>Online</Pill>}
                       <span className="block text-slate-400 mt-0.5">last contact {ago(m.last_seen_at)}{m.last_ip ? ` · ${m.last_ip}` : ''}</span></td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <button className="btn-secondary text-xs me-1" disabled={save.isPending} onClick={() => {
@@ -492,7 +493,7 @@ function Unmatched() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['unmatched'] })
   const link = useMutation({
     mutationFn: ({ id, employee_id }) => api.post(`/api/devices/unmatched/${id}/link`, { employee_id }).then((r) => r.data),
-    onSuccess: (r) => { refresh(); toast.success(`Linked: ${r.recorded} punch(es) recorded`) },
+    onSuccess: (r) => { refresh(); toast.success(`Linked: ${plural(r.recorded, 'punch', 'punches')} recorded`) },
     onError: (e) => toast.error(errorText(e, 'Could not link the face')),
   })
   const ignore = useMutation({ mutationFn: (id) => api.post(`/api/devices/unmatched/${id}/ignore`), onSuccess: refresh,
@@ -511,7 +512,7 @@ function Unmatched() {
               <EmployeePick aria-label={`Employee for ${u.email}`} className="input py-1 w-full sm:w-56" value={pick[u.id] || ''} onChange={(e) => setPick({ ...pick, [u.id]: e.target.value })}
                 placeholder="Link to…" optionLabel={(p) => p.name} searchClassName="input py-1 w-full sm:w-56 text-sm" searchLabel={`Search people for ${u.email}`} />
               <button className="btn-primary text-xs" disabled={!pick[u.id] || link.isPending} onClick={() => link.mutate({ id: u.id, employee_id: Number(pick[u.id]) })}>Link</button>
-              <button className="btn-secondary text-xs" disabled={ignore.isPending} onClick={() => ignore.mutate(u.id)}>Ignore</button>
+              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={ignore.isPending} onClick={() => ignore.mutate(u.id)}>Ignore</button>
             </div>
           ))}
         </div>

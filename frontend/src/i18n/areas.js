@@ -31,4 +31,12 @@ export default [
   'cases',
   'photo',
   'profile',
+  'inbox',
+  'tax',
+  'expense',
+  'journey',
+  'myassets',
+  'people',
+  'feed',
+  'myexit',
 ]

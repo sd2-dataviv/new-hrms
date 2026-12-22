@@ -19,6 +19,7 @@ import {
   useHelpCategories, useQueueProbe, TicketCard, sortQueue, breached, isActive, CategoryIcon, ICON_CHOICES, DAY_NAMES,
 } from '../components/helpCommon'
 import Tabs from '../components/Tabs'
+import { ConfirmDialog } from '../components/hiringCommon'
 
 /* Phase 14 B: the helpdesk team's page, /helpdesk.
  *   Queue        everyone on the team (HR, managers, category owners, the grievance committee): the tickets
@@ -162,7 +163,7 @@ function ArticleForm({ article, cats, onClose }) {
         <FieldError id="ar-title-error" text={errors.title} />
       </div>
       <div>
-        <label htmlFor="ar-body" className="label label-req">The answer</label>
+        <label htmlFor="ar-body" className="label label-req">The Answer</label>
         <textarea id="ar-body" rows={9} className="input" maxLength={20000} value={f.body} onChange={set('body')} disabled={busy}
           aria-describedby={errors.body ? 'ar-body-error' : 'ar-body-hint'} aria-invalid={errors.body ? true : undefined} />
         <FieldError id="ar-body-error" text={errors.body} />
@@ -178,7 +179,7 @@ function ArticleForm({ article, cats, onClose }) {
           <FieldError id="ar-category-error" text={errors.category_id} />
         </div>
         <div>
-          <label htmlFor="ar-status" className="label">Who sees it</label>
+          <label htmlFor="ar-status" className="label">Who Sees It</label>
           <select id="ar-status" className="input min-h-11 sm:min-h-0" value={f.status} onChange={set('status')} disabled={busy} {...errProps('ar-status', errors.status)}>
             <option value="draft">Draft: only HR</option>
             <option value="published">Published: everyone</option>
@@ -224,26 +225,18 @@ function ArticleRow({ a, cats, onEdit }) {
             {a.updated_at && <span>Updated {fmtDay(a.updated_at)}</span>}
           </p>
         </div>
-        {!confirm && (
-          <div className="grid grid-cols-2 sm:flex gap-2 shrink-0">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => onEdit(a)} data-testid={`ar-edit-${a.id}`}
-              aria-label={`Edit ${a.title}`}><Pencil size={14} aria-hidden="true" /> Edit</button>
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm text-red-700" onClick={() => setConfirm(true)} data-testid={`ar-delete-${a.id}`}
-              aria-label={`Delete ${a.title}`}><Trash2 size={14} aria-hidden="true" /> Delete</button>
-          </div>
-        )}
+        <div className="grid grid-cols-2 sm:flex gap-2 shrink-0">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm" onClick={() => onEdit(a)} data-testid={`ar-edit-${a.id}`}
+            aria-label={`Edit ${a.title}`}><Pencil size={14} aria-hidden="true" /> Edit</button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center text-sm text-red-700" onClick={() => setConfirm(true)} data-testid={`ar-delete-${a.id}`}
+            aria-label={`Delete ${a.title}`}><Trash2 size={14} aria-hidden="true" /> Delete</button>
+        </div>
       </div>
       {confirm && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="alertdialog" aria-labelledby={`ar-del-q-${a.id}`}>
-          <p id={`ar-del-q-${a.id}`} className="text-sm text-red-800">Delete “{a.title}”? People can't find it after this. A draft hides it without deleting.</p>
-          <div className="flex flex-col-reverse sm:flex-row gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setConfirm(false)} disabled={del.isPending}>Keep It</button>
-            <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 border-red-600 min-h-11 sm:min-h-0 justify-center" onClick={() => del.mutate()}
-              disabled={del.isPending} data-testid="ar-delete-yes">
-              {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Yes, Delete
-            </button>
-          </div>
-        </div>
+        <ConfirmDialog title={`Delete “${a.title}”?`} confirmLabel="Yes, Delete" cancelLabel="Keep It" danger busy={del.isPending}
+          onConfirm={() => del.mutate()} onClose={() => { if (!del.isPending) setConfirm(false) }} testid={`ar-delete-confirm-${a.id}`} okTestid="ar-delete-yes">
+          <p>People can't find it after this. A draft hides it without deleting.</p>
+        </ConfirmDialog>
       )}
     </li>
   )
@@ -292,7 +285,7 @@ function OwnersEditor({ rows, setRows, people, sites, error, disabled }) {
   const nextSite = used.has('all') ? String((sites.find((s) => !used.has(String(s.id))) || {}).id || 'all') : 'all'
   return (
     <fieldset className="space-y-2" aria-describedby={error ? 'cf-owners-error' : 'cf-owners-hint'}>
-      <legend className="label">Who answers these tickets</legend>
+      <legend className="label">Who Answers These Tickets</legend>
       <p id="cf-owners-hint" className="text-xs text-slate-500">New tickets of this kind go to these people (by the site of the person asking). With nobody here, HR gets them.</p>
       {rows.length === 0 && <p className="text-sm text-slate-600">Nobody yet: HR answers.</p>}
       {rows.map((r, i) => (
@@ -424,13 +417,13 @@ function CategoryForm({ cat, people, sites, onClose }) {
           </Fragment>
         ))}
         <div>
-          <label htmlFor="cf-response" className="label label-req">First reply within (working hours)</label>
+          <label htmlFor="cf-response" className="label label-req">First Reply Within (working hours)</label>
           <input id="cf-response" className="input min-h-11 sm:min-h-0" type="number" inputMode="decimal" min={0.5} max={2000} step="any" dir="ltr"
             value={f.response_hours} onChange={set('response_hours')} disabled={busy} {...errProps('cf-response', errors.response_hours)} />
           <FieldError id="cf-response-error" text={errors.response_hours} />
         </div>
         <div>
-          <label htmlFor="cf-resolution" className="label label-req">Solved within (working hours)</label>
+          <label htmlFor="cf-resolution" className="label label-req">Solved Within (working hours)</label>
           <input id="cf-resolution" className="input min-h-11 sm:min-h-0" type="number" inputMode="decimal" min={0.5} max={2000} step="any" dir="ltr"
             value={f.resolution_hours} onChange={set('resolution_hours')} disabled={busy} {...errProps('cf-resolution', errors.resolution_hours)} />
           <FieldError id="cf-resolution-error" text={errors.resolution_hours} />
@@ -559,7 +552,7 @@ function Settings() {
   return (
     <form className="card p-4 space-y-4 max-w-xl" onSubmit={submit} noValidate data-testid="hs-form">
       <fieldset aria-describedby={errors.days ? 'hs-days-error' : 'hs-days-hint'}>
-        <legend className="label label-req">Working days</legend>
+        <legend className="label label-req">Working Days</legend>
         <p id="hs-days-hint" className="text-xs text-slate-500 mb-1.5">Time limits count only these days and hours.</p>
         <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
           {DAY_NAMES.map((name, d) => (
@@ -574,12 +567,12 @@ function Settings() {
       </fieldset>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label htmlFor="hs-start" className="label label-req">Day starts</label>
+          <label htmlFor="hs-start" className="label label-req">Day Starts</label>
           <input id="hs-start" type="time" className="input min-h-11 sm:min-h-0" value={f.start} onChange={set('start')} dir="ltr" {...errProps('hs-start', errors.start)} />
           <FieldError id="hs-start-error" text={errors.start} />
         </div>
         <div>
-          <label htmlFor="hs-end" className="label label-req">Day ends</label>
+          <label htmlFor="hs-end" className="label label-req">Day Ends</label>
           <input id="hs-end" type="time" className="input min-h-11 sm:min-h-0" value={f.end} onChange={set('end')} dir="ltr" {...errProps('hs-end', errors.end)} />
           <FieldError id="hs-end-error" text={errors.end} />
         </div>

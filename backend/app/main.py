@@ -294,6 +294,8 @@ app.include_router(app_pages.router, prefix="/api")   # 51: the app map (where t
 from app.routers import cloud as cloud_router  # noqa: E402  34 D
 from app.services import cloud_plan as _cloud_plan  # noqa: E402
 app.include_router(cloud_router.router, prefix="/api")
+from app.routers import setup_checklist  # noqa: E402  53 S3
+app.include_router(setup_checklist.router, prefix="/api")
 _cloud_plan.install_limit()
 # ZKTeco / eSSL machines call /iclock/... on the server root (and /api/iclock behind the frontend)
 app.include_router(adms.router)

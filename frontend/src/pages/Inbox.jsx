@@ -10,6 +10,7 @@ import LoadError from '../components/LoadError'
 import { fmtDay } from '../components/journeyCommon'
 import { errorText } from '../services/errors'
 import { useAuth } from '../context/AuthContext'
+import { useI18n } from '../i18n'
 
 /* Phase 10 B: everything waiting for this person, from every module, in one list.
  * Each item carries the module's own approve / reject endpoints; the same permission
@@ -19,9 +20,10 @@ import { useAuth } from '../context/AuthContext'
  * "approve" means nothing for a task, and each one is a single tap anyway. */
 
 const ACTIONABLE = ['leave', 'overtime', 'correction', 'access_request', 'probation_decision', 'expense', 'travel', 'document', 'profile_change', 'review', 'pip', 'job_change']   // probation_decision: Phase 12; expense, travel: Phase 14 A; document: 14 D
+// [filter, message key] (inbox.js)
 const FILTERS = [
-  ['all', 'All'], ['leave', 'Leave'], ['overtime', 'Overtime'], ['correction', 'Corrections'],
-  ['access_request', 'Access'], ['journey_task', 'Tasks'], ['probation', 'Reviews'], ['exit', 'Exits'], ['expense', 'Expenses'], ['travel', 'Travel'], ['help', 'Helpdesk'], ['policy', 'Policies'], ['document', 'Documents'], ['profile_change', 'Profiles'], ['job_change', 'Job Changes'], ['pay_revision', 'Pay Revisions'], ['review', 'Performance'], ['pip', 'PIPs'], ['survey', 'Surveys'], ['course', 'Courses Due'], ['feed_report', 'Reported'], ['award_nomination', 'Awards'], ['okr_checkin', 'OKRs'], ['feedback_request', 'Feedback'], ['one_on_one', '1:1s'], ['reminders', 'Reminders'],
+  ['all', 'f.all'], ['leave', 'k.leave'], ['overtime', 'k.overtime'], ['correction', 'f.correction'],
+  ['access_request', 'f.access'], ['journey_task', 'f.tasks'], ['probation', 'f.reviews'], ['exit', 'f.exits'], ['expense', 'f.expenses'], ['travel', 'k.travel'], ['help', 'k.help'], ['policy', 'f.policies'], ['document', 'f.documents'], ['profile_change', 'f.profiles'], ['job_change', 'f.job_changes'], ['pay_revision', 'f.pay_revisions'], ['review', 'f.performance'], ['pip', 'f.pips'], ['survey', 'f.surveys'], ['course', 'f.courses'], ['feed_report', 'f.reported'], ['award_nomination', 'f.awards'], ['okr_checkin', 'f.okrs'], ['feedback_request', 'f.feedback'], ['one_on_one', 'f.one_on_ones'], ['reminders', 'f.reminders'],
 ]
 const TASK = 'journey_task'
 // Phase 13: a resignation. The manager's one action is labelled ("Acknowledge"); HR's items only open the exit.
@@ -53,32 +55,40 @@ const KIND_TONE = {
   leave: 'bg-sky-50 text-sky-700', overtime: 'bg-orange-50 text-orange-700', correction: 'bg-violet-50 text-violet-700',
   access_request: 'bg-amber-50 text-amber-800', journey_task: 'bg-emerald-50 text-emerald-700',
   probation_review: 'bg-teal-50 text-teal-800', probation_decision: 'bg-teal-50 text-teal-800',
-  internship_review: 'bg-indigo-50 text-indigo-700', exit: 'bg-rose-50 text-rose-700',
+  internship_review: 'bg-brand-50 text-brand-700', exit: 'bg-rose-50 text-rose-700',
   expense: 'bg-lime-50 text-lime-800', travel: 'bg-cyan-50 text-cyan-800', help: 'bg-fuchsia-50 text-fuchsia-800',
   policy: 'bg-yellow-50 text-yellow-800', document: 'bg-stone-100 text-stone-700',
   profile_change: 'bg-blue-50 text-blue-800',
   job_change: 'bg-violet-50 text-violet-700', pay_revision: 'bg-emerald-50 text-emerald-700',
   review: 'bg-amber-50 text-amber-800', pip: 'bg-red-50 text-red-700',
-  survey: 'bg-teal-50 text-teal-800', course: 'bg-sky-50 text-sky-800', feed_report: 'bg-amber-50 text-amber-800', award_nomination: 'bg-yellow-50 text-yellow-800', letter_sign: 'bg-indigo-50 text-indigo-700',
-  okr_checkin: 'bg-indigo-50 text-indigo-700', feedback_request: 'bg-emerald-50 text-emerald-700', one_on_one: 'bg-sky-50 text-sky-800',
+  survey: 'bg-teal-50 text-teal-800', course: 'bg-sky-50 text-sky-800', feed_report: 'bg-amber-50 text-amber-800', award_nomination: 'bg-yellow-50 text-yellow-800', letter_sign: 'bg-brand-50 text-brand-700',
+  okr_checkin: 'bg-brand-50 text-brand-700', feedback_request: 'bg-emerald-50 text-emerald-700', one_on_one: 'bg-sky-50 text-sky-800',
 }
 const KIND_LABEL = {
-  leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access request', journey_task: 'Task',
-  probation_review: 'Probation', probation_decision: 'Probation', internship_review: 'Internship', exit: 'Exit', expense: 'Expense', travel: 'Travel', help: 'Helpdesk', policy: 'Policy', document: 'Document', profile_change: 'Profile change', job_change: 'Job change', pay_revision: 'Pay revision', review: 'Review', pip: 'PIP', survey: 'Survey', course: 'Course', feed_report: 'Reported comment', award_nomination: 'Nominate', letter_sign: 'Letter to sign', okr_checkin: 'OKR check-in', feedback_request: 'Feedback asked', one_on_one: '1:1',
-  unmatched_faces: 'Faces', payroll_draft: 'Payroll', login_sheet: 'Login sheets', incident: 'Incident', webhook_failing: 'Webhook',
-  access_review: 'Access review', access_review_hr: 'Access review', access_review_due: 'Access review',   // 34 K
+  leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access Request', journey_task: 'Task',
+  probation_review: 'Probation', probation_decision: 'Probation', internship_review: 'Internship', exit: 'Exit', expense: 'Expense', travel: 'Travel', help: 'Helpdesk', policy: 'Policy', document: 'Document', profile_change: 'Profile Change', job_change: 'Job Change', pay_revision: 'Pay Revision', review: 'Review', pip: 'PIP', survey: 'Survey', course: 'Course', feed_report: 'Reported Comment', award_nomination: 'Nominate', letter_sign: 'Letter to Sign', okr_checkin: 'OKR Check-In', feedback_request: 'Feedback Asked', one_on_one: '1:1',
+  unmatched_faces: 'Faces', payroll_draft: 'Payroll', login_sheet: 'Login Sheets', incident: 'Incident', webhook_failing: 'Webhook',
+  access_review: 'Access Review', access_review_hr: 'Access Review', access_review_due: 'Access Review',   // 34 K
 }
+// The chip in the reader's language (KIND_LABEL stays English: the server's titles start with it)
+const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review' }
+const kindLabel = (t, kind) => (KIND_LABEL[kind] ? t(`inbox.k.${KIND_ALIAS[kind] || kind}`) : kind)
 
 const keyOf = (item) => `${item.kind}-${item.id}`
+// UI-038: "Leave: Bob" beside a Leave chip shows just "Bob"
+const titleOf = (item) => {
+  const label = KIND_LABEL[item.kind]
+  const t = String(item.title || '')
+  return label && t.toLowerCase().startsWith(`${label.toLowerCase()}: `) ? t.slice(label.length + 2) : t
+}
 const actionable = (item) => ACTIONABLE.includes(item.kind) && (item.actions || []).length > 0
 const inFilter = (filter, item) => filter === 'all' || (filter === 'reminders' ? isReminder(item.kind)
   : filter === 'probation' ? isProbation(item.kind) : item.kind === filter)
 const doneAction = (item) => item.kind === TASK && (item.actions || []).some((a) => a.action === 'done')
 // One labelled action, not part of bulk approve / reject (e.g. Acknowledge a resignation)
 const singleAction = (item) => (item.kind === EXIT ? (item.actions || []).find((a) => a.action === 'approve') : null)
-const PAST_LABEL = { Acknowledge: 'Acknowledged', 'Send back': 'Sent back' }
-const VERB = { approve: 'approve', reject: 'reject', done: 'mark done', hide: 'hide', keep: 'keep' }
-const PAST = { approve: 'Approved', reject: 'Rejected', done: 'Done', hide: 'Hidden', keep: 'Kept' }
+const PAST_LABEL = { Acknowledge: 'ack', 'Send back': 'back' }
+const VERBS = ['approve', 'reject', 'done', 'hide', 'keep']
 
 // The server writes "due 14 Jun"; with the due date at hand, show the year when it is not this year
 function subtitleOf(item) {
@@ -86,28 +96,31 @@ function subtitleOf(item) {
   return String(item.subtitle || '').replace(/due \d{1,2} [A-Za-z]{3}\b/, `due ${fmtDay(item.created_at)}`)
 }
 
-const rtf = typeof Intl !== 'undefined' && Intl.RelativeTimeFormat ? new Intl.RelativeTimeFormat('en', { numeric: 'always' }) : null
+const hasRtf = typeof Intl !== 'undefined' && !!Intl.RelativeTimeFormat
+const rtf = hasRtf ? new Intl.RelativeTimeFormat('en', { numeric: 'always' }) : null
 function parseWhen(iso) {
   if (!iso) return null
   const s = String(iso)
   const d = new Date(s.length === 10 ? `${s}T00:00:00` : /[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`)
   return Number.isNaN(d.getTime()) ? null : d
 }
-export function timeAgo(iso) {
+// locale: the reader's (left out, English)
+export function timeAgo(iso, locale) {
   const d = parseWhen(iso)
   if (!d) return ''
   const secs = Math.round((d.getTime() - Date.now()) / 1000)
   const abs = Math.abs(secs)
-  if (abs < 60) return 'just now'
+  const fmt = locale && hasRtf ? new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }) : rtf
+  if (abs < 60) return locale && hasRtf ? fmt.format(0, 'second') : 'just now'
   const [n, unit] = abs < 3600 ? [secs / 60, 'minute'] : abs < 86400 ? [secs / 3600, 'hour']
     : abs < 86400 * 30 ? [secs / 86400, 'day'] : abs < 86400 * 365 ? [secs / (86400 * 30), 'month'] : [secs / (86400 * 365), 'year']
   const v = Math.trunc(n)
-  return rtf ? rtf.format(v, unit) : `${Math.abs(v)} ${unit}${Math.abs(v) === 1 ? '' : 's'} ago`
+  return fmt ? fmt.format(v, unit) : `${Math.abs(v)} ${unit}${Math.abs(v) === 1 ? '' : 's'} ago`
 }
 
-function callAction(item, name, note) {
+function callAction(item, name, note, t) {
   const a = (item.actions || []).find((x) => x.action === name)
-  if (!a) return Promise.reject(new Error(name === 'done' ? "This task can't be marked done here; open it" : `This item can't be ${name === 'approve' ? 'approved' : 'rejected'} here`))
+  if (!a) return Promise.reject(new Error(t(name === 'done' ? 'inbox.cant_done' : name === 'approve' ? 'inbox.cant_approve' : 'inbox.cant_reject')))
   return api.request({
     method: (a.method || 'POST').toLowerCase(), url: a.path,
     data: a.needs_note ? { note: (note || '').trim() || null } : {},
@@ -115,6 +128,7 @@ function callAction(item, name, note) {
 }
 
 function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) {
+  const { t, lang, locale } = useI18n()
   const [noting, setNoting] = useState(false)
   const [note, setNote] = useState('')
   const k = keyOf(item)
@@ -122,7 +136,7 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
   const canDone = doneAction(item) && !gone
   const single = gone ? null : singleAction(item)
   const reject = (item.actions || []).find((a) => a.action === 'reject')
-  const rejectLabel = reject?.label || 'Reject'          // e.g. "Send back" (Phase 12 probation decisions)
+  const rejectLabel = reject?.label || t('inbox.reject')          // e.g. "Send back" (Phase 12 probation decisions)
   const noteRequired = !!reject?.note_required || NOTE_NEEDED.includes(item.kind)
   const [noteErr, setNoteErr] = useState('')
   const when = parseWhen(item.created_at)
@@ -134,30 +148,30 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
             // UI-010: a 44 px tap area on phones around the box
             <label className="-m-3 flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center self-start sm:m-0 sm:mt-1 sm:min-h-0 sm:min-w-0">
               <input type="checkbox" className="h-5 w-5 rounded border-slate-300 text-brand-600 sm:h-4 sm:w-4" checked={selected}
-                onChange={(e) => onSelect(k, e.target.checked)} aria-label={`Select ${item.title}`} />
+                onChange={(e) => onSelect(k, e.target.checked)} aria-label={t('inbox.select', { title: item.title })} />
             </label>
           ) : <span className="w-5 shrink-0 sm:w-4" aria-hidden="true" />}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${KIND_TONE[item.kind] || 'bg-slate-100 text-slate-600'}`}>
-                {KIND_LABEL[item.kind] || item.kind}
+                {kindLabel(t, item.kind)}
               </span>
-              <p className="text-sm font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{item.title}</p>
+              <p className="text-sm font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{titleOf(item)}</p>
               {item.overdue && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15" data-testid={`inbox-overdue-${k}`}>Overdue</span>
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15" data-testid={`inbox-overdue-${k}`}>{t('inbox.overdue')}</span>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {subtitleOf(item)}
               {item.employee?.employee_code && <span className="ms-1.5 font-mono text-slate-400" dir="ltr">#{item.employee.employee_code}</span>}
-              {when && <> · <time dateTime={when.toISOString()} title={when.toLocaleString()}>{timeAgo(item.created_at)}</time></>}
+              {when && <> · <time dateTime={when.toISOString()} title={when.toLocaleString()}>{timeAgo(item.created_at, lang === 'en' ? undefined : locale)}</time></>}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0 ps-7 sm:ps-0">
           {item.kind === 'feed_report' && !gone ? (                  // Phase 16 B: a reported comment, hide or keep
             <>
-              {item.link && <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}><ExternalLink size={14} /> Open</Link>}
+              {item.link && <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`${t('inbox.open')} ${item.title}`}><ExternalLink size={14} /> {t('inbox.open')}</Link>}
               {(item.actions || []).map((a) => (
                 <button key={a.action} type="button" disabled={busy} data-testid={`inbox-${a.action}-${k}`} aria-label={`${a.label} ${item.title}`}
                   className={a.action === 'hide' ? 'btn-primary bg-red-600 hover:bg-red-700 min-h-11 px-3 py-1.5 text-xs sm:min-h-0' : 'btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0'}
@@ -174,34 +188,34 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
                 <X size={14} /> {rejectLabel}
               </button>
               <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
-                aria-label={`Approve ${item.title}`} onClick={() => onAct(item, 'approve')}>
-                {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve
+                aria-label={`${t('inbox.approve')} ${item.title}`} onClick={() => onAct(item, 'approve')}>
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t('inbox.approve')}
               </button>
             </>
           ) : single ? (
             <>
               {item.link && (
-                <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
-                  <ExternalLink size={14} /> Open
+                <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`${t('inbox.open')} ${item.title}`}>
+                  <ExternalLink size={14} /> {t('inbox.open')}
                 </Link>
               )}
               <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy} data-testid={`inbox-single-${k}`}
-                aria-label={`${single.label || 'Approve'} ${item.title}`} onClick={() => onAct(item, 'approve')}>
-                {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {single.label || 'Approve'}
+                aria-label={`${single.label || t('inbox.approve')} ${item.title}`} onClick={() => onAct(item, 'approve')}>
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {single.label || t('inbox.approve')}
               </button>
             </>
           ) : canDone ? (
             <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
-              aria-label={`Mark done ${item.title}`} onClick={() => onAct(item, 'done')}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Mark Done
+              aria-label={`${t('inbox.mark_done_aria')} ${item.title}`} onClick={() => onAct(item, 'done')}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t('inbox.mark_done')}
             </button>
           ) : gone ? (
-            <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Dismiss ${item.title}`} onClick={() => onDismiss(k)}>
-              Dismiss
+            <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`${t('inbox.dismiss')} ${item.title}`} onClick={() => onDismiss(k)}>
+              {t('inbox.dismiss')}
             </button>
           ) : item.link ? (
-            <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
-              <ExternalLink size={14} /> Open
+            <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`${t('inbox.open')} ${item.title}`}>
+              <ExternalLink size={14} /> {t('inbox.open')}
             </Link>
           ) : null}
         </div>
@@ -210,25 +224,25 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
         <form className="mt-2 ms-7 flex flex-col sm:flex-row gap-2" data-testid={`inbox-note-form-${k}`}
           onSubmit={(e) => {
             e.preventDefault()
-            if (noteRequired && note.trim().length < 3) { setNoteErr('Say what to change.'); return }
+            if (noteRequired && note.trim().length < 3) { setNoteErr(t('inbox.note_err')); return }
             setNoteErr('')
             onAct(item, 'reject', note).then((ok) => ok && setNoting(false))
           }}>
           <label htmlFor={`inbox-note-${k}`} className="sr-only">
-            {noteRequired ? `What should change? ${item.title} (required)` : `Reason for rejecting ${item.title} (optional)`}
+            {t(noteRequired ? 'inbox.note_req' : 'inbox.note_opt', { title: item.title })}
           </label>
           <div className="flex-1">
             <input id={`inbox-note-${k}`} className="input py-1.5 text-sm w-full" maxLength={300} autoFocus
-              placeholder={noteRequired ? 'What should change? (required)' : 'Reason (optional): the person sees this'}
+              placeholder={t(noteRequired ? 'inbox.note_req_ph' : 'inbox.note_opt_ph')}
               value={note} onChange={(e) => { setNote(e.target.value); setNoteErr('') }}
               aria-invalid={noteErr ? true : undefined} aria-describedby={noteErr ? `inbox-note-${k}-error` : undefined}
               onKeyDown={(e) => { if (e.key === 'Escape') setNoting(false) }} />
             {noteErr && <p id={`inbox-note-${k}-error`} className="text-xs text-red-600 mt-1">{noteErr}</p>}
           </div>
           <div className="flex gap-2">
-            <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" onClick={() => setNoting(false)}>Cancel</button>
+            <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" onClick={() => setNoting(false)}>{t('common.cancel')}</button>
             <button type="submit" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0 bg-red-600 hover:bg-red-700" disabled={busy}
-              aria-label={`Confirm ${rejectLabel.toLowerCase()} ${item.title}`}>
+              aria-label={t('inbox.confirm', { action: rejectLabel.toLowerCase(), title: item.title })}>
               {busy && <Loader2 size={14} className="animate-spin" />} {rejectLabel}
             </button>
           </div>
@@ -244,6 +258,7 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
 }
 
 export default function Inbox() {
+  const { t } = useI18n()
   const qc = useQueryClient()
   const { can } = useAuth()
   const hasTeam = can('team.leave.approve') || can('team.timesheet.approve')
@@ -296,24 +311,27 @@ export default function Inbox() {
     const k = keyOf(item)
     setBusyKey(k, true)
     try {
-      await callAction(item, name, note)
+      await callAction(item, name, note, t)
       setFailed((f) => { const n = { ...f }; delete n[k]; return n })
       select(k, false)
       return true
     } catch (e) {
       const custom = (item.actions || []).find((x) => x.action === name)?.label
-      setFailed((f) => ({ ...f, [k]: { item, text: errorText(e, `Could not ${custom ? custom.toLowerCase() : VERB[name] || name} this item`) } }))
+      setFailed((f) => ({ ...f, [k]: { item, text: errorText(e, t('inbox.fail_item', { verb: verbOf(name, custom) })) } }))
       return false
     } finally {
       setBusyKey(k, false)
     }
   }
 
+  // "approve" / a server label like "Send back", for "Could not ..."
+  const verbOf = (name, custom) => (custom ? custom.toLowerCase() : VERBS.includes(name) ? t(`inbox.verb.${name}`) : name)
   const actOne = async (item, name, note) => {
     const ok = await run(item, name, note)
     const custom = (item.actions || []).find((x) => x.action === name)?.label     // e.g. "Send back" -> "Sent back"
-    if (ok) toast.success(`${PAST_LABEL[custom] || PAST[name] || name}: ${item.title}`)
-    else toast.error(`Could not ${custom ? custom.toLowerCase() : VERB[name] || name}: ${item.title}`)
+    const past = PAST_LABEL[custom] ? t(`inbox.past.${PAST_LABEL[custom]}`) : VERBS.includes(name) ? t(`inbox.past.${name}`) : name
+    if (ok) toast.success(`${past}: ${item.title}`)
+    else toast.error(t('inbox.fail', { verb: verbOf(name, custom), title: item.title }))
     if (ok) for (const key of KIND_KEYS[item.kind] || []) qc.invalidateQueries({ queryKey: key })
     refresh()
     return ok
@@ -330,8 +348,7 @@ export default function Inbox() {
       else bad += 1
     }
     setBulkRunning(null)
-    const verb = name === 'approve' ? 'Approved' : 'Rejected'
-    const msg = `${verb} ${ok}${bad ? `, failed ${bad}` : ''}`
+    const msg = `${t(name === 'approve' ? 'inbox.bulk.approve' : 'inbox.bulk.reject', { n: ok })}${bad ? t('inbox.bulk.failed', { n: bad }) : ''}`
     if (bad) toast.error(msg)
     else toast.success(msg)
     if (name === 'reject') setBulkNote('')
@@ -345,23 +362,23 @@ export default function Inbox() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><InboxIcon size={22} className="text-brand-600" aria-hidden="true" /> Inbox</h1>
+          <h1 className="page-title flex items-center gap-2"><InboxIcon size={22} className="text-brand-600" aria-hidden="true" /> {t('inbox.title')}</h1>
           <p className="page-subtitle">
-            <span data-testid="inbox-total">{counts.total || 0} waiting</span>
-            {counts.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="inbox-overdue-count">{counts.overdue} overdue</span></>}
-            <span className="hidden sm:inline"> · Requests from your team and things that need a look, from every page.</span>
+            <span data-testid="inbox-total">{t('inbox.waiting', { n: counts.total || 0 })}</span>
+            {counts.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="inbox-overdue-count">{t('inbox.overdue_n', { n: counts.overdue })}</span></>}
+            <span className="hidden sm:inline"> · {t('inbox.sub')}</span>
           </p>
         </div>
         {can('team.timesheet.approve') && (
           <Link to="/workflow?tab=stand-in" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline sm:min-h-0"
             data-testid="inbox-standin-link">
-            <UserCheck size={15} /> Going away? Set a stand-in
+            <UserCheck size={15} /> {t('inbox.standin')}
           </Link>
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
-        {FILTERS.map(([key, label]) => {
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t('inbox.show')}>
+        {FILTERS.map(([key, labelKey]) => {
           const n = chipCount(key)
           if (!allFilters && !n && key !== 'all' && key !== filter) return null
           return (
@@ -369,24 +386,22 @@ export default function Inbox() {
               onClick={() => { setFilter(key); setSelected(new Set()) }}
               className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1 text-sm sm:min-h-0 ${filter === key
                 ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}>
-              {label}
+              {t(`inbox.${labelKey}`)}
               <span className={`text-xs tabular-nums ${filter === key ? 'text-white' : 'text-slate-500'}`}>{n}</span>
             </button>
           )
         })}
         <button type="button" onClick={() => setAllFilters((v) => !v)} aria-expanded={allFilters} data-testid="inbox-more-filters"
           className="inline-flex min-h-11 items-center rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:underline sm:min-h-0">
-          {allFilters ? 'Fewer Filters' : 'More Filters'}
+          {t(allFilters ? 'inbox.fewer' : 'inbox.more')}
         </button>
       </div>
 
       {isLoading ? <LoadingSpinner /> : isError ? (
-        <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the inbox" testId="inbox-load-error" />
+        <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback={t('inbox.load_error')} testId="inbox-load-error" />
       ) : shown.length === 0 ? (
-        <div className="card"><EmptyState icon={CheckCircle2} title="Nothing Waiting for You" testid="inbox-empty"
-          text={filter !== 'all' ? 'Nothing of this kind right now.'
-            : hasTeam ? 'New requests from your team show up here.'
-              : 'Nothing needs you right now. News about your own requests comes under the bell at the top.'} /></div>
+        <div className="card"><EmptyState icon={CheckCircle2} title={t('inbox.empty')} testid="inbox-empty"
+          text={t(filter !== 'all' ? 'inbox.empty_kind' : hasTeam ? 'inbox.empty_team' : 'inbox.empty_me')} /></div>
       ) : (
         <div className="card overflow-hidden">
           {selectable.length > 0 && (
@@ -394,11 +409,11 @@ export default function Inbox() {
               <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600 cursor-pointer select-none sm:min-h-0">
                 <input type="checkbox" className="h-5 w-5 rounded border-slate-300 text-brand-600 sm:h-4 sm:w-4" checked={allChosen} data-testid="inbox-select-all"
                   onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map(keyOf)) : new Set())} />
-                Select All
+                {t('inbox.select_all')}
               </label>
               {chosen.length > 0 && chosenNeedNote && (
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                  <label htmlFor="inbox-bulk-note" className="text-xs text-slate-500">Reason for rejecting (optional)</label>
+                  <label htmlFor="inbox-bulk-note" className="text-xs text-slate-500">{t('inbox.bulk_reason')}</label>
                   <input id="inbox-bulk-note" className="input py-1 text-sm w-full sm:w-48" maxLength={300} value={bulkNote}
                     onChange={(e) => setBulkNote(e.target.value)} />
                 </div>
@@ -406,11 +421,11 @@ export default function Inbox() {
               {chosen.length > 0 && <div className="flex flex-wrap gap-2 ms-auto">
                 <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-reject"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('reject')}>
-                  {bulkRunning === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Reject Selected ({chosen.length})
+                  {bulkRunning === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} {t('inbox.reject_sel', { n: chosen.length })}
                 </button>
                 <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-approve"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('approve')}>
-                  {bulkRunning === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve Selected ({chosen.length})
+                  {bulkRunning === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t('inbox.approve_sel', { n: chosen.length })}
                 </button>
               </div>}
             </div>

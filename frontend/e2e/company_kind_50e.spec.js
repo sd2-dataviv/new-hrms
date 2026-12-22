@@ -140,7 +140,7 @@ test('IT & Software: Factory Dashboard and Contract Labour leave the menu and Ct
 
   await page.goto('/organisation')
   const line = page.getByTestId(`entity-kind-${saved[0].id}`)
-  await expect(line).toContainText('Kind Of Company: IT & Software · set by the system admin')
+  await expect(line).toContainText('Kind of Company: IT & Software · set by the system admin')
   await expect(page.getByTestId(`entity-off-${saved[0].id}`)).toContainText('Factory Floor')
   await expect(page.getByTestId(`entity-off-${saved[0].id}`)).toContainText('Contract Labour')
 })
@@ -219,6 +219,6 @@ test('All Features again: the pages come back in the menu, Ctrl K and at their a
   const hrMenu = await openMenu(page, { space: 'manage' })
   await expect(hrMenu.locator('a[href="/contract-labour"]')).toHaveCount(1)
   await page.goto('/organisation')
-  await expect(page.getByTestId(`entity-kind-${saved[0].id}`)).toContainText('Kind Of Company: All Features')
+  await expect(page.getByTestId(`entity-kind-${saved[0].id}`)).toContainText('Kind of Company: All Features')
   await expect(page.getByTestId(`entity-off-${saved[0].id}`)).toHaveCount(0)
 })

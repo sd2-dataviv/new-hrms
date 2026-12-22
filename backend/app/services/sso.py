@@ -362,6 +362,10 @@ def finish(db: Session, code: str, state: str, browser: str | None = None) -> tu
     if sign_in_blocked(db, emp):
         raise _with(SsoError("scim_blocked", "Your account was turned off by your company's identity provider. "
                                              "Ask HR.", 403), audit, emp)
+    from app.services.company_profile import signin_refuses
+    if signin_refuses(db, emp, "sso"):                                  # 53: the company's sign-in ways
+        raise _with(SsoError("company_sso_off", "Your company does not use Google or Microsoft sign-in. Sign in with "
+                                                "your password or a code.", 403), audit, emp)
     from app.core.dependencies import portal_access_error
     blocked = portal_access_error(emp)
     if blocked:

@@ -139,10 +139,10 @@ test('BUG-03: an import row whose email belongs to a person without a code but a
 
 test('BUG-04: a name starting with = + - @ is refused on the employee form with a field error', async ({ page, loginAs }) => {
   await loginAs('admin', '/employees')
-  await page.getByRole('button', { name: 'Create User' }).first().click()
+  await page.getByRole('button', { name: 'Add Employee' }).first().click()
   await page.locator('#emp-name').fill('=HYPERLINK("http://evil.example")')
   await page.locator('#emp-email').fill(`formula.${TAG.toLowerCase()}@company.com`)
-  await page.getByRole('button', { name: 'Create User' }).last().click()
+  await page.getByRole('button', { name: 'Add Employee' }).last().click()
   await expect(page.locator('#emp-name')).toHaveAttribute('aria-invalid', 'true')
   await expect(page.locator('#emp-name-error')).toHaveText("Can't start with = + - @")
 
@@ -184,8 +184,9 @@ async function policy(name, description) {
 test('BUG-07: a draft policy shows for HR as a draft', async ({ page, loginAs }) => {
   const d = memo.draft ||= await policy(`QA39 Draft ${TAG}`, 'Not ready: staff must not see this yet.')
   await loginAs('admin', '/hr-policies')
-  await expect(page.getByTestId(`pol-draft-${d.id}`)).toContainText("Draft: staff don't see it yet")
-  await expect(page.getByTestId(`pol-version-${d.id}`)).toHaveText('Not published')
+  await expect(page.getByTestId(`pol-draft-${d.id}`)).toHaveText('Draft')                 // one status chip (UI-021)
+  await expect(page.getByTestId(`pol-draft-${d.id}`)).toHaveAttribute('title', "Staff don't see it yet")
+  await expect(page.getByTestId(`pol-version-${d.id}`)).toHaveCount(0)
 })
 
 test('BUG-07: an employee does not see a draft policy, in the list or by its link', async ({ page, loginAs }) => {

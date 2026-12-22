@@ -13,6 +13,7 @@ import LetterSignatory from '../components/LetterSignatory'
 import { errorCode, errorText, fieldErrors } from '../services/errors'
 import { checkField, confirmDiscard, todayISO, isoDaysFromToday } from '../services/validate'
 import EmptyState from '../components/EmptyState'
+import { Modal } from '../components/salaryCommon'
 import { money } from '../services/money'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -875,39 +876,19 @@ async function downloadSignedLetter(o, name) {
 }
 
 function OfferPreview({ offer, onClose }) {
-  const closeRef = useRef(null)
   const preview = useQuery({
     queryKey: ['offer-preview', offer.id, offer.html_sha256],
     queryFn: () => api.get(`/api/offers/${offer.id}/preview`).then((r) => r.data),
   })
-  useEffect(() => {
-    const before = document.activeElement
-    closeRef.current?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [onClose])
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true"
-        aria-labelledby="offer-preview-title" data-testid="offer-preview">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-          <h2 id="offer-preview-title" className="text-base font-semibold text-slate-900">Offer letter (version {offer.version}) as they will see it</h2>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close the preview"
-            className="p-2 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="p-3 flex-1 min-h-0">
-          {preview.isLoading ? <LoadingSpinner /> : preview.isError ? (
-            <LoadError error={preview.error} onRetry={preview.refetch} retrying={preview.isFetching} fallback="Could not load the letter" testId="offer-preview-error" />
-          ) : (
-            <iframe title="Offer letter preview" sandbox="" srcDoc={preview.data?.html || ''} data-testid="offer-preview-frame"
-              className="block w-full h-[70vh] rounded-lg border border-slate-200 bg-white" />
-          )}
-        </div>
-      </div>
-    </div>
+    <Modal title={`Offer Letter (Version ${offer.version}) as They Will See It`} titleId="offer-preview-title" size="3xl" testid="offer-preview" onClose={onClose}>
+      {preview.isLoading ? <LoadingSpinner /> : preview.isError ? (
+        <LoadError error={preview.error} onRetry={preview.refetch} retrying={preview.isFetching} fallback="Could not load the letter" testId="offer-preview-error" />
+      ) : (
+        <iframe title="Offer letter preview" sandbox="" srcDoc={preview.data?.html || ''} data-testid="offer-preview-frame"
+          className="block w-full h-[70vh] rounded-lg border border-slate-200 bg-white" />
+      )}
+    </Modal>
   )
 }
 

@@ -94,7 +94,7 @@ test('Oman and Bahrain entities save from the form with their defaults', async (
 
 test('a Kuwaiti payslip is in dinars to the fils, with PIFSS', async ({ page, loginAs }) => {
   const fahad = await staff(kuwait, 'Fahad', { nationality: 'KW', monthly_salary: 650.125 })
-  await loginAs('admin', '/payroll')
+  await loginAs('admin', '/payroll?tab=one')
   await page.locator('form select').first().selectOption(String(fahad.id))
   await page.locator('form select').nth(1).selectOption('4')
   await page.locator('form input[type=number]').first().fill('2025')
@@ -115,7 +115,7 @@ test('Monthly files: the Qatar WPS salary file', async ({ page, loginAs }) => {
   await page.getByLabel('Month').first().selectOption('4')
   await page.getByLabel('Year').first().fill('2025')
   const box = page.getByTestId(`gulf-entity-${qatar.id}`)
-  await expect(box).toContainText('1 payroll record(s)')
+  await expect(box).toContainText('1 payroll record')
   await expect(box.getByRole('button', { name: /GRSIA contributions/ })).toBeVisible()
   const download = page.waitForEvent('download')
   await box.getByRole('button', { name: /WPS SIF \(Qatar\)/ }).click()

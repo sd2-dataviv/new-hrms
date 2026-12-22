@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import api from '../services/api'
 import { ALL_LANGS, LANGS } from './langs'
 import en from 'virtual:messages/en'          // 49 C3: English is in the main script; the other languages load on demand
@@ -46,6 +46,12 @@ export function translate(lang, key, vars) {
   if (vars) for (const [k, v] of Object.entries(vars)) text = text.split(`{${k}}`).join(String(v ?? ''))
   return text
 }
+
+// A translated text with React nodes in its {placeholders}: fillParts(t('x.y'), { name: <bdi>{name}</bdi> })
+export const fillParts = (text, vars) => String(text).split(/(\{\w+\})/).map((p, i) => {
+  const k = /^\{(\w+)\}$/.exec(p)?.[1]
+  return k && k in vars ? <Fragment key={i}>{vars[k]}</Fragment> : p
+})
 
 const I18nContext = createContext(null)
 

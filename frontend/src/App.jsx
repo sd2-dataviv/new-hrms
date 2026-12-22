@@ -169,6 +169,7 @@ const Devices = lazy(() => import('./pages/Devices'))
 const BulkImport = lazy(() => import('./pages/BulkImport'))
 const LLMQuery = lazy(() => import('./pages/LLMQuery'))
 const Workflow = lazy(() => import('./pages/Workflow'))
+const SetupChecklist = lazy(() => import('./pages/SetupChecklist'))   // 53 S3
 const later = (el) => <Suspense fallback={<LoadingSpinner />}>{el}</Suspense>
 
 /**
@@ -273,6 +274,7 @@ export default function App() {
           <Route path="privacy/admin" element={<ProtectedRoute adminOnly>{later(<PrivacyAdmin />)}</ProtectedRoute>} />
           <Route path="privacy" element={<Privacy />} />
           <Route path="sso-settings" element={<ProtectedRoute adminOnly><SsoSettings /></ProtectedRoute>} />
+          <Route path="setup-checklist" element={<ProtectedRoute adminOnly>{later(<SetupChecklist />)}</ProtectedRoute>} />
           {/* Managers (their direct reports) and HR. */}
           <Route path="timesheets" element={<ProtectedRoute roles={['admin', 'manager']}><Timesheets /></ProtectedRoute>} />
           <Route path="compliance" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Compliance />)}</ProtectedRoute>} />

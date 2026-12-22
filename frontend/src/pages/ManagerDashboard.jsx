@@ -8,6 +8,7 @@ import LoadingSpinner from '../components/LoadingSpinner'
 import { ProbationEndingCard } from '../components/ProbationCard'
 import PinnedReports from '../components/PinnedReports'
 import { useAuth } from '../context/AuthContext'
+import { plural } from '../services/plural'
 
 // A manager's landing page: the team first, their own figures underneath.
 // Everything here is scoped server-side to their direct reports.
@@ -156,7 +157,7 @@ export default function ManagerDashboard() {
               value={team.attendance.attendance_percentage} suffix="%"
               tone={team.attendance.late_days_this_month > 0 ? 'amber' : 'green'}
               hint={team.attendance.late_days_this_month > 0
-                ? `${team.attendance.late_days_this_month} late arrival(s)` : 'No late arrivals'}
+                ? plural(team.attendance.late_days_this_month, 'late arrival') : 'No late arrivals'}
             />
             <Stat
               icon={TrendingUp} label="Team Productivity"

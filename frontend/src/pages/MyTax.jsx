@@ -17,6 +17,7 @@ import {
   taxMeKey, taxMeQuery, ITEMS_80C, AMOUNT_ITEMS, PROOF_ITEMS, itemLabel, rupees, dateText, fyBefore, fyText, REGIME_NAMES,
   ProofStatusChip, fetchProof, downloadFile, RegimeCards, Breakdown, DeclStatusChip, MyCertificates,
 } from '../components/taxCommon'
+import { useI18n } from '../i18n'
 
 /* Phase 14 E: my income tax for the year (India only), /tax. Phone first.
  *   choose the regime (new / old) before the lock date; HR can unlock it for one change
@@ -29,6 +30,11 @@ import {
 const str = (v) => (v === null || v === undefined || Number(v) === 0 ? '' : String(v))
 const num = (v) => (String(v ?? '').trim() === '' ? 0 : Number(v))
 const filled = (v) => String(v ?? '').trim() !== ''
+// a translated text with each {value} in bold
+const withBold = (text, vars, props) => text.split(/(\{\w+\})/).map((p, i) => {
+  const k = /^\{(\w+)\}$/.exec(p)?.[1]
+  return k && k in vars ? <b key={i} {...props}>{vars[k]}</b> : p
+})
 
 function toForm(d) {
   const r = d.rent || {}
@@ -70,31 +76,31 @@ function focusFirst(errs) {
 const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/
 const amountBad = (v, hi = 10_000_000) => filled(v) && !(Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= hi)
 
-function check(f, limits) {
+function check(f, limits, t) {
   const e = {}
-  for (const k of AMOUNT_ITEMS) if (amountBad(f.items[k])) e[`tx-${k}`] = 'Enter an amount in rupees (0 or more)'
+  for (const k of AMOUNT_ITEMS) if (amountBad(f.items[k])) e[`tx-${k}`] = t('tax.e.amount')
   const r = f.rent
   const rentStarted = filled(r.monthly) || filled(r.landlord_name) || filled(r.landlord_pan) || filled(r.address)
   if (rentStarted) {
-    if (!filled(r.monthly) || amountBad(r.monthly, 1_000_000) || num(r.monthly) <= 0) e['tx-rent-monthly'] = 'The rent you pay a month'
+    if (!filled(r.monthly) || amountBad(r.monthly, 1_000_000) || num(r.monthly) <= 0) e['tx-rent-monthly'] = t('tax.e.rent_monthly')
     const months = Number(r.months)
-    if (!Number.isInteger(months) || months < 1 || months > 12) e['tx-rent-months'] = '1 to 12'
-    if (r.landlord_name.trim().length < 2) e['tx-rent-name'] = "The landlord's name, as on the rent receipts"
+    if (!Number.isInteger(months) || months < 1 || months > 12) e['tx-rent-months'] = t('tax.e.months')
+    if (r.landlord_name.trim().length < 2) e['tx-rent-name'] = t('tax.e.landlord')
     const pan = r.landlord_pan.trim().toUpperCase()
-    if (pan && !PAN.test(pan)) e['tx-rent-pan'] = 'A PAN is 10 characters, like ABCDE1234F'
+    if (pan && !PAN.test(pan)) e['tx-rent-pan'] = t('tax.e.pan')
     else if (!pan && num(r.monthly) * (Number.isInteger(months) ? months : 12) > Number(limits?.landlord_pan_above ?? 100000)) {
-      e['tx-rent-pan'] = `The landlord's PAN is needed: the rent is over ${rupees(limits?.landlord_pan_above ?? 100000)} a year`
+      e['tx-rent-pan'] = t('tax.e.pan_needed', { amount: rupees(limits?.landlord_pan_above ?? 100000) })
     }
   }
   const p = f.prev
   const prevStarted = Object.values(p).some(filled)
   if (prevStarted) {
-    if (p.name.trim().length < 2) e['tx-prev-name'] = "The previous employer's name"
-    if (!filled(p.income) || amountBad(p.income) || num(p.income) <= 0) e['tx-prev-income'] = 'The salary they paid you this year'
-    if (amountBad(p.tds)) e['tx-prev-tds'] = 'Enter an amount in rupees'
-    else if (!e['tx-prev-income'] && num(p.tds) > num(p.income)) e['tx-prev-tds'] = "The TDS can't be more than the salary"
-    if (amountBad(p.pf)) e['tx-prev-pf'] = 'Enter an amount in rupees'
-    if (amountBad(p.pt, Number(limits?.pt ?? 2500))) e['tx-prev-pt'] = `Between 0 and ${rupees(limits?.pt ?? 2500)}`
+    if (p.name.trim().length < 2) e['tx-prev-name'] = t('tax.e.prev_name')
+    if (!filled(p.income) || amountBad(p.income) || num(p.income) <= 0) e['tx-prev-income'] = t('tax.e.prev_income')
+    if (amountBad(p.tds)) e['tx-prev-tds'] = t('tax.e.rupees')
+    else if (!e['tx-prev-income'] && num(p.tds) > num(p.income)) e['tx-prev-tds'] = t('tax.e.tds_over')
+    if (amountBad(p.pf)) e['tx-prev-pf'] = t('tax.e.rupees')
+    if (amountBad(p.pt, Number(limits?.pt ?? 2500))) e['tx-prev-pt'] = t('tax.e.between', { max: rupees(limits?.pt ?? 2500) })
   }
   return e
 }
@@ -166,6 +172,7 @@ function Group({ title, sub, children, testid }) {
 /* ─────────────────────────────────────────────────────────────── proofs */
 
 function ProofForm({ d, fy, form, onDone }) {
+  const { t } = useI18n()
   const qc = useQueryClient()
   const [item, setItem] = useState('')
   const [amount, setAmount] = useState('')
@@ -191,11 +198,11 @@ function ProofForm({ d, fy, form, onDone }) {
     onSuccess: (data) => {
       if (data?.declaration) qc.setQueryData(taxMeKey(form.fyKey), data.declaration)
       qc.invalidateQueries({ queryKey: ['tax-me'] })
-      toast.success('Proof added. HR will check it.')
+      toast.success(t('tax.proof.added'))
       onDone()
     },
     onError: (e) => {
-      const r = splitErrors(e, ['item', 'amount', 'file'], 'Could not add the proof')
+      const r = splitErrors(e, ['item', 'amount', 'file'], t('tax.proof.add_err'))
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
@@ -214,10 +221,10 @@ function ProofForm({ d, fy, form, onDone }) {
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
-    if (!item) errs.item = 'Choose what this proof is for'
-    if (!filled(amount) || !(Number(amount) > 0)) errs.amount = 'The amount this proof shows'
-    else if (Number(amount) > 10_000_000) errs.amount = 'Between 0 and 10,000,000'
-    if (!file) errs.file = errors.file || 'Take a photo or choose a PDF'
+    if (!item) errs.item = t('tax.proof.e_item')
+    if (!filled(amount) || !(Number(amount) > 0)) errs.amount = t('tax.proof.e_amount')
+    else if (Number(amount) > 10_000_000) errs.amount = t('tax.e.between', { max: '10,000,000' })
+    if (!file) errs.file = errors.file || t('tax.proof.e_file')
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) {
@@ -232,54 +239,54 @@ function ProofForm({ d, fy, form, onDone }) {
   return (
     <form className="rounded-lg border border-brand-200 bg-brand-50/30 p-3 space-y-3" onSubmit={submit} noValidate data-testid="proof-form" aria-labelledby="pf-title">
       <div className="flex items-start justify-between gap-2">
-        <h3 id="pf-title" className="text-sm font-semibold text-slate-900">Add a Proof</h3>
+        <h3 id="pf-title" className="text-sm font-semibold text-slate-900">{t('tax.proof.add')}</h3>
         <button type="button" className="p-2 -m-1 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
-          aria-label="Close the proof form" onClick={close}><X size={16} /></button>
+          aria-label={t('tax.proof.close')} onClick={close}><X size={16} /></button>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="min-w-0">
-          <label htmlFor="pf-item" className="label">What is it for</label>
+          <label htmlFor="pf-item" className="label">{t('tax.proof.item')}</label>
           <select id="pf-item" ref={firstRef} className="input min-h-11 sm:min-h-0" value={item} disabled={busy} data-testid="proof-item"
             onChange={(e) => { const k = e.target.value; setItem(k); setErrors((er) => ({ ...er, item: undefined })); if (!filled(amount)) setAmount(suggest(k)) }}
             {...errProps('pf-item', errors.item)}>
-            <option value="">Choose…</option>
+            <option value="">{t('tax.choose')}</option>
             {PROOF_ITEMS.map((k) => <option key={k} value={k}>{itemLabel(d.labels, k)}</option>)}
           </select>
           <FieldError id="pf-item-error" text={errors.item} />
         </div>
         <div className="min-w-0">
-          <label htmlFor="pf-amount" className="label">Amount on the proof (₹)</label>
+          <label htmlFor="pf-amount" className="label">{t('tax.proof.amount')}</label>
           <input id="pf-amount" type="number" inputMode="decimal" min={0} max={10000000} step="any" dir="ltr" className="input min-h-11 sm:min-h-0" value={amount}
             disabled={busy} data-testid="proof-amount" onChange={(e) => { setAmount(e.target.value); setErrors((er) => ({ ...er, amount: undefined })) }}
             {...errProps('pf-amount', errors.amount)} aria-describedby={errors.amount ? 'pf-amount-error' : item === 'prev_employer' ? 'pf-amount-hint' : undefined} />
           <FieldError id="pf-amount-error" text={errors.amount} />
-          {item === 'prev_employer' && !errors.amount && <p id="pf-amount-hint" className="text-xs text-slate-500 mt-1">The TDS shown on Form 12B / Form 16.</p>}
+          {item === 'prev_employer' && !errors.amount && <p id="pf-amount-hint" className="text-xs text-slate-500 mt-1">{t('tax.proof.tds_hint')}</p>}
         </div>
       </div>
       <div className="space-y-1.5">
         <div className="flex flex-wrap gap-2">
           <input id="pf-camera" type="file" accept="image/*" capture="environment" className="sr-only peer/cam" onChange={pick} disabled={busy}
-            data-testid="proof-camera" aria-label="Take a photo of the proof" />
+            data-testid="proof-camera" aria-label={t('tax.proof.camera_aria')} />
           <label htmlFor="pf-camera"
             className={`btn-secondary sm:hidden min-h-11 justify-center cursor-pointer text-sm peer-focus-visible/cam:ring-2 peer-focus-visible/cam:ring-brand-500 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-            <Camera size={15} aria-hidden="true" /> Take a Photo
+            <Camera size={15} aria-hidden="true" /> {t('tax.proof.camera')}
           </label>
           <input id="pf-file" type="file" accept="image/*,application/pdf" className="sr-only peer/file" onChange={pick} disabled={busy}
-            data-testid="proof-file" aria-label="Choose the proof (a photo or a PDF, at most 8 MB)" {...errProps('pf-file', errors.file)} />
+            data-testid="proof-file" aria-label={t('tax.proof.file_aria')} {...errProps('pf-file', errors.file)} />
           <label htmlFor="pf-file"
             className={`btn-secondary min-h-11 sm:min-h-0 justify-center cursor-pointer text-sm peer-focus-visible/file:ring-2 peer-focus-visible/file:ring-brand-500 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-            <Upload size={15} aria-hidden="true" /> {file ? 'Choose Another' : 'Photo or PDF'}
+            <Upload size={15} aria-hidden="true" /> {file ? t('tax.proof.another') : t('tax.proof.file')}
           </label>
         </div>
-        {file && <p className="text-xs text-slate-700 break-all" data-testid="proof-file-name">Chosen: {file.name}</p>}
+        {file && <p className="text-xs text-slate-700 break-all" data-testid="proof-file-name">{t('tax.proof.chosen', { name: file.name })}</p>}
         <FieldError id="pf-file-error" text={errors.file} />
-        <p className="text-xs text-slate-500">A photo (JPG, PNG, WebP) or a PDF, at most 8 MB.</p>
+        <p className="text-xs text-slate-500">{t('tax.proof.file_hint')}</p>
       </div>
       <FormError text={error} testid="proof-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close}>{t('common.cancel')}</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="proof-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileCheck2 size={15} aria-hidden="true" />} {busy ? 'Uploading…' : 'Add the Proof'}
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileCheck2 size={15} aria-hidden="true" />} {busy ? t('tax.uploading') : t('tax.proof.save')}
         </button>
       </div>
     </form>
@@ -287,17 +294,18 @@ function ProofForm({ d, fy, form, onDone }) {
 }
 
 function ProofRow({ p, canRemove, onView, fyKey }) {
+  const { t } = useI18n()
   const qc = useQueryClient()
   const [confirm, setConfirm] = useState(false)
   const [opening, setOpening] = useState(false)
   const del = useMutation({
     mutationFn: () => api.delete(`/api/tax/me/proofs/${p.id}`).then((r) => r.data),
-    onSuccess: (data) => { if (data) qc.setQueryData(taxMeKey(fyKey), data); qc.invalidateQueries({ queryKey: ['tax-me'] }); toast.success('Proof removed') },
-    onError: (e) => { setConfirm(false); toast.error(errorText(e, 'Could not remove the proof')) },
+    onSuccess: (data) => { if (data) qc.setQueryData(taxMeKey(fyKey), data); qc.invalidateQueries({ queryKey: ['tax-me'] }); toast.success(t('tax.proof.removed')) },
+    onError: (e) => { setConfirm(false); toast.error(errorText(e, t('tax.proof.remove_err'))) },
   })
   const view = async () => {
     setOpening(true)
-    try { onView(await fetchProof(p)) } catch (e) { toast.error(await blobError(e, 'Could not open the proof')) } finally { setOpening(false) }
+    try { onView(await fetchProof(p)) } catch (e) { toast.error(await blobError(e, t('tax.proof.open_err'))) } finally { setOpening(false) }
   }
   return (
     <li className="py-2.5 space-y-1.5" data-testid={`proof-${p.id}`}>
@@ -306,26 +314,26 @@ function ProofRow({ p, canRemove, onView, fyKey }) {
         <ProofStatusChip p={p} testid={`proof-status-${p.id}`} />
         <span className="text-xs text-slate-500 min-w-0 break-all">{p.name}</span>
       </div>
-      {p.note && <p className="text-xs text-slate-700" data-testid={`proof-note-${p.id}`}>HR: {p.note}</p>}
+      {p.note && <p className="text-xs text-slate-700" data-testid={`proof-note-${p.id}`}>{t('tax.proof.hr_note', { note: p.note })}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm justify-center" onClick={view} disabled={opening}
-          data-testid={`proof-view-${p.id}`} aria-label={`View the proof: ${p.label}, ${rupees(p.amount)}`}>
-          {opening ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />} View
+          data-testid={`proof-view-${p.id}`} aria-label={t('tax.proof.view_aria', { label: p.label, amount: rupees(p.amount) })}>
+          {opening ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />} {t('tax.view')}
         </button>
         {canRemove && !confirm && (
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm justify-center text-red-700" onClick={() => setConfirm(true)}
-            data-testid={`proof-remove-${p.id}`} aria-label={`Remove the proof: ${p.label}, ${rupees(p.amount)}`}>
-            <Trash2 size={14} aria-hidden="true" /> Remove
+            data-testid={`proof-remove-${p.id}`} aria-label={t('tax.proof.remove_aria', { label: p.label, amount: rupees(p.amount) })}>
+            <Trash2 size={14} aria-hidden="true" /> {t('tax.remove')}
           </button>
         )}
         {confirm && (
-          <span className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Remove this proof?">
-            <span className="text-red-800">Remove this proof?</span>
+          <span className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label={t('tax.proof.remove_q')}>
+            <span className="text-red-800">{t('tax.proof.remove_q')}</span>
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm text-red-700" onClick={() => del.mutate()} disabled={del.isPending}
               data-testid={`proof-remove-yes-${p.id}`}>
-              {del.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} Yes, Remove
+              {del.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />} {t('tax.yes_remove')}
             </button>
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setConfirm(false)}>Keep It</button>
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm" onClick={() => setConfirm(false)}>{t('tax.keep')}</button>
           </span>
         )}
       </div>
@@ -334,21 +342,22 @@ function ProofRow({ p, canRemove, onView, fyKey }) {
 }
 
 function Proofs({ d, fy, fyKey }) {
+  const { t } = useI18n()
   const [adding, setAdding] = useState(false)
   const [view, setView] = useState(null)
   const dt = d.dates || {}
   const proofs = d.proofs || []
   const byItem = PROOF_ITEMS.map((k) => [k, proofs.filter((p) => p.item === k)]).filter(([, list]) => list.length)
-  const windowText = d.proof_window_open ? `Open until ${dateText(dt.proof_end)}.`
-    : d.editable ? `Opens on ${dateText(dt.proof_start)} and closes on ${dateText(dt.proof_end)}. You can add proofs now too.`
-      : `Closed on ${dateText(dt.proof_end)}.`
+  const windowText = d.proof_window_open ? t('tax.pw.open', { date: dateText(dt.proof_end) })
+    : d.editable ? t('tax.pw.soon', { start: dateText(dt.proof_start), end: dateText(dt.proof_end) })
+      : t('tax.pw.closed', { date: dateText(dt.proof_end) })
   return (
     <section className="card p-4 space-y-3" aria-labelledby="tax-proofs-title" data-testid="tax-proofs">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 id="tax-proofs-title" className="section-title mb-0">Proofs</h2>
+          <h2 id="tax-proofs-title" className="section-title mb-0">{t('tax.proofs')}</h2>
           <p className="text-xs text-slate-600 mt-0.5" data-testid="tax-proof-window">
-            <span className="font-medium">Proof window:</span> {windowText}
+            <span className="font-medium">{t('tax.pw.label')}</span> {windowText}
           </p>
         </div>
         {d.editable && !adding && (
@@ -358,11 +367,11 @@ function Proofs({ d, fy, fyKey }) {
         )}
       </div>
       <p className="text-xs text-slate-500">
-        A photo or PDF of each receipt: PPF passbook, insurance premium, rent receipts, Form 12B. After {dateText(dt.proof_end)} only the proofs HR accepted count.
+        {t('tax.proofs.help', { date: dateText(dt.proof_end) })}
       </p>
       {adding && <ProofForm d={d} fy={fy} form={{ fyKey }} onDone={() => setAdding(false)} />}
       {byItem.length === 0 ? (
-        !adding && <EmptyState compact icon={FileCheck2} title="No Proofs Yet" text={d.editable ? 'Add a photo or PDF of each receipt and HR checks it.' : 'No proofs were added this year.'} testid="tax-no-proofs" />
+        !adding && <EmptyState compact icon={FileCheck2} title={t('tax.proofs.none')} text={d.editable ? t('tax.proofs.none_text') : t('tax.proofs.none_closed')} testid="tax-no-proofs" />
       ) : (
         <div className="space-y-3">
           {byItem.map(([k, list]) => (
@@ -383,6 +392,7 @@ function Proofs({ d, fy, fyKey }) {
 /* ─────────────────────────────────────────────────────────────── the page */
 
 function Declaration({ d, fyKey, fyPicker }) {
+  const { t } = useI18n()
   const qc = useQueryClient()
   const [f, setF] = useState(() => toForm(d))
   const [dirty, setDirty] = useState(false)
@@ -412,7 +422,7 @@ function Declaration({ d, fyKey, fyPicker }) {
   })
   const onSaveError = (e) => {
     const fe = {}
-    const r = splitErrors(e, (k) => !!inputFor(k), 'Could not save')
+    const r = splitErrors(e, (k) => !!inputFor(k), t('tax.save_err'))
     for (const [k, v] of Object.entries(r.fields)) { const id = inputFor(k); if (id && !fe[id]) fe[id] = v }
     setErrors(fe)
     setError(r.text)
@@ -421,10 +431,10 @@ function Declaration({ d, fyKey, fyPicker }) {
   }
   // Checks, then saves; true when saved
   const doSave = async () => {
-    const errs = check(f, lim)
+    const errs = check(f, lim, t)
     setErrors(errs)
     setError('')
-    if (Object.keys(errs).length) { focusFirst(errs); toast.error('Check the marked fields'); return false }
+    if (Object.keys(errs).length) { focusFirst(errs); toast.error(t('tax.check_fields')); return false }
     try {
       const data = await save.mutateAsync(toBody(f))
       setDirty(false)
@@ -436,22 +446,22 @@ function Declaration({ d, fyKey, fyPicker }) {
       return false
     }
   }
-  const onSave = async (e) => { e?.preventDefault(); if (await doSave()) toast.success('Saved. Your tax is worked out again.') }
+  const onSave = async (e) => { e?.preventDefault(); if (await doSave()) toast.success(t('tax.saved')) }
   const onSubmit = async () => {
     if (dirty && !(await doSave())) return
     try {
       const data = await send.mutateAsync()
       apply(data)
-      toast.success('Sent to HR')
+      toast.success(t('tax.sent'))
     } catch (e) {
-      const t = errorText(e, 'Could not send it to HR')
-      setError(t)
-      toast.error(t)
+      const msg = errorText(e, t('tax.send_err'))
+      setError(msg)
+      toast.error(msg)
     }
   }
   const statement = async () => {
     setDownloading(true)
-    const err = await downloadFile('/api/tax/me/statement.pdf', { fy }, `tax-statement-${fy}.pdf`, 'Could not download the statement')
+    const err = await downloadFile('/api/tax/me/statement.pdf', { fy }, `tax-statement-${fy}.pdf`, t('tax.download_err'))
     setDownloading(false)
     if (err) toast.error(err)
   }
@@ -475,34 +485,34 @@ function Declaration({ d, fyKey, fyPicker }) {
         <div className="flex flex-wrap items-center gap-2">
           {fyPicker}
           <DeclStatusChip status={d.status} testid="tax-status" />
-          <span className="text-xs text-slate-500">{REGIME_NAMES[d.regime]}</span>
+          <span className="text-xs text-slate-500">{REGIME_NAMES[d.regime] ? t(`tax.regime.${d.regime}`) : null}</span>
         </div>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-sm text-slate-700" data-testid="tax-dates">
-          <li className="flex items-start gap-1.5"><Lock size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /> Regime choice locks on <b>{dateText(dt.lock)}</b></li>
-          <li className="flex items-start gap-1.5"><CalendarDays size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /> Proofs: <b>{dateText(dt.proof_start)}</b> to <b>{dateText(dt.proof_end)}</b></li>
+          <li className="flex items-start gap-1.5"><Lock size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /> {withBold(t('tax.locks_on'), { date: dateText(dt.lock) })}</li>
+          <li className="flex items-start gap-1.5"><CalendarDays size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /> {withBold(t('tax.proof_dates'), { start: dateText(dt.proof_start), end: dateText(dt.proof_end) })}</li>
         </ul>
         <p className="text-xs text-slate-600 flex items-start gap-1.5">
           <Info size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-          {d.proven_only ? `The proof window closed on ${dateText(dt.proof_end)}. Only the proofs HR accepted count, and nothing can be changed now.`
-            : `After ${dateText(dt.proof_end)} only the proofs HR accepted count.`}
+          {d.proven_only ? t('tax.pw.closed_all', { date: dateText(dt.proof_end) })
+            : t('tax.pw.after', { date: dateText(dt.proof_end) })}
         </p>
         {d.earlier_pay_missing?.length > 0 && (
           <p className="text-xs text-amber-800 bg-amber-50 rounded p-2 flex items-start gap-1.5" data-testid="tax-earlier-missing">
             <Info size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-            Your pay before the company moved to HR Manager ({d.earlier_pay_missing.length} month{d.earlier_pay_missing.length > 1 ? 's' : ''} this year) is not entered yet, so the tax shown counts only the pay paid here. HR enters it under Bulk Import, Year So Far.
+            {t(d.earlier_pay_missing.length === 1 ? 'tax.earlier_one' : 'tax.earlier_many', { n: d.earlier_pay_missing.length })}
           </p>
         )}
         {d.status === 'submitted' && d.submitted_at && (
           <p className="text-xs text-slate-600" data-testid="tax-sent-text">
-            Sent to HR on {dateText(d.submitted_at)}.{d.editable ? ` You can still change it until ${dateText(dt.proof_end)}.` : ''}
+            {t('tax.sent_on', { date: dateText(d.submitted_at) })}{d.editable ? ` ${t('tax.still_change', { date: dateText(dt.proof_end) })}` : ''}
           </p>
         )}
       </div>
 
-      <form className="space-y-4" onSubmit={onSave} noValidate aria-label="My tax declaration">
+      <form className="space-y-4" onSubmit={onSave} noValidate aria-label={t('tax.form_aria')}>
         <section className="card p-4 space-y-3" aria-labelledby="tax-regime-title">
-          <h2 id="tax-regime-title" className="section-title mb-0">Choose Your Regime</h2>
-          <p className="text-xs text-slate-500">The new regime has lower rates but no deductions. The old one counts your investments, rent and loan interest.</p>
+          <h2 id="tax-regime-title" className="section-title mb-0">{t('tax.regime.title')}</h2>
+          <p className="text-xs text-slate-500">{t('tax.regime.help')}</p>
           <div id="tx-regime" tabIndex={-1} {...errProps('tx-regime', errors['tx-regime'])}>
             <RegimeCards comp={comp} value={f.regime} onPick={pickRegime} disabled={ro || busy || lockedNow} />
           </div>
@@ -510,136 +520,136 @@ function Declaration({ d, fyKey, fyPicker }) {
           {lockedNow && !ro && (
             <p className="text-sm text-slate-700 flex items-start gap-1.5" data-testid="tax-locked">
               <Lock size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-              The choice was locked on {dateText(dt.lock)}. Ask HR to unlock it if you need to change it.
+              {t('tax.locked', { date: dateText(dt.lock) })}
             </p>
           )}
           {d.regime_unlocked && !ro && (
             <p className="text-sm text-emerald-800 flex items-start gap-1.5" data-testid="tax-unlocked">
-              <Unlock size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> HR unlocked it for one change. Choose, then Save.
+              <Unlock size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {t('tax.unlocked')}
             </p>
           )}
-          {f.regime !== d.regime && <p className="text-xs text-amber-800">Not saved yet: press Save to switch to the {REGIME_NAMES[f.regime].toLowerCase()}.</p>}
+          {f.regime !== d.regime && <p className="text-xs text-amber-800">{t(`tax.switch_${f.regime}`)}</p>}
         </section>
 
         <section className="card p-4 space-y-3" aria-labelledby="tax-invest-title">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 id="tax-invest-title" className="section-title mb-0">What You Invest and Pay</h2>
-              <p className="text-xs text-slate-500 mt-0.5">These count only in the old regime. Write the amounts for the whole year.</p>
+              <h2 id="tax-invest-title" className="section-title mb-0">{t('tax.invest.title')}</h2>
+              <p className="text-xs text-slate-500 mt-0.5">{t('tax.invest.help')}</p>
             </div>
             {!old && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-sm justify-center w-full sm:w-auto" aria-expanded={openOld}
                 aria-controls="tax-old-fields" onClick={() => setShowOld((s) => !s)} data-testid="tax-show-old">
-                <ChevronDown size={15} className={openOld ? 'rotate-180' : ''} aria-hidden="true" /> {openOld ? 'Hide Them' : 'Fill Them in to Compare'}
+                <ChevronDown size={15} className={openOld ? 'rotate-180' : ''} aria-hidden="true" /> {openOld ? t('tax.hide') : t('tax.compare')}
               </button>
             )}
           </div>
           {!old && (
             <p className="text-sm text-slate-600 rounded-lg bg-slate-50 p-2.5" data-testid="tax-new-note">
-              You are on the new regime: these do not lower your tax. Fill them in only to compare the two regimes.
+              {t('tax.new_note')}
             </p>
           )}
           {openOld && (
             <div id="tax-old-fields" className={`space-y-3 ${old ? '' : 'opacity-80'}`}>
-              <Group title="80C Savings" sub={`Up to ${rupees(cap80c)} in all, with your PF.`} testid="tax-80c">
+              <Group title={t('tax.80c.title')} sub={t('tax.80c.sub', { amount: rupees(cap80c) })} testid="tax-80c">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {ITEMS_80C.map((k) => (
                     <Money key={k} id={`tx-${k}`} label={itemLabel(d.labels, k)} value={f.items[k]} onChange={setItem(k)} error={errors[`tx-${k}`]} disabled={ro || busy} />
                   ))}
                 </div>
                 <div className="rounded-lg bg-slate-50 p-2.5 text-sm space-y-0.5" aria-live="polite" data-testid="tax-80c-total">
-                  <p className="flex justify-between gap-2"><span>PF from your salary (counted by itself)</span><b className="tabular-nums" dir="ltr">{rupees(pf)}</b></p>
-                  <p className="flex justify-between gap-2"><span>80C in all</span><b className="tabular-nums" dir="ltr">{rupees(total80c)} of {rupees(cap80c)}</b></p>
-                  {total80c > cap80c && <p className="text-xs text-amber-800">Only {rupees(cap80c)} counts: the rest saves no tax.</p>}
+                  <p className="flex justify-between gap-2"><span>{t('tax.80c.pf')}</span><b className="tabular-nums" dir="ltr">{rupees(pf)}</b></p>
+                  <p className="flex justify-between gap-2"><span>{t('tax.80c.total')}</span><b className="tabular-nums" dir="ltr">{t('tax.of', { n: rupees(total80c), total: rupees(cap80c) })}</b></p>
+                  {total80c > cap80c && <p className="text-xs text-amber-800">{t('tax.80c.over', { amount: rupees(cap80c) })}</p>}
                 </div>
               </Group>
-              <Group title="80D Health Insurance" sub={`Up to ${rupees(f.senior_self ? lim['80d_self_senior'] : lim['80d_self'])} for you and family, ${rupees(f.senior_parents ? lim['80d_parents_senior'] : lim['80d_parents'])} for parents.`} testid="tax-80d">
+              <Group title={t('tax.80d.title')} sub={t('tax.80d.sub', { self: rupees(f.senior_self ? lim['80d_self_senior'] : lim['80d_self']), parents: rupees(f.senior_parents ? lim['80d_parents_senior'] : lim['80d_parents']) })} testid="tax-80d">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Money id="tx-80d_self" label={itemLabel(d.labels, '80d_self')} value={f.items['80d_self']} onChange={setItem('80d_self')} error={errors['tx-80d_self']} disabled={ro || busy} />
-                    <Check id="tx-senior-self" label="I am 60 or over" checked={f.senior_self} disabled={ro || busy}
+                    <Check id="tx-senior-self" label={t('tax.80d.senior_self')} checked={f.senior_self} disabled={ro || busy}
                       onChange={(v) => { setF((o) => ({ ...o, senior_self: v })); touch('tx-senior-self') }} />
                   </div>
                   <div className="space-y-1">
                     <Money id="tx-80d_parents" label={itemLabel(d.labels, '80d_parents')} value={f.items['80d_parents']} onChange={setItem('80d_parents')} error={errors['tx-80d_parents']} disabled={ro || busy} />
-                    <Check id="tx-senior-parents" label="A parent is 60 or over" checked={f.senior_parents} disabled={ro || busy}
+                    <Check id="tx-senior-parents" label={t('tax.80d.senior_parents')} checked={f.senior_parents} disabled={ro || busy}
                       onChange={(v) => { setF((o) => ({ ...o, senior_parents: v })); touch('tx-senior-parents') }} />
                   </div>
                 </div>
               </Group>
-              <Group title="NPS and Home Loan" testid="tax-other">
+              <Group title={t('tax.nps.title')} testid="tax-other">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Money id="tx-80ccd1b" label={itemLabel(d.labels, '80ccd1b')} value={f.items['80ccd1b']} onChange={setItem('80ccd1b')} error={errors['tx-80ccd1b']}
-                    disabled={ro || busy} hint={`Up to ${rupees(lim['80ccd1b'])}`} />
+                    disabled={ro || busy} hint={t('tax.up_to', { amount: rupees(lim['80ccd1b']) })} />
                   <Money id="tx-24b" label={itemLabel(d.labels, '24b')} value={f.items['24b']} onChange={setItem('24b')} error={errors['tx-24b']}
-                    disabled={ro || busy} hint={`Up to ${rupees(lim['24b'])}, for a house you live in`} />
+                    disabled={ro || busy} hint={t('tax.loan_hint', { amount: rupees(lim['24b']) })} />
                 </div>
               </Group>
-              <Group title="Rent (HRA)" sub="Leave the rent empty if you do not pay rent." testid="tax-rent">
+              <Group title={t('tax.rent.title')} sub={t('tax.rent.sub')} testid="tax-rent">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Money id="tx-rent-monthly" label="Rent a month" value={f.rent.monthly} onChange={setRent('monthly')} error={errors['tx-rent-monthly']} disabled={ro || busy} />
-                  <Text id="tx-rent-months" label="Months" type="number" inputMode="numeric" min={1} max={12} dir="ltr" value={f.rent.months}
-                    onChange={setRent('months')} error={errors['tx-rent-months']} disabled={ro || busy} hint="1 to 12, in this financial year" />
+                  <Money id="tx-rent-monthly" label={t('tax.rent.monthly')} value={f.rent.monthly} onChange={setRent('monthly')} error={errors['tx-rent-monthly']} disabled={ro || busy} />
+                  <Text id="tx-rent-months" label={t('tax.rent.months')} type="number" inputMode="numeric" min={1} max={12} dir="ltr" value={f.rent.months}
+                    onChange={setRent('months')} error={errors['tx-rent-months']} disabled={ro || busy} hint={t('tax.rent.months_hint')} />
                   <div className="sm:col-span-2">
-                    <Check id="tx-rent-metro" label="The house is in Delhi, Mumbai, Kolkata or Chennai" checked={f.rent.metro} disabled={ro || busy} onChange={setRent('metro')} />
+                    <Check id="tx-rent-metro" label={t('tax.rent.metro')} checked={f.rent.metro} disabled={ro || busy} onChange={setRent('metro')} />
                   </div>
-                  <Text id="tx-rent-name" label="Landlord's name" maxLength={100} value={f.rent.landlord_name} onChange={setRent('landlord_name')}
+                  <Text id="tx-rent-name" label={t('tax.rent.name')} maxLength={100} value={f.rent.landlord_name} onChange={setRent('landlord_name')}
                     error={errors['tx-rent-name']} disabled={ro || busy} autoComplete="off" />
-                  <Text id="tx-rent-pan" label={<>Landlord's PAN {panNeeded ? <span className="font-semibold text-slate-700">(needed: rent over {rupees(lim.landlord_pan_above)} a year)</span> : <span className="font-normal text-slate-400">(optional)</span>}</>}
+                  <Text id="tx-rent-pan" label={<>{t('tax.rent.pan')} {panNeeded ? <span className="font-semibold text-slate-700">{t('tax.rent.pan_needed', { amount: rupees(lim.landlord_pan_above) })}</span> : <span className="font-normal text-slate-400">{t('tax.optional')}</span>}</>}
                     maxLength={10} dir="ltr" autoCapitalize="characters" autoComplete="off" placeholder="ABCDE1234F" className="input min-h-11 sm:min-h-0 uppercase"
                     value={f.rent.landlord_pan} onChange={(v) => setRent('landlord_pan')(v.toUpperCase())} error={errors['tx-rent-pan']} disabled={ro || busy}
                     required={panNeeded} />
                   <div className="sm:col-span-2">
-                    <Text id="tx-rent-address" label={<>Address of the house <span className="font-normal text-slate-400">(optional)</span></>} maxLength={200}
+                    <Text id="tx-rent-address" label={<>{t('tax.rent.address')} <span className="font-normal text-slate-400">{t('tax.optional')}</span></>} maxLength={200}
                       value={f.rent.address} onChange={setRent('address')} error={errors['tx-rent-address']} disabled={ro || busy} />
                   </div>
                 </div>
-                {rentYear > 0 && <p className="text-xs text-slate-600" aria-live="polite">Rent for the year: <b dir="ltr">{rupees(rentYear)}</b></p>}
+                {rentYear > 0 && <p className="text-xs text-slate-600" aria-live="polite">{withBold(t('tax.rent.year'), { amount: rupees(rentYear) }, { dir: 'ltr' })}</p>}
               </Group>
             </div>
           )}
-          <Group title="Previous Employer This Year" sub="If you worked somewhere else since 1 April: their salary and TDS count in both regimes. Leave it empty if not." testid="tax-prev">
+          <Group title={t('tax.prev.title')} sub={t('tax.prev.sub')} testid="tax-prev">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Text id="tx-prev-name" label="Company name" maxLength={120} value={f.prev.name} onChange={setPrev('name')} error={errors['tx-prev-name']} disabled={ro || busy} />
-              <Text id="tx-prev-tan" label={<>TAN <span className="font-normal text-slate-400">(optional)</span></>} maxLength={10} dir="ltr" className="input min-h-11 sm:min-h-0 uppercase"
+              <Text id="tx-prev-name" label={t('tax.prev.name')} maxLength={120} value={f.prev.name} onChange={setPrev('name')} error={errors['tx-prev-name']} disabled={ro || busy} />
+              <Text id="tx-prev-tan" label={<>TAN <span className="font-normal text-slate-400">{t('tax.optional')}</span></>} maxLength={10} dir="ltr" className="input min-h-11 sm:min-h-0 uppercase"
                 value={f.prev.tan} onChange={(v) => setPrev('tan')(v.toUpperCase())} error={errors['tx-prev-tan']} disabled={ro || busy} autoComplete="off" />
-              <Money id="tx-prev-income" label="Salary they paid" value={f.prev.income} onChange={setPrev('income')} error={errors['tx-prev-income']} disabled={ro || busy} />
-              <Money id="tx-prev-tds" label="TDS they took" value={f.prev.tds} onChange={setPrev('tds')} error={errors['tx-prev-tds']} disabled={ro || busy} />
-              <Money id="tx-prev-pf" label="PF they took" value={f.prev.pf} onChange={setPrev('pf')} error={errors['tx-prev-pf']} disabled={ro || busy} />
-              <Money id="tx-prev-pt" label="Professional tax they took" value={f.prev.pt} onChange={setPrev('pt')} error={errors['tx-prev-pt']} disabled={ro || busy} max={lim.pt} />
+              <Money id="tx-prev-income" label={t('tax.prev.income')} value={f.prev.income} onChange={setPrev('income')} error={errors['tx-prev-income']} disabled={ro || busy} />
+              <Money id="tx-prev-tds" label={t('tax.prev.tds')} value={f.prev.tds} onChange={setPrev('tds')} error={errors['tx-prev-tds']} disabled={ro || busy} />
+              <Money id="tx-prev-pf" label={t('tax.prev.pf')} value={f.prev.pf} onChange={setPrev('pf')} error={errors['tx-prev-pf']} disabled={ro || busy} />
+              <Money id="tx-prev-pt" label={t('tax.prev.pt')} value={f.prev.pt} onChange={setPrev('pt')} error={errors['tx-prev-pt']} disabled={ro || busy} max={lim.pt} />
             </div>
           </Group>
           <FormError text={error} testid="tax-error" />
           {!ro && (
             <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
               <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="tax-save">
-                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
+                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? t('tax.saving') : t('common.save')}
               </button>
             </div>
           )}
-          {ro && <p className="text-sm text-slate-600" data-testid="tax-readonly">This year is closed: everything is read-only.</p>}
+          {ro && <p className="text-sm text-slate-600" data-testid="tax-readonly">{t('tax.readonly')}</p>}
         </section>
       </form>
 
       <section className="card p-4 space-y-2" aria-labelledby="tax-year-title">
-        <h2 id="tax-year-title" className="section-title mb-0">Your Tax This Year</h2>
-        {dirty && <p className="text-xs text-amber-800">Save to see your changes here.</p>}
+        <h2 id="tax-year-title" className="section-title mb-0">{t('tax.year.title')}</h2>
+        {dirty && <p className="text-xs text-amber-800">{t('tax.year.save_first')}</p>}
         <Breakdown comp={comp} regime={comp?.chosen || d.regime} />
       </section>
 
       <Proofs d={d} fy={fy} fyKey={fyKey} />
 
-      <section className="card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2" aria-label="Send and download">
+      <section className="card p-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2" aria-label={t('tax.send_aria')}>
         <p className="text-sm text-slate-600 sm:me-auto">
-          {d.status === 'submitted' ? 'HR has your declaration. Send it again after you change something.' : 'When it is ready, send it to HR.'}
+          {d.status === 'submitted' ? t('tax.has') : t('tax.ready')}
         </p>
         {!ro && (
           <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={onSubmit} disabled={busy} data-testid="tax-submit">
-            {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {d.status === 'submitted' ? 'Send to HR Again' : 'Send to HR'}
+            {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />} {d.status === 'submitted' ? t('tax.send_again') : t('tax.send')}
           </button>
         )}
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={statement} disabled={downloading} data-testid="tax-statement">
-          {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Annual Salary and Tax Statement <span className="text-xs font-normal">(for information — not the certificate)</span>
+          {downloading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} {t('tax.statement')} <span className="text-xs font-normal">{t('tax.statement_note')}</span>
         </button>
       </section>
     </div>
@@ -647,6 +657,7 @@ function Declaration({ d, fyKey, fyPicker }) {
 }
 
 export default function MyTax() {
+  const { t } = useI18n()
   const [fy, setFy] = useState('')                       // '' = the current financial year
   const cur = useQuery({ ...taxMeQuery(''), retry: 1 })
   const picked = useQuery({ ...taxMeQuery(fy), enabled: !!fy, placeholderData: (prev) => prev })
@@ -657,10 +668,10 @@ export default function MyTax() {
 
   const picker = options.length > 1 && (
     <div className="flex items-center gap-1.5">
-      <label htmlFor="tax-fy" className="text-sm text-slate-600">Year</label>
+      <label htmlFor="tax-fy" className="text-sm text-slate-600">{t('tax.fy')}</label>
       <select id="tax-fy" className="input min-h-11 sm:min-h-0 w-auto" data-testid="tax-fy" value={fy || currentFy}
         onChange={(e) => setFy(e.target.value === currentFy ? '' : e.target.value)}>
-        {options.map((o) => <option key={o} value={o}>{fyText(o)}{o === currentFy ? ' (this year)' : ''}</option>)}
+        {options.map((o) => <option key={o} value={o}>{fyText(o)}{o === currentFy ? ` ${t('tax.this_year')}` : ''}</option>)}
       </select>
     </div>
   )
@@ -668,16 +679,16 @@ export default function MyTax() {
   return (
     <div className="space-y-4 max-w-4xl" data-testid="tax-page">
       <div className="min-w-0">
-        <h1 className="page-title flex items-center gap-2"><Calculator size={22} className="text-brand-600" aria-hidden="true" /> My Tax</h1>
-        <p className="text-sm text-slate-500 mt-0.5">Choose your regime, tell us what you invest, and see the tax (TDS) taken from your salary each month.</p>
+        <h1 className="page-title flex items-center gap-2"><Calculator size={22} className="text-brand-600" aria-hidden="true" /> {t('tax.title')}</h1>
+        <p className="text-sm text-slate-500 mt-0.5">{t('tax.subtitle')}</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError || !d ? (
-        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your tax" testId="tax-load-error" />
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('tax.load_err')} testId="tax-load-error" />
       ) : d.applies === false ? (
         <div className="card p-6 text-center" data-testid="tax-not-applicable">
           <Globe2 size={28} className="mx-auto text-slate-400" aria-hidden="true" />
-          <p className="mt-2 font-medium text-slate-900">No Personal Income Tax Here</p>
-          <p className="text-sm text-slate-500">Income tax declarations are for India only.</p>
+          <p className="mt-2 font-medium text-slate-900">{t('tax.na.title')}</p>
+          <p className="text-sm text-slate-500">{t('tax.na.text')}</p>
         </div>
       ) : (
         <div className={q.isFetching && fy && picked.isPlaceholderData ? 'opacity-70' : ''}>

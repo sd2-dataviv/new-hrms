@@ -64,7 +64,7 @@ test('HR adds allowances; the payslip is in AED with no income tax', async ({ pa
     const r = await admin.post('/api/attendance/log', { data: { employee_id: worker.id, date: d, login_time: `${d}T10:00:00`, logout_time: `${d}T19:00:00` } })
     expect(r.status()).toBe(200)
   }
-  await page.goto('/payroll')
+  await page.goto('/payroll?tab=one')
   await page.locator('form select').first().selectOption(String(worker.id))
   await page.locator('form select').nth(1).selectOption('3')
   await page.locator('form input[type=number]').first().fill('2025')
@@ -86,7 +86,7 @@ test('Monthly files: the UAE WPS salary file', async ({ page, loginAs }) => {
   await page.getByLabel('Month').first().selectOption('3')
   await page.getByLabel('Year').first().fill('2025')
   const box = page.getByTestId(`gulf-entity-${entity.id}`)
-  await expect(box).toContainText('1 payroll record(s)')
+  await expect(box).toContainText('1 payroll record')
   const download = page.waitForEvent('download')
   await box.getByRole('button', { name: /WPS salary file/ }).click()
   expect((await download).suggestedFilename()).toMatch(/^1234567890123\d{12}\.SIF$/)

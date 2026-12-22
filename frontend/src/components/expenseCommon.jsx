@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Download, ExternalLink, Loader2, ScanLine, X } from 'lucide-react'
+import { AlertTriangle, Download, ExternalLink, Loader2, ScanLine } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
 import { money } from '../services/money'
+import { Modal } from './salaryCommon'
 
 /* Phase 14 A: what the expense screens share (pages/Expenses.jsx, ExpenseClaim.jsx, ExpenseTrip.jsx,
  * components/ExpensePolicy.jsx). The server's labels (GET /api/expenses/meta) win over these;
@@ -184,44 +185,28 @@ export async function fetchReceipt(line) {
 }
 
 export function ReceiptViewer({ view, onClose }) {
-  const closeRef = useRef(null)
-  useEffect(() => {
-    const before = document.activeElement
-    closeRef.current?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [onClose])
   useEffect(() => () => { if (view?.url) setTimeout(() => URL.revokeObjectURL(view.url), 30_000) }, [view?.url])
   const image = /^image\//.test(view.type || '')
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true"
-        aria-labelledby="receipt-title" data-testid="receipt-viewer">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-          <h2 id="receipt-title" className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{view.title}</h2>
-          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close the receipt" data-testid="receipt-close"
-            className="p-2 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
-            <X size={18} />
-          </button>
+    <Modal title={view.title} titleId="receipt-title" size="3xl" testid="receipt-viewer" onClose={onClose}
+      footer={(
+        <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+          <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center">
+            <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
+          </a>
+          <a href={view.url} download={view.name || 'receipt'} className="btn-secondary min-h-11 sm:min-h-0 justify-center">
+            <Download size={15} aria-hidden="true" /> Download
+          </a>
+          <button type="button" onClick={onClose} aria-label="Close the receipt" data-testid="receipt-close"
+            className="btn-primary min-h-11 sm:min-h-0 justify-center">Close</button>
         </div>
-        <div className="p-3 flex-1 min-h-0 overflow-auto space-y-3">
-          {image ? (
-            <img src={view.url} alt={view.title} className="block max-h-[70vh] max-w-full mx-auto object-contain rounded-lg" data-testid="receipt-image" />
-          ) : (
-            <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">This is a PDF ({view.name}). Open it in a new tab or download it.</p>
-          )}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <a href={view.url} target="_blank" rel="noopener noreferrer" className="btn-secondary min-h-11 sm:min-h-0 justify-center">
-              <ExternalLink size={15} aria-hidden="true" /> Open in a New Tab
-            </a>
-            <a href={view.url} download={view.name || 'receipt'} className="btn-secondary min-h-11 sm:min-h-0 justify-center">
-              <Download size={15} aria-hidden="true" /> Download
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
+      )}>
+      {image ? (
+        <img src={view.url} alt={view.title} className="block max-h-[70vh] max-w-full mx-auto object-contain rounded-lg" data-testid="receipt-image" />
+      ) : (
+        <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">This is a PDF ({view.name}). Open it in a new tab or download it.</p>
+      )}
+    </Modal>
   )
 }
 

@@ -11,7 +11,7 @@ const PAGES = [
   ['workflow-reminders', 'admin', '/workflow?tab=reminders', '[data-testid="sla-form"]'],
   ['workflow-automations', 'admin', '/workflow?tab=automations', '[data-testid="au-new"]'],
   ['custom-fields', 'admin', '/organisation?tab=custom-fields', '[data-testid="custom-field-form"]'],
-  ['employees', 'admin', '/employees', 'text=Create user'],
+  ['employees', 'admin', '/employees', 'text=Add Employee'],
   ['dashboard-employee', 'alice', '/dashboard', 'main'],
   ['journeys-people', 'admin', '/journeys?tab=people', '[data-testid="start-journey-form"]'],
   ['journeys-templates', 'admin', '/journeys?tab=templates', '[data-testid="tpl-new"]'],

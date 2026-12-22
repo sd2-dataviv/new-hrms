@@ -167,7 +167,7 @@ function ItemEditor({ it, i, count, set, move, remove, maxMb, err, errs = {} }) 
           <FieldError id={`${id('options')}-error`} text={at('options')} />
           <FieldError id={`${id('answer')}-error`} text={at('answer')} />
           {it.options.length < 8 && <button type="button" className="text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0" onClick={() => set({ options: [...it.options, ''] })}>+ Add an Answer</button>}
-          <p className="text-xs text-slate-400">Tick the right answer(s). The answers are never sent to the learner's phone.</p>
+          <p className="text-xs text-slate-400">Tick each right answer. The answers are never sent to the learner's phone.</p>
         </>
       ) : (
         <>

@@ -14,6 +14,7 @@ import { Modal as Dialog } from '../components/salaryCommon'
 import Tabs from '../components/Tabs'
 import ContractWages from '../components/ContractWages'
 import ContractRegisters from '../components/ContractRegisters'
+import { plural } from '../services/plural'
 
 /* Roadmap 36 A-B: contract labour (OSH Code / CLRA) for HR: licences, sites, work orders, the register, alerts.
    36 G: search and filters kept in the URL, a work order's rule over its cap. */
@@ -209,7 +210,7 @@ function Overview({ data }) {
                   <td className="px-3 py-2 tabular-nums">{a.workers}{a.licence_max_workers ? <span className="text-slate-400"> / {a.licence_max_workers}</span> : ''}</td>
                   <td className="px-3 py-2 tabular-nums">{a.present_today}</td>
                   <td className="px-3 py-2 tabular-nums">{a.peak_12m}{a.licence_needed && !a.licence_no && <span className={`${pill} ms-2 bg-rose-50 text-rose-700`}>Licence needed</span>}</td>
-                  <td className="px-3 py-2 text-end"><button className="btn-secondary text-xs" onClick={() => setEditing(a)} data-testid={`cl-licence-${a.id}`}><Pencil size={13} /> Licence</button></td>
+                  <td className="px-3 py-2 text-end"><button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setEditing(a)} data-testid={`cl-licence-${a.id}`}><Pencil size={13} /> Licence</button></td>
                 </tr>
               )
             })}
@@ -332,14 +333,14 @@ function Orders({ overview }) {
                   <td className="px-3 py-2 max-w-[12rem] truncate" title={o.agency}>{o.agency}</td><td className="px-3 py-2 max-w-[12rem] truncate" title={o.location}>{o.location}</td>
                   <td className="px-3 py-2 max-w-[14rem] truncate" title={o.nature_of_work}>{o.nature_of_work}</td>
                   <td className="px-3 py-2 text-xs">{o.starts_on} → {o.ends_on || 'open'}<div><span className={`${pill} ${cls}`}>{label}</span></div></td>
-                  <td className="px-3 py-2 tabular-nums"><button type="button" className="hover:underline text-brand-700" aria-label={`Workers on ${o.number}`}
+                  <td className="px-3 py-2 tabular-nums"><button type="button" className="inline-flex min-h-11 min-w-11 items-center hover:underline text-brand-700 sm:min-h-0 sm:min-w-0" aria-label={`Workers on ${o.number}`}
                     onClick={() => setParams({ tab: 'workers', agency: String(o.agency_id), order: String(o.id) })}>{o.assigned}</button>{o.max_workers ? <span className="text-slate-400"> / {o.max_workers}</span> : ''}</td>
                   <td className={`px-3 py-2 tabular-nums ${o.max_workers && o.present_today > o.max_workers ? 'text-rose-700 font-semibold' : ''}`}>{o.present_today}</td>
                   <td className="px-3 py-2 whitespace-nowrap" data-testid={`cl-order-cap-${o.id}`}>{o.max_workers
                     ? <><span className={`${pill} ${capCls}`} title={capTitle}>{capLabel}</span>
                       {full && <span className={`${pill} ms-1 ${o.assigned > o.max_workers ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{o.assigned > o.max_workers ? 'Over' : 'Full'}</span>}</>
                     : <span className="text-xs text-slate-400">No cap</span>}</td>
-                  <td className="px-3 py-2 text-end"><button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${o.number}`} onClick={() => setEditing(o)}><Pencil size={15} /></button></td>
+                  <td className="px-3 py-2 text-end"><button type="button" className="btn-icon text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${o.number}`} title="Edit" onClick={() => setEditing(o)}><Pencil size={15} /></button></td>
                 </tr>
               )
             })}
@@ -429,8 +430,8 @@ function Workers({ overview }) {
     mutationFn: (f) => { const fd = new FormData(); fd.append('file', f); return api.post('/api/contract-labour/workers/import', fd).then((r) => r.data) },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['contract-labour'] })
-      if (r.errors.length) toast.error(`${r.updated} saved; ${r.errors.length} row(s) skipped: ${r.errors.slice(0, 3).map((e) => `row ${e.row}: ${e.error}`).join('; ')}`, { duration: 9000 })
-      else toast.success(`${r.updated} worker(s) saved`)
+      if (r.errors.length) toast.error(`${r.updated} saved; ${plural(r.errors.length, 'row')} skipped: ${r.errors.slice(0, 3).map((e) => `row ${e.row}: ${e.error}`).join('; ')}`, { duration: 9000 })
+      else toast.success(`${plural(r.updated, 'worker')} saved`)
     },
     onError: (e) => toast.error(errorText(e, 'Could not read the sheet')),
   })
@@ -450,7 +451,7 @@ function Workers({ overview }) {
           <option value="">All Work Orders</option>{orderChoices.map((o) => <option key={o.id} value={o.id}>{o.number}{f.agency ? '' : ` · ${o.agency}`}</option>)}</select>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-slate-600 flex-1 min-w-[14rem]" data-testid="cl-worker-count">{total} contract worker(s){filtered ? ' match' : ''}{incomplete ? `, ${incomplete} with missing register fields` : ''}. Add people (with their contractor) on the Employees page.</p>
+        <p className="text-sm text-slate-600 flex-1 min-w-[14rem]" data-testid="cl-worker-count">{plural(total, 'contract worker')}{filtered ? (total === 1 ? ' matches' : ' match') : ''}{incomplete ? `, ${incomplete} with missing register fields` : ''}. Add people (with their contractor) on the Employees page.</p>
         <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={left} onChange={(e) => setLeft(e.target.checked)} /> Show those who left</label>
         <select aria-label="Language of the card" className="input py-1 w-auto" value={lang} onChange={(e) => setLang(e.target.value)}><option value="en">English</option><option value="hi">हिन्दी</option></select>
         <button className="btn-secondary" onClick={() => saveFile('/api/contract-labour/workers/template.xlsx', 'contract_workers_template.xlsx').catch((e) => toast.error(errorText(e, 'Could not download the template')))}><Download size={15} /> Template</button>
@@ -470,9 +471,9 @@ function Workers({ overview }) {
                 <td className="px-3 py-2 text-xs">{w.joined_site_on || '—'}{w.left_site_on && <div>left {w.left_site_on}</div>}</td>
                 <td className="px-3 py-2">{w.missing.length ? <span className={`${pill} bg-amber-50 text-amber-700`} title={`Missing: ${w.missing.join(', ')}`}>{w.missing.length} missing</span> : <span className={`${pill} bg-emerald-50 text-emerald-700`}>Complete</span>}</td>
                 <td className="px-3 py-2"><div className="flex justify-end gap-1">
-                  <button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Employment card for ${w.name}`} title="Employment card" onClick={() => pdf(w, 'card')}><IdCard size={15} /></button>
-                  {w.left_site_on && <button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Service certificate for ${w.name}`} title="Service certificate" onClick={() => pdf(w, 'certificate')}><FileBadge size={15} /></button>}
-                  <button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${w.name}`} onClick={() => setEditing(w)} data-testid={`cl-edit-${w.employee_id}`}><Pencil size={15} /></button>
+                  <button type="button" className="btn-icon text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Employment card for ${w.name}`} title="Employment card" onClick={() => pdf(w, 'card')}><IdCard size={15} /></button>
+                  {w.left_site_on && <button type="button" className="btn-icon text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Service certificate for ${w.name}`} title="Service certificate" onClick={() => pdf(w, 'certificate')}><FileBadge size={15} /></button>}
+                  <button type="button" className="btn-icon text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${w.name}`} title="Edit" onClick={() => setEditing(w)} data-testid={`cl-edit-${w.employee_id}`}><Pencil size={15} /></button>
                 </div></td>
               </tr>
             ))}
@@ -551,7 +552,7 @@ function Alerts() {
           <div key={a.id} className={`flex flex-wrap sm:flex-nowrap items-start gap-3 px-4 py-3 ${a.resolved_at ? 'opacity-60' : ''}`} data-testid={`cl-alert-${a.id}`}>
             <span className={`${pill} ${EVENTS.includes(a.kind) || a.kind === 'licence_lapsed' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{ALERT[a.kind] || a.kind}</span>
             <p className="text-sm text-slate-700 flex-1 min-w-0 [overflow-wrap:anywhere]">{a.message}</p>
-            {!a.resolved_at && EVENTS.includes(a.kind) && <button className="btn-secondary text-xs" onClick={() => seen.mutate(a.id)}>Seen</button>}
+            {!a.resolved_at && EVENTS.includes(a.kind) && <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => seen.mutate(a.id)}>Seen</button>}
           </div>
         ))}
         {q.data.length === 0 && <EmptyState icon={Bell} compact title="No Alerts" text="Nothing to look at. Alerts show here after the morning check." />}

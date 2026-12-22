@@ -13,6 +13,7 @@ import { splitErrors, FormError } from '../../components/expenseCommon'
 import { Field, PeoplePicker, MODES, ConfirmDialog, useVacancyList, numOrNull } from '../../components/hiringCommon'
 import { roundsOf, useVacancy, useStaff, ModeText, nameList, dayOf, req } from './interviewCommon'
 import { InterviewsNav } from './Interviews'
+import { plural } from '../../services/plural'
 
 const SLOT_FIELDS = ['day', 'day_to', 'from', 'to', 'minutes', 'gap', 'capacity', 'interviewer_ids', 'mode', 'place', 'round_no']
 // SlotsIn / SuggestIn limits (routers/interviews.py) and _days (at most 60 days)
@@ -130,7 +131,7 @@ function SuggestForm({ vacancyId, round, people, onMade }) {
       {found && (found.length === 0 ? <div role="status"><EmptyState compact icon={CalendarClock} title="No Shared Free Time" text="The interviewers have no free time together on these days. Try more days or fewer interviewers." /></div> : (
         <form className="space-y-3 border-t border-slate-100 pt-3" noValidate onSubmit={(e) => { e.preventDefault(); if (picked.size && check({ capacity: NUM.capacity, ...PLACE })) make.mutate() }} data-testid="slots-suggest-results">
           <fieldset>
-            <legend className="label">{found.length} free time(s): tick the ones to open ({picked.size} ticked)</legend>
+            <legend className="label">{plural(found.length, 'free time')}: tick the ones to open ({picked.size} ticked)</legend>
             <div className="flex flex-wrap gap-3 text-xs mb-1">
               <button type="button" className="text-brand-700 hover:underline" onClick={() => setPicked(new Set(found.map((x) => x.starts_at)))}>All</button>
               <button type="button" className="text-brand-700 hover:underline" onClick={() => setPicked(new Set())}>None</button>

@@ -7,6 +7,7 @@ import { money } from '../services/money'
 import { FieldError, errProps, fmtDay } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
 import { downloadFile } from './taxCommon'
+import { useI18n } from '../i18n'
 
 /* Phase 14 C: what the asset screens share (pages/MyAssets.jsx, pages/Assets.jsx, pages/AssetDetail.jsx,
  * the employee page's card, the exit pages, the journey "issue an asset" step).
@@ -111,10 +112,10 @@ export function AssetStatusBadge({ status, label, meta, testid }) {
 
 export const assetMoney = (n, cur) => (n == null || n === '' ? '–' : money(Number(n) || 0, cur || 'INR'))
 
-// "Since 12 Nov" / "Waiting for them to confirm"
-export function heldText(a) {
+// "Since 12 Nov"; t (optional) for the person's language
+export function heldText(a, t) {
   if (!a?.assigned_at) return ''
-  return `Since ${fmtDay(a.assigned_at)}`
+  return t ? t('myassets.since', { date: fmtDay(a.assigned_at) }) : `Since ${fmtDay(a.assigned_at)}`
 }
 
 /* ─────────────────────────────────────────────────────────────── labels (PDF) */
@@ -139,17 +140,19 @@ export const historyLabel = (k) => HISTORY_LABELS[k] || nice(k)
 
 // "I have received it": the holder confirms (POST /acknowledge)
 export function useAcknowledge() {
+  const { t } = useI18n()
   const refresh = useAssetRefresh()
   return useMutation({
     mutationFn: (id) => api.post(`/api/assets/${id}/acknowledge`).then((r) => r.data),
-    onSuccess: () => { toast.success('Thank you. It is confirmed as received.'); refresh() },
-    onError: (e) => toast.error(splitErrors(e, [], 'Could not confirm it').toast),
+    onSuccess: () => { toast.success(t('myassets.ack_done')); refresh() },
+    onError: (e) => toast.error(splitErrors(e, [], t('myassets.ack_fail')).toast),
   })
 }
 
 /* "Report it lost": a note is required (what happened, where and when). Used by the holder (My assets,
  * the asset page) and by managers. idPrefix keeps the ids unique: ma-lost-note-<id> on My assets. */
 export function LostForm({ asset, onDone, onCancel, noteId, yesTestid, hint = true }) {
+  const { t } = useI18n()
   const refresh = useAssetRefresh()
   const [note, setNote] = useState('')
   const [errors, setErrors] = useState({})
@@ -158,9 +161,9 @@ export function LostForm({ asset, onDone, onCancel, noteId, yesTestid, hint = tr
   useEffect(() => { ref.current?.focus() }, [])
   const lost = useMutation({
     mutationFn: (body) => api.post(`/api/assets/${asset.id}/lost`, body).then((r) => r.data),
-    onSuccess: () => { toast.success(`${asset.tag} is reported lost`); refresh(); onDone?.() },
+    onSuccess: () => { toast.success(t('myassets.lost_done', { tag: asset.tag })); refresh(); onDone?.() },
     onError: (e) => {
-      const r = splitErrors(e, ['note'], 'Could not report it')
+      const r = splitErrors(e, ['note'], t('myassets.lost_fail'))
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
@@ -170,7 +173,7 @@ export function LostForm({ asset, onDone, onCancel, noteId, yesTestid, hint = tr
   const submit = (e) => {
     e.preventDefault()
     if (note.trim().length < 3) {
-      setErrors({ note: 'Say what happened, where and when.' })
+      setErrors({ note: t('myassets.lost_err') })
       ref.current?.focus()
       return
     }
@@ -179,23 +182,23 @@ export function LostForm({ asset, onDone, onCancel, noteId, yesTestid, hint = tr
     lost.mutate({ note: note.trim() })
   }
   return (
-    <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" onSubmit={submit} noValidate aria-label={`Report ${asset.tag} lost`}>
-      <label htmlFor={noteId} className="label label-req">What happened, where and when?</label>
+    <form className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" onSubmit={submit} noValidate aria-label={t('myassets.lost_aria', { tag: asset.tag })}>
+      <label htmlFor={noteId} className="label label-req">{t('myassets.lost_q')}</label>
       <textarea id={noteId} ref={ref} rows={3} className="input" maxLength={300} value={note} disabled={lost.isPending}
-        placeholder="e.g. Left it on the bus on Monday evening"
+        placeholder={t('myassets.lost_ph')}
         onChange={(e) => { setNote(e.target.value); setErrors({}) }} {...errProps(noteId, errors.note)} />
       <FieldError id={`${noteId}-error`} text={errors.note} />
       {hint && (
         <p className="text-xs text-slate-600 flex items-start gap-1.5">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>Damaged, not lost? Don't report it here: take it to IT / Admin.</span>
+          <span>{t('myassets.lost_hint')}</span>
         </p>
       )}
       <FormError text={error} />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={lost.isPending}>Cancel</button>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel} disabled={lost.isPending}>{t('common.cancel')}</button>
         <button type="submit" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0 justify-center" disabled={lost.isPending} data-testid={yesTestid}>
-          {lost.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <SearchX size={15} aria-hidden="true" />} Report It Lost
+          {lost.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <SearchX size={15} aria-hidden="true" />} {t('myassets.report_lost')}
         </button>
       </div>
     </form>

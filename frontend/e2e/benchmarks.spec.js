@@ -95,7 +95,7 @@ test('the offer check warns about a pay below the market P25', async ({ page, lo
   await expect(page.getByTestId('calc-market-range')).toContainText('14,000')
 })
 
-test('HR deletes the source after an in-page confirm', async ({ page, loginAs }) => {
+test('HR deletes the source after a confirm dialog', async ({ page, loginAs }) => {
   await loginAs('admin', '/salary-benchmarks?tab=market')
   await page.getByTestId(`bm-source-delete-${sourceId}`).click()
   await expect(page.getByTestId(`bm-source-confirm-${sourceId}`)).toContainText(`Delete ${SOURCE}`)

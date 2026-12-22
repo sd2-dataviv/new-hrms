@@ -9574,3 +9574,69 @@ until set up. In parallel: the System Console fixes SC-01..07 and the app quick 
     the top: a long list now shows its error under the help, and a jump to a step with errors keeps the focus on
     the error. A set-up company showed "All Features" twice (kind and preset): now the preset, plus "N off" when
     something is off. Dataviv on 5195 saved as All Features with Haryana (nothing hidden). system_setup_53 10/10.
+- **2026-12-22 follow-ups (the owner's "ye sare kro").**
+  - Employees: "Create User" is now "Add Employee" (page, dialog, AI page notes, specs). Payroll opens on Run
+    Payroll for HR (`?tab=one` is the one-person form; Monthly Inputs still opens a person there).
+  - Integration suite 515 passed, 1 failed: `test_everyone_can_see_which_model_answers` expected the model name
+    for alice, which section 52 hides on purpose; now `test_only_hr_sees_which_model_answers` (7/7).
+  - Payroll/Employees specs on hrms-runs: 113 passed. Chrome on 5195 as HR: Payroll, Add Employee (focus, Esc),
+    Leaves tabs, Attendance (register first, warnings folded), Kiosks dialog: no console errors.
+  - Codex's round of 21 December (§49-§52): 87 passed, no findings. 5215 updated to this code, AGENTS.md has §53.
+  - **5185 updated 2026-12-22 11:32** with §49-§53 (backup hrms-backups/5185/hrms-20261222-113104; rollback tags
+    `hr-*:before-rel53-5185`, release tags `hr-*:rel53`). Migrations 5a0ae241274b -> d5f7a9c1e3b6 ran as hrms_app
+    with no error; the public site serves the new script. 5185 has no malware scanner (scan off: uploads as before).
+
+## 54. HR first-run checklist, the setup answers applied, the rest of the UI audit (2026-12-22, A+B+F approved)
+
+The owner's "OK" to plans A-F of 2026-12-22: A and B first, F alongside, then D (S5 health Overview), C (S4 modules
+and limits), E (S6 central settings), each with its own plan first.
+
+- **A. HR first-run checklist (§53 S3).** `/setup-checklist` (HR, Settings -> Company Setup) and a card on the HR
+  Dashboard: sites with a map point, departments, holidays this year, leave types (marked by hand), shifts, managers,
+  people, salary structures, statutory numbers, cameras; each with an Open link. Items follow the company's setup
+  (no shifts item when shifts are off, no managers item when approvals are "none", no pay items without payroll, no
+  cameras when CCTV is off). An item done by the data needs nothing; Mark as Done / Undo for the rest; the card can be
+  hidden and shown again from the page. State in `rules.first_run`. Service `company_firstrun.py`, routes
+  `/api/setup-checklist` (+ `/mark`, `/hide`; area Organisation; audit `setup_checklist_marked|hidden`). Attendance
+  takes `?open=holidays|locations` (opened once, then removed from the address).
+- **B. The setup answers now act.**
+  - AI: "off" closes the assistant for everyone in that company, "hr" for all but HR; "everyone" still needs the
+    global everyone switch.
+  - Approvals: "none" files a leave straight to HR (`pending_hr`, HR told, no manager mail); "two" sends every leave
+    to the manager and then HR (short leave and WFH stay with the manager); "one" as before.
+  - Sign-in ways: a way the company did not choose is refused for its employees (password at login, codes in
+    `login_codes.refusal`, SSO in `sso.finish`), with a message naming the ways that work. HR keeps every way. A way
+    is refused only when another chosen way really works (codes turned on, an active SSO provider), so a company
+    is never locked out.
+  - Look and format are still stored only.
+- **F. Rest of the UI audit.** About 22 more dialogs and inline confirm panels on the shared Modal/ConfirmDialog
+  (UI-007/008/041); `.btn-icon` 44 px targets on phones (UI-045); `plural()` for ~45 "(s)" texts and more Title Case
+  (UI-031/019); Inbox titles drop a prefix that repeats the chip (UI-038); HR Policies as a compact list, Report
+  Builder grouped by area, Employees as cards on phones (UI-021..023); indigo/gray to brand (UI-048). Survey "Delete
+  Draft" now asks first.
+- **T. Worker pages in 10 languages.** My Assets, Directory, Org Chart, Feed, Leaving the Company, Inbox (employee
+  side), My Tax, Expenses (claim, employee side), Journeys (employee/manager side); new message areas inbox, tax,
+  expense, journey, myassets, people, feed, myexit; `fillParts()` puts names and links inside translated sentences.
+  Not yet: Expenses list, trips, Helpdesk list, Survey results, shared badges (exit, tax, expense, journey) and
+  labels the server sends. No native review yet. The main script is 996 KB (English texts live in it): the next
+  translations should move English per area out of the main script.
+- **Tests.**
+  - Backend unit: 2685 passed, 1 failed (the new routes had no HR area; now under Organisation). New
+    `test_setup_checklist_53.py` (3) and `test_profile_applied_53.py` (3).
+  - Integration on hrms-runs: 516 passed, 0 failed, the 7 known skips.
+  - Browser: the full run stopped at 229 of 831 (all passed) when the Docker engine hung (see below). Then 45 specs
+    for the changed pages: 351 passed, 6 failed: four specs still looked for "Create user"; the interview link spec
+    ran first on a fresh backend (the link base is the last address HR used, empty until an HR page is opened; it
+    passes after); timesheets looked for its worker on page 1 of the register (100 a page since §53; it now
+    searches). All six pass on rerun.
+  - On 5195 2026-12-22 (rollback tags `hr-*:before-54`); 5215 updated. Not on 5185.
+- **Incident 2026-12-22.** During the full browser run the PC had 2.3 GB free and the Docker engine hung; 5185's
+  backend could not reach its database from about 13:44 to 15:00 IST. Recovered with `docker desktop restart`;
+  the database shut down and started cleanly. Since then: 5195's apps are stopped (not paused) during suites,
+  a watchdog checks Docker and 5185 every minute, and the owner has steps for a bigger WSL swap in `.wslconfig`.
+- **Chrome on 5195 as HR (2026-12-22).** Dashboard card (3 of 10, next three, See All, Hide asks first, toast
+  names where to find it), the page (To Do first, Done folded, Marked Done with Undo, counts "N added"), Show on
+  Dashboard, Holidays Open lands on Attendance with the dialog open and the address cleaned; HR Policies, Report
+  Builder, Inbox: no console errors. Fixed on the way: "Add Your People" stayed To Do with 12 people because staff
+  with no site were not counted; they now count for the default site's company (`org_scope._in_entities`), with a
+  unit test. Server texts like "65 unknown face(s)" in Inbox still carry "(s)" (from the backend).

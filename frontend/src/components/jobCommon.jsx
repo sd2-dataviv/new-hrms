@@ -31,7 +31,7 @@ export const payField = (basis) => (!basis || basis === 'monthly' || basis === '
 const pill = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap'
 const KIND_TONE = {
   promotion: 'bg-violet-50 text-violet-700', pay_change: 'bg-emerald-50 text-emerald-700', transfer: 'bg-sky-50 text-sky-700',
-  role_change: 'bg-indigo-50 text-indigo-700', grade_change: 'bg-amber-50 text-amber-800', manager_change: 'bg-cyan-50 text-cyan-800',
+  role_change: 'bg-brand-50 text-brand-700', grade_change: 'bg-amber-50 text-amber-800', manager_change: 'bg-cyan-50 text-cyan-800',
   edit: 'bg-slate-100 text-slate-600', hire: 'bg-brand-50 text-brand-700',
 }
 export function KindChip({ kind, label, testid }) {

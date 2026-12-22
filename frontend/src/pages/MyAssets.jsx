@@ -8,12 +8,14 @@ import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { fmtDay } from '../components/journeyCommon'
 import { useAssetMeta, AssetStatusBadge, useAcknowledge, LostForm, heldText } from '../components/assetCommon'
+import { useI18n } from '../i18n'
 
 /* Phase 14 C: my assets (everyone, phone first). What the company has handed me: laptop, phone, SIM,
  * tools, uniform, access card. "I have received it" on the ones I have not confirmed yet, and
  * "Report it lost" (a note is required). Category owners also get a link to the register. */
 
 function AssetCard({ a, meta }) {
+  const { t } = useI18n()
   const ack = useAcknowledge()
   const [losing, setLosing] = useState(false)
   const unconfirmed = a.status === 'assigned' && !a.acknowledged_at
@@ -30,24 +32,24 @@ function AssetCard({ a, meta }) {
       </div>
       <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-sm">
         <div className="min-w-0">
-          <dt className="text-xs text-slate-500">Tag</dt>
+          <dt className="text-xs text-slate-500">{t('myassets.tag')}</dt>
           <dd className="font-mono text-slate-900 break-all" dir="ltr">{a.tag}</dd>
         </div>
         {a.serial && (
           <div className="min-w-0">
-            <dt className="text-xs text-slate-500 flex items-center gap-1"><Hash size={11} aria-hidden="true" /> Serial number</dt>
+            <dt className="text-xs text-slate-500 flex items-center gap-1"><Hash size={11} aria-hidden="true" /> {t('myassets.serial')}</dt>
             <dd className="font-mono text-slate-900 break-all" dir="ltr">{a.serial}</dd>
           </div>
         )}
         {a.assigned_at && (
           <div className="min-w-0">
-            <dt className="text-xs text-slate-500 flex items-center gap-1"><CalendarDays size={11} aria-hidden="true" /> With you</dt>
-            <dd className="text-slate-900">{heldText(a)}</dd>
+            <dt className="text-xs text-slate-500 flex items-center gap-1"><CalendarDays size={11} aria-hidden="true" /> {t('myassets.with_you')}</dt>
+            <dd className="text-slate-900">{heldText(a, t)}</dd>
           </div>
         )}
         {a.expected_return && (
           <div className="min-w-0">
-            <dt className="text-xs text-slate-500">Give it back by</dt>
+            <dt className="text-xs text-slate-500">{t('myassets.back_by')}</dt>
             <dd className="text-slate-900">{fmtDay(a.expected_return)}</dd>
           </div>
         )}
@@ -55,21 +57,21 @@ function AssetCard({ a, meta }) {
 
       {a.acknowledged_at && (
         <p className="text-xs text-emerald-800 flex items-center gap-1.5" data-testid={`myasset-acked-${a.id}`}>
-          <CheckCircle2 size={14} aria-hidden="true" /> You confirmed you received it on {fmtDay(a.acknowledged_at)}
+          <CheckCircle2 size={14} aria-hidden="true" /> {t('myassets.acked', { date: fmtDay(a.acknowledged_at) })}
         </p>
       )}
       {a.status === 'lost' && (
         <p className="text-xs text-red-700 flex items-center gap-1.5">
-          <SearchX size={14} aria-hidden="true" /> Reported lost. IT / Admin will contact you.
+          <SearchX size={14} aria-hidden="true" /> {t('myassets.lost_note')}
         </p>
       )}
 
       {canAck && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 space-y-2">
-          <p className="text-sm text-amber-900">Did you get it? Please confirm.</p>
+          <p className="text-sm text-amber-900">{t('myassets.confirm_q')}</p>
           <button type="button" className="btn-primary w-full sm:w-auto min-h-11 justify-center" disabled={ack.isPending}
             onClick={() => ack.mutate(a.id)} data-testid={`myasset-ack-${a.id}`}>
-            {ack.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />} I Have Received It
+            {ack.isPending ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />} {t('myassets.ack')}
           </button>
         </div>
       )}
@@ -77,7 +79,7 @@ function AssetCard({ a, meta }) {
       {canLose && !losing && (
         <button type="button" className="btn-secondary text-red-700 w-full sm:w-auto min-h-11 sm:min-h-0 justify-center"
           onClick={() => setLosing(true)} data-testid={`myasset-lost-${a.id}`}>
-          <SearchX size={15} aria-hidden="true" /> Report It Lost
+          <SearchX size={15} aria-hidden="true" /> {t('myassets.report_lost')}
         </button>
       )}
       {losing && (
@@ -89,6 +91,7 @@ function AssetCard({ a, meta }) {
 }
 
 export default function MyAssets() {
+  const { t } = useI18n()
   const meta = useAssetMeta()
   const q = useQuery({ queryKey: ['my-assets'], queryFn: () => api.get('/api/assets/mine').then((r) => r.data) })
   const rows = q.data || []
@@ -97,26 +100,26 @@ export default function MyAssets() {
     <div className="space-y-4 max-w-3xl" data-testid="myassets-page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><Package size={22} className="text-brand-600" aria-hidden="true" /> My Assets</h1>
-          <p className="text-sm text-slate-500 mt-0.5">What the company has given you to use. Give it all back when you leave.</p>
+          <h1 className="page-title flex items-center gap-2"><Package size={22} className="text-brand-600" aria-hidden="true" /> {t('nav.my-assets')}</h1>
+          <p className="text-sm text-slate-500 mt-0.5">{t('myassets.subtitle')}</p>
         </div>
         {meta.manager && (
           <Link to="/asset-register" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" data-testid="myassets-manage">
-            <Boxes size={15} aria-hidden="true" /> Manage Assets
+            <Boxes size={15} aria-hidden="true" /> {t('myassets.manage')}
           </Link>
         )}
       </div>
 
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
-        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your assets" testId="myassets-load-error" />
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('myassets.load_error')} testId="myassets-load-error" />
       ) : !rows.length ? (
-        <div className="card"><EmptyState icon={Package} title="No Assets with You" text="When you are given a laptop, phone, tool or card, it shows here." testid="myassets-empty" /></div>
+        <div className="card"><EmptyState icon={Package} title={t('myassets.empty_title')} text={t('myassets.empty_text')} testid="myassets-empty" /></div>
       ) : (
         <>
           {waiting > 0 && (
             <p className="text-sm text-amber-900 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 flex items-start gap-1.5" role="status" data-testid="myassets-waiting">
               <Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>{waiting === 1 ? '1 item waits' : `${waiting} items wait`} for you to confirm you received {waiting === 1 ? 'it' : 'them'}.</span>
+              <span>{t(waiting === 1 ? 'myassets.waiting_one' : 'myassets.waiting_many', { n: waiting })}</span>
             </p>
           )}
           <ul className="space-y-3" data-testid="myassets-list">
@@ -124,7 +127,7 @@ export default function MyAssets() {
           </ul>
         </>
       )}
-      <p className="text-xs text-slate-500">Damaged or not working? Take it to IT / Admin. Something here is not with you? Tell IT / Admin.</p>
+      <p className="text-xs text-slate-500">{t('myassets.footer')}</p>
     </div>
   )
 }

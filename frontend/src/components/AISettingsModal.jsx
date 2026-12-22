@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Loader2, RefreshCw, PlugZap, Check, AlertTriangle } from 'lucide-react'
+import { Loader2, RefreshCw, PlugZap, Check, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
 import { splitErrors, FormError } from './expenseCommon'
 import { focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import LoadingSpinner from './LoadingSpinner'
+import { Modal } from './salaryCommon'
 import { useI18n } from '../i18n'
 
 // 51, plan G: who gets the AI Assistant and what it offers; each can be switched off for the company
@@ -33,11 +34,6 @@ export default function AISettingsModal({ onClose }) {
   const [formErr, setFormErr] = useState('')
   const dirty = url !== null || !!key
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  })
 
   const save = useMutation({
     mutationFn: (body) => api.put('/api/ai/settings', body).then((r) => r.data),
@@ -70,21 +66,9 @@ export default function AISettingsModal({ onClose }) {
   const pinned = data?.pinned_model || ''
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" data-testid="ai-settings">
-        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="ai-settings-title" className="text-base font-semibold text-slate-900">AI Settings</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
-              The AI Assistant, performance reviews and the TimeGuard summary use this Ollama server.
-            </p>
-          </div>
-          <button type="button" onClick={close} className="p-2 -me-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 shrink-0" aria-label="Close">
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+    <Modal title="AI Settings" titleId="ai-settings-title" size="2xl" testid="ai-settings" onClose={close}
+      subtitle="The AI Assistant, performance reviews and the TimeGuard summary use this Ollama server.">
+        <div className="space-y-4">
           {isLoading ? <LoadingSpinner size="sm" /> : (
             <>
               <form className="grid grid-cols-1 sm:grid-cols-[1fr_12rem_auto] gap-2 items-start" noValidate
@@ -98,14 +82,14 @@ export default function AISettingsModal({ onClose }) {
                   save.mutate({ ...(url !== null ? { url } : {}), ...(key ? { api_key: key } : {}) })
                 }}>
                 <div className="min-w-0">
-                  <label className="label" htmlFor="ai-url">Server address</label>
+                  <label className="label" htmlFor="ai-url">Server Address</label>
                   <input id="ai-url" className="input" dir="ltr" inputMode="url" value={url ?? data.url}
                     onChange={(e) => { setUrl(e.target.value); setErrors((x) => ({ ...x, url: undefined })) }}
                     placeholder={data.env_url || 'https://ollama.example.com'} {...invalidProps('ai-url', errors.url)} />
                   {errors.url && <p id="ai-url-error" className="field-error" role="alert">{errors.url}</p>}
                 </div>
                 <div className="min-w-0">
-                  <label className="label" htmlFor="ai-key">API key {data.api_key_set && <span className="text-slate-400">({data.api_key_hint})</span>}</label>
+                  <label className="label" htmlFor="ai-key">API Key {data.api_key_set && <span className="text-slate-400">({data.api_key_hint})</span>}</label>
                   <input id="ai-key" type="password" autoComplete="new-password" className="input" value={key}
                     onChange={(e) => { setKey(e.target.value); setErrors((x) => ({ ...x, api_key: undefined })) }}
                     placeholder={data.api_key_set ? 'Keep current' : 'None'} {...invalidProps('ai-key', errors.api_key)} />
@@ -158,7 +142,7 @@ export default function AISettingsModal({ onClose }) {
               </div>
 
               <div className="space-y-1.5 border-t border-slate-100 pt-3" data-testid="ai-ocr">
-                <label className="label" htmlFor="ai-ocr-model">Model that reads photos (OCR)</label>
+                <label className="label" htmlFor="ai-ocr-model">Model That Reads Photos (OCR)</label>
                 <p className="text-xs text-slate-500">Reads photo and scanned resumes on this server. Larger models read more exactly but take longer.</p>
                 {data.ocr?.error ? (
                   <p className="text-sm text-amber-700 flex items-start gap-1.5" data-testid="ai-ocr-error"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {data.ocr.error}</p>
@@ -214,7 +198,6 @@ export default function AISettingsModal({ onClose }) {
             </>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

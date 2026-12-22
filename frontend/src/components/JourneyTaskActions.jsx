@@ -17,6 +17,7 @@ import {
   FieldError, errProps, usePeople, personText, letterLabel, downloadTaskFile, safeUrl, fmtWhen,
 } from './journeyCommon'
 import { assetMetaQuery } from './assetCommon'
+import { plural } from '../services/plural'
 
 /* Phase 11 A: what someone can do with one journey task, by its type, and what it left
  * behind once done. The server checks every rule again (who may act, required fields,
@@ -498,7 +499,7 @@ export function TaskEvidence({ task, fieldLabels = {} }) {
   const items = t.config?.items || []
   const rows = []
   if (ev.asset_tag) rows.push(['Asset', <span dir="ltr" className="font-mono">{ev.asset_tag}</span>])
-  if (ev.ppe_issue_ids) rows.push(['PPE issued', items.map((i) => `${i.item}${Number(i.quantity) > 1 ? ` × ${i.quantity}` : ''}`).join(', ') || `${ev.ppe_issue_ids.length} item(s)`])
+  if (ev.ppe_issue_ids) rows.push(['PPE issued', items.map((i) => `${i.item}${Number(i.quantity) > 1 ? ` × ${i.quantity}` : ''}`).join(', ') || plural(ev.ppe_issue_ids.length, 'item')])
   if (ev.accepted) {
     rows.push(['Accepted', (
       <span>

@@ -54,18 +54,18 @@ test('Payroll tabs use the page width: the last tab is in view at 1440 px', asyn
   await page.setViewportSize({ width: 1440, height: 900 })
   await loginAs('admin', '/payroll')
   const list = page.getByRole('tablist', { name: 'Payroll' })
-  await expect(list.getByRole('tab', { name: 'One Employee' })).toHaveAttribute('aria-selected', 'true')
+  await expect(list.getByRole('tab', { name: 'Run Payroll' })).toHaveAttribute('aria-selected', 'true')
   const scrolls = await list.evaluate((el) => el.scrollWidth - el.clientWidth)
   expect(scrolls).toBeLessThanOrEqual(1)
   await list.getByTestId('payroll-tab-payees').click()
   await expect(page).toHaveURL(/tab=payees/)
 })
 
-test('Create User: focus goes in, Tab and Shift+Tab stay inside, Esc closes and focus comes back', async ({ page, loginAs }) => {
+test('Add Employee: focus goes in, Tab and Shift+Tab stay inside, Esc closes and focus comes back', async ({ page, loginAs }) => {
   await loginAs('admin', '/employees')
-  const opener = page.getByRole('button', { name: 'Create User', exact: true }).first()
+  const opener = page.getByRole('button', { name: 'Add Employee', exact: true }).first()
   await opener.click()
-  const dlg = page.getByRole('dialog', { name: 'Create User' })
+  const dlg = page.getByRole('dialog', { name: 'Add Employee' })
   await expect(dlg).toBeVisible()
   expect(await inside(page)).toBe(true)
   for (let i = 0; i < 40; i++) await page.keyboard.press('Tab')

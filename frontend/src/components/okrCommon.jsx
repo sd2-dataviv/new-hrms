@@ -14,7 +14,7 @@ const pill = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px
 
 export const RANK = { company: 3, department: 2, team: 1, personal: 0 }
 export const LEVELS = {
-  company: [Building2, 'Company', 'bg-indigo-50 text-indigo-700'],
+  company: [Building2, 'Company', 'bg-brand-50 text-brand-700'],
   department: [Network, 'Department', 'bg-sky-50 text-sky-700'],
   team: [Users, 'Team', 'bg-teal-50 text-teal-700'],
   personal: [User, 'Personal', 'bg-slate-100 text-slate-700'],

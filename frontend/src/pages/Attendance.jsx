@@ -619,8 +619,10 @@ export default function Attendance() {
   const { user } = useAuth()
   const statusLabel = useStatusLabel()
   const [showModal, setShowModal] = useState(false)
-  const [showLocations, setShowLocations] = useState(false)
-  const [showHolidays, setShowHolidays] = useState(() => new URLSearchParams(window.location.search).has('holidays'))   // 42: HR's link
+  // 42 / 53 S3: HR's links (?holidays, ?open=holidays|locations) open that dialog once
+  const [fromLink] = useState(() => { const p = new URLSearchParams(window.location.search); return p.has('holidays') ? 'holidays' : p.get('open') })
+  const [showLocations, setShowLocations] = useState(fromLink === 'locations')
+  const [showHolidays, setShowHolidays] = useState(fromLink === 'holidays')
   const [showKiosks, setShowKiosks] = useState(false)
   const [editing, setEditing] = useState(null)   // a daily-punches row
   const [unpaidFor, setUnpaidFor] = useState(null)   // 45 D: a row to mark unpaid
@@ -634,6 +636,11 @@ export default function Attendance() {
   const askedDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') && params.get('date') <= todayStr()
     ? params.get('date') : null
   const [date, setDate] = useState(askedDate || todayStr())
+  useEffect(() => {          // a refresh does not open the dialog again
+    if (!params.has('open') && !params.has('holidays')) return
+    const n = new URLSearchParams(params); n.delete('open'); n.delete('holidays')
+    setParams(n, { replace: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [empId, setEmpId] = useState(user?.role === 'admin' ? '' : String(user?.id || ''))
 
   // 34 S: HR sees one site at a time in a big company (their own, then the last one chosen), a page at a time
@@ -1040,7 +1047,7 @@ export default function Attendance() {
       )}
 
       {showModal && <LogModal defaultDate={date} onClose={() => setShowModal(false)} />}
-      {showLocations && <LocationsModal onClose={() => setShowLocations(false)} />}
+      {showLocations && isAdmin && <LocationsModal onClose={() => setShowLocations(false)} />}
       {showHolidays && isAdmin && <HolidaysModal onClose={() => setShowHolidays(false)} />}
       {showKiosks && <KiosksModal onClose={() => setShowKiosks(false)} />}
       {editing && <EditDayModal row={editing} date={date} onClose={() => setEditing(null)} />}

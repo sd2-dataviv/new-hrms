@@ -21,6 +21,7 @@ import {
   anchorText, anchorFieldLabel, fmtDay, todayIso, addDays, dueText, dLabel, assigneeText,
 } from '../components/journeyCommon'
 import Tabs from '../components/Tabs'
+import { useI18n } from '../i18n'
 
 /* Phase 11 A: Journeys. Onboarding (and later pre-boarding, probation, exit) as a list of
  * dated tasks for HR, IT, Admin, Stores, the manager, the buddy and the person themselves.
@@ -30,7 +31,7 @@ import Tabs from '../components/Tabs'
  *   Owners      HR: who does the IT / Admin / Stores / Finance steps, per site
  * The server checks every rule again; these screens only help people get it right first time. */
 
-const STATUS_FILTERS = [['active', 'Active'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['all', 'All']]
+const STATUS_FILTERS = ['active', 'completed', 'cancelled', 'all']
 
 function useDebounced(value, ms = 300) {
   const [v, setV] = useState(value)
@@ -200,7 +201,8 @@ function StartJourneyForm({ meta, prefillId, onStarted }) {
 /* ─────────────────────────────────────────────────────────────── People */
 
 function JourneyRow({ j, labels }) {
-  const name = j.employee?.name || 'Someone'
+  const { t: tr } = useI18n()
+  const name = j.employee?.name || tr('journey.someone')
   return (
     <li className="px-4 py-3" data-testid={`journey-${j.id}`}>
       <div className="flex flex-col md:flex-row md:items-center gap-3">
@@ -214,18 +216,18 @@ function JourneyRow({ j, labels }) {
           <p className="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]">
             {j.template}
             {' · '}<span data-testid={`journey-anchor-${j.id}`}>{anchorText(j.kind, j.anchor_date)}</span>
-            {j.buddy?.name && <> · Buddy: {j.buddy.name}</>}
+            {j.buddy?.name && <> · {tr('journey.buddy', { name: j.buddy.name })}</>}
           </p>
         </div>
         <div className="md:w-60 shrink-0">
-          <ProgressBar value={j.progress} label={`Progress for ${name}`} testid={`journey-progress-${j.id}`} />
+          <ProgressBar value={j.progress} label={tr('journey.progress', { name })} testid={`journey-progress-${j.id}`} />
           <p className="text-xs text-slate-500 mt-1">
-            <span data-testid={`journey-open-${j.id}`}>{j.open} open</span>
-            {j.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid={`journey-overdue-${j.id}`}>{j.overdue} overdue</span></>}
+            <span data-testid={`journey-open-${j.id}`}>{tr('journey.open', { n: j.open })}</span>
+            {j.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid={`journey-overdue-${j.id}`}>{tr('journey.overdue', { n: j.overdue })}</span></>}
           </p>
         </div>
-        <Link to={`/journeys/${j.id}`} className="btn-secondary px-3 py-1.5 text-xs min-h-11 md:min-h-0 self-start md:self-auto" aria-label={`Open ${name}'s journey`}>
-          <ExternalLink size={14} /> Open
+        <Link to={`/journeys/${j.id}`} className="btn-secondary px-3 py-1.5 text-xs min-h-11 md:min-h-0 self-start md:self-auto" aria-label={tr('journey.open_aria', { name })}>
+          <ExternalLink size={14} /> {tr('journey.open_btn')}
         </Link>
       </div>
     </li>
@@ -233,6 +235,7 @@ function JourneyRow({ j, labels }) {
 }
 
 function People({ meta, isHR }) {
+  const { t: tr } = useI18n()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('active')
@@ -258,32 +261,32 @@ function People({ meta, isHR }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2" role="search">
         <div className="relative">
-          <label htmlFor="jr-search" className="sr-only">Search by name or code</label>
+          <label htmlFor="jr-search" className="sr-only">{tr('journey.search')}</label>
           <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
-          <input id="jr-search" type="search" className="input ps-9 min-h-11 sm:min-h-0" placeholder="Search by name or code" maxLength={60}
+          <input id="jr-search" type="search" className="input ps-9 min-h-11 sm:min-h-0" placeholder={tr('journey.search')} maxLength={60}
             value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div>
-          <label htmlFor="jr-status" className="sr-only">Status</label>
+          <label htmlFor="jr-status" className="sr-only">{tr('common.status')}</label>
           <select id="jr-status" className="input min-h-11 sm:min-h-0" value={status} onChange={(e) => setStatus(e.target.value)}>
-            {STATUS_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {STATUS_FILTERS.map((v) => <option key={v} value={v}>{tr(`journey.f.${v}`)}</option>)}
           </select>
         </div>
         <div>
-          <label htmlFor="jr-kind" className="sr-only">Journey</label>
+          <label htmlFor="jr-kind" className="sr-only">{tr('journey.kind')}</label>
           <select id="jr-kind" className="input min-h-11 sm:min-h-0" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">Every journey</option>
+            <option value="">{tr('journey.every')}</option>
             {meta.kinds.map((k) => <option key={k} value={k}>{meta.labels.kinds[k] || k}</option>)}
           </select>
         </div>
       </div>
 
       {list.isLoading ? <LoadingSpinner /> : list.isError ? (
-        <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the journeys" testId="journeys-load-error" />
+        <LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback={tr('journey.err_list')} testId="journeys-load-error" />
       ) : rows.length === 0 ? (
         <div className="card">
-          <EmptyState icon={RouteIcon} testid="journeys-empty" title={filtered ? 'No Journeys Match' : 'No Journeys Running'}
-            text={filtered ? 'Try another search or filter.' : isHR ? 'Start one above when someone joins.' : 'When someone in your team joins, their onboarding shows here.'} />
+          <EmptyState icon={RouteIcon} testid="journeys-empty" title={filtered ? tr('journey.none_match') : tr('journey.none')}
+            text={filtered ? tr('journey.try') : isHR ? tr('journey.start_above') : tr('journey.team_text')} />
         </div>
       ) : (
         <ul className={`card divide-y divide-slate-100 ${list.isFetching ? 'opacity-70' : ''}`} data-testid="journeys">
@@ -296,7 +299,8 @@ function People({ meta, isHR }) {
 
 /* ─────────────────────────────────────────────────────────────── My tasks */
 
-const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['week', 'This Week'], ['later', 'Later']]
+const GROUPS = [['overdue', 'journey.g.overdue'], ['today', 'common.today'], ['week', 'journey.g.week'], ['later', 'journey.g.later']]
+const OWN_KINDS = ['preboarding', 'onboarding', 'probation', 'confirmation', 'exit']
 function groupOf(t, today, week) {
   if (t.overdue || t.due_date < today) return 'overdue'
   if (t.due_date === today) return 'today'
@@ -305,21 +309,23 @@ function groupOf(t, today, week) {
 }
 
 function TaskCard({ t, labels, isHR }) {
+  const { t: tr } = useI18n()
   const { user } = useAuth()
   const own = !!user && t.person?.id === user.id       // a step of their own onboarding: "Your onboarding", not "For <their name>"
   const kind = (labels.kinds?.[t.journey?.kind] || t.journey?.kind || 'journey').toLowerCase()
+  const forText = tr('journey.for').split('{name}')
   return (
     <li className="px-4 py-3" data-testid={`jtask-${t.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <TaskStatusBadge task={t} testid={`jtask-status-${t.id}`} />
         <p className="text-sm font-medium text-slate-900 min-w-0 [overflow-wrap:anywhere]">{t.title}</p>
-        {!t.required && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">Optional</span>}
+        {!t.required && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">{tr('journey.optional')}</span>}
       </div>
       <p className="text-xs text-slate-500 mt-0.5">
         {own ? (
-          <Link to={`/journeys/${t.journey_id}`} className="font-medium text-brand-700 hover:underline">Your {kind}</Link>
+          <Link to={`/journeys/${t.journey_id}`} className="font-medium text-brand-700 hover:underline">{OWN_KINDS.includes(t.journey?.kind) ? tr(`journey.your.${t.journey.kind}`) : tr('journey.your', { kind })}</Link>
         ) : (
-          <>For <Link to={`/journeys/${t.journey_id}`} className="font-medium text-brand-700 hover:underline">{t.person?.name || 'a joiner'}</Link>
+          <>{forText[0]}<Link to={`/journeys/${t.journey_id}`} className="font-medium text-brand-700 hover:underline">{t.person?.name || tr('journey.a_joiner')}</Link>{forText[1]}
             {' · '}{t.journey?.template}</>
         )}
         {' · '}<span className={t.overdue ? 'font-medium text-red-600' : ''}>{fmtDay(t.due_date)} ({dueText(t.due_date, t.status)})</span>
@@ -332,6 +338,7 @@ function TaskCard({ t, labels, isHR }) {
 }
 
 function MyTasks({ meta, isHR }) {
+  const { t: tr } = useI18n()
   const tasks = useQuery({
     queryKey: ['journey-tasks', 'mine'],
     queryFn: () => api.get('/api/journeys/tasks/mine').then((r) => r.data),
@@ -348,19 +355,19 @@ function MyTasks({ meta, isHR }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">
-        {isHR ? 'Steps given to you, and the ones no one is set for (HR\'s shared queue).' : 'Steps that are yours to do: for your own onboarding, or for a joiner\'s.'}
+        {isHR ? tr('journey.tasks.hr') : tr('journey.tasks.me')}
       </p>
       {tasks.isLoading ? <LoadingSpinner /> : tasks.isError ? (
-        <LoadError error={tasks.error} onRetry={tasks.refetch} retrying={tasks.isFetching} fallback="Could not load your tasks" testId="jtasks-load-error" />
+        <LoadError error={tasks.error} onRetry={tasks.refetch} retrying={tasks.isFetching} fallback={tr('journey.tasks.err')} testId="jtasks-load-error" />
       ) : total === 0 ? (
         <div className="card">
-          <EmptyState icon={CheckCircle2} testid="jtasks-empty" title="Nothing to Do"
-            text="When a step of someone's journey is yours, it shows here and in your Inbox." />
+          <EmptyState icon={CheckCircle2} testid="jtasks-empty" title={tr('journey.tasks.none')}
+            text={tr('journey.tasks.none_text')} />
         </div>
       ) : GROUPS.filter(([k]) => grouped[k].length).map(([k, label]) => (
         <section key={k} className="space-y-2" data-testid={`jtasks-${k}`} aria-labelledby={`jtasks-${k}-title`}>
           <h2 id={`jtasks-${k}-title`} className={`text-sm font-semibold ${k === 'overdue' ? 'text-red-700' : 'text-slate-900'}`}>
-            {label} <span className="font-normal text-slate-400">({grouped[k].length})</span>
+            {tr(label)} <span className="font-normal text-slate-400">({grouped[k].length})</span>
           </h2>
           <ul className="card divide-y divide-slate-100">
             {grouped[k].map((t) => <TaskCard key={t.id} t={t} labels={meta.labels} isHR={isHR} />)}
@@ -546,11 +553,12 @@ export default function Journeys() {
   const isHR = user?.role === 'admin'
   const isMgr = user?.role === 'manager'
   const meta = useJourneyMeta()
+  const { t: tr } = useI18n()
   const [params, setParams] = useSearchParams()
   const tabs = [
-    ...(isHR || isMgr ? [['people', 'People', Users]] : []),
-    ['tasks', 'My Tasks', ListChecks],
-    ...(isHR ? [['templates', 'Templates', RouteIcon], ['owners', 'Owners', UserCog]] : []),
+    ...(isHR || isMgr ? [['people', tr('journey.tab.people'), Users]] : []),
+    ['tasks', tr('journey.tab.tasks'), ListChecks],
+    ...(isHR ? [['templates', tr('journey.tab.templates'), RouteIcon], ['owners', tr('journey.tab.owners'), UserCog]] : []),
   ]
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : tabs[0][0]
@@ -559,15 +567,14 @@ export default function Journeys() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="page-title flex items-center gap-2"><RouteIcon size={22} className="text-brand-600" /> Journeys</h1>
+          <h1 className="page-title flex items-center gap-2"><RouteIcon size={22} className="text-brand-600" /> {tr('journey.title')}</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            {isHR ? 'Onboarding as dated steps for HR, IT, Admin, Stores, the manager and the joiner.'
-              : isMgr ? 'Your new joiners\' onboarding, and the steps that are yours.' : 'Your onboarding steps, and any you do for a new joiner.'}
+            {isHR ? tr('journey.sub.hr') : isMgr ? tr('journey.sub.mgr') : tr('journey.sub.me')}
           </p>
         </div>
         {isHR && <RunNow />}
       </div>
-      <Tabs label="Journeys" value={tab} onChange={(key) => setTab(key)}
+      <Tabs label={tr('journey.title')} value={tab} onChange={(key) => setTab(key)}
         tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `jr-tab-${key}` }))} />
       {tab === 'people' && <People meta={meta} isHR={isHR} />}
       {tab === 'tasks' && <MyTasks meta={meta} isHR={isHR} />}
@@ -580,6 +587,7 @@ export default function Journeys() {
 /* ─────────────────────────────────────────────────────────────── /journeys/:id */
 
 function BuddyPicker({ j, isHR, user }) {
+  const { t: tr } = useI18n()
   const qc = useQueryClient()
   const [buddy, setBuddy] = useState(String(j.buddy?.id || ''))
   const [err, setErr] = useState('')
@@ -591,20 +599,20 @@ function BuddyPicker({ j, isHR, user }) {
     enabled: !isHR,
   })
   const choices = useMemo(() => {
-    const base = isHR ? people.data || [] : [{ id: user?.id, name: `${user?.name || 'Me'} (me)` }, ...(team.data || []).filter((p) => p.is_active !== false)]
+    const base = isHR ? people.data || [] : [{ id: user?.id, name: tr('journey.me', { name: user?.name || tr('journey.me_word') }) }, ...(team.data || []).filter((p) => p.is_active !== false)]
     const list = base.filter((p) => p.id && p.id !== j.employee?.id)
     if (j.buddy && !list.some((p) => p.id === j.buddy.id)) list.push(j.buddy)
     return list
-  }, [isHR, people.data, team.data, user, j.employee?.id, j.buddy])
+  }, [isHR, people.data, team.data, user, j.employee?.id, j.buddy, tr])
   const save = useMutation({
     mutationFn: (id) => api.put(`/api/journeys/${j.id}`, { buddy_id: id }).then((r) => r.data),
     onSuccess: (data) => {
       qc.setQueryData(['journey', String(j.id)], data)
       qc.invalidateQueries({ queryKey: ['journeys'] })
       setErr('')
-      toast.success(data?.buddy ? `Buddy: ${data.buddy.name}` : 'Buddy removed')
+      toast.success(data?.buddy ? tr('journey.buddy', { name: data.buddy.name }) : tr('journey.buddy_removed'))
     },
-    onError: (e) => { const text = errorText(e, 'Could not change the buddy'); setErr(fieldErrors(e).buddy_id || text); toast.error(text) },
+    onError: (e) => { const text = errorText(e, tr('journey.buddy_err')); setErr(fieldErrors(e).buddy_id || text); toast.error(text) },
   })
   const loading = isHR ? people.isLoading : team.isLoading
   // A manager only changes the buddy of their own team (the server says so too)
@@ -612,18 +620,18 @@ function BuddyPicker({ j, isHR, user }) {
   const changed = buddy !== String(j.buddy?.id || '')
   return (
     <form className="space-y-1" onSubmit={(e) => { e.preventDefault(); save.mutate(buddy ? Number(buddy) : null) }} noValidate>
-      <label htmlFor="jd-buddy" className="label">Buddy</label>
+      <label htmlFor="jd-buddy" className="label">{tr('journey.buddy_label')}</label>
       <div className="flex flex-wrap gap-2">
         <select id="jd-buddy" className="input flex-1 min-w-0 basis-48 min-h-11 sm:min-h-0" value={buddy} disabled={loading} onChange={(e) => { setBuddy(e.target.value); setErr('') }}
           {...errProps('jd-buddy', err)}>
-          <option value="">{loading ? 'Loading people…' : 'No buddy (their manager does buddy steps)'}</option>
+          <option value="">{loading ? tr('journey.loading_people') : tr('journey.no_buddy')}</option>
           {choices.map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}</option>)}
         </select>
         <button type="submit" className="btn-secondary min-h-11 sm:min-h-0" disabled={!changed || save.isPending} data-testid="jd-buddy-save">
-          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save Buddy'}
+          {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? tr('journey.saving') : tr('journey.save_buddy')}
         </button>
       </div>
-      <p className="text-xs text-slate-400">Open buddy steps move to the new buddy.</p>
+      <p className="text-xs text-slate-400">{tr('journey.buddy_hint')}</p>
       <FieldError id="jd-buddy-error" text={err} />
     </form>
   )
@@ -700,6 +708,7 @@ function CancelJourney({ j }) {
 }
 
 function TimelineTask({ t, labels, isHR, journeyActive, fieldLabels, journeyKind }) {
+  const { t: tr } = useI18n()
   const state = t.overdue ? 'overdue' : t.status
   const dot = state === 'done' ? 'bg-emerald-500' : state === 'skipped' ? 'bg-slate-300' : state === 'overdue' ? 'bg-red-500' : 'bg-sky-500'
   return (
@@ -713,11 +722,11 @@ function TimelineTask({ t, labels, isHR, journeyActive, fieldLabels, journeyKind
       <div className="mt-0.5 flex flex-wrap items-center gap-2">
         <p className={`text-sm font-medium min-w-0 [overflow-wrap:anywhere] ${t.status === 'skipped' ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{t.title}</p>
         <TaskStatusBadge task={t} testid={`jd-task-status-${t.id}`} />
-        {!t.required && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">Optional</span>}
+        {!t.required && <span className="px-2 py-0.5 rounded-full text-[11px] bg-slate-100 text-slate-500">{tr('journey.optional')}</span>}
       </div>
       <p className="text-xs text-slate-500 mt-0.5">
         {labels.owners[t.owner] || t.owner}
-        {' · '}<span data-testid={`jd-task-assignee-${t.id}`} className={!t.assignee ? 'text-amber-700' : ''}>{assigneeText(t) || 'No one yet'}</span>
+        {' · '}<span data-testid={`jd-task-assignee-${t.id}`} className={!t.assignee ? 'text-amber-700' : ''}>{assigneeText(t) || tr('journey.no_one')}</span>
         {' · '}{labels.types[t.type] || t.type}
       </p>
       {t.help && <p className="text-xs text-slate-600 mt-1">{t.help}</p>}
@@ -733,6 +742,7 @@ export function JourneyDetail() {
   const isHR = user?.role === 'admin'
   const isMgr = user?.role === 'manager'
   const meta = useJourneyMeta()
+  const { t: tr } = useI18n()
   const q = useQuery({ queryKey: ['journey', String(id)], queryFn: () => api.get(`/api/journeys/${id}`).then((r) => r.data) })
   const j = q.data
   const hasValues = (j?.tasks || []).some((t) => t.evidence?.values)
@@ -746,18 +756,18 @@ export function JourneyDetail() {
   if (q.isError || !j) {
     return (
       <div className="space-y-4">
-        <Link to="/journeys" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11"><ArrowLeft size={16} /> Journeys</Link>
-        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load this journey" testId="journey-load-error" />
+        <Link to="/journeys" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11"><ArrowLeft size={16} className="rtl:rotate-180" /> {tr('journey.title')}</Link>
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={tr('journey.err')} testId="journey-load-error" />
       </div>
     )
   }
   const active = j.status === 'active'
-  const name = j.employee?.name || 'Someone'
+  const name = j.employee?.name || tr('journey.someone')
   const mayEdit = active && (isHR || isMgr)
   return (
     <div className="space-y-5" data-testid="journey-detail">
       <Link to={isHR || isMgr ? '/journeys' : '/journeys?tab=tasks'} className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11">
-        <ArrowLeft size={16} className="rtl:rotate-180" /> Journeys
+        <ArrowLeft size={16} className="rtl:rotate-180" /> {tr('journey.title')}
       </Link>
       <div className="card p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -771,17 +781,17 @@ export function JourneyDetail() {
         <p className="text-sm text-slate-600">
           {j.template}
           {' · '}<span data-testid="jd-anchor">{anchorText(j.kind, j.anchor_date)}</span>
-          {j.buddy?.name && <> · Buddy: {j.buddy.name}</>}
+          {j.buddy?.name && <> · {tr('journey.buddy', { name: j.buddy.name })}</>}
         </p>
         <div className="max-w-md">
-          <ProgressBar value={j.progress} label={`Progress for ${name}`} testid="jd-progress" />
+          <ProgressBar value={j.progress} label={tr('journey.progress', { name })} testid="jd-progress" />
           <p className="text-xs text-slate-500 mt-1">
-            {j.open} open
-            {j.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="jd-overdue">{j.overdue} overdue</span></>}
-            {j.completed_at && <> · completed {fmtDay(String(j.completed_at).slice(0, 10))}</>}
+            {tr('journey.open', { n: j.open })}
+            {j.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="jd-overdue">{tr('journey.overdue', { n: j.overdue })}</span></>}
+            {j.completed_at && <> · {tr('journey.completed', { day: fmtDay(String(j.completed_at).slice(0, 10)) })}</>}
           </p>
         </div>
-        {j.note && <p className="text-sm text-slate-600 rounded-lg bg-slate-50 px-3 py-2" data-testid="jd-note">{j.status === 'cancelled' ? 'Cancelled: ' : ''}{j.note}</p>}
+        {j.note && <p className="text-sm text-slate-600 rounded-lg bg-slate-50 px-3 py-2" data-testid="jd-note">{j.status === 'cancelled' ? `${tr('journey.f.cancelled')}: ` : ''}{j.note}</p>}
         {mayEdit && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
             <BuddyPicker j={j} isHR={isHR} user={user} />
@@ -792,8 +802,8 @@ export function JourneyDetail() {
       </div>
 
       <section aria-labelledby="jd-timeline-title" className="card p-4">
-        <h2 id="jd-timeline-title" className="section-title">Steps</h2>
-        {tasks.length === 0 ? <EmptyState compact icon={ListChecks} title="No Steps" text="This journey has no steps." /> : (
+        <h2 id="jd-timeline-title" className="section-title">{tr('journey.steps')}</h2>
+        {tasks.length === 0 ? <EmptyState compact icon={ListChecks} title={tr('journey.no_steps')} text={tr('journey.no_steps_text')} /> : (
           <ol className="relative border-s-2 border-slate-100 ms-2" data-testid="jd-timeline">
             {tasks.map((t, i) => (
               <TodayAware key={t.id} show={active && i === todayAt}>
@@ -809,10 +819,11 @@ export function JourneyDetail() {
 }
 
 function TodayMarker() {
+  const { t: tr } = useI18n()
   return (
-    <li className="relative ps-7 pb-4" aria-label="Today" data-testid="jd-today">
+    <li className="relative ps-7 pb-4" aria-label={tr('common.today')} data-testid="jd-today">
       <span className="absolute -start-2 top-1.5 h-0.5 w-6 bg-brand-500" aria-hidden="true" />
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">Today</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-brand-700">{tr('common.today')}</span>
     </li>
   )
 }

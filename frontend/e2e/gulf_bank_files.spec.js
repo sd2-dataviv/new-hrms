@@ -58,7 +58,7 @@ test('HR picks Al Rajhi for a Saudi company and downloads the bank salary file',
   await page.getByLabel('Month').first().selectOption('5')
   await page.getByLabel('Year').first().fill('2025')
   const card = page.getByTestId(`gulf-bank-file-${entity.id}`)
-  await expect(page.getByTestId(`gulf-entity-${entity.id}`)).toContainText('2 payroll record(s)')
+  await expect(page.getByTestId(`gulf-entity-${entity.id}`)).toContainText('2 payroll records')
   await expect(card).toContainText('Pick the bank\'s layout under Settings first')
   await expect(card.getByRole('button', { name: /Download the bank salary file/ })).toBeDisabled()
   // Ali has no IBAN: left out with the reason

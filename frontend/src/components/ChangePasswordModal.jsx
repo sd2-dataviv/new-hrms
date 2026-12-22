@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { X, Loader2, Eye, EyeOff } from 'lucide-react'
+import { Loader2, Eye, EyeOff } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { FormError } from './expenseCommon'
+import { Modal } from './salaryCommon'
 import { setRefresh } from '../native'   // 34 E2
 
 // The server's map of its field names to this form's
@@ -62,73 +63,66 @@ export default function ChangePasswordModal({ onClose, forced = false, onDone })
     }
   }
 
-  const card = (
-    <div className="bg-white rounded-2xl shadow-pop w-full max-w-md max-h-[90dvh] overflow-y-auto"
-      role={forced ? undefined : 'dialog'} aria-modal={forced ? undefined : true} aria-labelledby="cp-title">
-      <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
-        <div>
-          <h2 id="cp-title" className="text-base font-semibold text-slate-900">{forced ? 'Set Your Own Password' : 'Change Password'}</h2>
-          <p className="text-sm text-slate-500 mt-0.5">
-            {forced
-              ? 'You signed in with a temporary password. Choose a new one to continue.'
-              : 'You stay signed in here; other devices are signed out.'}
-          </p>
-        </div>
-        {!forced && (
-          <button type="button" onClick={close} className="p-1 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        )}
+  const body = (
+    <form onSubmit={submit} noValidate className={forced ? 'px-6 py-5 space-y-4' : 'space-y-4'} data-testid="change-password-form">
+      <div>
+        <label className="label label-req" htmlFor="cp-current">
+          Current Password{forced && <span className="font-normal text-slate-400"> (the temporary one you were given)</span>}
+        </label>
+        <input id="cp-current" type={show ? 'text' : 'password'} required autoComplete="current-password"
+          value={form.current} onChange={set('current')} className="input" {...invalidProps('cp-current', errors.current)} />
+        <Err id="cp-current" text={errors.current} />
       </div>
-      <form onSubmit={submit} noValidate className="px-6 py-5 space-y-4" data-testid="change-password-form">
-        <div>
-          <label className="label label-req" htmlFor="cp-current">
-            Current password{forced && <span className="font-normal text-slate-400"> (the temporary one you were given)</span>}
-          </label>
-          <input id="cp-current" type={show ? 'text' : 'password'} required autoComplete="current-password"
-            value={form.current} onChange={set('current')} className="input" {...invalidProps('cp-current', errors.current)} />
-          <Err id="cp-current" text={errors.current} />
-        </div>
-        <div>
-          <label className="label label-req" htmlFor="cp-new">New password <span className="font-normal text-slate-400">(at least 10 characters, not a common one)</span></label>
-          <div className="relative">
-            <input id="cp-new" type={show ? 'text' : 'password'} required minLength={10} autoComplete="new-password"
-              value={form.next} onChange={set('next')} className="input pe-10" {...invalidProps('cp-new', errors.next)} />
-            <button type="button" onClick={() => setShow((v) => !v)}
-              className="absolute inset-y-0 end-0 px-3 text-slate-400 hover:text-slate-600"
-              aria-label={show ? 'Hide passwords' : 'Show passwords'}>
-              {show ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
-          </div>
-          <Err id="cp-new" text={errors.next} />
-        </div>
-        <div>
-          <label className="label label-req" htmlFor="cp-confirm">Confirm new password</label>
-          <input id="cp-confirm" type={show ? 'text' : 'password'} required minLength={10} autoComplete="new-password"
-            value={form.confirm} onChange={set('confirm')} className="input" {...invalidProps('cp-confirm', errors.confirm)} />
-          <Err id="cp-confirm" text={errors.confirm} />
-        </div>
-        {!forced && (
-          <p className="text-xs text-slate-500">
-            Never had a password, or forgot it? Ask an HR Head to reset it from the Employees page.
-          </p>
-        )}
-        <FormError text={error} testid="change-password-error" />
-        <div className="flex justify-end gap-2 pt-1">
-          {!forced && <button type="button" onClick={close} className="btn-secondary">Cancel</button>}
-          <button type="submit" disabled={saving} className="btn-primary">
-            {saving && <Loader2 size={15} className="animate-spin" />}
-            {saving ? 'Saving…' : forced ? 'Set Password' : 'Change Password'}
+      <div>
+        <label className="label label-req" htmlFor="cp-new">New Password <span className="font-normal text-slate-400">(at least 10 characters, not a common one)</span></label>
+        <div className="relative">
+          <input id="cp-new" type={show ? 'text' : 'password'} required minLength={10} autoComplete="new-password"
+            value={form.next} onChange={set('next')} className="input pe-10" {...invalidProps('cp-new', errors.next)} />
+          <button type="button" onClick={() => setShow((v) => !v)}
+            className="absolute inset-y-0 end-0 px-3 text-slate-400 hover:text-slate-600"
+            aria-label={show ? 'Hide passwords' : 'Show passwords'} title={show ? 'Hide passwords' : 'Show passwords'}>
+            {show ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
         </div>
-      </form>
-    </div>
+        <Err id="cp-new" text={errors.next} />
+      </div>
+      <div>
+        <label className="label label-req" htmlFor="cp-confirm">Confirm New Password</label>
+        <input id="cp-confirm" type={show ? 'text' : 'password'} required minLength={10} autoComplete="new-password"
+          value={form.confirm} onChange={set('confirm')} className="input" {...invalidProps('cp-confirm', errors.confirm)} />
+        <Err id="cp-confirm" text={errors.confirm} />
+      </div>
+      {!forced && (
+        <p className="text-xs text-slate-500">
+          Never had a password, or forgot it? Ask an HR Head to reset it from the Employees page.
+        </p>
+      )}
+      <FormError text={error} testid="change-password-error" />
+      <div className="flex justify-end gap-2 pt-1">
+        {!forced && <button type="button" onClick={close} className="btn-secondary">Cancel</button>}
+        <button type="submit" disabled={saving} className="btn-primary">
+          {saving && <Loader2 size={15} className="animate-spin" />}
+          {saving ? 'Saving…' : forced ? 'Set Password' : 'Change Password'}
+        </button>
+      </div>
+    </form>
   )
 
-  if (forced) return card
+  if (forced) {
+    return (
+      <div className="bg-white rounded-2xl shadow-pop w-full max-w-md max-h-[90dvh] overflow-y-auto">
+        <div className="px-6 pt-5 pb-4 border-b border-slate-100">
+          <h2 id="cp-title" className="text-base font-semibold text-slate-900">Set Your Own Password</h2>
+          <p className="text-sm text-slate-500 mt-0.5">You signed in with a temporary password. Choose a new one to continue.</p>
+        </div>
+        {body}
+      </div>
+    )
+  }
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
-      {card}
-    </div>
+    <Modal title="Change Password" titleId="cp-title" size="md" onClose={close}
+      subtitle="You stay signed in here; other devices are signed out.">
+      {body}
+    </Modal>
   )
 }

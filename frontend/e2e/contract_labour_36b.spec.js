@@ -450,7 +450,7 @@ test('each list says so when it is empty', async ({ page, loginAs }) => {
   await expect(page.getByText('No Work Orders Yet', { exact: true })).toBeVisible()
   await page.getByTestId('cl-tab-workers').click()
   await expect(page.getByText('No Contract Workers', { exact: true })).toBeVisible()
-  await expect(page.getByText('0 contract worker(s)')).toBeVisible()
+  await expect(page.getByText('0 contract workers')).toBeVisible()
   await page.getByTestId('cl-tab-parity').click()
   await expect(page.getByText('No Gaps Found', { exact: true })).toBeVisible()
   await page.getByTestId('cl-tab-alerts').click()

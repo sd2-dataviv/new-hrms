@@ -98,7 +98,7 @@ test('HR sets reminder times, with a clear check', async ({ page, loginAs }) => 
   await expect(page.getByText('Reminder times saved')).toBeVisible()
   expect((await (await admin.get('/api/workflow/sla')).json()).overtime).toEqual({ remind_hours: 8, escalate_hours: 20 })
   await page.getByRole('button', { name: 'Run now' }).click()
-  await expect(page.getByTestId('sla-run-result')).toContainText(/reminder\(s\)/)
+  await expect(page.getByTestId('sla-run-result')).toContainText(/reminders?, /)
 })
 
 test('HR builds an automation and it runs when a new employee joins', async ({ page, loginAs }) => {

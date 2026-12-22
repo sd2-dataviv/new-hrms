@@ -15,7 +15,7 @@ Read the screen you change and one sibling screen first; copy their patterns rat
   other palettes except status colours (`red`, `amber`, `emerald`) for danger, warning, success.
 - Surfaces: `.card` (border, no shadow); `shadow-pop` only for things that float (menus, drawers, popovers).
 - Type: Inter Variable. Page head: `h1.page-title` + `p.page-subtitle`; sections `.section-title`.
-- Shared classes (`src/index.css`): `.btn`, `.btn-primary`, `.btn-secondary`, `.card`, `.chip`, `.input`, `.label`,
+- Shared classes (`src/index.css`): `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-icon` (icon-only, 44 px on phones), `.card`, `.chip`, `.input`, `.label`,
   `.label-req`, `.field-error`, `.table-head`, `.modal-backdrop`, `.scroll-thin`, `.page-title`, `.page-subtitle`,
   `.section-title`, `.is-off`. Use them before writing long class strings.
 - Icons: lucide-react, 14-20 px, `aria-hidden="true"` when a label is beside them; an icon-only button needs

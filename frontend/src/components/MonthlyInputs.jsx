@@ -11,6 +11,7 @@ import { downloadFile } from './taxCommon'
 import { FormError } from './expenseCommon'
 import EmptyState from './EmptyState'
 import { checkField, invalidProps } from '../services/validate'
+import { plural } from '../services/plural'
 
 /* Roadmap 26 G: the month's one-time pay inputs for everyone, on screen or from one Excel. */
 
@@ -157,7 +158,7 @@ export default function MonthlyInputs({ onOpenPerson }) {
       reset()
       refresh()
       if (r.recompute_run_id) setRunId(r.recompute_run_id)
-      toast.success(`Saved: ${r.imported} row(s), ${r.changed} person(s) changed`)
+      toast.success(`Saved: ${plural(r.imported, 'row')}, ${plural(r.changed, 'person', 'people')} changed`)
     },
     onError: (e) => {
       const d = e?.response?.data?.detail

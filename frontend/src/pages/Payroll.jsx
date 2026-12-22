@@ -26,6 +26,7 @@ import EmployeePick from '../components/EmployeePick'
 import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { useAiMonth } from '../components/ai/AiProvider'   // plan G
+import { plural } from '../services/plural'
 
 // The server keeps bonus and deductions as the month's inputs: 0 to 1 crore (services/monthly_inputs.py)
 const RULES = {
@@ -50,7 +51,8 @@ export default function Payroll() {
   const [errors, setErrors] = useState({})
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const [params, setParams] = useSearchParams()
-  const tab = canCompute && ['run', 'inputs', 'holds', 'advances', 'benefits', 'offcycle', 'payouts', 'payees'].includes(params.get('tab')) ? params.get('tab') : 'one'
+  // HR opens on Run Payroll; ?tab=one is the one-person form
+  const tab = !canCompute ? 'one' : ['one', 'inputs', 'holds', 'advances', 'benefits', 'offcycle', 'payouts', 'payees'].includes(params.get('tab')) ? params.get('tab') : 'run'
   const qc = useQueryClient()
   const { t } = useI18n()
   const fmt = (n) => money(n, result?.currency)          // the employee's entity's currency
@@ -89,7 +91,7 @@ export default function Payroll() {
   const openPerson = (id, year, month) => {
     setForm((f) => ({ ...f, employee_id: String(id), year: String(year), month: String(month) }))
     setResult(null)
-    setParams({})
+    setParams({ tab: 'one' })
   }
 
 
@@ -112,8 +114,8 @@ export default function Payroll() {
       {!canCompute && <MyPayslips />}
       {!canCompute && <MySalaryAdvance />}
       {canCompute && (
-        <Tabs label="Payroll" value={tab} onChange={(k) => setParams(k === 'one' ? {} : { tab: k })}
-          tabs={[['one', 'One Employee'], ['run', 'Run Payroll'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']]
+        <Tabs label="Payroll" value={tab} onChange={(k) => setParams(k === 'run' ? {} : { tab: k })}
+          tabs={[['run', 'Run Payroll'], ['one', 'One Employee'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']]
             .map(([id, label]) => ({ id, label, testid: `payroll-tab-${id}` }))} />
       )}
       {tab === 'run' && <PayrollRun />}
@@ -244,7 +246,7 @@ export default function Payroll() {
           {(result.is_contractor || (result.pay_basis && result.pay_basis !== 'monthly')) && (
             <div data-testid="payroll-contract" className="mb-4 rounded-[10px] border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800">
               {result.is_contractor ? 'Contractor statement: no PF, ESI or TDS (the agency handles those). ' : ''}
-              {result.pay_basis === 'daily' && `Paid by the day: ${fmt(result.pay_rate)} × ${result.paid_days} day(s) worked.`}
+              {result.pay_basis === 'daily' && `Paid by the day: ${fmt(result.pay_rate)} × ${plural(result.paid_days, 'day')} worked.`}
               {result.pay_basis === 'hourly' && `Paid by the hour: ${fmt(result.pay_rate)} × ${result.active_hours} h worked.`}
               {result.pay_basis === 'piece' && `Paid by the piece: ${(result.production_items || []).map((i) => `${i.good} × ${i.name}`).join(', ') || 'no production recorded'}.`}
             </div>

@@ -183,7 +183,7 @@
       "what": "Everyone in the company: add people, edit their details, role and pay, import many at once.",
       "words": ["employee", "staff", "staff list", "add employee", "new employee", "create user", "employee list", "karmchari", "employee master", "employee details", "bulk import", "import employees", "reset password", "employee code"],
       "tasks": [
-        {"do": "Add a new employee", "how": "Open Employees and press 'Create User'. Fill 'Full name', 'Work email', the role, 'Department', 'Designation' and the other job details, and press 'Create User'. (HR only)", "needs": "employee.write"},
+        {"do": "Add a new employee", "how": "Open Employees and press 'Add Employee'. Fill 'Full name', 'Work email', the role, 'Department', 'Designation' and the other job details, and press 'Add Employee'. (HR only)", "needs": "employee.write"},
         {"do": "Change the details of an employee (department, manager, pay, role)", "how": "Open Employees, press the pencil ('Edit') on the row of the person, change the fields in 'Edit User' and press 'Save Changes'. (HR only)", "needs": "employee.write"},
         {"do": "Add many employees from a file", "how": "Open Employees and press 'Bulk Import'. Press 'Download Template', fill it, choose the file and press 'Check File', then import the rows. (HR only)", "needs": "employee.write"}
       ]
@@ -425,6 +425,15 @@
     "/agents": {
       "what": "The AI agents' work for HR to check: their inbox of findings, all items and their activity.",
       "words": ["ai agents", "agent inbox", "agent findings", "ai suggestions", "agent activity"]
+    },
+    "/setup-checklist": {
+      "what": "HR's setup checklist: what is left to set up (sites, holidays, leave types, shifts, salary), with a link to each.",
+      "words": ["setup checklist", "company setup", "getting started", "first steps", "set up company", "what is left to set up", "onboarding checklist", "setup kaise kare"],
+      "tasks": [
+        {"do": "See what is left to set up", "how": "Open Settings, then 'Company Setup'. Each item shows 'To Do' or 'Done'; press 'Open' to go to its page. (HR only)"},
+        {"do": "Mark the leave types as checked", "how": "Open 'Company Setup', check the leave types with 'Open', come back and press 'Mark as Done' on 'Leave Types'. 'Undo' puts it back on the list."},
+        {"do": "Bring back the setup card on the Dashboard", "how": "Open 'Company Setup' and press 'Show on Dashboard'."}
+      ]
     },
     "/organisation": {
       "what": "Company set-up: entities and divisions, departments, HR access, custom fields, probation and internship rules.",

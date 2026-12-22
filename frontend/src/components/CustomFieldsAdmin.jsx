@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Pencil, Loader2, X, ArrowUp, ArrowDown, ListPlus } from 'lucide-react'
+import { Plus, Pencil, Loader2, ArrowUp, ArrowDown, ListPlus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { ifMatch } from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
@@ -8,6 +8,7 @@ import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
 import { FIELD_TYPES, useCustomFields } from './CustomFields'
 import EmptyState from './EmptyState'
+import { Modal } from './salaryCommon'
 import { confirmDiscard, focusFirstError } from '../services/validate'
 
 /* Phase 10 B: Organisation > Custom fields. HR adds extra details to every employee
@@ -45,7 +46,7 @@ function Flags({ form, setForm, prefix }) {
       </label>
       <label className="flex items-center gap-2 text-sm" htmlFor={`${prefix}-list`}>
         <input id={`${prefix}-list`} type="checkbox" checked={form.show_in_list} onChange={(e) => setForm({ ...form, show_in_list: e.target.checked })} />
-        Show in the employee list
+        Show in the Employee List
       </label>
       <label className="flex items-center gap-2 text-sm" htmlFor={`${prefix}-self`}>
         <input id={`${prefix}-self`} type="checkbox" checked={form.employee_editable} onChange={(e) => setForm({ ...form, employee_editable: e.target.checked })} />
@@ -95,14 +96,14 @@ function AddField({ nextSort }) {
       <p className="text-sm font-semibold text-slate-900 flex items-center gap-2"><ListPlus size={16} className="text-brand-600" aria-hidden="true" /> Add a Field</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="label label-req" htmlFor="cf-label">Name of the field</label>
+          <label className="label label-req" htmlFor="cf-label">Name of the Field</label>
           <input id="cf-label" className="input" required minLength={2} maxLength={80} placeholder="e.g. Blood group"
             aria-invalid={errors.label || errors.key ? true : undefined} aria-describedby={errors.label || errors.key ? 'cf-label-error' : undefined}
             value={form.label} onChange={(e) => { setForm({ ...form, label: e.target.value }); setErrors((x) => ({ ...x, label: undefined, key: undefined })) }} />
           <FieldError id="cf-label-error" text={errors.label || errors.key} />
         </div>
         <div>
-          <label className="label" htmlFor="cf-type">Kind of answer</label>
+          <label className="label" htmlFor="cf-type">Kind of Answer</label>
           <select id="cf-type" className="input" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
             {FIELD_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
@@ -118,7 +119,7 @@ function AddField({ nextSort }) {
           </div>
         )}
         <div className="sm:col-span-2">
-          <label className="label" htmlFor="cf-help">Help text <span className="font-normal text-slate-400">(optional, shown under the field)</span></label>
+          <label className="label" htmlFor="cf-help">Help Text <span className="font-normal text-slate-400">(optional, shown under the field)</span></label>
           <input id="cf-help" className="input" maxLength={200} placeholder="e.g. As on the medical certificate"
             aria-invalid={errors.help ? true : undefined} aria-describedby={errors.help ? 'cf-help-error' : undefined}
             value={form.help} onChange={(e) => setForm({ ...form, help: e.target.value })} />
@@ -162,18 +163,12 @@ function EditField({ field, onClose }) {
   }
   const optErr = optionsError(errors)
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}
-      onKeyDown={(e) => e.key === 'Escape' && close()}>
-      <form onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-labelledby="cf-edit-title"
-        className="bg-white rounded-2xl shadow-pop w-full max-w-md p-6 space-y-3 max-h-[92vh] overflow-y-auto" data-testid="custom-field-edit">
-        <div className="flex justify-between items-center gap-2">
-          <h2 id="cf-edit-title" className="text-base font-semibold min-w-0 [overflow-wrap:anywhere]">Edit {field.label}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="p-1 text-slate-400 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"><X size={18} aria-hidden="true" /></button>
-        </div>
+    <Modal title={`Edit ${field.label}`} titleId="cf-edit-title" size="md" testid="custom-field-edit" onClose={close}>
+      <form onSubmit={submit} noValidate className="space-y-3">
         <p className="text-xs text-slate-500">Kind: {TYPE_LABEL[field.type] || field.type} · key <span className="font-mono" dir="ltr">{field.key}</span> (these stay the same)</p>
         <div>
-          <label className="label label-req" htmlFor="cf-edit-label">Name of the field</label>
-          <input id="cf-edit-label" className="input" required minLength={2} maxLength={80} autoFocus
+          <label className="label label-req" htmlFor="cf-edit-label">Name of the Field</label>
+          <input id="cf-edit-label" className="input" required minLength={2} maxLength={80}
             aria-invalid={errors.label ? true : undefined} aria-describedby={errors.label ? 'cf-edit-label-error' : undefined}
             value={form.label} onChange={(e) => { setForm({ ...form, label: e.target.value }); setErrors((x) => ({ ...x, label: undefined })) }} />
           <FieldError id="cf-edit-label-error" text={errors.label} />
@@ -189,7 +184,7 @@ function EditField({ field, onClose }) {
           </div>
         )}
         <div>
-          <label className="label" htmlFor="cf-edit-help">Help text</label>
+          <label className="label" htmlFor="cf-edit-help">Help Text</label>
           <input id="cf-edit-help" className="input" maxLength={200} value={form.help} onChange={(e) => setForm({ ...form, help: e.target.value })} />
           <FieldError id="cf-edit-help-error" text={errors.help} />
         </div>
@@ -199,7 +194,7 @@ function EditField({ field, onClose }) {
           <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }
 
@@ -240,13 +235,13 @@ export default function CustomFieldsAdmin() {
         <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the custom fields" testId="custom-fields-load-error" />
       ) : (
         <div className="card divide-y divide-slate-100" data-testid="custom-fields">
-          {fields.length === 0 && <EmptyState icon={ListPlus} title="No custom fields yet" text="Add the first one below." testid="custom-fields-empty" compact />}
+          {fields.length === 0 && <EmptyState icon={ListPlus} title="No Custom Fields Yet" text="Add the first one below." testid="custom-fields-empty" compact />}
           {fields.map((f, i) => (
             <div key={f.id} className={`flex flex-wrap items-center gap-3 p-4 ${f.is_active ? '' : 'is-off'}`} data-testid={`custom-field-${f.key}`}>
-              <div className="flex flex-col">
-                <button type="button" className="p-0.5 text-slate-400 hover:text-brand-600 disabled:opacity-30" disabled={i === 0}
+              <div className="flex sm:flex-col">
+                <button type="button" className="p-0.5 text-slate-400 hover:text-brand-600 disabled:opacity-30 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center" disabled={i === 0}
                   aria-label={`Move ${f.label} up`} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
-                <button type="button" className="p-0.5 text-slate-400 hover:text-brand-600 disabled:opacity-30" disabled={i === fields.length - 1}
+                <button type="button" className="p-0.5 text-slate-400 hover:text-brand-600 disabled:opacity-30 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center" disabled={i === fields.length - 1}
                   aria-label={`Move ${f.label} down`} onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
               </div>
               <div className="min-w-0 flex-1">
@@ -271,7 +266,7 @@ export default function CustomFieldsAdmin() {
                   onChange={(e) => toggle(f, e.target.checked)} />
                 Active
               </label>
-              <button type="button" className="p-1.5 text-slate-400 hover:text-brand-600" aria-label={`Edit ${f.label}`} onClick={() => setEditing(f)}>
+              <button type="button" className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center" aria-label={`Edit ${f.label}`} title={`Edit ${f.label}`} onClick={() => setEditing(f)}>
                 <Pencil size={15} />
               </button>
             </div>

@@ -9,6 +9,7 @@ import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { FormError } from './expenseCommon'
 import EmptyState from './EmptyState'
 import { useAiMonth } from './ai/AiProvider'   // plan G
+import { plural } from '../services/plural'
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const TONE = { ok: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15', warnings: 'bg-amber-50 text-amber-800 ring-amber-600/20', failed: 'bg-red-50 text-red-700 ring-red-600/15', final: 'bg-blue-50 text-blue-700 ring-blue-600/15', skipped: 'bg-slate-100 text-slate-600 ring-slate-500/15' }
@@ -81,7 +82,7 @@ export default function PayrollRun() {
       return api.post('/api/payroll/finalise', { record_ids: ids, ...(early ? { early: true, reason } : {}) }).then((r) => r.data)
     },
     onMutate: () => setFinErr(''),
-    onSuccess: (r) => { refresh(); setPicked(new Set()); toast.success(`${r.finalised} payslip(s) final`) },
+    onSuccess: (r) => { refresh(); setPicked(new Set()); toast.success(`${plural(r.finalised, 'payslip')} final`) },
     onError: (e, arg) => {
       // the month is not over: finalise early only with a reason (kept in the audit log)
       if (e?.response?.data?.code === 'month_not_over' && Array.isArray(arg)) {
@@ -188,7 +189,7 @@ Reason for finalising early:`, '')
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-600 max-w-md">
                       {r.error && <span className={r.status === 'skipped' ? 'text-slate-600' : 'text-red-600'}>{r.error}</span>}
-                      {r.warnings?.length > 0 && <details><summary className="cursor-pointer text-amber-700"><AlertTriangle size={12} className="inline me-1" />{r.warnings.length} warning(s)</summary>
+                      {r.warnings?.length > 0 && <details><summary className="cursor-pointer text-amber-700"><AlertTriangle size={12} className="inline me-1" />{plural(r.warnings.length, 'warning')}</summary>
                         <ul className="list-disc ps-4 mt-1 space-y-0.5">{r.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
                       {!r.signed_off && !['failed', 'skipped'].includes(r.status) && <span className="block text-slate-400">attendance not signed off</span>}
                     </td>

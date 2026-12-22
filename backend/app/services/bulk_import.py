@@ -985,7 +985,7 @@ def _apply_employees(db: Session, plan: Plan, by_id: int | None = None) -> dict:
             on = d["join_date"] or today
             db.add(EmployeeStructure(employee_id=e.id, structure_id=d["_structure_id"], from_year=on.year,
                                      from_month=on.month, overrides={}, note="Bulk import"))
-        if a == "create":                                   # probation from the joining day, as Create User does
+        if a == "create":                                   # probation from the joining day, as Add Employee does
             from app.services import probation
             try:
                 probation.start_for_new_hire(db, e, commit=False)

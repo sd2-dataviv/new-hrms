@@ -17,6 +17,8 @@ import { fmtCompa } from '../components/jobCommon'
 import { Modal } from '../components/salaryCommon'
 import { PositionBadge, basisText, fmtMoney } from '../components/benchmarkCommon'
 import Tabs from '../components/Tabs'
+import { ConfirmDialog } from '../components/hiringCommon'
+import { plural } from '../services/plural'
 
 // Roadmap 28 Q: our pay against the company's own survey files (pay HR)
 
@@ -24,7 +26,6 @@ const TABS = [['roles', 'By Role'], ['market', 'Market Data'], ['equity', 'Pay E
 const BM = ['benchmarks']
 const MAX_FILE = 5 * 1024 * 1024
 const get = (url, params) => api.get(url, { params }).then((r) => r.data)
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const roleMany = (d) => (/s$/i.test(d) ? d : `${d}s`)
 
 function useLookups() {
@@ -467,16 +468,11 @@ function SourceItem({ s, ageing }) {
         </div>
       </div>
       {confirming && (
-        <div className="rounded-lg border border-red-200 bg-red-50/60 p-3 space-y-2" role="alertdialog" aria-labelledby={`bm-del-${s.id}-title`} data-testid={`bm-source-confirm-${s.id}`}>
-          <p id={`bm-del-${s.id}-title`} className="text-sm font-semibold text-slate-900">Delete {s.name} and its {plural(s.rows, 'rate', 'rates')}?</p>
-          <p className="text-xs text-slate-600">The job maps stay, for the next survey with the same jobs.</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(false)} disabled={del.isPending} autoFocus>Back</button>
-            <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" onClick={() => del.mutate()} disabled={del.isPending} data-testid={`bm-source-delete-yes-${s.id}`}>
-              {del.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />} Delete
-            </button>
-          </div>
-        </div>
+        <ConfirmDialog title={`Delete ${s.name} and Its ${plural(s.rows, 'Rate', 'Rates')}?`} confirmLabel="Delete" cancelLabel="Back" danger busy={del.isPending}
+          onConfirm={() => del.mutate()} onClose={() => { if (!del.isPending) setConfirming(false) }}
+          testid={`bm-source-confirm-${s.id}`} okTestid={`bm-source-delete-yes-${s.id}`}>
+          <p>The job maps stay, for the next survey with the same jobs.</p>
+        </ConfirmDialog>
       )}
       {rates && <Rates id={s.id} currency={s.currency} />}
     </li>
@@ -903,7 +899,7 @@ function SettingsForm({ s }) {
         <FieldError id={`${sid('ageing_pct')}-error`} text={errs.ageing_pct} />
       </div>
       <div>
-        <label htmlFor={sid('min_group')} className="label label-req">Smallest group shown in pay equity</label>
+        <label htmlFor={sid('min_group')} className="label label-req">Smallest Group Shown in Pay Equity</label>
         <input id={sid('min_group')} type="number" min={3} max={50} step="1" inputMode="numeric" dir="ltr" className="input w-32 min-h-11 sm:min-h-0" value={v.min_group}
           onChange={set('min_group')} disabled={busy} aria-describedby={`${sid('min_group')}-hint${errs.min_group ? ` ${sid('min_group')}-error` : ''}`} aria-invalid={errs.min_group ? true : undefined}
           data-testid="bm-set-min" />

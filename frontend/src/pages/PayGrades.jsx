@@ -150,7 +150,7 @@ export default function PayGrades() {
       </div>
       {editing === 'new' && <GradeForm entities={ents} onDone={() => setEditing(null)} />}
       <label className="inline-flex items-center gap-2 text-sm text-slate-600 min-h-11 sm:min-h-0">
-        <input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> Show grades no longer offered
+        <input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> Show Grades No Longer Offered
       </label>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the pay grades" testId="pg-load-error" />

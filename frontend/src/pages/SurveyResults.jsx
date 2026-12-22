@@ -17,6 +17,7 @@ import {
 } from '../components/surveyCommon'
 import { checkField, checkForm, focusFirstError, todayISO } from '../services/validate'
 import Tabs from '../components/Tabs'
+import { ConfirmDialog } from '../components/hiringCommon'
 
 /* Phase 16 A: one survey's results (/surveys/admin/:id), for HR.
  *   The response rate; each question's spread; the eNPS (% of 9-10 minus % of 0-6) and its trend over the rounds;
@@ -290,11 +291,9 @@ function EditOpen({ s }) {
             <Pencil size={15} aria-hidden="true" /> Change Title or Last Day
           </button>
         )}
-        {!closing && (
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" onClick={() => setClosing(true)} data-testid="sr-close">
-            <XCircle size={15} aria-hidden="true" /> Close Now…
-          </button>
-        )}
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" onClick={() => setClosing(true)} data-testid="sr-close">
+          <XCircle size={15} aria-hidden="true" /> Close Now…
+        </button>
       </div>
       {editing && (
         <form className="card p-3 space-y-2" noValidate onSubmit={(e) => {
@@ -314,7 +313,7 @@ function EditOpen({ s }) {
               <FieldError id="sr-edit-title-error" text={errors.title} />
             </div>
             <div>
-              <label htmlFor="sr-edit-closes" className="label">Last day to answer</label>
+              <label htmlFor="sr-edit-closes" className="label">Last Day to Answer</label>
               <input id="sr-edit-closes" type="date" className="input min-h-11 sm:min-h-0" value={f.closes_on} min={todayISO()} onChange={(e) => { setF({ ...f, closes_on: e.target.value }); setErrors((x) => ({ ...x, closes_on: undefined })) }} {...errProps('sr-edit-closes', errors.closes_on)} />
               <FieldError id="sr-edit-closes-error" text={errors.closes_on} />
             </div>
@@ -332,21 +331,16 @@ function EditOpen({ s }) {
         </form>
       )}
       {closing && (
-        <div className="rounded-lg bg-red-50 p-3 space-y-2" role="alertdialog" aria-labelledby="sr-close-text">
-          <p id="sr-close-text" className="text-sm text-slate-800">Close it now? Nobody can answer after this.</p>
+        <ConfirmDialog title="Close It Now?" confirmLabel="Close" cancelLabel="Back" danger busy={close.isPending}
+          onConfirm={() => close.mutate()} onClose={() => { if (!close.isPending) setClosing(false) }} testid="sr-close-confirm" okTestid="sr-close-yes">
+          <p>Nobody can answer after this.</p>
           {s.repeat !== 'none' && (
             <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0">
               <input type="checkbox" className="h-4 w-4" checked={stop} onChange={(e) => setStop(e.target.checked)} data-testid="sr-stop-repeat" />
               Stop repeating (no next round)
             </label>
           )}
-          <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setClosing(false)} disabled={close.isPending}>Back</button>
-            <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" onClick={() => close.mutate()} disabled={close.isPending} data-testid="sr-close-yes">
-              {close.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <XCircle size={15} aria-hidden="true" />} Close
-            </button>
-          </div>
-        </div>
+        </ConfirmDialog>
       )}
     </div>
   )

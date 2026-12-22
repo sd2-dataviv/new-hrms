@@ -62,7 +62,7 @@ export function ExitStatusBadge({ status, testid }) {
 
 export function ExitKindBadge({ kind, labels, testid }) {
   const tone = kind === 'resignation' ? 'bg-slate-100 text-slate-700' : kind === 'death' ? 'bg-slate-200 text-slate-700'
-    : kind === 'termination' || kind === 'absconding' ? 'bg-red-50 text-red-700' : 'bg-indigo-50 text-indigo-700'
+    : kind === 'termination' || kind === 'absconding' ? 'bg-red-50 text-red-700' : 'bg-brand-50 text-brand-700'
   return (
     <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${tone}`} data-testid={testid}>
       {labels?.kinds?.[kind] || DEFAULT_EXIT_LABELS.kinds[kind] || String(kind || '').replace(/_/g, ' ')}

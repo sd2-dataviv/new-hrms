@@ -13,6 +13,7 @@ import { errorCode, errorText } from '../services/errors'
 import { useDebounced } from '../components/EmployeePick'
 import { useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
+import { plural } from '../services/plural'
 
 const local = (d) => d.toLocaleDateString('en-CA')
 const prettyDay = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
@@ -174,7 +175,7 @@ function SignOff() {
   const signOff = async () => {
     if (waiting > 0 && !(await ask({
       title: 'Sign Off Anyway?', confirmLabel: 'Sign Off Anyway',
-      text: `${waiting} correction request(s) are still waiting for the selected people. `
+      text: `${plural(waiting, 'correction request')} ${waiting === 1 ? 'is' : 'are'} still waiting for the selected people. `
         + 'Sign off anyway? They can be approved only after the month is reopened.',
     }))) return
     sign.mutate(waiting > 0)
@@ -247,7 +248,7 @@ function SignOff() {
       </div>
       {open > 0 && (
         <p className="text-sm text-amber-700">
-          The selected people still have {open} pending correction(s) or open exception(s) this month. Signing off locks the month as it is.
+          The selected people still have {open} pending {open === 1 ? 'correction or open exception' : 'corrections or open exceptions'} this month. Signing off locks the month as it is.
         </p>
       )}
       {isLoading || waitForSites ? <LoadingSpinner /> : isError ? (
