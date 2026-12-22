@@ -64,18 +64,29 @@ def _applies(e) -> list[str]:
     return keys
 
 
+def sites_of(db: Session, e) -> list[Location]:
+    """The company's active sites (an install of one company: also the sites with no company)."""
+    mine = Location.entity_id == (e.id if e is not None else None)
+    if e is None or getattr(e, "is_default", False):
+        mine = or_(mine, Location.entity_id.is_(None))
+    return db.query(Location).filter(mine, Location.is_active == True).all()                    # noqa: E712
+
+
+def people_of(db: Session, e, sites: list[Location] | None = None):
+    """A query of the company's active people; staff with no site count for the default site's company."""
+    ids = [s.id for s in (sites if sites is not None else sites_of(db, e))] or [-1]
+    theirs = Employee.location_id.in_(ids)
+    if e is not None:
+        theirs = or_(theirs, org_scope._in_entities(db, {e.id})[0])
+    return db.query(Employee).filter(Employee.is_active == True, theirs)                        # noqa: E712
+
+
 def _counts(db: Session, e) -> dict:
     """How much of each item exists for the company (its own sites, or every site for an install of one)."""
     eid = e.id if e is not None else None
-    mine = Location.entity_id == eid
-    if e is None or getattr(e, "is_default", False):
-        mine = or_(mine, Location.entity_id.is_(None))
-    sites = db.query(Location).filter(mine, Location.is_active == True).all()                  # noqa: E712
+    sites = sites_of(db, e)
     ids = [s.id for s in sites] or [-1]
-    theirs = Employee.location_id.in_(ids)
-    if e is not None:                                       # staff with no site count for the default site's company
-        theirs = or_(theirs, org_scope._in_entities(db, {e.id})[0])
-    people = db.query(Employee).filter(Employee.is_active == True, theirs)  # noqa: E712
+    people = people_of(db, e, sites)
     year = date.today().year
     own = or_(Shift.entity_id == eid, Shift.entity_id.is_(None))
     pay = or_(SalaryStructure.entity_id == eid, SalaryStructure.entity_id.is_(None))

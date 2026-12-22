@@ -91,7 +91,7 @@ function Chip({ status, label }) {
   )
 }
 
-function Fact({ icon: Icon, label, children }) {
+export function Fact({ icon: Icon, label, children }) {
   return (
     <div className="flex items-start gap-2 min-w-0">
       <Icon size={16} className="text-slate-400 mt-0.5 shrink-0" aria-hidden="true" />
@@ -103,15 +103,8 @@ function Fact({ icon: Icon, label, children }) {
   )
 }
 
-export default function SystemHealth() {
-  const q = useQuery({
-    queryKey: ['health-details'],
-    queryFn: () => api.get('/api/health/details').then((r) => r.data),
-    refetchInterval: 60_000,
-  })
-  if (q.isLoading) return <LoadingSpinner />
-  if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the system health" testId="health-load-error" />
-  const h = q.data
+// The panel from data: HR's page below and the System Console's Overview (55 D); no onRefresh, no Refresh button
+export function SystemHealthView({ h, onRefresh, fetching = false }) {
   const disk = h.disk || {}
   const face = h.face_model || {}
   const key = h.encryption || {}
@@ -122,9 +115,11 @@ export default function SystemHealth() {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-semibold text-slate-900 flex items-center gap-1.5 flex-1"><Activity size={18} className="text-brand-600" aria-hidden="true" /> System Health</h2>
           <Chip status={h.status} />
-          <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => q.refetch()} disabled={q.isFetching}>
-            {q.isFetching ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />} Refresh
-          </button>
+          {onRefresh && (
+            <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => onRefresh()} disabled={fetching}>
+              {fetching ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />} Refresh
+            </button>
+          )}
         </div>
         <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           <Fact icon={Database} label="Database">
@@ -207,4 +202,15 @@ export default function SystemHealth() {
       </div>
     </div>
   )
+}
+
+export default function SystemHealth() {
+  const q = useQuery({
+    queryKey: ['health-details'],
+    queryFn: () => api.get('/api/health/details').then((r) => r.data),
+    refetchInterval: 60_000,
+  })
+  if (q.isLoading) return <LoadingSpinner />
+  if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the system health" testId="health-load-error" />
+  return <SystemHealthView h={q.data} onRefresh={q.refetch} fetching={q.isFetching} />
 }

@@ -1,8 +1,9 @@
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Building2, Factory, UserCog, ShieldCheck, ScrollText, KeyRound, LogOut } from 'lucide-react'
+import { Building2, Factory, UserCog, ShieldCheck, ScrollText, KeyRound, LogOut, LayoutDashboard } from 'lucide-react'
 import sys, { clearSystemSession, systemToken } from '../../services/systemApi'
 import LoadError from '../../components/LoadError'
+import Overview from './Overview'
 import Companies from './Companies'
 import CompanySetup from './CompanySetup'
 import Sites from './Sites'
@@ -11,19 +12,19 @@ import Roots from './Roots'
 import Audit from './Audit'
 import Account from './Account'
 
-/* Roadmap 20: the system console (/system). The root runs the installation: companies (legal
+/* Roadmap 20: the system console (/system). The root runs the installation: its overview (55), companies (legal
  * entities) and their setup (53), sites, the Admins (HR Heads) of those companies, other roots, and
  * the audit of what roots did. No employee data here. English only, always left to right: an operator's screen. */
 
 const TABS = [
-  ['companies', 'Companies', Building2], ['factories', 'Sites', Factory], ['admins', 'Admins', UserCog],
+  ['overview', 'Overview', LayoutDashboard], ['companies', 'Companies', Building2], ['factories', 'Sites', Factory], ['admins', 'Admins', UserCog],
   ['roots', 'System Roots', ShieldCheck], ['audit', 'Audit', ScrollText], ['account', 'My Account', KeyRound],
 ]
 
 export default function SystemConsole() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'companies'
+  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'overview'
   const setup = tab === 'companies' ? params.get('setup') : null
   const signedIn = !!systemToken()
   const meQ = useQuery({ queryKey: ['sys', 'me'], queryFn: () => sys.get('/api/system/me').then((r) => r.data), enabled: signedIn })
@@ -59,6 +60,7 @@ export default function SystemConsole() {
         </nav>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6">
+        {tab === 'overview' && <Overview tabs={TABS} />}
         {tab === 'companies' && (setup ? <CompanySetup companyId={setup} onClose={closeSetup} /> : <Companies onSetup={openSetup} />)}
         {tab === 'factories' && <Sites />}
         {tab === 'admins' && <Admins />}

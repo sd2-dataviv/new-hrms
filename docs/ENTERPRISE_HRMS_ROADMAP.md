@@ -9640,3 +9640,28 @@ and limits), E (S6 central settings), each with its own plan first.
   Builder, Inbox: no console errors. Fixed on the way: "Add Your People" stayed To Do with 12 people because staff
   with no site were not counted; they now count for the default site's company (`org_scope._in_entities`), with a
   unit test. Server texts like "65 unknown face(s)" in Inbox still carry "(s)" (from the backend).
+
+## 55. The root's Overview in the System Console (2026-12-22, plan D approved: "yes")
+
+The console now opens on **Overview**: one look at the install and every company, with what needs attention.
+
+- **API.** `GET /api/system/overview` (root only; `services/system_overview.py`). The install's health is the same
+  answer HR gets (`monitoring.details`); each company: status (Good / Needs Attention / Not Set Up / Turned Off),
+  the root's setup, HR's checklist (§54), people, sites, punches in the last 24 hours and the last punch, cameras
+  working / with trouble, Admins (pending invite over 3 days, expired link, no two-step sign-in). Issues come from
+  both, most serious first (high, medium, low; the order found within a level), each saying who acts: the root
+  (with the console tab to open) or HR. Counts and states only: no names or emails. The company's sites and
+  people come from `company_firstrun.sites_of` / `people_of` (shared with the checklist).
+- **UI.** `pages/system/Overview.jsx`, first tab and the default (`/system` with no tab). Summary by status and by
+  level, the Needs Attention list (first 10, then Show All; "Open <Tab>", "For HR" or "See System Health"), one
+  card per company (Complete Setup link when not set up), then the HR System Health panel itself:
+  `components/SystemHealth.jsx` now exports `SystemHealthView` (HR's page unchanged). Loads on open and on
+  Refresh only.
+- **Tests.** Unit: `test_system_overview_55.py` (3) and the full suite 2688 passed (2 internship tests hit a Windows
+  resource error and passed on rerun). Browser on hrms-runs: 50 passed, 0 failed (the console, health, malware,
+  forms and smoke specs; `system_overview_55` 9 incl. phone). On 5195's Postgres the service found the real
+  state: the face model not answering, 2 cameras with trouble, no backup, alerts email off.
+- **Chrome on 5195 as root.** Overview, summary, issues, the company card, the health panel, Refresh, and HR's
+  Integrations -> System Health unchanged; no console errors. Fixed on the way: "See System Health" landed in
+  the middle of the panel (focus on a tall section); it now scrolls to its top and then focuses it.
+- On 5195 (rollback tags `hr-*:before-55`) and 5215. Not on 5185. Next: C (S4 modules and limits) after its plan.

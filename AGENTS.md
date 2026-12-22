@@ -75,6 +75,8 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     Report Builder grouped by area, Employees as cards on phones, Survey "Delete Draft" asks first.
   - Employee pages now in 10 languages: My Assets, Directory, Org Chart, Feed, Leaving the Company, Inbox, My Tax,
     Expenses (claim), Journeys. Badges from shared parts and labels the server sends are still English (known).
+  - System Console opens on **Overview** (roadmap §55): the install's health and each company's state, with a
+    Needs Attention list (who acts: the root with a tab link, or HR). Counts only, no names or emails.
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

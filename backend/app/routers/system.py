@@ -7,6 +7,7 @@ system_user_id.
 
   /api/system/auth/*                 sign-in: password, then a code to the email (or the authenticator)
   /api/system/me, /me/app/*          the root's own account; the optional authenticator app
+  /api/system/overview               55: the install's health and each company's state (counts only)
   /api/system/companies              legal entities
   /api/system/company-kinds          50 E: kinds of company and the modules each switches off
   /api/system/factories              sites under a company
@@ -174,6 +175,12 @@ def _company_view(db: Session, e: LegalEntity) -> dict:
             "factories": factories, "admins": admins,
             "setup_done": (e.rules or {}).get("setup_done"),                        # 53
             "profile_preset": ((e.rules or {}).get("profile") or {}).get("preset")}
+
+
+@router.get("/overview")
+def root_overview(db: Session = Depends(get_db), _: SystemUser = Depends(Root)):
+    from app.services import system_overview
+    return system_overview.view(db)
 
 
 @router.get("/countries")

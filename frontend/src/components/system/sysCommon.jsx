@@ -47,13 +47,16 @@ export const localToday = () => {
 const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 export const when = (iso) => (iso ? WHEN.format(new Date(iso)) : '—')
 
-export function Status({ s }) {
+export function Status({ s, testid }) {
   const map = {
     active: ['Active', 'bg-emerald-50 text-emerald-700'], inactive: ['Turned Off', 'bg-slate-100 text-slate-600'],
     invited: ['Invited', 'bg-brand-50 text-brand-700'], link_expired: ['Link Expired', 'bg-amber-50 text-amber-800'],
+    good: ['Good', 'bg-emerald-50 text-emerald-700'], attention: ['Needs Attention', 'bg-amber-50 text-amber-800'],
+    not_set_up: ['Not Set Up', 'bg-brand-50 text-brand-700'], off: ['Turned Off', 'bg-slate-100 text-slate-600'],
+    down: ['Down', 'bg-red-50 text-red-700'],
   }
   const [label, cls] = map[s] || [s, 'bg-slate-100 text-slate-600']
-  return <span className={`chip ${cls}`}>{label}</span>
+  return <span className={`chip ${cls}`} data-testid={testid}>{label}</span>
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
