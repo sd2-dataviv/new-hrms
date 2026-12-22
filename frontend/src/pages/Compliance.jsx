@@ -18,6 +18,7 @@ import { splitErrors, FormError, blobError } from '../components/expenseCommon'
 import StatutoryDues from '../components/StatutoryDues'
 import StatutoryRates from '../components/StatutoryRates'
 import EmployeePick from '../components/EmployeePick'
+import Tabs from '../components/Tabs'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
@@ -239,16 +240,16 @@ function Overtime({ isHR }) {
       {isLoading ? <LoadingSpinner /> : rowsError ? <LoadError error={rowsError} onRetry={refetch} retrying={isFetching} fallback="Could not load the overtime requests" /> : rows.length === 0 ? <div className="card"><EmptyState icon={Timer} compact title="No Overtime Requests" text="Staff ask on their Attendance page; you can also approve hours for them above." /></div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="ot-table">
-            <thead className="table-head"><tr>{['Employee', 'Date', 'Hours', 'Reason', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Employee', 'Date', 'Hours', 'Reason', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="px-4 py-3 font-medium max-w-[14rem] truncate" title={r.employee_name}>{r.employee_name}</td><td className="px-4 py-3 whitespace-nowrap">{r.date}</td><td className="px-4 py-3">{r.hours} h</td>
-                  <td className="px-4 py-3 text-slate-600">{r.reason || '—'}{r.approved_after && <span className="ml-1 text-xs text-amber-700">(approved after the day)</span>}</td>
+                  <td className="px-4 py-3 text-slate-600">{r.reason || '—'}{r.approved_after && <span className="ms-1 text-xs text-amber-700">(approved after the day)</span>}</td>
                   <td className="px-4 py-3"><Badge s={r.status} /></td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <td className="px-4 py-3 text-end whitespace-nowrap">
                     {r.status === 'pending' && (<>
-                      <button className="btn-secondary text-xs mr-1" aria-label={`Approve overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: true })}><Check size={13} /> Approve</button>
+                      <button className="btn-secondary text-xs me-1" aria-label={`Approve overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: true })}><Check size={13} /> Approve</button>
                       <button className="btn-secondary text-xs" aria-label={`Reject overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: false })}><X size={13} /> Reject</button>
                     </>)}
                   </td>
@@ -338,7 +339,7 @@ function Files() {
               <details key={what}>
                 <summary className="cursor-pointer flex gap-1 list-none"><AlertTriangle size={14} className="mt-0.5 shrink-0" />
                   <span><strong>{people.length}</strong> {people.length === 1 ? 'person' : 'people'} {what}: {people.slice(0, 3).map((p) => p.name).join(', ')}{people.length > 3 ? ` and ${people.length - 3} more (show all)` : ''}</span></summary>
-                {people.length > 3 && <p className="pl-5 pt-1 text-xs">{people.map((p) => p.name).join(', ')}</p>}
+                {people.length > 3 && <p className="ps-5 pt-1 text-xs">{people.map((p) => p.name).join(', ')}</p>}
               </details>
             ))}
           </div>
@@ -516,14 +517,14 @@ function MinimumWages() {
       </form>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[560px]" data-testid="mw-table">
-          <thead className="table-head"><tr>{['State', 'Grade', 'A Month', 'A Day', 'From', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['State', 'Grade', 'A Month', 'A Day', 'From', ''].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {data.rows.length === 0 && <tr><td colSpan={6}><EmptyState icon={Scale} compact title="No Minimum Wages Yet" text="None yet: add your states' notified rates above." /></td></tr>}
             {data.rows.map((m) => (
               <tr key={m.id}><td className="px-4 py-3">{m.state}</td><td className="px-4 py-3">{GRADES.find(([v]) => v === m.skill_grade)?.[1]}</td>
                 <td className="px-4 py-3">{m.monthly ? money(m.monthly, 'INR') : '—'}</td><td className="px-4 py-3">{m.daily ? money(m.daily, 'INR') : '—'}</td>
                 <td className="px-4 py-3">{m.effective_from}</td>
-                <td className="px-4 py-3 text-right"><button className="p-1 text-slate-400 hover:text-red-600" aria-label={`Delete ${m.state} ${m.skill_grade}`} onClick={() => del.mutate(m.id)}><Trash2 size={14} /></button></td></tr>
+                <td className="px-4 py-3 text-end"><button className="p-1 text-slate-400 hover:text-red-600" aria-label={`Delete ${m.state} ${m.skill_grade}`} onClick={() => del.mutate(m.id)}><Trash2 size={14} /></button></td></tr>
             ))}
           </tbody>
         </table>
@@ -599,14 +600,14 @@ function LoansDeductions() {
         {loans.isLoading ? <LoadingSpinner /> : loans.error ? <LoadError compact error={loans.error} onRetry={loans.refetch} retrying={loans.isFetching} fallback="Could not load the loans" /> : (
           <div className="card overflow-x-auto">
             <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="loans-table">
-              <thead className="table-head"><tr>{['Employee', 'Kind', 'Amount', 'A Month', 'Recovered', 'Balance', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['Employee', 'Kind', 'Amount', 'A Month', 'Recovered', 'Balance', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {loans.data.length === 0 && <tr><td colSpan={8}><EmptyState icon={HandCoins} compact title="No Advances or Loans" text="Add one above; payroll recovers it month by month." /></td></tr>}
                 {loans.data.map((l) => (
                   <tr key={l.id}><td className="px-4 py-3 font-medium max-w-[14rem] truncate" title={l.employee_name}>{l.employee_name}</td><td className="px-4 py-3">{l.kind}</td><td className="px-4 py-3">{money(l.amount, 'INR')}</td>
                     <td className="px-4 py-3">{money(l.instalment, 'INR')}</td><td className="px-4 py-3">{money(l.recovered, 'INR')}</td><td className="px-4 py-3 font-medium">{money(l.balance, 'INR')}</td>
                     <td className="px-4 py-3"><Badge s={l.status} /></td>
-                    <td className="px-4 py-3 text-right">{l.status === 'active' && <button className="text-xs text-slate-500 hover:text-red-600" onClick={() => cancelLoan.mutate(l.id)}>Stop</button>}</td></tr>
+                    <td className="px-4 py-3 text-end">{l.status === 'active' && <button className="text-xs text-slate-500 hover:text-red-600" onClick={() => cancelLoan.mutate(l.id)}>Stop</button>}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -682,7 +683,7 @@ function Contractors() {
       {isLoading ? <LoadingSpinner /> : error ? <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the challans" /> : data.rows.length === 0 ? <div className="card"><EmptyState icon={HardHat} compact title="No Active Agencies" text="Add contractor agencies on the Agencies page; their challans show here." /></div> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]" data-testid="challans-table">
-            <thead className="table-head"><tr>{['Agency', 'Staff', 'Licence', 'PF Challan', 'ESI Challan'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Agency', 'Staff', 'Licence', 'PF Challan', 'ESI Challan'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.map((r) => (
                 <tr key={r.agency_id} data-testid={`challan-row-${r.agency_id}`}>
@@ -720,7 +721,7 @@ function Bonus() {
       {isLoading ? <LoadingSpinner /> : error ? <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the bonus" /> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[640px]" data-testid="bonus-table">
-            <thead className="table-head"><tr>{['Employee', 'Months', 'Paid Days', 'Bonus Wages', '%', 'Bonus'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Employee', 'Months', 'Paid Days', 'Bonus Wages', '%', 'Bonus'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.length === 0 && <tr><td colSpan={6}><EmptyState icon={Gift} compact title="No Bonus to Show" text={`No payroll computed in ${data.label}.`} /></td></tr>}
               {data.rows.map((r) => (
@@ -729,7 +730,7 @@ function Bonus() {
                   <td className="px-4 py-3">{r.eligible ? <span className="font-medium">{money(r.bonus, r.currency)}</span> : <span className="text-xs text-slate-400">Not eligible: {r.why_not}</span>}</td></tr>
               ))}
             </tbody>
-            {data.rows.length > 0 && <tfoot><tr><td colSpan={5} className="px-4 py-3 text-right font-semibold">Total</td><td className="px-4 py-3 font-semibold">{money(data.total, 'INR')}</td></tr></tfoot>}
+            {data.rows.length > 0 && <tfoot><tr><td colSpan={5} className="px-4 py-3 text-end font-semibold">Total</td><td className="px-4 py-3 font-semibold">{money(data.total, 'INR')}</td></tr></tfoot>}
           </table>
         </div>
       )}
@@ -815,9 +816,9 @@ function Settlement() {
           <table className="w-full text-sm"><tbody className="divide-y divide-slate-100">
             {preview.items.map((i, k) => (
               <tr key={k}><td className="py-2">{i.label}<span className="block text-xs text-slate-400">{i.detail}</span></td>
-                <td className={`py-2 text-right font-medium ${i.amount < 0 ? 'text-red-600' : ''}`}>{money(i.amount, preview.currency)}</td></tr>
+                <td className={`py-2 text-end font-medium ${i.amount < 0 ? 'text-red-600' : ''}`}>{money(i.amount, preview.currency)}</td></tr>
             ))}
-            <tr><td className="py-2 font-semibold">{preview.total < 0 ? 'They owe the company' : 'Total payable'}</td><td className={`py-2 text-right text-lg font-bold ${preview.total < 0 ? 'text-red-700' : 'text-brand-700'}`} data-testid="fnf-total">{money(Math.abs(preview.total || 0), preview.currency)}</td></tr>
+            <tr><td className="py-2 font-semibold">{preview.total < 0 ? 'They owe the company' : 'Total payable'}</td><td className={`py-2 text-end text-lg font-bold ${preview.total < 0 ? 'text-red-700' : 'text-brand-700'}`} data-testid="fnf-total">{money(Math.abs(preview.total || 0), preview.currency)}</td></tr>
           </tbody></table>
         </div>
       )}
@@ -858,14 +859,8 @@ export default function Compliance() {
         <h1 className="page-title flex items-center gap-2"><Scale size={22} className="text-brand-600" /> Compliance</h1>
         <p className="text-sm text-slate-500 mt-0.5">India factory compliance and Gulf payroll files: overtime rules, statutory files and registers, wages, deductions and exits. Every rate is data, to confirm with your compliance advisor.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Compliance" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
       {tab === 'overtime' && <Overtime isHR={isHR} />}
       {isHR && tab === 'files' && <Files />}
       {isHR && tab === 'dues' && <StatutoryDues />}

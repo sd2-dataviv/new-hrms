@@ -104,7 +104,7 @@ export default function Directory() {
                     {p.phone && (
                       <a href={`tel:${p.phone}`} className="inline-flex items-center gap-1.5 text-brand-700 hover:underline min-h-11 sm:min-h-0" dir="ltr"
                         data-testid={`dir-phone-${p.id}`}>
-                        <Phone size={14} aria-hidden="true" /> {p.phone}
+                        <Phone size={14} aria-hidden="true" /> <span dir="ltr">{p.phone}</span>
                       </a>
                     )}
                     {p.email && (

@@ -10,6 +10,7 @@ import { fmtDay } from '../components/journeyCommon'
 import {
   useVerify, RejectForm, ExpiryBadge, DocFacts, FileButton, sourceText,
 } from '../components/vaultCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 14 D: HR checks the documents people added (or replaced): look at the photo or PDF, then Verify,
  * or Reject with a reason the person sees. A second tab lists what has expired or expires soon. */
@@ -141,15 +142,8 @@ export default function DocumentsCheck() {
           <ExternalLink size={14} aria-hidden="true" /> Add a document for someone: open their profile
         </Link>
       </div>
-      <div className="flex border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Check documents">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`dc-tab-${key}`}
-            onClick={() => setParams(key === 'queue' ? {} : { tab: key }, { replace: true })}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Check Documents" value={tab} onChange={(key) => setParams(key === 'queue' ? {} : { tab: key }, { replace: true })}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `dc-tab-${key}` }))} />
       {tab === 'queue' ? <Queue /> : <Expiring />}
     </div>
   )

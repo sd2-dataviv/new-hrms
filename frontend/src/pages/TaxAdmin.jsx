@@ -18,6 +18,7 @@ import {
   RegimeCards, Breakdown, ChoicesSummary, DeclStatusChip,
 } from '../components/taxCommon'
 import TaxCertificates from '../components/TaxCertificates'
+import Tabs from '../components/Tabs'
 
 /* Phase 14 E, HR: /tax/admin (declarations, settings, tax rules, year end, certificates) and
  * /tax/declarations/:id (one person's declaration: check proofs, unlock the regime, the statement). */
@@ -71,7 +72,7 @@ function List({ fy, setFy }) {
         <div className="card">
           <EmptyState icon={q ? Search : Landmark} testid="taxadmin-empty"
             title={q ? 'No One Matches' : 'No Declarations Yet'}
-            text={q ? 'Try another name or employee code.' : 'No one has declared for this year yet. Declarations show here once people save them on My Income Tax.'} />
+            text={q ? 'Try another name or employee code.' : 'No one has declared for this year yet. Declarations show here once people save them on My Tax.'} />
         </div>
       ) : (
         <ul className="space-y-2" data-testid="taxadmin-list">
@@ -391,15 +392,8 @@ export default function TaxAdmin() {
         <h1 className="page-title flex items-center gap-2"><Landmark size={20} className="text-brand-600" aria-hidden="true" /> Income Tax</h1>
         <p className="text-sm text-slate-600">Employees’ declarations and proofs (India), the lock and proof dates, this year’s tax rules, and the year-end files.</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Income tax">
-        {TABS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k}
-            className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}
-            onClick={() => setParams(k === 'list' ? {} : { tab: k }, { replace: true })} data-testid={`taxadmin-tab-${k}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Income Tax" value={tab} onChange={(k) => setParams(k === 'list' ? {} : { tab: k }, { replace: true })}
+        tabs={TABS.map(([k, label]) => ({ id: k, label, testid: `taxadmin-tab-${k}` }))} />
       {tab === 'list' && <List fy={fy} setFy={setFy} />}
       {tab === 'settings' && <Settings />}
       {tab === 'rules' && <Rules fy={fy} setFy={setFy} />}

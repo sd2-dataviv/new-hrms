@@ -25,7 +25,7 @@ function Stat({ icon: Icon, label, value, suffix, hint, tone = 'indigo' }) {
         <div className="min-w-0">
           <p className="text-sm text-slate-500">{label}</p>
           <p className="mt-1 text-2xl font-semibold text-slate-900">
-            {value}{suffix && <span className="text-base font-normal text-slate-400 ml-0.5">{suffix}</span>}
+            {value}{suffix && <span className="text-base font-normal text-slate-400 ms-0.5">{suffix}</span>}
           </p>
           {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
         </div>

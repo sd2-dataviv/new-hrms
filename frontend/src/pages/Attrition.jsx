@@ -45,12 +45,12 @@ export default function Attrition() {
         ))}
       </div>
 
-      <div className="card overflow-x-auto">
+      <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Attrition Table">
         <table className="min-w-full w-full text-sm whitespace-nowrap">
           <thead className="table-head">
             <tr>
               {['Employee', 'Department', 'Productivity', 'Attendance', 'Utilization', 'Risk Score', 'Level'].map((h) => (
-                <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
+                <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>
               ))}
             </tr>
           </thead>

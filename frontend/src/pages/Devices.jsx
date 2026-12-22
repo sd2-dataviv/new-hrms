@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Cctv, Server, Fingerprint, UserX, CameraOff, Plus, Loader2, Pencil, Trash2, X, RefreshCw, Upload, Check, Copy,
+  Cctv, Server, Fingerprint, UserX, CameraOff, Plus, Loader2, Pencil, Trash2, RefreshCw, Upload, Check, Copy,
   Download, Image as ImageIcon, Maximize2,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -15,6 +15,9 @@ import EmptyState from '../components/EmptyState'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 import { CameraBadge, CameraProblem } from '../components/CameraStatus'
+import { Modal } from '../components/salaryCommon'
+import { useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 import EmployeePick from '../components/EmployeePick'
 
 const DIRECTIONS = [['entry', 'Entry (check-in)'], ['exit', 'Exit (check-out)'], ['both', 'Both (by time of day)'], ['watch', 'Watch only (no attendance)']]
@@ -53,11 +56,6 @@ function CameraModal({ camera, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
     mutationFn: (b) => (camera ? api.put(`/api/devices/cameras/${camera.id}`, b) : api.post('/api/devices/cameras', b)).then((r) => r.data),
@@ -83,11 +81,8 @@ function CameraModal({ camera, onClose }) {
     save.mutate(body)
   }
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <form onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-labelledby="cam-title"
-        className="bg-white rounded-2xl shadow-pop w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6 space-y-3" data-testid="camera-modal">
-        <div className="flex justify-between items-center gap-3"><h2 id="cam-title" className="text-base font-semibold min-w-0 [overflow-wrap:anywhere]">{camera ? `Edit ${camera.name}` : 'Add a Camera'}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="p-1 text-slate-400"><X size={18} /></button></div>
+    <Modal title={camera ? `Edit ${camera.name}` : 'Add a Camera'} titleId="cam-title" onClose={close} testid="camera-modal">
+      <form onSubmit={submit} noValidate className="space-y-3">
         <div><label className="label label-req" htmlFor="cam-name">Name</label>
           <input id="cam-name" className="input" maxLength={100} placeholder="Gate 1 entry" value={form.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('cam-name', errors.name)} />
           <Msg id="cam-name" text={errors.name} /></div>
@@ -117,7 +112,7 @@ function CameraModal({ camera, onClose }) {
           <button className="btn-primary" disabled={save.isPending}>{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }
 
@@ -162,11 +157,13 @@ function Cameras() {
     },
     onError: (e) => toast.error(errorText(e, 'Could not retry the camera')),
   })
+  const [ask, askDialog] = useConfirm()
   if (isLoading) return <LoadingSpinner />
   const active = cams.filter((c) => c.is_active)
   const offline = active.filter((c) => c.offline_since)
   return (
     <div className="space-y-4">
+      {askDialog}
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-slate-500 flex-1 min-w-0 basis-full sm:basis-0">IP cameras are the main source of attendance. An <b>entry</b> camera checks people in, an <b>exit</b> camera checks them out; <b>both</b> goes by the time of day. A camera silent for 10 minutes alerts HR.</p>
         {active.length > 1 && (shown.length < active.length
@@ -217,7 +214,7 @@ function Cameras() {
               <button className="btn-secondary text-xs" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={13} /> Edit</button>
               <span className="flex-1" />
               <button className="p-1.5 text-slate-400 hover:text-red-600" aria-label={`Remove ${c.name}`}
-                onClick={() => { if (window.confirm(`Remove the camera ${c.name}? Its outage history goes with it; past punches stay.`)) remove.mutate(c.id) }}><Trash2 size={14} /></button>
+                onClick={async () => { if (await ask({ title: 'Remove Camera?', text: `Remove the camera ${c.name}? Its outage history goes with it; past punches stay.`, confirmLabel: 'Remove', danger: true })) remove.mutate(c.id) }}><Trash2 size={14} /></button>
             </div>
           </div>
         ))}
@@ -359,10 +356,12 @@ function Servers() {
     onError: (e) => toast.error(errorText(e, 'Could not remove the face model')) })
   const rotate = useMutation({ mutationFn: (id) => api.post(`/api/devices/servers/${id}/secret`).then((r) => r.data), onSuccess: setSecret,
     onError: (e) => toast.error(errorText(e, 'Could not make a new secret')) })
+  const [ask, askDialog] = useConfirm()
   if (isLoading) return <LoadingSpinner />
   const siteName = (id) => sites.find((x) => x.id === id)?.name
   return (
     <div className="space-y-4">
+      {askDialog}
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-slate-500 flex-1 min-w-0 basis-full sm:basis-0">The face-attendance models this HRMS uses: one central model, or one per plant. The <b>default</b> one serves the Face Attendance page and every site without a model of its own.</p>
         {!editing && models.length > 0 && <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add Face Model</button>}
@@ -387,9 +386,9 @@ function Servers() {
                 <button className="btn-secondary text-xs" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil size={13} /> Edit</button>
                 {!s.is_default && <button className="btn-secondary text-xs" disabled={change.isPending} onClick={() => change.mutate({ id: s.id, body: { is_default: true } })}>Make Default</button>}
                 <button className="btn-secondary text-xs" disabled={rotate.isPending}
-                  onClick={() => { if (window.confirm(`Make a new webhook secret for ${s.name}? The old one stops at once.`)) rotate.mutate(s.id) }}>New Secret</button>
+                  onClick={async () => { if (await ask({ title: 'Make a New Secret?', text: `Make a new webhook secret for ${s.name}? The old one stops at once.`, confirmLabel: 'New Secret', danger: true })) rotate.mutate(s.id) }}>New Secret</button>
                 <button className="p-1.5 text-slate-400 hover:text-red-600" aria-label={`Remove ${s.name}`} disabled={remove.isPending}
-                  onClick={() => { if (window.confirm(`Remove the face model ${s.name}? Its cameras must be moved or removed first.`)) remove.mutate(s.id) }}><Trash2 size={14} /></button>
+                  onClick={async () => { if (await ask({ title: 'Remove Face Model?', text: `Remove the face model ${s.name}? Its cameras must be moved or removed first.`, confirmLabel: 'Remove', danger: true })) remove.mutate(s.id) }}><Trash2 size={14} /></button>
               </div>
             </div>
           ))}
@@ -439,7 +438,7 @@ function Machines() {
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full sm:min-w-[760px] text-sm" data-testid="machines-table">
-            <thead className="table-head"><tr>{['Serial', 'Name', 'Site', 'Direction', 'Status', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Serial', 'Name', 'Site', 'Direction', 'Status', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((m) => {
                 const v = d(m)
@@ -455,7 +454,7 @@ function Machines() {
                     <td className="px-3 py-2 text-xs">{!m.is_active ? <Pill warn>Waiting{m.info?.waiting_punches ? ` · ${m.info.waiting_punches} punch(es)` : ''}</Pill> : m.offline_since ? <Pill>Offline</Pill> : <Pill ok>Online</Pill>}
                       <span className="block text-slate-400 mt-0.5">last contact {ago(m.last_seen_at)}{m.last_ip ? ` · ${m.last_ip}` : ''}</span></td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      <button className="btn-secondary text-xs mr-1" disabled={save.isPending} onClick={() => {
+                      <button className="btn-secondary text-xs me-1" disabled={save.isPending} onClick={() => {
                         // a name can be changed, not cleared
                         if (m.name && !v.name.trim()) { toast.error(`Give ${m.serial} a name`); document.getElementById(`machine-name-${m.id}`)?.focus(); return }
                         save.mutate({ id: m.id, body: { ...(v.name.trim() ? { name: v.name.trim() } : {}), location_id: v.location_id ? Number(v.location_id) : null, direction: v.direction } })
@@ -474,7 +473,7 @@ function Machines() {
         <h3 className="font-medium text-slate-900">Import Punches from a File</h3>
         <p className="text-xs text-slate-500">For machines that can't push: a CSV with a user id column (e.g. "User ID" or "Employee Code") and a time column (e.g. "DateTime" or "LogDate"), optionally a direction (in / out).</p>
         <label className="btn-secondary text-xs cursor-pointer w-fit"><Upload size={13} /> Choose CSV<input type="file" accept=".csv,text/csv" className="hidden" data-testid="punch-csv" onChange={(e) => upload(e.target.files?.[0])} /></label>
-        {result && <div className="text-xs text-slate-600" data-testid="import-result">{result.recorded} of {result.rows} recorded.{result.skipped.length > 0 && <ul className="list-disc pl-4 mt-1">{result.skipped.map((s) => <li key={s}>{s}</li>)}</ul>}</div>}
+        {result && <div className="text-xs text-slate-600" data-testid="import-result">{result.recorded} of {result.rows} recorded.{result.skipped.length > 0 && <ul className="list-disc ps-4 mt-1">{result.skipped.map((s) => <li key={s}>{s}</li>)}</ul>}</div>}
       </div>
     </div>
   )
@@ -554,14 +553,8 @@ export default function Devices() {
         <h1 className="page-title flex items-center gap-2"><Cctv size={22} className="text-brand-600" /> Devices</h1>
         <p className="text-sm text-slate-500 mt-0.5">Where attendance comes from: IP cameras first, then biometric machines and turnstiles.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`flex shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Devices" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([id, label, icon]) => ({ id, label, icon }))} />
       {tab === 'cameras' && <Cameras />}
       {tab === 'servers' && <Servers />}
       {tab === 'biometric' && <Machines />}

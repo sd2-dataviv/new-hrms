@@ -19,6 +19,7 @@ import {
   useAssetMeta, useAssetRefresh, useSites, siteName, AssetStatusBadge, assetMoney, downloadLabels, STATUS_KEYS, CONDITION_KEYS,
   conditionLabel,
 } from '../components/assetCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 14 C: the assets register, /assets (HR, and the owners of an asset category).
  *   Register     search, filters (kind, status, site, warranty / AMC ending), add an asset, tick rows and print QR labels
@@ -208,7 +209,7 @@ export function AssetForm({ asset, meta, isHR, onDone, onCancel }) {
 export function Holder({ h, isHR }) {
   if (!h) return null
   const name = isHR
-    ? <Link to={`/employees/${h.id}`} className="font-medium text-slate-800 hover:text-brand-700 hover:underline">{h.name}</Link>
+    ? <Link to={`/employees/${h.id}`} className="font-medium text-slate-800 hover:text-brand-700 hover:underline min-h-11 sm:min-h-0 inline-flex items-center"><bdi>{h.name}</bdi></Link>
     : <span className="font-medium text-slate-800">{h.name}</span>
   return (
     <span className="break-words">
@@ -702,14 +703,8 @@ export default function Assets() {
         </div>
       </div>
 
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Assets">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`as-tab-${key}`} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap shrink-0 ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Assets" value={tab} onChange={(key) => setTab(key)}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `as-tab-${key}` }))} />
 
       {tab === 'register' && <Register meta={meta} isHR={isHR} adding={adding} setAdding={setAdding} />}
       {tab === 'alerts' && <Alerts meta={meta} isHR={isHR} />}

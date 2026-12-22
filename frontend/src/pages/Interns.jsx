@@ -21,6 +21,7 @@ import {
   invalidateInterns, StartInternship, useActivePeople, MentorSelect, parseStipend, useInternshipsAll, MyInternship,
   endDateRule, STIPEND_RULE, STIPEND_MAX,
 } from '../components/InternshipCard'
+import Tabs from '../components/Tabs'
 
 /* Internships and apprenticeships.
  *   /interns        HR: everyone; a manager or mentor: theirs (an intern sees their own)
@@ -173,18 +174,14 @@ export default function Interns() {
         )}
       </div>
       {isHR && starting && <StartInternship idPrefix="is" onDone={() => setStarting(false)} onCancel={() => setStarting(false)} />}
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Interns">
-        {TABS.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`intern-tab-${key}`} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-            {counts[key] > 0 && (
-              <span className={`min-w-[1.25rem] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none ${key === 'ending' ? 'bg-amber-700 text-white' : 'bg-slate-100 text-slate-600'}`}
-                data-testid={`intern-count-${key}`}>{counts[key]}</span>
-            )}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Interns" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={TABS.map(([key, label, Icon]) => ({
+          id: key, label, icon: Icon, testid: `intern-tab-${key}`,
+          badge: counts[key] > 0 && (
+            <span className={`min-w-[1.25rem] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none ${key === 'ending' ? 'bg-amber-700 text-white' : 'bg-slate-100 text-slate-600'}`}
+              data-testid={`intern-count-${key}`}>{counts[key]}</span>
+          ),
+        }))} />
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the internships" testId="intern-list-error" />
       ) : items.length === 0 && !stale ? (

@@ -54,10 +54,10 @@ test.afterAll(async () => {
 test('the Leaves tab is in the URL: a link opens it and a reload keeps it', async ({ page, loginAs }) => {
   await loginAs('admin', '/leaves?tab=types')
   await expect(page.getByTestId('leave-types-admin')).toBeVisible()
-  await page.getByRole('button', { name: 'My History', exact: true }).click()
+  await page.getByRole('tab', { name: 'My History', exact: true }).click()
   await expect(page).toHaveURL(/tab=history/)
   await page.reload()
-  await expect(page.getByRole('button', { name: 'My History', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('tab', { name: 'My History', exact: true })).toHaveAttribute('aria-selected', 'true')
 })
 
 test('a list that fails to load says so and offers Try Again', async ({ page, loginAs }) => {
@@ -126,8 +126,9 @@ test('a stale edit of a type is refused with 412', async () => {
 
 test('switching off a type in use names the counts; the card stays, marked Switched Off', async ({ page, loginAs }) => {
   await loginAs('admin', '/leaves?tab=types')
-  page.once('dialog', (d) => { expect(d.message()).toContain('1 request(s) are waiting'); d.accept() })
   await page.getByTestId(`lt-off-${CODE}`).locator('visible=true').click()
+  await expect(page.getByTestId('confirm-dialog')).toContainText('1 request(s) are waiting')
+  await page.getByTestId('confirm-dialog-ok').click()
   await expect(page.getByText(`Sweep Leave ${tag} switched off`)).toBeVisible()
 
   await loginAs(staffCreds, '/leaves?tab=balance')

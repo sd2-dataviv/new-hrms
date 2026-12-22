@@ -16,6 +16,7 @@ import { Avatar } from '../components/profileCommon'
 import EmptyState from '../components/EmptyState'
 import { checkField, invalidProps } from '../services/validate'
 import { FeedbackKind, PersonPicker, useRefresh, focusFirst } from '../components/okrCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 15 C: continuous feedback. Praise shows in the feed for everyone (unless the sender keeps it private);
  * a suggestion is private: only the person, their manager and HR see it. Ask someone for feedback about
@@ -370,14 +371,8 @@ export default function Feedback() {
         <h1 className="page-title flex items-center gap-2"><MessageSquare size={22} className="text-brand-600" aria-hidden="true" /> Feedback</h1>
         <p className="text-sm text-slate-500 mt-0.5">Thank people when they do good work, and help them grow. Praise goes to the feed; suggestions stay private.</p>
       </div>
-      <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap max-w-full" role="tablist" aria-label="Feedback">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`fb-tab-${key}`} onClick={() => go(key)}
-            className={`px-4 py-2.5 min-h-11 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Feedback" value={tab} onChange={(key) => go(key)}
+        tabs={TABS.map(([key, label]) => ({ id: key, label, testid: `fb-tab-${key}` }))} />
       {tab === 'feed' && (
         <div className="space-y-3">
           <button type="button" className="btn-primary min-h-11 w-full sm:w-auto justify-center" onClick={() => go('give')} data-testid="fb-give-praise">

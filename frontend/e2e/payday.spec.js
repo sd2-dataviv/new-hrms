@@ -48,7 +48,7 @@ test('an employee takes a half day of leave', async ({ page, loginAs }) => {
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (((8 - now.getDay()) % 7) || 7))
   const day = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`
   await loginAs(creds, '/leaves')
-  await page.getByRole('button', { name: 'Request Leave' }).click()
+  await page.getByRole('tab', { name: 'Request Leave' }).click()
   await page.locator('#leave-duration').selectOption('first')
   await expect(page.getByText('To', { exact: true })).toHaveCount(0)          // one day only
   await page.locator('label:has-text("Day") + input').fill(day)

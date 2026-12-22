@@ -379,6 +379,12 @@ def pick_employees(
     return _pick_view(db, current_user, query.limit(limit).all(), with_phone)
 
 
+def _new_language(db: Session, location_id) -> str | None:
+    from app.services import company_profile
+    loc = db.get(Location, location_id) if location_id else None
+    return company_profile.language_for_new(org_scope.entity_of_location(db, loc) or org_scope.default_entity(db))
+
+
 @router.post("", response_model=EmployeeResponse, status_code=status.HTTP_201_CREATED)
 def create_employee(
     payload: EmployeeCreate,
@@ -433,6 +439,7 @@ def create_employee(
         line_id=getattr(payload, "line_id", None) or None,
         employee_code=_employee_code(db, payload.employee_code),
         custom=custom_fields.clean(db, payload.custom, {}, creating=True) or None,   # Phase 10 B
+        language=_new_language(db, location_id),                                     # 53: the setup's choice
         **({"join_date": datetime.combine(payload.join_date, datetime.min.time())} if payload.join_date else {}),
     )
     db.add(employee)

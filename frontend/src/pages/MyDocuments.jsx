@@ -19,6 +19,7 @@ import {
 } from '../components/vaultCommon'
 import MyToSign, { myToSignQuery } from '../components/MyToSign'
 import { useI18n } from '../i18n'
+import Tabs from '../components/Tabs'
 
 /* Phase 14 D: my documents (everyone, phone first). My ID, permits, licences and certificates with their
  * expiry and HR's check; the policies I must read and accept; the letters and files HR has for me; and,
@@ -221,7 +222,7 @@ function DocCard({ d, meta, onAgain, old = false }) {
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 me-auto">
           <p className="font-semibold text-slate-900 break-words">{label}</p>
-          {sourceText(d.source, t) && <p className="text-xs text-slate-500">{sourceText(d.source, t)}</p>}
+          {sourceText(d.source, t) && <p className="text-xs text-slate-500">{d.source === 'employee' ? t('doc.src.you') : sourceText(d.source, t)}</p>}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {d.expiry_date ? <ExpiryBadge doc={d} testid={`mydoc-expiry-${d.id}`} />
@@ -518,15 +519,11 @@ export default function MyDocuments() {
         <p className="text-sm text-slate-500 mt-0.5">{t('doc.intro')}</p>
       </div>
 
-      <div className="flex border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label={t('doc.title')}>
-        {tabs.map(([key, label, Icon, n]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`md-tab-${key}`} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-            {n > 0 && <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 text-[11px] font-semibold" aria-label={key === 'sign' ? t('doc.n_to_sign', { n }) : t('doc.n_to_read', { n })}>{n}</span>}
-          </button>
-        ))}
-      </div>
+      <Tabs label={t('doc.title')} value={tab} onChange={setTab}
+        tabs={tabs.map(([key, label, Icon, n]) => ({
+          id: key, label, icon: Icon, testid: `md-tab-${key}`,
+          badge: n > 0 && <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 text-[11px] font-semibold" aria-label={key === 'sign' ? t('doc.n_to_sign', { n }) : t('doc.n_to_read', { n })}>{n}</span>,
+        }))} />
 
       {needsMe && (q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('doc.load_error')} testId="mydocs-load-error" />

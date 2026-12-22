@@ -30,7 +30,7 @@ export default function CameraSnapshot({ id, every = 3000, onOpen }) {
     <div className="relative aspect-video bg-slate-900 rounded-lg flex items-center justify-center overflow-hidden">
       {src ? <img src={src} alt="Camera snapshot" className="w-full h-full object-contain" />
         : <p className="text-xs text-slate-300">{src === '' ? 'No picture from this camera yet.' : 'Loading…'}</p>}
-      {src && at && <span className="absolute left-2 top-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
+      {src && at && <span className="absolute start-2 top-2 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
         <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden="true" /> Live · {hms(at)}</span>}
       {src && onOpen && (
         <button type="button" className="absolute inset-0 flex items-end justify-end p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"

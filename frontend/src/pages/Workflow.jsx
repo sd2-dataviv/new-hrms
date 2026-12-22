@@ -14,6 +14,7 @@ import { errorText, fieldErrors } from '../services/errors'
 import { timeAgo } from './Inbox'
 import { confirmDiscard, focusFirstError } from '../services/validate'
 import EmptyState from '../components/EmptyState'
+import Tabs from '../components/Tabs'
 
 /* Phase 10 C: Workflow.
  *   Stand-in            a manager (or HR for them) names who approves for the team while away
@@ -976,14 +977,8 @@ export default function Workflow() {
           {isHR ? 'Stand-ins, reminders for requests that wait too long, and automatic follow-ups.' : 'Choose who approves for your team while you are away.'}
         </p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`workflow-tab-${key}`} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Workflow" value={tab} onChange={(key) => setTab(key)}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `workflow-tab-${key}` }))} />
       {tab === 'stand-in' && <StandIn user={user} isHR={isHR} />}
       {tab === 'reminders' && isHR && <Reminders />}
       {tab === 'automations' && isHR && <Automations />}

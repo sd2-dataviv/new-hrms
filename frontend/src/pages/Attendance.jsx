@@ -19,6 +19,8 @@ import { hijri, useHijri } from '../services/hijri'
 import { fmtDistance, osmLink } from '../services/geo'
 import EmployeePick, { useDebounced, usePeopleByIds } from '../components/EmployeePick'
 import LoadError from '../components/LoadError'
+import { Modal } from '../components/salaryCommon'
+import { useConfirm } from '../components/hiringCommon'
 import useBlobUrl from '../services/useBlobUrl'
 import { useI18n } from '../i18n'
 import { leaveTypeName, useLeaveTypeNames } from '../services/leaveTypes'
@@ -101,15 +103,6 @@ function FieldMsg({ id, text }) {
   return text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null
 }
 
-// Escape closes a dialog (after asking when something was typed)
-function useEscape(fn) {
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') fn() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
-}
-
 /* 24-hour HH:MM entry. The native time picker follows the browser locale and
  * shows AM/PM on many machines, so a plain text field is used instead. */
 function Time24Input({ id, value, onChange, error }) {
@@ -161,15 +154,16 @@ function LogModal({ defaultDate, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEscape(close)
   const set = (key) => (v) => { setForm((f) => ({ ...f, [key]: v })); setErrors((er) => ({ ...er, [key]: undefined })) }
+  const [ask, confirmBox] = useConfirm()
 
   const mutation = useMutation({
     mutationFn: (data) => api.post('/api/attendance/log', data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['daily-punches'] }); toast.success('Logged!'); onClose() },
-    onError: (e, data) => {
+    onError: async (e, data) => {
       // 37 A2: the day already has times: replace only when HR says so
-      if (e.response?.data?.code === 'day_has_times' && window.confirm(errorText(e))) {
+      if (e.response?.data?.code === 'day_has_times'
+        && await ask({ title: 'Replace the Times?', text: errorText(e), confirmLabel: 'Replace' })) {
         mutation.mutate({ ...data, replace: true })
         return
       }
@@ -219,12 +213,7 @@ function LogModal({ defaultDate, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="log-title">
-        <div className="flex justify-between items-center mb-4">
-          <h2 id="log-title" className="text-lg font-semibold">Log Attendance</h2>
-          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
-        </div>
+    <Modal title="Log Attendance" titleId="log-title" onClose={close} size="sm">
         <form onSubmit={handleSubmit} noValidate className="space-y-3 text-sm">
           {user?.role === 'admin' && (
             <div>
@@ -263,8 +252,8 @@ function LogModal({ defaultDate, onClose }) {
             {mutation.isPending ? 'Saving…' : 'Log Attendance'}
           </button>
         </form>
-      </div>
-    </div>
+        {confirmBox}
+    </Modal>
   )
 }
 
@@ -281,7 +270,6 @@ function EditDayModal({ row, date, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEscape(close)
   const set = (key) => (v) => { setForm((f) => ({ ...f, [key]: v })); setErrors((er) => ({ ...er, [key]: undefined })) }
 
   const mutation = useMutation({
@@ -313,15 +301,8 @@ function EditDayModal({ row, date, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="edit-day-title">
-        <div className="flex justify-between items-start gap-3 mb-4">
-          <div className="min-w-0">
-            <h2 id="edit-day-title" className="text-lg font-semibold">Edit Attendance</h2>
-            <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">{row.name} · {date} · {row.timezone}</p>
-          </div>
-          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
-        </div>
+    <Modal title="Edit Attendance" titleId="edit-day-title" onClose={close} size="sm"
+      subtitle={<><bdi>{row.name}</bdi> · {date} · {row.timezone}</>}>
         <form onSubmit={handleSubmit} noValidate className="space-y-3 text-sm">
           <TimeBoxes prefix="edit" form={form} set={set} errors={errors} />
           <p className="text-xs text-slate-400 -mt-1">
@@ -338,8 +319,7 @@ function EditDayModal({ row, date, onClose }) {
             {mutation.isPending ? 'Saving…' : 'Save Changes'}
           </button>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -351,7 +331,6 @@ function UnpaidModal({ row, date, onClose }) {
   const [error, setError] = useState('')
   const dirty = !!form.reason.trim()
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEscape(close)
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
     mutationFn: (body) => api.post('/api/leaves/unpaid-absence', body).then((r) => r.data),
@@ -377,15 +356,8 @@ function UnpaidModal({ row, date, onClose }) {
       half_day: form.half_day || null, reason: form.reason.trim() })
   }
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="unpaid-title" data-testid="unpaid-modal">
-        <div className="flex justify-between items-start gap-3 mb-4">
-          <div className="min-w-0">
-            <h2 id="unpaid-title" className="text-lg font-semibold">Mark Unpaid Absence</h2>
-            <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">{row.name}</p>
-          </div>
-          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
-        </div>
+    <Modal title="Mark Unpaid Absence" titleId="unpaid-title" onClose={close} size="sm" testid="unpaid-modal"
+      subtitle={<bdi>{row.name}</bdi>}>
         <form onSubmit={submit} noValidate className="space-y-3 text-sm">
           <div className="grid grid-cols-2 gap-2">
             <div><label className="label label-req" htmlFor="ua-start">From</label>
@@ -411,8 +383,7 @@ function UnpaidModal({ row, date, onClose }) {
             {save.isPending && <Loader2 size={15} className="animate-spin" />}{save.isPending ? 'Saving…' : 'Mark Unpaid'}
           </button>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -503,7 +474,6 @@ function CorrectionModal({ row, date, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEscape(close)
   const set = (key) => (v) => { setForm((f) => ({ ...f, [key]: v })); setErrors((er) => ({ ...er, [key]: undefined })) }
   const mutation = useMutation({
     mutationFn: (data) => api.post('/api/attendance/corrections', data).then((r) => r.data),
@@ -535,17 +505,8 @@ function CorrectionModal({ row, date, onClose }) {
     })
   }
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="corr-title">
-        <div className="flex justify-between items-start gap-3 mb-4">
-          <div className="min-w-0">
-            <h2 id="corr-title" className="text-lg font-semibold">Request a Correction</h2>
-            <p className="text-sm text-slate-500">
-              {date} · recorded {row.check_in || '—'} / {row.lunch || '—'} / {row.check_out || '—'}
-            </p>
-          </div>
-          <button type="button" onClick={close} aria-label="Close"><X size={18} className="text-slate-400" /></button>
-        </div>
+    <Modal title="Request a Correction" titleId="corr-title" onClose={close} size="sm"
+      subtitle={<>{date} · recorded <span dir="ltr">{row.check_in || '—'} / {row.lunch || '—'} / {row.check_out || '—'}</span></>}>
         <form onSubmit={submit} noValidate className="space-y-3 text-sm">
           <TimeBoxes prefix="corr" form={form} set={set} errors={errors} />
           <div>
@@ -564,8 +525,7 @@ function CorrectionModal({ row, date, onClose }) {
             {mutation.isPending && <Loader2 size={15} className="animate-spin" />} {mutation.isPending ? 'Sending…' : 'Send Request'}
           </button>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -594,13 +554,21 @@ function DeviceOutages({ date }) {
   const { data = [] } = useQuery({ queryKey: ['outages', date], queryFn: () => api.get(`/api/devices/outages?day=${date}`).then((r) => r.data) })
   if (!data.length) return null
   const hm = (iso) => (iso ? new Date(`${iso}Z`).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : 'now')
+  const lines = data.map((o) => (
+    <p key={o.id} className="flex items-start gap-1.5"><CameraOff size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+      <span>{o.kind === 'camera' ? 'Camera' : 'Biometric machine'} <strong><bdi>{o.name}</bdi></strong> was offline <span dir="ltr">{hm(o.started_at)}–{hm(o.ended_at)}</span>: punches at its gate in that time may be missing.</span></p>
+  ))
+  const box = 'rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800'
+  if (data.length === 1) return <div className={box} data-testid="device-outages">{lines}</div>
+  // UI-020: one line; the list on demand
   return (
-    <div className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-800 space-y-0.5" data-testid="device-outages">
-      {data.map((o) => (
-        <p key={o.id} className="flex items-start gap-1.5"><CameraOff size={14} className="shrink-0 mt-0.5" />
-          <span>{o.kind === 'camera' ? 'Camera' : 'Biometric machine'} <strong>{o.name}</strong> was offline {hm(o.started_at)}–{hm(o.ended_at)}: punches at its gate in that time may be missing.</span></p>
-      ))}
-    </div>
+    <details className={box} data-testid="device-outages">
+      <summary className="cursor-pointer min-h-11 sm:min-h-0 flex items-center gap-1.5">
+        <CameraOff size={14} className="shrink-0" aria-hidden="true" />
+        <span>{data.length} cameras or machines were offline on this day: some punches may be missing. <span className="font-medium underline">Show</span></span>
+      </summary>
+      <div className="mt-2 space-y-0.5">{lines}</div>
+    </details>
   )
 }
 
@@ -683,7 +651,7 @@ export default function Attendance() {
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim())
   const [statusFilter, setStatusFilter] = useState('')
-  const size = big ? 100 : 500
+  const size = 100                  // UI-020: the register a page at a time
   const waitForSites = isAdmin && (sitesQ.isLoading || (me.isLoading && siteChoice == null))
   useEffect(() => { setPage(1) }, [date, q, statusFilter])
 
@@ -809,77 +777,8 @@ export default function Attendance() {
     )
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <h1 className="page-title">Attendance</h1>
-          <p className="page-subtitle">Daily punches: check-in, lunch, check-out and every punch with its location (24-hour, each office's local time)</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <>
-              <button onClick={() => setShowHolidays(true)} className="btn-secondary min-h-11 sm:min-h-0">
-                <PartyPopper size={16} /> Holidays
-              </button>
-              <button onClick={() => setShowLocations(true)} className="btn-secondary min-h-11 sm:min-h-0">
-                <MapPin size={16} /> Locations
-              </button>
-              <button onClick={() => setShowKiosks(true)} className="btn-secondary min-h-11 sm:min-h-0">
-                <Tablet size={16} /> Kiosks
-              </button>
-            </>
-          )}
-          <Link to="/camera-log" data-testid="camera-log-link" className="btn-secondary min-h-11 sm:min-h-0">
-            <ScanFace size={16} /> Camera Log
-          </Link>
-          <Link to="/punch"
-            className="btn border border-brand-600 bg-white text-brand-700 shadow-sm hover:bg-brand-50 focus-visible:ring-brand-500/30 min-h-11 sm:min-h-0">
-            <Fingerprint size={16} /> Punch
-          </Link>
-          {isAdmin && (   // staff punch, or ask for a correction (the server takes only today from them)
-            <button onClick={() => setShowModal(true)} className="btn-primary min-h-11 sm:min-h-0">
-              <Plus size={16} /> Log Attendance
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Date navigator + quick stats */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button onClick={() => setDate(shiftDay(date, -1))}
-            className="grid h-10 w-10 place-items-center rounded-[10px] border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50" title="Previous day">
-            <ChevronLeft size={16} />
-          </button>
-          <div className="flex h-10 items-center gap-2 rounded-[10px] border border-slate-300 bg-white px-3 shadow-sm focus-within:border-brand-500 focus-within:ring-4 focus-within:ring-brand-500/15">
-            <CalendarDays size={15} className="text-slate-400" />
-            <input type="date" value={date} max={todayStr()} onChange={(e) => setDate(e.target.value)}
-              className="bg-transparent text-sm text-slate-900 focus:outline-none" aria-label="Day" />
-          </div>
-          <button onClick={() => setDate(shiftDay(date, 1))} disabled={isToday}
-            className="grid h-10 w-10 place-items-center rounded-[10px] border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white" title="Next day">
-            <ChevronRight size={16} />
-          </button>
-          {!isToday && (
-            <button onClick={() => setDate(todayStr())}
-              className="h-10 rounded-[10px] px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Today</button>
-          )}
-        </div>
-        <div className="text-sm text-slate-500 min-w-0 tabular-nums">
-          <span className="font-medium text-slate-900">{prettyDate}{showHijri && <span className="ms-2 text-xs font-normal text-slate-500" data-testid="hijri-date">{hijri(date)}</span>}</span>
-          <span className="mx-2">·</span>
-          <span className="text-emerald-700 font-medium">{present} present</span>
-          <span className="mx-2">·</span>
-          <span className="text-amber-700 font-medium">{lateCount} late</span>
-          <span className="mx-2">·</span>
-          <span className="text-teal-700 font-medium">{onLeave} on leave</span>
-          <span className="mx-2">·</span>
-          <span className="text-red-700 font-medium">{absent} absent</span>
-          {notIn > 0 && (<><span className="mx-2">·</span><span className="font-medium text-slate-700">{notIn} not checked in</span></>)}
-        </div>
-      </div>
-
+  const summary = (
+    <>
       {/* Monthly summary */}
       <div className="card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -925,11 +824,10 @@ export default function Attendance() {
           </div>
         )}
       </div>
-
-      <DeviceOutages date={date} />
-      <MyCorrections />
-      <MyOvertime />
-
+    </>
+  )
+  const register = (
+    <>
       {isAdmin && (
         <div className="flex flex-wrap items-center gap-2" data-testid="day-filters">
           {sites.length > 1 && (
@@ -968,7 +866,7 @@ export default function Attendance() {
                         {[p.location, p.shift && `${p.shift}${p.shift_hours ? ` ${p.shift_hours}` : ''}`].filter(Boolean).join(' · ') || p.email}
                       </div>
                     </div>
-                    <div className="shrink-0 text-right">{dayStatus(p)}</div>
+                    <div className="shrink-0 text-end">{dayStatus(p)}</div>
                   </div>
                   <dl className="grid grid-cols-3 gap-2 mt-3 rounded-[10px] bg-slate-50 px-3 py-2 text-sm">
                     {[['Check-in', p.check_in], ['Lunch', p.lunch], ['Check-out', p.check_out]].map(([k, v]) => (
@@ -1047,6 +945,98 @@ export default function Attendance() {
             </div>
           )}
         </div>
+      )}
+    </>
+  )
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="page-title">Attendance</h1>
+          <p className="page-subtitle">Daily punches: check-in, lunch, check-out and every punch with its location (24-hour, each office's local time)</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <>
+              <button onClick={() => setShowHolidays(true)} className="btn-secondary min-h-11 sm:min-h-0">
+                <PartyPopper size={16} /> Holidays
+              </button>
+              <button onClick={() => setShowLocations(true)} className="btn-secondary min-h-11 sm:min-h-0">
+                <MapPin size={16} /> Locations
+              </button>
+              <button onClick={() => setShowKiosks(true)} className="btn-secondary min-h-11 sm:min-h-0">
+                <Tablet size={16} /> Kiosks
+              </button>
+            </>
+          )}
+          <Link to="/camera-log" data-testid="camera-log-link" className="btn-secondary min-h-11 sm:min-h-0">
+            <ScanFace size={16} /> Camera Log
+          </Link>
+          <Link to="/punch"
+            className="btn border border-brand-600 bg-white text-brand-700 shadow-sm hover:bg-brand-50 focus-visible:ring-brand-500/30 min-h-11 sm:min-h-0">
+            <Fingerprint size={16} /> Punch
+          </Link>
+          {isAdmin && (   // staff punch, or ask for a correction (the server takes only today from them)
+            <button onClick={() => setShowModal(true)} className="btn-primary min-h-11 sm:min-h-0">
+              <Plus size={16} /> Log Attendance
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Date navigator + quick stats */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button onClick={() => setDate(shiftDay(date, -1))}
+            className="grid h-10 w-10 place-items-center rounded-[10px] border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50" title="Previous day">
+            <ChevronLeft size={16} />
+          </button>
+          <div className="flex h-10 items-center gap-2 rounded-[10px] border border-slate-300 bg-white px-3 shadow-sm focus-within:border-brand-500 focus-within:ring-4 focus-within:ring-brand-500/15">
+            <CalendarDays size={15} className="text-slate-400" />
+            <input type="date" value={date} max={todayStr()} onChange={(e) => setDate(e.target.value)}
+              className="bg-transparent text-sm text-slate-900 focus:outline-none" aria-label="Day" />
+          </div>
+          <button onClick={() => setDate(shiftDay(date, 1))} disabled={isToday}
+            className="grid h-10 w-10 place-items-center rounded-[10px] border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white" title="Next day">
+            <ChevronRight size={16} />
+          </button>
+          {!isToday && (
+            <button onClick={() => setDate(todayStr())}
+              className="h-10 rounded-[10px] px-3 text-sm font-medium text-brand-700 hover:bg-brand-50">Today</button>
+          )}
+        </div>
+        <div className="text-sm text-slate-500 min-w-0 tabular-nums">
+          <span className="font-medium text-slate-900">{prettyDate}{showHijri && <span className="ms-2 text-xs font-normal text-slate-500" data-testid="hijri-date">{hijri(date)}</span>}</span>
+          <span className="mx-2">·</span>
+          <span className="text-emerald-700 font-medium">{present} present</span>
+          <span className="mx-2">·</span>
+          <span className="text-amber-700 font-medium">{lateCount} late</span>
+          <span className="mx-2">·</span>
+          <span className="text-teal-700 font-medium">{onLeave} on leave</span>
+          <span className="mx-2">·</span>
+          <span className="text-red-700 font-medium">{absent} absent</span>
+          {notIn > 0 && (<><span className="mx-2">·</span><span className="font-medium text-slate-700">{notIn} not checked in</span></>)}
+        </div>
+      </div>
+
+      {/* UI-020: HR sees the day's register first; their own requests come after it */}
+      {isAdmin ? (
+        <>
+          <DeviceOutages date={date} />
+          {register}
+          {summary}
+          <MyCorrections />
+          <MyOvertime />
+        </>
+      ) : (
+        <>
+          {summary}
+          <DeviceOutages date={date} />
+          <MyCorrections />
+          <MyOvertime />
+          {register}
+        </>
       )}
 
       {showModal && <LogModal defaultDate={date} onClose={() => setShowModal(false)} />}

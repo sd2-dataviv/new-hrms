@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Loader2, Plus, KeyRound, Ban, Trash2, Tablet, ExternalLink } from 'lucide-react'
+import { Loader2, Plus, KeyRound, Ban, Trash2, Tablet, ExternalLink } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -8,6 +8,8 @@ import EmptyState from './EmptyState'
 import LoadingSpinner from './LoadingSpinner'
 import { FormError, splitErrors } from './expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
+import { Modal } from './salaryCommon'
+import { useConfirm } from './hiringCommon'
 
 // routers/kiosks.py KioskIn: a name of 2-60, a site
 const RULES = { name: { required: true, label: 'Name', min: 2, max: 60 }, location_id: { required: true, label: 'Site', requiredText: 'Choose the site' } }
@@ -59,11 +61,7 @@ export default function KiosksModal({ onClose }) {
   const [formError, setFormError] = useState('')
   const dirty = !!(draft.name.trim() || draft.location_id)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  })
+  const [ask, askDialog] = useConfirm()
 
   const { data: kiosks = [], isLoading } = useQuery({
     queryKey: ['kiosks'],
@@ -109,22 +107,14 @@ export default function KiosksModal({ onClose }) {
   })
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-3xl max-h-[90dvh] flex flex-col" data-testid="kiosks-modal" role="dialog" aria-modal="true" aria-labelledby="kiosks-title">
-        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="kiosks-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Tablet size={18} /> Kiosks</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Shared tablets at a site. Staff look into the camera and tap Punch in / out; no sign-in needed.
-              The tablet's own location is checked against the site's geofence.
-            </p>
-          </div>
-          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+    <Modal title={<span className="flex items-center gap-2"><Tablet size={18} aria-hidden="true" /> Kiosks</span>} titleId="kiosks-title"
+      onClose={close} wide testid="kiosks-modal">
+        {askDialog}
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">
+            Shared tablets at a site. Staff look into the camera and tap Punch in / out; no sign-in needed.
+            The tablet's own location is checked against the site's geofence.
+          </p>
           {code && <PairCode {...code} onDone={() => setCode(null)} />}
 
           <form className="grid grid-cols-1 sm:grid-cols-[1fr_14rem_auto] gap-2 items-start" noValidate
@@ -161,9 +151,9 @@ export default function KiosksModal({ onClose }) {
           ) : (
             <div className="overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full min-w-full text-sm">
-                <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                <thead className="bg-slate-50 text-start text-xs text-slate-500">
                   <tr><th className="px-3 py-2">Kiosk</th><th className="px-3 py-2">Site</th><th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Last Seen</th><th className="px-3 py-2 text-right">Actions</th></tr>
+                    <th className="px-3 py-2">Last Seen</th><th className="px-3 py-2 text-end">Actions</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {kiosks.map((k) => {
@@ -181,15 +171,15 @@ export default function KiosksModal({ onClose }) {
                         <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{k.status === 'paired' ? ago(k.last_seen_at) : '—'}</td>
                         <td className="px-3 py-2">
                           <div className="flex flex-wrap justify-end gap-1">
-                            <button type="button" className="btn-secondary text-xs whitespace-nowrap" disabled={newCode.isPending} onClick={() => {
-                              if (k.status !== 'paired' || window.confirm(`A new code unpairs the tablet now used as ${k.name}. Continue?`)) newCode.mutate(k.id)
+                            <button type="button" className="btn-secondary text-xs whitespace-nowrap" disabled={newCode.isPending} onClick={async () => {
+                              if (k.status !== 'paired' || await ask({ title: 'Pair Again?', text: `A new code unpairs the tablet now used as ${k.name}. Continue?`, confirmLabel: 'Make a New Code' })) newCode.mutate(k.id)
                             }} title="New pairing code"><KeyRound size={14} /> {k.status === 'paired' ? 'Pair Again' : 'New Code'}</button>
                             {k.status !== 'revoked' && (
-                              <button type="button" className="btn-secondary text-xs" disabled={revoke.isPending} onClick={() => window.confirm(`Unpair ${k.name}? It stops working at once.`) && revoke.mutate(k.id)}
+                              <button type="button" className="btn-secondary text-xs" disabled={revoke.isPending} onClick={async () => { if (await ask({ title: 'Unpair Tablet?', text: `Unpair ${k.name}? It stops working at once.`, confirmLabel: 'Unpair', danger: true })) revoke.mutate(k.id) }}
                                 title="Unpair"><Ban size={14} /> Unpair</button>
                             )}
                             <button type="button" disabled={remove.isPending} className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50" aria-label={`Delete ${k.name}`}
-                              onClick={() => window.confirm(`Delete ${k.name}? Its past punches are kept.`) && remove.mutate(k.id)}><Trash2 size={15} /></button>
+                              onClick={async () => { if (await ask({ title: 'Delete Kiosk?', text: `Delete ${k.name}? Its past punches are kept.`, confirmLabel: 'Delete', danger: true })) remove.mutate(k.id) }}><Trash2 size={15} /></button>
                           </div>
                         </td>
                       </tr>
@@ -203,7 +193,6 @@ export default function KiosksModal({ onClose }) {
             Open the kiosk screen on this device <ExternalLink size={12} />
           </a>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

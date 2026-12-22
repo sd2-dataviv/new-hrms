@@ -17,6 +17,7 @@ import EmptyState from './EmptyState'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { FormError, blobError, splitErrors } from './expenseCommon'
 import { dateText, downloadFile } from './taxCommon'
+import Tabs from './Tabs'
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const SHORT = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'short' }))
@@ -295,7 +296,7 @@ function Register() {
             <option value="">All</option>{STATUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </div>
-        <button type="button" className="btn-secondary sm:ml-auto" onClick={ptSummary} disabled={busyPt}>
+        <button type="button" className="btn-secondary sm:ms-auto" onClick={ptSummary} disabled={busyPt}>
           {busyPt ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />} PT Summary (Excel)
         </button>
       </div>
@@ -309,13 +310,13 @@ function Register() {
             <table className="w-full min-w-full text-sm sm:min-w-[980px]" data-testid="dues-table">
               <thead className="table-head">
                 <tr>
-                  {['Kind', 'Month', 'Amount', 'People', 'Due Date', 'Status', 'Paid'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}
-                  <th className="px-3 py-3 text-left font-medium">
+                  {['Kind', 'Month', 'Amount', 'People', 'Due Date', 'Status', 'Paid'].map((h) => <th key={h} className="px-3 py-3 text-start font-medium">{h}</th>)}
+                  <th className="px-3 py-3 text-start font-medium">
                     <span className="inline-flex items-center gap-1" title="An estimate of interest and damages: an advisor confirms">
                       Late cost <Info size={13} aria-hidden="true" />
                     </span>
                   </th>
-                  <th className="px-3 py-3 text-left font-medium">Challans</th>
+                  <th className="px-3 py-3 text-start font-medium">Challans</th>
                   <th className="px-3 py-3"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -344,7 +345,7 @@ function Register() {
                             : <span className="text-slate-400">None</span>}
                       </td>
                       <td className="px-3 py-3 min-w-[16rem]"><ChallanList due={d} /></td>
-                      <td className="px-3 py-3 text-right">
+                      <td className="px-3 py-3 text-end">
                         {adding !== d.id && (
                           <button type="button" className="btn-secondary text-xs whitespace-nowrap" onClick={() => setAdding(d.id)} aria-label={`Add a challan for ${what(d)} ${monthOf(d)}`}>
                             <Plus size={13} /> Add Challan
@@ -709,7 +710,7 @@ function Quarter() {
         </div>
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[560px]" data-testid="tds-challans">
-            <thead className="table-head"><tr>{['Month', 'CIN', 'Date Paid', 'Amount'].map((h) => <th key={h} className="px-3 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Month', 'CIN', 'Date Paid', 'Amount'].map((h) => <th key={h} className="px-3 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {q.data.challans.length === 0 ? <tr><td colSpan={4}><EmptyState icon={Receipt} compact title="No TDS Challans" text="No TDS challans in this quarter. Record them on the Register." /></td></tr>
                 : q.data.challans.map((x, i) => (
@@ -784,14 +785,8 @@ export default function StatutoryDues() {
     <div className="space-y-4">
       <p className="text-sm text-slate-500">PF, ESI, TDS on salary, professional tax and labour welfare fund, worked out from each month's final payslips. Pay and file on the government portals; record the challans here to track what is paid and what is late.</p>
       <RatesReviewBanner />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Dues views">
-        {VIEWS.map(([k, label, Icon]) => (
-          <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} data-testid={`dues-view-${k}`}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border ${view === k ? 'bg-brand-50 border-brand-200 text-brand-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
-            <Icon size={14} aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Dues Views" value={view} onChange={setView}
+        tabs={VIEWS.map(([k, label, Icon]) => ({ id: k, label, icon: Icon, testid: `dues-view-${k}` }))} />
       {view === 'register' && <Register />}
       {view === 'calendar' && <Calendar />}
       {view === 'quarter' && <Quarter />}

@@ -10,6 +10,7 @@ import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { splitErrors } from '../components/expenseCommon'
 import { useI18n } from '../i18n'
+import { useConfirm } from '../components/hiringCommon'
 import { useGeolocation } from './Punch'
 import { FieldMap, useFieldMe, useBackgroundState } from '../components/fieldCommon'
 import { batterySettings, canTrack } from '../native'
@@ -115,6 +116,7 @@ function Status({ me }) {
     onSuccess: () => { toast.success(t('field.withdrawn')); refresh() },
     onError: (e) => toast.error(errorText(e, 'Could not stop sharing the location')),
   })
+  const [ask, dialog] = useConfirm()
   return (
     <section className="card p-4 space-y-3" data-testid="field-status">
       <div className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-sm ${me.on_duty ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
@@ -138,9 +140,12 @@ function Status({ me }) {
         <button type="button" className="underline hover:text-slate-800" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{t('field.consent.what')}</button>
         <span className="flex-1" />
         <button type="button" className="text-red-700 hover:underline" disabled={stop.isPending} data-testid="field-withdraw"
-          onClick={() => { if (window.confirm(t('field.withdraw_confirm'))) stop.mutate() }}>{t('field.withdraw')}</button>
+          onClick={async () => {
+            if (await ask({ title: t('field.withdraw'), text: t('field.withdraw_confirm'), confirmLabel: t('field.withdraw'), cancelLabel: t('common.cancel'), danger: true })) stop.mutate()
+          }}>{t('field.withdraw')}</button>
       </div>
       {open && <WhatWeCollect me={me} />}
+      {dialog}
     </section>
   )
 }

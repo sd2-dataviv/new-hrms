@@ -12,6 +12,7 @@ import EmptyState from '../components/EmptyState'
 import WaSelfService from '../components/WaSelfService'
 import EmployeePick from '../components/EmployeePick'
 import { ALL_LANGS, dirOf } from '../i18n/langs'
+import Tabs from '../components/Tabs'
 
 const SMS_VIA = [['provider', 'The provider above (Twilio)'], ['android', 'An Android phone (SMS Gateway for Android)'], ['india', 'An Indian SMS provider with DLT (MSG91 / other)'], ['off', 'No SMS']]
 const LANG_NAME = Object.fromEntries(ALL_LANGS.map((l) => [l.code, l.english]))
@@ -41,24 +42,8 @@ export default function Messaging() {
           ? 'WhatsApp or SMS to employees when their payslip is final, leave or overtime is decided, a correction is decided, or their shift changes. Only staff with a phone number who said yes get them, in their own language.'
           : 'Workers message the company\'s WhatsApp number and get their payslip, leave balance and more, in their own language.'}</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto -mx-1 px-1" role="tablist" aria-label="Messaging">
-        {TABS.map(([k, label]) => (
-          <button key={k} id={`msg-tab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls={`msg-panel-${k}`} tabIndex={tab === k ? 0 : -1}
-            className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}
-            onClick={() => go(k)}
-            onKeyDown={(e) => {
-              const i = TABS.findIndex(([x]) => x === k)
-              const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null
-              if (n == null) return
-              const next = TABS[(n + TABS.length) % TABS.length][0]
-              go(next)
-              setTimeout(() => document.getElementById(`msg-tab-${next}`)?.focus(), 0)
-            }}
-            data-testid={`msg-tab-${k}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Messaging" idBase="msg" value={tab} onChange={go}
+        tabs={TABS.map(([k, label]) => ({ id: k, label, testid: `msg-tab-${k}` }))} />
       <div id={`msg-panel-${tab}`} role="tabpanel" aria-labelledby={`msg-tab-${tab}`}>
         {tab === 'notify' ? <Notifications /> : <WaSelfService />}
       </div>
@@ -212,9 +197,9 @@ function Notifications() {
         <button type="button" className="btn-secondary" disabled={test.isPending || !testTo || !cfg.channels_ready?.sms} onClick={() => test.mutate({ id: testTo, channel: 'sms' })} data-testid="msg-test-sms"><Send size={15} /> Test SMS</button>
       </form>
 
-      <div className="card overflow-x-auto">
+      <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Message Log">
         <table className="w-full text-sm min-w-[760px]" data-testid="messaging-log">
-          <thead className="table-head"><tr>{['When', 'Employee', 'To', 'Event', 'Message', 'Status'].map((h) => <th key={h} className={`px-3 py-2 text-left font-medium ${h === 'Message' ? 'w-[40%]' : ''}`}>{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['When', 'Employee', 'To', 'Event', 'Message', 'Status'].map((h) => <th key={h} className={`px-3 py-2 text-start font-medium ${h === 'Message' ? 'w-[40%]' : ''}`}>{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {log.length === 0 && <tr><td colSpan={6}><EmptyState compact icon={MessageCircle} title="No Messages Yet" text="Messages sent to staff, and test messages, show here." /></td></tr>}
             {log.map((m) => (
@@ -286,9 +271,9 @@ function IndiaSms({ form, set, cfg, errors }) {
           <p className="md:col-span-2 text-xs text-slate-500 self-end [overflow-wrap:anywhere]">Placeholders: {'{to}'} (91…), {'{to_plus}'}, {'{text}'}, {'{template_id}'}, {'{header}'}, {'{pe_id}'}, {'{key}'}, {'{unicode}'}</p>
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <div className="overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Message Templates">
         <table className="min-w-full w-full text-xs min-w-[640px]">
-          <thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-2 py-1.5">Message</th><th className="px-2 py-1.5">Language</th><th className="px-2 py-1.5">Text to Register on DLT (Exactly)</th><th className="px-2 py-1.5 w-56">Template ID</th></tr></thead>
+          <thead className="bg-slate-50 text-start text-slate-500"><tr><th className="px-2 py-1.5">Message</th><th className="px-2 py-1.5">Language</th><th className="px-2 py-1.5">Text to Register on DLT (Exactly)</th><th className="px-2 py-1.5 w-56">Template ID</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {(cfg.dlt_rows || []).map((r) => {
               const key = `${r.event}:${r.language}`

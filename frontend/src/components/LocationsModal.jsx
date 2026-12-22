@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { X, Loader2, Plus, Star, Pencil, Check, MapPinned } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -9,6 +9,7 @@ import { errorText } from '../services/errors'
 import LoadingSpinner from './LoadingSpinner'
 import { FormError, splitErrors } from './expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
+import { Modal } from './salaryCommon'
 
 // routers/locations.py LocationIn: a name of 1-100, a timezone, a state up to 40
 const RULES = {
@@ -47,11 +48,6 @@ export default function LocationsModal({ onClose }) {
   const [formError, setFormError] = useState('')
   const dirty = !!(draft.name.trim() || draft.state.trim() || editing || fenceFor)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  })
   const set = (k) => (e) => { setDraft({ ...draft, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
 
   const { data: locations = [], isLoading } = useQuery({
@@ -92,32 +88,22 @@ export default function LocationsModal({ onClose }) {
   })
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="loc-title">
-        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="loc-title" className="text-base font-semibold text-slate-900">Office Locations</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Each office's attendance is recorded and judged by each person's shift (Shifts page) in that
-              office's own local time. Employees without a location use the default.
-            </p>
-          </div>
-          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-
+    <Modal title="Office Locations" titleId="loc-title" onClose={close} wide testid="locations-modal" initialFocus="#loc-name">
         <datalist id="timezone-options">
           {timezones.map((tz) => <option key={tz} value={tz} />)}
         </datalist>
 
-        <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">
+            Each office's attendance is recorded and judged by each person's shift (Shifts page) in that
+            office's own local time. Employees without a location use the default.
+          </p>
           {isLoading ? <LoadingSpinner size="sm" /> : (
             <div className="overflow-x-auto">
             <table className="w-full min-w-full sm:min-w-[40rem] text-sm">
               <thead className="table-head">
                 <tr>
-                  {['Location', 'Timezone', 'Entity', 'Geofence', 'People', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
+                  {['Location', 'Timezone', 'Entity', 'Geofence', 'People', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -142,7 +128,7 @@ export default function LocationsModal({ onClose }) {
                     </td>
                     <td className="px-3 py-2" />
                     <td className="px-3 py-2 text-slate-500">{loc.employee_count}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-end whitespace-nowrap">
                       <button type="button" onClick={() => {
                         const errs = checkForm({ ...editing, name: editing.name.trim(), timezone: editing.timezone.trim() }, RULES)
                         if (Object.keys(errs).length) { setEditErrors(errs); focusFirstError(); return }
@@ -160,8 +146,8 @@ export default function LocationsModal({ onClose }) {
                   <tr key={loc.id} className={loc.is_active ? '' : 'is-off'}>
                     <td className="px-3 py-2 max-w-[14rem] [overflow-wrap:anywhere]">
                       <span className="font-medium text-slate-900">{loc.name}</span>
-                      {loc.is_default && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700">Default</span>}
-                      {!loc.is_active && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
+                      {loc.is_default && <span className="ms-2 px-2 py-0.5 rounded-full text-xs bg-brand-50 text-brand-700">Default</span>}
+                      {!loc.is_active && <span className="ms-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
                     </td>
                     <td className="px-3 py-2 text-slate-700">{loc.timezone}</td>
                     <td className="px-3 py-2 text-slate-700" data-testid={`loc-entity-${loc.id}`}>{loc.entity || '—'}
@@ -173,7 +159,7 @@ export default function LocationsModal({ onClose }) {
                         data-testid={`fence-${loc.name}`}>{fenceLabel(loc)}</span>
                     </td>
                     <td className="px-3 py-2 text-slate-500">{loc.employee_count}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <td className="px-3 py-2 text-end whitespace-nowrap">
                       <button type="button" aria-label={`Edit ${loc.name}`} onClick={() => { setEditErrors({}); setEditing({ id: loc.id, version: loc.version, name: loc.name, timezone: loc.timezone, state: loc.state || '', is_factory: Boolean(loc.is_factory) }) }}
                         className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100" title="Edit">
                         <Pencil size={15} />
@@ -190,7 +176,7 @@ export default function LocationsModal({ onClose }) {
                       )}
                       {!loc.is_default && (
                         <button type="button" onClick={() => update.mutate({ id: loc.id, is_active: !loc.is_active })} disabled={update.isPending}
-                          className="ml-1 text-xs font-medium text-slate-500 hover:text-slate-800">
+                          className="ms-1 text-xs font-medium text-slate-500 hover:text-slate-800">
                           {loc.is_active ? 'Deactivate' : 'Activate'}
                         </button>
                       )}
@@ -262,7 +248,6 @@ export default function LocationsModal({ onClose }) {
             {formError && <div className="sm:col-span-2 lg:col-span-6"><FormError text={formError} /></div>}
           </form>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

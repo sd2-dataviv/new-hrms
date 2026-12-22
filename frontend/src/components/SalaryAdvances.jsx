@@ -14,6 +14,7 @@ import { dateText } from './taxCommon'
 import { AdvanceChip, amountText, paidText } from './MySalaryAdvance'
 import EmptyState from './EmptyState'
 import { checkForm, focusFirstError } from '../services/validate'
+import Tabs from './Tabs'
 
 /* Roadmap 28 I: Payroll → Advances: salary advance requests, what is still being recovered, the rules per company. */
 
@@ -33,12 +34,8 @@ export default function SalaryAdvances() {
   const go = (k) => setParams(k === 'requests' ? { tab: 'advances' } : { tab: 'advances', view: k })
   return (
     <div className="space-y-5" data-testid="advances">
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap" role="tablist" aria-label="Salary advances">
-        {VIEWS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k)} data-testid={`advances-view-${k}`}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
-        ))}
-      </div>
+      <Tabs label="Salary Advances" value={view} onChange={(k) => go(k)}
+        tabs={VIEWS.map(([k, l]) => ({ id: k, label: l, testid: `advances-view-${k}` }))} />
       {view === 'requests' && <Requests onPay={() => setParams({ tab: 'payouts' })} />}
       {view === 'outstanding' && <Outstanding />}
       {view === 'settings' && <Settings />}

@@ -13,6 +13,7 @@ import { checkForm, checkField, confirmDiscard } from '../services/validate'
 import {
   useOkrMeta, useRefresh, ObjectiveCard, LevelBadge, ConfidenceBadge, ObjectiveStatus, alignOptions, focusFirst, LEVELS,
 } from '../components/okrCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 15 C: objectives and key results. My objectives, my team's (managers), and the company tree:
  * company → department → team → personal, with progress and how sure each owner is. */
@@ -326,15 +327,8 @@ export default function Okrs() {
       </div>
       {adding && <ObjectiveForm meta={meta.data} period={period} onDone={() => { setAdding(false); setParam('new', null) }} />}
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap max-w-full me-auto" role="tablist" aria-label="OKRs">
-          {tabs.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`okr-tab-${key}`}
-              onClick={() => setParam('tab', key === 'mine' ? null : key)}
-              className={`px-4 py-2.5 min-h-11 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Tabs label="OKRs" value={tab} onChange={(key) => setParam('tab', key === 'mine' ? null : key)}
+          tabs={tabs.map(([key, label]) => ({ id: key, label, testid: `okr-tab-${key}` }))} />
         <div>
           <label htmlFor="okr-period" className="sr-only">Period</label>
           <select id="okr-period" className="input min-h-11 sm:min-h-0" value={period} onChange={(e) => setParam('period', e.target.value)} data-testid="okr-period">

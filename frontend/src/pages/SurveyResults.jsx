@@ -16,6 +16,7 @@ import {
   AnonBadge, FEWER, HiddenNote, KIND_LABEL, REPEAT_LABEL, SpreadBar, SurveyStatus, enpsTone, enpsWords, useSurveyRefresh,
 } from '../components/surveyCommon'
 import { checkField, checkForm, focusFirstError, todayISO } from '../services/validate'
+import Tabs from '../components/Tabs'
 
 /* Phase 16 A: one survey's results (/surveys/admin/:id), for HR.
  *   The response rate; each question's spread; the eNPS (% of 9-10 minus % of 0-6) and its trend over the rounds;
@@ -111,14 +112,8 @@ function Slices({ slices, questions }) {
     <section className="card p-4 space-y-3" aria-labelledby="sr-slices-title" data-testid="sr-slices">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="sr-slices-title" className="section-title mb-0 me-auto flex items-center gap-1.5"><Users size={15} className="text-brand-600" aria-hidden="true" /> By Group</h2>
-        <div role="tablist" aria-label="Break down by" className="flex flex-wrap gap-1">
-          {DIMS.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={dim === k} onClick={() => setDim(k)} data-testid={`sr-dim-${k}`}
-              className={`min-h-11 sm:min-h-8 px-3 rounded-lg text-sm font-medium ${dim === k ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
-              {l}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Break Down By" value={dim} onChange={(k) => setDim(k)}
+          tabs={DIMS.map(([k, l]) => ({ id: k, label: l, testid: `sr-dim-${k}` }))} />
       </div>
       <p className="text-xs text-slate-500">Average of each rating question (1–5) and the eNPS, per group. A group with fewer than 5 answers is hidden, and so is the next smallest if that would give it away.</p>
       <div className="overflow-x-auto scroll-thin -mx-1 px-1">

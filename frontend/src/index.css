@@ -229,3 +229,8 @@
 [dir="rtl"] .tracking-tight {
   letter-spacing: normal;
 }
+/* Arrows that point along the line of text turn round in right-to-left (UI-004); icons that set their own rtl: class are left alone */
+[dir="rtl"] :is(.lucide-chevron-right, .lucide-chevron-left, .lucide-chevrons-right, .lucide-chevrons-left,
+  .lucide-arrow-right, .lucide-arrow-left, .lucide-move-right, .lucide-move-left):not([class*="rtl:"]) {
+  scale: -1 1;
+}

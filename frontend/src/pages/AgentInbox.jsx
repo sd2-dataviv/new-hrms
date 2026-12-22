@@ -7,6 +7,7 @@ import { errorText } from '../services/errors'
 import LoadError from '../components/LoadError'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+import Tabs from '../components/Tabs'
 
 /* 47 B: the AI agents (HR). Each agent looks at the data and leaves items here; a person decides.
    Level 0 suggests, 1 waits for Approve, 2 acts and reports (only for actions that allow it). */
@@ -157,12 +158,9 @@ export default function AgentInbox() {
       {agents.isError && <LoadError error={agents.error} onRetry={agents.refetch} retrying={agents.isFetching} fallback="Could not load the agents" />}
       <div className="grid gap-4 lg:grid-cols-2">{(agents.data || []).map((a) => <AgentCard key={a.key} a={a} />)}</div>
       <div className="card">
-        <div className="flex gap-1 border-b border-slate-200 px-2 overflow-x-auto whitespace-nowrap" role="tablist">
-          {[['open', `Inbox${waiting ? ` (${waiting})` : ''}`], ['all', 'All Items'], ['runs', 'Activity']].map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`agent-tab-${k}`}
-              className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap min-h-11 ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>{label}</button>
-          ))}
-        </div>
+        <Tabs label="Agent Inbox" value={tab} onChange={setTab} className="px-2"
+          tabs={[['open', `Inbox${waiting ? ` (${waiting})` : ''}`], ['all', 'All Items'], ['runs', 'Activity']]
+            .map(([id, label]) => ({ id, label, testid: `agent-tab-${id}` }))} />
         {tab === 'runs' ? <Activity /> : <Items state={tab} />}
       </div>
     </div>

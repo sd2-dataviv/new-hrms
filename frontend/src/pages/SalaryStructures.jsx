@@ -16,6 +16,7 @@ import {
   CALC_LABELS, STATUTORY_CODES, useStructures, useIndianEntities, useSalaryRefresh, linesSummary, Modal, WarnBox, BreakupTable, TakeHome,
 } from '../components/salaryCommon'
 import { useOfferCheck, OfferMarket } from '../components/benchmarkCommon'
+import Tabs from '../components/Tabs'
 
 // The version the screen shows; the server says 412 if someone saved in between
 const ifMatch = (s) => (s?.updated_at ? { headers: { 'If-Match': s.updated_at } } : undefined)
@@ -529,15 +530,8 @@ export default function SalaryStructures() {
         <h1 className="page-title flex items-center gap-2"><Calculator size={20} className="text-brand-600" aria-hidden="true" /> Salary Structures</h1>
         <p className="text-sm text-slate-600">Basic, DA, HRA, allowances and the company's PF, ESI and gratuity: the CTC and take-home from a gross or a CTC (India).</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Salary structures">
-        {TABS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k}
-            className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}
-            onClick={() => setParams(k === 'structures' ? {} : { tab: k }, { replace: true })} data-testid={`ss-tab-${k}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Salary Structures" value={tab} onChange={(k) => setParams(k === 'structures' ? {} : { tab: k }, { replace: true })}
+        tabs={TABS.map(([k, label]) => ({ id: k, label, testid: `ss-tab-${k}` }))} />
       {tab === 'structures' ? <Structures /> : <CtcCalculator />}
     </div>
   )

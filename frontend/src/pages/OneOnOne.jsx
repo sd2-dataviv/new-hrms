@@ -12,6 +12,7 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps, fmtDay } from '../components/journeyCommon'
 import { splitErrors } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
+import { useConfirm } from '../components/hiringCommon'
 import { checkField, todayISO } from '../services/validate'
 import { CADENCE_LABELS, OneOnOneStatus, fmtSlot, useRefresh } from '../components/okrCommon'
 
@@ -31,6 +32,7 @@ function ItemRow({ o, i, me }) {
     onError: (e) => toast.error(splitErrors(e, [], 'Could not remove it').toast),
   })
   const canRemove = i.added_by === me || o.i_am === 'manager'
+  const [ask, dialog] = useConfirm()
   return (
     <li className="flex items-start gap-2 py-1" data-testid={`o3-item-${i.id}`}>
       <button type="button" className="min-h-11 min-w-11 -ms-2 inline-flex items-center justify-center shrink-0" onClick={() => tick.mutate()}
@@ -49,11 +51,12 @@ function ItemRow({ o, i, me }) {
       </div>
       {canRemove && o.status === 'scheduled' && (
         <button type="button" className="min-h-11 min-w-11 inline-flex items-center justify-center text-slate-400 hover:text-red-600 shrink-0"
-          onClick={() => { if (window.confirm(`Remove "${i.text}"?`)) remove.mutate() }} disabled={remove.isPending}
+          onClick={async () => { if (await ask({ title: 'Remove the Item?', text: `Remove "${i.text}"?`, confirmLabel: 'Remove', danger: true })) remove.mutate() }} disabled={remove.isPending}
           aria-label={`Remove: ${i.text}`} data-testid={`o3-remove-${i.id}`}>
           <Trash2 size={15} aria-hidden="true" />
         </button>
       )}
+      {dialog}
     </li>
   )
 }

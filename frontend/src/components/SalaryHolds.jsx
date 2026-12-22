@@ -142,11 +142,11 @@ function HoldRow({ h, currency, refresh }) {
         <td className="px-3 py-2"><KindChip kind={h.kind} /></td>
         <td className="px-3 py-2 whitespace-nowrap">{h.span}</td>
         <td className="px-3 py-2 text-slate-600 max-w-xs [overflow-wrap:anywhere]">{h.reason || '—'}
-          {h.source === 'sheet' && <span className="ml-1 px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700">From the sheet</span>}</td>
+          {h.source === 'sheet' && <span className="ms-1 px-2 py-0.5 rounded-full text-xs bg-blue-50 text-blue-700">From the sheet</span>}</td>
         <td className="px-3 py-2 whitespace-nowrap">{h.kind === 'hold' ? money(h.held_total || 0, currency) : '—'}</td>
         <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-500">{dateText(h.created_at)}{h.by ? ` · ${h.by}` : ''}</td>
-        <td className="px-3 py-2 text-right whitespace-nowrap">
-          {h.kind === 'hold' && <button className="btn-secondary text-xs mr-1" aria-expanded={mode === 'release'} aria-label={`Release ${h.name}`} onClick={() => open('release')} disabled={busy}><Check size={13} /> Release</button>}
+        <td className="px-3 py-2 text-end whitespace-nowrap">
+          {h.kind === 'hold' && <button className="btn-secondary text-xs me-1" aria-expanded={mode === 'release'} aria-label={`Release ${h.name}`} onClick={() => open('release')} disabled={busy}><Check size={13} /> Release</button>}
           <button className="btn-secondary text-xs" aria-expanded={mode === 'remove'} aria-label={`Remove the ${h.kind} for ${h.name}`} onClick={() => open('remove')} disabled={busy}><Trash2 size={13} /> Remove</button>
         </td>
       </tr>
@@ -234,7 +234,7 @@ export default function SalaryHolds() {
         ) : active.data.length === 0 ? <EmptyState compact title="Nobody's Payroll Is Skipped or Held" testid="holds-empty" text="Use the form below to hold someone's payment or skip their payroll for some months." /> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[760px]" data-testid="holds-table">
-              <thead className="table-head"><tr>{['Person', 'Kind', 'Months', 'Reason', 'Held So Far', 'Since', ''].map((x, i) => <th key={i} className="px-3 py-2 text-left font-medium">{x}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['Person', 'Kind', 'Months', 'Reason', 'Held So Far', 'Since', ''].map((x, i) => <th key={i} className="px-3 py-2 text-start font-medium">{x}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {active.data.map((h) => <HoldRow key={h.id} h={h} currency={currency[h.employee_id]} refresh={refresh} />)}
               </tbody>
@@ -256,7 +256,7 @@ export default function SalaryHolds() {
         ) : history.length === 0 ? <EmptyState compact title="Nothing Released or Ended Yet" text="Holds you release and skips that end are listed here." /> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[720px]" data-testid="holds-history">
-              <thead className="table-head"><tr>{['Person', 'Kind', 'Months', 'Reason', 'Released'].map((x) => <th key={x} className="px-3 py-2 text-left font-medium">{x}</th>)}</tr></thead>
+              <thead className="table-head"><tr>{['Person', 'Kind', 'Months', 'Reason', 'Released'].map((x) => <th key={x} className="px-3 py-2 text-start font-medium">{x}</th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {history.map((h) => (
                   <tr key={h.id}>

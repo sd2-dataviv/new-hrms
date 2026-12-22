@@ -12,6 +12,8 @@ import { FieldError } from '../components/journeyCommon'
 import EmptyState from '../components/EmptyState'
 import { checkField, focusFirstError, invalidProps, isoDaysFromToday, todayISO } from '../services/validate'
 import { useI18n } from '../i18n'
+import { useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 
 /* Roadmap 34 K: /access-review. Managers confirm or remove their team's access (in their language); Group HR
  * starts reviews, decides HR accounts, signs the result off, exports it and downloads the evidence pack (English). */
@@ -156,12 +158,14 @@ function ReviewDetail({ id, mayManage, onChanged }) {
     onSuccess: () => { toast.success('Cancelled'); refresh() },
     onError: (e) => toast.error(errorText(e, 'Could not cancel the review')),
   })
+  const [ask, dialog] = useConfirm()
   if (q.isLoading) return <LoadingSpinner />
   if (q.error) return <LoadError error={q.error} fallback="Could not load the review" onRetry={q.refetch} />
   const { review: r, verify, items } = q.data
   const c = r.counts
   return (
     <div className="space-y-3" data-testid="ar-detail">
+      {dialog}
       <div className="card p-4 space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h3 className="font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]" dir="auto">{r.name}</h3>
@@ -186,7 +190,9 @@ function ReviewDetail({ id, mayManage, onChanged }) {
               </label>
               <button type="button" className="btn-primary text-sm" disabled={close.isPending} onClick={() => close.mutate()} data-testid="ar-close">{close.isPending ? 'Signing off…' : 'Sign Off the Review'}</button>
               <button type="button" className="btn-secondary text-sm" disabled={cancel.isPending}
-                onClick={() => { if (window.confirm('Cancel this review? Decisions made so far stay in the audit log.')) cancel.mutate() }}>Cancel the Review</button>
+                onClick={async () => {
+                  if (await ask({ title: 'Cancel the Review?', text: 'Cancel this review? Decisions made so far stay in the audit log.', confirmLabel: 'Cancel the Review', cancelLabel: 'Keep It', danger: true })) cancel.mutate()
+                }}>Cancel the Review</button>
             </>
           )}
         </div>
@@ -296,15 +302,8 @@ function HrConsole() {
           </form>
         )}
         {reviews.length > 0 && (
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Reviews">
-            {reviews.map((r) => (
-              <button key={r.id} type="button" role="tab" aria-selected={r.id === shown}
-                className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium cursor-pointer ${r.id === shown ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}
-                onClick={() => setOpen(r.id)}>
-                {r.name} · {r.status}{r.status === 'open' ? ` · ${r.counts.decided}/${r.counts.total}` : ''}
-              </button>
-            ))}
-          </div>
+          <Tabs label="Reviews" value={shown} onChange={setOpen}
+            tabs={reviews.map((r) => ({ id: r.id, label: `${r.name} · ${r.status}${r.status === 'open' ? ` · ${r.counts.decided}/${r.counts.total}` : ''}` }))} />
         )}
         {shown ? <ReviewDetail id={shown} mayManage={mayManage} onChanged={() => qc.invalidateQueries({ queryKey: ['access-reviews'] })} />
           : <div className="card"><EmptyState icon={ShieldCheck} title="No access review yet" text={mayManage ? 'Start one above: managers and HR are told.' : undefined} testid="ar-hr-none" compact /></div>}

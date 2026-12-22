@@ -105,6 +105,6 @@ test('HR rejects a leave with a reason; the employee sees it', async ({ page, lo
   await form.getByTestId(`leave-reject-confirm-${leaveId}`).click()
   await expect(page.getByTestId(`leave-reject-form-${leaveId}`)).toHaveCount(0)
   await loginAs('alice', '/leaves')
-  await page.getByRole('button', { name: 'My History' }).click()
+  await page.getByRole('tab', { name: 'My History' }).click()
   await expect(page.getByTestId(`leave-reject-note-${leaveId}`)).toContainText('Stock count that week')
 })

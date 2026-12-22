@@ -44,7 +44,7 @@ test.afterAll(async () => {
 test('an employee asks for a short leave of a few hours', async ({ page, loginAs }) => {
   await loginAs(staffCreds, '/leaves')
   await expect(page.getByTestId('short-left')).toHaveText('4 h')
-  await page.getByRole('button', { name: 'Request Leave' }).click()
+  await page.getByRole('tab', { name: 'Request Leave' }).click()
   await page.locator('label:has-text("Leave Type") + select').selectOption('short')
   await expect(page.locator('#leave-duration')).toHaveCount(0)
   await page.locator('label:has-text("Day") + input').fill(iso(nextMonday(1)))
@@ -57,7 +57,7 @@ test('an employee asks for a short leave of a few hours', async ({ page, loginAs
 
 test('a worked Sunday is claimed as comp-off and the manager approves it', async ({ page, loginAs, browser }) => {
   await loginAs(staffCreds, '/leaves')
-  await page.getByRole('button', { name: 'Comp-off', exact: true }).click()
+  await page.getByRole('tab', { name: 'Comp-off', exact: true }).click()
   const eligible = page.getByTestId('comp-off-eligible')
   await expect(eligible).toContainText(/Weekly off|Holiday/)      // a Sunday can also be a holiday (e.g. Diwali 2026)
   await eligible.getByRole('button', { name: 'Claim' }).click()
@@ -71,7 +71,7 @@ test('a worked Sunday is claimed as comp-off and the manager approves it', async
     localStorage.setItem('token', s.token); localStorage.setItem('refresh_token', s.refresh); localStorage.setItem('user', JSON.stringify(s.user))
   }, s)
   await bp.goto(`${process.env.E2E_BASE_URL || 'http://127.0.0.1:5205'}/leaves`)
-  await bp.getByRole('button', { name: 'Pending Approvals' }).click()
+  await bp.getByRole('tab', { name: 'Pending Approvals' }).click()
   const queue = bp.getByTestId('comp-off-queue')
   await expect(queue).toContainText(`LX employee ${tag}`)
   await queue.getByRole('button', { name: `Approve comp-off for LX employee ${tag}` }).click()
@@ -79,7 +79,7 @@ test('a worked Sunday is claimed as comp-off and the manager approves it', async
   await ctx.close()
 
   await page.reload()                      // the manager approved it in another browser
-  await page.getByRole('button', { name: 'My Balance' }).click()
+  await page.getByRole('tab', { name: 'My Balance' }).click()
   await expect(page.getByTestId('comp-off-left')).toHaveText('1')
 })
 

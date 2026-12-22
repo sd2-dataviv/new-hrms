@@ -28,12 +28,12 @@ export default function AuditLogs() {
         <span className="text-sm text-slate-400">({data?.total || 0} total)</span>
       </div>
 
-      <div className="card overflow-x-auto">
+      <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Audit Log">
         <table className="min-w-full w-full text-sm min-w-[640px]">
           <thead className="table-head">
             <tr>
               {['Timestamp', 'Action', 'Performed by', 'Details'].map((h) => (
-                <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
+                <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>
               ))}
             </tr>
           </thead>

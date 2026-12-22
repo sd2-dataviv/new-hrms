@@ -147,7 +147,7 @@ function RunFromLink({ id }) {
       <Download size={18} className="text-brand-600" aria-hidden="true" />
       <p className="text-sm text-slate-800 flex-1 min-w-0">A scheduled report is ready for you, made with the rows you may see.</p>
       <button type="button" className="btn-primary" disabled={busy}
-        onClick={async () => { setBusy(true); try { await downloadRun(id) } catch (e) { toast.error(e.message) } finally { setBusy(false) } }}>
+        onClick={async () => { setBusy(true); try { await downloadRun(id) } catch (e) { toast.error(errorText(e, 'Could not download the file')) } finally { setBusy(false) } }}>
         {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Download size={15} aria-hidden="true" />} Download
       </button>
     </div>
@@ -162,7 +162,7 @@ function Runs() {
   })
   const take = async (id) => {
     setBusy(id)
-    try { await downloadRun(id) } catch (e) { toast.error(e.message) } finally { setBusy(null) }
+    try { await downloadRun(id) } catch (e) { toast.error(errorText(e, 'Could not download the file')) } finally { setBusy(null) }
   }
   if (isLoading) return <LoadingSpinner />
   if (error) return <LoadError error={error} onRetry={refetch} fallback="Could not load the runs" compact />

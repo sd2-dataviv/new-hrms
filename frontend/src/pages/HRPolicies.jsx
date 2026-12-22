@@ -1,8 +1,8 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  BookOpen, Plus, Pencil, Trash2, X, Loader2, Search, Send, Upload, Users2, BellRing, AlertTriangle, CheckCircle2, Clock, FileText,
+  BookOpen, Plus, Pencil, Trash2, Loader2, Search, Send, Upload, Users2, BellRing, AlertTriangle, CheckCircle2, Clock, FileText,
   ScrollText, ChevronDown,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -16,6 +16,8 @@ import { useVaultRefresh, FileButton, PolicyVersion, isPdf } from '../components
 import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
+import { Modal } from '../components/salaryCommon'
+import { useConfirm } from '../components/hiringCommon'
 
 const CATEGORIES = ['all', 'leave', 'salary', 'conduct', 'benefits', 'security', 'general']
 const CATEGORY_LABEL = { security: 'Information security' }
@@ -69,11 +71,6 @@ function PolicyModal({ policy, onClose }) {
   })
 
   const close = () => { if (!mutation.isPending && confirmDiscard(dirty)) onClose() }
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  })
 
   const handle = (e) => {
     e.preventDefault()
@@ -87,13 +84,7 @@ function PolicyModal({ policy, onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90dvh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="pol-modal-title">
-        <div className="flex justify-between items-center mb-5">
-          <h2 id="pol-modal-title" className="text-lg font-semibold">{isEdit ? 'Edit Policy' : 'Add Policy'}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="p-2 -me-2 rounded-md hover:bg-slate-100"><X size={18} className="text-slate-400" aria-hidden="true" /></button>
-        </div>
-
+    <Modal title={isEdit ? 'Edit Policy' : 'Add Policy'} titleId="pol-modal-title" onClose={close} testid="pol-modal">
         <form onSubmit={handle} noValidate className="space-y-4 text-sm">
           <div>
             <label className="label label-req" htmlFor="pol-name">Policy Name</label>
@@ -181,22 +172,16 @@ function PolicyModal({ policy, onClose }) {
           <FormError text={formErr} />
 
           <div className="flex gap-3 pt-1">
-            <button
-              type="submit"
-              disabled={mutation.isPending}
-              className="flex-1 bg-brand-600 hover:bg-brand-700 text-white py-2.5 rounded-lg text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
-            >
+            <button type="submit" disabled={mutation.isPending} className="btn-primary flex-1 justify-center min-h-11 sm:min-h-0">
               {mutation.isPending && <Loader2 size={14} className="animate-spin" />}
               {mutation.isPending ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Policy'}
             </button>
-            <button type="button" onClick={close} disabled={mutation.isPending}
-              className="px-4 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-600 hover:bg-slate-50">
+            <button type="button" onClick={close} disabled={mutation.isPending} className="btn-secondary min-h-11 sm:min-h-0">
               Cancel
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -253,15 +238,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const choices = useAudienceChoices(who === 'some')
-  const firstRef = useRef(null)
   const someRef = useRef(null)
-  useEffect(() => {
-    const before = document.activeElement
-    firstRef.current?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [onClose])
 
   const save = useMutation({
     mutationFn: (body) => api.post(`/api/vault/policies/${policy.id}/publish`, body).then((r) => r.data),
@@ -293,20 +270,10 @@ function PublishDialog({ policy, onClose, onPublished }) {
   const busy = save.isPending
   const next = (policy.version || 0) + 1
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <form className="bg-white rounded-2xl shadow-pop w-full max-w-lg max-h-[92vh] flex flex-col" role="dialog" aria-modal="true"
-        aria-labelledby="pp-title" onSubmit={submit} noValidate data-testid="pol-publish-dialog">
-        <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="pp-title" className="text-base font-semibold text-slate-900">Publish the Policy</h2>
-            <p className="text-xs text-slate-500 break-words">{policy.policy_name}</p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close" disabled={busy}
-            className="p-2 -me-2 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
+    <Modal title="Publish the Policy" titleId="pp-title" onClose={() => { if (!busy) onClose() }} testid="pol-publish-dialog" initialFocus="#pp-ack">
+      <form onSubmit={submit} noValidate>
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500 break-words">{policy.policy_name}</p>
           {published && (
             <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900 flex items-start gap-2" role="note" data-testid="pp-new-version">
               <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -314,7 +281,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
             </p>
           )}
           <label htmlFor="pp-ack" className="flex items-start gap-3 min-h-11 cursor-pointer">
-            <input id="pp-ack" ref={firstRef} type="checkbox" className="mt-0.5 h-5 w-5 rounded border-slate-300 text-brand-600 shrink-0" checked={ack}
+            <input id="pp-ack" type="checkbox" className="mt-0.5 h-5 w-5 rounded border-slate-300 text-brand-600 shrink-0" checked={ack}
               onChange={(e) => setAck(e.target.checked)} disabled={busy} data-testid="pp-ack" />
             <span className="text-sm">
               <span className="font-medium text-slate-900">Everyone must accept it</span>
@@ -346,7 +313,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
           </fieldset>
           <FormError text={error} testid="pp-error" />
         </div>
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-100">
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-4 pt-4 border-t border-slate-100">
           <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose} disabled={busy}>Cancel</button>
           <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="pp-save">
             {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
@@ -354,7 +321,7 @@ function PublishDialog({ policy, onClose, onPublished }) {
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }
 
@@ -561,14 +528,16 @@ export default function HRPolicies() {
     onError:   (e) => toast.error(errorText(e, 'Could not delete the policy')),
   })
 
-  const confirmDelete = (p) => {
-    if (window.confirm(`Delete "${p.policy_name}"? If people have accepted it, it is switched off and kept instead.`)) deleteMutation.mutate(p.id)
+  const [ask, askDialog] = useConfirm()
+  const confirmDelete = async (p) => {
+    if (await ask({ title: 'Delete Policy?', text: `Delete "${p.policy_name}"? If people have accepted it, it is switched off and kept instead.`, confirmLabel: 'Delete', danger: true })) deleteMutation.mutate(p.id)
   }
 
   if (isLoading) return <LoadingSpinner />
 
   return (
     <div className="space-y-5">
+      {askDialog}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title flex items-center gap-2">
@@ -594,12 +563,12 @@ export default function HRPolicies() {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-auto">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search policies..."
-            className="pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 w-full sm:w-56"
+            className="ps-9 pe-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 w-full sm:w-56"
             aria-label="Search policies"
           />
         </div>

@@ -37,7 +37,7 @@ from app.models.system_user import SystemUser
 from app.core.versioning import version_of
 from app.routers.locations import PunchFields
 from app.routers.org import COUNTRIES, EntityIn, EntityUpdate, change_entity, make_entity
-from app.services import company_kind, office_mode, password_links, system_root
+from app.services import company_kind, company_profile, office_mode, password_links, system_root
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/system", tags=["System root"])
@@ -171,7 +171,9 @@ def _company_view(db: Session, e: LegalEntity) -> dict:
             "pay_mode": office_mode.pay_mode_of(e), "go_live": office_mode.go_live_iso(e),
             "needs_check_pay": office_mode.needs_check_pay_of(e),
             "kind": company_kind.kind_of(e), "modules_off": company_kind.off_of(e),
-            "factories": factories, "admins": admins}
+            "factories": factories, "admins": admins,
+            "setup_done": (e.rules or {}).get("setup_done"),                        # 53
+            "profile_preset": ((e.rules or {}).get("profile") or {}).get("preset")}
 
 
 @router.get("/countries")
@@ -185,6 +187,48 @@ def root_countries(_: SystemUser = Depends(Root)):
 def root_company_kinds(_: SystemUser = Depends(Root)):
     """50 E: the kinds of company, the modules and each kind's preset (modules off) and pay mode."""
     return company_kind.catalog()
+
+
+# ─────────────────────────────────────────────────────────────── 53: the setup checklist
+
+class ProfileIn(BaseModel):
+    profile: dict = Field(default_factory=dict)
+    on: list[str] = Field(default_factory=list, max_length=60)
+    off: list[str] = Field(default_factory=list, max_length=60)
+
+
+def _company(db: Session, company_id: int) -> LegalEntity:
+    e = db.get(LegalEntity, company_id)
+    if e is None:
+        raise HTTPException(404, "Company not found")
+    return e
+
+
+@router.get("/profile-catalog")
+def root_profile_catalog(_: SystemUser = Depends(Root)):
+    return company_profile.catalog()
+
+
+@router.post("/companies/{company_id}/profile/preview")
+def root_profile_preview(company_id: int, payload: ProfileIn, db: Session = Depends(get_db),
+                         _: SystemUser = Depends(Root)):
+    e = _company(db, company_id)
+    return company_profile.preview(payload.profile, e.country, payload.on, payload.off)
+
+
+@router.get("/companies/{company_id}/profile")
+def root_profile(company_id: int, db: Session = Depends(get_db), _: SystemUser = Depends(Root)):
+    return company_profile.view(_company(db, company_id))
+
+
+@router.put("/companies/{company_id}/profile")
+def root_set_profile(company_id: int, payload: ProfileIn, request: Request, db: Session = Depends(get_db),
+                     root: SystemUser = Depends(Root)):
+    e = _company(db, company_id)
+    change = company_profile.apply(e, payload.profile, payload.on, payload.off)
+    db.commit()
+    _audit(db, root, "company_setup_saved", {"name": e.name, **change}, request, "legal_entity", e.id)
+    return company_profile.view(e)
 
 
 @router.get("/companies")

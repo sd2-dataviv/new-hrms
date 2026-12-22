@@ -11,6 +11,8 @@ import { checkForm, invalidProps } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorCode, errorText } from '../services/errors'
 import { useDebounced } from '../components/EmployeePick'
+import { useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 
 const local = (d) => d.toLocaleDateString('en-CA')
 const prettyDay = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
@@ -155,6 +157,7 @@ function SignOff() {
   const waiting = toSign.reduce((n, r) => n + r.pending_corrections, 0)
 
   const done = (msg) => { toast.success(msg); setPicked({}); qc.invalidateQueries({ queryKey: ['timesheets'] }) }
+  const [ask, dialog] = useConfirm()
   const sign = useMutation({
     mutationFn: (confirmPending) => api.post('/api/timesheets/sign', { year, month, employee_ids: toSign.map((r) => r.employee_id),
       confirm_pending: Boolean(confirmPending) }).then((r) => r.data),
@@ -162,15 +165,18 @@ function SignOff() {
       done(`Signed off ${d.signed} timesheet${d.signed === 1 ? '' : 's'}`)
       if (d.skipped?.length) toast.error(`Not signed: ${d.skipped.map((s) => `${s.name || 'Someone'} (${s.reason})`).join('; ')}`, { duration: 8000 })
     },
-    onError: (e) => {
+    onError: async (e) => {
       // corrections arrived since the list loaded: ask, then sign anyway
-      if (errorCode(e) === 'pending_corrections' && window.confirm(errorText(e))) { sign.mutate(true); return }
+      if (errorCode(e) === 'pending_corrections' && await ask({ title: 'Sign Off Anyway?', text: errorText(e), confirmLabel: 'Sign Off Anyway' })) { sign.mutate(true); return }
       toast.error(errorText(e, 'Could not sign off the timesheets'))
     },
   })
-  const signOff = () => {
-    if (waiting > 0 && !window.confirm(`${waiting} correction request(s) are still waiting for the selected people. `
-      + 'Sign off anyway? They can be approved only after the month is reopened.')) return
+  const signOff = async () => {
+    if (waiting > 0 && !(await ask({
+      title: 'Sign Off Anyway?', confirmLabel: 'Sign Off Anyway',
+      text: `${waiting} correction request(s) are still waiting for the selected people. `
+        + 'Sign off anyway? They can be approved only after the month is reopened.',
+    }))) return
     sign.mutate(waiting > 0)
   }
   const reopen = useMutation({
@@ -183,13 +189,14 @@ function SignOff() {
       toast.error(errorText(e, 'Could not reopen the timesheets'))
     },
   })
-  const reopenNow = () => {
+  const reopenNow = async () => {
     if (reason.trim().length < 5) {
       setReasonErr('Say briefly why the month is reopened')
       document.getElementById('ts-reason')?.focus()
       return
     }
-    if (window.confirm(`Reopen ${toReopen.length} timesheet${toReopen.length === 1 ? '' : 's'}? Their days can be changed again until signed off.`)) reopen.mutate()
+    if (await ask({ title: 'Reopen the Timesheets?', confirmLabel: 'Reopen',
+      text: `Reopen ${toReopen.length} timesheet${toReopen.length === 1 ? '' : 's'}? Their days can be changed again until signed off.` })) reopen.mutate()
   }
   const allSignable = rows.filter((r) => !r.signed && r.can_sign)
 
@@ -250,13 +257,13 @@ function SignOff() {
           <table className="w-full min-w-full text-sm">
             <thead className="table-head">
               <tr>
-                <th className="px-3 py-2 text-left">
+                <th className="px-3 py-2 text-start">
                   <input type="checkbox" aria-label="Select everyone not yet signed off"
                     checked={allSignable.length > 0 && allSignable.every((r) => picked[r.employee_id])}
                     onChange={(e) => setPicked(e.target.checked ? Object.fromEntries(allSignable.map((r) => [r.employee_id, true])) : {})} />
                 </th>
                 {['Employee', 'Present', 'Late', 'Half', 'Absent', 'Leave', 'Overtime', 'Corrections', 'Exceptions', 'Status'].map((h) => (
-                  <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>
+                  <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -300,6 +307,7 @@ function SignOff() {
           )}
         </div>
       )}
+      {dialog}
     </div>
   )
 }
@@ -445,15 +453,7 @@ export default function Timesheets() {
           {user?.role === 'admin' ? 'Everyone' : 'Your direct reports'}: correction requests, monthly sign-off and attendance exceptions.
         </p>
       </div>
-      <div role="tablist" className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap">
-        {TABS.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`flex shrink-0 items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${
-              tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Timesheets" value={tab} onChange={setTab} tabs={TABS.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
       <Body />
     </div>
   )

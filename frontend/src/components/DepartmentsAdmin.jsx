@@ -9,6 +9,7 @@ import EmptyState from './EmptyState'
 import { errorText, fieldErrors } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { FormError } from './expenseCommon'
+import { useConfirm } from './hiringCommon'
 
 const RULES = {
   name: { label: 'Name', required: true, max: 100, plain: true },
@@ -116,9 +117,13 @@ export default function DepartmentsAdmin() {
     onError: (e) => toast.error(errorText(e, 'Could not change the department')),
   })
   const all = q.data || []
-  const off = (d) => { if (window.confirm(`Switch off ${d.name}? It stays in past records; it can be switched on again.`)) toggle.mutate(d) }
+  const [ask, askDialog] = useConfirm()
+  const off = async (d) => {
+    if (await ask({ title: 'Switch Off Department?', text: `Switch off ${d.name}? It stays in past records; it can be switched on again.`, confirmLabel: 'Switch Off', danger: true })) toggle.mutate(d)
+  }
   return (
     <div className="space-y-4" data-testid="departments-admin">
+      {askDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold text-slate-800">Departments</h2>
@@ -142,12 +147,12 @@ export default function DepartmentsAdmin() {
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm" data-testid="dept-table">
-            <thead className="bg-slate-50 text-left text-slate-600">
+            <thead className="bg-slate-50 text-start text-slate-600">
               <tr>
                 <th className="px-3 py-2 font-medium">Name</th>
                 <th className="px-3 py-2 font-medium">Code</th>
                 <th className="px-3 py-2 font-medium">Part Of</th>
-                <th className="px-3 py-2 font-medium text-right">People</th>
+                <th className="px-3 py-2 font-medium text-end">People</th>
                 <th className="px-3 py-2 font-medium">Status</th>
                 <th className="px-3 py-2 font-medium"><span className="sr-only">Actions</span></th>
               </tr>
@@ -158,7 +163,7 @@ export default function DepartmentsAdmin() {
                   <td className="px-3 py-2 font-medium [overflow-wrap:anywhere]">{d.name}</td>
                   <td className="px-3 py-2">{d.code || '—'}</td>
                   <td className="px-3 py-2">{d.parent_name || '—'}</td>
-                  <td className="px-3 py-2 text-right">{d.headcount}</td>
+                  <td className="px-3 py-2 text-end">{d.headcount}</td>
                   <td className="px-3 py-2">{d.is_active ? 'Active' : 'Switched Off'}</td>
                   <td className="px-3 py-2">
                     <div className="flex justify-end gap-2 whitespace-nowrap">

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, XCircle, Clock3, AlertTriangle, Loader2, Users, Thermometer, Coffee, Palmtree, Gift, Timer, House } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -19,7 +19,8 @@ import { withSavedCopy } from '../services/savedCopy'
 import EmployeePick, { usePick } from '../components/EmployeePick'
 import LeaveTypesAdmin from '../components/LeaveTypesAdmin'
 import LeaveRegister from '../components/LeaveRegister'
-import { showInStrip } from '../components/PageScroll'
+import Tabs from '../components/Tabs'
+import { useConfirm } from '../components/hiringCommon'
 import { eligibilityText, leaveRulesText, leaveTypeName, paySplitText, useLeaveTypeNames, useLeaveTypes } from '../services/leaveTypes'
 
 const LEAVE_COLORS = {
@@ -103,10 +104,11 @@ export function BalanceCards({ employeeId }) {
             </div>
             <div className="flex items-end justify-between gap-2 mb-3">
               <span className="text-2xl font-semibold text-slate-900 tabular-nums">{b.remaining_days}</span>
-              <span className="text-sm text-slate-500">{t('lv.of_days', { n: b.total_days })}</span>
+              <span className="text-sm text-slate-500">{t('dash.days_left', { total: b.total_days })}</span>
             </div>
-            <div className="w-full bg-slate-100 rounded-full h-1.5 mb-2">
-              <div className={`${c.bar} h-1.5 rounded-full`} style={{ width: `${pct}%` }} />
+            {/* UI-013: days left, in the one accent colour (red is kept for warnings) */}
+            <div className="w-full bg-slate-100 rounded-full h-1.5 mb-2" aria-hidden="true">
+              <div className="bg-brand-500 h-1.5 rounded-full" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
             </div>
             <div className="flex justify-between gap-2 text-xs text-slate-500 mt-1">
               <span>{t('lv.used', { n: b.used_days })}{b.carried_days > 0 ? t('lv.carried', { n: b.carried_days }) : ''}</span>
@@ -416,6 +418,7 @@ export function HistoryTable({ employeeId, onRequest }) {
   const { user } = useAuth()
   const qc = useQueryClient()
   const showHijri = useHijri()
+  const [ask, confirmBox] = useConfirm()
   const { data: requests = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['leave-history', employeeId],
     queryFn: () => api.get(`/api/leaves/history/${employeeId}`).then((r) => r.data),
@@ -484,7 +487,10 @@ export function HistoryTable({ employeeId, onRequest }) {
                 {canCancel(r) && (
                   <button type="button" className="inline-flex items-center min-h-10 sm:min-h-0 text-xs font-medium text-red-700 hover:underline whitespace-nowrap disabled:opacity-50"
                     disabled={cancel.isPending} data-testid={`leave-cancel-${r.id}`}
-                    onClick={() => { if (window.confirm(t('lv.cancel_confirm'))) cancel.mutate(r.id) }}>
+                    onClick={async () => {
+                      const label = r.status === 'approved' ? t('lv.cancel_leave') : t('lv.withdraw')
+                      if (await ask({ title: `${label}?`, text: t('lv.cancel_confirm'), confirmLabel: label, cancelLabel: t('common.close'), danger: true })) cancel.mutate(r.id)
+                    }}>
                     {r.status === 'approved' ? t('lv.cancel_leave') : t('lv.withdraw')}
                   </button>
                 )}
@@ -501,6 +507,7 @@ export function HistoryTable({ employeeId, onRequest }) {
           )}
         </tbody>
       </table>
+      {confirmBox}
     </div>
   )
 }
@@ -778,39 +785,19 @@ export default function Leaves() {
   const asked = params.get('tab')
   const tab = tabs.includes(asked) ? asked : (canApprove ? 'pending' : 'balance')
   const setTab = (id) => { const n = new URLSearchParams(params); n.set('tab', id); setParams(n) }
-  const strip = useRef(null)
-  useEffect(() => {          // a phone: keep the open tab in sight in the scrolling strip (the page stays put)
-    showInStrip(strip.current, strip.current?.querySelector('[aria-pressed="true"]'))
-  }, [tab])
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="page-title flex items-center gap-2">
           <CalendarDays size={24} className="text-brand-600" />
-          {t('lv.title')}
+          {t('nav.leaves')}
         </h1>
         <p className="page-subtitle">{t('lv.subtitle')}</p>
       </div>
 
-      {/* Tabs: a white pill on a slate-100 track, as the menu's space switch */}
-      <div ref={strip} className="flex gap-1 bg-slate-100 p-1 rounded-xl w-fit max-w-full overflow-x-auto whitespace-nowrap scroll-thin">
-        {tabs.map((id) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            aria-pressed={tab === id}
-            data-testid={`leave-tab-${id}`}
-            className={`shrink-0 min-h-10 px-3 sm:px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-              tab === id
-                ? 'bg-white text-brand-700 shadow-sm ring-1 ring-slate-900/5'
-                : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
-            }`}
-          >
-            {t(`lv.tab.${id}`)}
-          </button>
-        ))}
-      </div>
+      <Tabs label={t('nav.leaves')} value={tab} onChange={setTab}
+        tabs={tabs.map((id) => ({ id, label: t(`lv.tab.${id}`), testid: `leave-tab-${id}` }))} />
 
       {/* Content */}
       {tab === 'pending' && canApprove && (

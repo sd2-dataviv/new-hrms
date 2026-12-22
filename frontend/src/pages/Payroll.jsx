@@ -17,6 +17,7 @@ import { IndianRupee, Wallet, Calculator, Loader2, Info, AlertTriangle } from 'l
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
+import Tabs from '../components/Tabs'
 import { useAuth } from '../context/AuthContext'
 
 import { money } from '../services/money'
@@ -93,7 +94,7 @@ export default function Payroll() {
 
 
   return (
-    <div className={`space-y-6 ${tab === 'one' ? 'max-w-3xl' : 'max-w-6xl'}`}>
+    <div className={`space-y-6 ${tab === 'one' && !canCompute ? 'max-w-3xl' : 'max-w-6xl'}`}>
       <div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="page-title">
@@ -111,12 +112,9 @@ export default function Payroll() {
       {!canCompute && <MyPayslips />}
       {!canCompute && <MySalaryAdvance />}
       {canCompute && (
-        <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
-          {[['one', 'One Employee'], ['run', 'Run Payroll'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']].map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'one' ? {} : { tab: k })}
-              className={`shrink-0 px-4 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>{l}</button>
-          ))}
-        </div>
+        <Tabs label="Payroll" value={tab} onChange={(k) => setParams(k === 'one' ? {} : { tab: k })}
+          tabs={[['one', 'One Employee'], ['run', 'Run Payroll'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']]
+            .map(([id, label]) => ({ id, label, testid: `payroll-tab-${id}` }))} />
       )}
       {tab === 'run' && <PayrollRun />}
       {tab === 'inputs' && <MonthlyInputs onOpenPerson={openPerson} />}
@@ -127,6 +125,9 @@ export default function Payroll() {
       {tab === 'payouts' && <Payouts />}
       {tab === 'payees' && <Payees />}
 
+      {/* UI-027: the one-person form stays narrow; the tab row above uses the page width */}
+      {canCompute && tab === 'one' && (
+      <div className="max-w-3xl space-y-6">
       {/* Same fix as Documents: the whole Compute panel is gated, not just the
           employee picker. An employee could previously fill in the form and
           press Compute Payroll, only to be refused by the server. */}
@@ -234,10 +235,10 @@ export default function Payroll() {
             {(showHijri || result.hijri) && <span className="text-xs font-normal text-slate-500" data-testid="payroll-hijri">({hijri(`${result.year}-${String(result.month).padStart(2, '0')}-01`)} – {hijri(`${result.year}-${String(result.month).padStart(2, '0')}-${String(result.days_in_month || 28).padStart(2, '0')}`)})</span>}
           </h2>
           {result.employee_name && (
-            <p className="text-sm text-slate-500 mb-5 ml-7 min-w-0 [overflow-wrap:anywhere]">
+            <p className="text-sm text-slate-500 mb-5 ms-7 min-w-0 [overflow-wrap:anywhere]">
               {result.employee_name}
               {result.employee_email && <span className="text-slate-400"> · {result.employee_email}</span>}
-              {result.status && <span data-testid="payroll-status" className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${result.status === 'final' ? 'bg-blue-50 text-blue-700 ring-blue-600/15' : 'bg-slate-100 text-slate-700 ring-slate-500/15'}`}>{result.status === 'final' ? 'Final' : 'Draft: finalise it on Run Payroll'}</span>}
+              {result.status && <span data-testid="payroll-status" className={`ms-2 inline-block px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${result.status === 'final' ? 'bg-blue-50 text-blue-700 ring-blue-600/15' : 'bg-slate-100 text-slate-700 ring-slate-500/15'}`}>{result.status === 'final' ? 'Final' : 'Draft: finalise it on Run Payroll'}</span>}
             </p>
           )}
           {(result.is_contractor || (result.pay_basis && result.pay_basis !== 'monthly')) && (
@@ -399,6 +400,8 @@ export default function Payroll() {
             <span className="text-2xl font-semibold text-brand-600 tabular-nums">{fmt(result.net_salary)}</span>
           </div>
         </div>
+      )}
+      </div>
       )}
     </div>
   )

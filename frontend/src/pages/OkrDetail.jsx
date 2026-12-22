@@ -11,6 +11,7 @@ import LoadError from '../components/LoadError'
 import { FieldError, errProps, ProgressBar, fmtDay } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
+import { useConfirm } from '../components/hiringCommon'
 import { checkField } from '../services/validate'
 import {
   LevelBadge, ConfidenceBadge, ObjectiveStatus, ObjectiveCard, CONFIDENCE, CONFIDENCE_ORDER, LEVELS, alignOptions,
@@ -202,6 +203,7 @@ function KrRow({ o, k }) {
     onSuccess: (r) => { toast.success(r.deleted ? 'Key result removed' : 'Key result cancelled; its history stays'); refresh() },
     onError: (e) => toast.error(splitErrors(e, [], 'Could not remove it').toast),
   })
+  const [ask, dialog] = useConfirm()
   if (editing) return <li><KrForm o={o} kr={k} onDone={() => setEditing(false)} /></li>
   const cancelled = k.status === 'cancelled'
   return (
@@ -216,7 +218,7 @@ function KrRow({ o, k }) {
               <Pencil size={14} aria-hidden="true" />
             </button>
             <button type="button" className="btn-secondary min-h-11 min-w-11 sm:min-h-0 justify-center text-red-700" disabled={remove.isPending}
-              onClick={() => { if (window.confirm(`Remove “${k.title}”?`)) remove.mutate() }} aria-label={`Remove ${k.title}`} data-testid={`okr-kr-remove-${k.id}`}>
+              onClick={async () => { if (await ask({ title: 'Remove Key Result?', text: `Remove “${k.title}”?`, confirmLabel: 'Remove', danger: true })) remove.mutate() }} aria-label={`Remove ${k.title}`} data-testid={`okr-kr-remove-${k.id}`}>
               {remove.isPending ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />}
             </button>
           </span>
@@ -228,6 +230,7 @@ function KrRow({ o, k }) {
         {k.lower_is_better ? ` · lower is better, from ${fmtNum(k.start_value)}` : ''}
         {' · '}weight {fmtNum(k.weight)}{k.due_date ? ` · due ${fmtDay(k.due_date)}` : ''}{k.is_overdue ? ' · overdue' : ''}
       </p>
+      {dialog}
     </li>
   )
 }
@@ -314,6 +317,7 @@ export default function OkrDetail() {
     onSuccess: () => { toast.success('Objective removed'); refresh(); navigate('/okrs') },
     onError: (e) => toast.error(splitErrors(e, [], 'Could not remove it').toast),
   })
+  const [ask, dialog] = useConfirm()
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the objective" testId="okr-detail-error" />
   const o = q.data
@@ -361,7 +365,7 @@ export default function OkrDetail() {
             )}
             {o.can_edit && o.status === 'active' && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={setStatus.isPending} data-testid="okr-close"
-                onClick={() => { if (window.confirm('Close this objective? No more check-ins.')) setStatus.mutate('closed') }}>
+                onClick={async () => { if (await ask({ title: 'Close the Objective?', text: 'Close this objective? No more check-ins.', confirmLabel: 'Close' })) setStatus.mutate('closed') }}>
                 <Lock size={14} aria-hidden="true" /> Close
               </button>
             )}
@@ -372,7 +376,7 @@ export default function OkrDetail() {
             )}
             {o.can_edit && (o.status === 'draft' || !o.checkins.length) && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0 text-red-700" disabled={remove.isPending} data-testid="okr-delete"
-                onClick={() => { if (window.confirm('Remove this objective and its key results?')) remove.mutate() }}>
+                onClick={async () => { if (await ask({ title: 'Remove the Objective?', text: 'Remove this objective and its key results?', confirmLabel: 'Remove', danger: true })) remove.mutate() }}>
                 <Trash2 size={14} aria-hidden="true" /> Remove
               </button>
             )}
@@ -427,6 +431,7 @@ export default function OkrDetail() {
           <ul className="space-y-3" data-testid="okr-children">{o.children.map((c) => <ObjectiveCard key={c.id} o={c} />)}</ul>
         </section>
       )}
+      {dialog}
     </div>
   )
 }

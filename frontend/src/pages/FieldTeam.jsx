@@ -13,6 +13,7 @@ import { splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { downloadFile } from '../components/taxCommon'
 import { FieldMap } from '../components/fieldCommon'
+import Tabs from '../components/Tabs'
 
 // a UTC time as this browser's calendar day (YYYY-MM-DD), not UTC's
 const localDay = (utc) => (utc ? new Date(utc).toLocaleDateString('en-CA') : '')
@@ -669,14 +670,8 @@ export default function FieldTeam() {
         </div>
         <Link to="/field" className="btn-secondary min-h-11 sm:min-h-0"><MapPinned size={15} aria-hidden="true" /> My Field Visits</Link>
       </div>
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Field staff">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`field-tab-${key}`} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Field Staff" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `field-tab-${key}` }))} />
       {tab === 'live' && <Live onOpen={openDay} />}
       {tab === 'alerts' && <Alerts people={data.people} />}
       {tab === 'seen' && <LastSeen data={data} onRefresh={() => q.refetch()} refreshing={q.isFetching} onOpen={openDay} />}

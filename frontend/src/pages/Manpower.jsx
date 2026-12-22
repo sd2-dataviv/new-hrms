@@ -14,7 +14,8 @@ import { FormError, blobError, splitErrors, problemMessages } from '../component
 import { checkField, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
 import { FieldError } from '../components/journeyCommon'
 import { fmtDay } from '../components/journeyCommon'
-import { Badge, Empty, money } from '../components/hiringCommon'
+import { Badge, Empty, money, useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 import EmptyState from '../components/EmptyState'
 import { cssColor } from '../services/themeColors'
 
@@ -213,6 +214,7 @@ function ApprovalPanel({ plan, hr, onChanged, onVersion }) {
     onError: (e) => toast.error(errorText(e, 'Could not do that')),
   })
   const busy = act.isPending
+  const [ask, dialog] = useConfirm()
   return (
     <div className="card p-4 space-y-3" data-testid="mp-approval">
       <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +222,7 @@ function ApprovalPanel({ plan, hr, onChanged, onVersion }) {
         {plan.waiting_for && <span className="text-sm text-slate-600">waiting for <b>{plan.waiting_for}</b></span>}
         <span className="me-auto" />
         {hr && plan.status === 'draft' && <button type="button" className="btn-primary text-sm" disabled={busy || !plan.lines?.length} onClick={() => act.mutate('submit')} data-testid="mp-submit"><Send size={15} /> Send for Approval</button>}
-        {hr && plan.status === 'draft' && <button type="button" className="btn-secondary text-sm text-red-700" disabled={busy} onClick={() => { if (window.confirm('Delete this draft?')) act.mutate('delete') }} aria-label="Delete the draft"><Trash2 size={15} /></button>}
+        {hr && plan.status === 'draft' && <button type="button" className="btn-secondary text-sm text-red-700" disabled={busy} onClick={async () => { if (await ask({ title: 'Delete the Draft?', text: 'Delete this draft?', confirmLabel: 'Delete', danger: true })) act.mutate('delete') }} aria-label="Delete the draft"><Trash2 size={15} /></button>}
         {hr && plan.status === 'submitted' && <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={() => act.mutate('recall')} data-testid="mp-recall"><Undo2 size={15} /> Take Back</button>}
         {plan.can_decide && <>
           <button type="button" className="btn-primary text-sm" onClick={() => setDeciding('approve')} data-testid="mp-approve"><Check size={15} /> Approve</button>
@@ -245,6 +247,7 @@ function ApprovalPanel({ plan, hr, onChanged, onVersion }) {
         </details>
       )}
       {deciding && <DecideDialog plan={plan} approve={deciding === 'approve'} onClose={() => setDeciding(null)} onDone={() => onChanged(false)} />}
+      {dialog}
     </div>
   )
 }
@@ -423,12 +426,8 @@ function PlanView({ planId, look, hr, onChanged, onVersion }) {
         {plan.parent_id ? ' · changed from an earlier version' : ''}{plan.approved_at ? ` · approved ${fmtDay(plan.approved_at)} by ${plan.approved_by_name}` : ''}</div>
       <ApprovalPanel plan={plan} hr={hr} onChanged={refresh} onVersion={(id) => { qc.invalidateQueries({ queryKey: ['manpower'] }); onVersion?.(id) }} />
       {hr && (
-        <div role="tablist" className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap">
-          {[['plan', 'Plan'], ['vs', 'Plan vs Actual']].map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`mp-tab-${k}`}
-              className={`px-3 py-2 text-sm -mb-px border-b-2 ${tab === k ? 'border-brand-600 text-brand-700 font-medium' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>
-          ))}
-        </div>
+        <Tabs label="Plan" value={tab} onChange={setTab}
+          tabs={[['plan', 'Plan'], ['vs', 'Plan vs Actual']].map(([k, l]) => ({ id: k, label: l, testid: `mp-tab-${k}` }))} />
       )}
       {tab === 'plan' || !hr ? <PlanGrid plan={plan} look={hr ? look : null} onSaved={() => refresh(false)} /> : <VsActual plan={plan} />}
     </div>

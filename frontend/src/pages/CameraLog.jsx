@@ -117,7 +117,7 @@ export default function CameraLog() {
           ) : (
             <div className="card overflow-x-auto">
               <table className="w-full min-w-full text-sm">
-                <thead className="text-left text-xs text-slate-500 border-b border-slate-200">
+                <thead className="text-start text-xs text-slate-500 border-b border-slate-200">
                   <tr>
                     <th className="px-3 py-2 w-6" />
                     <th className="px-3 py-2">Employee</th>

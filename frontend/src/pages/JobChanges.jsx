@@ -15,6 +15,7 @@ import {
   KIND_LABELS, KIND_ORDER, KIND_FIELDS, FIELD_LABELS, BASIS_UNIT, payField, KindChip, ChangeStatus, ChangeLines, Warnings,
   fmtPay, fmtCompa, useJobOptions, useJobRefresh, focusFirst,
 } from '../components/jobCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 15 D: job changes. HR and managers propose (a manager for their direct reports); HR approves.
  * A change dated today or earlier applies at once, a later one on its day. A promotion or a pay change
@@ -355,15 +356,8 @@ export default function JobChanges() {
             if (forEmployee || (r && tab !== 'pending')) setParams({}, { replace: true })
           }} />
       ))}
-      <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist" aria-label="Job changes">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`jc-tab-${key}`}
-            onClick={() => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
-            className={`px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Job Changes" value={tab} onChange={(key) => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
+        tabs={TABS.map(([key, label]) => ({ id: key, label, testid: `jc-tab-${key}` }))} />
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the job changes" testId="jc-load-error" />
       ) : !rows.length ? (

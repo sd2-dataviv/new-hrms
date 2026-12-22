@@ -163,7 +163,8 @@ export default function MyDashboard() {
   const { employee, attendance, leave, period, pending_leave_requests } = summary
   // "YYYY-MM" -> month name in the current language
   const monthLabel = (ym, month = 'short') => fmtDate(`${ym}-01`, { month, year: 'numeric' })
-  const leaveName = (code) => { const k = `dash.lt.${code}`; const s = t(k); return s === k ? leaveTypeName(t, lang, typeNames[code], code) : s }
+  // UI-013: the same name as on the Leaves page
+  const leaveName = (code) => leaveTypeName(t, lang, typeNames[code], code)
 
   return (
     <div className="space-y-6">
@@ -262,10 +263,11 @@ export default function MyDashboard() {
                   {b.remaining}
                   <span className="text-sm font-normal text-slate-500"> {t('dash.days_left', { total: b.total })}</span>
                 </p>
-                <div className="mt-2.5 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                {/* UI-013: the bar is the days left, as on the Leaves page */}
+                <div className="mt-2.5 h-1.5 bg-slate-100 rounded-full overflow-hidden" aria-hidden="true">
                   <div
-                    className="h-full rounded-full bg-brand-600"
-                    style={{ width: `${b.total ? (b.used / b.total) * 100 : 0}%` }}
+                    className="h-full rounded-full bg-brand-500"
+                    style={{ width: `${b.total ? Math.min(100, Math.max(0, (b.remaining / b.total) * 100)) : 0}%` }}
                   />
                 </div>
               </div>

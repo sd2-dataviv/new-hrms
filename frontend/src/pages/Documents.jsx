@@ -282,7 +282,7 @@ export default function Documents() {
               <button key={value} type="button"
                 aria-pressed={form.document_type === value}
                 onClick={() => { setForm({ ...form, document_type: value }); setErrors({}); setFormErr('') }}
-                className={`border rounded-lg px-3 py-2 text-sm font-medium transition-colors text-left ${
+                className={`border rounded-lg px-3 py-2 text-sm font-medium transition-colors text-start ${
                   form.document_type === value
                     ? 'border-brand-500 bg-brand-50 text-brand-700'
                     : 'border-slate-300 text-slate-600 hover:border-slate-400'

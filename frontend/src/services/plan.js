@@ -16,6 +16,22 @@ export const MODULE_PATHS = {
   hiring: ['/hiring', '/jobs', '/my-interviews'],
   learning: ['/learning'],
   ai: ['/llm-query', '/reviews', '/ai-insights', '/agents'],
+  // 53: the rest a company can do without (the root's setup checklist)
+  expenses: ['/expenses'],
+  performance: ['/performance', '/reviews', '/awards'],
+  surveys: ['/surveys'],
+  helpdesk: ['/helpdesk'],
+  assets: ['/asset-register', '/my-assets'],
+  relations: ['/employment-relations', '/my-cases'],
+  shifts: ['/shifts'],
+  feed: ['/feed'],
+  journeys: ['/journeys'],
+  probation: ['/probation'],
+  benefits: ['/benefits'],
+  tax_in: ['/tax/admin', '/tax'],
+  insights: ['/analytics', '/attrition', '/team-efficiency', '/salary-benchmarks'],
+  esign: ['/agreements'],
+  orgchart: ['/org-chart'],
 }
 
 // 50 E: the only copy of these names here (HR can't read /api/system)
@@ -23,7 +39,11 @@ export const KIND_LABELS = { factory: 'Factory', office: 'Office', it: 'IT & Sof
 export const MODULE_LABELS = {
   factory: 'Factory Floor', cameras: 'Face & CCTV Attendance', contract: 'Contract Labour', manpower: 'Manpower Plan',
   gate: 'Gate & Visitors', field: 'Field Staff', timesheets: 'Project Timesheets', goals: 'Goals & Check-ins',
-  interns: 'Interns', hiring: 'Hiring', learning: 'Learning', ai: 'AI',
+  interns: 'Interns', hiring: 'Hiring', learning: 'Learning', ai: 'AI', payroll: 'Payroll', expenses: 'Expenses',
+  performance: 'Performance Reviews', surveys: 'Surveys', helpdesk: 'Helpdesk', assets: 'Assets',
+  relations: 'Employee Relations', shifts: 'Shifts', feed: 'Company Feed', journeys: 'Onboarding Journeys',
+  probation: 'Probation', benefits: 'Benefits', tax_in: 'India Income Tax', insights: 'Analytics',
+  esign: 'Agreements & E-sign', orgchart: 'Org Chart',
 }
 
 // {cloud: false} when standalone; company_off: the modules off in the person's company

@@ -66,11 +66,12 @@ test('1:1: a past day is refused before sending; a finished 1:1 keeps its points
   expect(puts).toHaveLength(0)
   await page.getByTestId('o3-move-form').getByRole('button', { name: 'Back' }).click()
 
-  const ask = confirms(page)
   const deletes = watch(page, 'DELETE', /\/api\/one-on-ones\/items\//)
   await page.getByTestId(`o3-remove-${item.id}`).click()
-  expect(ask.seen.at(-1)).toContain('Remove')
-  expect(deletes).toHaveLength(0)                                   // dismissed: nothing removed
+  await expect(page.getByTestId('confirm-dialog')).toContainText('Remove')
+  await page.getByTestId('confirm-dialog-cancel').click()
+  await expect(page.getByTestId('confirm-dialog')).toBeHidden()
+  expect(deletes).toHaveLength(0)                                   // cancelled: nothing removed
   await carol.post(`/api/one-on-ones/${o.id}/complete`)
   await page.reload()
   await expect(page.getByTestId(`o3-item-${item.id}`)).toBeVisible()
@@ -97,10 +98,9 @@ test('HR policies: deleting a policy people accepted says it was switched off an
   await page.route((url) => new URL(url).pathname === `/api/hr-policies/${p.id}`, (r) => (r.request().method() === 'DELETE'
     ? r.fulfill(json({ archived: true, acceptances: 2 })) : r.continue()))
   await loginAs('admin', '/hr-policies')
-  const ask = confirms(page)
-  ask.answer = 'accept'
   await page.getByRole('button', { name: `Delete ${name}` }).click()
-  expect(ask.seen.at(-1)).toContain('switched off and kept')
+  await expect(page.getByTestId('confirm-dialog')).toContainText('switched off and kept')
+  await page.getByTestId('confirm-dialog-ok').click()
   await expect(page.getByText('Switched off and kept: 2 acceptances on record')).toBeVisible()
   await admin.delete(`/api/hr-policies/${p.id}`)
 })

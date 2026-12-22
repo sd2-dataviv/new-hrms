@@ -129,7 +129,7 @@ export default function Reviews() {
                     }`}
                   >
                     {p}
-                    <span className="hidden sm:inline ml-1 opacity-90 font-normal">({PERIOD_LABELS[p]})</span>
+                    <span className="hidden sm:inline ms-1 opacity-90 font-normal">({PERIOD_LABELS[p]})</span>
                   </button>
                 ))}
               </div>
@@ -144,7 +144,7 @@ export default function Reviews() {
                   key={value}
                   type="button"
                   onClick={() => setForm({ ...form, tone: value })}
-                  className={`border rounded-xl p-3 text-left transition-colors ${
+                  className={`border rounded-xl p-3 text-start transition-colors ${
                     form.tone === value
                       ? 'border-brand-500 bg-brand-50'
                       : 'border-slate-200 hover:border-slate-300'

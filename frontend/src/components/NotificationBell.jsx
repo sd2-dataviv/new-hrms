@@ -107,13 +107,15 @@ export default function NotificationBell() {
   return (
     <div className="relative" ref={panelRef}>
       <button
+        type="button"
         onClick={() => setOpen((o) => !o)}
-        className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
+        aria-expanded={open}
+        className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors after:absolute after:-inset-1 after:content-['']"
         aria-label={unread ? t('bell.aria_unread', { n: unread }) : t('bell.aria')}
       >
-        <Bell size={20} />
+        <Bell size={20} aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[11px] font-medium flex items-center justify-center">
+          <span dir="ltr" className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[11px] font-medium flex items-center justify-center">
             {unread > 9 ? '9+' : unread}
           </span>
         )}

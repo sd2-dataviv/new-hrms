@@ -21,6 +21,7 @@ import ProbationPolicies from '../components/ProbationPolicies'
 import InternshipRules from '../components/InternshipRules'
 import DepartmentsAdmin from '../components/DepartmentsAdmin'
 import { KIND_LABELS, MODULE_LABELS } from '../services/plan'
+import Tabs from '../components/Tabs'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // Phase 6 B: the Factories Act and statutory rules of an India entity (all data; confirm with your advisor)
@@ -275,8 +276,8 @@ function Entities({ groupHR, ownIds = [] }) {
       {entities.map((e) => (
         <div key={e.id} className={`card p-4 space-y-2 ${e.is_active ? '' : 'border-dashed bg-slate-50'}`} data-testid={`entity-${e.id}`}>
           <div className="flex flex-wrap items-center gap-3">
-            <p className="font-semibold text-slate-900 flex-1 min-w-0 [overflow-wrap:anywhere]">{e.name}{e.is_default && <span className="ml-2 text-xs text-brand-600">default</span>}
-              {!e.is_active && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
+            <p className="font-semibold text-slate-900 flex-1 min-w-0 [overflow-wrap:anywhere]">{e.name}{e.is_default && <span className="ms-2 text-xs text-brand-600">default</span>}
+              {!e.is_active && <span className="ms-2 px-2 py-0.5 rounded-full text-xs bg-slate-100 text-slate-500">Inactive</span>}
               <span className="block text-xs font-normal text-slate-500">{e.legal_name || ''} · {e.country_name} · {e.currency} · {e.timezone} · weekend {e.weekend_days.map((d) => DAYS[d]).join('–') || 'none'}</span>
               {e.factory && <span className="mt-1 inline-block px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-xs font-medium" data-testid={`factory-${e.id}`}>
                 Factory · overtime ≥ {e.rules.ot_multiplier_min}× · {e.rules.max_daily_hours} h a day, {e.rules.max_weekly_hours} h a week{e.rules.ot_requires_approval ? ' · overtime approved first' : ''}</span>}</p>
@@ -382,7 +383,7 @@ function HRAccess() {
               <div key={e.id} className="space-y-1">
                 <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={editing.picks.has(`e:${e.id}`)} onChange={() => toggle(`e:${e.id}`)} /> {e.name} (all)</label>
                 {e.divisions.map((d) => (
-                  <label key={d.id} className="flex items-center gap-2 text-sm pl-6 text-slate-600">
+                  <label key={d.id} className="flex items-center gap-2 text-sm ps-6 text-slate-600">
                     <input type="checkbox" disabled={editing.picks.has(`e:${e.id}`)} checked={editing.picks.has(`d:${d.id}`)} onChange={() => toggle(`d:${d.id}`)} /> {d.name} only
                   </label>
                 ))}
@@ -446,14 +447,14 @@ function Expiring() {
         : rows.length === 0 ? <div className="card"><EmptyState icon={IdCard} title="Nothing Expiring" text={`No staff document expires within ${days} days. Pick a longer window to look further.`} /></div> : (
         <div className="card overflow-x-auto">
           <table className="min-w-full w-full text-sm" data-testid="expiring-table">
-            <thead className="table-head"><tr>{['Employee', 'Document', 'Number', 'Expires', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Employee', 'Document', 'Number', 'Expires', ''].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((d) => {
                 const [label, tone] = EXPIRY_TONE[d.status] || ['', '']
                 return (
                   <tr key={d.id}>
                     <td className="px-4 py-3 font-medium text-slate-900 max-w-[14rem] truncate" title={d.employee_name}>{d.employee_name}</td>
-                    <td className="px-4 py-3">{d.label}{d.work_authorisation && <span className="ml-1 text-xs text-red-600">(work)</span>}</td>
+                    <td className="px-4 py-3">{d.label}{d.work_authorisation && <span className="ms-1 text-xs text-red-600">(work)</span>}</td>
                     <td className="px-4 py-3 font-mono text-xs">{d.number || '—'}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{d.expiry_date} {d.days_left >= 0 ? `(${d.days_left} days)` : ''}</td>
                     <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${tone}`}>{label}</span></td>
@@ -488,14 +489,8 @@ export default function Organisation() {
         <h1 className="page-title flex items-center gap-2"><Network size={22} className="text-brand-600" /> Organisation</h1>
         <p className="text-sm text-slate-500 mt-0.5">{groupHR ? 'Group HR: all entities.' : `You see: ${scope?.label || '…'}`}</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Organisation" value={tab} onChange={(key) => setTab(key)}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
       {tab === 'entities' && <Entities groupHR={groupHR} ownIds={scope?.own_entity_ids || []} />}
       {tab === 'departments' && isHR && <DepartmentsAdmin />}
       {tab === 'access' && groupHR && <HRAccess />}

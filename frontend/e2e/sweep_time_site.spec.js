@@ -85,7 +85,7 @@ test('timesheets: reopen needs a reason and a yes; sign-off with waiting correct
     rows: [row(990001, 'Sweep Signed', { signed: true, signed_by: 'HR', signed_at: now.toISOString() }),
       row(990002, 'Sweep Waiting', { pending_corrections: 1 })] }))
   const posts = watch(page, 'POST', /^\/api\/timesheets\/(sign|reopen)$/)
-  const ask = confirms(page)
+  const ask = page.getByTestId('confirm-dialog')
   await loginAs('admin', '/timesheets')
   await page.getByRole('tab', { name: 'Sign-off' }).click()
   await page.getByRole('checkbox', { name: 'Select Sweep Signed' }).check()
@@ -94,13 +94,15 @@ test('timesheets: reopen needs a reason and a yes; sign-off with waiting correct
   await expect(page.locator('#ts-reason')).toBeFocused()
   await page.locator('#ts-reason').fill('Late correction')
   await page.getByRole('button', { name: /^Reopen/ }).click()
-  await expect.poll(() => ask.seen.length).toBe(1)
-  expect(ask.seen[0]).toMatch(/Reopen 1 timesheet/)
+  await expect(ask).toContainText(/Reopen 1 timesheet/)
+  await page.getByTestId('confirm-dialog-cancel').click()
+  await expect(ask).toBeHidden()
   await page.getByRole('checkbox', { name: 'Select Sweep Signed' }).uncheck()
   await page.getByRole('checkbox', { name: 'Select Sweep Waiting' }).check()
   await page.getByRole('button', { name: /^Sign Off/ }).click()
-  await expect.poll(() => ask.seen.length).toBe(2)
-  expect(ask.seen[1]).toMatch(/Sign off anyway/)
+  await expect(ask).toContainText(/Sign off anyway/)
+  await page.getByTestId('confirm-dialog-cancel').click()
+  await expect(ask).toBeHidden()
   expect(posts).toEqual([])                                              // both answered No
 })
 
@@ -130,7 +132,6 @@ test('holidays: removing one asks first, and No keeps it', async ({ page, loginA
   }
   expect(made, 'a free day in March next year').toBeTruthy()
   const deletes = watch(page, 'DELETE', /^\/api\/holidays\/\d+$/)
-  const ask = confirms(page)
   try {
     await loginAs('admin', '/attendance')
     await page.getByRole('button', { name: 'Holidays', exact: true }).click()
@@ -138,8 +139,10 @@ test('holidays: removing one asks first, and No keeps it', async ({ page, loginA
     await expect(page.locator('#hol-date')).toBeFocused()
     await dlg.getByRole('button', { name: 'Next year' }).click()
     await dlg.getByRole('button', { name: `Remove ${name}` }).click()
-    await expect.poll(() => ask.seen.length).toBe(1)
-    expect(ask.seen[0]).toContain(`Remove ${name}`)
+    const sure = page.getByTestId('confirm-dialog')
+    await expect(sure).toContainText(`Remove ${name}`)
+    await page.getByTestId('confirm-dialog-cancel').click()
+    await expect(sure).toHaveCount(0)
     expect(deletes).toEqual([])
     await expect(dlg.getByText(name)).toBeVisible()
   } finally {

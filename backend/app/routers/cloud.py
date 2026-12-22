@@ -124,12 +124,22 @@ def cloud_bootstrap(request: Request, body: bytes = Depends(signed), db: Session
 def my_plan(db: Session = Depends(get_db), me: Employee = Depends(get_current_user)):
     from app.services import company_kind
     company_off = company_kind.off_for(db, me)            # 50 E: the companies' own, apart from the plan's
+    own = {"company_off": company_off, **_languages(db, me)}
     p = cloud_plan.plan(db)
     if not p:
-        return {"cloud": False, "company_off": company_off}
+        return {"cloud": False, **own}
     return {"cloud": True, "plan": p.get("plan"), "label": p.get("label"), "state": p.get("state"),
             "notice": p.get("notice"), "max_employees": p.get("max_employees"),
-            "modules_off": cloud_plan.modules_off(p), "trial_ends": p.get("trial_ends"), "company_off": company_off}
+            "modules_off": cloud_plan.modules_off(p), "trial_ends": p.get("trial_ends"), **own}
+
+
+def _languages(db: Session, me: Employee) -> dict:
+    """53: the languages the person's company offers ({} = all). HR sees every language."""
+    if me.role == "admin":
+        return {}
+    from app.services import company_profile, org_scope
+    langs = company_profile.languages_of(org_scope.entity_of(db, me) or org_scope.default_entity(db))
+    return {"languages": langs} if langs else {}
 
 
 # ─────────────────────────────────────────────────────────────── the Billing page (via the control plane)

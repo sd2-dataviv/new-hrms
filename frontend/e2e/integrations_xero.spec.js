@@ -75,7 +75,7 @@ test('the ClearTax 24Q and Form 16 Part B files download as Excel', async ({ pag
     return buf.subarray(0, 2).toString() === 'PK'
   }
   await loginAs('admin', '/compliance?tab=dues')
-  await page.getByRole('button', { name: 'Cross-checks & quarter' }).click()
+  await page.getByRole('tab', { name: 'Cross-checks & quarter' }).click()
   await expect(page.getByTestId('dues-quarter')).toBeVisible()
   await expect(page.getByTestId('cleartax-note')).toContainText('ClearTax')
   let dl = page.waitForEvent('download')

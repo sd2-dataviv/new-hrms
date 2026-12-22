@@ -13,6 +13,7 @@ import { FormError, splitErrors } from './expenseCommon'
 import { fmtWhen } from './journeyCommon'
 import EmptyState from './EmptyState'
 import { checkForm, checkField, focusFirstError } from '../services/validate'
+import Tabs from './Tabs'
 
 /* Payroll → Payouts (26 A): pay salaries through an approved payment batch (a bank file or RazorpayX payouts). */
 
@@ -75,12 +76,8 @@ export default function Payouts() {
   return (
     <div className="space-y-5" data-testid="payouts">
       {!batchId && (
-        <div className="flex gap-1 overflow-x-auto whitespace-nowrap" role="tablist" aria-label="Payouts">
-          {[['batches', 'Payment Batches'], ['settings', 'Settings']].map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k === 'settings' ? { view: k } : {})}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
-          ))}
-        </div>
+        <Tabs label="Payouts" value={view} onChange={(k) => go(k === 'settings' ? { view: k } : {})}
+          tabs={[['batches', 'Payment Batches'], ['settings', 'Settings']].map(([k, l]) => ({ id: k, label: l }))} />
       )}
       {batchId ? <BatchPage key={batchId} id={batchId} onBack={() => go({})} />
         : view === 'settings' ? <Settings />

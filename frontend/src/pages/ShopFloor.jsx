@@ -15,6 +15,8 @@ import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { money } from '../services/money'
 import { errorText } from '../services/errors'
+import { useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const nowLocal = () => { const d = new Date(); return `${iso(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
@@ -492,6 +494,7 @@ function Canteen() {
   const [meal, setMeal] = useState('lunch')
   const [price, setPrice] = useState('')
   const [ticked, setTicked] = useState(new Set())
+  const [ask, dialog] = useConfirm()
   const [search, setSearch] = useState('')
   const [ym, setYm] = useState(() => { const d = new Date(); return { year: d.getFullYear(), month: d.getMonth() + 1 } })
   const [priceErr, setPriceErr] = useState('')
@@ -508,7 +511,7 @@ function Canteen() {
   }, [data])
   const month = useQuery({ queryKey: ['sf-canteen-month', ym], enabled: yearOk,
     queryFn: () => api.get(`/api/shopfloor/canteen/month?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
-  const saveDay = () => {
+  const saveDay = async () => {
     const p = price.trim()
     if (p === '' || Number.isNaN(Number(p)) || Number(p) < 0 || Number(p) > 100000) {
       setPriceErr(p === '' ? 'Price a Meal is required' : 'A price from 0 to 100,000')
@@ -516,7 +519,8 @@ function Canteen() {
       return
     }
     const removing = (data?.employee_ids || []).filter((id) => !ticked.has(id)).length
-    if (removing && !window.confirm(`${removing} ${removing === 1 ? 'person is' : 'people are'} taken off this meal's list for ${day}. Save?`)) return
+    if (removing && !(await ask({ title: 'Save the Meal List?', confirmLabel: 'Save',
+      text: `${removing} ${removing === 1 ? 'person is' : 'people are'} taken off this meal's list for ${day}. Save?` }))) return
     save.mutate({ date: day, meal, price: Number(p), employee_ids: [...ticked] })
   }
   const save = useMutation({
@@ -588,6 +592,7 @@ function Canteen() {
           </div>
         )}
       </section>
+      {dialog}
     </div>
   )
 }
@@ -784,14 +789,8 @@ export default function ShopFloor() {
         <h1 className="page-title flex items-center gap-2"><Factory size={22} className="text-brand-600" aria-hidden="true" /> Shop Floor</h1>
         <p className="text-sm text-slate-500 mt-0.5">Daily production and piece-rate pay, line staffing against skills, the skills matrix, canteen meals and safety.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Shop floor">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`flex shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Shop floor" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
       {tab === 'production' && <Production />}
       {isHR && tab === 'operations' && <Operations />}
       {tab === 'lines' && <LinesStaffing isHR={isHR} />}

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Loader2, Plus, Trash2, ChevronLeft, ChevronRight, CalendarDays, Copy } from 'lucide-react'
+import { Loader2, Plus, Trash2, ChevronLeft, ChevronRight, CalendarDays, Copy } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -9,6 +9,8 @@ import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
 import { FormError, splitErrors } from './expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
+import { Modal } from './salaryCommon'
+import { useConfirm } from './hiringCommon'
 
 // routers/holidays.py: a date, a name of 1-100, years 2000-2100
 const RULES = {
@@ -29,18 +31,6 @@ export default function HolidaysModal({ onClose }) {
   const [setDates, setSetDates] = useState({})
   const dirty = !!(draft.date || draft.name.trim())
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-
-  useEffect(() => {
-    // focus moves into the dialog, and back to what opened it on close
-    const opener = document.activeElement
-    document.getElementById('hol-date')?.focus()
-    return () => { if (opener && typeof opener.focus === 'function') opener.focus() }
-  }, [])
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  })
 
   const { data: holidays = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['holidays', year],
@@ -101,9 +91,10 @@ export default function HolidaysModal({ onClose }) {
     onSuccess: (r) => { refresh(); toast.success('Holiday removed'); leaveNote(r.data?.leave, false) },
     onError: (e) => toast.error(errorText(e, 'Could not remove the holiday')),
   })
-  const removeOne = (h) => {
+  const [ask, askDialog] = useConfirm()
+  const removeOne = async (h) => {
     const when = new Date(`${h.date}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-    if (window.confirm(`Remove ${h.name} (${when})? Everyone it covers is judged again for that day.`)) remove.mutate(h.id)
+    if (await ask({ title: 'Remove Holiday?', text: `Remove ${h.name} (${when})? Everyone it covers is judged again for that day.`, confirmLabel: 'Remove', danger: true })) remove.mutate(h.id)
   }
 
   const set = (k) => (e) => { setDraft({ ...draft, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
@@ -116,19 +107,10 @@ export default function HolidaysModal({ onClose }) {
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="hol-title">
-        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="hol-title" className="text-base font-semibold text-slate-900">Holidays</h2>
-            <p className="text-sm text-slate-500 mt-0.5">Everyone a holiday covers shows "Holiday" that day, not absent.</p>
-          </div>
-          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+    <Modal title="Holidays" titleId="hol-title" onClose={close} wide testid="holidays-modal" initialFocus="#hol-date">
+        {askDialog}
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">Everyone a holiday covers shows "Holiday" that day, not absent.</p>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setYear(year - 1)} disabled={year <= 2000} aria-label="Previous year"
               className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"><ChevronLeft size={15} /></button>
@@ -152,7 +134,7 @@ export default function HolidaysModal({ onClose }) {
             <div className="overflow-x-auto">
               <table className="w-full min-w-full text-sm">
                 <thead className="table-head">
-                  <tr>{['Date', 'Holiday', 'Applies To', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr>
+                  <tr>{['Date', 'Holiday', 'Applies To', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {holidays.map((h) => (
@@ -162,7 +144,7 @@ export default function HolidaysModal({ onClose }) {
                       </td>
                       <td className="px-3 py-2 font-medium text-slate-900 max-w-[14rem] [overflow-wrap:anywhere]">{h.name}</td>
                       <td className="px-3 py-2 text-slate-600 max-w-[10rem] truncate" title={h.location || 'All Offices'}>{h.location || 'All Offices'}</td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-end">
                         <button type="button" onClick={() => removeOne(h)} disabled={remove.isPending}
                           className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50" title="Remove" aria-label={`Remove ${h.name}`}>
                           <Trash2 size={15} />
@@ -229,7 +211,6 @@ export default function HolidaysModal({ onClose }) {
             {formError && <div className="sm:col-span-4"><FormError text={formError} /></div>}
           </form>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

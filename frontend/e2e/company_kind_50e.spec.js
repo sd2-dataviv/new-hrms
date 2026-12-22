@@ -80,7 +80,7 @@ test.afterAll(async () => {
 })
 
 test('root: the kinds and presets come from the server; an unknown feature is refused on its field; HR may not set the kind', async () => {
-  expect(kinds.kinds.map((k) => k.key)).toEqual(['factory', 'office', 'it', 'all'])
+  expect(kinds.kinds.map((k) => k.key)).toEqual(['factory', 'office', 'it', 'firm', 'retail', 'construction', 'all'])
   expect(kinds.kinds.find((k) => k.key === 'it').label).toBe('IT & Software')
   expect(kinds.presets.it).toEqual(expect.arrayContaining(['factory', 'cameras', 'contract', 'manpower', 'gate', 'field']))
   expect(kinds.presets.all).toEqual([])
@@ -171,8 +171,8 @@ test('System Console: kind cards and feature switches from the preset, "Changed"
 
   await dlg.getByRole('radio', { name: /IT & Software/ }).focus()             // one radio group: arrows move the choice
   await page.keyboard.press('ArrowRight')
-  await expect(dlg.getByRole('radio', { name: /All Features/ })).toBeChecked()
-  await expect(dlg.getByTestId('sys-co-mod-factory')).toHaveAttribute('aria-checked', 'true')
+  await expect(dlg.getByRole('radio', { name: /Firm/ })).toBeChecked()
+  await expect(dlg.getByTestId('sys-co-mod-shifts')).toHaveAttribute('aria-checked', 'false')
   await page.keyboard.press('ArrowLeft')
   await expect(dlg.getByRole('radio', { name: /IT & Software/ })).toBeChecked()
   await dlg.getByTestId('sys-co-mod-learning').click()                         // root's own change, saved

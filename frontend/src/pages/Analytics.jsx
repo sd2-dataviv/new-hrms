@@ -56,7 +56,7 @@ function LeaveUse() {
               {' '}Requests: {data.requests?.approved || 0} approved, {data.requests?.pending || 0} waiting, {data.requests?.rejected || 0} rejected.
             </li>
           </ul>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Leave by Department">
             <table className="min-w-full text-sm" data-testid="analytics-leave-depts">
               <caption className="sr-only">Leave requests by department this year</caption>
               <thead className="table-head">
@@ -211,12 +211,12 @@ export default function Analytics() {
       {prodChartData.length > 0 && (
         <div className="card p-6">
           <h2 className="section-title">Detailed Productivity Table</h2>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Detailed Productivity Table">
           <table className="min-w-full w-full text-sm whitespace-nowrap">
             <thead className="table-head">
               <tr>
                 {['Employee', 'Department', 'Days Present', 'Active Hrs', 'Idle Hrs', 'Score'].map((h) => (
-                  <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>
+                  <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>
                 ))}
               </tr>
             </thead>

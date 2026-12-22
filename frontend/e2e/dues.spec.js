@@ -10,7 +10,7 @@ test('HR opens the dues register and the quarter cross-checks', async ({ page, l
   await expect(filters.locator('#dues-status')).toBeVisible()
   await expect(page.getByTestId('dues-register')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Cross-checks & quarter' }).click()
+  await page.getByRole('tab', { name: 'Cross-checks & quarter' }).click()
   await expect(page.getByTestId('dues-quarter')).toBeVisible()
   await expect(page.getByTestId('form138-note')).toContainText('Form 138')
   await expect(page.getByRole('button', { name: /Download Quarter Data \(Excel\)/ })).toBeVisible()

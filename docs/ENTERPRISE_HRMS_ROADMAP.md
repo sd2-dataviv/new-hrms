@@ -9505,3 +9505,72 @@ buttons on the pages; everything else is inside the panel the icon opens.
   readers were not checked by hand.
 - **Not built, waits for an OK:** who sees AI Insights, old pending approvals, policy scope by entity, an own
   model server; a consent line about the assistant in the privacy texts.
+
+## 53. Company setup checklist by the root, System Console fixes, app UI quick wins (2026-12-21, S1+S2 approved)
+
+The user wants one HRMS for factories, small offices, firms, IT, shops, sites and Gulf companies: when the root
+(System Console) sets up a company it answers a checklist, and each company then sees only its own pages.
+Plan §53 v2 was approved ("Haan suru kro") for steps S1 + S2 with these defaults: the root decides what is
+available and HR keeps the values inside; a module off is only hidden, never deleted; server addresses and keys
+stay root-only; limits warn at 90% and block new additions at 100% (S4); existing companies stay "All Features"
+until set up. In parallel: the System Console fixes SC-01..07 and the app quick wins of `docs/UI_AUDIT_2026-12-21.md`.
+
+- **A. The profile** (`services/company_profile.py`, kept in `legal_entities.rules.profile`).
+  - 17 questions: kind, size, sites, Indian states, workforce, attendance, shifts, overtime, pay, expenses, people
+    features, performance, approvals, languages, language for new people, sign-in, AI.
+  - 8 presets: Small Office, Office/Firm, IT/Startup, Factory India, Gulf, Retail, Construction, All Features.
+  - `derive` turns the answers into modules on/off; the root can still switch single modules (`profile_on` /
+    `profile_off`). `company_kind` gained 16 menu-only modules (payroll, expenses, performance, surveys, helpdesk,
+    assets, relations, shifts, feed, journeys, probation, benefits, tax_in, insights, esign, orgchart) and the kinds
+    Firm, Retail & Shops, Construction & Sites. Menu-only: the API routes stay; only the menu hides them.
+  - Pages per role for each preset (HR / manager / employee): Small Office 42/21/14, Office/Firm 56/31/19,
+    IT 67/40/27, Factory India 64/34/20, Gulf 58/30/19, Retail 53/28/17, Construction 58/30/18, All 78/45/28.
+- **B. Routes** (root only): `GET /api/system/profile-catalog`, `GET|PUT /api/system/companies/{id}/profile`,
+  `POST …/profile/preview` (saves nothing). A save is audited as `company_setup_saved` with before and after.
+  A new pay answer sets the company's salary mode once (fixed → Fixed Monthly, the others → By Attendance); a
+  mode changed later in Edit Company is not overwritten by the next save.
+- **C. What the company sees.** `/api/plan` `company_off` hides the menu items (`plan.js` `MODULE_PATHS`, the
+  app map follows). `/api/plan` `languages`: a signed-in person's language menu offers only the company's
+  languages (English always, and the person's current one). A new employee gets the setup's language for new
+  people (English there keeps the browser's choice).
+- **D. The checklist** (`pages/system/CompanySetup.jsx`, `SetupParts.jsx`): Start (presets, one suggested) →
+  Company → Country & Rules (India only) → Work & Attendance → Pay → People → Languages & Sign-in → AI → Review.
+  Review shows page counts and the three menus, what is hidden ("data stays"), single-module switches with
+  "Changed" chips, and the answers with Change per step. Companies show "Complete Setup" or the preset name; Add
+  Company goes on to the checklist; Edit Setup opens on Review.
+- **E. System Console fixes.** SC-01 turning off a company, site, Admin or root asks first and names it; SC-02 all
+  console dialogs on the shared Modal (Esc, focus, Tab trap); SC-03 load errors with retry, skeleton rows, empty
+  state; SC-05/06/07 44 px targets, one date format, brand colours, `<bdi>` names, logical classes; SC-08 part:
+  Audit search, "Failures Only", "Show Older Entries". The console was split into one file per tab.
+- **F. App quick wins** (audit IDs).
+  - Shared `Modal`: Tab trap, only the top dialog takes Esc/Tab, `size`, `subtitle`, `footer`. `useConfirm()`
+    replaces every `window.confirm` but `confirmDiscard`. About 20 home-made dialogs moved onto the shared Modal
+    (UI-007/008/041/042).
+  - New shared `Tabs` (roles, arrow keys mirrored in RTL, one tab stop, scroll into view, 44 px on phones) on 47
+    pages (UI-005/006/027/040).
+  - Touch targets: bell, Inbox checkboxes and buttons, Assets links (UI-010/011/038/043).
+  - RTL: ~120 class names to logical ones in 36 files, numbers and names isolated, arrow icons mirrored in
+    Arabic/Urdu (UI-003/004).
+  - HR Attendance: the day's register first, paged at 100, warnings folded; leave bars show days left in brand
+    colour and the Dashboard uses the Leaves names; headings; employee Inbox empty text; `/integrations` 400 shown
+    as an empty state; report download errors readable; scrolling tables reachable by keyboard; "Added by you".
+- **Not yet applied** (stored in the profile only): approvals, sign-in methods, the per-company AI choice, look
+  and format. Next steps need the owner's OK: S3 HR first-run checklist, S4 modules and limits, S5 health
+  dashboard, S6 central settings. UI audit items left: translating 93 pages, ~22 more home-made dialogs, plurals,
+  remaining Title Case, phone cards and top bar, employee dashboard, colour clean-up.
+- **Tests.**
+  - Backend unit suite: 2680 passed. New `tests/test_company_profile_53.py` (7).
+  - Full browser suite on hrms-runs (tester images): 830 passed, 5 failed, 7 skipped. Two were real bugs from
+    the dialog move (KiosksModal lost its `useEffect` import, so the pair code crashed the page; LocationsModal
+    lost `X`); two specs still looked for the old button and heading (Xero tab, Leaves heading); hiring_ocr
+    passed on rerun; face_models now waits for the server's save. After the fixes: 34 passed on rerun
+    (face_models, kiosk, integrations_xero, langs_beta, organisation, office_45_ui, system_setup_53,
+    ui_tabs_dialogs, company_kind_50e).
+  - On 5195 2026-12-21 (rollback tags `hr-backend:before-53` / `hr-frontend:before-53`); not on 5185; 5215 still
+    on 4f33b41 for the tester's round.
+  - Chrome on 5195 with the root (2026-12-22): presets, step list, Review counts (IT 67/40/27, one module on: 68),
+    module switch with "Changed", Save with toast, Audit `company_setup_saved`. Fixed on the way: India needs a
+    state, and Save from Review jumped to Country & Rules with the error below 36 states and the page scrolled to
+    the top: a long list now shows its error under the help, and a jump to a step with errors keeps the focus on
+    the error. A set-up company showed "All Features" twice (kind and preset): now the preset, plus "N off" when
+    something is off. Dataviv on 5195 saved as All Features with Haryana (nothing hidden). system_setup_53 10/10.

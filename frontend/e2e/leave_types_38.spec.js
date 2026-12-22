@@ -64,7 +64,7 @@ test.afterAll(async () => {
 
 test('HR adds Marriage Leave on the Leave Types tab, with field checks', async ({ page, loginAs }) => {
   await loginAs('admin', '/leaves')
-  await page.getByRole('button', { name: 'Leave Types', exact: true }).click()
+  await page.getByRole('tab', { name: 'Leave Types', exact: true }).click()
   await expect(page.getByTestId('leave-types-admin')).toBeVisible()
   await expect(page.getByTestId('lt-row-casual')).toContainText('Casual Leave')
   await expect(page.getByTestId('lt-row-casual')).toContainText('Built-in')
@@ -111,7 +111,7 @@ test('HR adds Marriage Leave on the Leave Types tab, with field checks', async (
 test('on a phone the Leave Types tab shows cards and does not scroll sideways', async ({ page, loginAs }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await loginAs('admin', '/leaves')
-  await page.getByRole('button', { name: 'Leave Types', exact: true }).click()
+  await page.getByRole('tab', { name: 'Leave Types', exact: true }).click()
   await expect(page.getByTestId(`lt-card-${CODE}`)).toContainText('Marriage Leave')
   await noSidewaysScroll(page)
   await page.getByTestId(`lt-card-${CODE}`).getByTestId(`lt-edit-${CODE}`).click()
@@ -123,7 +123,7 @@ test('an employee asks for Marriage Leave, in whole days', async ({ page, loginA
   await loginAs(staffCreds, '/leaves')
   await expect(page.getByTestId(`leave-balance-${CODE}`)).toContainText('Marriage Leave')
   await expect(page.getByTestId(`leave-balance-${CODE}`)).toContainText('/ 5 days')
-  await page.getByRole('button', { name: 'Request Leave' }).click()
+  await page.getByRole('tab', { name: 'Request Leave' }).click()
   await page.locator('#leave-type').selectOption(CODE)
   await expect(page.locator('#leave-duration')).toHaveCount(0)
   await page.locator('#leave-start').fill(iso(nextMonday(2)))
@@ -142,7 +142,7 @@ test('an employee asks for Marriage Leave, in whole days', async ({ page, loginA
 
 test('the manager approves it and the balance card shows 3 of 5 left', async ({ page, loginAs }) => {
   await loginAs(bossCreds, '/leaves')
-  await page.getByRole('button', { name: 'Pending Approvals' }).click()
+  await page.getByRole('tab', { name: 'Pending Approvals' }).click()
   const row = page.locator('tr', { hasText: `Staff ${tag}` })
   await expect(row).toContainText('Marriage Leave')
   await row.getByRole('button', { name: 'Approve' }).click()
@@ -161,11 +161,11 @@ test('the manager approves it and the balance card shows 3 of 5 left', async ({ 
 
 test('cancelling the approved leave puts the days back on the card', async ({ page, loginAs }) => {
   await loginAs(staffCreds, '/leaves')
-  await page.getByRole('button', { name: 'My History' }).click()
-  page.once('dialog', (d) => d.accept())
+  await page.getByRole('tab', { name: 'My History' }).click()
   await page.getByTestId(`leave-cancel-${leaveId}`).click()
+  await page.getByTestId('confirm-dialog-ok').click()
   await expect(page.getByText('Leave cancelled')).toBeVisible()
-  await page.getByRole('button', { name: 'My Balance' }).click()
+  await page.getByRole('tab', { name: 'My Balance' }).click()
   const card = page.getByTestId(`leave-balance-${CODE}`)
   await expect(card).toContainText('Used: 0')
   await expect(card).toContainText('5')

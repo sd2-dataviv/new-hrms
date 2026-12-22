@@ -202,7 +202,7 @@ export default function SecurityControls() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="controls-counts">
         {['fail', 'warn', 'manual', 'pass'].map((k) => (
           <button key={k} type="button" onClick={() => setShow(show === k ? 'open' : k)}
-            className={`card p-3.5 text-left ${show === k ? 'ring-2 ring-sky-400' : ''}`} aria-pressed={show === k}>
+            className={`card p-3.5 text-start ${show === k ? 'ring-2 ring-sky-400' : ''}`} aria-pressed={show === k}>
             <p className="text-2xl font-semibold" style={{ color: STATUS[k].ink || STATUS[k].color }}>{n[k]}</p>
             <p className="text-sm text-slate-600">{STATUS[k].label}</p>
           </button>

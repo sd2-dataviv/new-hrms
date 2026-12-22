@@ -20,6 +20,7 @@ import {
   useJourneyMeta, usePeople, personText, FieldError, errProps, ProgressBar, KindBadge, JourneyStatusBadge, TaskStatusBadge,
   anchorText, anchorFieldLabel, fmtDay, todayIso, addDays, dueText, dLabel, assigneeText,
 } from '../components/journeyCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 11 A: Journeys. Onboarding (and later pre-boarding, probation, exit) as a list of
  * dated tasks for HR, IT, Admin, Stores, the manager, the buddy and the person themselves.
@@ -566,16 +567,8 @@ export default function Journeys() {
         </div>
         {isHR && <RunNow />}
       </div>
-      {/* phones: no icons and tighter padding so all four tabs fit at 360 px; overflow-y-hidden stops the
-          -mb-px underline from adding a vertical scrollbar to the strip */}
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Journeys">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`jr-tab-${key}`} onClick={() => setTab(key)}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Journeys" value={tab} onChange={(key) => setTab(key)}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `jr-tab-${key}` }))} />
       {tab === 'people' && <People meta={meta} isHR={isHR} />}
       {tab === 'tasks' && <MyTasks meta={meta} isHR={isHR} />}
       {tab === 'templates' && isHR && <JourneyTemplates meta={meta} />}

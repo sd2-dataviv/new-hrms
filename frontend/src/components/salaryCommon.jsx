@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, X } from 'lucide-react'
 import api from '../services/api'
+import { keepTabInside } from './ai/focus'
 import { money } from '../services/money'
 
 /* 26 D: what the salary structure page, the calculator and the employee's salary card share. */
@@ -46,32 +47,54 @@ export function linesSummary(components) {
   }).join(' · ')
 }
 
-// A dialog: Escape closes, focus goes in and comes back to where it was
-export function Modal({ title, titleId, onClose, children, wide = false, testid }) {
+// Open dialogs, newest last: only the top one takes Escape and Tab
+const openModals = []
+
+// A dialog: Escape closes, Tab stays inside, focus goes in and comes back to where it was
+const SIZES = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl', '5xl': 'max-w-5xl' }
+
+export function Modal({ title, titleId, subtitle, footer, onClose, children, wide = false, size, testid, initialFocus }) {
   const boxRef = useRef(null)
   const closeRef = useRef(null)
   const closeFn = useRef(onClose)
   closeFn.current = onClose
+  const autoId = useId()
+  const headId = titleId || `modal-${autoId.replace(/:/g, '')}`
   useEffect(() => {
+    const me = {}
+    openModals.push(me)
     const before = document.activeElement
-    const first = boxRef.current?.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])')
+    const box = boxRef.current
+    const first = (initialFocus && box?.querySelector(initialFocus))
+      || box?.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])')
     ;(first || closeRef.current)?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') closeFn.current() }
+    const onKey = (e) => {
+      if (openModals[openModals.length - 1] !== me) return
+      if (e.key === 'Escape') { e.stopPropagation(); closeFn.current() } else keepTabInside(e, boxRef.current)
+    }
     document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [])
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      openModals.splice(openModals.indexOf(me), 1)
+      if (before && document.contains(before)) before.focus?.()
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={boxRef} className={`bg-white rounded-2xl shadow-pop w-full ${wide ? 'max-w-5xl' : 'max-w-lg'} max-h-[90dvh] flex flex-col`}
-        role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testid}>
+      <div ref={boxRef} className={`bg-white rounded-2xl shadow-pop w-full ${SIZES[size] || (wide ? 'max-w-5xl' : 'max-w-lg')} max-h-[90dvh] flex flex-col`}
+        role="dialog" aria-modal="true" aria-labelledby={headId} data-testid={testid}>
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-          <h2 id={titleId} className="text-base font-semibold text-slate-900 min-w-0 break-words">{title}</h2>
+          <div className="min-w-0">
+            <h2 id={headId} className="text-base font-semibold text-slate-900 break-words">{title}</h2>
+            {subtitle && <p className="text-sm text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{subtitle}</p>}
+          </div>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close"
             className="p-2 -me-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
             <X size={18} />
           </button>
         </div>
         <div className="p-4 flex-1 min-h-0 overflow-auto">{children}</div>
+        {footer && <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl">{footer}</div>}
       </div>
     </div>
   )

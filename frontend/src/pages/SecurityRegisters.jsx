@@ -12,6 +12,7 @@ import EmptyState from '../components/EmptyState'
 import { FieldError } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps, todayISO } from '../services/validate'
+import Tabs from '../components/Tabs'
 
 /* Roadmap 35 B5: /security/registers. Vendors, risks, corrective actions and audits / reviews, the evidence an
  * ISO 27001 or SOC 2 auditor asks for. Group HR edits; the auditor HR role reads. */
@@ -259,13 +260,8 @@ export default function SecurityRegisters() {
           <p className="text-sm text-slate-500">What an ISO 27001 or SOC 2 auditor asks for. Every change is in the audit log. <Link to="/security/controls" className="text-sky-700 underline">Back to the controls</Link></p>
         </div>
       </div>
-      <div role="tablist" aria-label="Registers" className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-200">
-        {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} data-testid={`reg-tab-${t.key}`}
-            className={`shrink-0 px-3 py-2 text-sm -mb-px border-b-2 ${tab === t.key ? 'border-sky-600 text-sky-700 font-medium' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
-            onClick={() => { setEditing(null); setParams({ tab: t.key }, { replace: true }) }}>{t.label}</button>
-        ))}
-      </div>
+      <Tabs label="Registers" value={tab} onChange={(key) => { setEditing(null); setParams({ tab: key }, { replace: true }) }}
+        tabs={TABS.map((x) => ({ id: x.key, label: x.label, testid: `reg-tab-${x.key}` }))} />
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} /> : <>
         {q.data.can_edit && !editing && (
           <div className="flex flex-wrap gap-2">

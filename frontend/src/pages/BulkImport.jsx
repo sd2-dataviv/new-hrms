@@ -15,6 +15,7 @@ import { focusFirstError, invalidProps } from '../services/validate'
 // A file of thousands of rows can take minutes to check and save
 const LONG = { timeout: 15 * 60_000 }
 import { errorText } from '../services/errors'
+import Tabs from '../components/Tabs'
 
 /* Phase 8 A: bulk registration and data import (HR only).
    A file is checked first (nothing saved), then imported. New employees get a temporary password,
@@ -514,14 +515,8 @@ export default function BulkImport() {
         <h1 className="page-title flex items-center gap-2 mt-1"><Upload size={22} className="text-brand-600" aria-hidden="true" /> Bulk Import</h1>
         <p className="text-sm text-slate-500 mt-0.5">Add or update many people at once from an Excel or CSV file: employees, leave balances, loans and allowances, the year so far from the old payroll, and face photos for the cameras. Check the file first; nothing is saved until you import it.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden scroll-thin" role="tablist" aria-label="What to import">
-        {TABS.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`shrink-0 flex items-center gap-1.5 px-3 py-2 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="What to Import" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={TABS.map(([key, label, Icon]) => ({ id: key, label, icon: Icon }))} />
       {tab === 'faces' ? <FaceImport /> : isLoading ? <LoadingSpinner /> : kindsQ.isError
         ? <LoadError error={kindsQ.error} onRetry={kindsQ.refetch} retrying={kindsQ.isFetching} fallback="Could not load the import types" testId="import-kinds-load-error" />
         : <DataImport key={tab} kind={tab} info={info} />}

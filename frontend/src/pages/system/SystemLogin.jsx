@@ -67,7 +67,7 @@ export default function SystemLogin() {
   }
 
   return (
-    <main className="min-h-screen bg-ink-950 flex items-center justify-center px-4 py-10">
+    <main className="min-h-screen bg-ink-950 flex items-center justify-center px-4 py-10" dir="ltr" lang="en">
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-2.5 mb-6 text-white">
           <div className="h-9 w-9 rounded-lg bg-brand-600 flex items-center justify-center"><ShieldCheck size={18} aria-hidden="true" /></div>
@@ -121,18 +121,18 @@ export default function SystemLogin() {
               <div className="flex flex-wrap gap-2 justify-between text-sm">
                 {challenge.method === 'email' ? (
                   <>
-                    <button type="button" className="text-indigo-600 hover:underline" disabled={busy} onClick={() => switchTo('email')}>
+                    <button type="button" className="inline-flex min-h-11 items-center text-brand-700 hover:underline" disabled={busy} onClick={() => switchTo('email')}>
                       <Mail size={14} className="inline me-1" aria-hidden="true" />Send a New Code</button>
                     {(challenge.methods || []).includes('app') && (
-                      <button type="button" className="text-indigo-600 hover:underline" onClick={() => switchTo('app')}>
+                      <button type="button" className="inline-flex min-h-11 items-center text-brand-700 hover:underline" onClick={() => switchTo('app')}>
                         <Smartphone size={14} className="inline me-1" aria-hidden="true" />Use the Authenticator App</button>
                     )}
                   </>
                 ) : (
-                  <button type="button" className="text-indigo-600 hover:underline" onClick={() => switchTo('email')}>
+                  <button type="button" className="inline-flex min-h-11 items-center text-brand-700 hover:underline" onClick={() => switchTo('email')}>
                     <Mail size={14} className="inline me-1" aria-hidden="true" />Send a Code to My Email Instead</button>
                 )}
-                <button type="button" className="text-slate-500 hover:underline" onClick={() => { setChallenge(null); setError(''); setNote('') }}>Start Again</button>
+                <button type="button" className="inline-flex min-h-11 items-center text-slate-500 hover:underline" onClick={() => { setChallenge(null); setError(''); setNote('') }}>Start Again</button>
               </div>
             </form>
           )}

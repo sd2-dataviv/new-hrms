@@ -10,6 +10,7 @@ import { checkField, checkForm, focusFirstError, invalidProps, PATTERNS } from '
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { FieldError } from '../components/journeyCommon'
 import EmptyState from '../components/EmptyState'
+import Tabs from '../components/Tabs'
 
 const FREQ = { daily: 'Daily (yesterday)', weekly: 'Weekly (last Mon–Sun, on Mondays)', monthly: 'Monthly (last month, on the 1st)' }
 const STATUS = {
@@ -182,7 +183,7 @@ function Schedules() {
           {schedules.map((s) => (
             <div key={s.id} className={`flex flex-wrap items-center gap-3 p-4 ${s.is_active ? '' : 'is-off'}`} data-testid={`schedule-${s.id}`}>
               <div className="flex-1 min-w-0 basis-56">
-                <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{s.name}{!s.is_active && <span className="ml-2 text-xs text-slate-400">paused</span>}</p>
+                <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{s.name}{!s.is_active && <span className="ms-2 text-xs text-slate-400">paused</span>}</p>
                 <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{FREQ[s.frequency]} at {s.send_time} · {s.scope === 'all' ? 'Everyone' : s.scope} · {s.recipients.length ? s.recipients.join(', ') : 'no recipients'}{s.last_run_on ? ` · last ${s.last_run_on}` : ''}</p>
               </div>
               <button className="btn-secondary text-xs" onClick={() => runNow.mutate(s.id)} disabled={runNow.isPending} aria-label={`Send ${s.name} now`}>
@@ -207,7 +208,7 @@ function History() {
   return (
     <div className="card overflow-x-auto">
       <table className="w-full min-w-full text-sm sm:min-w-[720px]" data-testid="report-runs">
-        <thead className="table-head"><tr>{['Made', 'Report', 'Period', 'Who', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+        <thead className="table-head"><tr>{['Made', 'Report', 'Period', 'Who', 'Status', ''].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">
           {runs.map((r) => {
             const [label, tone] = STATUS[r.status] || [r.status, 'bg-slate-100']
@@ -218,7 +219,7 @@ function History() {
                 <td className="px-4 py-3">{r.start === r.end ? r.start : `${r.start} – ${r.end}`}</td>
                 <td className="px-4 py-3 text-slate-600">{r.scope}</td>
                 <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${tone}`} title={r.error || ''}>{label}</span></td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-end">
                   <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/reports/runs/${r.id}/download`)} aria-label={`Download ${r.filename}`}><Download size={14} /> Excel</button>
                 </td>
               </tr>
@@ -377,14 +378,8 @@ export default function Reports() {
         <p className="text-sm text-slate-500 mt-0.5">Timesheet reports by e-mail, as Excel files, and announcements to staff.</p>
         <Link to="/report-builder" className="btn-secondary text-sm mt-2 min-h-11 sm:min-h-0" data-testid="reports-to-builder"><FileSpreadsheet size={15} aria-hidden="true" /> Report Builder: Make Your Own</Link>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist">
-        {tabs.map(([key, label]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`px-3 sm:px-4 py-2 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap shrink-0 ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Reports" value={tab} onChange={(key) => setTab(key)}
+        tabs={tabs.map(([key, label]) => ({ id: key, label: label }))} />
       {tab === 'schedules' && <Schedules />}
       {tab === 'history' && <History />}
       {tab === 'download' && <DownloadAny />}

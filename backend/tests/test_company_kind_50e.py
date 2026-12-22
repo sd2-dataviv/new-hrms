@@ -116,6 +116,9 @@ def test_presets_and_the_catalog(env):
     assert company_kind.PRESETS == {"factory": ("timesheets", "goals", "interns"),
                                     "office": ("factory", "cameras", "contract", "manpower"),
                                     "it": ("factory", "cameras", "contract", "manpower", "gate", "field"),
+                                    "firm": ("factory", "cameras", "contract", "manpower", "gate", "field", "shifts"),
+                                    "retail": ("factory", "contract", "manpower", "timesheets", "goals", "interns"),
+                                    "construction": ("factory", "timesheets", "goals"),
                                     "all": ()}
     r = env["c"].get("/api/system/company-kinds")
     assert r.status_code == 200, r.text
@@ -124,12 +127,18 @@ def test_presets_and_the_catalog(env):
         {"key": "factory", "label": "Factory", "description": "Plant, workshop, warehouse"},
         {"key": "office", "label": "Office", "description": "Trading, services, sales"},
         {"key": "it", "label": "IT & Software", "description": "Projects and teams"},
+        {"key": "firm", "label": "Firm", "description": "CA, law, consultancy"},
+        {"key": "retail", "label": "Retail & Shops", "description": "Shops and outlets"},
+        {"key": "construction", "label": "Construction & Sites", "description": "Project sites and field crews"},
         {"key": "all", "label": "All Features", "description": "Everything, as today"}]
-    assert [m["key"] for m in out["modules"]] == ["factory", "cameras", "contract", "manpower", "gate", "field",
-                                                  "timesheets", "goals", "interns", "hiring", "learning", "ai"]
+    assert [m["key"] for m in out["modules"]][:12] == ["factory", "cameras", "contract", "manpower", "gate", "field",
+                                                       "timesheets", "goals", "interns", "hiring", "learning", "ai"]
+    assert len(out["modules"]) == 28                                     # 53: 16 more, menu only
     assert {m["key"]: m["label"] for m in out["modules"]}["cameras"] == "Face & CCTV Attendance"
-    assert out["presets"] == {"factory": FACTORY_OFF, "office": OFFICE_OFF, "it": IT_OFF, "all": []}
-    assert out["pay_mode"] == {"factory": "attendance", "office": "fixed", "it": "fixed"}
+    assert {k: out["presets"][k] for k in ("factory", "office", "it", "all")} == {
+        "factory": FACTORY_OFF, "office": OFFICE_OFF, "it": IT_OFF, "all": []}
+    assert {k: out["pay_mode"][k] for k in ("factory", "office", "it")} == {"factory": "attendance", "office": "fixed",
+                                                                              "it": "fixed"}
     # the cloud's prefixes are reused, not copied; cameras has none
     for m in ("hiring", "learning", "gate", "field", "ai"):
         assert company_kind.PREFIXES[m][:len(cloud_plan.MODULES[m])] == cloud_plan.MODULES[m]

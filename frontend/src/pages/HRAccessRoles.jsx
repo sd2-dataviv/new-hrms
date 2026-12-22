@@ -10,6 +10,7 @@ import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
+import { useConfirm } from '../components/hiringCommon'
 import { navItems } from '../components/Sidebar'
 
 /* Roadmap 28 K: /settings/roles. Full Group HR builds HR roles from the areas (None / View / Change) and the
@@ -126,7 +127,7 @@ function Editor({ cat, start, onClose, canEdit }) {
       <div className="overflow-x-auto">
         <table className="min-w-full w-full text-sm">
           <thead>
-            <tr className="text-left text-xs uppercase text-slate-500">
+            <tr className="text-start text-xs uppercase text-slate-500">
               <th className="py-2 pe-3">Area</th><th className="py-2 pe-3">Covers</th><th className="py-2">Access</th>
             </tr>
           </thead>
@@ -191,6 +192,7 @@ export default function HRAccessRoles() {
     onSuccess: () => { toast.success('Role deleted'); qc.invalidateQueries({ queryKey: ['hr-roles'] }) },
     onError: (e) => toast.error(errorText(e, 'Could not delete the role')),
   })
+  const [ask, dialog] = useConfirm()
   const copies = useMemo(() => [
     ...(cat.data?.templates || []).map((t) => ({ key: `t:${t.key}`, label: `${t.label} (built-in)`, areas: t.areas, switches: t.switches, name: `${t.label} copy` })),
     ...(roles.data || []).map((r) => ({ key: `r:${r.id}`, label: r.name, areas: r.areas, switches: r.switches, name: `${r.name} copy`, description: r.description })),
@@ -223,7 +225,7 @@ export default function HRAccessRoles() {
 
       <div className="card overflow-x-auto">
         <table className="min-w-full w-full text-sm" data-testid="roles-table">
-          <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500">
+          <thead className="bg-slate-50 text-start text-xs uppercase text-slate-500">
             <tr><th className="px-4 py-2">Role</th><th className="px-4 py-2">Areas</th><th className="px-4 py-2">People</th><th className="px-4 py-2"><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -253,7 +255,7 @@ export default function HRAccessRoles() {
                       </button>
                       <button className="btn-secondary text-red-700" aria-label={`Delete ${r.name}`} disabled={r.people_count > 0 || del.isPending}
                         title={r.people_count > 0 ? 'Give these people another role first' : undefined}
-                        onClick={() => { if (window.confirm(`Delete the role ${r.name}?`)) del.mutate(r.id) }}>
+                        onClick={async () => { if (await ask({ title: 'Delete Role?', text: `Delete the role ${r.name}?`, confirmLabel: 'Delete', danger: true })) del.mutate(r.id) }}>
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </>
@@ -264,6 +266,7 @@ export default function HRAccessRoles() {
           </tbody>
         </table>
       </div>
+      {dialog}
     </div>
   )
 }

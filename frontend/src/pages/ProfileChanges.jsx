@@ -13,6 +13,7 @@ import { valueText, RequestStatus, useProfileRefresh } from '../components/profi
 import { useAuth } from '../context/AuthContext'
 import EmptyState from '../components/EmptyState'
 import { checkField, focusFirstError, confirmDiscard } from '../services/validate'
+import Tabs from '../components/Tabs'
 
 /* Phase 14 F: HR approves the changes people asked for (name, phone, address, emergency contact, bank).
  * Before → after side by side, the proof one tap away. Approving applies it at once; rejecting needs a
@@ -136,15 +137,8 @@ export default function ProfileChanges() {
         <h1 className="page-title flex items-center gap-2"><UserCheck size={22} className="text-brand-600" aria-hidden="true" /> Profile Changes</h1>
         <p className="text-sm text-slate-500 mt-0.5">Check the proof, then approve: the change applies at once. A new bank account is flagged on that month's payroll.</p>
       </div>
-      <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap scroll-thin" role="tablist" aria-label="Profile changes">
-        {[['pending', 'To Approve'], ['decided', 'Decided']].map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`pc-tab-${key}`}
-            onClick={() => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
-            className={`shrink-0 px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Profile Changes" value={tab} onChange={(key) => setParams(key === 'pending' ? {} : { tab: key }, { replace: true })}
+        tabs={[['pending', 'To Approve'], ['decided', 'Decided']].map(([key, label]) => ({ id: key, label, testid: `pc-tab-${key}` }))} />
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the requests" testId="pc-load-error" />
       ) : !rows.length ? (

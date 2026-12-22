@@ -15,6 +15,7 @@ import { LANGS } from '../i18n/langs'
 import EmployeePick from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import { checkForm, checkField, focusFirstError } from '../services/validate'
+import Tabs from '../components/Tabs'
 
 /* Roadmap 33: the gate for everyone. /gate
  *   My gate passes (ask: what for, the times; personal time shares the short-leave hours), My visitors (invite:
@@ -668,14 +669,8 @@ export default function Gate() {
         </div>
         {me.desk_sites.length > 0 && <Link to="/gate/desk" className="btn-secondary min-h-11 sm:min-h-0" data-testid="gate-open-desk"><ShieldCheck size={15} aria-hidden="true" /> {t('gate.desk.title')}</Link>}
       </div>
-      <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist" aria-label={t('gate.title')}>
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`gate-tab-${key}`} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label={t('gate.title')} value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `gate-tab-${key}` }))} />
       {tab === 'mine' && <MyPasses me={me} />}
       {tab === 'visitors' && <MyVisitors me={me} />}
       {tab === 'material' && <MyMaterial me={me} />}

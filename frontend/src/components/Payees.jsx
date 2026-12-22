@@ -15,6 +15,7 @@ import { checkForm, checkField, focusFirstError, confirmDiscard } from '../servi
 import { dateText, downloadFile, taxYearText } from './taxCommon'
 import { AgreementsFor } from './esignCommon'   // 28 R
 import { useAuth } from '../context/AuthContext'
+import Tabs from './Tabs'
 
 /* Roadmap 28 H: contractors and freelancers (Payroll → Contractors): payees, bills with TDS, the ledger, rates, certificates. */
 
@@ -99,12 +100,8 @@ export default function Payees() {
   const go = (k) => setParams(k === 'bills' ? { tab: 'payees' } : { tab: 'payees', view: k })
   return (
     <div className="space-y-5" data-testid="payees">
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap pb-1" role="tablist" aria-label="Contractors and freelancers">
-        {VIEWS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k)} data-testid={`payees-view-${k}`}
-            className={`px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
-        ))}
-      </div>
+      <Tabs label="Contractors and Freelancers" value={view} onChange={(k) => go(k)}
+        tabs={VIEWS.map(([k, l]) => ({ id: k, label: l, testid: `payees-view-${k}` }))} />
       {view === 'bills' && <Bills onPay={() => setParams({ tab: 'payouts' })} />}
       {view === 'payees' && <PayeeList />}
       {view === 'ledger' && <Ledger />}

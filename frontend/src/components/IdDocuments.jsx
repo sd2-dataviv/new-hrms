@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
 import { usePeople, personText } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
+import { useConfirm } from './hiringCommon'
 import EmptyState from './EmptyState'
 import LoadingSpinner from './LoadingSpinner'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
@@ -242,9 +243,11 @@ export default function IdDocuments({ employeeId }) {
   }
   const err = (id, k) => errors[k] ? <p id={`${id}-error`} className="field-error" role="alert">{errors[k]}</p> : null
   const waiting = docs.filter((d) => d.status === 'pending').length
+  const [ask, askDialog] = useConfirm()
 
   return (
     <div className="card p-4 sm:p-6 space-y-3" data-testid="id-documents">
+      {askDialog}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="section-title flex items-center gap-2 mb-0"><IdCard size={16} aria-hidden="true" /> ID Documents &amp; Expiry</h2>
         {isHR && !form && <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setForm(EMPTY)}><Plus size={14} /> Add</button>}
@@ -283,7 +286,7 @@ export default function IdDocuments({ employeeId }) {
           {docs.map((d) => (
             <DocRow key={d.id} d={d} isHR={isHR} peopleById={peopleById} removing={remove.isPending}
               onEdit={() => setForm({ ...EMPTY, ...Object.fromEntries(FORM_KEYS.map((k) => [k, d[k] ?? ''])), id: d.id })}
-              onRemove={() => { if (window.confirm(`Remove the ${d.label}?`)) remove.mutate(d.id) }} />
+              onRemove={async () => { if (await ask({ title: 'Remove Document?', text: `Remove the ${d.label}?`, confirmLabel: 'Remove', danger: true })) remove.mutate(d.id) }} />
           ))}
         </ul>
       )}

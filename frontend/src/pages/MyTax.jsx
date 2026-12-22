@@ -668,7 +668,7 @@ export default function MyTax() {
   return (
     <div className="space-y-4 max-w-4xl" data-testid="tax-page">
       <div className="min-w-0">
-        <h1 className="page-title flex items-center gap-2"><Calculator size={22} className="text-brand-600" aria-hidden="true" /> My Income Tax</h1>
+        <h1 className="page-title flex items-center gap-2"><Calculator size={22} className="text-brand-600" aria-hidden="true" /> My Tax</h1>
         <p className="text-sm text-slate-500 mt-0.5">Choose your regime, tell us what you invest, and see the tax (TDS) taken from your salary each month.</p>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError || !d ? (

@@ -18,6 +18,7 @@ import { splitErrors, FormError } from '../components/expenseCommon'
 import {
   useHelpCategories, useQueueProbe, TicketCard, sortQueue, breached, isActive, CategoryIcon, ICON_CHOICES, DAY_NAMES,
 } from '../components/helpCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 14 B: the helpdesk team's page, /helpdesk.
  *   Queue        everyone on the team (HR, managers, category owners, the grievance committee): the tickets
@@ -808,14 +809,8 @@ export default function Helpdesk() {
         <Link to="/help" className="btn-secondary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto"><LifeBuoy size={15} aria-hidden="true" /> My Own Help</Link>
       </div>
       {tabs.length > 1 && (
-        <div className="flex sm:gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist" aria-label="Helpdesk">
-          {tabs.map(([key, label, Icon]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`hd-tab-${key}`} onClick={() => setTab(key)}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-              <Icon size={15} className="hidden sm:block" aria-hidden="true" /> {label}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Helpdesk" value={tab} onChange={(key) => setTab(key)}
+          tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `hd-tab-${key}` }))} />
       )}
       {tab === 'queue' && <Queue cats={cats.data} />}
       {tab === 'articles' && isHR && <Articles cats={cats.data} />}

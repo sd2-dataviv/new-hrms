@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Building2, Plus, Pencil, Download, Loader2, X } from 'lucide-react'
+import { Building2, Plus, Pencil, Download, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { ifMatch } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -9,6 +9,8 @@ import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { Modal } from '../components/salaryCommon'
+import { useConfirm } from '../components/hiringCommon'
 
 const inr = (n) => `₹${(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`  // agencies: INR for now
 const BASIS = { monthly: 'Monthly', daily: 'Daily', hourly: 'Hourly' }
@@ -39,29 +41,24 @@ function AgencyModal({ agency, shifts, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  const closeRef = useRef(close)
-  closeRef.current = close
-  useEffect(() => {
-    const before = document.activeElement
-    document.getElementById('ag-name')?.focus()
-    const onKey = (e) => { if (e.key === 'Escape') closeRef.current() }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey); before?.focus?.() }
-  }, [])
+  const [ask, dialog] = useConfirm()
   const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
     mutationFn: (body) => (agency ? api.put(`/api/agencies/${agency.id}`, body, ifMatch(agency.version)) : api.post('/api/agencies', body)).then((r) => r.data),
     onSuccess: (a) => { qc.invalidateQueries({ queryKey: ['agencies'] }); toast.success(`${a.name} saved`); onClose() },
     onError: (e) => { if (e?.response?.status === 412) qc.invalidateQueries({ queryKey: ['agencies'] }); const r = splitErrors(e, AG_FIELDS, 'Could not save the agency'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
     const errs = checkForm(form, AG_RULES)
     setError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     if (agency?.is_active && !form.is_active && (agency.staff > 0 || agency.open_orders > 0)
-      && !window.confirm(`${agency.name} has ${agency.staff} active staff and ${agency.open_orders || 0} open work order(s). `
-        + 'Deactivate it anyway? Its staff stay linked to it; close its work orders on the Contract Labour page.')) return
+      && !(await ask({
+        title: 'Deactivate the Agency?', confirmLabel: 'Deactivate', danger: true,
+        text: `${agency.name} has ${agency.staff} active staff and ${agency.open_orders || 0} open work order(s). `
+          + 'Deactivate it anyway? Its staff stay linked to it; close its work orders on the Contract Labour page.',
+      }))) return
     save.mutate({
       ...form, default_shift_id: form.default_shift_id ? Number(form.default_shift_id) : null,
       email: form.email.trim() || null, gstin: form.gstin.trim().toUpperCase() || null, phone: form.phone || null,
@@ -73,13 +70,9 @@ function AgencyModal({ agency, shifts, onClose }) {
   }
   const err = (id, k) => (errors[k] ? <p id={`${id}-error`} className="field-error" role="alert">{errors[k]}</p> : null)
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="agency-modal-title" className="w-full max-w-lg">
-      <form onSubmit={submit} noValidate className="bg-white rounded-2xl shadow-pop w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6 space-y-3" data-testid="agency-modal">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="agency-modal-title" className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{agency ? `Edit ${agency.name}` : 'New Agency'}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="p-1 rounded-md text-slate-400 hover:bg-slate-100"><X size={18} /></button>
-        </div>
+    <>
+    <Modal title={agency ? `Edit ${agency.name}` : 'New Agency'} titleId="agency-modal-title" onClose={close} testid="agency-modal">
+      <form onSubmit={submit} noValidate className="space-y-3">
         <div><label className="label label-req" htmlFor="ag-name">Name</label>
           <input id="ag-name" className="input" maxLength={120} value={form.name} onChange={set('name')} {...invalidProps('ag-name', errors.name)} />{err('ag-name', 'name')}</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -119,8 +112,9 @@ function AgencyModal({ agency, shifts, onClose }) {
           </button>
         </div>
       </form>
-      </div>
-    </div>
+    </Modal>
+    {dialog}
+    </>
   )
 }
 
@@ -167,7 +161,7 @@ function Summary({ agency }) {
         <div className="overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
-              {['Name', 'Paid', 'Rate', 'Days', 'Hours', 'OT Hours', 'Late', 'Amount', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}
+              {['Name', 'Paid', 'Rate', 'Days', 'Hours', 'OT Hours', 'Late', 'Amount', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {data.rows.map((r) => (
@@ -221,12 +215,12 @@ export default function Agencies() {
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[720px]">
             <thead className="table-head"><tr>
-              {['Agency', 'Contact', 'GSTIN', 'Default Shift', 'Staff', ''].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}
+              {['Agency', 'Contact', 'GSTIN', 'Default Shift', 'Staff', ''].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {agencies.map((a) => (
                 <tr key={a.id} className={a.is_active ? '' : 'is-off'} data-testid={`agency-${a.id}`}>
-                  <td className="px-4 py-3 font-medium text-slate-900">{a.name}{!a.is_active && <span className="ml-2 text-xs text-slate-400">inactive</span>}</td>
+                  <td className="px-4 py-3 font-medium text-slate-900">{a.name}{!a.is_active && <span className="ms-2 text-xs text-slate-400">inactive</span>}</td>
                   <td className="px-4 py-3 text-slate-600 max-w-[16rem] truncate" title={[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ')}>{[a.contact_person, a.phone, a.email].filter(Boolean).join(' · ') || '—'}</td>
                   <td className="px-4 py-3 font-mono text-xs">{a.gstin || '—'}</td>
                   <td className="px-4 py-3">{a.default_shift || 'Company default'}</td>

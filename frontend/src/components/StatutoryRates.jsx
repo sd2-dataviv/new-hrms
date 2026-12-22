@@ -7,6 +7,8 @@ import LoadingSpinner from './LoadingSpinner'
 import { errorText } from '../services/errors'
 import EmptyState from './EmptyState'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
+import { Modal } from './salaryCommon'
+import Tabs from './Tabs'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MON = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'short' }))
@@ -236,22 +238,11 @@ export function RateEditor({ state: initialState, rows = {}, kind: initialKind =
   })
   const label = kind === 'pt' ? 'Professional Tax' : 'LWF'
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="re-title" data-testid="rate-editor">
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="re-title" className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{initialState ? `${initialState}: PT and LWF` : 'Add a PT or LWF Row'}</h2>
-            {row && <p className="text-sm text-slate-500 mt-0.5">In force: from {row.effective_from}{row.confirmed ? ', confirmed' : ', not confirmed'}</p>}
-          </div>
-          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close"><X size={18} /></button>
-        </div>
-        <form id="rate-editor-form" className="overflow-y-auto scroll-thin px-6 py-5 space-y-4" noValidate onSubmit={submit}>
-          <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
-            {['pt', 'lwf'].map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setError('') }}
-                className={`px-3 py-1.5 text-sm font-medium border-b-2 -mb-px ${kind === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-                {k === 'pt' ? 'Professional Tax' : 'Labour Welfare Fund'}</button>))}
-          </div>
+    <Modal title={initialState ? `${initialState}: PT and LWF` : 'Add a PT or LWF Row'} titleId="re-title" onClose={close} wide testid="rate-editor">
+        {row && <p className="text-sm text-slate-500 mb-4">In force: from {row.effective_from}{row.confirmed ? ', confirmed' : ', not confirmed'}</p>}
+        <form id="rate-editor-form" className="space-y-4" noValidate onSubmit={submit}>
+          <Tabs label="Rate" value={kind} onChange={(k) => { setKind(k); setError('') }}
+            tabs={[{ id: 'pt', label: 'Professional Tax' }, { id: 'lwf', label: 'Labour Welfare Fund' }]} />
           {!initialState && <Field id="re-state" label="State" req error={errors.state}><input id="re-state" className="input" maxLength={40} value={state} onChange={(e) => { setState(e.target.value); setError(''); setErrors((er) => ({ ...er, state: undefined })) }} {...invalidProps('re-state', errors.state)} /></Field>}
           <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={f.none} onChange={(e) => set({ none: e.target.checked })} /> No {kind === 'pt' ? 'PT' : 'LWF'} in this state</label>
           {!f.none && (kind === 'pt' ? <PtFields f={f} set={set} errors={errors} /> : <LwfFields f={f} set={set} errors={errors} />)}
@@ -271,12 +262,11 @@ export function RateEditor({ state: initialState, rows = {}, kind: initialKind =
           )}
           {error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 flex gap-1.5" role="alert" data-testid="rate-editor-error"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{error}</p>}
         </form>
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl flex flex-wrap justify-end gap-2">
+        <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
           <button type="submit" form="rate-editor-form" className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {save.isPending ? 'Saving…' : `Save ${label}`}</button>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -349,20 +339,20 @@ function ByState() {
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="label" htmlFor="rs-on">In force on</label><input id="rs-on" type="date" className="input w-auto py-1.5" value={on} onChange={(e) => setOn(e.target.value)} /></div>
         <div className="relative w-full sm:w-auto"><label className="sr-only" htmlFor="rs-q">Search states</label>
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input id="rs-q" type="search" className="input pl-8 py-1.5 w-full sm:w-56" placeholder="Search states" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input id="rs-q" type="search" className="input ps-8 py-1.5 w-full sm:w-56" placeholder="Search states" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <label className="flex items-center gap-2 text-sm pb-2"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} data-testid="rs-mine" /> Only states with our sites</label>
       </div>
       {isLoading ? <LoadingSpinner /> : isError ? <p className="text-sm text-red-600" role="alert">{errorText(error, 'Could not load the states')}</p> : (
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[760px]" data-testid="rate-states">
-            <thead className="table-head"><tr>{['State', 'Professional Tax', 'Labour Welfare Fund'].map((h) => <th key={h} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['State', 'Professional Tax', 'Labour Welfare Fund'].map((h) => <th key={h} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {shown.length === 0 && <tr><td colSpan={3}><EmptyState icon={Search} compact title="No State Matches" text={q.trim() ? 'Try another name, or clear the search.' : 'No states to show for this day.'} /></td></tr>}
               {shown.map((r) => (
                 <tr key={r.state} className="cursor-pointer hover:bg-slate-50" onClick={() => open(r, 'pt')} data-testid={`rate-state-${r.state}`}>
                   <td className="px-4 py-3 align-top font-medium text-slate-900 whitespace-nowrap">{r.state}
-                    {r.sites > 0 && <span className="ml-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700"><MapPin size={11} aria-hidden="true" />{r.sites} site{r.sites === 1 ? '' : 's'}</span>}</td>
+                    {r.sites > 0 && <span className="ms-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700"><MapPin size={11} aria-hidden="true" />{r.sites} site{r.sites === 1 ? '' : 's'}</span>}</td>
                   <RateCell r={r.pt} sites={r.sites} kind="pt" state={r.state} confirm={confirm} onEdit={(k) => open(r, k)} />
                   <RateCell r={r.lwf} sites={r.sites} kind="lwf" state={r.state} confirm={confirm} onEdit={(k) => open(r, k)} />
                 </tr>
@@ -394,7 +384,7 @@ function AllRows() {
       <div className="flex justify-end"><button type="button" className="btn-secondary text-sm" onClick={() => setEdit({ rows: {}, kind: 'pt' })}><Plus size={14} /> Add a Row</button></div>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[720px]" data-testid="rates-table">
-          <thead className="table-head"><tr>{['', 'State', 'Rule', 'Checked', ''].map((h, i) => <th key={i} className="px-4 py-3 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['', 'State', 'Rule', 'Checked', ''].map((h, i) => <th key={i} className="px-4 py-3 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {rows.length === 0 && <tr><td colSpan={5}><EmptyState icon={Plus} compact title="No Rows Yet" text="Add a PT or LWF row with Add a Row." /></td></tr>}
             {rows.map((r) => (
@@ -403,7 +393,7 @@ function AllRows() {
                 <td className="px-4 py-3 align-top">{r.state}</td>
                 <td className="px-4 py-3 align-top"><RuleText r={r} /></td>
                 <td className="px-4 py-3 align-top"><ConfirmChip r={r} confirm={confirm} /></td>
-                <td className="px-4 py-3 align-top text-right whitespace-nowrap">
+                <td className="px-4 py-3 align-top text-end whitespace-nowrap">
                   {sure === r.id ? (
                     <span className="inline-flex items-center gap-1 text-xs">Delete?
                       <button type="button" className="btn-secondary text-xs py-0.5" disabled={del.isPending} onClick={() => del.mutate(r.id)}>Yes</button>

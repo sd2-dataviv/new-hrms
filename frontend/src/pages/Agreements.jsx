@@ -15,6 +15,7 @@ import { Modal } from '../components/salaryCommon'
 import { LegalNotes, STATUS, STATUS_ORDER, StatusBadge, fieldsIn, fieldLabel, signedText, useEsignMeta } from '../components/esignCommon'
 import AgreementWizard from './AgreementWizard'
 import AgreementRequest from './AgreementRequest'
+import Tabs from '../components/Tabs'
 
 /* Roadmap 28 R: Agreements (HR). Any document signed electronically: an NDA, a contract, a service agreement.
  *   /agreements           requests (filters, "New request", "Send to many") and templates
@@ -474,20 +475,8 @@ export default function Agreements() {
         <h1 className="page-title flex items-center gap-2"><FileSignature size={20} className="text-brand-600" aria-hidden="true" /> Agreements</h1>
         <p className="text-sm text-slate-600">Get any document signed electronically: an NDA, a contract, a service agreement. Employees sign in the app; anyone else by a link and a code.</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap" role="tablist" aria-label="Agreements">
-        {TABS.map(([k, label]) => (
-          <button key={k} id={`ag-tab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls={`ag-panel-${k}`} tabIndex={tab === k ? 0 : -1}
-            className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}
-            onClick={() => go(k)}
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-              const next = TABS[(TABS.findIndex(([x]) => x === k) + 1) % TABS.length][0]
-              go(next)
-              setTimeout(() => document.getElementById(`ag-tab-${next}`)?.focus(), 0)
-            }}
-            data-testid={`ag-tab-${k}`}>{label}</button>
-        ))}
-      </div>
+      <Tabs label="Agreements" idBase="ag" value={tab} onChange={go}
+        tabs={TABS.map(([k, label]) => ({ id: k, label, testid: `ag-tab-${k}` }))} />
       <div id={`ag-panel-${tab}`} role="tabpanel" aria-labelledby={`ag-tab-${tab}`}>
         {tab === 'requests' ? <Requests params={params} setParam={setParam} onSendMany={() => setMany(true)} /> : <Templates />}
       </div>

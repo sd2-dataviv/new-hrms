@@ -20,6 +20,7 @@ import {
 } from '../components/reportBuilderCommon'
 import ReportChart from '../components/ReportChart'
 import EmptyState from '../components/EmptyState'
+import { useConfirm } from '../components/hiringCommon'
 import { checkField, focusFirstError } from '../services/validate'
 import { CalcStep, CombineStep, LayoutStep } from '../components/ReportExtras'
 
@@ -593,7 +594,7 @@ function ReportRuns({ reportId }) {
           <RunStatus status={r.status} />
           {r.downloadable && (
             <button type="button" className="btn-secondary text-xs px-2 py-1" disabled={busy === r.id}
-              onClick={async () => { setBusy(r.id); try { await downloadRun(r.id) } catch (e) { toast.error(e.message) } finally { setBusy(null) } }}>
+              onClick={async () => { setBusy(r.id); try { await downloadRun(r.id) } catch (e) { toast.error(errorText(e, 'Could not download the file')) } finally { setBusy(null) } }}>
               <Download size={13} aria-hidden="true" /> File
             </button>
           )}
@@ -766,6 +767,7 @@ export default function ReportEditor() {
     onSuccess: () => { for (const k of RB_KEYS) qc.invalidateQueries({ queryKey: k }); toast.success('Report deleted'); navigate('/report-builder') },
     onError: (e) => toast.error(errorText(e, 'Could not delete it')),
   })
+  const [ask, dialog] = useConfirm()
 
   const pin = useMutation({
     mutationFn: (on) => (on ? api.post(`/api/report-builder/reports/${id}/pin`) : api.delete(`/api/report-builder/reports/${id}/pin`)),
@@ -785,7 +787,7 @@ export default function ReportEditor() {
       qc.invalidateQueries({ queryKey: ['rb-runs'] })
     } catch (e) {
       if (e.response && Object.keys(fieldErrors(e)).length) showErrors(e, e.message)
-      else toast.error(e.message)
+      else toast.error(e.response ? e.message : errorText(e, 'Could not export the report'))
     } finally {
       setExporting(null)
     }
@@ -901,7 +903,7 @@ export default function ReportEditor() {
                 </button>
                 {isOwner && (
                   <button type="button" className="btn-secondary text-red-700" disabled={remove.isPending} data-testid="rb-delete"
-                    onClick={() => { if (window.confirm(`Delete "${report.data.name}"? Its schedule stops; the run log is kept.`)) remove.mutate() }}>
+                    onClick={async () => { if (await ask({ title: 'Delete the Report?', text: `Delete "${report.data.name}"? Its schedule stops; the run log is kept.`, confirmLabel: 'Delete', danger: true })) remove.mutate() }}>
                     <Trash2 size={15} aria-hidden="true" /> Delete
                   </button>
                 )}
@@ -925,6 +927,7 @@ export default function ReportEditor() {
           <Preview query={preview} chart={body?.definition?.chart} />
         </div>
       </div>
+      {dialog}
     </div>
   )
 }

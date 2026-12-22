@@ -8,6 +8,7 @@ import { errorText } from '../services/errors'
 import LoadError from '../components/LoadError'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
+import Tabs from '../components/Tabs'
 
 /* AI-4: how the AI Assistant is doing (HR). Each question's steps; a 👎 can become a check for the evaluation. */
 
@@ -171,7 +172,7 @@ export default function AiInsights() {
         </div>
       )}
       <div className="grid lg:grid-cols-2 gap-4">
-        <div className="card overflow-x-auto">
+        <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="AI Tools Used">
           <table className="min-w-full w-full text-sm" data-testid="ai-tools-table">
             <thead className="table-head"><tr>{['Tool', 'Calls', 'Failed', 'Typical'].map((h) => <th key={h} className="px-4 py-2 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -180,7 +181,7 @@ export default function AiInsights() {
             </tbody>
           </table>
         </div>
-        <div className="card overflow-x-auto">
+        <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Outside Apps">
           <table className="min-w-full w-full text-sm" data-testid="ai-apps-table">
             <thead className="table-head"><tr>{['Outside App', 'Calls', 'Refused', 'People'].map((h) => <th key={h} className="px-4 py-2 text-start font-medium">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
@@ -191,12 +192,8 @@ export default function AiInsights() {
         </div>
       </div>
       <div className="card">
-        <div className="flex gap-1 border-b border-slate-200 px-2 overflow-x-auto whitespace-nowrap" role="tablist">
-          {[['', 'All Questions'], ['down', '👎'], ['problems', 'Errors and Timeouts'], ['apps', 'Outside Apps']].map(([k, label]) => (
-            <button key={k} type="button" role="tab" aria-selected={only === k} onClick={() => setOnly(k)} data-testid={`ai-filter-${k || 'all'}`}
-              className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${only === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>{label}</button>
-          ))}
-        </div>
+        <Tabs label="Filter the Questions" className="px-2" value={only} onChange={setOnly}
+          tabs={[['', 'All Questions'], ['down', '👎', 'Thumbs Down'], ['problems', 'Errors and Timeouts'], ['apps', 'Outside Apps']].map(([k, label, title]) => ({ id: k, label, title, testid: `ai-filter-${k || 'all'}` }))} />
         <ul className="divide-y divide-slate-100" data-testid="ai-traces">
           {list.isLoading && <li className="p-4"><LoadingSpinner size="sm" /></li>}
           {list.isError && <li className="p-4"><LoadError error={list.error} onRetry={list.refetch} retrying={list.isFetching} fallback="Could not load the questions" compact /></li>}

@@ -1,5 +1,5 @@
 /* Roadmap 29 B–C: shared bits of the Hiring area (labels, badges, lookups, the questions / skills / rounds editors). */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle, Inbox } from 'lucide-react'
 import api from '../services/api'
@@ -127,19 +127,34 @@ export function Field({ id, label, hint, error, children, className = '', requir
   )
 }
 
-export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', danger = false, busy = false, onConfirm, onClose, testid }) {
+export function ConfirmDialog({ title, children, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, busy = false, onConfirm, onClose, testid }) {
   return (
-    <Modal title={title} titleId="hiring-confirm-title" onClose={onClose} testid={testid}>
+    <Modal title={title} onClose={onClose} testid={testid}>
       <div className="space-y-4">
-        <div className="text-sm text-slate-700 space-y-2">{children}</div>
+        <div className="text-sm text-slate-700 space-y-2 [overflow-wrap:anywhere]">{children}</div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-secondary" onClick={onClose}
+            data-testid={testid ? `${testid}-cancel` : undefined}>{cancelLabel}</button>
           <button type="button" className={danger ? 'btn bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500/30' : 'btn-primary'}
             onClick={onConfirm} disabled={busy} data-testid={testid ? `${testid}-ok` : undefined}>{confirmLabel}</button>
         </div>
       </div>
     </Modal>
   )
+}
+
+// In place of window.confirm: `if (await ask({ title, text, confirmLabel, danger })) ...`; render `dialog` once
+export function useConfirm() {
+  const [asked, setAsked] = useState(null)
+  const ask = useCallback((opts) => new Promise((resolve) => setAsked({ ...opts, resolve })), [])
+  const answer = (yes) => { asked?.resolve(yes); setAsked(null) }
+  const dialog = asked && (
+    <ConfirmDialog title={asked.title || 'Are You Sure?'} confirmLabel={asked.confirmLabel} cancelLabel={asked.cancelLabel}
+      danger={asked.danger} testid={asked.testid || 'confirm-dialog'} onConfirm={() => answer(true)} onClose={() => answer(false)}>
+      <p className="whitespace-pre-line">{asked.text}</p>
+    </ConfirmDialog>
+  )
+  return [ask, dialog]
 }
 
 // with a title: the shared EmptyState in a card; children alone keep the plain card

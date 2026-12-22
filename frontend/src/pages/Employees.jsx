@@ -15,6 +15,8 @@ import RehireForm from '../components/RehireForm'      // roadmap 21
 import { CustomFieldInputs, customPayload, customValueText, useCustomFields } from '../components/CustomFields'
 import EmployeePick, { useDebounced } from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
+import { Modal } from '../components/salaryCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { checkForm, checkField, focusFirstError, invalidProps, isoDaysFromToday, todayISO, confirmDiscard } from '../services/validate'
 
@@ -157,7 +159,7 @@ function RolePicker({ value, onChange }) {
             role="radio"
             aria-checked={active}
             onClick={() => onChange(key)}
-            className={`text-left rounded-lg border px-3 py-2.5 transition ${
+            className={`text-start rounded-lg border px-3 py-2.5 transition ${
               active ? 'border-brand-500 bg-brand-50/60 ring-4 ring-brand-500/10' : 'border-slate-200 hover:border-slate-300'
             }`}
           >
@@ -253,11 +255,11 @@ function EmployeeFormFields({ form, setForm, managerExclude, departments = [], i
                     autoComplete="new-password"
                     value={form.password}
                     onChange={set('password')}
-                    className="input pr-10 font-mono"
+                    className="input pe-10 font-mono"
                     {...invalidProps('emp-password', errors.password)}
                   />
                   <button type="button" onClick={() => setShowPassword((v) => !v)}
-                    className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-slate-600"
+                    className="absolute inset-y-0 end-0 px-3 text-slate-400 hover:text-slate-600"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}>
                     {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
@@ -543,28 +545,12 @@ function EmployeeFormFields({ form, setForm, managerExclude, departments = [], i
   )
 }
 
+// UI-008: the shared dialog (focus in and back, Tab kept inside, Esc)
 function ModalShell({ title, subtitle, onClose, children, footer }) {
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-xl max-h-[90dvh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="emp-modal-title">
-        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="emp-modal-title" className="text-base font-semibold text-slate-900">{title}</h2>
-            {subtitle && <p className="text-sm text-slate-500 mt-0.5 [overflow-wrap:anywhere]">{subtitle}</p>}
-          </div>
-          <button type="button" onClick={onClose} className="p-2 -m-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 shrink-0" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="overflow-y-auto scroll-thin px-4 sm:px-6 py-5">{children}</div>
-        {footer && <div className="px-4 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl">{footer}</div>}
-      </div>
-    </div>
+    <Modal title={title} titleId="emp-modal-title" subtitle={subtitle} footer={footer} onClose={onClose} size="xl">
+      {children}
+    </Modal>
   )
 }
 
@@ -886,10 +872,10 @@ Password: ${done}`
         <div className="flex flex-wrap gap-2">
           <div className="relative flex-1 min-w-[12rem]">
             <input id="emp-reset-password" type={show ? 'text' : 'password'} maxLength={128} autoComplete="new-password" value={password}
-              onChange={(e) => { setPassword(e.target.value); setError('') }} className="input pr-10 font-mono" aria-label="New password"
+              onChange={(e) => { setPassword(e.target.value); setError('') }} className="input pe-10 font-mono" aria-label="New password"
               {...invalidProps('emp-reset-password', error)} />
             <button type="button" onClick={() => setShow((v) => !v)}
-              className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-slate-600"
+              className="absolute inset-y-0 end-0 px-3 text-slate-400 hover:text-slate-600"
               aria-label={show ? 'Hide password' : 'Show password'}>
               {show ? <EyeOff size={15} /> : <Eye size={15} />}
             </button>
@@ -1076,40 +1062,16 @@ function DeleteEmployeeModal({ employee, onClose }) {
     onSuccess: () => { qc.invalidateQueries(['employees']); toast.success('Employee deleted'); onClose() },
     onError: (e) => toast.error(parseApiError(e, 'Could not delete the employee')),
   })
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape' && !mutation.isPending) onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, mutation.isPending])
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !mutation.isPending && onClose()}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-6" role="alertdialog" aria-modal="true" aria-labelledby="emp-delete-title">
-        <div className="flex items-start gap-3 mb-4">
-          <div className="bg-red-100 text-red-600 p-2 rounded-full shrink-0">
-            <AlertTriangle size={20} />
-          </div>
-          <div className="min-w-0">
-            <h2 id="emp-delete-title" className="text-lg font-semibold text-slate-900">Delete Employee</h2>
-            <p className="text-sm text-slate-500 mt-1 [overflow-wrap:anywhere]">
-              Are you sure you want to delete <span className="font-medium text-slate-700">{employee.name}</span> ({signInId(employee)})?
-              This action cannot be undone.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2 mt-6">
-          <button type="button" onClick={onClose} disabled={mutation.isPending}
-            className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">
-            Cancel
-          </button>
-          <button type="button" onClick={() => mutation.mutate()} disabled={mutation.isPending}
-            className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-lg flex items-center gap-2">
-            {mutation.isPending && <Loader2 size={16} className="animate-spin" />}
-            {mutation.isPending ? 'Deleting…' : 'Delete'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog title="Delete Employee" danger busy={mutation.isPending} testid="emp-delete"
+      confirmLabel={mutation.isPending ? 'Deleting…' : 'Delete'}
+      onConfirm={() => mutation.mutate()} onClose={() => !mutation.isPending && onClose()}>
+      <p>
+        Are you sure you want to delete <span className="font-medium text-slate-900"><bdi>{employee.name}</bdi></span> (<bdi>{signInId(employee)}</bdi>)?
+        This action cannot be undone.
+      </p>
+    </ConfirmDialog>
   )
 }
 
@@ -1140,7 +1102,7 @@ function AccessRequests() {
         <Inbox size={16} className="text-amber-600" aria-hidden="true" />
         <p className="text-sm font-semibold text-slate-900">Access Requests</p>
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{data.length}</span>
-        <p className="ml-auto hidden sm:block text-xs text-slate-500">Approving gives full HR Head access.</p>
+        <p className="ms-auto hidden sm:block text-xs text-slate-500">Approving gives full HR Head access.</p>
       </div>
       <ul className="divide-y divide-slate-100">
         {data.map((r) => (
@@ -1151,7 +1113,7 @@ function AccessRequests() {
                 {r.email}
                 {r.designation ? ` · ${r.designation}` : ''}
                 {r.department ? `, ${r.department}` : ''}
-                {r.phone ? ` · ${r.phone}` : ''}
+                {r.phone ? <> · <span dir="ltr">{r.phone}</span></> : ''}
               </p>
               {r.requested_at && (
                 <p className="text-[11px] text-slate-400">Requested {new Date(r.requested_at + 'Z').toLocaleString()}</p>
@@ -1263,7 +1225,7 @@ export default function Employees() {
 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1 min-w-0">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <input type="search" placeholder="Search by name, email, code or department..." aria-label="Search employees" maxLength={100}
             value={search} onChange={(e) => setSearch(e.target.value)} className="input ps-9 min-h-11 sm:min-h-0" />
         </div>
@@ -1303,13 +1265,13 @@ export default function Employees() {
               <tr key={emp.id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-4 py-3">
                   <div className="font-medium text-slate-900 max-w-[18rem] break-words">
-                    {emp.name}
+                    <bdi>{emp.name}</bdi>
                     {emp.employee_code && <span className="ms-1.5 text-xs font-normal text-slate-400 font-mono" data-testid={`emp-code-${emp.id}`} dir="ltr">#{emp.employee_code}</span>}
                   </div>
                   {realEmail(emp)
-                    ? <div className="text-xs text-slate-400 truncate max-w-[18rem]" title={emp.email}>{emp.email}</div>
+                    ? <div className="text-xs text-slate-400 truncate max-w-[18rem]" title={emp.email}><bdi>{emp.email}</bdi></div>
                     : <div className="text-xs text-slate-400" data-testid={`emp-no-email-${emp.id}`}>No email</div>}
-                  {emp.phone && <div className="text-xs text-slate-400">{emp.phone}</div>}
+                  {emp.phone && <div className="text-xs text-slate-400"><span dir="ltr">{emp.phone}</span></div>}
                   {listFields.some((f) => customValueText(f, emp.custom?.[f.key]) !== null) && (
                     <div className="text-xs text-slate-400 max-w-[18rem] break-words" data-testid={`emp-custom-${emp.id}`}>
                       {listFields.map((f) => [f, customValueText(f, emp.custom?.[f.key])]).filter(([, v]) => v !== null)
@@ -1330,7 +1292,7 @@ export default function Employees() {
                 <td className="px-4 py-3 text-end text-slate-700 whitespace-nowrap tabular-nums">
                   {isMasked(emp.monthly_salary)
                     ? <span title="Hidden: your HR access doesn't include pay" data-testid={`emp-salary-masked-${emp.id}`}>{emp.monthly_salary}<span className="sr-only"> (hidden)</span></span>
-                    : (payText(emp) ?? money(0, emp.currency))}
+                    : <span dir="ltr">{payText(emp) ?? money(0, emp.currency)}</span>}
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap">
                   <RoleBadge role={emp.role} />

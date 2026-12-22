@@ -71,7 +71,7 @@ function yearBalance(id, year) {
 // The employee books casual leave over the new year on Request Leave; returns the request and its days per year
 async function bookOverNewYear(page, who) {
   await signIn(page, who.creds, '/leaves')
-  await page.getByRole('button', { name: 'Request Leave', exact: true }).click()
+  await page.getByRole('tab', { name: 'Request Leave', exact: true }).click()
   await page.locator('#leave-type').selectOption('casual')
   await page.locator('#leave-start').fill(FROM)
   await page.locator('#leave-end').fill(TO)
@@ -108,7 +108,7 @@ test('leave over the new year with one day left this year: this year\'s extra da
 
   // HR sees the unpaid part in the queue and approves it
   await loginAs('admin', '/leaves')
-  await expect(page.getByRole('button', { name: 'Pending Approvals' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('tab', { name: 'Pending Approvals' })).toHaveAttribute('aria-selected', 'true')
   const queued = page.locator('tbody tr').filter({ hasText: p.name })
   await expect(queued).toContainText(`${part[Y].days - 1}d LOP`)
   await queued.getByRole('button', { name: 'Approve' }).click()
@@ -117,7 +117,7 @@ test('leave over the new year with one day left this year: this year\'s extra da
 
   // each year drops by its own days: this year 1 paid + the rest unpaid, next year all paid
   await mine.reload()
-  await mine.getByRole('button', { name: 'My Balance' }).click()
+  await mine.getByRole('tab', { name: 'My Balance' }).click()
   const card = mine.locator('div[data-testid^="leave-balance-"]').filter({ hasText: 'Casual Leave' })
   await expect(card).toContainText('Used: 1')
   await expect(card).toContainText(`LOP: ${part[Y].days - 1}d`)
@@ -140,7 +140,7 @@ test('leave over the new year with enough days in both years is paid, and each y
   expect(ok.status(), await ok.text()).toBe(200)
   expect((await ok.json()).status).toBe('approved')
 
-  await page.getByRole('button', { name: 'My Balance' }).click()
+  await page.getByRole('tab', { name: 'My Balance' }).click()
   const card = page.locator('div[data-testid^="leave-balance-"]').filter({ hasText: 'Casual Leave' })
   await expect(card).toContainText(`Used: ${part[Y].days}`)
   await expect(card).toContainText(String(12 - part[Y].days))

@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from './LoadingSpinner'
 import EmptyState from './EmptyState'
 import { FormError } from './expenseCommon'
+import { useConfirm } from './hiringCommon'
 
 const OTHER_LANGS = [['hi', 'हिन्दी'], ['ar', 'العربية'], ['mr', 'मराठी'], ['ta', 'தமிழ்'], ['te', 'తెలుగు'],
   ['kn', 'ಕನ್ನಡ'], ['bn', 'বাংলা'], ['ml', 'മലയാളം'], ['ur', 'اردو']]
@@ -519,11 +520,12 @@ export default function LeaveTypesAdmin() {
   const meta = q.data || {}
   const all = (meta.types || []).filter((x) => showOff || x.active)
   const label = (x) => leaveTypeName(t, lang, x, x.code)
-  const off = (x) => {
+  const [ask, askDialog] = useConfirm()
+  const off = async (x) => {
     const inUse = (x.pending || 0) + (x.approved_this_year || 0) > 0
     const text = inUse ? t('lt.off_confirm_used', { name: label(x), pending: x.pending || 0, approved: x.approved_this_year || 0 })
       : t('lt.off_confirm', { name: label(x) })
-    if (window.confirm(text)) toggle.mutate(x)
+    if (await ask({ title: label(x), text, confirmLabel: t('lt.switch_off'), cancelLabel: t('common.cancel'), danger: true })) toggle.mutate(x)
   }
   const daysText = (x) => (x.days ? t('lt.days_n', { n: x.days }) : '—')
   const payText = (x) => t(`lt.pay.${x.pay}`) + (x.pay_tiers?.length ? ` · ${t('lt.with_steps')}` : '')
@@ -544,6 +546,7 @@ export default function LeaveTypesAdmin() {
 
   return (
     <div className="space-y-4" data-testid="leave-types-admin">
+      {askDialog}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold text-slate-800">{t('lt.title')}</h2>

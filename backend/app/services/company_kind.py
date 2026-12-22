@@ -37,22 +37,49 @@ MODULES = {
     "hiring": ("Hiring", ()),
     "learning": ("Learning", ()),
     "ai": ("AI", ()),
+    # 53: more of the menu a company can do without (menu only; data is kept)
+    "payroll": ("Payroll", ()),
+    "expenses": ("Expenses", ()),
+    "performance": ("Performance Reviews", ()),
+    "surveys": ("Surveys", ()),
+    "helpdesk": ("Helpdesk", ()),
+    "assets": ("Assets", ()),
+    "relations": ("Employee Relations", ()),
+    "shifts": ("Shifts", ()),
+    "feed": ("Company Feed", ()),
+    "journeys": ("Onboarding Journeys", ()),
+    "probation": ("Probation", ()),
+    "benefits": ("Benefits", ()),
+    "tax_in": ("India Income Tax", ()),
+    "insights": ("Analytics", ()),
+    "esign": ("Agreements & E-sign", ()),
+    "orgchart": ("Org Chart", ()),
 }
-PREFIXES = {m: tuple(cloud_plan.MODULES.get(m, ())) + own for m, (_, own) in MODULES.items()}
+# 53: only these refuse API calls when off everywhere; the others hide pages only
+GATED = ("factory", "cameras", "contract", "manpower", "gate", "field", "timesheets", "goals", "interns", "hiring",
+         "learning", "ai")
+PREFIXES = {m: tuple(cloud_plan.MODULES.get(m, ())) + own for m, (_, own) in MODULES.items() if m in GATED}
 
 KINDS = {
     "factory": ("Factory", "Plant, workshop, warehouse"),
     "office": ("Office", "Trading, services, sales"),
     "it": ("IT & Software", "Projects and teams"),
+    "firm": ("Firm", "CA, law, consultancy"),
+    "retail": ("Retail & Shops", "Shops and outlets"),
+    "construction": ("Construction & Sites", "Project sites and field crews"),
     "all": ("All Features", "Everything, as today"),
 }
 PRESETS = {
     "factory": ("timesheets", "goals", "interns"),
     "office": ("factory", "cameras", "contract", "manpower"),
     "it": ("factory", "cameras", "contract", "manpower", "gate", "field"),
+    "firm": ("factory", "cameras", "contract", "manpower", "gate", "field", "shifts"),
+    "retail": ("factory", "contract", "manpower", "timesheets", "goals", "interns"),
+    "construction": ("factory", "timesheets", "goals"),
     "all": (),
 }
-PAY_MODE = {"factory": "attendance", "office": "fixed", "it": "fixed"}
+PAY_MODE = {"factory": "attendance", "office": "fixed", "it": "fixed", "firm": "fixed", "retail": "attendance",
+            "construction": "attendance"}
 
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "off": frozenset()}

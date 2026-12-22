@@ -15,6 +15,7 @@ import { downloadPdf } from '../components/esignCommon'
 import EmptyState from '../components/EmptyState'
 import { FieldError } from '../components/journeyCommon'
 import { focusFirstError, invalidProps, todayISO } from '../services/validate'
+import Tabs from '../components/Tabs'
 
 /* Roadmap 34 J: /learning. My courses (overdue first), my team's (managers: status, assign, one more attempt),
  * and the classroom sessions I train (mark who came: present = passed). In the person's language. */
@@ -280,15 +281,8 @@ export default function Learning() {
         )}
       </div>
       {tabs.length > 1 && (
-        <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
-          {tabs.map(([k, label, Icon]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`lrn-tab-${k}`}
-              className={`px-3 py-2 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px inline-flex items-center gap-1.5 ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
-              onClick={() => setParams(k === 'mine' ? {} : { tab: k })}>
-              <Icon size={14} aria-hidden="true" /> {label}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Learning" value={tab} onChange={(k) => setParams(k === 'mine' ? {} : { tab: k })}
+          tabs={tabs.map(([k, label, Icon]) => ({ id: k, label, icon: Icon, testid: `lrn-tab-${k}` }))} />
       )}
       {tab === 'team' ? <Team /> : q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback={t('learning.error')} />

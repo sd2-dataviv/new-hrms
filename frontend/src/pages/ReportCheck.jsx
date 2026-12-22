@@ -108,7 +108,7 @@ export default function ReportCheck() {
     try {
       const r = await exportBuiltin(key, values, format)
       toast.success(`${r.rows.toLocaleString()} rows exported`)
-    } catch (e) { toast.error(e.message) } finally { setExporting(null) }
+    } catch (e) { toast.error(errorText(e, 'Could not export the report')) } finally { setExporting(null) }
   }
   const data = preview.data
   return (

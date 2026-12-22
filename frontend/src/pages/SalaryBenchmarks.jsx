@@ -16,6 +16,7 @@ import { splitErrors, FormError, blobError } from '../components/expenseCommon'
 import { fmtCompa } from '../components/jobCommon'
 import { Modal } from '../components/salaryCommon'
 import { PositionBadge, basisText, fmtMoney } from '../components/benchmarkCommon'
+import Tabs from '../components/Tabs'
 
 // Roadmap 28 Q: our pay against the company's own survey files (pay HR)
 
@@ -949,24 +950,8 @@ export default function SalaryBenchmarks() {
         <h1 className="page-title flex items-center gap-2"><BarChart3 size={20} className="text-brand-600" aria-hidden="true" /> Salary Benchmarks</h1>
         <p className="text-sm text-slate-600">Our pay against the market for each role and site, from the company's own salary surveys.</p>
       </div>
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Salary benchmarks">
-        {TABS.map(([k, label]) => (
-          <button key={k} id={`bm-tab-${k}`} type="button" role="tab" aria-selected={tab === k} aria-controls={`bm-panel-${k}`} tabIndex={tab === k ? 0 : -1}
-            className={`shrink-0 rounded-full px-3 min-h-11 sm:min-h-0 sm:py-1.5 text-sm font-medium ${tab === k ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}
-            onClick={() => go(k)}
-            onKeyDown={(e) => {
-              const i = TABS.findIndex(([x]) => x === k)
-              const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null
-              if (n == null) return
-              const next = TABS[(n + TABS.length) % TABS.length][0]
-              go(next)
-              setTimeout(() => document.getElementById(`bm-tab-${next}`)?.focus(), 0)
-            }}
-            data-testid={`bm-tab-${k}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Salary Benchmarks" idBase="bm" value={tab} onChange={go}
+        tabs={TABS.map(([k, label]) => ({ id: k, label, testid: `bm-tab-${k}` }))} />
       <div id={`bm-panel-${tab}`} role="tabpanel" aria-labelledby={`bm-tab-${tab}`}>
         {tab === 'roles' ? <ByRole goMarket={() => go('market')} />
           : tab === 'market' ? <MarketData />

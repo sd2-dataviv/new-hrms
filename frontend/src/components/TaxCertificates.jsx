@@ -153,7 +153,7 @@ function Row({ c, refresh, selected, onSelect, onPublish, publishing }) {
         )}
       </td>
       <td className="px-3 py-2">
-        <button type="button" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0 break-all text-left"
+        <button type="button" className="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline min-h-11 sm:min-h-0 break-all text-start"
           onClick={open} disabled={opening} data-testid={`cert-file-${c.id}`}>
           {opening ? <Loader2 size={14} className="animate-spin shrink-0" aria-hidden="true" /> : <FileText size={14} className="shrink-0" aria-hidden="true" />} {c.file_name}
         </button>
@@ -318,13 +318,13 @@ export default function TaxCertificates() {
                 <table className="w-full text-sm min-w-[960px]" data-testid="cert-table">
                   <thead className="table-head">
                     <tr>
-                      <th className="px-3 py-2 text-left font-medium">
+                      <th className="px-3 py-2 text-start font-medium">
                         {publishable.length > 0 && (
                           <input type="checkbox" className="h-5 w-5 accent-brand-600" aria-label="Select all to publish"
                             checked={publishable.every((id) => picked.includes(id))} onChange={(e) => setPicked(e.target.checked ? publishable : [])} />
                         )}
                       </th>
-                      {['Person', 'File', 'Signed', 'Version', 'Status', 'Our Figures', ''].map((x, i) => <th key={i} className="px-3 py-2 text-left font-medium">{x}</th>)}
+                      {['Person', 'File', 'Signed', 'Version', 'Status', 'Our Figures', ''].map((x, i) => <th key={i} className="px-3 py-2 text-start font-medium">{x}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">

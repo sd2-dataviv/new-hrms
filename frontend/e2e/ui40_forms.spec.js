@@ -152,7 +152,7 @@ test('create user: empty submit marks the required fields, focuses the first, se
 test('leave request: empty dates are required, focus goes to the first, nothing is sent', async ({ page, loginAs }) => {
   const posts = watch(page, 'POST', /^\/api\/leaves\/request$/)
   await loginAs('alice', '/leaves')
-  await page.getByRole('button', { name: 'Request Leave', exact: true }).click()
+  await page.getByRole('tab', { name: 'Request Leave', exact: true }).click()
   await expectRequired(page, 'leave-type')
   await expectRequired(page, 'leave-start')
   await expectRequired(page, 'leave-end')
@@ -364,7 +364,7 @@ test('log attendance: future date, minutes over a day and a bad time are caught'
 
 test('dates out of range: a holiday after 2100, leave ending before it starts or after next year', async ({ page, loginAs }) => {
   await loginAs('alice', '/leaves')
-  await page.getByRole('button', { name: 'Request Leave', exact: true }).click()
+  await page.getByRole('tab', { name: 'Request Leave', exact: true }).click()
   await page.locator('#leave-start').fill('2027-03-10')
   await page.locator('#leave-end').fill('2027-03-05')
   await page.getByRole('button', { name: 'Submit Request' }).click()
@@ -447,7 +447,7 @@ test('leave request: "pending" state blocks a second send, and a 422 lands on th
   const posts = watch(page, 'POST', /^\/api\/leaves\/request$/)
   await slow(page, 'POST', /^\/api\/leaves\/request$/, problem422('start_date', 'Not enough casual leave left for these days'))
   await loginAs('alice', '/leaves')
-  await page.getByRole('button', { name: 'Request Leave', exact: true }).click()
+  await page.getByRole('tab', { name: 'Request Leave', exact: true }).click()
   await page.locator('#leave-start').fill('2027-03-10')
   await page.locator('#leave-end').fill('2027-03-10')
   const send = page.locator('form').getByRole('button', { name: /Submit Request|Sending/ })
@@ -645,7 +645,7 @@ test('page titles, tabs and table headers are in Title Case on the main pages', 
   await loginAs('admin', '/employees')
   const bad = []
   const pages = [
-    ['/employees', 'Employees'], ['/attendance', 'Attendance'], ['/leaves', 'Leave Management'], ['/shifts', 'Shifts'],
+    ['/employees', 'Employees'], ['/attendance', 'Attendance'], ['/leaves', 'Leaves'], ['/shifts', 'Shifts'],
     ['/exits', 'Exits'], ['/organisation', 'Organisation'], ['/expenses', 'Expenses'], ['/manpower', 'Manpower Plan'],
     ['/payroll?tab=payees&view=payees', null], ['/hiring/vacancies', 'Hiring'], ['/hr-policies', null],
   ]
@@ -656,7 +656,7 @@ test('page titles, tabs and table headers are in Title Case on the main pages', 
     bad.push(...await titleProblems(page, path))
   }
   await page.goto('/leaves')
-  await page.getByRole('button', { name: 'My History', exact: true }).click()
+  await page.getByRole('tab', { name: 'My History', exact: true }).click()
   await settle(page)
   bad.push(...await titleProblems(page, '/leaves history'))
   expect(bad).toEqual([])
@@ -667,7 +667,7 @@ test('page titles, tabs and table headers are in Title Case on the main pages', 
 test('empty leave history says so and offers "Request Leave", which opens the form', async ({ page, loginAs }) => {
   await page.route((url) => /^\/api\/leaves\/history\/\d+$/.test(new URL(url).pathname), (r) => r.fulfill({ json: [] }))
   await loginAs('alice', '/leaves')
-  await page.getByRole('button', { name: 'My History', exact: true }).click()
+  await page.getByRole('tab', { name: 'My History', exact: true }).click()
   const empty = page.locator('td').filter({ hasText: 'No Leave Requests Yet' })
   await expect(empty).toBeVisible()
   await empty.getByRole('button', { name: 'Request Leave' }).click()

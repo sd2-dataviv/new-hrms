@@ -12,6 +12,7 @@ import LoadError from '../components/LoadError'
 import LetterPages, { usePageImage } from '../components/LetterPages'
 import { FieldError, errProps } from '../components/journeyCommon'
 import { FormError, splitErrors } from '../components/expenseCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
 import { focusFirstError } from '../services/validate'
 import {
   LegalNotes, ROLE_LABEL, SignerFields, emptySigner, fieldLabel, nameOf, signerBody, signerProblems, signerRow, useEsignMeta, useSignerLookups,
@@ -54,20 +55,6 @@ function boxFrom({ x0, y0, x1, y1 }, page) {
   return { page, x: r4(x), y: r4(y), w: r4(w), h: r4(h) }
 }
 
-function Confirm({ text, yes, onYes, onNo, busy, testid }) {
-  return (
-    <div className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-2" role="alert" data-testid={testid}>
-      <p className="text-sm text-red-800">{text}</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-primary bg-red-600 hover:bg-red-700 min-h-11 sm:min-h-0" onClick={onYes} disabled={busy} data-testid={`${testid}-yes`}>
-          {busy && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {yes}
-        </button>
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={onNo} disabled={busy}>No, Keep It</button>
-      </div>
-    </div>
-  )
-}
-
 function DeleteDraft({ r }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -82,11 +69,18 @@ function DeleteDraft({ r }) {
     },
     onError: (e) => { toast.error(errorText(e, 'Could not delete the draft')); setSure(false) },
   })
-  if (sure) return <Confirm text={`Delete the draft ${r.number}? This can't be undone.`} yes="Yes, Delete It" onYes={() => del.mutate()} onNo={() => setSure(false)} busy={del.isPending} testid="ag-delete-confirm" />
   return (
-    <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" onClick={() => setSure(true)} data-testid="ag-delete">
-      <Trash2 size={15} aria-hidden="true" /> Delete Draft
-    </button>
+    <>
+      <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" onClick={() => setSure(true)} data-testid="ag-delete">
+        <Trash2 size={15} aria-hidden="true" /> Delete Draft
+      </button>
+      {sure && (
+        <ConfirmDialog title="Delete Draft?" confirmLabel={del.isPending ? 'Deleting…' : 'Yes, Delete It'} cancelLabel="No, Keep It" danger
+          busy={del.isPending} onConfirm={() => del.mutate()} onClose={() => { if (!del.isPending) setSure(false) }} testid="ag-delete-confirm">
+          <p>{`Delete the draft ${r.number}? This can't be undone.`}</p>
+        </ConfirmDialog>
+      )}
+    </>
   )
 }
 

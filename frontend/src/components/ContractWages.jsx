@@ -101,7 +101,7 @@ export default function ContractWages({ overview }) {
         <div className="card overflow-x-auto">
           <table className="w-full min-w-full text-sm sm:min-w-[860px]" data-testid="cw-month-table">
             <caption className="sr-only">Contractors and sites in {monthText(y, m)}</caption>
-            <thead className="table-head"><tr>{['Contractor', 'Site', 'Punched', 'Wage Check', 'Challans', 'ECR', 'ESI List', ''].map((h, i) => <th key={i} className="px-3 py-2 text-left font-medium">{h || <span className="sr-only">Open</span>}</th>)}</tr></thead>
+            <thead className="table-head"><tr>{['Contractor', 'Site', 'Punched', 'Wage Check', 'Challans', 'ECR', 'ESI List', ''].map((h, i) => <th key={i} className="px-3 py-2 text-start font-medium">{h || <span className="sr-only">Open</span>}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {q.data.rows.map((r) => (
                 <tr key={`${r.agency_id}-${r.location_id}`} className={String(r.agency_id) === u.agency && String(r.location_id) === u.site ? 'bg-brand-50/40' : ''}
@@ -113,7 +113,7 @@ export default function ContractWages({ overview }) {
                   <td className="px-3 py-2 space-x-1 whitespace-nowrap"><Yes ok={r.pf_challan} label="PF" /><Yes ok={r.esi_challan} label="ESI" /></td>
                   <td className="px-3 py-2"><Yes ok={r.ecr} label="ECR" /></td>
                   <td className="px-3 py-2"><Yes ok={r.esi_list} label="List" /></td>
-                  <td className="px-3 py-2 text-right"><button type="button" className="btn-secondary text-xs" onClick={() => open(r.agency_id, r.location_id)}
+                  <td className="px-3 py-2 text-end"><button type="button" className="btn-secondary text-xs" onClick={() => open(r.agency_id, r.location_id)}
                     aria-label={`Open the wage check of ${r.agency} at ${r.location}`} data-testid={`cw-open-${r.agency_id}-${r.location_id}`}>Open</button></td>
                 </tr>
               ))}
@@ -228,7 +228,7 @@ function Findings({ c }) {
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table className="w-full min-w-full text-sm sm:min-w-[900px]" data-testid="cw-rows">
-          <thead className="table-head"><tr>{['Worker', 'Days', 'Wages', 'OT Hours', 'OT Pay', 'Deductions', 'Net', 'Findings'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Worker', 'Days', 'Wages', 'OT Hours', 'OT Pay', 'Deductions', 'Net', 'Findings'].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((r) => (
               <tr key={r.employee_id} data-testid={`cw-worker-${r.employee_id}`}>

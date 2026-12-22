@@ -13,6 +13,7 @@ import { focusFirstError, confirmDiscard, invalidProps } from '../services/valid
 import { FieldError, errProps, usePeople, personText, todayIso, addDays } from './journeyCommon'
 import { FormError, splitErrors } from './expenseCommon'
 import { dateText, downloadFile } from './taxCommon'
+import Tabs from './Tabs'
 
 /* Roadmap 28 M: Payroll → Benefits: group insurance plans, enrolment changes, members, insurer files, the report. */
 
@@ -165,12 +166,8 @@ export default function Benefits() {
   const go = (k) => setParams(k === 'plans' ? { tab: 'benefits' } : { tab: 'benefits', view: k })
   return (
     <div className="space-y-5" data-testid="benefits">
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap -mx-1 px-1" role="tablist" aria-label="Benefits">
-        {VIEWS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => go(k)} data-testid={`benefits-view-${k}`}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-sm border ${view === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 text-slate-600'}`}>{l}</button>
-        ))}
-      </div>
+      <Tabs label="Benefits" value={view} onChange={(k) => go(k)}
+        tabs={VIEWS.map(([k, l]) => ({ id: k, label: l, testid: `benefits-view-${k}` }))} />
       {view === 'plans' && <Plans />}
       {view === 'changes' && <Changes />}
       {view === 'members' && <Members />}

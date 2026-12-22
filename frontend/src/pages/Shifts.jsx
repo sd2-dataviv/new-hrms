@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarRange, ChevronLeft, ChevronRight, Clock4, Loader2, Moon, Pencil, Plus, Star, Trash2, Users, X,
@@ -11,6 +11,9 @@ import EmptyState from '../components/EmptyState'
 import LoadError from '../components/LoadError'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
+import { Modal } from '../components/salaryCommon'
+import { useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']   // date.weekday(): Mon = 0
 // One colour per shift (by id), so the roster reads at a glance.
@@ -108,17 +111,6 @@ function ShiftModal({ shift, onClose }) {
   const [error, setError] = useState('')
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  useEffect(() => {
-    // focus moves into the dialog, and back to what opened it on close
-    const opener = document.activeElement
-    document.getElementById('sf-name')?.focus()
-    return () => { if (opener && typeof opener.focus === 'function') opener.focus() }
-  }, [])
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') close() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
   const set = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }
   const toggleOff = (d) => {
     setForm({
@@ -169,22 +161,12 @@ function ShiftModal({ shift, onClose }) {
   )
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <form onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-labelledby="sf-title"
-        className="bg-white rounded-2xl shadow-pop w-full max-w-2xl max-h-[90dvh] flex flex-col">
-        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100">
-          <div className="min-w-0">
-            <h2 id="sf-title" className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{editing ? `Edit ${shift.name}` : 'New Shift'}</h2>
-            <p className="text-sm text-slate-500 mt-0.5">
-              Times are 24-hour, each office's local time. A shift whose end is before its start runs overnight.
-            </p>
-          </div>
-          <button type="button" onClick={close} className="p-1 -mr-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+    <Modal title={editing ? `Edit ${shift.name}` : 'New Shift'} titleId="sf-title" onClose={close} wide testid="shift-modal" initialFocus="#sf-name">
+      <form onSubmit={submit} noValidate>
+        <div className="space-y-5">
+          <p className="text-sm text-slate-500">
+            Times are 24-hour, each office's local time. A shift whose end is before its start runs overnight.
+          </p>
           {field('Shift Name', 'name', { placeholder: 'e.g. Morning', maxLength: 100 })}
 
           <fieldset>
@@ -237,7 +219,7 @@ function ShiftModal({ shift, onClose }) {
                 const on = form.weekly_offs.includes(i)
                 return (
                   <button key={d} type="button" onClick={() => toggleOff(i)} aria-pressed={on}
-                    className={`px-3 py-1.5 rounded-lg border text-sm font-medium ${on
+                    className={`px-3 py-1.5 min-h-11 sm:min-h-0 rounded-lg border text-sm font-medium ${on
                       ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>
                     {d}
                   </button>
@@ -249,14 +231,14 @@ function ShiftModal({ shift, onClose }) {
           <FormError text={error} testid="sf-error" />
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2 px-4 sm:px-6 py-4 border-t border-slate-100">
+        <div className="flex flex-wrap justify-end gap-2 mt-4 pt-4 border-t border-slate-100">
           <button type="button" onClick={close} className="btn-secondary">Cancel</button>
           <button type="submit" disabled={save.isPending} className="btn-primary">
             {save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : editing ? 'Save Changes' : 'Create Shift'}
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }
 
@@ -279,6 +261,7 @@ function ShiftList({ onEdit, onNew }) {
     onSuccess: () => { refresh(); toast.success('Shift deleted') },
     onError: (e) => toast.error(errorText(e, 'Could not delete the shift')),
   })
+  const [ask, askDialog] = useConfirm()
 
   if (isLoading) return <LoadingSpinner />
   if (isError) return <LoadError error={error} onRetry={refetch} retrying={isFetching} testId="shifts-load-error" />
@@ -293,6 +276,7 @@ function ShiftList({ onEdit, onNew }) {
 
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {askDialog}
       {shifts.map((s) => (
         <div key={s.id} data-testid={`shift-${s.name}`}
           className={`card p-4 flex flex-col gap-3 ${s.is_active ? '' : 'border-dashed bg-slate-50'}`}>
@@ -318,7 +302,7 @@ function ShiftList({ onEdit, onNew }) {
                 </button>
               )}
               {!s.is_default && s.employee_count === 0 && (
-                <button onClick={() => { if (window.confirm(`Delete the ${s.name} shift? This can't be undone.`)) remove.mutate(s.id) }} className="p-1.5 rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${s.name}`}>
+                <button onClick={async () => { if (await ask({ title: 'Delete Shift?', text: `Delete the ${s.name} shift? This can't be undone.`, confirmLabel: 'Delete', danger: true })) remove.mutate(s.id) }} className="p-1.5 rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${s.name}`}>
                   <Trash2 size={15} />
                 </button>
               )}
@@ -416,12 +400,13 @@ function Roster() {
     onSuccess: () => { refresh(); toast.success('Roster entry removed') },
     onError: (e) => toast.error(errorText(e, 'Could not remove the roster entry')),
   })
+  const [ask, askDialog] = useConfirm()
 
   const todayIso = iso(new Date())
   // From starts at today (or the week shown, when it is ahead): past days are judged again only on purpose
   const defaultFrom = start > todayIso ? start : todayIso
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
     if (!selected.length) return toast.error('Select at least one person')
     if (selected.length > 500) return toast.error('Assign at most 500 people at a time')
@@ -432,7 +417,7 @@ function Roster() {
       end_date: { minDate: from, minDateText: 'The end date is before the start date' },
     })
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
-    if (from < todayIso && !window.confirm(`From ${fmtDay(from)} is in the past: those days are judged again by the new shift (late, half day, overtime). Continue?`)) return
+    if (from < todayIso && !(await ask({ title: 'Start in the Past?', text: `From ${fmtDay(from)} is in the past: those days are judged again by the new shift (late, half day, overtime). Continue?`, confirmLabel: 'Assign' }))) return
     assign.mutate({
       employee_ids: selected,
       shift_id: Number(form.shift_id),
@@ -443,6 +428,7 @@ function Roster() {
 
   return (
     <div className="space-y-4">
+      {askDialog}
       <form onSubmit={submit} noValidate className="card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_auto] items-start">
         <div>
           <label htmlFor="ro-shift" className="label label-req">Assign Shift</label>
@@ -497,13 +483,13 @@ function Roster() {
           <table className="w-full min-w-full sm:min-w-[760px] text-sm">
             <thead className="table-head">
               <tr>
-                <th className="px-3 py-2 text-left w-8">
+                <th className="px-3 py-2 text-start w-8">
                   <input type="checkbox" aria-label="Select everyone" checked={allSelected}
                     onChange={() => setSelected(allSelected ? [] : rows.map((r) => r.employee_id))} />
                 </th>
-                <th className="px-3 py-2 text-left font-medium">Employee</th>
+                <th className="px-3 py-2 text-start font-medium">Employee</th>
                 {data.days.map((d) => (
-                  <th key={d} className={`px-2 py-2 text-left font-medium ${d === todayIso ? 'text-brand-700' : ''}`}>{fmtDay(d)}</th>
+                  <th key={d} className={`px-2 py-2 text-start font-medium ${d === todayIso ? 'text-brand-700' : ''}`}>{fmtDay(d)}</th>
                 ))}
               </tr>
             </thead>
@@ -538,8 +524,8 @@ function Roster() {
                           )}
                         </div>
                         {c.assignment_id && (
-                          <button onClick={() => { if (window.confirm(`Remove ${r.name}'s roster entry? All its days go back to the default shift.`)) unassign.mutate(c.assignment_id) }}
-                            className={`absolute -top-1.5 -right-1.5 flex items-center justify-center w-4 h-4 rounded-full bg-white border border-slate-300 text-slate-500 hover:text-red-600 ${REVEAL}`}
+                          <button onClick={async () => { if (await ask({ title: 'Remove Roster Entry?', text: `Remove ${r.name}'s roster entry? All its days go back to the default shift.`, confirmLabel: 'Remove', danger: true })) unassign.mutate(c.assignment_id) }}
+                            className={`absolute -top-1.5 -end-1.5 flex items-center justify-center w-4 h-4 rounded-full bg-white border border-slate-300 text-slate-500 hover:text-red-600 ${REVEAL}`}
                             title="Remove this roster entry (all its days)" aria-label={`Remove roster entry for ${r.name}`}>
                             <X size={10} />
                           </button>
@@ -576,15 +562,7 @@ export default function Shifts() {
         <button onClick={() => setEditing({})} className="btn-primary"><Plus size={16} /> New Shift</button>
       </div>
 
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden whitespace-nowrap" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-            className={`flex shrink-0 items-center gap-2 px-4 py-2 -mb-px text-sm font-medium border-b-2 ${tab === key
-              ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Shifts" value={tab} onChange={setTab} tabs={tabs.map(([id, label, icon]) => ({ id, label, icon }))} />
 
       {tab === 'shifts' ? <ShiftList onEdit={setEditing} onNew={() => setEditing({})} /> : <Roster />}
       {editing && <ShiftModal shift={editing} onClose={() => setEditing(null)} />}

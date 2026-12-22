@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
@@ -16,7 +16,7 @@ import EmptyState from '../components/EmptyState'
 import { checkForm, focusFirstError, confirmDiscard } from '../services/validate'
 import KpiUpdates from '../components/KpiUpdates'          // 43 C
 import Leaderboards from '../components/Leaderboards'      // 43 C
-import { showInStrip } from '../components/PageScroll'
+import Tabs from '../components/Tabs'
 
 /* Phase 15 B: performance.
  *   Mine    my reviews (the rating only after the release), feedback colleagues asked me for, my improvement plan
@@ -342,8 +342,6 @@ export default function Performance() {
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : 'mine'
   const todo = q.data ? q.data.team.filter((f) => f.can_edit).length : 0
-  const strip = useRef(null)
-  useEffect(() => { showInStrip(strip.current, strip.current?.querySelector('[aria-selected="true"]')) }, [tab, tabs.length])
   return (
     <div className="space-y-4 max-w-4xl" data-testid="performance-page">
       <div>
@@ -351,16 +349,11 @@ export default function Performance() {
         <p className="page-subtitle">Reviews, feedback and improvement plans. Ratings are shown to the person only after HR releases them.</p>
       </div>
       {tabs.length > 1 && (
-        <div ref={strip} className="flex border-b border-slate-200 overflow-x-auto scroll-thin" role="tablist" aria-label="Performance">
-          {tabs.map(([key, label, Icon]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`perf-tab-${key}`}
-              onClick={() => setParams(key === 'mine' ? {} : { tab: key }, { replace: true })}
-              className={`px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap flex items-center gap-1.5 ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-              <Icon size={14} aria-hidden="true" /> {label}
-              {key === 'team' && todo > 0 && <span className="ms-1 rounded-full bg-brand-600 text-white text-[10px] px-1.5" aria-label={`${todo} to write`}>{todo}</span>}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Performance" value={tab} onChange={(key) => setParams(key === 'mine' ? {} : { tab: key }, { replace: true })}
+          tabs={tabs.map(([key, label, Icon]) => ({
+            id: key, label, icon: Icon, testid: `perf-tab-${key}`,
+            badge: key === 'team' && todo > 0 && <span className="rounded-full bg-brand-600 text-white text-[10px] px-1.5" aria-label={`${todo} to write`}>{todo}</span>,
+          }))} />
       )}
       {tab === 'kpi' ? <KpiUpdates /> : tab === 'boards' ? <Leaderboards isHr={isHr} /> : tab === 'cycles' ? <Cycles isHr={isHr} /> : q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load your reviews" testId="perf-load-error" />

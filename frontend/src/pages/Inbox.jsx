@@ -131,9 +131,12 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex items-start gap-3 min-w-0 flex-1">
           {canAct ? (
-            <input type="checkbox" className="mt-1 rounded border-slate-300 text-brand-600" checked={selected}
-              onChange={(e) => onSelect(k, e.target.checked)} aria-label={`Select ${item.title}`} />
-          ) : <span className="w-4 shrink-0" aria-hidden="true" />}
+            // UI-010: a 44 px tap area on phones around the box
+            <label className="-m-3 flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center self-start sm:m-0 sm:mt-1 sm:min-h-0 sm:min-w-0">
+              <input type="checkbox" className="h-5 w-5 rounded border-slate-300 text-brand-600 sm:h-4 sm:w-4" checked={selected}
+                onChange={(e) => onSelect(k, e.target.checked)} aria-label={`Select ${item.title}`} />
+            </label>
+          ) : <span className="w-5 shrink-0 sm:w-4" aria-hidden="true" />}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${KIND_TONE[item.kind] || 'bg-slate-100 text-slate-600'}`}>
@@ -154,10 +157,10 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
         <div className="flex items-center gap-2 shrink-0 ps-7 sm:ps-0">
           {item.kind === 'feed_report' && !gone ? (                  // Phase 16 B: a reported comment, hide or keep
             <>
-              {item.link && <Link to={item.link} className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}><ExternalLink size={14} /> Open</Link>}
+              {item.link && <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}><ExternalLink size={14} /> Open</Link>}
               {(item.actions || []).map((a) => (
                 <button key={a.action} type="button" disabled={busy} data-testid={`inbox-${a.action}-${k}`} aria-label={`${a.label} ${item.title}`}
-                  className={a.action === 'hide' ? 'btn-primary bg-red-600 hover:bg-red-700 min-h-10 px-3 py-1.5 text-xs sm:min-h-0' : 'btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0'}
+                  className={a.action === 'hide' ? 'btn-primary bg-red-600 hover:bg-red-700 min-h-11 px-3 py-1.5 text-xs sm:min-h-0' : 'btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0'}
                   onClick={() => onAct(item, a.action)}>
                   {busy ? <Loader2 size={14} className="animate-spin" /> : a.action === 'hide' ? <EyeOff size={14} /> : <Check size={14} />} {a.label}
                 </button>
@@ -165,12 +168,12 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
             </>
           ) : canAct ? (
             <>
-              <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
+              <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
                 aria-label={`${rejectLabel} ${item.title}`}
                 onClick={() => (reject?.needs_note ? setNoting((v) => !v) : onAct(item, 'reject'))}>
                 <X size={14} /> {rejectLabel}
               </button>
-              <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
+              <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
                 aria-label={`Approve ${item.title}`} onClick={() => onAct(item, 'approve')}>
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve
               </button>
@@ -178,26 +181,26 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
           ) : single ? (
             <>
               {item.link && (
-                <Link to={item.link} className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
+                <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
                   <ExternalLink size={14} /> Open
                 </Link>
               )}
-              <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy} data-testid={`inbox-single-${k}`}
+              <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy} data-testid={`inbox-single-${k}`}
                 aria-label={`${single.label || 'Approve'} ${item.title}`} onClick={() => onAct(item, 'approve')}>
                 {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {single.label || 'Approve'}
               </button>
             </>
           ) : canDone ? (
-            <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
+            <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" disabled={busy}
               aria-label={`Mark done ${item.title}`} onClick={() => onAct(item, 'done')}>
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Mark Done
             </button>
           ) : gone ? (
-            <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Dismiss ${item.title}`} onClick={() => onDismiss(k)}>
+            <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Dismiss ${item.title}`} onClick={() => onDismiss(k)}>
               Dismiss
             </button>
           ) : item.link ? (
-            <Link to={item.link} className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
+            <Link to={item.link} className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" aria-label={`Open ${item.title}`}>
               <ExternalLink size={14} /> Open
             </Link>
           ) : null}
@@ -223,8 +226,8 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
             {noteErr && <p id={`inbox-note-${k}-error`} className="text-xs text-red-600 mt-1">{noteErr}</p>}
           </div>
           <div className="flex gap-2">
-            <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" onClick={() => setNoting(false)}>Cancel</button>
-            <button type="submit" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0 bg-red-600 hover:bg-red-700" disabled={busy}
+            <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" onClick={() => setNoting(false)}>Cancel</button>
+            <button type="submit" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0 bg-red-600 hover:bg-red-700" disabled={busy}
               aria-label={`Confirm ${rejectLabel.toLowerCase()} ${item.title}`}>
               {busy && <Loader2 size={14} className="animate-spin" />} {rejectLabel}
             </button>
@@ -243,6 +246,7 @@ function Row({ item, gone, error, selected, onSelect, busy, onAct, onDismiss }) 
 export default function Inbox() {
   const qc = useQueryClient()
   const { can } = useAuth()
+  const hasTeam = can('team.leave.approve') || can('team.timesheet.approve')
   const [filter, setFilter] = useState('all')
   const [allFilters, setAllFilters] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
@@ -349,7 +353,7 @@ export default function Inbox() {
           </p>
         </div>
         {can('team.timesheet.approve') && (
-          <Link to="/workflow?tab=stand-in" className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline sm:min-h-0"
+          <Link to="/workflow?tab=stand-in" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline sm:min-h-0"
             data-testid="inbox-standin-link">
             <UserCheck size={15} /> Going away? Set a stand-in
           </Link>
@@ -363,7 +367,7 @@ export default function Inbox() {
           return (
             <button key={key} type="button" aria-pressed={filter === key} data-testid={`inbox-filter-${key}`}
               onClick={() => { setFilter(key); setSelected(new Set()) }}
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1 text-sm sm:min-h-0 ${filter === key
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 py-1 text-sm sm:min-h-0 ${filter === key
                 ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}>
               {label}
               <span className={`text-xs tabular-nums ${filter === key ? 'text-white' : 'text-slate-500'}`}>{n}</span>
@@ -371,7 +375,7 @@ export default function Inbox() {
           )
         })}
         <button type="button" onClick={() => setAllFilters((v) => !v)} aria-expanded={allFilters} data-testid="inbox-more-filters"
-          className="inline-flex min-h-10 items-center rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:underline sm:min-h-0">
+          className="inline-flex min-h-11 items-center rounded-full px-3 py-1 text-sm font-medium text-brand-700 hover:underline sm:min-h-0">
           {allFilters ? 'Fewer Filters' : 'More Filters'}
         </button>
       </div>
@@ -380,15 +384,17 @@ export default function Inbox() {
         <LoadError error={error} onRetry={refetch} retrying={isFetching} fallback="Could not load the inbox" testId="inbox-load-error" />
       ) : shown.length === 0 ? (
         <div className="card"><EmptyState icon={CheckCircle2} title="Nothing Waiting for You" testid="inbox-empty"
-          text={filter === 'all' ? 'New requests from your team show up here.' : 'Nothing of this kind right now.'} /></div>
+          text={filter !== 'all' ? 'Nothing of this kind right now.'
+            : hasTeam ? 'New requests from your team show up here.'
+              : 'Nothing needs you right now. News about your own requests comes under the bell at the top.'} /></div>
       ) : (
         <div className="card overflow-hidden">
           {selectable.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-slate-200 bg-slate-50">
-              <label className="flex min-h-10 items-center gap-2 text-sm text-slate-600 cursor-pointer select-none sm:min-h-0">
-                <input type="checkbox" className="rounded border-slate-300 text-brand-600" checked={allChosen} data-testid="inbox-select-all"
+              <label className="flex min-h-11 items-center gap-2 text-sm text-slate-600 cursor-pointer select-none sm:min-h-0">
+                <input type="checkbox" className="h-5 w-5 rounded border-slate-300 text-brand-600 sm:h-4 sm:w-4" checked={allChosen} data-testid="inbox-select-all"
                   onChange={(e) => setSelected(e.target.checked ? new Set(selectable.map(keyOf)) : new Set())} />
-                Select all
+                Select All
               </label>
               {chosen.length > 0 && chosenNeedNote && (
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -397,16 +403,16 @@ export default function Inbox() {
                     onChange={(e) => setBulkNote(e.target.value)} />
                 </div>
               )}
-              <div className="flex flex-wrap gap-2 ms-auto">
-                <button type="button" className="btn-secondary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-reject"
+              {chosen.length > 0 && <div className="flex flex-wrap gap-2 ms-auto">
+                <button type="button" className="btn-secondary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-reject"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('reject')}>
                   {bulkRunning === 'reject' ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />} Reject Selected ({chosen.length})
                 </button>
-                <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-approve"
+                <button type="button" className="btn-primary min-h-11 px-3 py-1.5 text-xs sm:min-h-0" data-testid="bulk-approve"
                   disabled={!chosen.length || !!bulkRunning} onClick={() => bulk('approve')}>
                   {bulkRunning === 'approve' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Approve Selected ({chosen.length})
                 </button>
-              </div>
+              </div>}
             </div>
           )}
           <ul className="divide-y divide-slate-100" data-testid="inbox-list">

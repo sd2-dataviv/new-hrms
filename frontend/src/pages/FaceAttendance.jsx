@@ -11,6 +11,7 @@ import EmployeePick from '../components/EmployeePick'
 import EmptyState from '../components/EmptyState'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
+import { useConfirm } from '../components/hiringCommon'
 
 const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
 
@@ -60,7 +61,7 @@ function Connection() {
           <span className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{m.url}</span>
           {m.online === false
             ? <span className="flex items-center gap-1 text-rose-600"><AlertTriangle size={14} /> Not answering</span>
-            : m.online ? <span className="flex items-center gap-1 text-emerald-600"><CheckCircle2 size={14} /> Online</span> : null}
+            : m.online ? <span className="flex items-center gap-1 text-emerald-700"><CheckCircle2 size={14} aria-hidden="true" /> Online</span> : null}
           {!m.has_api_key && <span className="text-amber-700">No API key</span>}
           {m.online === false && m.last_error && <span className="basis-full text-xs text-rose-600 [overflow-wrap:anywhere]">{m.last_error}</span>}
         </div>
@@ -116,6 +117,7 @@ function Liveness() {
   const cfg = settings?.liveness
   const [threshold, setThreshold] = useState(null)
   const [thErr, setThErr] = useState('')
+  const [ask, dialog] = useConfirm()
   const save = useMutation({
     mutationFn: (body) => api.put('/api/face/settings', body).then((r) => r.data),
     onSuccess: (d) => {
@@ -135,8 +137,9 @@ function Liveness() {
           <label key={mode} className={`rounded-lg border px-3 py-2 text-sm cursor-pointer ${cfg.mode === mode ? 'border-brand-400 bg-brand-50' : 'border-slate-200 hover:bg-slate-50'}`}>
             <span className="flex items-center gap-2 font-medium text-slate-900">
               <input type="radio" name="liveness-mode" checked={cfg.mode === mode} disabled={save.isPending}
-                onChange={() => {
-                  if (mode === 'off' && !window.confirm('Turn the liveness check off? A photo or a screen held up to a camera would then punch for everyone.')) return
+                onChange={async () => {
+                  if (mode === 'off' && !(await ask({ title: 'Turn Liveness Off?', confirmLabel: 'Turn Off', danger: true,
+                    text: 'Turn the liveness check off? A photo or a screen held up to a camera would then punch for everyone.' }))) return
                   save.mutate({ liveness_mode: mode })
                 }} /> {label}
             </span>
@@ -162,6 +165,7 @@ function Liveness() {
           {save.isPending ? 'Saving…' : 'Save Threshold'}</button>
         <p className="text-xs text-slate-500 sm:mt-7 min-w-0">Tune it on your own cameras: a real face usually scores above 0.9.</p>
       </form>
+      {dialog}
     </Section>
   )
 }
@@ -389,6 +393,7 @@ function People() {
     onSuccess: () => { toast.success('Face removed'); qc.invalidateQueries({ queryKey: ['face-status'] }) },
     onError: (e) => toast.error(errorText(e, 'Could not remove the face')),
   })
+  const [ask, dialog] = useConfirm()
 
   const people = status.data?.people || []
   return (
@@ -466,7 +471,7 @@ function People() {
         {!status.isLoading && !status.isError && people.length > 0 && (
           <div className="overflow-x-auto">
           <table className="w-full min-w-full text-sm">
-            <thead><tr className="text-left text-slate-500 border-b border-slate-100">
+            <thead><tr className="text-start text-slate-500 border-b border-slate-100">
               <th className="py-2">Face</th><th>Photos</th><th>HR Employee</th><th></th>
             </tr></thead>
             <tbody>
@@ -475,10 +480,13 @@ function People() {
                   <td className="py-2 font-medium text-slate-800">{p.label}</td>
                   <td>{p.samples}</td>
                   <td className="text-slate-600 max-w-[16rem] truncate" title={p.employee ? `${p.employee.name} · ${p.employee.email}` : undefined}>{p.employee ? `${p.employee.name} · ${p.employee.email}` : <span className="text-slate-400">not linked</span>}</td>
-                  <td className="text-right">
+                  <td className="text-end">
                     {p.employee_id && (
                       <button type="button" className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50" title="Remove this face" aria-label={`Remove the face ${p.label}`}
-                        disabled={remove.isPending} onClick={() => { if (window.confirm(`Remove ${p.employee?.name || p.label}'s face? They can't punch by face until it is registered again.`)) remove.mutate(p.employee_id) }}>
+                        disabled={remove.isPending} onClick={async () => {
+                          if (await ask({ title: 'Remove the Face?', confirmLabel: 'Remove', danger: true,
+                            text: `Remove ${p.employee?.name || p.label}'s face? They can't punch by face until it is registered again.` })) remove.mutate(p.employee_id)
+                        }}>
                         <Trash2 size={15} />
                       </button>
                     )}
@@ -490,6 +498,7 @@ function People() {
           </div>
         )}
       </Section>
+      {dialog}
     </>
   )
 }

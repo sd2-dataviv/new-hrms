@@ -16,6 +16,7 @@ import { checkField, confirmDiscard, focusFirstError, todayISO } from '../servic
 import {
   BackLink, CycleStatus, FormStatus, RatingBadge, POTENTIAL_LABEL, labelOf, usePerfRefresh, focusFirst, downloadFile,
 } from '../components/performanceCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 15 B: one review cycle.
  *   Setup        (draft) who is in it: entity / site / department / shop floor or staff, joined on or before a day;
@@ -526,15 +527,8 @@ export default function ReviewCycle() {
       ))}
       {!isHr && <h1 className="page-title">Calibration</h1>}
       {tabs.length > 1 && (
-        <div className="flex border-b border-slate-200 overflow-x-auto whitespace-nowrap scroll-thin" role="tablist" aria-label="Review cycle">
-          {tabs.map(([key, label, Icon]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={`cy-tab-${key}`}
-              onClick={() => setParams({ tab: key }, { replace: true })}
-              className={`px-4 py-2.5 min-h-11 sm:min-h-0 text-sm font-medium border-b-2 -mb-px whitespace-nowrap flex items-center gap-1.5 ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-              <Icon size={14} aria-hidden="true" /> {label}
-            </button>
-          ))}
-        </div>
+        <Tabs label="Review Cycle" value={tab} onChange={(key) => setParams({ tab: key }, { replace: true })}
+          tabs={tabs.map(([key, label, Icon]) => ({ id: key, label, icon: Icon, testid: `cy-tab-${key}` }))} />
       )}
       {tab === 'calibration' ? <Calibration cid={id} /> : c ? (tab === 'setup' ? <Setup c={c} /> : <Progress c={c} />) : null}
     </div>

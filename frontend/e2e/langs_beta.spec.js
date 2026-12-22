@@ -4,7 +4,6 @@
 import { test, expect, apiAs, apiLogin } from './fixtures.js'
 import { ALL_LANGS, BETA_READY } from '../src/i18n/langs.js'
 import nav from '../src/i18n/messages/nav.js'
-import lv from '../src/i18n/messages/leaves.js'
 import punch from '../src/i18n/messages/punch.js'
 
 const TAG = `E2E34 ${Math.random().toString(36).slice(2, 7)}`
@@ -64,7 +63,7 @@ test('a worker\'s phone in Tamil, then Urdu (right to left): dashboard, punch an
     await expect(page.getByTestId('punch-state')).toHaveText(punch[lang]['punch.state.out'] || /.+/)
     await check(page, lang, dir)
     await page.goto('/leaves')
-    await expect(page.getByRole('heading', { name: lv[lang]['lv.title'] })).toBeVisible()
+    await expect(page.getByRole('heading', { name: nav[lang]['nav.leaves'], exact: true })).toBeVisible()
     await check(page, lang, dir)
     await page.goto('/dashboard')
     await check(page, lang, dir)

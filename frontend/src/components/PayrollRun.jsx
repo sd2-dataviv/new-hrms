@@ -183,13 +183,13 @@ Reason for finalising early:`, '')
                     <td className="px-3 py-2 text-end tabular-nums whitespace-nowrap">{r.gross != null ? money(r.gross, r.currency) : '—'}</td>
                     <td className="px-3 py-2 text-end font-medium text-slate-900 tabular-nums whitespace-nowrap">{r.net != null ? money(r.net, r.currency) : '—'}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      {r.record_status === 'final' ? <span className="text-xs text-blue-700">Final <button className="ml-1 inline-flex rounded p-1 align-middle text-slate-500 hover:bg-slate-100 hover:text-red-600" aria-label={`Reopen ${r.name}`} onClick={() => reopen.mutate(r.record_id)}><RotateCcw size={12} /></button></span>
-                        : r.record_status === 'draft' ? <span className="text-xs text-slate-500">Draft <button className="ml-1 text-brand-700 hover:underline" aria-label={`Finalise ${r.name}`} onClick={() => finalise.mutate([r.record_id])}>Finalise</button></span> : '—'}
+                      {r.record_status === 'final' ? <span className="text-xs text-blue-700">Final <button className="ms-1 inline-flex rounded p-1 align-middle text-slate-500 hover:bg-slate-100 hover:text-red-600" aria-label={`Reopen ${r.name}`} onClick={() => reopen.mutate(r.record_id)}><RotateCcw size={12} /></button></span>
+                        : r.record_status === 'draft' ? <span className="text-xs text-slate-500">Draft <button className="ms-1 text-brand-700 hover:underline" aria-label={`Finalise ${r.name}`} onClick={() => finalise.mutate([r.record_id])}>Finalise</button></span> : '—'}
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-600 max-w-md">
                       {r.error && <span className={r.status === 'skipped' ? 'text-slate-600' : 'text-red-600'}>{r.error}</span>}
-                      {r.warnings?.length > 0 && <details><summary className="cursor-pointer text-amber-700"><AlertTriangle size={12} className="inline mr-1" />{r.warnings.length} warning(s)</summary>
-                        <ul className="list-disc pl-4 mt-1 space-y-0.5">{r.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
+                      {r.warnings?.length > 0 && <details><summary className="cursor-pointer text-amber-700"><AlertTriangle size={12} className="inline me-1" />{r.warnings.length} warning(s)</summary>
+                        <ul className="list-disc ps-4 mt-1 space-y-0.5">{r.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
                       {!r.signed_off && !['failed', 'skipped'].includes(r.status) && <span className="block text-slate-400">attendance not signed off</span>}
                     </td>
                   </tr>

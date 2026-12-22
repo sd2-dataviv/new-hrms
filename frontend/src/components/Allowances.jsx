@@ -64,7 +64,7 @@ export default function Allowances({ employeeId }) {
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800" data-testid="air-ticket">
           <Plane size={15} /> Air ticket accrued: <strong>{money(data.air_ticket.accrued, cur)}</strong>
           <span className="text-xs">({data.air_ticket.detail})</span>
-          {isHR && <button className="btn-secondary text-xs ml-auto" onClick={() => ticket.mutate()} disabled={ticket.isPending}>{ticket.isPending ? 'Saving…' : 'Ticket Given Today'}</button>}
+          {isHR && <button className="btn-secondary text-xs ms-auto" onClick={() => ticket.mutate()} disabled={ticket.isPending}>{ticket.isPending ? 'Saving…' : 'Ticket Given Today'}</button>}
         </div>
       )}
       {isHR && (

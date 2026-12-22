@@ -36,20 +36,40 @@ Put the `code in this folder:` value from `status` at the top of every report. A
 
 Demo sign-ins on 5215: `admin@company.com` / `admin123`, `alice@company.com`, `bob@company.com`, `carol@company.com` / `employee123`.
 
-## What Changed Since Your Report Of 17 December
+## What Changed Since Your Retest Of 18 December
 
-See `docs/ENTERPRISE_HRMS_ROADMAP.md` §48 and §49. In short:
+Commit `4f33b41` (branch `hrms-49-52`); details in `docs/ENTERPRISE_HRMS_ROADMAP.md` §49 to §52. 5215 already runs it
+(check with `status`). Test these first:
 
-- **Fixed:** empty PF / ESIC / bank files (409 `nothing_to_file`); year-end carry for people with no leave balance row;
-  leavers whose access never ended; the salary bank file failing for same-bank people; no signing code for
-  email-only signers; Verify on a changed PDF; OpenSSL 3.5.10 in the backend image; HSTS, rate limit and its own
-  `FILES_KEY` on 5195; phone header, inbox filters, one language choice on Punch, the long tab bars.
-- **Your red browser specs:** the F&F total and two leave specs were out of date and are changed. Your retest of
-  18 December: OPEN-01, 02, 04, 05, 06 and 08 failed because 5215 had the plain demo company (see `suite-data`
-  above); OPEN-09 ran an old copy of the spec (it is now `>= 7`); OPEN-03 (two Add Camera buttons with no cameras)
-  and OPEN-07 (no People count on an empty register) are fixed. Run them again after `suite-data`.
-- **Not done yet:** `/system` behind Cloudflare Access (the owner's step), malware scan of uploads, refresh token in a
-  cookie, a smaller main script.
+- **AI panel on pages (§52).** A sparkle icon in the top bar, before the bell, on 17 pages (Dashboard, Inbox,
+  Payroll, Tax, Leaves, Attendance, Timesheets, Expenses, HR Policies, Help Desk, Performance, Hiring, Employees,
+  Analytics, Reports, Compliance, Exits). Nothing else of the AI may show on a page. Alt+A opens it.
+  - Beside the page from 1280 px, a drawer from 640 px, a sheet above the tab bar on a phone. The window must never
+    scroll.
+  - "On: <page>" line with ×, three questions per page by who asks (employee, manager in Manage, HR in Manage),
+    New Chat, Open Full Chat, Esc.
+  - The chat stays while moving between pages.
+  - An employee profile, the payroll month and an opened policy are sent with the question.
+- **Who may use the AI.** Employees and managers too, each within their own access. HR can keep it to HR in
+  AI Settings → Chat Features → AI Help For Everyone. Off: no icon, no menu item, every `/api/llm/*` route 403.
+  - Try hard to read what you must not: another person's salary, leave or payslip as alice, bob or carol; a record
+    id typed by hand; an attached file with instructions in it.
+  - `GET /api/ai/model` must not give a non-HR person the model's name or the server's address.
+- **AI Assistant page (§51).** Saved chats (list, search, rename, delete, `?c=<id>`). Files: PDF, Word, Excel, CSV,
+  text and photos, 8 MB, 3 a message. Voice typing. "Open <Page>" buttons under answers.
+  - A change shows an Approve card that names the record ("Policy: Leave Carry Forward (id 2)"); it must never
+    name a record the person did not mean.
+- **Sidebar (§50).** My Space and Manage; the menu by kind of company (set by the root user); the Calm Light look;
+  the scroll fix on every page.
+- **Face models (§49).** Devices → Face Models, one list with one default; live cameras on Face Attendance.
+- **Malware scan (§49 A6).** On 5195 only; 5215 has no scanner, so there a file is accepted unscanned.
+
+The AI answers from a small model (qwen2.5:7b): a slip in wording is a model note, not a finding; a wrong record, a
+leak or a made-up page is a finding. Known and not to report again: the translations of the new texts have no
+native review; thumbs on a reopened answer do not show the old rating; flaky `contractors_reports` (download wait)
+and `face_models` ("Skip All").
+
+Still not done: `/system` behind Cloudflare Access (the owner's step), refresh token in a cookie.
 
 ## Running The Suites
 

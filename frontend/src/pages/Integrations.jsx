@@ -16,6 +16,8 @@ import { FieldError, errProps } from '../components/journeyCommon'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError } from '../services/validate'
 import EmptyState from '../components/EmptyState'
+import LoadError from '../components/LoadError'
+import Tabs from '../components/Tabs'
 
 // The address checks the server makes first (services/webhooks.py check_url); private networks are its call
 function urlProblem(v) {
@@ -168,7 +170,9 @@ function Journal() {
       </div>
       {!ready ? <div className="card"><EmptyState compact icon={BookOpenCheck} title="Pick an Entity and a Month" text="The journal for that month shows here." /></div>
         : isLoading ? <LoadingSpinner />
-          : error ? <p className="text-sm text-slate-500" data-testid="journal-empty">{errorText(error, 'Could not build the journal')}</p>
+          // UI-034: "no final payroll for this month" (400) is an empty month, not a failure
+          : error?.response?.status === 400 ? <div className="card"><EmptyState compact icon={BookOpenCheck} title="Nothing to Post for This Month" testid="journal-empty" text={errorText(error, 'No final payroll for this month yet.')} /></div>
+            : error ? <LoadError compact error={error} fallback="Could not build the journal" testId="journal-error" />
             : data && (<>
               <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{data.entity} · dated {data.date} · {data.records} payroll record(s)</p>
               {data.drafts > 0 && (
@@ -1189,14 +1193,8 @@ export default function Integrations() {
         <h1 className="page-title flex items-center gap-2"><Plug size={22} className="text-brand-600" /> Integrations</h1>
         <p className="text-sm text-slate-500 mt-0.5">Send the payroll journal to Tally or your accounts system, let an ERP read HRMS data with a key, and tell other systems when something happens.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Integrations" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([id, label, icon]) => ({ id, label, icon }))} />
       {tab === 'accounting' && <Accounting />}
       {tab === 'apps' && <AccountingApps />}
       {tab === 'api-keys' && <ApiKeys />}

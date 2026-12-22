@@ -13,6 +13,7 @@ import EmptyState from '../components/EmptyState'
 import { FieldError } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps, todayISO } from '../services/validate'
+import Tabs from '../components/Tabs'
 
 /* Roadmap 34 J: Learning admin (/learning/admin, HR, English): courses, rules (who must take what, when), people
  * (assign, status, cancel, one more attempt), classroom sessions (schedule, attendance sheet, mark), the compliance
@@ -625,13 +626,8 @@ export default function LearningAdmin() {
         <h1 className="page-title">Learning Admin</h1>
         <p className="text-sm text-slate-500 mt-0.5">Courses for every kind of team: safety and induction, POSH, code of conduct, data privacy, product and sales training, office onboarding.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap" role="tablist">
-        {TABS.map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`lrn-admin-tab-${k}`}
-            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px ${tab === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
-            onClick={() => setParams(k === 'courses' ? {} : { tab: k })}>{l}</button>
-        ))}
-      </div>
+      <Tabs label="Learning Admin" value={tab} onChange={(k) => setParams(k === 'courses' ? {} : { tab: k })}
+        tabs={TABS.map(([k, l]) => ({ id: k, label: l, testid: `lrn-admin-tab-${k}` }))} />
       {tab === 'courses' && <Courses />}
       {tab === 'rules' && <Rules />}
       {tab === 'people' && <People />}

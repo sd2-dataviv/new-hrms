@@ -69,8 +69,9 @@ test('the default model cannot be removed while another one is there', async () 
 test('unknown faces and photo days are set on Face Attendance', async ({ page, loginAs }) => {
   await loginAs('admin', '/face-attendance')
   const skip = page.getByRole('radio', { name: /Skip All/ })
-  await skip.check()
-  await expect.poll(async () => (await (await admin.get('/api/face/settings')).json()).unknown_faces).toBe('off')
+  await skip.click()                                                    // the radio turns once the server saved it
+  await expect.poll(async () => (await (await admin.get('/api/face/settings')).json()).unknown_faces, { timeout: 30_000 }).toBe('off')
+  await expect(skip).toBeChecked()
   await page.locator('#photo-days').fill('-3')
   await page.getByRole('button', { name: 'Save Days' }).click()
   await expect(page.locator('#photo-days')).toHaveAttribute('aria-invalid', 'true')

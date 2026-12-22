@@ -15,6 +15,8 @@ import { checkField, focusFirstError, confirmDiscard, isoDaysFromToday } from '.
 import EmptyState from '../components/EmptyState'
 import EmployeePick from '../components/EmployeePick'
 import { dirOf } from '../i18n/langs'
+import { useConfirm } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
 
 /* Phase 17 C: privacy for HR. The consent notice (drafts, publish, archive), who agreed (%), the retention
  * rules with "what goes in the next 30 days" and legal holds, and the breach log (DPDP Act 2023).
@@ -79,12 +81,7 @@ function NoticeEditor({ notice, onClose }) {
     <form className="card p-4 space-y-3" data-testid="pa-editor" noValidate onSubmit={submit}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold text-slate-900 flex-1">Edit Draft, Version {notice.version}</h3>
-        <div role="tablist" aria-label="Language" className="flex flex-wrap gap-1">
-          {LANGS.map(([k, n]) => (
-            <button key={k} type="button" role="tab" aria-selected={lang === k} onClick={() => setLang(k)}
-              className={`px-3 py-1 rounded-md text-sm min-h-11 sm:min-h-0 ${lang === k ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>{n}</button>
-          ))}
-        </div>
+        <Tabs label="Language" value={lang} onChange={setLang} fit tabs={LANGS.map(([k, n]) => ({ id: k, label: n }))} />
       </div>
       <div>
         <label className="label" htmlFor="pa-title">Title ({lang})</label>
@@ -150,6 +147,7 @@ function Notices({ canEdit }) {
     onSuccess: (n) => { toast.success(`Draft version ${n.version} made from the ready-made text`); refresh('privacy-notices'); setEditing(n) },
     onError: (e) => toast.error(splitErrors(e, [], 'Could not make a draft').toast),
   })
+  const [ask, dialog] = useConfirm()
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the notices" />
   const d = q.data
@@ -190,18 +188,18 @@ function Notices({ canEdit }) {
                 <>
                   <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setEditing(n)}><Pencil size={14} aria-hidden="true" /> Edit</button>
                   <button type="button" className="btn-primary min-h-11 sm:min-h-0" data-testid={`pa-publish-${n.version}`} disabled={act.isPending}
-                    onClick={() => window.confirm(`Publish version ${n.version}? Everyone is asked to agree at their next visit.`) && act.mutate({ id: n.id, what: 'publish' })}>
+                    onClick={async () => { if (await ask({ title: 'Publish the Notice?', text: `Publish version ${n.version}? Everyone is asked to agree at their next visit.`, confirmLabel: 'Publish' })) act.mutate({ id: n.id, what: 'publish' }) }}>
                     <Send size={14} aria-hidden="true" /> Publish
                   </button>
                   <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0" disabled={act.isPending}
-                    onClick={() => window.confirm(`Delete the draft of version ${n.version}?`) && act.mutate({ id: n.id, what: 'delete' })}>
+                    onClick={async () => { if (await ask({ title: 'Delete the Draft?', text: `Delete the draft of version ${n.version}?`, confirmLabel: 'Delete', danger: true })) act.mutate({ id: n.id, what: 'delete' }) }}>
                     <Trash2 size={14} aria-hidden="true" /> Delete
                   </button>
                 </>
               )}
               {canEdit && n.status === 'published' && (
                 <button type="button" className="btn-secondary min-h-11 sm:min-h-0" data-testid={`pa-archive-${n.version}`} disabled={act.isPending}
-                  onClick={() => window.confirm('Take this notice down? Nobody will be asked any more; the answers given are kept.') && act.mutate({ id: n.id, what: 'archive' })}>
+                  onClick={async () => { if (await ask({ title: 'Take the Notice Down?', text: 'Take this notice down? Nobody will be asked any more; the answers given are kept.', confirmLabel: 'Take Down', danger: true })) act.mutate({ id: n.id, what: 'archive' }) }}>
                   <Archive size={14} aria-hidden="true" /> Take Down
                 </button>
               )}
@@ -221,6 +219,7 @@ function Notices({ canEdit }) {
           </li>
         ))}
       </ul>
+      {dialog}
     </div>
   )
 }
@@ -247,7 +246,7 @@ function Report() {
       </label>
       <div className="card overflow-x-auto">
         <table className="min-w-full w-full text-sm">
-          <thead className="bg-slate-50 text-left text-xs text-slate-500">
+          <thead className="bg-slate-50 text-start text-xs text-slate-500">
             <tr><th className="px-3 py-2">Person</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Agreed on</th><th className="px-3 py-2">Optional</th><th className="px-3 py-2">Withdrawn</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -591,15 +590,8 @@ export default function PrivacyAdmin() {
     <div className="space-y-4 max-w-5xl" data-testid="privacy-admin-page">
       <h1 className="page-title flex items-center gap-2"><ShieldCheck size={22} className="text-brand-600" aria-hidden="true" /> Privacy (HR)</h1>
       {!canEdit && <p className="text-sm text-slate-600" data-testid="pa-readonly">You can look at these; full HR changes them.</p>}
-      <div role="tablist" aria-label="Privacy" className="flex gap-1 overflow-x-auto pb-1">
-        {TABS.map(([k, label, Icon]) => (
-          <button key={k} type="button" role="tab" id={`pa-tab-${k}`} aria-selected={tab === k} aria-controls={`pa-panel-${k}`}
-            onClick={() => setTab(k)} data-testid={`pa-tab-${k}`}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-2 text-sm min-h-11 sm:min-h-0 ${tab === k ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
-            <Icon size={15} aria-hidden="true" /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Privacy" idBase="pa" value={tab} onChange={setTab}
+        tabs={TABS.map(([k, label, Icon]) => ({ id: k, label, icon: Icon, testid: `pa-tab-${k}` }))} />
       <div role="tabpanel" id={`pa-panel-${tab}`} aria-labelledby={`pa-tab-${tab}`}>
         {tab === 'notices' && <Notices canEdit={canEdit} />}
         {tab === 'report' && <Report />}

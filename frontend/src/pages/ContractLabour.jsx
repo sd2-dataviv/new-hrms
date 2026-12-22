@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { HardHat, Building2, ClipboardList, Users, Scale, Bell, Plus, Pencil, Download, Upload, Loader2, X, RefreshCw, IdCard, FileBadge, Search, Wallet, BookOpen } from 'lucide-react'
+import { HardHat, Building2, ClipboardList, Users, Scale, Bell, Plus, Pencil, Download, Upload, Loader2, RefreshCw, IdCard, FileBadge, Search, Wallet, BookOpen } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -10,6 +10,8 @@ import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard, todayISO, isoDaysFromToday } from '../services/validate'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { Modal as Dialog } from '../components/salaryCommon'
+import Tabs from '../components/Tabs'
 import ContractWages from '../components/ContractWages'
 import ContractRegisters from '../components/ContractRegisters'
 
@@ -63,8 +65,8 @@ function SearchBox({ value, onChange, label, placeholder, testid }) {
   }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="relative w-full sm:w-72">
-      <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
-      <input type="search" className="input pl-9" aria-label={label} placeholder={placeholder} maxLength={100} value={text}
+      <Search size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true" />
+      <input type="search" className="input ps-9" aria-label={label} placeholder={placeholder} maxLength={100} value={text}
         onChange={(e) => setText(e.target.value)} data-testid={testid} />
     </div>
   )
@@ -88,19 +90,10 @@ async function saveFile(path, fallbackName, params) {
   setTimeout(() => URL.revokeObjectURL(href), 30_000)
 }
 
+// the shared dialog; closing a changed form asks first
 function Modal({ title, onClose, children, testid, dirty = false }) {
   const close = () => { if (confirmDiscard(dirty)) onClose() }
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
-      <div className="bg-white rounded-2xl shadow-pop w-full max-w-lg p-6 space-y-3 max-h-[90dvh] overflow-y-auto" data-testid={testid}>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-slate-900 min-w-0 [overflow-wrap:anywhere]">{title}</h2>
-          <button type="button" onClick={close} aria-label="Close" className="p-1 rounded-md text-slate-400 hover:bg-slate-100"><X size={18} /></button>
-        </div>
-        {children}
-      </div>
-    </div>
-  )
+  return <Dialog title={title} onClose={close} testid={testid}><div className="space-y-3">{children}</div></Dialog>
 }
 
 const Field = ({ id, label, children, req, error }) => (
@@ -184,7 +177,7 @@ function SiteRow({ s }) {
       <td className="px-3 py-2"><select aria-label={`Rules at ${s.name}`} className="input py-1" value={s.labour_rules} onChange={(e) => save.mutate({ labour_rules: e.target.value })}>
         <option value="osh">OSH Code (state rules)</option><option value="clra">CLRA 1971 forms</option></select></td>
       <td className="px-3 py-2 tabular-nums">{s.peak_12m}{s.peak_day && <span className="text-xs text-slate-400"> on {s.peak_day}</span>}
-        {s.registration_needed && !s.pe_registration_no && <span className={`${pill} ml-2 bg-rose-50 text-rose-700`}>Registration needed</span>}</td>
+        {s.registration_needed && !s.pe_registration_no && <span className={`${pill} ms-2 bg-rose-50 text-rose-700`}>Registration needed</span>}</td>
     </tr>
   )
 }
@@ -204,7 +197,7 @@ function Overview({ data }) {
         <div className="px-4 pt-4"><h2 className="text-sm font-semibold text-slate-800">Contractors</h2>
           <p className="text-xs text-slate-500">A licence is needed once a contractor has {data.threshold} or more workers on any day of the last 12 months.</p></div>
         <table className="w-full min-w-full text-sm sm:min-w-[760px] mt-2">
-          <thead className="table-head"><tr>{['Contractor', 'Licence', 'Valid to', 'Workers', 'Today', 'Most in 12 Months', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Contractor', 'Licence', 'Valid to', 'Workers', 'Today', 'Most in 12 Months', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {agencies.map((a) => {
               const [label, cls] = LICENCE[a.licence]
@@ -215,8 +208,8 @@ function Overview({ data }) {
                   <td className="px-3 py-2">{a.licence_expiry || '—'}{a.days_left != null && a.days_left >= 0 && a.days_left <= 60 && <div className="text-xs text-amber-700">{a.days_left} days left</div>}</td>
                   <td className="px-3 py-2 tabular-nums">{a.workers}{a.licence_max_workers ? <span className="text-slate-400"> / {a.licence_max_workers}</span> : ''}</td>
                   <td className="px-3 py-2 tabular-nums">{a.present_today}</td>
-                  <td className="px-3 py-2 tabular-nums">{a.peak_12m}{a.licence_needed && !a.licence_no && <span className={`${pill} ml-2 bg-rose-50 text-rose-700`}>Licence needed</span>}</td>
-                  <td className="px-3 py-2 text-right"><button className="btn-secondary text-xs" onClick={() => setEditing(a)} data-testid={`cl-licence-${a.id}`}><Pencil size={13} /> Licence</button></td>
+                  <td className="px-3 py-2 tabular-nums">{a.peak_12m}{a.licence_needed && !a.licence_no && <span className={`${pill} ms-2 bg-rose-50 text-rose-700`}>Licence needed</span>}</td>
+                  <td className="px-3 py-2 text-end"><button className="btn-secondary text-xs" onClick={() => setEditing(a)} data-testid={`cl-licence-${a.id}`}><Pencil size={13} /> Licence</button></td>
                 </tr>
               )
             })}
@@ -229,7 +222,7 @@ function Overview({ data }) {
         <div className="px-4 pt-4"><h2 className="text-sm font-semibold text-slate-800">Sites (Principal Employer)</h2>
           <p className="text-xs text-slate-500">The registration is needed once a site has {data.threshold} or more contract workers on any day. Forms differ by state: confirm the format with your labour law advisor.</p></div>
         <table className="w-full min-w-full text-sm sm:min-w-[640px] mt-2">
-          <thead className="table-head"><tr>{['Site', 'Registration No.', 'Rules', 'Most in 12 Months'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Site', 'Registration No.', 'Rules', 'Most in 12 Months'].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">{sites.map((x) => <SiteRow key={x.id} s={x} />)}
             {data.sites.length === 0 && <tr><td colSpan={4}><EmptyState icon={Building2} compact title="No Sites Yet" text="Add your sites (locations) in Organisation; they show here." /></td></tr>}
             {data.sites.length > 0 && sites.length === 0 && <tr><td colSpan={4}><NoMatches what="sites" onClear={clear} /></td></tr>}</tbody>
@@ -322,12 +315,12 @@ function Orders({ overview }) {
         <SearchBox value={f.q} onChange={(v) => f.set({ q: v })} label="Search Work Orders" placeholder="No., contractor, site or work" testid="cl-search-orders" />
         <select aria-label="Filter by Contractor" className={selectCls} value={f.agency} onChange={(e) => f.set({ agency: e.target.value })} data-testid="cl-filter-agency">
           <option value="">All Contractors</option>{overview.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-        <button className="btn-primary sm:ml-auto" onClick={() => setEditing({})} data-testid="cl-new-order"><Plus size={16} /> New Work Order</button>
+        <button className="btn-primary sm:ms-auto" onClick={() => setEditing({})} data-testid="cl-new-order"><Plus size={16} /> New Work Order</button>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} fallback="Could not load the work orders" /> : (
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[900px]">
-          <thead className="table-head"><tr>{['No.', 'Contractor', 'Site', 'Nature of Work', 'Period', 'Workers', 'Today', 'Over the Cap', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['No.', 'Contractor', 'Site', 'Nature of Work', 'Period', 'Workers', 'Today', 'Over the Cap', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {q.data.map((o) => {
               const [label, cls] = ORDER[o.state]
@@ -335,7 +328,7 @@ function Orders({ overview }) {
               const full = o.max_workers && o.assigned >= o.max_workers
               return (
                 <tr key={o.id} data-testid={`cl-order-${o.id}`}>
-                  <td className="px-3 py-2 font-medium text-slate-900">{o.number}{o.core && <span className={`${pill} ml-2 bg-violet-50 text-violet-700`}>Core</span>}</td>
+                  <td className="px-3 py-2 font-medium text-slate-900">{o.number}{o.core && <span className={`${pill} ms-2 bg-violet-50 text-violet-700`}>Core</span>}</td>
                   <td className="px-3 py-2 max-w-[12rem] truncate" title={o.agency}>{o.agency}</td><td className="px-3 py-2 max-w-[12rem] truncate" title={o.location}>{o.location}</td>
                   <td className="px-3 py-2 max-w-[14rem] truncate" title={o.nature_of_work}>{o.nature_of_work}</td>
                   <td className="px-3 py-2 text-xs">{o.starts_on} → {o.ends_on || 'open'}<div><span className={`${pill} ${cls}`}>{label}</span></div></td>
@@ -344,9 +337,9 @@ function Orders({ overview }) {
                   <td className={`px-3 py-2 tabular-nums ${o.max_workers && o.present_today > o.max_workers ? 'text-rose-700 font-semibold' : ''}`}>{o.present_today}</td>
                   <td className="px-3 py-2 whitespace-nowrap" data-testid={`cl-order-cap-${o.id}`}>{o.max_workers
                     ? <><span className={`${pill} ${capCls}`} title={capTitle}>{capLabel}</span>
-                      {full && <span className={`${pill} ml-1 ${o.assigned > o.max_workers ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{o.assigned > o.max_workers ? 'Over' : 'Full'}</span>}</>
+                      {full && <span className={`${pill} ms-1 ${o.assigned > o.max_workers ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{o.assigned > o.max_workers ? 'Over' : 'Full'}</span>}</>
                     : <span className="text-xs text-slate-400">No cap</span>}</td>
-                  <td className="px-3 py-2 text-right"><button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${o.number}`} onClick={() => setEditing(o)}><Pencil size={15} /></button></td>
+                  <td className="px-3 py-2 text-end"><button className="p-1.5 rounded-md text-slate-400 hover:text-brand-600 hover:bg-slate-100" aria-label={`Edit ${o.number}`} onClick={() => setEditing(o)}><Pencil size={15} /></button></td>
                 </tr>
               )
             })}
@@ -467,7 +460,7 @@ function Workers({ overview }) {
       {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} fallback="Could not load the register" /> : (
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[880px]">
-          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Work Order', 'Nature of Work', 'Joined', 'Register', ''].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Work Order', 'Nature of Work', 'Joined', 'Register', ''].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((w) => (
               <tr key={w.employee_id} className={w.is_active ? '' : 'is-off'} data-testid={`cl-worker-${w.employee_id}`}>
@@ -511,7 +504,7 @@ function Parity() {
       <p className="text-sm text-slate-600">Contract workers doing the same job as regular staff at the same site should get the same hours and conditions. These are paid less per day than the lowest-paid regular person in that job, or worked an hour or more longer a day over the last 30 days. Nothing is changed: check them with the contractor.</p>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-full text-sm sm:min-w-[760px]">
-          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Job', 'Day Rate', 'Regular: Lowest', 'Hours a Day', 'Regular: Average'].map((h) => <th key={h} className="px-3 py-2 text-left font-medium">{h}</th>)}</tr></thead>
+          <thead className="table-head"><tr>{['Worker', 'Contractor', 'Job', 'Day Rate', 'Regular: Lowest', 'Hours a Day', 'Regular: Average'].map((h) => <th key={h} className="px-3 py-2 text-start font-medium">{h}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">
             {q.data.map((r) => (
               <tr key={r.employee_id} data-testid={`cl-parity-${r.employee_id}`}>
@@ -579,14 +572,8 @@ export default function ContractLabour() {
         <h1 className="page-title flex items-center gap-2"><HardHat size={22} className="text-brand-600" /> Contract Labour</h1>
         <p className="text-sm text-slate-500 mt-0.5">Contractors' licences, work orders and the register of contract workers, as the principal employer keeps them under the OSH Code (or the CLRA rules a state still uses). Confirm each form with your labour law advisor.</p>
       </div>
-      <div className="flex gap-1 border-b border-slate-200 overflow-x-auto overflow-y-hidden" role="tablist">
-        {tabs.map(([key, label, Icon]) => (
-          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setParams({ tab: key })} data-testid={`cl-tab-${key}`}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Contract Labour" value={tab} onChange={(key) => setParams({ tab: key })}
+        tabs={tabs.map(([id, label, icon]) => ({ id, label, icon, testid: `cl-tab-${id}` }))} />
       {ov.isLoading ? <LoadingSpinner /> : ov.isError ? <LoadError error={ov.error} onRetry={ov.refetch} fallback="Could not load contract labour" /> : (
         tab === 'overview' ? <Overview data={ov.data} /> : tab === 'orders' ? <Orders overview={ov.data} /> : tab === 'workers' ? <Workers overview={ov.data} />
           : tab === 'wages' ? <ContractWages overview={ov.data} /> : tab === 'registers' ? <ContractRegisters overview={ov.data} /> : tab === 'parity' ? <Parity /> : <Alerts />

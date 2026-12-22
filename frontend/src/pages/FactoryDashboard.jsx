@@ -119,7 +119,7 @@ export default function FactoryDashboard() {
         <section className="space-y-2">
           <h3 className="font-semibold text-slate-800">Sites</h3>
           {sites.length === 0 ? <Note>No sites to show.</Note> : (
-            <div className="card overflow-x-auto">
+            <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Sites">
               <table className="w-full text-sm min-w-[880px]" data-testid="fd-sites">
                 <thead className="table-head"><tr>
                   <Th>Site</Th><Th end>Staff</Th><Th end>Present</Th><Th end>%</Th><Th end>Absent</Th><Th end>Late</Th><Th end>On leave</Th>
@@ -149,7 +149,7 @@ export default function FactoryDashboard() {
         <section className="space-y-2">
           <h3 className="font-semibold text-slate-800">Lines</h3>
           {lines.length === 0 ? <Note>No production lines set up (Shop floor → Lines & staffing).</Note> : (
-            <div className="card overflow-x-auto">
+            <div className="card overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Production Lines">
               <table className="w-full text-sm min-w-[760px]" data-testid="fd-lines">
                 <thead className="table-head"><tr>
                   <Th>Line</Th><Th>Site</Th><Th end>Present / Headcount</Th><Th>Staffing OK</Th><Th end>Good</Th><Th end>Rejected</Th><Th end>Reject %</Th>

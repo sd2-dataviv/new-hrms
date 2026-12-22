@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import api from '../services/api'
 import { ALL_LANGS, LANGS } from './langs'
@@ -110,6 +111,10 @@ export function useI18n() {
 /* A small language switch: <LanguagePicker /> (compact = just the select; tiny = a code like EN on phones) */
 export function LanguagePicker({ className = '', compact = false, save = true, tiny = false }) {
   const { lang, setLang, t } = useI18n()
+  // 53: signed in, only the languages the company offers (the menu's /api/plan; read here, never fetched)
+  const { data: plan } = useQuery({ queryKey: ['plan'], queryFn: () => null, enabled: false })
+  const offered = save && Array.isArray(plan?.languages) ? plan.languages : null
+  const shown = offered ? LANGS.filter((l) => offered.includes(l.code) || l.code === lang) : LANGS
   return (
     <label className={`inline-flex items-center gap-1.5 text-sm ${tiny ? 'relative shrink-0 rounded-lg focus-within:ring-2 focus-within:ring-brand-500' : ''} ${className}`}>
       {!compact && <span className="text-slate-500">{t('common.language')}</span>}
@@ -118,7 +123,7 @@ export function LanguagePicker({ className = '', compact = false, save = true, t
       )}
       <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value, { save })}
         className={`rounded-md border border-slate-200 bg-white px-2 py-1 min-h-11 sm:min-h-0 text-sm text-slate-700 max-w-[7rem] sm:max-w-[11rem] ${tiny ? 'max-sm:absolute max-sm:inset-0 max-sm:w-full max-sm:opacity-0' : ''}`}>
-        {LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}{l.beta ? ' (beta)' : ''}</option>)}
+        {shown.map((l) => <option key={l.code} value={l.code}>{l.name}{l.beta ? ' (beta)' : ''}</option>)}
       </select>
     </label>
   )
