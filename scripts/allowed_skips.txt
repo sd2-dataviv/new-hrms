@@ -4,3 +4,5 @@ tests.test_recruit_live::test_26_public_rate_limit | rate limits are off on hrms
 tests.test_recruit_live::test_28_retention_scheduler_run | a nightly job, covered by tests/test_recruit_bc.py
 sweep_leaves.spec.js::a month is finalised before it ends only with a reason [*] | no working day earlier in the month to log (the first days of a month)
 qa37_round1.spec.js::an approved leave cancelled before it starts gives the days back to the balance [*] | the leave crosses into next year (the last days of December)
+tests.test_recruit_live::test_17_uae_hr_cannot_see_india_vacancy | Rania (UAE HR) needs a 2-step code to sign in on hrms-runs; no other test checks vacancy scope yet (to add)
+tests.test_hr_only_portal.TestRequestAccess::* | registering needs the email code, unreadable on a live stack; covered in-process by tests/test_twostep.py

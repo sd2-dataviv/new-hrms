@@ -107,11 +107,10 @@ def _leave(db: Session, emp: Employee, today: date) -> list[dict]:
             lapse = round(leave_policy.unused_days(db, emp, code, today.year, rows[code]) - cap, 1)
             if lapse >= 1:
                 name = leave_types.label(db, code, cat=cat)
-                keep = f"only {cap:g} day(s) carry over" if cap else "none carry over"
+                keep = f"Only {cap:g} day(s) carry over to next year" if cap else "None carry over to next year"
                 out.append({"key": f"leave:{code}:{today.year}", "kind": "leave", "tone": "info",
                             "title": f"{lapse:g} {name} Day(s) Lapse on 31 Dec",
-                            "text": f"You have {lapse:g} more {name} day(s) than carry over to next year ({keep}). "
-                                    "Plan them before the year ends.",
+                            "text": f"{keep}, so {lapse:g} unused day(s) will lapse. Plan them before the year ends.",
                             "action": {"type": "link", "to": "/leaves", "label": "Apply for Leave"}})
     co = leave_policy.comp_off_balance(db, emp.id, today)
     nxt = co["next_expiry"]

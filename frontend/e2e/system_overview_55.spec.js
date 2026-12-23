@@ -60,6 +60,7 @@ async function mockSystem(page, { fail = false, data = overview() } = {}) {
     if (path === '/overview') {
       s.calls += 1
       if (s.delay) await new Promise((r) => setTimeout(r, s.delay))
+      if (s.hold) await s.hold
       return s.fail ? route.fulfill({ status: 500, json: { detail: 'Server error' } }) : route.fulfill({ json: s.data })
     }
     if (path === '/profile-catalog') return route.fulfill({ json: { presets: [{ key: 'it', label: 'IT or Startup', description: '', profile: {} }], questions: [], modules: [], states: [], languages: [] } })
@@ -162,10 +163,13 @@ test('Refresh asks again and shows the new answer; it says so while it waits', a
   const before = s.calls
   s.data = overview()
   s.data.companies[1].status = 'attention'
-  s.delay = 600
+  let release
+  s.hold = new Promise((r) => { release = r })   // the answer waits until the waiting state is checked
   await page.getByTestId('ov-refresh').click()
   await expect(page.getByTestId('ov-refresh')).toHaveText('Refreshing…')
   await expect(page.getByTestId('ov-refresh')).toBeDisabled()
+  s.hold = null
+  release()
   await expect(page.getByTestId('ov-company-status-2')).toHaveText('Needs Attention')
   await expect(page.getByTestId('ov-refresh')).toHaveText('Refresh')
   expect(s.calls).toBe(before + 1)

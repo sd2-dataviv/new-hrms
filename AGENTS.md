@@ -30,7 +30,7 @@ Put the `code in this folder:` value from `status` at the top of every report. A
 | Port | What | You |
 |---|---|---|
 | 5215 (API 8061 / 8062, DB 5490) | `hrms-audit`, your own stack | Test here; break anything |
-| 5195 / hrms-qa.instavivai.com | The human testers' site (Nimbus Labs) | Look only; it may run a different build than this folder |
+| 5195 (local only) | The human testers' site (Nimbus Labs) | Look only; it may run a different build than this folder |
 | 5205 | `hrms-runs`, the developer's automated suites | Leave it alone |
 | 5185 / hrms-test.instavivai.com | The client's live company | Never touch it |
 

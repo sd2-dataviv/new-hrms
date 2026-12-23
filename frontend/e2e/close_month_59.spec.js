@@ -1,4 +1,5 @@
 // 59 A: HR closes a month from Timesheets → Close Month (the checks, who is ready, who is blocked, one sign-off).
+import AxeBuilder from '@axe-core/playwright'
 import { test, expect } from './fixtures.js'
 
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -58,6 +59,27 @@ test('close month fits a phone without sideways scroll @mobile', async ({ page, 
   await mockClose(page, state(), [])
   await loginAs('admin', '/timesheets?tab=close')
   await expect(page.getByTestId('close-sign')).toBeVisible()
-  const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
-  expect(wide).toBe(false)
+  for (const width of [360, 393]) {
+    await page.setViewportSize({ width, height: 800 })
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+    expect(wide).toBe(false)
+    const h = await page.getByTestId('close-sign').evaluate((el) => el.getBoundingClientRect().height)
+    expect(h).toBeGreaterThanOrEqual(44)
+    const cut = await page.getByTestId('app-header').locator('p').first().evaluate((el) => el.scrollWidth > el.clientWidth)
+    expect(cut, `the header title fits at ${width} px`).toBe(false)
+  }
+})
+
+test('close month: long lists can be reached and scrolled by keyboard; axe has nothing serious', async ({ page, loginAs }) => {
+  const many = (base, n) => Array.from({ length: n }, (_, i) => ({ employee_id: base + i, name: `Close Person ${base + i}`, reasons: base > 990500 ? ['Correction requests waiting'] : [] }))
+  await mockClose(page, state({ ready: many(990200, 30), blocked: many(990600, 30), blocked_total: 30 }), [])
+  await loginAs('admin', '/timesheets?tab=close')
+  const list = page.getByTestId('close-ready').getByRole('list')
+  await expect(list).toBeVisible()
+  await list.focus()
+  await expect(list).toBeFocused()
+  await page.keyboard.press('End')
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  const r = await new AxeBuilder({ page }).include('[data-testid="close-month"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  expect(r.violations.filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => v.id)).toEqual([])
 })

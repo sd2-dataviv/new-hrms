@@ -152,7 +152,7 @@ export default function Layout() {
       )}
 
       <div className={`flex-1 flex flex-col min-w-0 ${fill ? 'min-h-0' : ''}`}>
-        <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-1 sm:gap-3 px-3 sm:px-6 lg:px-8 shrink-0">
+        <header className="sticky top-0 z-20 h-16 bg-white/80 backdrop-blur border-b border-slate-200 flex items-center gap-0.5 sm:gap-3 px-3 sm:px-6 lg:px-8 shrink-0" data-testid="app-header">
           <button
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden -ms-1 p-2 min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"

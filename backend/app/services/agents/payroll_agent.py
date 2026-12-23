@@ -128,7 +128,7 @@ def _candidates(db, y: int, m: int) -> tuple[list[dict], int]:
 
 
 def run(ctx: rt.Context) -> None:
-    from app.models.agent import AgentItem
+    from app.models.agent import OPEN_STATUSES, AgentItem
     month = _draft_month(ctx.db)
     if month is None:
         ctx.summary = "No draft payslips to check"
@@ -144,7 +144,7 @@ def run(ctx: rt.Context) -> None:
         ctx.suggest(employee_id=c["employee_id"], day=c["day"], key=c["key"], title=c["title"],
                     detail=c.get("detail"), evidence=c.get("evidence"), action=c.get("action"), params=c.get("params"))
     count = Counter(c["kind"] for c in new)
-    ctx.suggest(key=f"month:{y}-{m}:{ctx.today}", day=date(y, m, 1),
+    summary = dict(
                 title=f"Payroll check, {date(y, m, 1):%b %Y}: {n} draft payslip(s), {len(new)} to look at",
                 detail="The draft payslips were checked against last month and the setup. Nothing was paid or "
                        "finalised; finalise in Payroll → Run Payroll after looking at these.",
@@ -154,6 +154,14 @@ def run(ctx: rt.Context) -> None:
                           {"label": "Joiners and leavers to check", "value": str(count["pro_rata"])},
                           {"label": "Long holds", "value": str(count["hold"])},
                           *([{"label": "Left for the next run", "value": str(len(new) - room)}] if len(new) > room else [])])
+    skey = f"month:{y}-{m}:{ctx.today}"
+    # a second run the same day (e.g. after a payroll run) refreshes today's open check instead of keeping old numbers
+    same = ctx.db.query(AgentItem).filter(AgentItem.agent == KEY, AgentItem.dedupe_key == skey,
+                                          AgentItem.status.in_(OPEN_STATUSES)).first()
+    if same is not None:
+        same.run_id, same.title, same.detail, same.evidence = ctx.run.id, summary["title"][:200], summary["detail"], summary["evidence"]
+    else:
+        ctx.suggest(key=skey, day=date(y, m, 1), **summary)
     ctx.summary = f"{date(y, m, 1):%b %Y}: {n} draft payslip(s), {len(new)} new item(s)"
 
 

@@ -52,6 +52,8 @@ x-clean: &clean
   # 2026-11-23 (user's choice "b"): set to the model's own ATTENDANCE_WEBHOOK_SECRET, so the deployed model
   # posts to 5185 without a new deploy of its secret.
   ATTENDANCE_WEBHOOK_SECRET: "${ATTENDANCE_WEBHOOK_SECRET_5185:?set ATTENDANCE_WEBHOOK_SECRET_5185 in .env}"
+  # 49 A6 (2026-12-23): every stored file is checked by the clamav service below; down = held, not lost
+  CLAMAV_HOST: "clamav"
 
 # Starts again by itself after Docker Desktop or the PC restarts (2026-11-20; a stopped stack showed
 # "This link is not valid" on /set-password). `docker compose stop` / `down` still stops it for good.
@@ -112,6 +114,20 @@ services:
       db:
         condition: service_healthy
 
+  # 49 A6: the malware scanner (about 1 GB of memory); its signatures are kept between restarts
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - hrms5185_clamdb:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
 volumes:
   hrms5185_stored: {}
   hrms5185_empdocs: {}
+  hrms5185_clamdb: {}

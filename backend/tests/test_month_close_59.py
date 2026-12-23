@@ -92,6 +92,15 @@ def test_a_second_correction_updates_the_same_line(db):
     assert row.note == f"20 Oct corrected; {del_day:%d %b} corrected"
 
 
+def test_arrears_can_be_negative(db):                                    # from Codex's QA round
+    hr = make_employee(db, "HR", role="admin")
+    e = person(db, "Negative Arrears", days=[*WORKDAYS, GAP])
+    paid_october(db, e, hr)
+    c = corrections.apply_approved(db, ask(db, e, d=GAP, login=time(10), logout=time(12)), hr, "Short day confirmed")
+    [row] = arrears_rows(db, e)
+    assert c.arrears_info["amount"] < 0 and row.amount < 0 and row.label == "Attendance arrears, Oct 2026"
+
+
 def test_reopening_the_month_drops_its_open_arrears(db):
     hr, asha = make_employee(db, "HR", role="admin"), person(db, "Asha")
     rec = paid_october(db, asha, hr)
@@ -213,6 +222,20 @@ def test_hold_salary_after_approve_and_no_repeats(db):
     assert r.payment_status == "held"
     run_agent(db)                                                 # the same day: nothing new
     assert db.query(AgentItem).filter_by(agent="payroll_agent").count() == 2
+
+
+def test_a_second_run_the_same_day_refreshes_the_payroll_check(db):
+    asha, bilal = make_employee(db, "Asha"), make_employee(db, "Bilal")
+    rec(db, asha, 10, 20000)
+    bank(db, asha)
+    run_agent(db)
+    assert items(db)["month"].title == "Payroll check, Oct 2026: 1 draft payslip(s), 0 to look at"
+    rec(db, bilal, 10, 25000)                                    # a payroll run added a draft, no bank
+    second = run_agent(db)
+    got = items(db)
+    assert got["month"].title == "Payroll check, Oct 2026: 2 draft payslip(s), 1 to look at"
+    assert got["month"].run_id == second.id
+    assert db.query(AgentItem).filter(AgentItem.dedupe_key.like("month:%")).count() == 1
 
 
 def test_cash_pay_and_long_holds(db):

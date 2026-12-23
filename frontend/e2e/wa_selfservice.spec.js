@@ -49,7 +49,7 @@ test('HR chats as Alice: the menu, the leave balance and a leave request that is
   await page.getByTestId('msg-tab-selfservice').click()
   await expect(page.getByTestId('msg-tab-selfservice')).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByTestId('wa-settings')).toBeVisible()
-  await expect(page.getByTestId('wa-meta-webhook')).toHaveValue(/\/api\/messaging\/whatsapp\/webhook$/)
+  await expect(page.getByTestId('wa-link-state')).toContainText('Meta:')   // §57: the webhook is set by the root
 
   await page.getByTestId('wa-test-employee').selectOption(String(aliceId))
   await expect(page.getByTestId('wa-test-employee').locator('option:checked')).toContainText('Alice Johnson')

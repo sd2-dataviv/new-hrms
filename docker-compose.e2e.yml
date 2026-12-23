@@ -1,6 +1,6 @@
 # Test stacks: each its own project, database volume and ports. Three run from this file:
 #   hrms-e2e  (the defaults below, with docker-compose.5185.yml): 5185, the owner's stack. Never `down -v`.
-#   hrms-e2e2 (with docker-compose.5195.yml): 5195, testers by hand (hrms-qa.instavivai.com).
+#   hrms-e2e2 (with docker-compose.5195.yml): 5195, testers by hand (local only since 2026-12-23).
 #   hrms-runs (with docker-compose.runs.yml): the automated suites, through scripts/e2e_stack.sh:
 #     scripts/e2e_stack.sh baseline | reset | test <specs>
 #     cd backend && HR_API_URL=http://127.0.0.1:8051 pytest                 # all_roles

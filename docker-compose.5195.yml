@@ -5,9 +5,8 @@ services:
   backend:
     restart: unless-stopped
     environment: &clean5195
-      # testers reach 5195 through Cloudflare (Access) at this address
-      PUBLIC_APP_URL: "https://hrms-qa.instavivai.com"
-      TRUSTED_PROXY_HOPS: "2"
+      # 2026-12-23: local only, no Cloudflare
+      PUBLIC_APP_URL: "http://localhost:5195"
       # 2026-12-11: a real client install (small IT company test): no demo data, the root makes the company
       DEMO_MODE: "false"
       ALLOW_SIGNUP: "false"
@@ -16,13 +15,13 @@ services:
       SECRET_KEY: "${SECRET_KEY_5195:?set SECRET_KEY_5195 in .env}"
       # 49 A5: a key of its own for stored files and ID numbers
       FILES_KEY: "${FILES_KEY_5195:?set FILES_KEY_5195 in .env}"
-      # 49 A4: on the public address, as in production (the test file turns it off)
+      # 49 A4: as in production (the test file turns it off)
       RATE_LIMIT_ENABLED: "true"
       # face models are added in the app (Devices -> Face Models); no fixed address here
       FACE_MODEL_URL: "${FACE_MODEL_URL_5195:-}"
       FACE_MODEL_API_KEY: "${FACE_MODEL_API_KEY_5195:-}"
-      # 49 A6: uploads are scanned by the clamav service below; down = files are held, not lost
-      CLAMAV_HOST: "clamav"
+      # 49 A6: scanning moved to 5185 (2026-12-23, to save memory); on here: CLAMAV_HOST_5195=clamav + --profile scanner
+      CLAMAV_HOST: "${CLAMAV_HOST_5195:-}"
       ATTENDANCE_WEBHOOK_SECRET: "${ATTENDANCE_WEBHOOK_SECRET_5195:-${ATTENDANCE_WEBHOOK_SECRET_5185:?set ATTENDANCE_WEBHOOK_SECRET_5185 in .env}}"
     volumes:
       # 37 B9: uploaded / generated files survive rebuilds and both backends see the same ones
@@ -39,6 +38,7 @@ services:
     restart: unless-stopped
   clamav:
     # 49 A6: the malware scanner (about 1 GB of memory); its signatures are kept between restarts
+    profiles: ["scanner"]
     image: clamav/clamav:1.4
     restart: unless-stopped
     volumes:
@@ -51,11 +51,6 @@ services:
       start_period: 180s
   frontend:
     restart: unless-stopped
-    environment:
-      # Cloudflare adds its Web Analytics beacon on the public address (as on 5185)
-      CLOUDFLARE_ANALYTICS: "on"
-      # 49 A3: Cloudflare serves it over HTTPS only (30 days)
-      HSTS_MAX_AGE: "2592000"
 
 volumes:
   hrms5195_stored: {}

@@ -465,7 +465,8 @@ function PersonList({ testid, heading, count, people, more, empty, children }) {
         {heading} <span className="chip bg-slate-50 text-slate-600 tabular-nums">{count}</span>
       </h3>
       {people.length === 0 ? empty : (
-        <ul className="divide-y divide-slate-100 max-h-96 overflow-y-auto scroll-thin">
+        <ul className="divide-y divide-slate-100 max-h-96 overflow-y-auto scroll-thin focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500/40"
+          tabIndex={0} aria-labelledby={`${testid}-h`}>
           {people.map(children)}
           {more ? <li className="px-4 py-2.5 text-sm text-slate-500">{more}</li> : null}
         </ul>
@@ -543,7 +544,7 @@ function CloseMonth() {
               )}
             </div>
             {!allDone && (
-              <button type="button" onClick={signNow} disabled={!data.ended || n === 0 || close.isPending || isPlaceholderData} className="btn-primary w-full sm:w-auto"
+              <button type="button" onClick={signNow} disabled={!data.ended || n === 0 || close.isPending || isPlaceholderData} className="btn-primary w-full sm:w-auto min-h-11 sm:min-h-0"
                 aria-describedby={!data.ended ? 'close-not-ended' : undefined} data-testid="close-sign">
                 {close.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Lock size={15} aria-hidden="true" />}
                 {close.isPending ? t('timesheets.signing') : t('timesheets.sign_ready', { n })}

@@ -20,7 +20,7 @@ phase, newest last).
 | Port | Project | Rule |
 |---|---|---|
 | 5185 (hrms-test.instavivai.com) | `hrms-e2e`, the client's live company | Never touch unless the owner asks. Back up first; start only with `-f docker-compose.e2e.yml -f docker-compose.5185.yml` |
-| 5195 (hrms-qa.instavivai.com) | `hrms-e2e2`, test company of the human testers | Test env: deploy here first (rollback tags before each deploy) |
+| 5195 (local only, no Cloudflare since 2026-12-23) | `hrms-e2e2`, test company of the human testers | Test env: deploy here first (rollback tags before each deploy) |
 | 5205 | `hrms-runs`, the automated suites | Start for a full suite, stop after |
 | 5215 | `hrms-audit`, the tester's (Codex) stack | See `AGENTS.md`; `bash scripts/tester_stack.sh update` builds this folder's code into it |
 

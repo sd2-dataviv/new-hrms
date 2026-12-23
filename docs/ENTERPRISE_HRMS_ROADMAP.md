@@ -9909,6 +9909,30 @@ desktop tests; the first run found that "and N more" never showed under Ready an
 with 0), fixed; one AI Insights test hit a stalled stack (its calls never answered), passed on the rerun. Chrome on
 5195: Close Month tab (checks, payroll counts, 13 ready, Sign Off), AI Insights for the HR Head, no console errors;
 the For You cards come from 5195's data (a leave lapse card, two missing check-outs). On 5195 (rollback tags
-`hr-*:before-59`, frontend `hr-frontend:before-59b`); 5215 without the "and N more" fix until Codex's round ends.
-Not on 5185.
+`hr-*:before-59`, frontend `hr-frontend:before-59b`); 5215 on the same build (f7ddab6cd95f).
+- **5185 updated 2026-12-23 17:06** with §54-§61 and the §58 camera follow-up (code 148f486, build f7ddab6cd95f).
+  Integration first on hrms-runs: 517 passed, 0 failed, the same 7 skips as on 2026-12-22 (2-step and email codes on
+  a live stack). Backup hrms-backups/5185/hrms-20261223-170506; rollback tags `hr-*:before-54-5185`. No migration
+  (the database was already at d5f7a9c1e3b6), no compose or setting change. The public site serves the new bundle;
+  no backend errors; health "degraded" only because the face model is not reachable, as before.
+- **Codex QA round 2026-12-23** (qa-output/HRMS_QA_ROUND_2026-12-23.md, code f7ddab6cd95f, scope §53-§58 and the
+  camera follow-up): PASS, no P0-P3 bug. One old spec (`wa_selfservice`) still looked for the Meta webhook on HR's
+  page, moved to the root in §57: now checks the link state; passes.
+- **Codex QA round of §59-§61** (qa-output/HRMS_QA_ROUND_2026-12-23_59-61.md): rules, roles, arrears, Payroll Agent,
+  AI policy and cards PASS; no P0/P1. Three Close Month UI findings, fixed: QA-59-01 (P2) the Ready and Still Blocked
+  lists take keyboard focus (axe scrollable-region-focusable); QA-59-02 (P3) Sign Off is 44 px high on phones;
+  QA-59-03 (P3) the top bar's gap is 2 px on phones so a title like Timesheets fits at 360 px. `close_month_59`
+  checks all three (desktop 3 + phone 1 passed). On 5195 (rollback `hr-frontend:before-qa59`) and 5215.
+  On 5185 2026-12-23 18:10 (backup hrms-20261223-180927, rollback `hr-frontend:before-qa59-5185`).
+- **Malware scanner on 5185 (A6), 2026-12-23 19:00:** clamav service added to docker-compose.5185.yml (CLAMAV_HOST
+  clamav, signatures in volume hrms5185_clamdb); backup hrms-20261223-185841. It catches the EICAR test file and
+  passes a clean one. The Docker VM had about 1 GB free, so 5195 no longer scans (CLAMAV_HOST_5195 empty, its
+  clamav only with `--profile scanner`).
+- **Test fixes:** two known live-stack skips allowed (Rania's 2-step, Request Access email code), so integration
+  reads ALL GREEN: 517 passed; the System Overview Refresh test holds the answer until the waiting state is checked
+  (5 of 5 runs passed). 5195's Payroll Agent is on (level 1); its first run: 1 draft payslip, nothing to look at.
+- **5195 November closed (test data):** 13 of 13 timesheets signed off, payroll computed (12 drafts, not
+  finalised; warnings are setup gaps: the site has no state, no Apr-Oct pay for TDS, several people have no salary).
+  Found and fixed: a second Payroll Agent run the same day kept the old "Payroll check" numbers (dedupe on the day's
+  key); today's open check is now refreshed (test in `test_month_close_59.py`, 30 agent tests pass).
 

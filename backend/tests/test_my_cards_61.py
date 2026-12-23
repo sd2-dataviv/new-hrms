@@ -4,10 +4,10 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app.models.attendance import AttendanceLog, AttendancePunch
-from app.models.leave import LeaveBalance
+from app.models.leave import CompOffCredit, LeaveBalance
 from app.models.org import EmployeeIdDocument
 from app.models.payroll import PayrollRecord
-from app.models.timesheet import AttendanceCorrection
+from app.models.timesheet import AttendanceCorrection, TimesheetSignoff
 from app.routers import my_cards as my_cards_router
 from app.services import ai_policy, leave_policy, my_cards, org_scope
 from test_camera_errors import app_for
@@ -62,9 +62,30 @@ def test_leave_that_will_lapse_and_comp_off(db, clock, monkeypatch):
     db.commit()
     [c] = my_cards.cards(db, pat)
     assert c["key"] == "leave:casual:2026" and c["title"].startswith("7 ") and "Lapse on 31 Dec" in c["title"]
-    assert "only 3 day(s) carry over" in c["text"] and c["action"]["to"] == "/leaves"
+    assert c["text"] == "Only 3 day(s) carry over to next year, so 7 unused day(s) will lapse. Plan them before the year ends."
+    assert c["action"]["to"] == "/leaves"
     clock(datetime(2026, 10, 1, 10))                             # not in the year's last 45 days
     assert my_cards.cards(db, pat) == []
+
+
+def test_comp_off_expiring_in_30_days_makes_a_card(db, clock):           # from Codex's QA round
+    clock(NOW)
+    pat = make_employee(db, "Pat")
+    db.add(CompOffCredit(employee_id=pat.id, worked_date=date(2026, 11, 15), days=1, used_days=0, status="approved",
+                         expires_on=date(2026, 12, 20), reason="Worked weekly off"))
+    db.commit()
+    [c] = [c for c in my_cards.cards(db, pat) if c["key"].startswith("compoff:")]
+    assert c["kind"] == "leave" and c["title"] == "Comp-off Expires on 20 Dec" and "1 comp-off day(s)" in c["text"]
+    assert c["action"] == {"type": "link", "to": "/leaves", "label": "Apply for Leave"}
+
+
+def test_a_signed_off_month_gives_no_check_out_card(db, clock):          # from Codex's QA round
+    clock(NOW)
+    pat, hr = make_employee(db, "Pat"), make_employee(db, "HR", role="admin")
+    db.add(AttendanceLog(employee_id=pat.id, date=DAY, login_time=datetime.combine(DAY, time(10))))
+    db.add(TimesheetSignoff(employee_id=pat.id, year=2026, month=12, signed_by=hr.id))
+    db.commit()
+    assert not any(c["kind"] == "checkout" for c in my_cards.cards(db, pat))
 
 
 def test_an_id_expiring_and_a_new_payslip(db, clock):
