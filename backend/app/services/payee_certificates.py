@@ -21,6 +21,7 @@ from app.core.config import settings
 from app.models.dues import TdsCertificate
 from app.models.employee import Employee
 from app.models.payee import Payee
+from app.services import central_settings
 from app.services import tds_certificates as salary
 
 LINK_DAYS = 30
@@ -170,7 +171,7 @@ def send(db: Session, hr: Employee, tax_year: int, quarter: int, ids: list[int] 
                                         TdsCertificate.status.in_(("uploaded", "unpublished", "published")))
     if ids:
         q = q.filter(TdsCertificate.id.in_(ids))
-    company = settings.SMTP_FROM_NAME or "us"
+    company = central_settings.smtp(db)["from_name"] or "us"
     sent, no_email, mails = 0, [], []
     now = datetime.utcnow()
     for c in q.all():

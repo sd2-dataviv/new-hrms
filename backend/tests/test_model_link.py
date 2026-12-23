@@ -192,13 +192,12 @@ def test_why_the_link_is_down_in_words():
     class Refused(Exception):
         def __init__(self, status):
             self.response = type("R", (), {"status_code": status})()
-    url = "https://project-322.example.in"
-    assert "no live link" in model_link._explain(Refused(403), url) and "2026-11-24" in model_link._explain(Refused(403), url)
-    assert "no live link" in model_link._explain(Refused(404), url)
-    assert "check its API key" in model_link._explain(Refused(401), url)
-    assert model_link._explain(Refused(502), url).endswith("answered HTTP 502: is its server running?")
-    assert model_link._explain(Refused(500), url) == f"The model at {url} answered HTTP 500"
-    assert "Can't reach the model" in model_link._explain(ConnectionRefusedError(), url)
+    assert "no live link" in model_link._explain(Refused(403)) and "2026-11-24" in model_link._explain(Refused(403))
+    assert "no live link" in model_link._explain(Refused(404))
+    assert "check its API key" in model_link._explain(Refused(401))
+    assert model_link._explain(Refused(502)).endswith("answered HTTP 502: is its server running?")
+    assert model_link._explain(Refused(500)) == "The model answered HTTP 500"   # no address (roadmap 57)
+    assert "Can't reach the model" in model_link._explain(ConnectionRefusedError())
 
 
 def test_unmatched_off_skips_even_our_domain(db, setup):  # noqa: F811

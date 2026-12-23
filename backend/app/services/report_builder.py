@@ -1591,7 +1591,7 @@ def schedule_start(r: SavedReport, now_local: datetime) -> datetime | None:
 
 def send_scheduled(db: Session, r: SavedReport, now_local: datetime) -> ReportBuilderRun:
     """Make a scheduled report as its owner and e-mail it (or keep it to download)."""
-    from app.core.config import settings
+    from app.services import central_settings
     from app.services.alert_service import _send_email   # alert_service imports a lot; keep it lazy
 
     owner = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == r.owner_id).first()
@@ -1618,7 +1618,7 @@ def send_scheduled(db: Session, r: SavedReport, now_local: datetime) -> ReportBu
     told = _tell_people(db, r, fmt, now_local)
     if not recipients:
         status, error = ("ok", None) if told else ("not_emailed", "No recipients")
-    elif not (settings.SMTP_USER and settings.SMTP_PASSWORD):
+    elif not central_settings.email_ready(db):
         error = "E-mail (SMTP) is not set up: download it from the report builder"
     else:
         body = (f"<p>The report <b>{_html(r.name)}</b> ({res.total:,} rows) is attached.</p>"

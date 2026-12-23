@@ -17,6 +17,9 @@ const LEVEL = { high: ['High', 'bg-red-50 text-red-700', 0], medium: ['Medium', 
 const rank = (i) => LEVEL[i.level]?.[2] ?? 3
 const issueKey = (i) => `${i.code}-${i.company_id ?? 'sys'}`
 const SHOWN = 10
+// 57: an install issue opens its card on the Settings tab
+const CARD = { face_down: 'face', backup_failed: 'backup', backup_stale: 'backup', backup_none: 'backup', scan_down: 'scanner', alerts_off: 'alerts' }
+const issueLink = (i) => `?tab=${i.tab}${i.tab === 'settings' && CARD[i.code] ? `&card=${CARD[i.code]}` : ''}`
 
 function Count({ label, n, tone, testid }) {
   return (
@@ -63,7 +66,7 @@ function IssueRow({ i, tabLabel, onSeeHealth }) {
     action = <span className="chip bg-slate-100 text-slate-700" title="HR does this in the HR app" data-testid={`ov-forhr-${key}`}><Users size={12} aria-hidden="true" /> For HR</span>
   } else if (tab) {
     action = (
-      <Link to={`?tab=${i.tab}`} className="btn-secondary min-h-11 sm:min-h-9" aria-describedby={textId} data-testid={`ov-open-${key}`}>
+      <Link to={issueLink(i)} className="btn-secondary min-h-11 sm:min-h-9" aria-describedby={textId} data-testid={`ov-open-${key}`}>
         Open {tab} <ArrowRight size={14} className="rtl:rotate-180" aria-hidden="true" /></Link>
     )
   } else if (i.company_id == null) {

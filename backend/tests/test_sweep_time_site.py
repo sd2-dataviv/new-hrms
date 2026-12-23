@@ -50,6 +50,7 @@ from app.routers import timeguard as tg
 from app.routers import timesheets as ts
 from app.services import (device_service, face_events, face_model, factory_dashboard, field as field_svc,
                           field_live, location_service, org_scope, timesheet_service)
+from app.services.central_settings import Actor
 from app.services.day_edit import DayEditError, apply_day_times
 
 pytestmark = pytest.mark.unit
@@ -219,13 +220,12 @@ def test_h2_face_settings_are_group_hr_only(org):
 
 def _add_model(org, **fields):
     from app.routers import devices as devices_router
-    return devices_router.add_server(devices_router.ServerIn(**fields), request=None, db=org.db, current_user=org.group)
+    return devices_router.add(org.db, devices_router.ServerIn(**fields), Actor(org.group))
 
 
 def _change_model(org, server_id, **fields):
     from app.routers import devices as devices_router
-    return devices_router.update_server(server_id, devices_router.ServerUpdate(**fields), request=None, db=org.db,
-                                        current_user=org.group)
+    return devices_router.update(org.db, server_id, devices_router.ServerUpdate(**fields), Actor(org.group))
 
 
 def test_h2_no_metadata_address_and_the_key_stays_with_its_address(org, monkeypatch):
@@ -235,8 +235,8 @@ def test_h2_no_metadata_address_and_the_key_stays_with_its_address(org, monkeypa
     m = _add_model(org, name="Central", url="https://model.example", api_key="the-model-key-123")
     assert m["is_default"] is True and face_model.get_config(db)["api_key"] == "the-model-key-123"   # the first one
     for bad in ("http://169.254.169.254", "http://metadata.google.internal", "http://user:pw@10.0.0.5:9000"):
-        code, detail = status_of(devices_router.update_server, m["id"], devices_router.ServerUpdate(url=bad),
-                                 request=None, db=db, current_user=org.group)
+        code, detail = status_of(devices_router.update, db, m["id"], devices_router.ServerUpdate(url=bad),
+                                 actor=Actor(org.group))
         assert code == 422 and ("not allowed" in field_msg(detail, "url") or "password" in field_msg(detail, "url"))
     assert face_model.get_config(db)["api_key"] == "the-model-key-123"
     # the same address: the key is kept; a new address without a key: the old key is not sent there
@@ -245,11 +245,11 @@ def test_h2_no_metadata_address_and_the_key_stays_with_its_address(org, monkeypa
     out = _change_model(org, m["id"], url="http://10.0.0.5:9000")             # a plant's LAN model is fine
     assert out["has_api_key"] is False and face_model.get_config(db) == {"url": "http://10.0.0.5:9000", "api_key": "", "camera_url": ""}
     # one model per address, one name per model
-    code, detail = status_of(devices_router.add_server, devices_router.ServerIn(name="Again", url="HTTP://10.0.0.5:9000/"),
-                             request=None, db=db, current_user=org.group)
+    code, detail = status_of(devices_router.add, db, devices_router.ServerIn(name="Again", url="HTTP://10.0.0.5:9000/"),
+                             actor=Actor(org.group))
     assert code == 422 and "already added as Central" in field_msg(detail, "url")
-    code, detail = status_of(devices_router.add_server, devices_router.ServerIn(name="central", url="https://b.example"),
-                             request=None, db=db, current_user=org.group)
+    code, detail = status_of(devices_router.add, db, devices_router.ServerIn(name="central", url="https://b.example"),
+                             actor=Actor(org.group))
     assert code == 422 and "already exists" in field_msg(detail, "name")
 
 
@@ -269,16 +269,16 @@ def test_h2_one_default_model_and_moving_it(org, monkeypatch):
     assert cam["server_id"] == a["id"]
     _change_model(org, b["id"], is_default=True)
     assert face_model.default_server(db).id == b["id"] and [s["is_default"] for s in devices_router.list_servers(db=db)] == [True, False]
-    code, _ = status_of(devices_router.update_server, b["id"], devices_router.ServerUpdate(is_active=False),
-                        request=None, db=db, current_user=org.group)
+    code, _ = status_of(devices_router.update, db, b["id"], devices_router.ServerUpdate(is_active=False),
+                        actor=Actor(org.group))
     assert code == 422                                              # the default stays on
-    code, _ = status_of(devices_router.delete_server, a["id"], request=None, db=db, current_user=org.group)
+    code, _ = status_of(devices_router.remove, db, a["id"], actor=Actor(org.group))
     assert code == 409                                              # its camera first
     db.query(Camera).delete(); db.commit()
-    code, _ = status_of(devices_router.delete_server, b["id"], request=None, db=db, current_user=org.group)
+    code, _ = status_of(devices_router.remove, db, b["id"], actor=Actor(org.group))
     assert code == 409                                              # another model is there: move the default first
-    devices_router.delete_server(a["id"], request=None, db=db, current_user=org.group)
-    devices_router.delete_server(b["id"], request=None, db=db, current_user=org.group)
+    devices_router.remove(db, a["id"], actor=Actor(org.group))
+    devices_router.remove(db, b["id"], actor=Actor(org.group))
     assert face_model.default_server(db) is None and face_model.get_config(db)["url"] == ""
     with pytest.raises(face_model.FaceModelError) as err:
         face_model.people(db)
@@ -295,9 +295,9 @@ def test_m12_the_camera_password_is_hidden_and_kept(org, monkeypatch):
     # the masked value sent back keeps the saved password
     _change_model(org, m["id"], camera_url=view["camera_url"])
     assert face_model.get_config(db)["camera_url"] == "rtsp://admin:S3cret@10.0.0.9:554/ch1"
-    code, detail = status_of(devices_router.update_server, m["id"],
+    code, detail = status_of(devices_router.update, db, m["id"],
                              devices_router.ServerUpdate(camera_url="rtsp://admin:***@10.0.0.10:554/ch1"),
-                             request=None, db=db, current_user=org.group)
+                             actor=Actor(org.group))
     assert code == 422 and "password again" in field_msg(detail, "camera_url")
 
 
@@ -453,8 +453,8 @@ def test_h2_the_live_view_camera_is_picked_from_the_cameras(org, monkeypatch):
     assert (view["live_camera_id"], view["camera_url"]) == (gate.id, "")            # the typed one is gone
     assert face_model.get_config(db)["camera_url"] == "rtsp://admin:S3cret@10.0.0.12/ch1"
     for cam, words in ((imported, "no address saved here"), (theirs, "Pick one of this model's cameras")):
-        code, detail = status_of(devices_router.update_server, m["id"], devices_router.ServerUpdate(live_camera_id=cam.id),
-                                 request=None, db=db, current_user=org.group)
+        code, detail = status_of(devices_router.update, db, m["id"], devices_router.ServerUpdate(live_camera_id=cam.id),
+                                 actor=Actor(org.group))
         assert code == 422 and words in field_msg(detail, "live_camera_id")
     devices_router.delete_camera(gate.id, request=None, db=db, current_user=org.group)
     assert devices_router.list_servers(db=db)[0]["live_camera_id"] is None

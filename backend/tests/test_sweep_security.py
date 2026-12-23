@@ -134,21 +134,23 @@ def test_h2_only_a_signed_in_hiring_call_moves_the_link_base(monkeypatch):
 def test_h3_ai_server_full_group_hr_only_and_the_key_never_follows_a_new_address(db, monkeypatch):  # noqa: F811
     from app.routers import ai_settings
     from app.services import ai_model
-    monkeypatch.setattr(ai_settings, "_view", lambda d, refresh=False: {})
+    from app.core.errors import AppError
+    from app.services.central_settings import Actor
+    monkeypatch.setattr(ai_settings, "_view", lambda d, refresh=False, root=False: {})
     monkeypatch.setattr(settings, "OLLAMA_URL", "http://ollama:11434")
     monkeypatch.setattr(settings, "OLLAMA_API_KEY", "env-key-123456")
     full = make_employee(db, "Full", role="admin")
-    for weaker in (sub_hr(db, "Assist", "assistant"), sub_hr(db, "Payroll", "payroll")):
-        with pytest.raises(HTTPException) as exc:
-            ai_settings.put_settings(ai_settings.AISettingsIn(url="http://mine.example"), req(), db, weaker)
+    for who in (sub_hr(db, "Assist", "assistant"), sub_hr(db, "Payroll", "payroll"), full):   # 57: even full HR
+        with pytest.raises((HTTPException, AppError)) as exc:
+            ai_settings.put_settings(ai_settings.AISettingsIn(url="http://mine.example"), req(), db, who)
         assert exc.value.status_code == 403
+    root = Actor(full)                                         # the root's route calls the same save()
     assert ai_model.get_config(db)["api_key"] == "env-key-123456"                  # the .env address
-    ai_settings.put_settings(ai_settings.AISettingsIn(url="http://ai.lan:8080", api_key="typed-key-987654"),
-                             req(), db, full)
+    ai_settings.save(db, ai_settings.AISettingsIn(url="http://ai.lan:8080", api_key="typed-key-987654"), root, req())
     assert ai_model.get_config(db)["api_key"] == "typed-key-987654"
-    ai_settings.put_settings(ai_settings.AISettingsIn(url="http://ai.lan:8080"), req(), db, full)   # same address
+    ai_settings.save(db, ai_settings.AISettingsIn(url="http://ai.lan:8080"), root, req())   # same address
     assert ai_model.get_config(db)["api_key"] == "typed-key-987654"
-    ai_settings.put_settings(ai_settings.AISettingsIn(url="http://other.example"), req(), db, full)
+    ai_settings.save(db, ai_settings.AISettingsIn(url="http://other.example"), root, req())
     cfg = ai_model.get_config(db)
     assert cfg["url"] == "http://other.example" and cfg["api_key"] == ""            # neither saved nor .env key
     row = db.query(AuditLog).filter_by(action="ai_settings_updated").order_by(AuditLog.id.desc()).first()

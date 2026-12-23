@@ -301,6 +301,66 @@ export async function drawSignature(page, testid = 'signature-pad') {
 
 export { expect }
 
+// 50 E / 57: the suites' own system root (made in the backend container; its password is unknown)
+export const ROOT_EMAIL = 'e2e-root@company.com'
+export const ROOT_BOX = process.env.E2E_BACKEND_CONTAINER || (process.env.E2E_DB_CONTAINER || '').replace(/-db-/, '-backend-')
+
+// A root token, made as a sign-in makes it (the test root is made once, active, with an unknown password)
+export function rootToken() {
+  if (process.env.E2E_ROOT_TOKEN) return process.env.E2E_ROOT_TOKEN
+  if (!canBeRoot()) throw new Error('no system root here: never on the client\'s live stack (5185), and only with a backend container')
+  const py = [
+    'import sys, secrets',
+    'from app.core.database import SessionLocal',
+    'from app.core.security import hash_password',
+    'from app.models.system_user import SystemUser',
+    'from app.services import system_root',
+    'db = SessionLocal()',
+    'u = db.query(SystemUser).filter_by(email=sys.argv[1]).first()',
+    'if u is None:',
+    "    u = SystemUser(name='E2E Root', email=sys.argv[1], hashed_password=hash_password(secrets.token_urlsafe(24)), is_active=True)",
+    '    db.add(u)',
+    'u.is_active, u.password_pending_at = True, None',
+    'db.commit()',
+    "print(system_root.access_token(u)['access_token'])",
+  ].join('\n')
+  const out = execFileSync('docker', ['exec', '-w', '/app', ROOT_BOX, 'python', '-c', py, ROOT_EMAIL],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const token = out.trim().split('\n').pop().trim()
+  if (token.split('.').length !== 3) throw new Error(`no root token from ${ROOT_BOX}: ${out}`)
+  return token
+}
+
+// The test root is switched off again when the file ends
+export function rootOff() {
+  if (process.env.E2E_ROOT_TOKEN || !canBeRoot()) return
+  const py = ['import sys', 'from app.core.database import SessionLocal', 'from app.models.system_user import SystemUser',
+    'db = SessionLocal()', 'db.query(SystemUser).filter_by(email=sys.argv[1]).update({"is_active": False})', 'db.commit()'].join('\n')
+  execFileSync('docker', ['exec', '-w', '/app', ROOT_BOX, 'python', '-c', py, ROOT_EMAIL], { stdio: 'ignore' })
+}
+
+// 57: whether this run can act as the system root
+export const canBeRoot = () => Boolean(process.env.E2E_ROOT_TOKEN || (ROOT_BOX && ROOT_BOX !== 'hrms-e2e-backend-1'))
+
+export async function rootApi() {
+  return request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${rootToken()}` } })
+}
+
+// 57: messaging in test mode (nothing leaves the stack), set by the root; HR may not change the provider. The provider it had.
+export async function useTestMessaging(provider = 'test') {
+  if (!canBeRoot()) return null
+  const root = await rootApi()
+  try {
+    const before = (await (await root.get('/api/system/settings/messaging')).json()).provider
+    const r = await root.put('/api/system/settings/messaging', { data: { provider } })
+    expect(r.ok(), `messaging to ${provider}: ${r.status()} ${await r.text()}`).toBeTruthy()
+    return before
+  } finally {
+    await root.dispose()
+    rootOff()
+  }
+}
+
 /** 37: departments must exist before people join them; make one for a test (an existing one is fine). */
 export async function ensureDepartment(api, name) {
   const r = await api.post('/api/departments', { data: { name } })

@@ -43,7 +43,7 @@ def _now() -> str:
 # ─────────────────────────────────────────────────────────────── what to connect to
 
 def targets(db) -> list[dict]:
-    """[{key, name, url, api_key, server_id}]: one link per active face model (Devices -> Face Models)."""
+    """[{key, name, url, api_key, server_id}]: one link per active face model (System Console -> Settings)."""
     from app.models.device import FaceServer
     from app.services import face_model
     out, seen = [], set()
@@ -232,7 +232,7 @@ async def run_link(t: dict, stop: asyncio.Event, session_factory=SessionLocal, c
                         error = msg.get("error") or "the model refused the link"
                         break
         except Exception as err:                # noqa: BLE001 - any failure: report it, wait, try again
-            error = _explain(err, t["url"])
+            error = _explain(err)
         if stop.is_set():
             break
         wait = BACKOFF[min(attempt, len(BACKOFF) - 1)]
@@ -295,25 +295,25 @@ def _in(seconds: float) -> str:
     return datetime.fromtimestamp(time.time() + seconds, timezone.utc).isoformat(timespec="seconds")
 
 
-def _explain(err: Exception, url: str) -> str:
+def _explain(err: Exception) -> str:
     status = getattr(getattr(err, "response", None), "status_code", None)
     if status in (403, 404):
         # FastAPI answers 403 to a WebSocket path it doesn't have; a wrong key is a 4401 close after the
         # handshake (below), so this is an older model (or a proxy that blocks the path)
-        return (f"The model at {url} has no live link (/ws/detections, HTTP {status}): deploy the 2026-11-24 "
+        return (f"The model has no live link (/ws/detections, HTTP {status}): deploy the 2026-11-24 "
                 f"version of the model or later")
     if status == 401:
-        return f"The model at {url} refused the link (HTTP 401): check its API key"
+        return "The model refused the link (HTTP 401): check its API key"
     if status in (502, 503, 504):
-        return f"The model at {url} answered HTTP {status}: is its server running?"
+        return f"The model answered HTTP {status}: is its server running?"
     if status:
-        return f"The model at {url} answered HTTP {status}"
+        return f"The model answered HTTP {status}"
     code = getattr(err, "code", None) or getattr(getattr(err, "rcvd", None), "code", None)
     if code == 4401:
         return "The model refused the API key"
     if isinstance(err, asyncio.TimeoutError):
-        return f"The model at {url} didn't answer in {OPEN_TIMEOUT} s"
-    return f"Can't reach the model at {url} ({type(err).__name__})"
+        return f"The model didn't answer in {OPEN_TIMEOUT} s"
+    return f"Can't reach the model ({type(err).__name__})"
 
 
 # ─────────────────────────────────────────────────────────────── the background thread

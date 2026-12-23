@@ -1,8 +1,10 @@
 """
 Attendance devices for HR (Phase 7 A): CCTV cameras first, then biometric machines.
 
-  GET/POST /devices/servers, PUT/DELETE /devices/servers/{id}      face models, one the default (Group HR changes)
-  POST     /devices/servers/{id}/secret                             a new webhook secret (shown once)
+  GET      /devices/servers, PUT /devices/servers/{id}              face models, one the default; HR sees their state
+                                                                    and sets the live view (roadmap 57: adding, the
+                                                                    address, key, secret and sites are the root's,
+                                                                    System Console -> Settings, sharing these functions)
   GET      /devices/cameras                                         cameras with their state
   POST     /devices/cameras, PUT/DELETE /devices/cameras/{id}       added to / removed from their server
   GET      /devices/cameras/available?server_id=                    a model's cameras not added here yet
@@ -40,8 +42,17 @@ from app.models.device import (
 from app.models.employee import Employee
 from app.models.location import Location
 from app.schemas.employee import check_person_name
-from app.services import device_service, face_model, location_service, org_scope, secretbox, timesheet_service
+from app.services import (
+    central_settings,
+    device_service,
+    face_model,
+    location_service,
+    org_scope,
+    secretbox,
+    timesheet_service,
+)
 from app.services.audit_service import log_action
+from app.services.central_settings import Actor
 from app.services import filestore                    # 28 O: files decrypted when sent
 
 router = APIRouter(prefix="/devices", tags=["Devices"])
@@ -99,15 +110,23 @@ class ServerUpdate(_Named):
     aie_project_id: Optional[str] = Field(None, max_length=100)
 
 
-def _server_view(s: FaceServer, secret: str | None = None) -> dict:
+SERVER_FIELDS = ("name", "url", "api_key", "location_ids", "is_active", "is_default", "aie_project_id")
+
+
+def _server_view(s: FaceServer, secret: str | None = None, root: bool = False) -> dict:
     key = secretbox.open_(s.api_key_enc) or ""
     out = {"id": s.id, "name": s.name, "url": s.url, "has_api_key": bool(key),
-           "api_key_hint": f"…{key[-4:]}" if len(key) >= 8 else ("set" if key else ""),
+           "api_key_hint": central_settings.hint(key),
            "location_ids": s.location_ids or [], "is_active": s.is_active, "online": s.online,
            "last_check_at": _iso(s.last_check_at), "last_error": s.last_error, "info": s.info,
            "is_default": bool(s.is_default), "default": bool(s.is_default),
            "camera_url": secretbox.hide_password(secretbox.open_(s.camera_url_enc) or ""),
            "live_camera_id": s.live_camera_id, "aie_project_id": s.aie_project_id or ""}
+    if not root:                             # roadmap 57: the address and key stay with the root
+        for k in ("url", "api_key_hint", "aie_project_id"):
+            out.pop(k)
+        out["last_error"] = central_settings.scrub(s.last_error, s.url)
+        out["managed"] = True
     if secret:
         out["webhook_secret"] = secret       # shown once: put it in that model's ATTENDANCE_WEBHOOK_SECRET
     return out
@@ -187,17 +206,23 @@ def _health(db: Session, s: FaceServer) -> None:
 
 @router.get("/servers")
 def list_servers(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    return server_list(db)
+
+
+def server_list(db: Session, root: bool = False) -> list[dict]:
     rows = db.query(FaceServer).order_by(FaceServer.is_default.desc(), FaceServer.name).all()
-    return [_server_view(s) for s in rows]
+    return [_server_view(s, root=root) for s in rows]
 
 
 @router.post("/servers", status_code=201)
-def add_server(payload: ServerIn, request: Request, db: Session = Depends(get_db),
-               current_user: Employee = Depends(_group_hr)):
+def add_server(payload: ServerIn, _: Employee = Depends(_group_hr)):
+    central_settings.root_only(True)
+
+
+def add(db: Session, payload: ServerIn, actor: Actor, request: Request | None = None) -> dict:
     name, url = payload.name.strip(), _check_url(payload.url)
     _unique(db, None, name, url)
-    from app.services.login_security import not_own_password
-    not_own_password(current_user, {"model's API key": payload.api_key})
+    actor.not_own({"model's API key": payload.api_key})
     secret = device_service.new_secret()
     s = FaceServer(name=name, url=url, api_key_enc=secretbox.seal(payload.api_key) if payload.api_key else None,
                    secret_enc=secretbox.seal(secret), location_ids=payload.location_ids,
@@ -214,24 +239,34 @@ def add_server(payload: ServerIn, request: Request, db: Session = Depends(get_db
     db.refresh(s)
     _health(db, s)
     db.commit()
-    log_action(db, "face_server_added", current_user.id, {"name": s.name, "url": s.url, "default": s.is_default},
-               request=request, resource_type="face_server", resource_id=s.id)
-    return _server_view(s, secret)
+    actor.audit(db, "face_server_added", {"name": s.name, "url": s.url, "default": s.is_default},
+                request=request, resource_type="face_server", resource_id=s.id)
+    return _server_view(s, secret, root=actor.root)
+
+
+def _get_server(db: Session, server_id: int) -> FaceServer:
+    s = db.get(FaceServer, server_id)
+    if s is None:
+        raise HTTPException(404, "Face model not found")
+    return s
 
 
 @router.put("/servers/{server_id}")
 def update_server(server_id: int, payload: ServerUpdate, request: Request, db: Session = Depends(get_db),
                   current_user: Employee = Depends(_group_hr)):
-    s = db.get(FaceServer, server_id)
-    if s is None:
-        raise HTTPException(404, "Face model not found")
+    data = payload.model_dump(exclude_unset=True)
+    central_settings.root_only([k for k in SERVER_FIELDS if k in data])
+    return update(db, server_id, payload, Actor(current_user), request)
+
+
+def update(db: Session, server_id: int, payload: ServerUpdate, actor: Actor, request: Request | None = None) -> dict:
+    s = _get_server(db, server_id)
     data = payload.model_dump(exclude_unset=True)
     name = data["name"].strip() if data.get("name") else None
     url = _check_url(data["url"]) if data.get("url") else None
     _unique(db, s.id, name, url)
     if "api_key" in data:
-        from app.services.login_security import not_own_password
-        not_own_password(current_user, {"model's API key": data["api_key"]})
+        actor.not_own({"model's API key": data["api_key"]})
         s.api_key_enc = secretbox.seal(data["api_key"]) if data["api_key"] else None
     elif url and not face_model.same_url(url, s.url):
         s.api_key_enc = None                  # a key is never sent to another address: typed again if needed
@@ -258,42 +293,50 @@ def update_server(server_id: int, payload: ServerUpdate, request: Request, db: S
     if url or "api_key" in data:
         _health(db, s)
     db.commit()
-    log_action(db, "face_server_updated", current_user.id,
-               {k: v for k, v in data.items() if k not in ("api_key", "camera_url")} |
-               {"api_key_changed": "api_key" in data, "camera_changed": "camera_url" in data},
-               request=request, resource_type="face_server", resource_id=s.id)
-    return _server_view(s)
+    actor.audit(db, "face_server_updated",
+                {k: v for k, v in data.items() if k not in ("api_key", "camera_url")} |
+                {"api_key_changed": "api_key" in data, "camera_changed": "camera_url" in data},
+                request=request, resource_type="face_server", resource_id=s.id)
+    return _server_view(s, root=actor.root)
 
 
 @router.post("/servers/{server_id}/secret")
-def new_server_secret(server_id: int, request: Request, db: Session = Depends(get_db),
-                      current_user: Employee = Depends(_group_hr)):
-    s = db.get(FaceServer, server_id)
-    if s is None:
-        raise HTTPException(404, "Face model not found")
+def new_server_secret(server_id: int, _: Employee = Depends(_group_hr)):
+    central_settings.root_only(True)
+
+
+def new_secret(db: Session, server_id: int, actor: Actor, request: Request | None = None) -> dict:
+    s = _get_server(db, server_id)
     secret = device_service.new_secret()
     s.secret_enc = secretbox.seal(secret)
     db.commit()
-    log_action(db, "face_server_secret_changed", current_user.id, {"name": s.name}, request=request,
-               resource_type="face_server", resource_id=s.id)
-    return _server_view(s, secret)
+    actor.audit(db, "face_server_secret_changed", {"name": s.name}, request=request,
+                resource_type="face_server", resource_id=s.id)
+    return _server_view(s, secret, root=actor.root)
+
+
+def check(db: Session, server_id: int) -> dict:
+    s = _get_server(db, server_id)
+    _health(db, s)
+    db.commit()
+    return _server_view(s, root=True)
 
 
 @router.delete("/servers/{server_id}", status_code=204)
-def delete_server(server_id: int, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(_group_hr)):
-    s = db.get(FaceServer, server_id)
-    if s is None:
-        raise HTTPException(404, "Face model not found")
+def delete_server(server_id: int, _: Employee = Depends(_group_hr)):
+    central_settings.root_only(True)
+
+
+def remove(db: Session, server_id: int, actor: Actor, request: Request | None = None) -> None:
+    s = _get_server(db, server_id)
     if db.query(Camera).filter(Camera.server_id == s.id, Camera.is_active == True).count():  # noqa: E712
         raise HTTPException(409, "Move or remove this model's cameras first")
     if s.is_default and db.query(FaceServer.id).filter(FaceServer.id != s.id).first():
         raise HTTPException(409, "Make another model the default first")
     db.delete(s)
     db.commit()
-    log_action(db, "face_server_deleted", current_user.id, {"name": s.name}, request=request,
-               resource_type="face_server", resource_id=server_id)
-    return Response(status_code=204)
+    actor.audit(db, "face_server_deleted", {"name": s.name}, request=request,
+                resource_type="face_server", resource_id=server_id)
 
 
 # ─────────────────────────────────────────────────────────────── cameras

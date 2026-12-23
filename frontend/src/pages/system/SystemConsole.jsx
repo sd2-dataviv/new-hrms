@@ -1,6 +1,6 @@
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Building2, Factory, UserCog, ShieldCheck, ScrollText, KeyRound, LogOut, LayoutDashboard } from 'lucide-react'
+import { Building2, Factory, UserCog, ShieldCheck, ScrollText, KeyRound, LogOut, LayoutDashboard, Settings as Gear } from 'lucide-react'
 import sys, { clearSystemSession, systemToken } from '../../services/systemApi'
 import LoadError from '../../components/LoadError'
 import Overview from './Overview'
@@ -10,15 +10,16 @@ import Sites from './Sites'
 import Admins from './Admins'
 import Roots from './Roots'
 import Audit from './Audit'
+import Settings from './Settings'
 import Account from './Account'
 
 /* Roadmap 20: the system console (/system). The root runs the installation: its overview (55), companies (legal
- * entities) and their setup (53), sites, the Admins (HR Heads) of those companies, other roots, and
- * the audit of what roots did. No employee data here. English only, always left to right: an operator's screen. */
+ * entities) and their setup (53), sites, the Admins (HR Heads) of those companies, other roots, the audit of what
+ * roots did, and the servers and keys every company uses (57). No employee data here. English only, left to right. */
 
 const TABS = [
   ['overview', 'Overview', LayoutDashboard], ['companies', 'Companies', Building2], ['factories', 'Sites', Factory], ['admins', 'Admins', UserCog],
-  ['roots', 'System Roots', ShieldCheck], ['audit', 'Audit', ScrollText], ['account', 'My Account', KeyRound],
+  ['roots', 'System Roots', ShieldCheck], ['audit', 'Audit', ScrollText], ['settings', 'Settings', Gear], ['account', 'My Account', KeyRound],
 ]
 
 export default function SystemConsole() {
@@ -66,6 +67,7 @@ export default function SystemConsole() {
         {tab === 'admins' && <Admins />}
         {tab === 'roots' && <Roots />}
         {tab === 'audit' && <Audit />}
+        {tab === 'settings' && <Settings />}
         {tab === 'account' && (meQ.isError
           ? <LoadError error={meQ.error} onRetry={meQ.refetch} retrying={meQ.isFetching} fallback="Could not load your account" />
           : me && <Account me={me} />)}

@@ -1,4 +1,4 @@
-"""Where the HRMS finds the face model: one list (Devices → Face Models), one row is the default."""
+"""Where the HRMS finds the face model: one list (System Console → Settings), one row is the default."""
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -46,7 +46,7 @@ def test_no_model_until_one_is_the_default(db):
     assert face_model.get_config(db) == {"url": "", "api_key": "", "camera_url": ""}
     with pytest.raises(face_model.FaceModelError) as err:
         face_model.health(db)
-    assert err.value.status_code == 400 and "Face Models" in err.value.detail
+    assert err.value.status_code == 400 and "System Console" in err.value.detail
     with pytest.raises(face_model.FaceModelError):
         face_model.stream_url(db)
     _row(db, "Plant 2", "https://b.example/", key="key-b")

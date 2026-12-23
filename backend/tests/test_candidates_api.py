@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import auth, outbox_code
+from conftest import auth, outbox_code, use_test_messaging
 from signing import SIG, offer_signed_http  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
@@ -25,12 +25,11 @@ def phone():
 @pytest.fixture
 def hr(client, admin_token):
     h = auth(admin_token)
-    before = client.get("/api/messaging/settings", headers=h).json()
-    assert client.put("/api/messaging/settings", headers=h, json={"provider": "test"}).status_code == 200
+    before = use_test_messaging(client)
     site = client.get("/api/locations", headers=h).json()
     site = (site if isinstance(site, list) else site.get("locations", []))[0]
     yield {"h": h, "site": site}
-    client.put("/api/messaging/settings", headers=h, json={"provider": before.get("provider", "test")})
+    use_test_messaging(client, provider=before.get("provider", "test"))
 
 
 def add(client, hr, **extra):

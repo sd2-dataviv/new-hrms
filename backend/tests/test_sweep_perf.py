@@ -685,11 +685,13 @@ def test_fuzz_messaging_settings_ignore_null_sections_and_repair_old_ones(db):
     from app.models.app_setting import AppSetting
     from app.routers import messaging as msg_router
     from app.services import messaging
+    from app.services.central_settings import Actor
     hr = make_employee(db, "Hr", role="admin")
     c = client(db, hr, msg_router)
     assert c.put("/api/messaging/settings", json={"india": None}).status_code == 200
     assert c.put("/api/messaging/settings", json={"meta": None, "twilio": None, "provider": None}).status_code == 200
-    assert c.put("/api/messaging/settings", json={"sms_via": "india"}).status_code == 200      # later saves work
+    assert c.put("/api/messaging/settings", json={"sms_via": "india"}).status_code == 403      # 57: the root's
+    msg_router.save(db, msg_router.SettingsIn(sms_via="india"), Actor(hr))                       # later saves work
     cfg = messaging.settings_of(db)
     assert cfg["provider"] == "test" and cfg["india"]["report_secret"] and isinstance(cfg["meta"], dict)
     row = db.get(AppSetting, messaging.KEY)

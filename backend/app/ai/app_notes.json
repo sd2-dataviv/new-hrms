@@ -25,10 +25,10 @@
       "words": ["plant", "factory", "plant dashboard", "production dashboard", "live floor", "karkhana"]
     },
     "/llm-query": {
-      "what": "Chat with the AI Assistant about HR data and policies; HR sets its model under AI Settings.",
+      "what": "Chat with the AI Assistant about HR data and policies; HR switches its features on or off under AI Settings.",
       "words": ["ai", "assistant", "chat", "chatbot", "ai settings", "ai model", "llm", "model address", "ocr model"],
       "tasks": [
-        {"do": "Set up or change the AI model", "how": "Open AI Assistant and press 'AI Settings' at the top. Enter the 'Server address' (and the 'API key' if the server needs one), press 'Save', and check it with 'Test Connection'. (HR only)"}
+        {"do": "Set up or change the AI model", "how": "The system admin does it: System Console, the 'Settings' tab, 'AI Server' (address, key and model). HR sees the model in use and switches features on or off under AI Assistant, 'AI Settings'."}
       ]
     },
     "/punch": {
@@ -448,7 +448,7 @@
       "words": ["device", "camera", "cctv", "ip camera", "biometric", "biometric machine", "fingerprint machine", "face model", "zkteco", "essl", "attendance machine", "punching machine", "rtsp"],
       "tasks": [
         {"do": "Add a CCTV camera", "how": "A face model must be set first (the 'Face Models' tab). Then open Devices, go to the 'Cameras' tab and press 'Add Camera'. Fill 'Name', 'Site', 'Direction' and 'Camera address' and press 'Save'. (HR only)"},
-        {"do": "Add a face model", "how": "Open Devices, go to 'Face Models', press 'Add Face Model', fill it and press 'Save & Test'. (Group HR only)"}
+        {"do": "Add a face model", "how": "The system admin adds it: System Console, the 'Settings' tab, 'Face Models', 'Add Face Model'. HR sees each model's state under Devices, 'Face Models'."}
       ]
     },
     "/workflow": {

@@ -1,4 +1,3 @@
-import smtplib
 from html import escape as _h_escape
 from calendar import monthrange
 from datetime import date
@@ -42,8 +41,11 @@ def _timeguard_email(items: list[dict], day: date) -> str:
 # ── Email sender ─────────────────────────────────────────────────────────────
 
 def _send_email(to_email: str, subject: str, html_body: str, attachments: list | None = None) -> bool:
-    """attachments: [(filename, bytes, mime type)], e.g. a timesheet .xlsx."""
-    if not settings.SMTP_USER or not settings.SMTP_PASSWORD:
+    """The one e-mail sender (roadmap 57: the server from System Console -> Settings, else SMTP_* in .env).
+    attachments: [(filename, bytes, mime type)], e.g. a timesheet .xlsx."""
+    from app.services import central_settings
+    c = central_settings.smtp()
+    if not (c["host"] and c["user"] and c["password"]):
         print(f"[ALERT] Email skipped (SMTP not configured): {subject}")
         return False
     if not to_email:
@@ -52,7 +54,7 @@ def _send_email(to_email: str, subject: str, html_body: str, attachments: list |
     try:
         msg = MIMEMultipart("mixed" if attachments else "alternative")
         msg["Subject"] = subject
-        msg["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_USER}>"
+        msg["From"] = f"{c['from_name']} <{c['user']}>"
         msg["To"] = to_email
         msg.attach(MIMEText(html_body, "html"))
         for filename, data, mime in attachments or []:
@@ -61,10 +63,11 @@ def _send_email(to_email: str, subject: str, html_body: str, attachments: list |
             part.add_header("Content-Disposition", "attachment", filename=filename)
             msg.attach(part)
 
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
-            server.starttls()
-            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            server.sendmail(settings.SMTP_USER, to_email, msg.as_string())
+        server = central_settings.connect(c)
+        try:
+            server.sendmail(c["user"], to_email, msg.as_string())
+        finally:
+            server.quit()
         print(f"[ALERT] Email sent → {to_email}: {subject}")
         return True
     except Exception as e:

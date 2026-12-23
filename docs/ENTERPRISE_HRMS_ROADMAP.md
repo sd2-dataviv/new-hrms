@@ -9706,3 +9706,66 @@ The root now sets how big each company may grow, and a module switched off for a
   and nobody is made. Both changes are in the audit. Limits cleared again after (5195 has none); no console
   errors.
 - On 5195 (rollback tags `hr-*:before-56`) and 5215. Not on 5185. Next: E (S6 central settings) after its plan.
+
+## 57. Central Settings in the System Console (2026-12-22, plan E approved: "yes")
+
+The servers the app talks to are now set in one place, by the root: System Console -> Settings. HR sees their
+status only ("Set by your system admin") and keeps its own choices (AI features, the messaging channel and events,
+the face live-view camera).
+
+- **E1, one Settings tab, 7 cards** (`pages/system/Settings.jsx`, cards in `AiServerCard`, `FaceServersCard`,
+  `MessagingCard`, `ServerCards`): AI Server (address, key, chat and reading models, Test), Face Models (the one
+  list, default, check, new key, remove), WhatsApp & SMS (provider, DLT templates, test to a phone), Email (SMTP,
+  checked before it is saved, test mail), Alerts to IT (an email, in the app only, or as in .env), Virus Scan
+  (scanner address, saved only when it answers), Backups (status only: the key and the schedule stay on the
+  server). Each card shows where its value comes from ("Set Here" or "From .env").
+- **E2, the API** (`routers/system_settings.py`, `/api/system/settings/*`, root only): `ai`, `face-servers`,
+  `messaging`, `email`, `alerts`, `scanner`, `backup`, each with a test where it makes sense. The routes reuse the
+  HR routers' own save functions (`ai_settings.save`, `messaging.save`, `devices.add/update/...`), so there is one
+  path for each change. No secret is ever sent back (the last 4 characters at most); each change is audited
+  `central_settings_changed` with its section, each test `central_settings_tested`. Tests send no employee data.
+- **E3, HR is refused the server fields.** A change to an address, key, model, provider or face server from the
+  HR routes gets 403 `root_only`: "Only the system admin changes this (System Console -> Settings)". The HR views
+  no longer carry addresses, key hints or model lists (`managed: true`); `/face/link` no longer shows the model's
+  address. The AI Settings dialog, Messaging and Devices -> Face Models show the status with the note.
+- **E4, email, alerts and the scanner from the app** (`services/central_settings.py`, kept in `app_settings`
+  `central.smtp`, `central.alerts`, `central.scanner`, the SMTP password sealed): every mail sender (sign-in
+  codes, invitations, payslips, reports, alerts, certificates) reads `central_settings.smtp()`; .env stays the
+  fallback, and its password is used only for the same server and user. Addresses on link-local, metadata or
+  multicast ranges are refused. A unit test fails if any other file reads `SMTP_*`, `IT_ALERT_EMAIL`, `CLAMAV_*`
+  or `smtplib`.
+- **E5, the Overview's issues open their card** (`?tab=settings&card=...`): face model down, backup failed,
+  stale or missing, scanner down, IT alerts off ("Alerts go to HR in the app only: add an IT alert email to tell
+  IT too.").
+- **Fixed on the way.** The Overview's "Open Settings" for a backup issue landed on the AI card: the cards above
+  load later and push the card down. The page now keeps the card in view while the cards load, until the root
+  scrolls, clicks or types (6 s at most); the spec delays the AI card to check it.
+  HR still saw the face model's address inside its error ("Can't reach the face model at https://..."): the
+  face model, live link and live view errors no longer carry an address and send the reader to System Console ->
+  Settings; an older saved error is shown to HR without it (`central_settings.scrub`).
+- **Tests.** Unit: `test_central_settings_57.py` (12: HR refused, the root's AI, face, messaging, email, the .env
+  password rule, alerts, scanner, backup and the Overview tabs, only the root reaches them, the source scan; HR
+  sees no face model address, an older error too); the old tests moved to the shared save functions; the face
+  error texts' tests (`test_model_link`, `test_camera_errors`, `test_face_model_config`) expect no address. The
+  full suite after the address fix: 2707 passed, 2 failed: `test_face_model_config` still expected the old words
+  (updated, passes) and `test_sweep_money::test_structure_edit_needs_the_version_it_was_opened_at`, an older
+  flaky test (the edit's time-stamp version; 3 of 3 passed alone). Integration on hrms-runs, the whole suite:
+  478 passed, 3 skipped; HR-only 39 passed, 4 skipped (they sign in as a separate suites root, switched off at
+  the end). Browser on hrms-runs (`central_settings_57` new, 12 incl. phone, plus the face models, messaging, AI,
+  OCR, day 1, e-sign, forms, joiners, preboarding, kinds specs): 133 passed, 1 skipped (alice already has an
+  exit); after the scroll fix `central_settings_57` again: 12 passed. The whole browser suite (desktop and
+  mobile) did not run: the C: drive had 300-800 MB free (Windows page file 33 GB, 16 GB RAM nearly used), and
+  each start took it under 400 MB, so the watchdog stopped hrms-runs twice to keep 5185 safe. To run once the
+  drive has room.
+- **Chrome on 5195 (2026-12-22).** As root: all 7 cards (AI working with its models, the face model "Not
+  Answering", messaging in test mode, email from .env and not set up, virus scan working, no backup yet); an SMTP
+  server that does not answer gives "The mail server did not answer (ConnectionRefusedError). Nothing was saved."
+  and the source stays .env; an IT alert email saved and set back to .env; a messaging test sent ("Sent: test by
+  WhatsApp (test)"); both in the audit; the Overview's backup issue opens the Backups card. As HR: Messaging shows
+  the provider's state with "Set by your system admin" and still saves the channel and events (one switched off,
+  saved, switched on again); Devices -> Face Models is read-only but for the live-view camera, and its error has
+  no address (after the fix above); AI Settings shows the models in use and the chat features only; System Health
+  says "Off: In-app only (System Console -> Settings)". No console errors. The Face Attendance page was not opened
+  (camera).
+- On 5195 (rollback tags `hr-*:before-57`) and 5215. Not on 5185. Left with HR for now: the Meta app secret for
+  incoming WhatsApp (WhatsApp Self Service), not in this plan.

@@ -1,46 +1,9 @@
 // 50 E: a company's kind takes features off the menu, Ctrl K and the pages; root's token is made in the backend container
-import { execFileSync } from 'node:child_process'
 import { request } from '@playwright/test'
-import { test, expect, API_URL, apiAs, openMenu } from './fixtures.js'
+import { test, expect, API_URL, apiAs, openMenu, ROOT_BOX, rootToken, rootOff } from './fixtures.js'
 
-const ROOT_EMAIL = 'e2e-root@company.com'
-const BOX = process.env.E2E_BACKEND_CONTAINER || (process.env.E2E_DB_CONTAINER || '').replace(/-db-/, '-backend-')
-
-test.skip(!BOX && !process.env.E2E_ROOT_TOKEN, 'needs E2E_DB_CONTAINER, E2E_BACKEND_CONTAINER or E2E_ROOT_TOKEN to act as the system root')
-test.skip(BOX === 'hrms-e2e-backend-1', 'never makes a root on the client\'s live stack (5185)')
-
-// A root token, made as a sign-in makes it (the test root is made once, active, with an unknown password)
-function rootToken() {
-  if (process.env.E2E_ROOT_TOKEN) return process.env.E2E_ROOT_TOKEN
-  const py = [
-    'import sys, secrets',
-    'from app.core.database import SessionLocal',
-    'from app.core.security import hash_password',
-    'from app.models.system_user import SystemUser',
-    'from app.services import system_root',
-    'db = SessionLocal()',
-    'u = db.query(SystemUser).filter_by(email=sys.argv[1]).first()',
-    'if u is None:',
-    "    u = SystemUser(name='E2E Root', email=sys.argv[1], hashed_password=hash_password(secrets.token_urlsafe(24)), is_active=True)",
-    '    db.add(u)',
-    'u.is_active, u.password_pending_at = True, None',
-    'db.commit()',
-    "print(system_root.access_token(u)['access_token'])",
-  ].join('\n')
-  const out = execFileSync('docker', ['exec', '-w', '/app', BOX, 'python', '-c', py, ROOT_EMAIL],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  const token = out.trim().split('\n').pop().trim()
-  if (token.split('.').length !== 3) throw new Error(`no root token from ${BOX}: ${out}`)
-  return token
-}
-
-// The test root is switched off again when the file ends
-function rootOff() {
-  if (process.env.E2E_ROOT_TOKEN || !BOX) return
-  const py = ['import sys', 'from app.core.database import SessionLocal', 'from app.models.system_user import SystemUser',
-    'db = SessionLocal()', 'db.query(SystemUser).filter_by(email=sys.argv[1]).update({"is_active": False})', 'db.commit()'].join('\n')
-  execFileSync('docker', ['exec', '-w', '/app', BOX, 'python', '-c', py, ROOT_EMAIL], { stdio: 'ignore' })
-}
+test.skip(!ROOT_BOX && !process.env.E2E_ROOT_TOKEN, 'needs E2E_DB_CONTAINER, E2E_BACKEND_CONTAINER or E2E_ROOT_TOKEN to act as the system root')
+test.skip(ROOT_BOX === 'hrms-e2e-backend-1', 'never makes a root on the client\'s live stack (5185)')
 
 let token
 let root

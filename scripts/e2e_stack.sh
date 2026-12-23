@@ -51,6 +51,11 @@ reset() {
   psql_db psql -U hr_user -d hr_manager -qc "insert into holidays (date, name, location_id)
     select make_date(extract(year from now())::int + 1, 1, 26), 'Republic Day', null
     where not exists (select 1 from holidays where extract(year from date) = extract(year from now()) + 1)"
+  # roadmap 57: messaging in test mode (nothing leaves the stack); only the system root changes it in the app
+  psql_db psql -U hr_user -d hr_manager -qc "insert into app_settings (key, value, updated_at)
+    values ('messaging', '{\"provider\": \"test\"}', now()) on conflict (key) do update
+    set value = jsonb_set(coalesce(nullif(app_settings.value, '')::jsonb, '{}'::jsonb), '{provider}', '\"test\"')::text,
+        updated_at = now()"
   up
   echo "reset to: $(psql_db cat /baseline/info.txt 2>/dev/null)"
 }

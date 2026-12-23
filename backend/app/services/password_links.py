@@ -53,7 +53,8 @@ def _ip(request: Request | None) -> str | None:
 
 
 def email_ready() -> bool:
-    return bool(settings.SMTP_USER and settings.SMTP_PASSWORD)
+    from app.services import central_settings
+    return central_settings.email_ready()
 
 
 def trusted_base(request: Request | None) -> str | None:

@@ -1,7 +1,7 @@
 // Phase 11 B: HR adds a joiner (the form warns about a duplicate phone), makes and
 // sends the offer; the candidate opens the link on a phone with no login, enters the
 // code, reads the letter (page images) and accepts by drawing a signature and typing their name; HR sees it signed.
-import { test, expect, apiAs, drawSignature, dbValue, candidateCode, signatoryFor } from './fixtures.js'
+import { test, expect, apiAs, drawSignature, dbValue, candidateCode, signatoryFor, useTestMessaging } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Meena ${TAG} Patil`
@@ -27,8 +27,7 @@ async function signForCompany(page, id) {
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
-  msgBefore = (await (await admin.get('/api/messaging/settings')).json()).provider
-  await admin.put('/api/messaging/settings', { data: { provider: 'test' } })
+  msgBefore = await useTestMessaging()        // 57: the root sets the provider
   const sites = await (await admin.get('/api/locations')).json()
   site = (Array.isArray(sites) ? sites : sites.locations)[0]
   // someone already on the way in with another number, to trip the duplicate check
@@ -39,7 +38,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   for (const id of made) await admin.post(`/api/candidates/${id}/drop`, { data: { reason: 'test clean-up' } })
-  await admin.put('/api/messaging/settings', { data: { provider: msgBefore || 'test' } })
+  await useTestMessaging(msgBefore || 'test')
   await admin.dispose()
 })
 

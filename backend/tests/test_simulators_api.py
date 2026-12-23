@@ -16,13 +16,14 @@ from datetime import datetime, timedelta
 import httpx
 import pytest
 
-from conftest import BASE_URL, auth, do_login, unique_name
+from conftest import BASE_URL, auth, do_login, root_auth, unique_name, use_test_messaging
 from tools.simulators.cctv_face_model import FaceModel
 from tools.simulators.zk_device import ZKDevice
 
 STUB = os.getenv("FACE_STUB_URL", "http://localhost:9031")
 SECRET = os.getenv("E2E_WEBHOOK_SECRET", "e2e-webhook-secret")
 TAG = uuid.uuid4().hex[:6]
+SETTINGS = "/api/system/settings/messaging"           # roadmap 57: providers and keys are the system root's
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +42,7 @@ def site(client, admin_token):
         made.append(r.json()["id"])
         return r.json()
     yield {"h": h, "site": s.json(), "person": person}
-    client.put("/api/messaging/settings", headers=h, json={"provider": "test", "channel": "whatsapp"})
+    use_test_messaging(client, channel="whatsapp")
     for i in made:
         client.put(f"/api/employees/{i}", headers=h, json={"is_active": False, "device_user_id": None})
     client.put(f"/api/locations/{s.json()['id']}", headers=h, json={"is_active": False})
@@ -99,7 +100,7 @@ def test_whatsapp_cloud_api_through_the_mock(client, site):
     h = site["h"]
     worker = site["person"]("Kiran", phone="+919800011111")
     client.put(f"/api/employees/{worker['id']}", headers=h, json={"language": "hi"})
-    s = client.put("/api/messaging/settings", headers=h, json={
+    s = client.put(SETTINGS, headers=root_auth(), json={
         "provider": "meta", "channel": "whatsapp", "meta": {"phone_number_id": "109876543210", "api_version": "v26.0"},
         "meta_token": "test-meta-token"})
     assert s.status_code == 200, s.text
@@ -111,7 +112,7 @@ def test_whatsapp_cloud_api_through_the_mock(client, site):
     assert sent and sent[-1]["template"] == "hello_world" and sent[-1]["language"] == "en_US"
     assert sent[-1]["version"] == "v26.0" and sent[-1]["params"] == []
     assert r.json()["template"] == "hello_world" and r.json()["language"] == "hi"
-    client.put("/api/messaging/settings", headers=h, json={"meta_token": "expired-token"})
+    client.put(SETTINGS, headers=root_auth(), json={"meta_token": "expired-token"})
     r = client.post("/api/messaging/test", headers=h, json={"employee_id": worker["id"]})
     assert r.json()["status"] == "failed" and "Meta 190" in (r.json().get("error") or ""), r.text
 
@@ -121,23 +122,24 @@ def test_twilio_through_the_mock(client, site):
     worker = site["person"]("Leela", phone="+919800022222")
     sid = "AC" + "0" * 32
     content = "HX" + "a" * 32
-    s = client.put("/api/messaging/settings", headers=h, json={
+    root = root_auth()
+    s = client.put(SETTINGS, headers=root, json={
         "provider": "twilio", "channel": "whatsapp", "twilio_token": "test-twilio-token",
         "twilio": {"account_sid": sid, "from_whatsapp": "+14155238886", "from_sms": "+15005550006",
                    "content_sids": {"test:en": content}}})
     assert s.status_code == 200, s.text
-    bad = client.put("/api/messaging/settings", headers=h, json={"twilio": {"content_sids": {"test:en": "nope"}}})
+    bad = client.put(SETTINGS, headers=root, json={"twilio": {"content_sids": {"test:en": "nope"}}})
     assert bad.status_code == 422
     r = client.post("/api/messaging/test", headers=h, json={"employee_id": worker["id"]})
     assert r.status_code == 200 and r.json()["status"] == "sent", r.text
     m = [x for x in _sent("twilio") if x["To"] == "whatsapp:+919800022222"][-1]
     assert m["ContentSid"] == content and '"1"' in m["ContentVariables"] and "Body" not in m   # a template
-    client.put("/api/messaging/settings", headers=h, json={"channel": "sms"})
+    client.put("/api/messaging/settings", headers=h, json={"channel": "sms"})          # HR's own choice
     r = client.post("/api/messaging/test", headers=h, json={"employee_id": worker["id"]})
     assert r.json()["status"] == "sent"
     sms = [x for x in _sent("twilio") if x["To"] == "+919800022222"][-1]
     assert sms["From"] == "+15005550006" and sms["Body"]
-    client.put("/api/messaging/settings", headers=h, json={"twilio_token": "wrong"})
+    client.put(SETTINGS, headers=root, json={"twilio_token": "wrong"})
     r = client.post("/api/messaging/test", headers=h, json={"employee_id": worker["id"]})
     assert r.json()["status"] == "failed" and "Twilio 20003" in (r.json().get("error") or "")
 

@@ -5,7 +5,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { request } from '@playwright/test'
-import { test, expect, apiAs, FACE_STUB_URL, SIGNATURE, drawSignature, candidateCode, signatoryFor, signAndSendOffer } from './fixtures.js'
+import { test, expect, apiAs, FACE_STUB_URL, SIGNATURE, drawSignature, candidateCode, signatoryFor, signAndSendOffer, useTestMessaging } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const NAME = `Lata ${TAG} More`
@@ -25,8 +25,7 @@ async function stubSees(email, score = 0.3) {
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
-  msgBefore = (await (await admin.get('/api/messaging/settings')).json()).provider
-  await admin.put('/api/messaging/settings', { data: { provider: 'test' } })
+  msgBefore = await useTestMessaging()        // 57: the root sets the provider
   const sites = await (await admin.get('/api/locations')).json()
   const site = (Array.isArray(sites) ? sites : sites.locations)[0]
   const d = new Date(); d.setDate(d.getDate() + 12)
@@ -48,7 +47,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stubSees(null)
   await admin.post(`/api/candidates/${cid}/drop`, { data: { reason: 'test clean-up' } })
-  await admin.put('/api/messaging/settings', { data: { provider: msgBefore || 'test' } })
+  await useTestMessaging(msgBefore || 'test')
   await admin.dispose()
 })
 

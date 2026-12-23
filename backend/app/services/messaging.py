@@ -1256,13 +1256,13 @@ def notify_employee(db: Session, employee: Employee | None, event: str, backgrou
 
 def notify_phone(db: Session, phone: str | None, country: str | None, event: str, *, lang: str = "en",
                  candidate_id: int | None = None, background: bool = True, client=None,
-                 **params) -> MessageLog | None:
+                 channel: str | None = None, **params) -> MessageLog | None:
     """Phase 11 B: a message to someone who is not an employee yet (a candidate).
     Like notify_employee: never raises. An OTP's code is masked in the log unless the
     provider is "test" (the demo / test stack shows it so it can be typed in)."""
     try:
         cfg = settings_of(db)
-        channel = _channel_for(db, cfg, None, event)
+        channel = _channel_for(db, cfg, channel, event)
         if channel is None:
             return None
         if event not in ALWAYS and not cfg["events"].get(event, True):

@@ -475,12 +475,12 @@ def _codes_view(db: Session) -> dict:
     from app.core.config import settings as app_settings
     from app.models.location import Location
     from app.models.org import LegalEntity
-    from app.services import login_codes, messaging
+    from app.services import central_settings, login_codes, messaging
     return {**login_codes.settings_of(db),
             "portal_hr_only": app_settings.hr_only,
             "provider": messaging.settings_of(db)["provider"],
             "phone_channels": messaging.phone_channels(db),
-            "email_ready": bool(app_settings.SMTP_USER and app_settings.SMTP_PASSWORD),
+            "email_ready": central_settings.email_ready(db),
             "rules": {"minutes": int(login_codes.TTL.total_seconds() // 60), "tries": login_codes.MAX_TRIES,
                       "gap_seconds": login_codes.GAP, "per_person_hour": login_codes.PER_PERSON_HOUR,
                       "per_address_hour": login_codes.PER_IP_HOUR},

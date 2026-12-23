@@ -177,6 +177,66 @@ def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+BACKEND_CONTAINER = os.environ.get("HR_BACKEND_CONTAINER", "hr-backend")
+ROOT_EMAIL = "e2e-root@company.com"           # the suites' own root (as e2e/company_kind_50e.spec.js), never a person's
+_ROOT = ("import sys, secrets\n"
+         "from app.core.database import SessionLocal\n"
+         "from app.core.security import hash_password\n"
+         "from app.models.system_user import SystemUser\n"
+         "from app.services import system_root\n"
+         "db = SessionLocal()\n"
+         "u = db.query(SystemUser).filter_by(email=sys.argv[1]).first()\n"
+         "if u is None:\n"
+         "    u = SystemUser(name='E2E Root', email=sys.argv[1], hashed_password=hash_password(secrets.token_urlsafe(24)))\n"
+         "    db.add(u)\n"
+         "u.is_active, u.password_pending_at = sys.argv[2] == 'on', None\n"
+         "db.commit()\n"
+         "print(system_root.access_token(u)['access_token'] if u.is_active else 'off')\n")
+_root_used = []
+
+
+def _root_box(state: str) -> str:
+    import subprocess
+    if BACKEND_CONTAINER == "hrms-e2e-backend-1":
+        pytest.skip("never makes a root on the client's live stack (5185)")
+    try:
+        out = subprocess.run(["docker", "exec", "-w", "/app", BACKEND_CONTAINER, "python", "-c", _ROOT, ROOT_EMAIL, state],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        pytest.skip("no backend container for a system root session")
+    lines = out.stdout.strip().splitlines() if out.returncode == 0 else []
+    if not lines:
+        pytest.skip(f"no system root session from {BACKEND_CONTAINER}")
+    return lines[-1].strip()
+
+
+def root_auth() -> dict:
+    """Roadmap 57: headers for /api/system/settings as the suites' system root, made inside the stack's backend
+    (the console's sign-in needs an e-mailed code). Switched off when the session ends."""
+    token = _root_box("on")
+    _root_used.append(True)
+    return auth(token)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _root_off_at_the_end():
+    yield
+    if _root_used:
+        try:
+            _root_box("off")
+        except BaseException:  # noqa: BLE001  (a skip or a stopped container: nothing to switch off)
+            pass
+
+
+def use_test_messaging(client, **extra) -> dict:
+    """The root puts messaging in test mode (nothing leaves the server); returns what it was."""
+    h = root_auth()
+    before = client.get("/api/system/settings/messaging", headers=h).json()
+    r = client.put("/api/system/settings/messaging", headers=h, json={"provider": "test", **extra})
+    assert r.status_code == 200, r.text
+    return before
+
+
 # ── Helpers for tests that create data ───────────────────────────────────────
 # The suite runs against a persistent database, so anything it creates must be
 # unique per run (or cleaned up) — otherwise the second run fails on leftovers
@@ -219,3 +279,11 @@ def reject_if_pending(client, admin_token: str, leave: dict) -> None:
     current = next((r for r in history if r["id"] == leave["id"]), None)
     if current and current["status"] in ("pending", "pending_hr"):
         client.put(f"/api/leaves/{leave['id']}/reject", headers=auth(admin_token))
+
+
+@pytest.fixture(autouse=True)
+def _central_settings_env_only(monkeypatch):
+    """Roadmap 57: helpers without a session read .env values here, never the app's own database."""
+    from app.services import central_settings
+    central_settings.forget()
+    monkeypatch.setattr(central_settings, "_open_session", lambda: None)

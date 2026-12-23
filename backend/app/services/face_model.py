@@ -1,7 +1,7 @@
 """
 Client for the face-attendance model (the separate Attendence project, its /api/v1 API).
 
-Every model is a row of face_servers (Devices -> Face Models), set in the app in every environment.
+Every model is a row of face_servers (System Console -> Settings), set in the app in every environment.
 One is the default: the Face Attendance page, and cameras and sites without a model of their own.
 FACE_MODEL_URL / FACE_MODEL_API_KEY in .env (and the address the Face Attendance page used to keep)
 only seed the first row, once (adopt_settings). A model's key goes only to its own address.
@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.models.app_setting import AppSetting
 
 TIMEOUT = httpx.Timeout(30.0, connect=5.0)
-NO_MODEL = "No face model is set. Add one on Devices \u2192 Face Models."
+NO_MODEL = "No face model is set. The system admin adds one under System Console \u2192 Settings."
 ADOPTED_KEY = "face_models.adopted"
 # where the Face Attendance page kept the default model before the one list
 OLD_URL_KEY, OLD_API_KEY_KEY, OLD_CAMERA_KEY = "face_model_url", "face_model_api_key", "face_camera_url"
@@ -147,7 +147,7 @@ def _send(db: Session, method: str, path: str, server=None, **kwargs) -> httpx.R
     try:
         resp = httpx.request(method, f"{cfg['url']}{path}", headers=headers, timeout=TIMEOUT, **kwargs)
     except httpx.HTTPError as err:
-        raise FaceModelError(502, f"Can't reach the face model at {cfg['url']} ({type(err).__name__}).")
+        raise FaceModelError(502, f"Can't reach the face model ({type(err).__name__}).")
     if resp.status_code >= 400:
         try:
             body = resp.json()
@@ -155,11 +155,11 @@ def _send(db: Session, method: str, path: str, server=None, **kwargs) -> httpx.R
             body = {}
         detail = body.get("detail") if isinstance(body, dict) else None
         if not isinstance(detail, str):
-            detail = f"The face model at {cfg['url']} answered HTTP {resp.status_code}."
+            detail = f"The face model answered HTTP {resp.status_code}."
             if resp.status_code in (502, 503, 504):
-                detail += " Is its server running? Its address is on Devices \u2192 Face Models."
+                detail += " Is its server running? The system admin checks it under System Console \u2192 Settings."
         if resp.status_code in (401, 503):
-            detail += " Check the model's API key on Devices \u2192 Face Models."
+            detail += " The system admin checks its API key under System Console \u2192 Settings."
         # The model's own 4xx (bad photo, duplicate face, ...) pass through as-is;
         # anything else is the model failing, which is a 502 from our side.
         raise FaceModelError(resp.status_code if 400 <= resp.status_code < 500 and resp.status_code != 401 else 502, detail)

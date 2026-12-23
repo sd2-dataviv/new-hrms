@@ -1,6 +1,7 @@
-// Roadmap 30 A: a photo resume read by the AI (OCR) in the background; the OCR model on the AI settings window.
+// Roadmap 30 A: a photo resume read by the AI (OCR) in the background; the OCR model on the System Console (57).
 // Uses the real vision model on the AI server (about 30 s a page).
-import { test, expect, apiAs } from './fixtures.js'
+import { test, expect, apiAs, canBeRoot, rootToken, rootOff } from './fixtures.js'
+import { consoleToken } from './sysConsole.js'
 import { tag, hrApplicant } from './recruit.js'
 
 const TAG = tag()
@@ -41,24 +42,33 @@ test('a photo resume: read by the AI in the background, values to check, the tex
   await expect(page.getByTestId('applicant-file-preview').locator('img')).toBeVisible()
 })
 
-test('AI settings: the model that reads photos can be chosen and set back to Auto', async ({ page, loginAs }) => {
+test('System Console: the model that reads photos can be chosen and set back to Auto; HR sees it read-only', async ({ page, loginAs }) => {
+  test.skip(!canBeRoot(), 'needs the system root')
+  const ai = { timeout: 30_000 }                             // each save may ask the AI server for its models
+  try {
+    await consoleToken(page, rootToken())
+    await page.goto('/system?tab=settings&card=ai')
+    const pick = page.getByTestId('set-ai-ocr').locator('#set-ai-ocr-model')
+    await expect(pick).toBeVisible(ai)
+    if (await pick.inputValue()) {                          // a run cut short may have left one pinned
+      await pick.selectOption('')
+      await expect(pick).toHaveValue('', ai)
+      await expect(pick).toBeEnabled(ai)
+    }
+    await expect(pick.locator('option').first()).toHaveText(/^Auto \(.+\)$/)
+    const names = await pick.locator('option').evaluateAll((os) => os.slice(1).map((o) => o.value))
+    expect(names.length).toBeGreaterThan(0)
+    await pick.selectOption(names[names.length - 1])
+    await expect(page.getByText(`Saved: photos are read by ${names[names.length - 1]}`)).toBeVisible(ai)
+    await expect(pick).toBeEnabled(ai)
+    await pick.selectOption('')
+    await expect(pick).toHaveValue('', ai)
+    await expect(pick).toBeEnabled(ai)
+  } finally {
+    rootOff()
+  }
   await loginAs('admin', '/llm-query')
   await page.getByRole('button', { name: 'AI settings' }).click()
-  const box = page.getByTestId('ai-ocr')
-  const pick = box.locator('#ai-ocr-model')
-  await expect(pick).toBeVisible()
-  if (await pick.inputValue()) {                            // a run cut short may have left one pinned
-    await pick.selectOption('')
-    await expect(pick).toHaveValue('')
-  }
-  await expect(pick.locator('option').first()).toHaveText(/^Auto \(.+\)$/)
-  const names = await pick.locator('option').evaluateAll((os) => os.slice(1).map((o) => o.value))
-  expect(names.length).toBeGreaterThan(0)
-  const ai = { timeout: 30_000 }                             // each save may ask the AI server for its models
-  await pick.selectOption(names[names.length - 1])
-  await expect(page.getByText(`Saved: photos are read by ${names[names.length - 1]}`)).toBeVisible(ai)
-  await expect(pick).toBeEnabled(ai)
-  await pick.selectOption('')
-  await expect(pick).toHaveValue('', ai)
-  await expect(pick).toBeEnabled(ai)
+  await expect(page.getByTestId('ai-ocr')).toContainText('Auto', ai)
+  await expect(page.locator('#ai-ocr-model, #set-ai-ocr-model')).toHaveCount(0)
 })

@@ -9,14 +9,14 @@ from datetime import date, timedelta
 
 import pytest
 
-from conftest import auth, do_login
+from conftest import auth, do_login, use_test_messaging
 
 
 @pytest.fixture(scope="module")
 def staff(client, admin_token):
     h = auth(admin_token)
-    # Always test mode here: a real provider must never be called from the tests
-    assert client.put("/api/messaging/settings", headers=h, json={"provider": "test", "channel": "whatsapp"}).status_code == 200
+    # Always test mode here: a real provider must never be called from the tests (roadmap 57: the root sets it)
+    use_test_messaging(client, channel="whatsapp")
     tag = uuid.uuid4().hex[:6]
     made = []
     for name, lang in (("Kavya", "hi"), ("Nasser", "ar")):
@@ -41,6 +41,8 @@ def test_settings_and_a_test_message(client, staff):
     cfg = client.get("/api/messaging/settings", headers=h).json()
     assert cfg["provider"] == "test" and "payslip_ready" in cfg["event_labels"] and cfg["has_meta_token"] in (True, False)
     assert client.put("/api/messaging/settings", headers=h, json={"events": {"nonsense": True}}).status_code == 422
+    assert client.put("/api/messaging/settings", headers=h, json={"provider": "off"}).status_code == 403   # the root's
+    assert "twilio" not in cfg and cfg["managed"]
     kavya = staff["people"][0]
     r = client.post("/api/messaging/test", headers=h, json={"employee_id": kavya["id"]})
     assert r.status_code == 200 and r.json()["status"] == "test", r.text

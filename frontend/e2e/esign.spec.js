@@ -2,7 +2,7 @@
 // Alice signs in My documents → To sign, then the admin; the request is completed and its signed PDF checks intact.
 // (2) An uploaded PDF with an outside signer (a phone) and a box on the page; they sign by link and code, then the
 // admin. (3) An outside signer declines: the request is declined.
-import { test, expect, apiAs, drawSignature, dbValue } from './fixtures.js'
+import { test, expect, apiAs, drawSignature, dbValue, useTestMessaging } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const phone = () => `+9198${Math.floor(10_000_000 + Math.random() * 89_999_999)}`
@@ -74,8 +74,7 @@ test.describe.configure({ mode: 'serial' })
 test.beforeAll(async () => {
   admin = await apiAs('admin')
   alice = await apiAs('alice')
-  msgBefore = (await (await admin.get('/api/messaging/settings')).json()).provider
-  await admin.put('/api/messaging/settings', { data: { provider: 'test' } })
+  msgBefore = await useTestMessaging()        // 57: the root sets the provider
 })
 
 test.afterAll(async () => {
@@ -84,7 +83,7 @@ test.afterAll(async () => {
     if (r.status === 'draft') await admin.delete(`/api/agreements/${id}`)
     else if (['sent', 'partly_signed'].includes(r.status)) await admin.post(`/api/agreements/${id}/cancel`, { data: { reason: 'test clean-up' } })
   }
-  await admin.put('/api/messaging/settings', { data: { provider: msgBefore || 'test' } })
+  await useTestMessaging(msgBefore || 'test')
   await admin.dispose()
   await alice.dispose()
 })

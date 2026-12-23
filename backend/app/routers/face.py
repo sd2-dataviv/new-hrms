@@ -29,7 +29,7 @@ from app.core.dependencies import get_current_user, require_admin, require_group
 from app.core.security import decode_token
 from app.models.attendance import AttendancePunch
 from app.models.employee import Employee
-from app.services import face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, selfie_photos
+from app.services import central_settings, face_model, face_watchdog, geofence, liveness, offline_punch, org_scope, selfie_photos
 from app.services.attendance_punch import (
     EXPLICIT_KINDS,
     KIND_LABEL,
@@ -78,11 +78,11 @@ class FaceSettingsIn(BaseModel):
 
 
 def _model_summary(db: Session) -> dict | None:
-    """The default face model, for the page (it is changed on Devices -> Face Models)."""
+    """The default face model, for the page (the system root changes it: System Console -> Settings, roadmap 57)."""
     s = face_model.default_server(db)
     if s is None:
         return None
-    return {"id": s.id, "name": s.name, "url": s.url, "online": s.online, "last_error": s.last_error,
+    return {"id": s.id, "name": s.name, "online": s.online, "last_error": central_settings.scrub(s.last_error, s.url),
             "has_api_key": bool(s.api_key_enc), "has_camera": bool(s.live_camera_id or s.camera_url_enc)}
 
 
@@ -107,7 +107,7 @@ def link_status(db: Session = Depends(get_db), _: Employee = Depends(require_adm
     links = []
     for t in wanted:
         cur = st.get(t["key"]) or {"state": "starting"}
-        links.append({"key": t["key"], "name": t["name"], "url": t["url"], **{k: v for k, v in cur.items() if k != "url"}})
+        links.append({"key": t["key"], "name": t["name"], **{k: v for k, v in cur.items() if k != "url"}})   # 57: no address
     return {"enabled": app_settings.MODEL_LINK_ENABLED, "links": links}
 
 
@@ -404,28 +404,27 @@ def button_punch(body: ButtonPunchIn, request: Request, db: Session = Depends(ge
 
 
 # --------------------------------------------------------------- live camera
-def _stream_error(err: Exception, url: str) -> dict:
+def _stream_error(err: Exception) -> dict:
     """Roadmap 25: why the model's live stream didn't open, in words. `error_kind` "model" means the face
     model server (or what is in front of it), not the camera."""
-    base = url.split("/ws/", 1)[0].replace("wss://", "https://", 1).replace("ws://", "http://", 1)
     status = getattr(getattr(err, "response", None), "status_code", None) or getattr(err, "status_code", None)
     if status:
         if status in (401, 403):
             text = (f"The face model server refused the live view (HTTP {status}): a proxy or firewall in front of "
-                    f"{base} doesn't allow WebSocket connections to /ws/, or this model has no live view there. "
+                    f"it doesn't allow WebSocket connections to /ws/, or this model has no live view there. "
                     f"Attendance from its CCTV cameras is not affected.")
         elif status == 404:
-            text = f"The face model at {base} has no live view (HTTP 404): check the model's address."
+            text = "The face model has no live view (HTTP 404): the system admin checks its address under System Console \u2192 Settings."
         elif status in (502, 503, 504):
-            text = f"The face model server at {base} isn't running or is restarting (HTTP {status}). Try again in a minute."
+            text = f"The face model server isn't running or is restarting (HTTP {status}). Try again in a minute."
         else:
             text = f"The face model server answered HTTP {status} instead of opening the live view."
     elif isinstance(err, websockets.exceptions.ConnectionClosed):
         text = "The face model server closed the live view (it restarted, or the network dropped)."
     elif isinstance(err, (asyncio.TimeoutError, TimeoutError)):
-        text = f"The face model server at {base} didn't answer in 10 seconds."
+        text = "The face model server didn't answer in 10 seconds."
     elif isinstance(err, OSError):
-        text = f"The face model server at {base} isn't answering ({type(err).__name__}): is it running?"
+        text = f"The face model server isn't answering ({type(err).__name__}): is it running?"
     else:
         text = f"Can't open the model's live view ({type(err).__name__})."
     return {"error": text, "error_kind": "model"}
@@ -506,7 +505,7 @@ async def stream(websocket: WebSocket):
                 task.cancel()
     except (OSError, websockets.WebSocketException, asyncio.TimeoutError) as err:
         try:
-            await websocket.send_json(_stream_error(err, url))
+            await websocket.send_json(_stream_error(err))
         except Exception:
             pass
     finally:

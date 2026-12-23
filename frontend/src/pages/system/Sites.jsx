@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { Factory, Loader2, Pencil, Plus, Power } from 'lucide-react'
 import sys from '../../services/systemApi'
@@ -7,7 +7,7 @@ import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../../
 import { FormError } from '../../components/expenseCommon'
 import EmptyState from '../../components/EmptyState'
 import LoadError from '../../components/LoadError'
-import { Field, IconBtn, OffConfirm, SkeletonRows, Status, SysModal, msg, split, useCompanies } from '../../components/system/sysCommon'
+import { Field, IconBtn, OffConfirm, SkeletonRows, Status, SysModal, msg, split, useCompanies, useFactories } from '../../components/system/sysCommon'
 
 // 50 E: a new site of a factory company starts as a Factory, of an office or IT company as an Office
 const SITE_KIND = { factory: true, construction: true, office: false, it: false, firm: false }
@@ -111,10 +111,7 @@ export default function Sites() {
   const qc = useQueryClient()
   const [company, setCompany] = useState('')
   const { data: companies = [] } = useCompanies()
-  const q = useQuery({
-    queryKey: ['sys', 'factories', company],
-    queryFn: () => sys.get('/api/system/factories', { params: company ? { company_id: company } : {} }).then((r) => r.data),
-  })
+  const q = useFactories(company)
   const rows = q.data || []
   const [form, setForm] = useState(null)
   const [asking, setAsking] = useState(null)

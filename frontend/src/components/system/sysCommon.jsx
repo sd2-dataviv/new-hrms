@@ -17,9 +17,9 @@ export function msg(err, fallback = 'Something went wrong') {
   return fallback
 }
 
-// Server field errors under their fields ("modules_off.0" under modules_off); the rest as one message
+// Server field errors under their fields ("modules_off.0" under modules_off, "meta.api_version" when shown); the rest as one message
 export function split(err, shown, fallback) {
-  const fields = Object.fromEntries(Object.entries(fieldErrors(err)).map(([k, v]) => [k.split('.')[0], v]))
+  const fields = Object.fromEntries(Object.entries(fieldErrors(err)).map(([k, v]) => [shown.includes(k) ? k : k.split('.')[0], v]))
   const hidden = Object.keys(fields).some((k) => !shown.includes(k))
   return { fields, text: Object.keys(fields).length && !hidden ? '' : msg(err, fallback) }
 }
@@ -113,6 +113,10 @@ export function SkeletonRows({ cols, rows = 3 }) {
 
 export const useCompanies = () => useQuery({ queryKey: ['sys', 'companies'], queryFn: () => sys.get('/api/system/companies').then((r) => r.data) })
 export const useKinds = () => useQuery({ queryKey: ['sys', 'company-kinds'], queryFn: () => sys.get('/api/system/company-kinds').then((r) => r.data), staleTime: 10 * 60_000 })
+export const useFactories = (company = '') => useQuery({
+  queryKey: ['sys', 'factories', company],
+  queryFn: () => sys.get('/api/system/factories', { params: company ? { company_id: company } : {} }).then((r) => r.data),
+})
 export const useProfileCatalog = () => useQuery({ queryKey: ['sys', 'profile-catalog'], queryFn: () => sys.get('/api/system/profile-catalog').then((r) => r.data), staleTime: 10 * 60_000 })
 
 // 56 C: a company's own limits (the server's keys and highest numbers) and how full each one is

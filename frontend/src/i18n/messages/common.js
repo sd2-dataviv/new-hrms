@@ -36,6 +36,7 @@ export default {
     'common.limit.full.sites_one': "{company} has reached its limit of {limit} site. New sites can't be added. Ask your system admin to raise it.",
     'common.limit.full.hr': "{company} has reached its limit of {limit} HR accounts. New HR accounts can't be added. Ask your system admin to raise it.",
     'common.limit.full.hr_one': "{company} has reached its limit of {limit} HR account. New HR accounts can't be added. Ask your system admin to raise it.",
+    'common.set_by_root': 'Set by your system admin (System Console → Settings)',
   },
   hi: {
     'common.language': 'भाषा',
@@ -73,6 +74,7 @@ export default {
     'common.limit.full.sites_one': '{company} की {limit} साइट की सीमा पूरी हो गई है। नई साइटें नहीं जोड़ी जा सकतीं। अपने सिस्टम एडमिन से इसे बढ़ाने को कहें।',
     'common.limit.full.hr': '{company} की {limit} HR अकाउंट की सीमा पूरी हो गई है। नए HR अकाउंट नहीं जोड़े जा सकते। अपने सिस्टम एडमिन से इसे बढ़ाने को कहें।',
     'common.limit.full.hr_one': '{company} की {limit} HR अकाउंट की सीमा पूरी हो गई है। नए HR अकाउंट नहीं जोड़े जा सकते। अपने सिस्टम एडमिन से इसे बढ़ाने को कहें।',
+    'common.set_by_root': 'आपके सिस्टम एडमिन ने सेट किया है (System Console → Settings)',
   },
   ar: {
     'common.language': 'اللغة',
@@ -110,6 +112,7 @@ export default {
     'common.limit.full.sites_one': 'بلغت {company} الحد الأقصى للمواقع ({limit}). لا يمكن إضافة مواقع جديدة. اطلب من مسؤول النظام رفعه.',
     'common.limit.full.hr': 'بلغت {company} الحد الأقصى لحسابات الموارد البشرية ({limit}). لا يمكن إضافة حسابات جديدة. اطلب من مسؤول النظام رفعه.',
     'common.limit.full.hr_one': 'بلغت {company} الحد الأقصى لحسابات الموارد البشرية ({limit}). لا يمكن إضافة حسابات جديدة. اطلب من مسؤول النظام رفعه.',
+    'common.set_by_root': 'يضبطه مسؤول النظام لديك (System Console → Settings)',
   },
   mr: {
     'common.language': 'भाषा',
@@ -147,6 +150,7 @@ export default {
     'common.limit.full.sites_one': '{company} ची {limit} साइटची मर्यादा पूर्ण झाली आहे. नवीन साइट्स जोडता येणार नाहीत. तुमच्या सिस्टम ॲडमिनला ती वाढवायला सांगा.',
     'common.limit.full.hr': '{company} ची {limit} HR खात्यांची मर्यादा पूर्ण झाली आहे. नवीन HR खाती जोडता येणार नाहीत. तुमच्या सिस्टम ॲडमिनला ती वाढवायला सांगा.',
     'common.limit.full.hr_one': '{company} ची {limit} HR खात्याची मर्यादा पूर्ण झाली आहे. नवीन HR खाती जोडता येणार नाहीत. तुमच्या सिस्टम ॲडमिनला ती वाढवायला सांगा.',
+    'common.set_by_root': 'तुमच्या सिस्टम ॲडमिनने सेट केले आहे (System Console → Settings)',
   },
   ta: {
     'common.language': 'மொழி',
@@ -184,6 +188,7 @@ export default {
     'common.limit.full.sites_one': '{company} தனது {limit} தள வரம்பை அடைந்துவிட்டது. புதிய தளங்களைச் சேர்க்க முடியாது. அதை உயர்த்த உங்கள் சிஸ்டம் நிர்வாகியிடம் கேளுங்கள்.',
     'common.limit.full.hr': '{company} தனது {limit} HR கணக்கு வரம்பை அடைந்துவிட்டது. புதிய HR கணக்குகளைச் சேர்க்க முடியாது. அதை உயர்த்த உங்கள் சிஸ்டம் நிர்வாகியிடம் கேளுங்கள்.',
     'common.limit.full.hr_one': '{company} தனது {limit} HR கணக்கு வரம்பை அடைந்துவிட்டது. புதிய HR கணக்குகளைச் சேர்க்க முடியாது. அதை உயர்த்த உங்கள் சிஸ்டம் நிர்வாகியிடம் கேளுங்கள்.',
+    'common.set_by_root': 'உங்கள் சிஸ்டம் நிர்வாகி அமைத்தது (System Console → Settings)',
   },
   te: {
     'common.language': 'భాష',
@@ -221,6 +226,7 @@ export default {
     'common.limit.full.sites_one': '{company} తన {limit} సైట్ పరిమితిని చేరుకుంది. కొత్త సైట్లను జోడించలేరు. దాన్ని పెంచమని మీ సిస్టమ్ అడ్మిన్‌ను అడగండి.',
     'common.limit.full.hr': '{company} తన {limit} HR ఖాతాల పరిమితిని చేరుకుంది. కొత్త HR ఖాతాలను జోడించలేరు. దాన్ని పెంచమని మీ సిస్టమ్ అడ్మిన్‌ను అడగండి.',
     'common.limit.full.hr_one': '{company} తన {limit} HR ఖాతా పరిమితిని చేరుకుంది. కొత్త HR ఖాతాలను జోడించలేరు. దాన్ని పెంచమని మీ సిస్టమ్ అడ్మిన్‌ను అడగండి.',
+    'common.set_by_root': 'మీ సిస్టమ్ అడ్మిన్ సెట్ చేశారు (System Console → Settings)',
   },
   kn: {
     'common.language': 'ಭಾಷೆ',
@@ -258,6 +264,7 @@ export default {
     'common.limit.full.sites_one': '{company} ತನ್ನ {limit} ಸೈಟ್‌ನ ಮಿತಿಯನ್ನು ತಲುಪಿದೆ. ಹೊಸ ಸೈಟ್‌ಗಳನ್ನು ಸೇರಿಸಲು ಆಗುವುದಿಲ್ಲ. ಅದನ್ನು ಹೆಚ್ಚಿಸಲು ನಿಮ್ಮ ಸಿಸ್ಟಮ್ ಅಡ್ಮಿನ್ ಅವರನ್ನು ಕೇಳಿ.',
     'common.limit.full.hr': '{company} ತನ್ನ {limit} HR ಖಾತೆಗಳ ಮಿತಿಯನ್ನು ತಲುಪಿದೆ. ಹೊಸ HR ಖಾತೆಗಳನ್ನು ಸೇರಿಸಲು ಆಗುವುದಿಲ್ಲ. ಅದನ್ನು ಹೆಚ್ಚಿಸಲು ನಿಮ್ಮ ಸಿಸ್ಟಮ್ ಅಡ್ಮಿನ್ ಅವರನ್ನು ಕೇಳಿ.',
     'common.limit.full.hr_one': '{company} ತನ್ನ {limit} HR ಖಾತೆಯ ಮಿತಿಯನ್ನು ತಲುಪಿದೆ. ಹೊಸ HR ಖಾತೆಗಳನ್ನು ಸೇರಿಸಲು ಆಗುವುದಿಲ್ಲ. ಅದನ್ನು ಹೆಚ್ಚಿಸಲು ನಿಮ್ಮ ಸಿಸ್ಟಮ್ ಅಡ್ಮಿನ್ ಅವರನ್ನು ಕೇಳಿ.',
+    'common.set_by_root': 'ನಿಮ್ಮ ಸಿಸ್ಟಮ್ ಅಡ್ಮಿನ್ ಹೊಂದಿಸಿದ್ದಾರೆ (System Console → Settings)',
   },
   bn: {
     'common.language': 'ভাষা',
@@ -295,6 +302,7 @@ export default {
     'common.limit.full.sites_one': '{company} তার {limit}টি সাইটের সীমায় পৌঁছে গেছে। নতুন সাইট যোগ করা যাবে না। আপনার সিস্টেম অ্যাডমিনকে এটি বাড়াতে বলুন।',
     'common.limit.full.hr': '{company} তার {limit}টি HR অ্যাকাউন্টের সীমায় পৌঁছে গেছে। নতুন HR অ্যাকাউন্ট যোগ করা যাবে না। আপনার সিস্টেম অ্যাডমিনকে এটি বাড়াতে বলুন।',
     'common.limit.full.hr_one': '{company} তার {limit}টি HR অ্যাকাউন্টের সীমায় পৌঁছে গেছে। নতুন HR অ্যাকাউন্ট যোগ করা যাবে না। আপনার সিস্টেম অ্যাডমিনকে এটি বাড়াতে বলুন।',
+    'common.set_by_root': 'আপনার সিস্টেম অ্যাডমিন সেট করেছেন (System Console → Settings)',
   },
   ml: {
     'common.language': 'ഭാഷ',
@@ -332,6 +340,7 @@ export default {
     'common.limit.full.sites_one': '{company} അതിന്റെ {limit} സൈറ്റിന്റെ പരിധിയിൽ എത്തി. പുതിയ സൈറ്റുകൾ ചേർക്കാനാവില്ല. അത് കൂട്ടാൻ നിങ്ങളുടെ സിസ്റ്റം അഡ്മിനോട് ആവശ്യപ്പെടുക.',
     'common.limit.full.hr': '{company} അതിന്റെ {limit} HR അക്കൗണ്ടുകളുടെ പരിധിയിൽ എത്തി. പുതിയ HR അക്കൗണ്ടുകൾ ചേർക്കാനാവില്ല. അത് കൂട്ടാൻ നിങ്ങളുടെ സിസ്റ്റം അഡ്മിനോട് ആവശ്യപ്പെടുക.',
     'common.limit.full.hr_one': '{company} അതിന്റെ {limit} HR അക്കൗണ്ടിന്റെ പരിധിയിൽ എത്തി. പുതിയ HR അക്കൗണ്ടുകൾ ചേർക്കാനാവില്ല. അത് കൂട്ടാൻ നിങ്ങളുടെ സിസ്റ്റം അഡ്മിനോട് ആവശ്യപ്പെടുക.',
+    'common.set_by_root': 'നിങ്ങളുടെ സിസ്റ്റം അഡ്മിൻ സജ്ജമാക്കിയത് (System Console → Settings)',
   },
   ur: {
     'common.language': 'زبان',
@@ -369,5 +378,6 @@ export default {
     'common.limit.full.sites_one': '{company} سائٹس کی حد ({limit}) تک پہنچ گئی ہے۔ نئی سائٹس شامل نہیں کی جا سکتیں۔ اپنے سسٹم ایڈمن سے اسے بڑھانے کو کہیں۔',
     'common.limit.full.hr': '{company} HR اکاؤنٹس کی حد ({limit}) تک پہنچ گئی ہے۔ نئے HR اکاؤنٹس شامل نہیں کیے جا سکتے۔ اپنے سسٹم ایڈمن سے اسے بڑھانے کو کہیں۔',
     'common.limit.full.hr_one': '{company} HR اکاؤنٹس کی حد ({limit}) تک پہنچ گئی ہے۔ نئے HR اکاؤنٹس شامل نہیں کیے جا سکتے۔ اپنے سسٹم ایڈمن سے اسے بڑھانے کو کہیں۔',
+    'common.set_by_root': 'آپ کے سسٹم ایڈمن نے سیٹ کیا ہے (System Console → Settings)',
   },
 }

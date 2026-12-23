@@ -247,22 +247,34 @@ def test_ai_settings_ocr_model(db, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from datetime import datetime
+
     from app.core.database import get_db
     from app.core.dependencies import get_current_user
-    from app.routers import ai_settings
-    from app.services import ai_model
+    from app.models.system_user import SystemUser
+    from app.routers import ai_settings, system_settings
+    from app.services import ai_model, system_root
     hr = make_employee(db, "Hr", role="admin")
+    root = SystemUser(name="Root", email="root@example.test", hashed_password="x", is_active=True,
+                      created_at=datetime.utcnow())
+    db.add(root)
+    db.commit()
     monkeypatch.setattr(ai_model, "choose", lambda db, force=False: (_ for _ in ()).throw(ai_model.AIUnavailable("off")))
     monkeypatch.setattr(ai_ocr, "vision_models", lambda db, force=False: VISION)
     api = FastAPI()
     api.include_router(ai_settings.router, prefix="/api")
+    api.include_router(system_settings.router, prefix="/api")
     api.dependency_overrides[get_db] = lambda: db
     api.dependency_overrides[get_current_user] = lambda: hr
+    api.dependency_overrides[system_root.current] = lambda: root
     c = TestClient(api)
     view = c.get("/api/ai/settings").json()["ocr"]
-    assert view["active"] == "gemma4:26b" and view["pinned_model"] == "" and len(view["models"]) == 3
-    r = c.put("/api/ai/settings", json={"ocr_model": "llama3.1:8b"})
+    assert view["active"] == "gemma4:26b" and view["pinned_model"] == "" and "models" not in view    # 57: HR: the state
+    assert c.put("/api/ai/settings", json={"ocr_model": "qwen3.5:9b"}).status_code == 403
+    view = c.get("/api/system/settings/ai").json()["ocr"]
+    assert len(view["models"]) == 3
+    r = c.put("/api/system/settings/ai", json={"ocr_model": "llama3.1:8b"})
     assert r.status_code == 400 and "can't read images" in r.json()["detail"]
-    r = c.put("/api/ai/settings", json={"ocr_model": "qwen3.5:9b"})
+    r = c.put("/api/system/settings/ai", json={"ocr_model": "qwen3.5:9b"})
     assert r.status_code == 200 and r.json()["ocr"]["active"] == "qwen3.5:9b"
-    assert c.put("/api/ai/settings", json={"ocr_model": ""}).json()["ocr"]["active"] == "gemma4:26b"
+    assert c.put("/api/system/settings/ai", json={"ocr_model": ""}).json()["ocr"]["active"] == "gemma4:26b"

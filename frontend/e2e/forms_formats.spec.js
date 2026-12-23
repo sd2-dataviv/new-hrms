@@ -1,6 +1,6 @@
 // Forms round: a bad email / phone / PIN code (and a duplicate holiday) is said under its field; nothing is sent.
 import { request } from '@playwright/test'
-import { test, expect, apiAs, API_URL, SIGNATURE, candidateCode, signAndSendOffer } from './fixtures.js'
+import { test, expect, apiAs, API_URL, SIGNATURE, candidateCode, signAndSendOffer, useTestMessaging } from './fixtures.js'
 import { ENTITY, SITE, tag, newPhone, dayAfter, makePdf, openVacancy, closeVacancy } from './recruit.js'
 
 const TAG = tag()
@@ -312,8 +312,7 @@ test.describe('pre-boarding link', () => {
   const lastBody = async (event) => (await (await admin.get(`/api/messaging/log?candidate_id=${cid}&event=${event}`)).json())[0].body
 
   test.beforeAll(async () => {
-    msgBefore = (await (await admin.get('/api/messaging/settings')).json()).provider
-    await admin.put('/api/messaging/settings', { data: { provider: 'test' } })
+    msgBefore = await useTestMessaging()        // 57: the root sets the provider
     const d = new Date(); d.setDate(d.getDate() + 12)
     const c = await (await admin.post('/api/candidates', { data: { name: NAME, phone: `+9196${Math.floor(10_000_000 + Math.random() * 89_999_999)}`,
       location_id: SITE, designation: 'Packer', pay_basis: 'daily', pay_rate: 600, joining_date: d.toISOString().slice(0, 10) } })).json()
@@ -332,7 +331,7 @@ test.describe('pre-boarding link', () => {
 
   test.afterAll(async () => {
     if (cid) await admin.post(`/api/candidates/${cid}/drop`, { data: { reason: 'test clean-up' } }).catch(() => {})
-    await admin.put('/api/messaging/settings', { data: { provider: msgBefore || 'test' } })
+    await useTestMessaging(msgBefore || 'test')
   })
 
   test('a short PIN code and a phone with letters are said under the fields; the section is not sent', async ({ page }) => {

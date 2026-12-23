@@ -3,7 +3,7 @@
 // joiner who is not ready yet (Hire now waits; Postpone checks the day and the
 // reason, then moves it) and rejects a leave with a reason the employee then sees.
 // The hire itself (from a fully pre-boarded joiner) is in tests/test_hiring_api.py.
-import { test, expect, apiAs, SIGNATURE, candidateCode, signAndSendOffer } from './fixtures.js'
+import { test, expect, apiAs, SIGNATURE, candidateCode, signAndSendOffer, useTestMessaging } from './fixtures.js'
 
 const TAG = Math.random().toString(36).slice(2, 7)
 const PREFIX = `E${TAG.replace(/[^a-z0-9]/g, '').slice(0, 5).toUpperCase()}`
@@ -17,8 +17,7 @@ const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return
 test.beforeAll(async () => {
   admin = await apiAs('admin')
   alice = await apiAs('alice')
-  msgBefore = (await (await admin.get('/api/messaging/settings')).json()).provider
-  await admin.put('/api/messaging/settings', { data: { provider: 'test' } })
+  msgBefore = await useTestMessaging()        // 57: the root sets the provider
   const sites = await (await admin.get('/api/locations')).json()
   site = (Array.isArray(sites) ? sites : sites.locations)[0]
   const ents = await (await admin.get('/api/org/entities')).json()
@@ -54,7 +53,7 @@ test.afterAll(async () => {
     await admin.put(`/api/hiring/code-series/${entityId}`, { data: { prefix: PREFIX, is_active: false } })
   }
   if (joiner?.id) await admin.post(`/api/candidates/${joiner.id}/drop`, { data: { reason: 'test clean-up' } })
-  await admin.put('/api/messaging/settings', { data: { provider: msgBefore || 'test' } })
+  await useTestMessaging(msgBefore || 'test')
   await admin.dispose()
   await alice.dispose()
 })

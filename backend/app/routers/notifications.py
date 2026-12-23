@@ -187,8 +187,8 @@ def send_notification(
     if payload.email_copy:
         from html import escape
 
-        from app.core.config import settings
         from app.models.employee import NO_EMAIL_DOMAIN
+        from app.services import central_settings
         q = db.query(Employee).filter(Employee.is_active == True)  # noqa: E712
         if payload.employee_id is not None:
             q = q.filter(Employee.id == payload.employee_id)
@@ -201,7 +201,7 @@ def send_notification(
         body = f"<h3>{escape(payload.title)}</h3><p>{escape(message or '')}</p>"
         addresses = [e for (e,) in q.with_entities(Employee.email).filter(Employee.email.isnot(None))
                      if e and not e.lower().endswith("@" + NO_EMAIL_DOMAIN)]
-        if addresses and settings.SMTP_USER and settings.SMTP_PASSWORD:
+        if addresses and central_settings.email_ready(db):
             _email_later(addresses, payload.title, body)
             emailed = len(addresses)                    # on their way
 

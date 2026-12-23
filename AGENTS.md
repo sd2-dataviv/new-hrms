@@ -86,6 +86,14 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   - A module the root switched off for a company now also refuses its API for that company's people
     ("... is switched off for your company"); HR over several companies only where it is off in all of them.
     Face and CCTV punches are never refused.
+  - **Central Settings** (roadmap §57): the servers are the system root's (System Console -> Settings): the AI
+    server and its models, the face models, WhatsApp / SMS providers and keys, email (SMTP), the IT alert email,
+    the virus scanner; backups are status only. HR sees their state with "Set by your system admin" and keeps its
+    own choices (AI features, messaging channel and events, a face model's live-view camera). HR changing a
+    server part gets 403 "Only the system admin changes this (System Console → Settings)" (expected). Email and
+    the scanner are checked before they are saved ("Nothing was saved."). No key or password is ever shown.
+    Suites set messaging to test mode as the suites' own root `e2e-root@company.com` (made in the backend
+    container, switched off after); never on 5185.
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

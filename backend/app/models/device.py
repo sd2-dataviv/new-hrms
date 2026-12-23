@@ -1,7 +1,7 @@
 """
 Attendance devices (Phase 7 A): CCTV cameras first, then biometric machines.
 
-  FaceServer        a face model (Devices -> Face Models): its URL, API key, its own webhook secret; one is the
+  FaceServer        a face model (System Console -> Settings): its URL, API key, its own webhook secret; one is the
                     default (cameras and sites without their own model, the Face Attendance page)
   Camera            an IP camera: site, server, direction (entry / exit / both / watch), RTSP address
   DeviceOutage      a camera or machine that stopped sending: from when to when

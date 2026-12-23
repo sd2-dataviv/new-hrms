@@ -33,6 +33,7 @@ from app.routers import surveys  # noqa: E402  Phase 16 A
 from app.routers import feed  # noqa: E402  Phase 16 B
 from app.routers import security  # noqa: E402  Phase 17 A
 from app.routers import system  # noqa: E402  roadmap 20
+from app.routers import system_settings  # noqa: E402  roadmap 57
 from app.routers import sso, scim  # noqa: E402  Phase 17 B
 from app.routers import report_builder  # noqa: E402  Phase 17 D
 from app.routers import privacy  # noqa: E402  Phase 17 C
@@ -62,7 +63,7 @@ def _adopt_face_model() -> None:
     db = SessionLocal()
     try:
         if face_model.adopt_settings(db):
-            print("[FACE] The default face model is now on Devices -> Face Models")
+            print("[FACE] The default face model is now under System Console -> Settings")
     except Exception as err:  # noqa: BLE001 - never stops the start; tried again at the next one
         db.rollback()
         print(f"[FACE] Could not move the face model setting: {err}")
@@ -279,6 +280,7 @@ app.include_router(feed.router,           prefix="/api")       # Phase 16 B
 app.include_router(security.router,       prefix="/api")       # Phase 17 A: MFA, sessions, sign-ins
 app.include_router(system.router,         prefix="/api")       # roadmap 20: the system root
 app.include_router(system.links_router,   prefix="/api")       # roadmap 20: set-password links
+app.include_router(system_settings.router, prefix="/api")      # roadmap 57: Central Settings (root)
 app.include_router(sso.router,            prefix="/api")       # Phase 17 B: OIDC single sign-on
 app.include_router(report_builder.router, prefix="/api")       # Phase 17 D
 app.include_router(privacy.router,        prefix="/api")       # Phase 17 C: consent, my data, retention, breaches

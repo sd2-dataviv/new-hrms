@@ -46,19 +46,18 @@ function Connection() {
   const { data: scope } = useQuery({ queryKey: ['org-scope'], queryFn: () => api.get('/api/org/scope').then((r) => r.data) })
   const m = settings?.model
   const manage = scope?.group_hr
-    ? <Link to="/devices?tab=servers" className="btn-secondary text-sm"><Plug size={15} /> Manage Face Models</Link> : null
+    ? <Link to="/devices?tab=servers" className="btn-secondary text-sm"><Plug size={15} aria-hidden="true" /> See Face Models</Link> : null
   return (
     <Section title="Face Model" right={manage}
-      hint="The face-attendance model this page uses (the default one). Models, their addresses and API keys are set on Devices → Face Models; cameras on Devices → Cameras.">
+      hint="The face-attendance model this page uses (the default one). Your system admin sets the models, their addresses and keys (System Console → Settings); cameras are on Devices → Cameras.">
       {isLoading && <LoadingSpinner size="sm" />}
       {!isLoading && !m && (
         <EmptyState icon={Plug} title="No Face Model Set Yet" compact testid="no-face-model"
-          text={scope?.group_hr ? 'Add the face-attendance model on Devices → Face Models.' : 'Group HR adds it on Devices → Face Models.'} />
+          text="Your system admin adds the face-attendance model (System Console → Settings)." />
       )}
       {m && (
         <div className="flex flex-wrap items-center gap-3 text-sm" data-testid="face-model">
           <span className="font-medium text-slate-900">{m.name}</span>
-          <span className="font-mono text-xs text-slate-500 [overflow-wrap:anywhere]">{m.url}</span>
           {m.online === false
             ? <span className="flex items-center gap-1 text-rose-600"><AlertTriangle size={14} /> Not answering</span>
             : m.online ? <span className="flex items-center gap-1 text-emerald-700"><CheckCircle2 size={14} aria-hidden="true" /> Online</span> : null}

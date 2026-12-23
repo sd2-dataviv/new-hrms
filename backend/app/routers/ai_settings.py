@@ -1,9 +1,10 @@
 """
 Which AI server and model the HRMS uses (services/ai_model.py).
 
-  GET  /ai/settings?refresh=      server, key (hint only), Auto or the pinned
-                                  model, the model in use, the server's models  (HR Head)
-  PUT  /ai/settings               change the server / key / model                (HR Head)
+  GET  /ai/settings?refresh=      Auto or the pinned model, the model in use; the server's address
+                                  and key only for the root (roadmap 57)          (HR Head)
+  PUT  /ai/settings               HR's own choices (the features below); the server, key and models
+                                  are the root's (System Console -> Settings: save() is shared)
   POST /ai/test                   a tiny prompt: does the model answer, how fast (HR Head)
   GET  /ai/model                  may this person use the AI, and what is on    (anyone signed in)
                                   the model's name, or why it is down: only for people with ai.query
@@ -24,13 +25,16 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_admin
 from app.models.employee import Employee
-from app.services import ai_chat, ai_model
-from app.services.audit_service import log_action
+from app.services import ai_chat, ai_model, central_settings
+from app.services.central_settings import Actor
 
 router = APIRouter(prefix="/ai", tags=["AI settings"])
 
 
-def _view(db: Session, refresh: bool = False) -> dict:
+SERVER_FIELDS = ("url", "api_key", "model", "ocr_model")
+
+
+def _view(db: Session, refresh: bool = False, root: bool = False) -> dict:
     cfg = ai_model.get_config(db)
     key = cfg["api_key"]
     out = {
@@ -55,6 +59,11 @@ def _view(db: Session, refresh: bool = False) -> dict:
     out["ocr"] = _ocr_view(db)
     out["features"] = ai_chat.features(db)
     out["chat_days"] = settings.AI_CHAT_DAYS
+    if not root:                       # roadmap 57: HR sees the state; the address and key stay with the root
+        for k in ("url", "env_url", "api_key_hint", "models"):
+            out.pop(k)
+        out["ocr"].pop("models")
+        out["managed"] = True
     return out
 
 
@@ -92,6 +101,13 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
     # 2026-12-08 sweep: every question and answer goes to this server: full Group HR only
     from app.core.dependencies import ensure_may_manage_hr_access
     ensure_may_manage_hr_access(current_user, db, request, reason="ai_settings")
+    central_settings.root_only([f for f in SERVER_FIELDS if getattr(payload, f) is not None])
+    save(db, payload, Actor(current_user), request)
+    return _view(db)
+
+
+def save(db: Session, payload: AISettingsIn, actor: Actor, request: Request | None = None) -> bool:
+    """The server, key, models and features; True when the server or key changed."""
     url = payload.url.strip().rstrip("/") if payload.url is not None else None
     if url and not url.startswith(("http://", "https://")):
         raise HTTPException(400, "The AI server address must start with http:// or https://")
@@ -100,8 +116,7 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
     api_key = payload.api_key
     if new_url != old_url and api_key is None:
         api_key = ""                       # the saved key never goes to a new address: typed again if needed
-    from app.services.login_security import not_own_password
-    not_own_password(current_user, {"AI server's API key": api_key})
+    actor.not_own({"AI server's API key": api_key})
     if payload.model:
         # The model must be one the (new) server offers and can use tools.
         cfg = ai_model.get_config(db)
@@ -133,12 +148,12 @@ def put_settings(payload: AISettingsIn, request: Request, db: Session = Depends(
     ai_model.save_config(db, url=url, api_key=api_key, model=payload.model)
     features = ai_chat.save_features(db, history=payload.history, files=payload.files, voice=payload.voice,
                                      everyone=payload.everyone)
-    log_action(db, "ai_settings_updated", current_user.id,
-               {"url": url, "old_url": old_url, "new_url": new_url, "model": payload.model,
-                "ocr_model": payload.ocr_model, "api_key_changed": api_key is not None,
-                "api_key_cleared": api_key == "" and payload.api_key is None, "features": features},
-               request=request, resource_type="settings", resource_id="ai_model")
-    return _view(db, refresh=url is not None or api_key is not None)
+    actor.audit(db, "ai_settings_updated",
+                {"url": url, "old_url": old_url, "new_url": new_url, "model": payload.model,
+                 "ocr_model": payload.ocr_model, "api_key_changed": api_key is not None,
+                 "api_key_cleared": api_key == "" and payload.api_key is None, "features": features},
+                request=request, resource_type="settings", resource_id="ai_model")
+    return url is not None or api_key is not None
 
 
 @router.post("/test")

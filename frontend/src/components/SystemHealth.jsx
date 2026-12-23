@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive, KeyRound, ShieldCheck,
+  Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive, KeyRound, ShieldCheck, MinusCircle,
 } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
@@ -28,18 +28,18 @@ const BACKUP_WARN = {
   restore_check_due: 'No test restore in the last 40 days.',
 }
 
-/* Roadmap 31: the backup container's last run, last good backup and monthly test restore. */
-function BackupCard({ b }) {
+export function BackupChip({ b }) {
   const [status, label] = BACKUP[b?.status] || BACKUP.not_set_up
+  return <Chip status={status} label={label} />
+}
+
+/* Roadmap 31: the backup container's last run, last good backup and monthly test restore (also the console's Settings, 57) */
+export function BackupBody({ b }) {
   const ok = b?.last_success || {}
   const run = b?.last_run || {}
   const rc = b?.restore_check
   return (
-    <div className="card p-4 space-y-2" data-testid="health-backup">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-1.5 flex-1"><Archive size={15} aria-hidden="true" /> Backups</h3>
-        <Chip status={status} label={label} />
-      </div>
+    <>
       {b?.status === 'not_set_up' ? (
         <p className="text-sm text-slate-500">No backup has reported here yet. On the server the backup container writes one every night (RUNBOOK §8).</p>
       ) : (
@@ -71,6 +71,18 @@ function BackupCard({ b }) {
           <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> {BACKUP_WARN[w] || w}
         </p>
       ))}
+    </>
+  )
+}
+
+function BackupCard({ b }) {
+  return (
+    <div className="card p-4 space-y-2" data-testid="health-backup">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-1.5 flex-1"><Archive size={15} aria-hidden="true" /> Backups</h3>
+        <BackupChip b={b} />
+      </div>
+      <BackupBody b={b} />
     </div>
   )
 }
@@ -80,9 +92,10 @@ const STATUS = {
   degraded: ['Needs attention', 'bg-amber-100 text-amber-800', AlertTriangle],
   down: ['Down', 'bg-red-100 text-red-700', XCircle],
   unknown: ['Not known yet', 'bg-slate-100 text-slate-600', Clock],
+  off: ['Off', 'bg-slate-100 text-slate-600', MinusCircle],
 }
 
-function Chip({ status, label }) {
+export function Chip({ status, label }) {
   const [word, tone, Icon] = STATUS[status] || STATUS.unknown
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${tone}`}>
@@ -143,7 +156,7 @@ export function SystemHealthView({ h, onRefresh, fetching = false }) {
               : <span className="text-sm text-slate-500">Not set up</span>}
           </Fact>
           <Fact icon={Mail} label="E-mail alerts to IT">
-            {h.alerts?.email ? <Chip status="ok" label="On" /> : <span className="text-sm text-slate-500">Off: in-app only (set IT_ALERT_EMAIL)</span>}
+            {h.alerts?.email ? <Chip status="ok" label="On" /> : <span className="text-sm text-slate-500">Off: in-app only (System Console → Settings)</span>}
           </Fact>
           <Fact icon={KeyRound} label="Encryption key">
             <Chip status={{ ok: 'ok', wrong_key: 'down' }[key.status] || (key.message ? 'degraded' : 'unknown')}
@@ -154,7 +167,7 @@ export function SystemHealthView({ h, onRefresh, fetching = false }) {
             {h.malware_scan?.enabled
               ? <Chip status={h.malware_scan.state === 'up' ? 'ok' : 'degraded'}
                   label={h.malware_scan.state === 'up' ? 'Working' : 'Not answering: new files are held'} />
-              : <span className="text-sm text-slate-500" data-testid="health-scan-off">Off: files are not scanned (set CLAMAV_HOST)</span>}
+              : <span className="text-sm text-slate-500" data-testid="health-scan-off">Off: files are not scanned (System Console → Settings)</span>}
           </Fact>
           <Fact icon={Bug} label="Server errors, last 24 h">
             <Chip status={h.counts?.server_errors_24h ? 'degraded' : 'ok'} label={String(h.counts?.server_errors_24h ?? 0)} />

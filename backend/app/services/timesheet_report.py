@@ -17,13 +17,13 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import settings  # noqa: F401  (tests patch timesheet_report.settings)
 from app.models.agency import Agency
 from app.models.attendance import AttendancePunch
 from app.models.employee import Employee
 from app.models.location import Location
 from app.models.report import ReportRun, ReportSchedule
-from app.services import attendance_status, excel, location_service, timeguard
+from app.services import attendance_status, central_settings, excel, location_service, timeguard
 from app.services.payroll_service import worked_minutes_of
 from app.services.shift_service import ShiftResolver
 
@@ -153,7 +153,7 @@ def run(db: Session, *, name: str, start: date, end: date, scope: str = "all", s
     status, error = "not_emailed", None
     if not recipients:
         error = "No recipients" + (f" (not sent outside the company: {', '.join(outside)})" if outside else "")
-    elif not (settings.SMTP_USER and settings.SMTP_PASSWORD):
+    elif not central_settings.email_ready(db):
         error = "E-mail (SMTP) is not set up: download it from the Reports page"
     else:
         period = f"{start:%d %b %Y}" if start == end else f"{start:%d %b} - {end:%d %b %Y}"

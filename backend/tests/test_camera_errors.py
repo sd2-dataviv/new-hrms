@@ -178,9 +178,6 @@ def test_devices_list_marks_the_same_camera_and_retries(db, monkeypatch):  # noq
 
 # ── the live view: the model server vs the camera ───────────────────────────
 
-URL = "wss://project-212.example.in/ws/cv/1/camera/stream"
-
-
 class Refused(Exception):
     def __init__(self, status):
         self.response = SimpleNamespace(status_code=status)
@@ -195,7 +192,6 @@ class Refused(Exception):
     (websockets.exceptions.ConnectionClosedError(None, None), "closed the live view"),
 ])
 def test_live_view_errors_name_the_model_server(err, words):
-    out = face_router._stream_error(err, URL)
+    out = face_router._stream_error(err)
     assert out["error_kind"] == "model" and words in out["error"]
-    if isinstance(err, Refused) and err.response.status_code != 502:
-        assert "https://project-212.example.in" in out["error"]
+    assert "://" not in out["error"]                     # no address for HR (roadmap 57)

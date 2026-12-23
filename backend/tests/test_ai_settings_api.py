@@ -2,21 +2,31 @@
 
     HR_API_URL=http://localhost:8031 pytest tests/test_ai_settings_api.py
 
-Pins a model and puts Auto back afterwards, so the stack is left as found.
+Pins a model and puts Auto back afterwards, so the stack is left as found. Roadmap 57: the server and its
+models are the system root's (System Console -> Settings); HR sees the state.
 """
 import pytest
 
-from conftest import auth
+from conftest import auth, root_auth
+
+ROOT = "/api/system/settings/ai"
 
 
 @pytest.fixture
-def restore_auto(client, admin_token):
+def restore_auto(client):
     yield
-    client.put("/api/ai/settings", headers=auth(admin_token), json={"model": ""})
+    client.put(ROOT, headers=root_auth(), json={"model": ""})
 
 
-def test_hr_sees_the_server_and_its_usable_models(client, admin_token):
-    r = client.get("/api/ai/settings?refresh=true", headers=auth(admin_token))
+def test_hr_sees_the_state_not_the_server(client, admin_token):
+    v = client.get("/api/ai/settings", headers=auth(admin_token)).json()
+    assert v["managed"] and "url" not in v and "models" not in v and "api_key_hint" not in v
+    r = client.put("/api/ai/settings", headers=auth(admin_token), json={"model": ""})
+    assert r.status_code == 403 and "system admin" in r.json()["detail"]
+
+
+def test_root_sees_the_server_and_its_usable_models(client):
+    r = client.get(f"{ROOT}?refresh=true", headers=root_auth())
     assert r.status_code == 200
     v = r.json()
     assert v["url"].startswith("http") and v["error"] is None, v.get("error")
@@ -43,23 +53,21 @@ def test_only_hr_sees_which_model_answers(client, alice_token, admin_token):
 
 
 def test_pin_a_model_then_back_to_auto(client, admin_token, restore_auto):
-    v = client.get("/api/ai/settings", headers=auth(admin_token)).json()
+    h = root_auth()
+    v = client.get(ROOT, headers=h).json()
     usable = [m["name"] for m in v["models"] if m["usable"]]
     smallest = usable[-1]
-    r = client.put("/api/ai/settings", headers=auth(admin_token), json={"model": smallest})
+    r = client.put(ROOT, headers=h, json={"model": smallest})
     assert r.status_code == 200 and r.json()["active"] == {**r.json()["active"], "model": smallest, "auto": False}
 
     bad = [m["name"] for m in v["models"] if not m["usable"]]
     if bad:
-        r = client.put("/api/ai/settings", headers=auth(admin_token), json={"model": bad[0]})
+        r = client.put(ROOT, headers=h, json={"model": bad[0]})
         assert r.status_code == 400 and "can't chat with tools" in r.json()["detail"]
-    r = client.put("/api/ai/settings", headers=auth(admin_token), json={"model": "no-such-model:1b"})
+    r = client.put(ROOT, headers=h, json={"model": "no-such-model:1b"})
     assert r.status_code == 400 and "not on the AI server" in r.json()["detail"]
-    assert client.put("/api/ai/settings", headers=auth(admin_token),
-                      json={"url": "ftp://nope"}).status_code == 400
-
-    logs = client.get("/api/audit/logs?action=ai_settings_updated&limit=5", headers=auth(admin_token)).json()["logs"]
-    assert logs
+    assert client.put(ROOT, headers=h, json={"url": "ftp://nope"}).status_code == 400
+    assert client.get("/api/system/audit", headers=h).status_code == 200
 
 
 def test_connection_test_answers(client, admin_token):

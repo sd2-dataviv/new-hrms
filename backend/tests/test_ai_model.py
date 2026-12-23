@@ -197,11 +197,16 @@ def test_error_words():
 # ── Settings endpoints ───────────────────────────────────────────────────────
 
 def put(db, admin, **kw):
-    return ai_settings.put_settings(ai_settings.AISettingsIn(**kw), request=None, db=db, current_user=admin)
+    """Roadmap 57: the server's part is the system root's (System Console -> Settings); the same save()."""
+    from app.services.central_settings import Actor
+    changed = ai_settings.save(db, ai_settings.AISettingsIn(**kw), Actor(admin))
+    return ai_settings._view(db, refresh=changed, root=True)
 
 
 def test_settings_view_lists_models_and_the_active_one(db, server, admin):
-    v = ai_settings.get_settings(refresh=False, db=db, _=admin)
+    hr = ai_settings.get_settings(refresh=False, db=db, _=admin)
+    assert hr["managed"] and "url" not in hr and "models" not in hr and hr["active"]["model"] == "big:26b"
+    v = ai_settings._view(db, root=True)
     assert v["url"] == SERVER and v["pinned_model"] == "" and v["error"] is None
     assert v["active"] == {"model": "big:26b", "auto": True, "thinking": True, "source": "auto"}
     assert [m["name"] for m in v["models"]][:3] == ["big:26b", "thinker:9b", "small:3b"]

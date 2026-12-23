@@ -16,7 +16,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from conftest import auth, outbox_code
+from conftest import auth, outbox_code, use_test_messaging
 from signing import SIG, appointment_sent_http, offer_signed_http  # noqa: E402  28 O: a drawn signature
 
 TAG = uuid.uuid4().hex[:6]
@@ -40,13 +40,12 @@ def stub_sees(email=None, score=0.3):
 @pytest.fixture
 def hr(client, admin_token):
     h = auth(admin_token)
-    before = client.get("/api/messaging/settings", headers=h).json()
-    client.put("/api/messaging/settings", headers=h, json={"provider": "test"})
+    before = use_test_messaging(client)
     sites = client.get("/api/locations", headers=h).json()
     site = (sites if isinstance(sites, list) else sites.get("locations", []))[0]
     yield {"h": h, "site": site}
     stub_sees(None)
-    client.put("/api/messaging/settings", headers=h, json={"provider": before.get("provider", "test")})
+    use_test_messaging(client, provider=before.get("provider", "test"))
 
 
 def log(client, hr, cid, event):

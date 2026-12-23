@@ -48,19 +48,20 @@ def install_issues(h: dict) -> list[dict]:
         out.append(_issue("disk_low", "high", f"The documents disk is almost full ({disk.get('free_pct')}% free)."))
     face = h.get("face_model") or {}
     if face.get("configured") and face.get("reachable") is False:
-        out.append(_issue("face_down", "high", "The face model is not answering, so CCTV attendance is not coming in."))
+        out.append(_issue("face_down", "high", "The face model is not answering, so CCTV attendance is not coming in.", tab="settings"))
     backup = (h.get("backup") or {}).get("status")
     if backup == "failed":
-        out.append(_issue("backup_failed", "high", "The last backup failed."))
+        out.append(_issue("backup_failed", "high", "The last backup failed.", tab="settings"))
     elif backup == "stale":
-        out.append(_issue("backup_stale", "high", "No backup in the last day."))
+        out.append(_issue("backup_stale", "high", "No backup in the last day.", tab="settings"))
     elif backup == "not_set_up":
-        out.append(_issue("backup_none", "medium", "No backup has reported here yet."))
+        out.append(_issue("backup_none", "medium", "No backup has reported here yet.", tab="settings"))
     if (h.get("encryption") or {}).get("status") not in (None, "ok", "unknown"):
         out.append(_issue("key_wrong", "high", "The file encryption key does not match the stored files."))
     scan = h.get("malware_scan") or {}
     if scan.get("enabled") and scan.get("state") == "down":
-        out.append(_issue("scan_down", "medium", "The virus scan of uploads is down: new files are held until it is back."))
+        out.append(_issue("scan_down", "medium", "The virus scan of uploads is down: new files are held until it is back.",
+                              tab="settings"))
     errs = (h.get("counts") or {}).get("server_errors_24h") or 0
     if errs:
         out.append(_issue("server_errors", "medium", f"{errs} server error{'s' if errs != 1 else ''} in the last 24 hours."))
@@ -68,7 +69,8 @@ def install_issues(h: dict) -> list[dict]:
     if failing:
         out.append(_issue("jobs_failing", "medium", f"{failing} scheduled job{'s' if failing != 1 else ''} failed on the last run."))
     if not (h.get("alerts") or {}).get("email"):
-        out.append(_issue("alerts_off", "low", "Alerts go to HR in the app only: set IT_ALERT_EMAIL to tell IT by email."))
+        out.append(_issue("alerts_off", "low", "Alerts go to HR in the app only: add an IT alert email to tell IT too.",
+                              tab="settings"))
     return out
 
 

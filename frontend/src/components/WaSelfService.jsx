@@ -183,7 +183,7 @@ function SetupCard({ s }) {
         <p className="text-sm text-slate-600">Replies are free messages within 24 hours of the worker's message, so no new templates are needed.</p>
       </div>
       {s.provider === 'test' && <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800" data-testid="wa-test-mode">Test mode: while the provider is “test”, nothing is sent. Replies are only written to the conversations below.</p>}
-      {s.provider === 'off' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Messaging is off: workers' messages get no reply. Choose a provider on the “Messages to Staff” tab.</p>}
+      {s.provider === 'off' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Messaging is off: workers' messages get no reply until your system admin chooses a provider (System Console → Settings).</p>}
 
       <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3">
         <legend className="px-1 text-sm font-semibold text-slate-800">Meta (WhatsApp Cloud API)</legend>
@@ -220,7 +220,7 @@ function SetupCard({ s }) {
       <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3">
         <legend className="px-1 text-sm font-semibold text-slate-800">Twilio</legend>
         <CopyRow id="wa-twilio-webhook" label="Twilio address" value={s.twilio_webhook} testid="wa-twilio-webhook"
-          hint="Set it as 'A message comes in' for your WhatsApp sender. Twilio's auth token (on the “Messages to Staff” tab) checks the signature." />
+          hint="Set it as 'A message comes in' for your WhatsApp sender. Twilio's auth token (set by your system admin) checks the signature." />
       </fieldset>
     </section>
   )

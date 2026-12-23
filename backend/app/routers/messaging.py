@@ -1,8 +1,10 @@
 """
 WhatsApp / SMS settings and log for HR (Phase 7 B).
 
-  GET  /messaging/settings     the provider, channel, events, template names (no secrets)
-  PUT  /messaging/settings     Group HR; tokens are stored encrypted and never returned
+  GET  /messaging/settings     the channel, events and which channels are ready (no secrets; the providers'
+                               numbers and accounts only for the root, roadmap 57)
+  PUT  /messaging/settings     Group HR: the channel and events. Providers, keys and templates are the
+                               root's (System Console -> Settings: save() is shared); tokens are sealed
   POST /messaging/test         send the test message to one employee (consent not needed: HR's own check)
   GET  /messaging/log          what was sent (or recorded in test mode), newest first
 """
@@ -18,8 +20,9 @@ from app.core.dependencies import require_admin
 from app.core.langs import LANGS
 from app.models.employee import Employee
 from app.models.messaging import MessageLog
-from app.services import messaging, org_scope
+from app.services import central_settings, messaging, org_scope
 from app.services.audit_service import log_action
+from app.services.central_settings import Actor
 
 router = APIRouter(prefix="/messaging", tags=["Messaging"])
 
@@ -142,16 +145,22 @@ def _report_url(cfg: dict) -> str | None:
         f"/api/messaging/sms-report/{secret}" if secret else None)
 
 
-def _view(db: Session) -> dict:
+SERVER_FIELDS = ("provider", "sms_via", "india", "india_key", "android", "android_password", "templates", "meta",
+                 "twilio", "meta_token", "twilio_token")
+
+
+def _view(db: Session, root: bool = False) -> dict:
     cfg = messaging.settings_of(db)
-    return {**cfg, "event_labels": messaging.EVENT_LABELS, "event_params": messaging.EVENT_PARAMS,
-            "has_meta_token": messaging.has_secret(db, messaging.META_TOKEN),
-            "has_twilio_token": messaging.has_secret(db, messaging.TWILIO_TOKEN),
-            "has_android_password": messaging.has_secret(db, messaging.ANDROID_PASSWORD),
-            "has_india_key": messaging.has_secret(db, messaging.INDIA_KEY),
-            "dlt_rows": messaging.dlt_rows(),
-            "report_url": _report_url(cfg),
-            "channels_ready": {c: messaging.provider_for(db, c, cfg) for c in ("whatsapp", "sms")}}
+    state = {"provider": cfg["provider"], "sms_via": cfg.get("sms_via"), "channel": cfg["channel"],
+             "events": cfg["events"], "event_labels": messaging.EVENT_LABELS, "event_params": messaging.EVENT_PARAMS,
+             "has_meta_token": messaging.has_secret(db, messaging.META_TOKEN),
+             "has_twilio_token": messaging.has_secret(db, messaging.TWILIO_TOKEN),
+             "has_android_password": messaging.has_secret(db, messaging.ANDROID_PASSWORD),
+             "has_india_key": messaging.has_secret(db, messaging.INDIA_KEY),
+             "channels_ready": {c: messaging.provider_for(db, c, cfg) for c in ("whatsapp", "sms")}}
+    if not root:
+        return {**state, "managed": True}
+    return {**cfg, **state, "dlt_rows": messaging.dlt_rows(), "report_url": _report_url(cfg)}
 
 
 def _group_hr(db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)) -> Employee:
@@ -168,10 +177,14 @@ def get_settings(db: Session = Depends(get_db), _: Employee = Depends(require_ad
 @router.put("/settings")
 def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(_group_hr)):
-    from app.services.login_security import not_own_password
-    not_own_password(current_user, {"Meta access token": payload.meta_token, "Twilio auth token": payload.twilio_token,
-                                    "SMS gateway password": payload.android_password,
-                                    "SMS provider key": payload.india_key})
+    central_settings.root_only([f for f in SERVER_FIELDS if getattr(payload, f) is not None])
+    save(db, payload, Actor(current_user), request)
+    return _view(db)
+
+
+def save(db: Session, payload: SettingsIn, actor: Actor, request: Request | None = None) -> None:
+    actor.not_own({"Meta access token": payload.meta_token, "Twilio auth token": payload.twilio_token,
+                   "SMS gateway password": payload.android_password, "SMS provider key": payload.india_key})
     data = {k: v for k, v in payload.model_dump(exclude_unset=True, exclude={
         "meta_token", "twilio_token", "android_password", "india_key"}).items() if v is not None}
     if data.get("india") is not None:
@@ -187,13 +200,12 @@ def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(ge
                        for kk, vv in data[k].items() if vv is not None}
     messaging.save_settings(db, data, meta_token=payload.meta_token, twilio_token=payload.twilio_token,
                             android_password=payload.android_password, india_key=payload.india_key)
-    log_action(db, "messaging_settings_changed", current_user.id,
-               {**{k: v for k, v in data.items() if k not in ("templates",)},
-                "meta_token_changed": bool(payload.meta_token), "twilio_token_changed": bool(payload.twilio_token),
-                "android_password_changed": bool(payload.android_password),
-                "india_key_changed": bool(payload.india_key)},
-               request=request, resource_type="settings")
-    return _view(db)
+    actor.audit(db, "messaging_settings_changed",
+                {**{k: v for k, v in data.items() if k not in ("templates",)},
+                 "meta_token_changed": bool(payload.meta_token), "twilio_token_changed": bool(payload.twilio_token),
+                 "android_password_changed": bool(payload.android_password),
+                 "india_key_changed": bool(payload.india_key)},
+                request=request, resource_type="settings")
 
 
 class TestIn(BaseModel):
@@ -228,8 +240,9 @@ def send_test(payload: TestIn, request: Request, db: Session = Depends(get_db),
     if messaging.settings_of(db)["provider"] == "off" and not messaging.phone_channels(db):   # roadmap 23
         raise HTTPException(400, "Messaging is off: choose Test mode or a provider first")
     if payload.channel and not messaging.provider_for(db, payload.channel):
-        raise HTTPException(400, "SMS is not set up (Messaging → SMS)" if payload.channel == "sms"
-                            else "WhatsApp is not set up (Messaging → provider)")
+        raise HTTPException(400, "SMS is not set up: ask your system admin (System Console → Settings)"
+                            if payload.channel == "sms" else
+                            "WhatsApp is not set up: ask your system admin (System Console → Settings)")
     log = messaging.notify_employee(db, emp, "test", background=False, channel=payload.channel)
     if log is None:
         raise HTTPException(400, f"{emp.name}'s phone number can't be used (save it with the country code)")

@@ -173,4 +173,4 @@ def test_devices_in_the_hr_only_portal(client, admin_token):
     h = auth(admin_token)
     assert client.get("/api/devices/cameras", headers=h).status_code == 200
     r = client.get("/api/devices/servers", headers=h)
-    assert r.status_code == 200 and isinstance(r.json(), list)
+    assert r.status_code == 200 and isinstance(r.json(), list) and all("url" not in s for s in r.json())   # 57

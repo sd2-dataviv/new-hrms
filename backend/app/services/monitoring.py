@@ -139,8 +139,8 @@ def _full_hr_ids(db) -> list[int]:
 
 
 def _email(subject: str, html: str) -> bool:
-    from app.core.config import settings
-    to = (getattr(settings, "IT_ALERT_EMAIL", "") or "").strip()
+    from app.services import central_settings
+    to = central_settings.it_alert_email()
     if not to:
         return False
     from app.services.alert_service import _send_email
@@ -534,7 +534,7 @@ def _scan_state() -> dict:
 
 def details(db) -> dict:
     """For HR: the public answer plus every job's heartbeat, recent server errors, the disk and counts."""
-    from app.core.config import settings
+    from app.services import central_settings
     from app.models.employee import Employee
     from app.models.location import Location
     base = health()
@@ -553,7 +553,7 @@ def details(db) -> dict:
             "backup": backup_state(db),
             "encryption": _key_state(),
             "malware_scan": _scan_state(),
-            "alerts": {"email": bool((getattr(settings, "IT_ALERT_EMAIL", "") or "").strip())},
+            "alerts": {"email": bool(central_settings.it_alert_email(db))},
             "counts": {"active_employees": db.query(Employee.id).filter(Employee.is_active == True).count(),  # noqa: E712
                        "active_sites": db.query(Location.id).filter(Location.is_active == True).count(),  # noqa: E712
                        "server_errors_24h": errs["last_24h"],

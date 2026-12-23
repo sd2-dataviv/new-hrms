@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Cctv, Server, Fingerprint, UserX, CameraOff, Plus, Loader2, Pencil, Trash2, RefreshCw, Upload, Check, Copy,
+  Cctv, Server, Fingerprint, UserX, CameraOff, Plus, Loader2, Pencil, Trash2, RefreshCw, Upload, Check, Info,
   Download, Image as ImageIcon, Maximize2,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -20,6 +20,7 @@ import { useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
 import EmployeePick from '../components/EmployeePick'
 import { plural } from '../services/plural'
+import { useI18n } from '../i18n'
 
 const DIRECTIONS = [['entry', 'Entry (check-in)'], ['exit', 'Exit (check-out)'], ['both', 'Both (by time of day)'], ['watch', 'Watch only (no attendance)']]
 const ago = (iso) => {
@@ -44,7 +45,6 @@ function useServers() {
 /* ─────────────────────────────── Cameras */
 const Msg = ({ id, text }) => (text ? <p id={`${id}-error`} className="field-error" role="alert">{text}</p> : null)
 const CAM_URL = /^(rtsp|rtsps|http|https):\/\//i
-const SRV_URL = /^https?:\/\//i
 
 function CameraModal({ camera, onClose }) {
   const qc = useQueryClient()
@@ -129,7 +129,6 @@ function Cameras() {
   const [imp, setImp] = useState({ server_id: '', location_id: '', picked: [] })
   const [impErr, setImpErr] = useState('')
   const [offer, setOffer] = useState(null)              // the model's cameras not added here yet
-  const { data: scope } = useQuery({ queryKey: ['org-scope'], queryFn: () => api.get('/api/org/scope').then((r) => r.data) })
   const noModel = servers.filter((s) => s.is_active).length === 0
   const check = useMutation({ mutationFn: () => api.post('/api/devices/check').then((r) => r.data),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['cameras'] }); toast.success(`Checked ${plural(r.cameras, 'camera')}: ${r.offline} offline`) },
@@ -180,8 +179,7 @@ function Cameras() {
       </div>
       {noModel && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="no-face-model">
-          No face model is set yet: cameras are read by a face model. {scope?.group_hr
-            ? <Link className="font-medium underline" to="/devices?tab=servers">Add one on Face Models</Link> : 'Group HR adds one on Devices → Face Models.'}
+          No face model is set yet: cameras are read by a face model. Your system admin adds one (System Console → Settings).
         </div>
       )}
       {cams.length === 0 && (
@@ -255,156 +253,95 @@ function Cameras() {
 }
 
 /* ─────────────────────────────── Face models: one list, one of them the default */
-const EMPTY_MODEL = { name: '', url: '', api_key: '', location_ids: [], live: '', aie_project_id: '', is_default: false }
+// Their address, key, sites and secret are the system admin's (roadmap 57); HR sees their state and picks the live view
 const liveOf = (m) => (m.live_camera_id ? String(m.live_camera_id) : m.camera_url ? 'typed' : '')
 
-function ModelForm({ model, sites, first, onDone }) {
+// The live view's camera is one of this model's cameras (Devices -> Cameras), not an address typed again
+function LiveCamera({ model, cams }) {
   const qc = useQueryClient()
-  const [initial] = useState(() => model
-    ? { ...EMPTY_MODEL, name: model.name, url: model.url, location_ids: model.location_ids || [], live: liveOf(model), aie_project_id: model.aie_project_id || '' }
-    : { ...EMPTY_MODEL, is_default: first })
-  // the live view's camera is one of this model's cameras (Devices -> Cameras), not an address typed again
-  const { data: allCams = [] } = useQuery({ queryKey: ['cameras'], queryFn: () => api.get('/api/devices/cameras').then((r) => r.data), enabled: !!model })
-  const cams = allCams.filter((c) => model && c.server_id === model.id && c.is_active)
-  const [form, setForm] = useState(initial)
-  const [errors, setErrors] = useState({})
-  const [error, setError] = useState('')
-  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
-  const toggleSite = (id) => set('location_ids', form.location_ids.includes(id) ? form.location_ids.filter((x) => x !== id) : [...form.location_ids, id])
+  const [value, setValue] = useState(() => liveOf(model))
+  const [err, setErr] = useState('')
+  const id = `srv-cam-${model.id}`
+  const mine = cams.filter((c) => c.server_id === model.id && c.is_active)
   const save = useMutation({
-    mutationFn: (b) => (model ? api.put(`/api/devices/servers/${model.id}`, b) : api.post('/api/devices/servers', b)).then((r) => r.data),
+    mutationFn: (b) => api.put(`/api/devices/servers/${model.id}`, b).then((r) => r.data),
     onSuccess: (s) => {
       qc.invalidateQueries({ queryKey: ['face-servers'] })
       qc.invalidateQueries({ queryKey: ['face-settings'] })
-      qc.invalidateQueries({ queryKey: ['face-link'] })
-      toast[s.online === false ? 'error' : 'success'](s.online === false ? `${s.name} saved, but it did not answer` : `${s.name} saved`)
-      onDone(s)
+      setErr(''); toast.success(`Live view camera of ${s.name} saved`)
     },
-    onError: (e) => {
-      const r = splitErrors(e, ['name', 'url', 'api_key', 'live_camera_id', 'aie_project_id'], 'Could not save the face model')
-      setErrors(r.fields); setError(r.text); focusFirstError()
-    },
+    onError: (e) => { setErr(errorText(e, 'Could not save the live view camera')); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
-    const errs = checkForm(form, {
-      name: { required: true, label: 'Name', min: 2, max: 100 },
-      url: { required: true, label: 'Address', min: 8, max: 300 },
-      api_key: { max: 200 }, aie_project_id: { max: 100 },
-    })
-    if (!errs.url && !SRV_URL.test(form.url.trim())) errs.url = 'The address starts with http:// or https://'
-    setError('')
-    if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
-    const body = { name: form.name.trim(), url: form.url.trim(), location_ids: form.location_ids, aie_project_id: form.aie_project_id.trim() }
-    if (model && form.live === '') Object.assign(body, { camera_url: '', live_camera_id: null })
-    else if (model && form.live !== 'typed') body.live_camera_id = Number(form.live)
-    if (form.api_key) body.api_key = form.api_key
-    if (!model) body.is_default = form.is_default
-    save.mutate(body)
+    save.mutate(value === '' ? { camera_url: '', live_camera_id: null } : { live_camera_id: Number(value) })
   }
-  const sameAddress = model && form.url.trim().replace(/\/+$/, '').toLowerCase() === (model.url || '').toLowerCase()
-  const keyHint = !model ? "the model's API_KEY"
-    : !sameAddress ? 'a new address: type its key'
-    : model.has_api_key ? `saved ${model.api_key_hint} — leave empty to keep` : 'not set'
   return (
-    <form className="card p-4 space-y-3" noValidate onSubmit={submit} data-testid="model-form">
-      <h3 className="font-medium text-slate-900">{model ? `Edit ${model.name}` : 'Add a Face Model'}</h3>
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="min-w-0"><label className="label label-req" htmlFor="srv-name">Name</label>
-          <input id="srv-name" className="input" maxLength={100} placeholder="Central model" value={form.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('srv-name', errors.name)} /><Msg id="srv-name" text={errors.name} /></div>
-        <div className="min-w-0"><label className="label label-req" htmlFor="srv-url">Address</label>
-          <input id="srv-url" className="input font-mono text-xs" maxLength={300} inputMode="url" placeholder="https://face.example.com" value={form.url} onChange={(e) => set('url', e.target.value)} {...invalidProps('srv-url', errors.url)} /><Msg id="srv-url" text={errors.url} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="srv-key">API Key <span className="font-normal text-slate-400">(API_KEY in the model's .env)</span></label>
-          <input id="srv-key" className="input font-mono" type="password" maxLength={200} autoComplete="new-password" placeholder={keyHint} value={form.api_key} onChange={(e) => set('api_key', e.target.value)} {...invalidProps('srv-key', errors.api_key)} /><Msg id="srv-key" text={errors.api_key} /></div>
-        <div className="min-w-0"><label className="label" htmlFor="srv-aie">AI Ecosystem Project <span className="font-normal text-slate-400">(optional: restarted when the model stops)</span></label>
-          <input id="srv-aie" className="input" maxLength={100} placeholder="e.g. 420" value={form.aie_project_id} onChange={(e) => set('aie_project_id', e.target.value)} {...invalidProps('srv-aie', errors.aie_project_id)} /><Msg id="srv-aie" text={errors.aie_project_id} /></div>
-        {model && (
-          <div className="md:col-span-2 min-w-0"><label className="label" htmlFor="srv-cam">Live View Camera <span className="font-normal text-slate-400">(shown under Face Attendance → Live Camera)</span></label>
-            <select id="srv-cam" className="input" value={form.live} onChange={(e) => set('live', e.target.value)} {...invalidProps('srv-cam', errors.live_camera_id)}>
-              <option value="">The model's own camera (CAMERA_URL in its .env)</option>
-              {model.camera_url && !model.live_camera_id && <option value="typed">Keep the typed address ({model.camera_url})</option>}
-              {cams.map((c) => <option key={c.id} value={String(c.id)} disabled={!c.url}>{c.name}{c.location ? ` · ${c.location}` : ''}{c.url ? '' : ' (no address saved here)'}</option>)}
-            </select><Msg id="srv-cam" text={errors.live_camera_id} />
-            {cams.length === 0 && <p className="text-xs text-slate-500 mt-1">This model has no cameras here yet: add them on the Cameras tab, then pick one.</p>}</div>
-        )}
+    <form className="flex flex-wrap items-end gap-2" noValidate onSubmit={submit} data-testid={`live-camera-${model.id}`}>
+      <div className="min-w-0 flex-1 basis-60">
+        <label className="label" htmlFor={id}>Live View Camera <span className="font-normal text-slate-500">(shown under Face Attendance → Live Camera)</span></label>
+        <select id={id} className="input" value={value} onChange={(e) => { setValue(e.target.value); setErr('') }} {...invalidProps(id, err)}>
+          <option value="">The model's own camera (CAMERA_URL in its .env)</option>
+          {model.camera_url && !model.live_camera_id && <option value="typed">Keep the typed address ({model.camera_url})</option>}
+          {mine.map((c) => <option key={c.id} value={String(c.id)} disabled={!c.url}>{c.name}{c.location ? ` · ${c.location}` : ''}{c.url ? '' : ' (no address saved here)'}</option>)}
+        </select>
+        <Msg id={id} text={err} />
       </div>
-      {sites.length > 0 && (
-        <fieldset><legend className="label">Sites <span className="font-normal text-slate-400">(none ticked = every site)</span></legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">{sites.filter((x) => x.is_active).map((x) => (
-            <label key={x.id} className="flex items-center gap-1.5 text-sm text-slate-700"><input type="checkbox" checked={form.location_ids.includes(x.id)} onChange={() => toggleSite(x.id)} /> {x.name}</label>))}</div>
-        </fieldset>
-      )}
-      {!model && !first && <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={form.is_default} onChange={(e) => set('is_default', e.target.checked)} /> Make it the default model</label>}
-      <FormError text={error} testid="model-error" />
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={() => { if (confirmDiscard(JSON.stringify(form) !== JSON.stringify(initial))) onDone(null) }}>Cancel</button>
-        <button className="btn-primary" disabled={save.isPending}>{save.isPending ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} {save.isPending ? 'Saving…' : 'Save & Test'}</button>
-      </div>
+      <button className="btn-secondary min-h-11 sm:min-h-0" disabled={value === liveOf(model) || value === 'typed' || save.isPending} aria-label={`Save the live view camera of ${model.name}`}>
+        {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Save</button>
+      {mine.length === 0 && <p className="basis-full text-xs text-slate-500">This model has no cameras here yet: add them on the Cameras tab, then pick one.</p>}
     </form>
   )
 }
 
 function Servers() {
+  const { t } = useI18n()
   const qc = useQueryClient()
   const { data: models = [], isLoading } = useServers()
   const { data: sites = [] } = useSites()
-  const [editing, setEditing] = useState(null)          // {} = a new one
-  const [secret, setSecret] = useState(null)
-  const done = () => { qc.invalidateQueries({ queryKey: ['face-servers'] }); qc.invalidateQueries({ queryKey: ['face-settings'] }); qc.invalidateQueries({ queryKey: ['face-link'] }) }
-  const change = useMutation({ mutationFn: ({ id, body }) => api.put(`/api/devices/servers/${id}`, body).then((r) => r.data),
-    onSuccess: (s) => { done(); toast.success(`${s.name} is the default model`) }, onError: (e) => toast.error(errorText(e, 'Could not change the model')) })
-  const remove = useMutation({ mutationFn: (id) => api.delete(`/api/devices/servers/${id}`), onSuccess: () => { done(); toast.success('Face model removed') },
-    onError: (e) => toast.error(errorText(e, 'Could not remove the face model')) })
-  const rotate = useMutation({ mutationFn: (id) => api.post(`/api/devices/servers/${id}/secret`).then((r) => r.data), onSuccess: setSecret,
-    onError: (e) => toast.error(errorText(e, 'Could not make a new secret')) })
-  const [ask, askDialog] = useConfirm()
+  const { data: cams = [] } = useQuery({ queryKey: ['cameras'], queryFn: () => api.get('/api/devices/cameras').then((r) => r.data) })
+  const check = useMutation({ mutationFn: () => api.post('/api/devices/check').then((r) => r.data),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['face-servers'] }); qc.invalidateQueries({ queryKey: ['cameras'] })
+      toast.success(`Checked ${plural(r.cameras, 'camera')}: ${r.offline} offline`)
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not check the face models')) })
   if (isLoading) return <LoadingSpinner />
-  const siteName = (id) => sites.find((x) => x.id === id)?.name
+  // a model may serve other companies' sites too: only this company's are named here
+  const sitesOf = (ids = []) => {
+    if (!ids.length) return 'every site without a model of its own'
+    const names = ids.map((id) => sites.find((x) => x.id === id)?.name).filter(Boolean)
+    return names.length ? names.join(', ') : "other companies' sites"
+  }
   return (
     <div className="space-y-4">
-      {askDialog}
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-slate-500 flex-1 min-w-0 basis-full sm:basis-0">The face-attendance models this HRMS uses: one central model, or one per plant. The <b>default</b> one serves the Face Attendance page and every site without a model of its own.</p>
-        {!editing && models.length > 0 && <button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add Face Model</button>}
+        <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => check.mutate()} disabled={check.isPending} data-testid="face-check">
+          <RefreshCw size={14} className={check.isPending ? 'animate-spin' : ''} aria-hidden="true" /> Check Now</button>
       </div>
-      {models.length === 0 && !editing && (
-        <div className="card"><EmptyState icon={Server} title="No Face Model Yet" text="Add the face-attendance model's address and API key. The first one is the default."
-          action={<button className="btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add Face Model</button>} /></div>
-      )}
-      {models.length > 0 && (
-        <div className="card divide-y divide-slate-100">
+      <p className="flex items-start gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700" data-testid="face-managed">
+        <Info size={16} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /> <span className="min-w-0">{t('common.set_by_root')}</span></p>
+      {models.length === 0 ? (
+        <div className="card"><EmptyState icon={Server} title="No Face Model Yet" text="Your system admin adds the face-attendance models (System Console → Settings). The first one is the default." testid="face-models-empty" /></div>
+      ) : (
+        <ul className="card divide-y divide-slate-100" data-testid="face-models">
           {models.map((s) => (
-            <div key={s.id} className={`flex flex-wrap items-center gap-3 p-4 ${s.is_active ? '' : 'is-off'}`} data-testid={`server-${s.id}`}>
-              <Server size={18} className="text-brand-600 shrink-0" />
-              <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
-                <p className="font-medium text-slate-900 flex flex-wrap items-center gap-2">{s.name} {s.is_default && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-brand-50 text-brand-700" data-testid="model-default">Default</span>}</p>
-                <p className="text-xs text-slate-500 font-mono">{s.url}</p>
-                <p className="text-xs text-slate-500">API key: {s.has_api_key ? s.api_key_hint : 'not set'}{s.aie_project_id ? ` · AI Ecosystem project ${s.aie_project_id}` : ''}{s.location_ids?.length ? ` · Sites: ${s.location_ids.map(siteName).filter(Boolean).join(', ')}` : ''}</p>
-                {s.last_error && <p className="text-xs text-red-600">{s.last_error}</p>}
+            <li key={s.id} className={`p-4 space-y-3 ${s.is_active ? '' : 'is-off'}`} data-testid={`server-${s.id}`}>
+              <div className="flex flex-wrap items-start gap-3">
+                <Server size={18} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" />
+                <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+                  <p className="font-medium text-slate-900 flex flex-wrap items-center gap-2">{s.name} {s.is_default && <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-brand-50 text-brand-700" data-testid="model-default">Default</span>}</p>
+                  <p className="text-xs text-slate-500">Sites: {sitesOf(s.location_ids)} · Last checked {localTime(s.last_check_at)}</p>
+                  {s.last_error && <p className="text-xs text-red-600" data-testid={`server-error-${s.id}`}>{s.last_error}</p>}
+                </div>
+                {s.online === false ? <Pill>Offline</Pill> : s.online ? <Pill ok>Online</Pill> : <Pill warn>Not checked</Pill>}
               </div>
-              {s.online === false ? <Pill>Offline</Pill> : s.online ? <Pill ok>Online</Pill> : <Pill warn>Not checked</Pill>}
-              <div className="flex flex-wrap gap-1">
-                <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Edit ${s.name}`} onClick={() => setEditing(s)}><Pencil size={13} /> Edit</button>
-                {!s.is_default && <button className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={change.isPending} onClick={() => change.mutate({ id: s.id, body: { is_default: true } })}>Make Default</button>}
-                <button className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={rotate.isPending}
-                  onClick={async () => { if (await ask({ title: 'Make a New Secret?', text: `Make a new webhook secret for ${s.name}? The old one stops at once.`, confirmLabel: 'New Secret', danger: true })) rotate.mutate(s.id) }}>New Secret</button>
-                <button type="button" className="btn-icon text-slate-400 hover:bg-red-50 hover:text-red-600" title="Remove" aria-label={`Remove ${s.name}`} disabled={remove.isPending}
-                  onClick={async () => { if (await ask({ title: 'Remove Face Model?', text: `Remove the face model ${s.name}? Its cameras must be moved or removed first.`, confirmLabel: 'Remove', danger: true })) remove.mutate(s.id) }}><Trash2 size={14} /></button>
-              </div>
-            </div>
+              <LiveCamera model={s} cams={cams} />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-      {secret?.webhook_secret && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 space-y-1" data-testid="server-secret">
-          <p>Only for a model that posts to this HRMS the older way (<code>HR_API_URL</code>): put this in <b>{secret.name}</b>'s <code>.env</code> as <code>ATTENDANCE_WEBHOOK_SECRET</code>. It is shown only now.</p>
-          <div className="flex flex-wrap items-center gap-2"><code className="flex-1 min-w-0 break-all bg-white px-2 py-1 rounded">{secret.webhook_secret}</code>
-            <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => { navigator.clipboard?.writeText(secret.webhook_secret); toast.success('Copied') }}><Copy size={13} /> Copy</button>
-            <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setSecret(null)}>Hide</button></div>
-        </div>
-      )}
-      {editing && <ModelForm key={editing.id || 'new'} model={editing.id ? editing : null} sites={sites} first={models.length === 0}
-        onDone={(s) => { setEditing(null); if (s?.webhook_secret) setSecret(s) }} />}
     </div>
   )
 }
