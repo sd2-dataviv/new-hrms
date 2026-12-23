@@ -9753,10 +9753,15 @@ the face live-view camera).
   478 passed, 3 skipped; HR-only 39 passed, 4 skipped (they sign in as a separate suites root, switched off at
   the end). Browser on hrms-runs (`central_settings_57` new, 12 incl. phone, plus the face models, messaging, AI,
   OCR, day 1, e-sign, forms, joiners, preboarding, kinds specs): 133 passed, 1 skipped (alice already has an
-  exit); after the scroll fix `central_settings_57` again: 12 passed. The whole browser suite (desktop and
-  mobile) did not run: the C: drive had 300-800 MB free (Windows page file 33 GB, 16 GB RAM nearly used), and
-  each start took it under 400 MB, so the watchdog stopped hrms-runs twice to keep 5185 safe. To run once the
-  drive has room.
+  exit); after the scroll fix `central_settings_57` again: 12 passed.
+  The whole browser suite (desktop and mobile, 2026-12-23, after the C: drive had room again): 885 passed,
+  3 failed, 5 skipped. Fixed and run again (the three spec files: 36 passed, 1 allowed skip): `qa37_round1`
+  took the 5th and 6th workdays from today, 31 Dec and 1 Jan, and the balance shows this year
+  only, so it now skips when the leave crosses into next year (allowed: the last days of December); `test_gate.py`
+  read "[*]" in `allowed_skips.txt` as a set, so no "[desktop]" skip ever matched (the `sweep_leaves` line too):
+  "[" is now a letter (`test_test_gate_48.py` covers it). Not from this change: the holiday Date focus
+  (`forms_formats`) and a socket hang-up at sign-in (`hiring_roles`) failed once in the long run and passed 3 of 3
+  again. On 2026-12-22 the C: drive had 300-800 MB free and the watchdog stopped two tries to keep 5185 safe.
 - **Chrome on 5195 (2026-12-22).** As root: all 7 cards (AI working with its models, the face model "Not
   Answering", messaging in test mode, email from .env and not set up, virus scan working, no backup yet); an SMTP
   server that does not answer gives "The mail server did not answer (ConnectionRefusedError). Nothing was saved."

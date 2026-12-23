@@ -59,6 +59,12 @@ def test_playwright_failed_flaky_and_not_run(gate, tmp_path):
     assert any("did not run" in p for p in problems)
 
 
+def test_a_playwright_skip_is_allowed_for_every_project(gate, tmp_path):
+    path = playwright(tmp_path, [("good", "expected", []), ("later", "skipped", [{"type": "skip", "description": "why"}])])
+    assert gate.check([path], ["a.spec.js::later [*]"])[0] == []                   # "[" is a letter, not a set
+    assert gate.check([path], ["a.spec.js::other [*]"])[0]
+
+
 def test_no_file_nothing_ran_or_a_run_error(gate, tmp_path):
     assert "NO RESULT" in gate.check([str(tmp_path / "none.xml")], [])[0][0]
     assert "nothing ran" in gate.check([junit(tmp_path, "")], [])[0][0]

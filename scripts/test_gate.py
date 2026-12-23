@@ -74,7 +74,7 @@ def check(paths, patterns):
                 ran += state != "skipped"
                 if state == "failed":
                     problems.append(f"FAILED   {name}  {note}")
-                elif state == "skipped" and not any(fnmatch.fnmatchcase(name, p) for p in patterns):
+                elif state == "skipped" and not any(fnmatch.fnmatchcase(name, p.replace("[", "[[]")) for p in patterns):  # "[" is literal
                     problems.append(f"SKIPPED  {name}  {note}")
         except (OSError, ET.ParseError, ValueError) as e:
             problems.append(f"NO RESULT {path}: {type(e).__name__} {e}")

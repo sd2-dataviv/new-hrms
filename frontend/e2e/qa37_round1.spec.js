@@ -110,7 +110,7 @@ test('the employee withdraws a pending leave from My History', async ({ page }) 
 
 test('an approved leave cancelled before it starts gives the days back to the balance', async ({ page }) => {
   const [a, b] = workdays(1, 6).slice(-2)
-  test.skip(a.slice(0, 4) !== TODAY.slice(0, 4), 'the balance screen shows this year only')
+  test.skip(b.slice(0, 4) !== TODAY.slice(0, 4), 'the balance screen shows this year only')
   const before = (await balance(admin, P.staff.id)).used_days
   const lv = await leave(P.staff.creds, a, b)
   const boss = await apiAs(P.boss.creds)
