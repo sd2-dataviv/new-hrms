@@ -43,6 +43,7 @@ DEPARTMENT_MANAGE:    Final = "department.manage"
 SHIFT_MANAGE:         Final = "shift.manage"      # shifts, attendance policies and the roster
 ALERT_RUN:            Final = "alert.run"
 AI_QUERY:             Final = "ai.query"
+AI_INSIGHTS:          Final = "ai.insights"        # 60: people's AI questions and answers (full HR, or a role's switch)
 REVIEW_GENERATE:      Final = "review.generate"
 
 # Self-service: every authenticated user holds these. Listed so the frontend
@@ -91,7 +92,7 @@ ADMIN_PERMISSIONS: Final[frozenset[str]] = EMPLOYEE_PERMISSIONS | MANAGER_PERMIS
     PAYROLL_COMPUTE, PAYROLL_READ_ALL,
     TASK_ASSIGN, TASK_READ_ALL,
     NOTIFICATION_SEND,
-    AUDIT_READ, POLICY_WRITE, ALERT_RUN, AI_QUERY, REVIEW_GENERATE,
+    AUDIT_READ, POLICY_WRITE, ALERT_RUN, AI_QUERY, AI_INSIGHTS, REVIEW_GENERATE,
     DEPARTMENT_MANAGE,
     SHIFT_MANAGE,
     TIMESHEET_REOPEN,
@@ -149,9 +150,9 @@ _WRITE_PERMISSIONS: Final = frozenset({
 })
 _SUBROLE_MINUS: Final[dict[str, frozenset[str]]] = {
     "full":      frozenset(),
-    "assistant": frozenset({PAYROLL_COMPUTE, PAYROLL_READ_ALL}),
-    "payroll":   frozenset({REVIEW_GENERATE}),
-    "auditor":   _WRITE_PERMISSIONS,
+    "assistant": frozenset({PAYROLL_COMPUTE, PAYROLL_READ_ALL, AI_INSIGHTS}),
+    "payroll":   frozenset({REVIEW_GENERATE, AI_INSIGHTS}),
+    "auditor":   _WRITE_PERMISSIONS | {AI_INSIGHTS},
 }
 
 
@@ -202,6 +203,7 @@ def hr_area_allowed(user, area: str) -> bool:
 # 28 K: which area and level each HR permission needs in a custom role (unlisted ones: team / self, kept)
 PERMISSION_AREA: Final[dict[str, tuple[str, str]]] = {
     ANALYTICS_ORG_READ: ("reports", "view"), AI_QUERY: ("reports", "view"), ALERT_RUN: ("reports", "change"),
+    AI_INSIGHTS: ("reports", "view"),               # 60: and the role's ai_insights switch
     EMPLOYEE_READ_ALL: ("employees", "view"), EMPLOYEE_WRITE: ("employees", "change"),
     EMPLOYEE_DELETE: ("employees", "change"),
     DOCUMENT_GENERATE: ("documents", "change"), DOCUMENT_MANAGE: ("documents", "change"),
@@ -223,6 +225,8 @@ def _custom_permissions(user, base: frozenset[str]) -> frozenset[str]:
     areas = (role.areas or {}) if role is not None else {}
     keep = {p for p in base if p not in PERMISSION_AREA or level_ok(areas.get(PERMISSION_AREA[p][0]),
                                                                       PERMISSION_AREA[p][1])}
+    if not ((role.switches or {}) if role is not None else {}).get("ai_insights"):
+        keep.discard(AI_INSIGHTS)
     marks = {"hr.custom"}
     for k in AREAS:
         lv = areas.get(k)

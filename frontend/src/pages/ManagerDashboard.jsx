@@ -7,6 +7,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { ProbationEndingCard } from '../components/ProbationCard'
 import PinnedReports from '../components/PinnedReports'
+import MyCards from '../components/MyCards'                 // 61
 import { useAuth } from '../context/AuthContext'
 import { plural } from '../services/plural'
 
@@ -173,6 +174,7 @@ export default function ManagerDashboard() {
       <ProbationEndingCard />
 
       {/* A manager is also an employee — their own numbers still matter. */}
+      <MyCards />
       {mine && (
         <>
           <h2 className="text-sm font-semibold text-slate-700 pt-2">My Own Performance</h2>

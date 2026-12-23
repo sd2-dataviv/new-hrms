@@ -9835,3 +9835,80 @@ never messages employees on WhatsApp, only in the app after HR's approval; it ru
   first run were removed and the run made again. Runs At 07:00 saved and back to 06:00; the filter; no console
   errors. Nothing approved on 5195 (approving is covered on hrms-runs). The agent stays off there until HR turns it on.
 - On 5195 (rollback tags `hr-*:before-58-agent`) and 5215. Not on 5185.
+- **Follow-up: a changed face-model server (2026-12-23, the owner's bug report).** After the root changed the 5195
+  model's address, both cameras showed "Not on its server": the new server ran the same RTSP addresses under new ids,
+  and HRMS still asked for the old ones, so its punches came in with no camera (an entry-only camera's direction was
+  not applied). Now the minute health check takes the camera with the same address on its server (never an id another
+  camera holds; audited `camera_relinked`), and Save on a missing camera adds it again, as its help text says (the one
+  the server already runs, else a new one). On 5195 the two cameras were linked again by hand first; 16 of the 19
+  punches without a camera were tied back to their camera. Tests: `test_camera_relink_58.py` (5) with the device and
+  camera tests: 55 passed. Chrome on 5195: Cameras 2, Online 2, both Connected. Rollback tags `hr-*:before-58-relink`.
+  Then (the owner's yes): a server that has no camera at that address (a new or emptied one) gets it added again by
+  the same check, at most every 10 minutes per camera (audited `camera_readded`); a failed add stays "missing" with
+  the reason. Tests: 7 in `test_camera_relink_58.py`; with the device and camera tests 109 passed.
+
+## 59. Month-end close, attendance arrears and the Payroll Agent (47 D, 2026-12-23, approved: "59, 60 and 61 karo")
+
+- **A. Close Month** (Timesheets -> Close Month, HR with `timesheet.reopen`). `GET /api/timesheets/close?year=&month=
+  [&location_id=]` lists what still stops the month: correction requests waiting, leave requests waiting, TimeGuard
+  exceptions open, Needs Check days (each with a count, the people and a link), the payroll state (draft / final /
+  not computed), who is ready and who is blocked with the reasons. `POST /api/timesheets/close` signs off everyone
+  ready through the usual sign-off (audit `timesheet_signed`, then `month_closed` with how many were left). A month
+  not over is refused (400), nobody ready 409. The month rows of `/api/timesheets` carry `needs_check` now. The page
+  reads `?tab=` (corrections, signoff, exceptions, close); the bulk sign-off asks once.
+- **B. Attendance arrears** (`services/attendance_arrears.py`). A correction may now be asked for and approved in a
+  month whose payroll is final (a hand edit still needs the month reopened). After it is applied the month is worked
+  out again (not stored) and the attendance part of the gross (gross less bonus, pay-change arrears and one-time
+  inputs) is compared with the final payslip; the difference goes into the next month that is not final as a pay
+  input "Attendance arrears, <month>" (source `attendance`, minus when it takes pay away), so the paid month stays
+  closed. A second correction of the same month updates that line; amounts already paid in a final month are
+  counted. Computing the month again after a reopen drops its arrears not yet paid. Audit `attendance_arrears`; the
+  approval's audit and answer carry `arrears`; the approver's toast says where the difference goes. Known limit: a
+  month reopened after its arrears were already paid in a later final month pays the day again (rare; HR sees it).
+- **C. Payroll Agent** (`services/agents/payroll_agent.py`, Agent Inbox, level 1 by default, off until HR turns it
+  on). Daily 07:30 and after each payroll run (when on) it reads the latest month's draft payslips: net pay 25 %+
+  away from the last final month (with the reasons as evidence), pay with no paid day (Hold Salary after Approve:
+  a hold for that month, source `agent`), paid by bank with no bank account or IBAN, a joiner or leaver paid more
+  days than employed, a hold open 2 months or more, and one "Payroll check" item for the month. It never computes,
+  finalises or pays (payout actions stay NEVER in the runtime).
+- **Tests.** `test_month_close_59.py` (11).
+
+## 60. AI gaps: who sees AI Insights, change cards nobody decided, each company's AI (2026-12-23, approved)
+
+- **Who sees AI Insights.** New permission `ai.insights`: full HR; not the HR sub-roles assistant, payroll or auditor;
+  a custom HR role with Reports and its new switch "See AI Insights" (on in the Full HR template). The routes
+  answer 403 "Only HR with AI Insights access can see this. Ask your HR Head."; the daily "AI Assistant needs a
+  look" note goes only to them; the menu entry follows the permission. HR over some companies already saw only
+  their people's questions (the traces are scoped like every employee table); a test now holds it.
+- **Change cards nobody decided.** A card still lasts AI_APPROVAL_MINUTES (10). An hourly job (`ai_change_cards`,
+  `ai_chat.expire_actions`) closes the ones nobody answered (status expired) and tells the asker once in the app
+  ("AI Request Not Done ... nothing was changed"); after 7 days a decided card keeps no saved conversation.
+- **Each company's AI** (`services/ai_policy.py`, System Console -> Companies -> Edit -> AI Assistant, root only;
+  on/off and for whom stays the setup answer "ai" of §53): Allow Changes (off: the assistant only reads), Pay
+  Questions (off: the pay and payroll tools go), and an own AI server (address, key sealed, model; blank = the
+  server in Settings). The assistant's turn and `/api/ai/model` use the person's company's server; OCR, resumes
+  and summaries keep the central one. `PUT /api/system/companies/{id}/ai` (a model must be one the server can chat
+  with tools; audit `company_ai_changed` without the key), `POST .../ai/test`.
+- **Tests.** `test_ai_policy_60.py` (7).
+
+## 61. The employee's assistant on Home (47 E, 2026-12-23, approved)
+
+- `GET /api/my-cards`, `POST /api/my-cards/dismiss` (`services/my_cards.py`): cards from the person's own data, each
+  with a next step drafted for them; nothing is sent or changed until they press it. A day of the last week with a
+  check-in and no check-out (a correction drafted with the last camera sighting, else the shift's end; Send goes to
+  the approver as any correction); yearly leave that will lapse (last 45 days of the year, more than carries over)
+  and comp-off expiring within 30 days; an ID document expiring within 60 days; a payslip made final in the last 30
+  days (Explain It asks the assistant when it is on for them and pay questions are allowed for the company). Not
+  Now hides a card (a new day or month makes a new one). In the app only, no WhatsApp.
+- **Tests.** `test_my_cards_61.py` (4).
+
+**§59-§61 test round (2026-12-23).** Unit: the 22 new tests pass; the full suite 2753 passed, 4 old AI tests failed
+on stubs without the new `user` / `entity` argument (stubs fixed, the 87 AI tests pass). Frontend: build, i18n,
+contrast and app map clean. Browser (hrms-runs, one worker): `close_month_59`, `company_ai_60`, `my_cards_61`, 13
+desktop tests; the first run found that "and N more" never showed under Ready and Still Blocked (a text compared
+with 0), fixed; one AI Insights test hit a stalled stack (its calls never answered), passed on the rerun. Chrome on
+5195: Close Month tab (checks, payroll counts, 13 ready, Sign Off), AI Insights for the HR Head, no console errors;
+the For You cards come from 5195's data (a leave lapse card, two missing check-outs). On 5195 (rollback tags
+`hr-*:before-59`, frontend `hr-frontend:before-59b`); 5215 without the "and N more" fix until Codex's round ends.
+Not on 5185.
+

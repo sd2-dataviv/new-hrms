@@ -70,7 +70,7 @@
     {"path":"/team-efficiency","label":"Team Efficiency","manage":"Insights","permission":"team.read","area":"reports","modules":["insights"]},
     {"path":"/attrition","label":"Attrition","manage":"Insights","permission":"analytics.org.read","area":"reports","modules":["insights"]},
     {"path":"/salary-benchmarks","label":"Salary Benchmarks","manage":"Insights","permission":"payroll.compute","area":"payroll","modules":["payroll","insights"]},
-    {"path":"/ai-insights","label":"AI Insights","manage":"Insights","permission":"audit.read","area":"reports","modules":["ai"]},
+    {"path":"/ai-insights","label":"AI Insights","manage":"Insights","permission":"ai.insights","area":"reports","modules":["ai"]},
     {"path":"/agents","label":"AI Agents","manage":"Insights","permission":"audit.read","area":"reports","modules":["ai"]},
     {"path":"/setup-checklist","label":"Company Setup","manage":"Settings","permission":"shift.manage","area":"organisation"},
     {"path":"/organisation","label":"Organisation","manage":"Settings","permission":"shift.manage","area":"organisation"},

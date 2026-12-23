@@ -586,6 +586,19 @@ def _ai_traces_job():
         db.close()
 
 
+def _ai_actions_job():
+    """60, hourly: AI change cards nobody decided in time are closed and their askers told."""
+    from app.core.database import SessionLocal
+    from app.services import ai_chat
+    db = SessionLocal()
+    try:
+        r = ai_chat.expire_actions(db)
+        if r["expired"] or r["cleared"]:
+            print(f"[SCHEDULER] AI change cards: {r}")
+    finally:
+        db.close()
+
+
 def _held_files_job():
     """A6: files held while the malware scanner was down are checked now (released, or deleted if infected)."""
     from app.services import filestore
@@ -814,6 +827,7 @@ def _add_jobs() -> None:
                                  timezone="Asia/Kolkata"),
              max_instances=1, coalesce=True)
     _add(_held_files_job, "held_files_scan", trigger="interval", minutes=5, max_instances=1, coalesce=True)  # 49 A6
+    _add(_ai_actions_job, "ai_change_cards", trigger="interval", minutes=60, max_instances=1, coalesce=True)  # 60
     _add(_exits_job, "exits", trigger="interval", minutes=15, max_instances=1, coalesce=True)          # Phase 13
     _add(_payouts_job, "payouts_poll", trigger="interval", minutes=10, max_instances=1, coalesce=True)  # 26 A
     _add(_dues_job, "statutory_dues", trigger=CronTrigger(hour=7, minute=15, timezone="Asia/Kolkata"))  # 26 B

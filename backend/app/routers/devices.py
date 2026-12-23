@@ -499,6 +499,12 @@ def update_camera(camera_id: int, payload: CameraUpdate, request: Request, db: S
                 pass
         made = _model(face_model.add_camera, db, c.name, url, server=server)
         c.url_enc, c.model_camera_id = secretbox.seal(url), str(made.get("id") or "")
+    elif c.is_active and c.state == "missing" and data.get("is_active") is not False and c.url_enc:
+        url, server = secretbox.open_(c.url_enc), _server(db, c.server_id)     # Save adds it again (its help text)
+        if url:
+            made = (server is not None and _on_model_already(db, server, url)) or \
+                _model(face_model.add_camera, db, c.name, url, server=server)
+            c.model_camera_id, c.state, c.last_error = str(made.get("id") or ""), "connecting", None
     if data.get("is_active") is False and c.is_active:
         if c.model_camera_id:
             try:

@@ -76,6 +76,7 @@ SWITCHES: dict[str, str] = {
     "sens_bank": "See bank details",
     "sens_tax": "See tax ids (PAN, UAN, ESIC, PF)",
     "sens_personal": "See personal details (date of birth, address, phone, ID numbers)",
+    "ai_insights": "See AI Insights (people's AI questions and answers)",
 }
 
 # money leaves the company: needs the approve switch (and Change on the area)
@@ -135,7 +136,7 @@ _SENS = ("sens_pay", "sens_bank", "sens_tax", "sens_personal")
 # the built-in sub-roles (17 C), as areas + switches, to copy into a new role
 TEMPLATES: dict[str, dict] = {
     "full": {"areas": {k: "change" for k in _ALL},
-             "switches": {"approve": True, "download": True, **{k: True for k in _SENS}}},
+             "switches": {"approve": True, "download": True, "ai_insights": True, **{k: True for k in _SENS}}},
     "assistant": {"areas": {**{k: "change" for k in _ALL if k not in ("payroll", "compliance", "privacy",
                                                                       "relations")},
                             "privacy": "view"},

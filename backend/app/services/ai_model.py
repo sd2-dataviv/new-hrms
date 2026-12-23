@@ -51,9 +51,14 @@ def _get(db: Session, key: str) -> str:
     return (row.value or "").strip() if row else ""
 
 
-def get_config(db: Session) -> dict:
+def get_config(db: Session, entity=None) -> dict:
     """{"url", "api_key", "model"}: saved values first, then .env; model "" = auto. The .env key goes
-    only to the .env address (2026-12-08 sweep: never to an address HR typed)."""
+    only to the .env address (2026-12-08 sweep: never to an address HR typed). 60: a company with its own
+    AI server (System Console -> Companies) uses that one."""
+    from app.services import ai_policy
+    own = ai_policy.server_of(entity)
+    if own is not None:
+        return {**own, "env_model": ""}
     env_url = (settings.OLLAMA_URL or "").strip().rstrip("/")
     url = (_get(db, URL_KEY) or env_url).strip().rstrip("/")
     return {
@@ -153,12 +158,12 @@ class Choice:
     source: str = "auto"        # "chosen" (AI settings) / "env" (OLLAMA_MODEL) / "auto"
 
 
-def choose(db: Session, force: bool = False) -> Choice:
+def choose(db: Session, force: bool = False, entity=None) -> Choice:
     from app.services import cloud_plan
     off = cloud_plan.check_ai(db)                 # 34 D: the cloud plan may turn the AI off
     if off:
         raise AIUnavailable(off)
-    cfg = get_config(db)
+    cfg = get_config(db, entity)
     models = list_models(cfg["url"], cfg["api_key"], force)
     usable = [m for m in models if m["usable"]]
     if not usable:

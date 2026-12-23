@@ -426,7 +426,7 @@ def test_decision_route(db, hr, monkeypatch):  # noqa: F811
     _, evs = propose(db, hr)
     monkeypatch.setattr(toolbox, "McpToolbox", lambda token: FakeBox())
     from app.services import ai_model
-    monkeypatch.setattr(agent, "_model", lambda db_, llm: (ScriptedModel([{"text": "nahi banaya"}]), {"model": "m"}))
+    monkeypatch.setattr(agent, "_model", lambda db_, llm, user=None: (ScriptedModel([{"text": "nahi banaya"}]), {"model": "m"}))
     c = app_for(db, hr)
     assert c.post(f"/api/llm/actions/{evs[0]['id']}/maybe").status_code == 404
     r = c.post(f"/api/llm/actions/{evs[0]['id']}/decline")

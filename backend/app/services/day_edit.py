@@ -48,8 +48,9 @@ def _at(day: date, value) -> datetime | None:
     return datetime.combine(day, t.replace(second=0, microsecond=0))
 
 
-def resolve_times(db: Session, employee_id: int, day: date, login, lunch, logout):
-    """The three punches as datetimes on the shift day, validated."""
+def resolve_times(db: Session, employee_id: int, day: date, login, lunch, logout, paid_ok: bool = False):
+    """The three punches as datetimes on the shift day, validated. paid_ok: a month already paid may change (59 B:
+    a correction; its pay difference goes into the next month as attendance arrears)."""
     login, lunch, logout = (_at(day, v) for v in (login, lunch, logout))
     policy = policy_for(db, employee_id, day)
     if policy.is_night:
@@ -63,11 +64,11 @@ def resolve_times(db: Session, employee_id: int, day: date, login, lunch, logout
         raise DayEditError("Lunch must be between check-in and check-out")
     employee = db.query(Employee).filter(Employee.id == employee_id).first()
     if employee is not None:
-        check_day(db, employee, day, login, lunch, logout)
+        check_day(db, employee, day, login, lunch, logout, paid_ok)
     return login, lunch, logout, policy
 
 
-def check_day(db: Session, employee: Employee, day: date, login, lunch, logout) -> None:
+def check_day(db: Session, employee: Employee, day: date, login, lunch, logout, paid_ok: bool = False) -> None:
     """The rules Log Attendance applies (routers/attendance.py), for a day set by hand."""
     from app.models.leave import LeaveRequest
     from app.services import timesheet_service
@@ -82,7 +83,8 @@ def check_day(db: Session, employee: Employee, day: date, login, lunch, logout) 
             raise DayEditError(f"The {TIME_LABEL[key]} time ({t:%H:%M}) hasn't happened yet")
     if login and logout and logout - login > timedelta(hours=24):
         raise DayEditError("A day can't be longer than 24 hours")
-    timesheet_service.ensure_payroll_open(db, employee.id, day)
+    if not paid_ok:
+        timesheet_service.ensure_payroll_open(db, employee.id, day)
     if login or logout:
         leave = (db.query(LeaveRequest)
                  .filter(LeaveRequest.employee_id == employee.id, LeaveRequest.status == "approved",
@@ -100,10 +102,11 @@ def current_times(db: Session, employee_id: int, day: date) -> dict:
     return {k: hhmm(getattr(log, k)) if log else None for k in TIME_KEYS}
 
 
-def apply_day_times(db: Session, employee: Employee, day: date, login, lunch, logout) -> tuple[AttendanceLog, dict]:
+def apply_day_times(db: Session, employee: Employee, day: date, login, lunch, logout,
+                    paid_ok: bool = False) -> tuple[AttendanceLog, dict]:
     """Set the day's punches exactly as given. Returns (log, times before).
     Commits. Raises DayEditError for an invalid day."""
-    login, lunch, logout, policy = resolve_times(db, employee.id, day, login, lunch, logout)
+    login, lunch, logout, policy = resolve_times(db, employee.id, day, login, lunch, logout, paid_ok)
     log = (db.query(AttendanceLog)
            .filter(AttendanceLog.employee_id == employee.id, AttendanceLog.date == day).first())
     before = {k: hhmm(getattr(log, k)) if log else None for k in TIME_KEYS}

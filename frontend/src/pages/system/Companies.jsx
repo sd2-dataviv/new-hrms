@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import {
-  Building2, Factory, Laptop, LayoutGrid, Loader2, Pencil, Plus, Power, Scale, Store, HardHat, SlidersHorizontal, ArrowRight,
+  Building2, Factory, Laptop, LayoutGrid, Loader2, Pencil, Plus, Power, Scale, Store, HardHat, SlidersHorizontal, ArrowRight, PlugZap,
 } from 'lucide-react'
 import sys from '../../services/systemApi'
 import { navItems } from '../../components/Sidebar'
@@ -17,6 +17,7 @@ import {
   Field, IconBtn, LIMITS, LIMIT_TONE, NAME, OffConfirm, SkeletonRows, Status, SysModal, kindLabel, limitState, msg, presetLabel, split,
   useCompanies, useKinds, useProfileCatalog,
 } from '../../components/system/sysCommon'
+import { SecretInput, TestResult } from './SettingsParts'
 
 export const KIND_ICON = { factory: Factory, office: Building2, it: Laptop, firm: Scale, retail: Store, construction: HardHat, all: LayoutGrid }
 
@@ -143,6 +144,114 @@ function LimitFields({ usage, values, onChange, errors }) {
   )
 }
 
+const trimUrl = (u) => (u || '').trim().replace(/\/+$/, '')
+
+// 60 B: only what changed; a new address sends the model again (the server starts a new server's settings afresh)
+function aiChanges(ai0, ai) {
+  if (!ai0) return {}
+  const srv = ai0.server
+  const body = {}
+  if (ai.changes !== ai0.changes) body.changes = ai.changes
+  if (ai.pay !== ai0.pay) body.pay = ai.pay
+  const url = trimUrl(ai.url)
+  const newUrl = url !== (srv?.url || '')
+  if (newUrl) body.url = url
+  if (url) {
+    if (ai.key) body.api_key = ai.key
+    else if (ai.clearKey && !newUrl) body.api_key = ''
+    if (newUrl || ai.model.trim() !== (srv?.model || '')) body.model = ai.model.trim()
+  }
+  return body
+}
+
+// The AI save's errors under its fields: 422 by field, a 400 about the address or the model under that field
+function aiErrors(e, fallback) {
+  const x = split(e, ['url', 'api_key', 'model', 'changes', 'pay'], fallback)
+  const fields = Object.fromEntries(Object.entries(x.fields).map(([k, v]) => [`ai_${k}`, v]))
+  const d = e?.response?.status === 400 ? msg(e, '') : ''
+  if (!Object.keys(fields).length && d) {
+    if (/address/i.test(d)) fields.ai_url = d
+    else if (/model/i.test(d)) fields.ai_model = d
+  }
+  return { fields, text: Object.keys(fields).length ? '' : x.text }
+}
+
+const AI_SWITCHES = [
+  { key: 'changes', label: 'Allow Changes', text: "The assistant may offer changes; each still waits for the person's Approve. Off: it only reads." },
+  { key: 'pay', label: 'Pay Questions', text: "Salary, payslips, tax, advances, claims and payroll. Off: the assistant doesn't answer about pay." },
+]
+
+// 60 B: what the company's assistant may do, and its own AI server (blank: the one in Settings); Check tests what is saved
+function AiFields({ company, values, set, errors, changed }) {
+  const srv = company.ai.server
+  const url = trimUrl(values.url)
+  const newUrl = url !== (srv?.url || '')
+  const [test, setTest] = useState(null)
+  const where = (own) => (own ? "the company's own AI server" : 'the central AI server in Settings')
+  const check = useMutation({
+    mutationFn: () => sys.post(`/api/system/companies/${company.id}/ai/test`).then((r) => r.data),
+    onSuccess: (r) => setTest({ ok: r.ok, text: r.ok ? `Answers with ${r.model}${r.auto ? ' (Auto)' : ''}, on ${where(r.own)}.` : `${r.error || 'Not answering'} (${where(r.own)})` }),
+    onError: (e) => setTest({ ok: false, text: msg(e, 'Could not check the AI server') }),
+  })
+  return (
+    <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3" data-testid="sys-co-ai">
+      <legend className="px-1 text-xs font-semibold text-slate-600">AI Assistant</legend>
+      <p className="text-xs text-slate-500">Whether the assistant is on, and for whom, comes from the company's setup.</p>
+      <ul className="divide-y divide-slate-100">
+        {AI_SWITCHES.map(({ key, label, text }) => (
+          <li key={key} className="flex items-center gap-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p id={`co-ai-${key}`} className="text-sm font-medium text-slate-900">{label}</p>
+              <p id={`co-ai-${key}-text`} className="text-xs text-slate-500">{text}</p>
+            </div>
+            <Switch on={values[key]} labelledBy={`co-ai-${key}`} describedBy={`co-ai-${key}-text`} onClick={() => set(key, !values[key])} testid={`sys-co-ai-${key}`} />
+          </li>
+        ))}
+      </ul>
+      <div className="space-y-3 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium text-slate-900">Own AI Server <span className="font-normal text-slate-500">(Optional)</span></h3>
+          <span className="chip bg-slate-100 text-slate-700" data-testid="sys-co-ai-source">{srv ? 'Own Server' : 'Central Server'}</span>
+        </div>
+        <Field id="co-ai-url" label="Address" err={errors.ai_url} hint="Leave the address blank to use the AI server in Settings.">
+          <input id="co-ai-url" className="input min-h-11 font-mono text-xs sm:min-h-0" dir="ltr" inputMode="url" autoComplete="off" spellCheck={false} maxLength={300}
+            value={values.url} onChange={(e) => set('url', e.target.value)} placeholder="https://ollama.example.com" data-testid="sys-co-ai-url" {...invalidProps('co-ai-url', errors.ai_url)} />
+        </Field>
+        {srv && (url ? (
+          <button type="button" className="min-h-11 text-xs font-medium text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:min-h-0"
+            onClick={() => set('url', '')} data-testid="sys-co-ai-central">Use the Central Server</button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="sys-co-ai-going-central">
+            <span className="min-w-0 flex-1">When you save, the company goes back to the central AI server; its own key and model are removed.</span>
+            <button type="button" className="min-h-11 font-medium underline sm:min-h-0" onClick={() => set('url', srv.url)}>Keep the Own Server</button>
+          </div>
+        ))}
+        {url && (
+          <div className="grid gap-3 md:grid-cols-2">
+            <SecretInput id="co-ai-key" label="API Key" saved={!!srv?.api_key_set && !newUrl} hint={srv?.api_key_hint} value={values.key} testid="sys-co-ai-key"
+              onChange={(v) => set('key', v)} err={errors.ai_api_key} keepText="Blank keeps the saved key"
+              clearing={values.clearKey} onClear={() => { set('clearKey', !values.clearKey); set('key', '') }} />
+            <Field id="co-ai-model" label="Model" err={errors.ai_model} hint="Blank: Auto, the largest model on that server that can chat and use tools.">
+              <input id="co-ai-model" className="input min-h-11 font-mono text-xs sm:min-h-0" dir="ltr" autoComplete="off" spellCheck={false} maxLength={200}
+                value={values.model} onChange={(e) => set('model', e.target.value)} placeholder="Auto" data-testid="sys-co-ai-model" {...invalidProps('co-ai-model', errors.ai_model)} />
+            </Field>
+          </div>
+        )}
+        {url && newUrl && srv?.api_key_set && !values.key && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="sys-co-ai-key-dropped">A new address clears the saved key: type the key again if that server needs one.</p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => check.mutate()} disabled={check.isPending} data-testid="sys-co-ai-check">
+          {check.isPending ? <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <PlugZap size={15} aria-hidden="true" />} {check.isPending ? 'Checking…' : 'Check'}
+        </button>
+        <TestResult r={test} testid="sys-co-ai-test" />
+      </div>
+      {changed && <p className="text-xs text-slate-500" data-testid="sys-co-ai-check-saved">Check tests the saved settings: save first to check your changes.</p>}
+    </fieldset>
+  )
+}
+
 function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
   const qc = useQueryClient()
   const edit = !!initial
@@ -174,6 +283,13 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
   const setLimit = (k, v) => { setLim((x) => ({ ...x, [k]: v })); setDirty(true); setErrors((x) => ({ ...x, [k]: '' })) }
   const limitBody = Object.fromEntries(LIMITS.map(({ key }) => [key, limitNum(lim[key])]))
   const limitsChanged = !!usage && LIMITS.some(({ key }) => limitBody[key] !== (usage[key]?.limit ?? null))
+  const ai0 = edit ? initial.ai || null : null
+  const [ai, setAi] = useState(() => ({
+    changes: ai0?.changes ?? true, pay: ai0?.pay ?? true, url: ai0?.server?.url || '', key: '', clearKey: false, model: ai0?.server?.model || '',
+  }))
+  const setAiField = (k, v) => { setAi((x) => ({ ...x, [k]: v })); setDirty(true); setErrors((x) => ({ ...x, [`ai_${k === 'key' || k === 'clearKey' ? 'api_key' : k}`]: '' })) }
+  const aiBody = aiChanges(ai0, ai)
+  const aiChanged = Object.keys(aiBody).length > 0
   const save = useMutation({
     mutationFn: async () => {
       const registration = Object.fromEntries(f.registration.split('\n').map((l) => l.split(':'))
@@ -184,8 +300,9 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
         ...body, pay_mode: f.pay_mode, go_live: f.go_live || null, needs_check_pay: f.needs_check_pay,
         ...(legacy && kd ? { kind: f.kind, modules_off: f.modules_off } : {}),
       })
-      if (!limitsChanged) return r
-      return sys.put(`/api/system/companies/${initial.id}/limits`, limitBody).catch((err) => { err.limitsOnly = true; throw err })
+      if (limitsChanged) await sys.put(`/api/system/companies/${initial.id}/limits`, limitBody).catch((err) => { err.limitsOnly = true; throw err })
+      if (aiChanged) await sys.put(`/api/system/companies/${initial.id}/ai`, aiBody).catch((err) => { err.aiOnly = true; throw err })
+      return r
     },
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['sys'] })
@@ -194,11 +311,13 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
       onCreated(r.data)
     },
     onError: (e) => {
-      // the details went through and only the limits did not: say so, and show the saved details
-      if (e.limitsOnly) qc.invalidateQueries({ queryKey: ['sys'] })
-      const fallback = e.limitsOnly ? 'The other details are saved, but not the limits' : 'Could not save the company'
-      const x = split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration', 'kind', 'modules_off', 'pay_mode', ...LIMITS.map((l) => l.key)], fallback)
-      setErrors(x.fields); setFormErr(e.limitsOnly ? `${fallback}.${x.text && x.text !== fallback ? ` ${x.text}` : ''}` : x.text)
+      // the details went through and only the limits (or the AI) did not: say so, and show the saved details
+      const part = e.limitsOnly ? 'the limits' : e.aiOnly ? 'the AI Assistant settings' : ''
+      if (part) qc.invalidateQueries({ queryKey: ['sys'] })
+      const fallback = part ? `The other details are saved, but not ${part}` : 'Could not save the company'
+      const x = e.aiOnly ? aiErrors(e, fallback)
+        : split(e, ['name', 'legal_name', 'country', 'address', 'weekend_days', 'registration', 'kind', 'modules_off', 'pay_mode', ...LIMITS.map((l) => l.key)], fallback)
+      setErrors(x.fields); setFormErr(part ? `${fallback}.${x.text && x.text !== fallback ? ` ${x.text}` : ''}` : x.text)
       toast.error(msg(e, fallback)); focusFirstError()
     },
   })
@@ -207,6 +326,8 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
     const errs = checkForm(f, { name: NAME, legal_name: { max: 200 }, address: { max: 500 } })
     if (legacy && kd && !f.kind) errs.kind = 'Choose what kind of company this is'
     if (weekend.length > 3) errs.weekend_days = 'Up to 3 weekend days'
+    const aiUrl = trimUrl(ai.url)
+    if (ai0 && aiUrl && !/^https?:\/\/\S+$/i.test(aiUrl)) errs.ai_url = 'The address must start with http:// or https://'
     if (usage) {
       for (const { key, max } of LIMITS) {
         const v = lim[key].trim()
@@ -274,6 +395,7 @@ function CompanyForm({ initial, countries, onClose, onCreated, onSetup }) {
         </Field>
         {edit && <OfficeSettings form={f} set={set} idPrefix="sys-co" />}
         {usage && <LimitFields usage={usage} values={lim} onChange={setLimit} errors={errors} />}
+        {ai0 && <AiFields company={initial} values={ai} set={setAiField} errors={errors} changed={aiChanged} />}
         <FieldError id="co-pay-error" text={errors.pay_mode} />
         <FormError text={formErr} testid="sys-co-error" />
         <div className="flex flex-wrap justify-end gap-2">

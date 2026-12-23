@@ -12,6 +12,7 @@ import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import EmptyState from '../components/EmptyState'
 import MessageConsent from '../components/MessageConsent'
+import MyCards from '../components/MyCards'                 // 61
 import { MyProbation } from '../components/ProbationCard'
 import { PerformanceCard } from '../components/PastRatings'   // Phase 15 B
 import MyRankCard from '../components/MyRankCard'             // 43 C
@@ -177,6 +178,7 @@ export default function MyDashboard() {
           {employee.reporting_manager && <> · {t('dash.reports_to', { name: employee.reporting_manager })}</>}
         </p>
       </div>
+      <MyCards />
       <VaultNudges />
       <MyProbation />
       <PerformanceCard />

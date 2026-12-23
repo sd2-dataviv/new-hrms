@@ -87,8 +87,21 @@ export default function AiProvider({ children }) {
   }, [pathname])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const now = useRef(null)
-  now.current = { open, canAsk, mode }
+  now.current = { open, canAsk, mode, asked }
   const { fresh, setNotice, id: chatId, inputRef, born } = chat
+  // 61: a page's card asks a question: a new chat in the panel, sent once the chat is empty
+  const [question, setQuestion] = useState(null)
+  const ask = useCallback((q) => {
+    if (!now.current.canAsk || !q) return
+    fresh()
+    setWanted(true)
+    setQuestion(q)
+  }, [fresh])
+  useEffect(() => {
+    if (!question || chat.loading || chat.messages.length) return
+    setQuestion(null)
+    chat.send(question, { page: now.current.asked })
+  }, [question, chat.loading, chat.messages.length])   // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = useCallback(() => setWanted((w) => !w), [])
   const close = useCallback((refocus = true) => {
     setWanted(false)
@@ -128,8 +141,8 @@ export default function AiProvider({ children }) {
 
   const panel = useMemo(() => ({
     access, open, mode, canAsk, page, pathname, record, who, usesPage, asked,
-    toggle, close, newChat, openFull, dropPage, keepPage, askBtn, panelEl,
-  }), [access, open, mode, canAsk, page, pathname, record, who, usesPage, asked, toggle, close, newChat, openFull, dropPage, keepPage])
+    toggle, close, newChat, openFull, dropPage, keepPage, ask, askBtn, panelEl,
+  }), [access, open, mode, canAsk, page, pathname, record, who, usesPage, asked, toggle, close, newChat, openFull, dropPage, keepPage, ask])
 
   return (
     <RecordCtx.Provider value={setRecord}>

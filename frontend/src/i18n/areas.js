@@ -39,4 +39,6 @@ export default [
   'people',
   'feed',
   'myexit',
+  'timesheets',
+  'mycards',
 ]

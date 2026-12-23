@@ -175,8 +175,9 @@ def test_model(db: Session = Depends(get_db), _: Employee = Depends(require_admi
 def current_model(db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     chat = {"features": ai_chat.features(db), "attach": ai_chat.limits(), "allowed": ai_chat.allowed(db, user)}
     hr = ai_chat.is_hr(user)            # plan G: everyone's top bar asks this; the server's address stays with HR
+    from app.services import org_scope
     try:
-        choice = ai_model.choose(db)
+        choice = ai_model.choose(db, entity=org_scope.entity_of(db, user))      # 60: the company's own server
     except ai_model.AIUnavailable as err:
         return {"available": False, **({"error": str(err)} if hr else {}), **chat}
     return {"available": True, **({"model": choice.model, "auto": choice.auto} if hr else {}), **chat}

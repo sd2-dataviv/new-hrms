@@ -449,7 +449,7 @@ def app_for(db, user):  # noqa: F811
 
 
 def test_chat_routes(db, hr, worker, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(agent, "_model", lambda db_, llm: (ScriptedModel([{"text": "Theek hai."}]), {"model": "m"}))
+    monkeypatch.setattr(agent, "_model", lambda db_, llm, user=None: (ScriptedModel([{"text": "Theek hai."}]), {"model": "m"}))
     from app.ai import toolbox
     monkeypatch.setattr(toolbox, "McpToolbox", lambda token: FakeBox())
     c, other = app_for(db, hr), app_for(db, worker)
@@ -483,7 +483,7 @@ def test_chat_routes(db, hr, worker, monkeypatch):  # noqa: F811
 
 def test_the_page_is_told_what_is_switched_on(db, hr, monkeypatch):  # noqa: F811
     from app.services import ai_model
-    monkeypatch.setattr(ai_model, "choose", lambda db_, force=False: (_ for _ in ()).throw(ai_model.AIUnavailable("down")))
+    monkeypatch.setattr(ai_model, "choose", lambda db_, force=False, entity=None: (_ for _ in ()).throw(ai_model.AIUnavailable("down")))
     c = app_for(db, hr)
     got = c.get("/api/ai/model").json()
     assert got["available"] is False and got["allowed"] is True

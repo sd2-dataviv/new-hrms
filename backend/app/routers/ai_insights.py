@@ -1,5 +1,7 @@
 """AI-4 (2026-11-26): AI Insights for HR (how the assistant is doing, each question's steps) and the
-evaluation cases HR adds from a 👎. The questions are people's words: only HR sees them; opening one is audited."""
+evaluation cases HR adds from a 👎. The questions are people's words: only HR with ai.insights sees them (60: full
+HR, or a custom role with its AI Insights switch; HR over some companies sees only their people); opening one is
+audited."""
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -7,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.ai import tracing
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.permissions import AI_INSIGHTS, permissions_for_user
 from app.models.ai_trace import AiEvalCase
 from app.models.employee import Employee
 from app.services.audit_service import log_action
@@ -15,8 +18,8 @@ router = APIRouter(prefix="/ai", tags=["AI insights"])
 
 
 def _hr(user: Employee = Depends(get_current_user)) -> Employee:
-    if user.role != "admin":
-        raise HTTPException(status_code=403, detail="Only HR can see AI Insights")
+    if AI_INSIGHTS not in permissions_for_user(user):
+        raise HTTPException(status_code=403, detail="Only HR with AI Insights access can see this. Ask your HR Head.")
     return user
 
 

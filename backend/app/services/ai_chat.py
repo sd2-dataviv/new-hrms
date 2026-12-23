@@ -8,6 +8,8 @@ and answer as a trace under AI Insights, AI-4; a file's text is never in a trace
   decide(db, user, action_id, approve, token) the same after Approve / Decline on a change card
   listing / detail / rename / delete          the person's chats
   purge(db)                                   chats nobody went on with for AI_CHAT_DAYS, files never sent
+  expire_actions(db)                          60, hourly: a change card nobody decided in time is closed and its
+                                              asker told once; after KEEP_ACTION_DAYS a card keeps no conversation
 """
 from __future__ import annotations
 
@@ -366,6 +368,34 @@ def _trim(db: Session, employee_id: int) -> None:
     extra = (db.query(AiConversation.id).filter(AiConversation.employee_id == employee_id)
              .order_by(AiConversation.updated_at.desc(), AiConversation.id).offset(settings.AI_CHAT_MAX).all())
     _drop(db, [i for (i,) in extra])
+
+
+KEEP_ACTION_DAYS = 7
+
+
+def expire_actions(db: Session, now: datetime | None = None) -> dict:
+    from app.services.notification_service import notify
+    now = now or datetime.utcnow()
+    lapsed = (db.query(AiPendingAction).filter(AiPendingAction.status == "pending", AiPendingAction.expires_at < now)
+              .all())
+    for a in lapsed:
+        a.status, a.decided_at = "expired", now
+        try:
+            title = (json.loads(a.summary or "{}") or {}).get("title") or a.tool
+        except ValueError:
+            title = a.tool
+        notify(db, a.employee_id, title="AI Request Not Done",
+               message=f'The assistant asked for your Approve to "{title}" and nobody answered within '
+                       f"{settings.AI_APPROVAL_MINUTES} minutes, so nothing was changed. Ask again if it is still needed.",
+               category="general", commit=False)
+    old = (db.query(AiPendingAction).filter(AiPendingAction.status != "pending",
+                                            AiPendingAction.created_at < now - timedelta(days=KEEP_ACTION_DAYS)).all())
+    cleared = 0
+    for a in old:
+        if a.state:
+            a.state, cleared = {}, cleared + 1
+    db.commit()
+    return {"expired": len(lapsed), "cleared": cleared}
 
 
 def purge(db: Session) -> dict:

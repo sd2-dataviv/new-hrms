@@ -10,6 +10,7 @@ system_user_id.
   /api/system/overview               55: the install's health and each company's state (counts only)
   /api/system/companies              legal entities
   /api/system/companies/{id}/limits 56 C2: employees, sites, HR accounts (blank = no limit)
+  /api/system/companies/{id}/ai     60: the company's AI policy (changes, pay) and its own AI server (+ /test)
   /api/system/company-kinds          50 E: kinds of company and the modules each switches off
   /api/system/factories              sites under a company
   /api/system/admins                 HR Heads: one or more companies, or Group (all)
@@ -39,7 +40,8 @@ from app.models.system_user import SystemUser
 from app.core.versioning import version_of
 from app.routers.locations import PunchFields
 from app.routers.org import COUNTRIES, EntityIn, EntityUpdate, change_entity, make_entity
-from app.services import company_kind, company_limits, company_profile, office_mode, password_links, system_root
+from app.services import (ai_policy, company_kind, company_limits, company_profile, office_mode, password_links,
+                          system_root)
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/system", tags=["System root"])
@@ -176,7 +178,8 @@ def _company_view(db: Session, e: LegalEntity) -> dict:
             "factories": factories, "admins": admins,
             "setup_done": (e.rules or {}).get("setup_done"),                        # 53
             "profile_preset": ((e.rules or {}).get("profile") or {}).get("preset"),
-            "limits": company_limits.usage(db, e)}                                   # 56 C2
+            "limits": company_limits.usage(db, e),                                   # 56 C2
+            "ai": ai_policy.view(e)}                                                 # 60
 
 
 @router.get("/overview")
@@ -295,6 +298,59 @@ def root_company_limits(company_id: int, payload: LimitsIn, request: Request, db
         _audit(db, root, "company_limits_changed", {"company": e.name, "before": before, "after": after},
                request, "legal_entity", e.id)
     return _company_view(db, e)
+
+
+class CompanyAiIn(BaseModel):
+    changes: Optional[bool] = None                                 # the assistant may offer changes
+    pay: Optional[bool] = None                                     # it may answer about pay
+    url: Optional[str] = Field(None, max_length=300)               # "" = the central server
+    api_key: Optional[str] = Field(None, max_length=300)           # omit to keep; "" = none
+    model: Optional[str] = Field(None, max_length=200)             # "" = Auto
+
+
+def _company(db: Session, company_id: int) -> LegalEntity:
+    e = db.get(LegalEntity, company_id)
+    if e is None:
+        raise HTTPException(404, "Company not found")
+    return e
+
+
+@router.put("/companies/{company_id}/ai")
+def root_company_ai(company_id: int, payload: CompanyAiIn, request: Request, db: Session = Depends(get_db),
+                    root: SystemUser = Depends(Root)):
+    """60: each company's AI policy and own AI server; the model, when given, must be one the server can use."""
+    from app.services import ai_model
+    e = _company(db, company_id)
+    url = payload.url.strip().rstrip("/") if payload.url is not None else None
+    if url and not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "The AI server address must start with http:// or https://")
+    if payload.model and (url or ai_policy.server_of(e)):
+        old = ai_policy.server_of(e) or {}
+        target = url or old.get("url")
+        key = payload.api_key if payload.api_key is not None else (old.get("api_key", "") if target == old.get("url") else "")
+        try:
+            found = next((m for m in ai_model.list_models(target, key or "", force=True) if m["name"] == payload.model), None)
+        except ai_model.AIUnavailable as err:
+            raise HTTPException(400, str(err))
+        if found is None or not found["usable"]:
+            raise HTTPException(400, f"{payload.model} is not a model on that server that can chat with tools")
+    changes = ai_policy.save(e, payload.changes, payload.pay, url, payload.api_key, payload.model)
+    db.commit()
+    if changes:
+        _audit(db, root, "company_ai_changed", {"company": e.name, **changes}, request, "legal_entity", e.id)
+    return _company_view(db, e)
+
+
+@router.post("/companies/{company_id}/ai/test")
+def root_company_ai_test(company_id: int, db: Session = Depends(get_db), _: SystemUser = Depends(Root)):
+    """Does this company's AI server (or the central one) answer, and with which model."""
+    from app.services import ai_model
+    e = _company(db, company_id)
+    try:
+        choice = ai_model.choose(db, force=True, entity=e)
+    except ai_model.AIUnavailable as err:
+        return {"ok": False, "error": str(err), "own": ai_policy.server_of(e) is not None}
+    return {"ok": True, "model": choice.model, "auto": choice.auto, "own": ai_policy.server_of(e) is not None}
 
 
 # ─────────────────────────────────────────────────────────────── factories

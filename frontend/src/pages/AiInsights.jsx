@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
-import { Activity, Bot, ClipboardCheck, Loader2, ThumbsDown, ThumbsUp, Trash2, Wrench, X, MessageSquare, Plug } from 'lucide-react'
+import { Activity, Bot, ClipboardCheck, Loader2, Lock, ThumbsDown, ThumbsUp, Trash2, Wrench, X, MessageSquare, Plug } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -124,8 +124,17 @@ export default function AiInsights() {
   const [only, setOnly] = useState('')
   const [open, setOpen] = useState(null)
   const s = useQuery({ queryKey: ['ai-insights', days], queryFn: () => api.get(`/api/ai/insights?days=${days}`).then((r) => r.data) })
-  const list = useQuery({ queryKey: ['ai-traces', days, only], queryFn: () => api.get(`/api/ai/traces?days=${days}${only ? `&only=${only}` : ''}`).then((r) => r.data) })
+  const list = useQuery({ queryKey: ['ai-traces', days, only], queryFn: () => api.get(`/api/ai/traces?days=${days}${only ? `&only=${only}` : ''}`).then((r) => r.data),
+    enabled: s.error?.response?.status !== 403 })
   if (s.isLoading) return <LoadingSpinner />
+  // 60 A: only HR with AI Insights access (full HR, or a role with its switch)
+  if (s.error?.response?.status === 403) {
+    return (
+      <div className="card" data-testid="ai-insights-denied">
+        <EmptyState icon={Lock} title="No Access to AI Insights" text={errorText(s.error, 'Only HR with AI Insights access can see this. Ask your HR Head.')} />
+      </div>
+    )
+  }
   if (s.isError) return <LoadError error={s.error} onRetry={s.refetch} retrying={s.isFetching} fallback="Could not load AI Insights" testId="ai-insights-error" />
   const d = s.data
   const asked = d.questions || 0

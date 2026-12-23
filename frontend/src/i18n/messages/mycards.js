@@ -1,0 +1,73 @@
+// 61 (47 E): the assistant's cards on a person's Home. The cards' own words come from the server (English).
+export default {
+  en: {
+    'mc.title': 'For You', 'mc.subtitle': 'Things that need you now. Nothing is sent until you choose.',
+    'mc.checkout': 'Check-Out Time', 'mc.reason': 'Reason', 'mc.reason_short': 'Write at least 5 characters',
+    'mc.time_needed': 'Choose the check-out time', 'mc.approver_note': 'Your approver decides. Change the time or reason if they are not right.',
+    'mc.send': 'Send to Approver', 'mc.sending': 'Sending…', 'mc.sent': 'Sent to your approver', 'mc.send_failed': 'Could not send the correction',
+    'mc.not_now': 'Not Now', 'mc.not_now_failed': 'Could not hide this card', 'mc.load_failed': 'Could not load your suggestions.', 'mc.retry': 'Try Again',
+  },
+  hi: {
+    'mc.title': 'आपके लिए', 'mc.subtitle': 'जिन कामों में अभी आपकी ज़रूरत है। आपके चुने बिना कुछ नहीं भेजा जाता।',
+    'mc.checkout': 'निकलने का समय', 'mc.reason': 'कारण', 'mc.reason_short': 'कम से कम 5 अक्षर लिखें',
+    'mc.time_needed': 'निकलने का समय चुनें', 'mc.approver_note': 'फ़ैसला आपके अप्रूवर करेंगे। समय या कारण सही न हो तो बदल दें।',
+    'mc.send': 'अप्रूवर को भेजें', 'mc.sending': 'भेज रहे हैं…', 'mc.sent': 'आपके अप्रूवर को भेज दिया', 'mc.send_failed': 'सुधार नहीं भेजा जा सका',
+    'mc.not_now': 'अभी नहीं', 'mc.not_now_failed': 'यह कार्ड छिपाया नहीं जा सका', 'mc.load_failed': 'आपके सुझाव लोड नहीं हो सके।', 'mc.retry': 'फिर कोशिश करें',
+  },
+  ar: {
+    'mc.title': 'لك', 'mc.subtitle': 'أمور تحتاجك الآن. لا يُرسَل شيء حتى تختار.',
+    'mc.checkout': 'وقت الانصراف', 'mc.reason': 'السبب', 'mc.reason_short': 'اكتب 5 أحرف على الأقل',
+    'mc.time_needed': 'اختر وقت الانصراف', 'mc.approver_note': 'القرار للمعتمِد. غيّر الوقت أو السبب إن لم يكونا صحيحين.',
+    'mc.send': 'أرسل إلى المعتمِد', 'mc.sending': 'جارٍ الإرسال…', 'mc.sent': 'أُرسل إلى المعتمِد', 'mc.send_failed': 'تعذّر إرسال التصحيح',
+    'mc.not_now': 'ليس الآن', 'mc.not_now_failed': 'تعذّر إخفاء هذه البطاقة', 'mc.load_failed': 'تعذّر تحميل اقتراحاتك.', 'mc.retry': 'حاول مرة أخرى',
+  },
+  mr: {
+    'mc.title': 'तुमच्यासाठी', 'mc.subtitle': 'ज्या गोष्टींसाठी आत्ता तुमची गरज आहे. तुम्ही निवडल्याशिवाय काहीही पाठवले जात नाही.',
+    'mc.checkout': 'बाहेर पडण्याची वेळ', 'mc.reason': 'कारण', 'mc.reason_short': 'किमान 5 अक्षरे लिहा',
+    'mc.time_needed': 'बाहेर पडण्याची वेळ निवडा', 'mc.approver_note': 'निर्णय तुमचे अप्रूव्हर घेतील. वेळ किंवा कारण चुकीचे असल्यास बदला.',
+    'mc.send': 'अप्रूव्हरकडे पाठवा', 'mc.sending': 'पाठवत आहे…', 'mc.sent': 'तुमच्या अप्रूव्हरकडे पाठवले', 'mc.send_failed': 'दुरुस्ती पाठवता आली नाही',
+    'mc.not_now': 'आत्ता नाही', 'mc.not_now_failed': 'हे कार्ड लपवता आले नाही', 'mc.load_failed': 'तुमच्या सूचना लोड होऊ शकल्या नाहीत.', 'mc.retry': 'पुन्हा प्रयत्न करा',
+  },
+  ta: {
+    'mc.title': 'உங்களுக்காக', 'mc.subtitle': 'இப்போது உங்கள் கவனம் தேவைப்படும் விஷயங்கள். நீங்கள் தேர்வு செய்யும் வரை எதுவும் அனுப்பப்படாது.',
+    'mc.checkout': 'வெளியேறும் நேரம்', 'mc.reason': 'காரணம்', 'mc.reason_short': 'குறைந்தது 5 எழுத்துகள் எழுதுங்கள்',
+    'mc.time_needed': 'வெளியேறும் நேரத்தைத் தேர்வு செய்யுங்கள்', 'mc.approver_note': 'உங்கள் ஒப்புதல் அளிப்பவர் முடிவு செய்வார். நேரம் அல்லது காரணம் சரியில்லை என்றால் மாற்றுங்கள்.',
+    'mc.send': 'ஒப்புதல் அளிப்பவருக்கு அனுப்பு', 'mc.sending': 'அனுப்புகிறது…', 'mc.sent': 'உங்கள் ஒப்புதல் அளிப்பவருக்கு அனுப்பப்பட்டது', 'mc.send_failed': 'திருத்தத்தை அனுப்ப முடியவில்லை',
+    'mc.not_now': 'இப்போது வேண்டாம்', 'mc.not_now_failed': 'இந்த அட்டையை மறைக்க முடியவில்லை', 'mc.load_failed': 'உங்கள் பரிந்துரைகளை ஏற்ற முடியவில்லை.', 'mc.retry': 'மீண்டும் முயற்சி செய்',
+  },
+  te: {
+    'mc.title': 'మీ కోసం', 'mc.subtitle': 'ఇప్పుడు మీ అవసరం ఉన్న విషయాలు. మీరు ఎంచుకునే వరకు ఏదీ పంపబడదు.',
+    'mc.checkout': 'బయటకు వెళ్లే సమయం', 'mc.reason': 'కారణం', 'mc.reason_short': 'కనీసం 5 అక్షరాలు రాయండి',
+    'mc.time_needed': 'బయటకు వెళ్లే సమయాన్ని ఎంచుకోండి', 'mc.approver_note': 'మీ ఆమోదకర్త నిర్ణయిస్తారు. సమయం లేదా కారణం సరిగా లేకపోతే మార్చండి.',
+    'mc.send': 'ఆమోదకర్తకు పంపండి', 'mc.sending': 'పంపుతోంది…', 'mc.sent': 'మీ ఆమోదకర్తకు పంపబడింది', 'mc.send_failed': 'సవరణను పంపలేకపోయాము',
+    'mc.not_now': 'ఇప్పుడు కాదు', 'mc.not_now_failed': 'ఈ కార్డును దాచలేకపోయాము', 'mc.load_failed': 'మీ సూచనలు లోడ్ కాలేదు.', 'mc.retry': 'మళ్లీ ప్రయత్నించండి',
+  },
+  kn: {
+    'mc.title': 'ನಿಮಗಾಗಿ', 'mc.subtitle': 'ಈಗ ನಿಮ್ಮ ಗಮನ ಬೇಕಾದ ವಿಷಯಗಳು. ನೀವು ಆಯ್ಕೆ ಮಾಡುವವರೆಗೆ ಏನನ್ನೂ ಕಳುಹಿಸುವುದಿಲ್ಲ.',
+    'mc.checkout': 'ಹೊರಡುವ ಸಮಯ', 'mc.reason': 'ಕಾರಣ', 'mc.reason_short': 'ಕನಿಷ್ಠ 5 ಅಕ್ಷರಗಳನ್ನು ಬರೆಯಿರಿ',
+    'mc.time_needed': 'ಹೊರಡುವ ಸಮಯವನ್ನು ಆಯ್ಕೆಮಾಡಿ', 'mc.approver_note': 'ನಿಮ್ಮ ಅನುಮೋದಕರು ನಿರ್ಧರಿಸುತ್ತಾರೆ. ಸಮಯ ಅಥವಾ ಕಾರಣ ಸರಿಯಿಲ್ಲದಿದ್ದರೆ ಬದಲಾಯಿಸಿ.',
+    'mc.send': 'ಅನುಮೋದಕರಿಗೆ ಕಳುಹಿಸಿ', 'mc.sending': 'ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ…', 'mc.sent': 'ನಿಮ್ಮ ಅನುಮೋದಕರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ', 'mc.send_failed': 'ತಿದ್ದುಪಡಿಯನ್ನು ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ',
+    'mc.not_now': 'ಈಗ ಬೇಡ', 'mc.not_now_failed': 'ಈ ಕಾರ್ಡ್ ಅನ್ನು ಮರೆಮಾಡಲಾಗಲಿಲ್ಲ', 'mc.load_failed': 'ನಿಮ್ಮ ಸಲಹೆಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ.', 'mc.retry': 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
+  },
+  bn: {
+    'mc.title': 'আপনার জন্য', 'mc.subtitle': 'যেসব কাজে এখন আপনাকে দরকার। আপনি না বেছে নেওয়া পর্যন্ত কিছুই পাঠানো হয় না।',
+    'mc.checkout': 'বের হওয়ার সময়', 'mc.reason': 'কারণ', 'mc.reason_short': 'অন্তত 5টি অক্ষর লিখুন',
+    'mc.time_needed': 'বের হওয়ার সময় বেছে নিন', 'mc.approver_note': 'আপনার অনুমোদনকারী সিদ্ধান্ত নেবেন। সময় বা কারণ ঠিক না হলে বদলে দিন।',
+    'mc.send': 'অনুমোদনকারীকে পাঠান', 'mc.sending': 'পাঠানো হচ্ছে…', 'mc.sent': 'আপনার অনুমোদনকারীকে পাঠানো হয়েছে', 'mc.send_failed': 'সংশোধন পাঠানো যায়নি',
+    'mc.not_now': 'এখন নয়', 'mc.not_now_failed': 'এই কার্ডটি লুকানো যায়নি', 'mc.load_failed': 'আপনার পরামর্শগুলি লোড করা যায়নি।', 'mc.retry': 'আবার চেষ্টা করুন',
+  },
+  ml: {
+    'mc.title': 'നിങ്ങൾക്കായി', 'mc.subtitle': 'ഇപ്പോൾ നിങ്ങളുടെ ശ്രദ്ധ വേണ്ട കാര്യങ്ങൾ. നിങ്ങൾ തിരഞ്ഞെടുക്കുന്നതുവരെ ഒന്നും അയയ്ക്കില്ല.',
+    'mc.checkout': 'പുറത്തിറങ്ങുന്ന സമയം', 'mc.reason': 'കാരണം', 'mc.reason_short': 'കുറഞ്ഞത് 5 അക്ഷരങ്ങൾ എഴുതുക',
+    'mc.time_needed': 'പുറത്തിറങ്ങുന്ന സമയം തിരഞ്ഞെടുക്കുക', 'mc.approver_note': 'നിങ്ങളുടെ അംഗീകാരം നൽകുന്നയാൾ തീരുമാനിക്കും. സമയമോ കാരണമോ ശരിയല്ലെങ്കിൽ മാറ്റുക.',
+    'mc.send': 'അംഗീകാരം നൽകുന്നയാൾക്ക് അയയ്ക്കുക', 'mc.sending': 'അയയ്ക്കുന്നു…', 'mc.sent': 'നിങ്ങളുടെ അംഗീകാരം നൽകുന്നയാൾക്ക് അയച്ചു', 'mc.send_failed': 'തിരുത്തൽ അയയ്ക്കാനായില്ല',
+    'mc.not_now': 'ഇപ്പോൾ വേണ്ട', 'mc.not_now_failed': 'ഈ കാർഡ് മറയ്ക്കാനായില്ല', 'mc.load_failed': 'നിങ്ങളുടെ നിർദ്ദേശങ്ങൾ ലോഡ് ചെയ്യാനായില്ല.', 'mc.retry': 'വീണ്ടും ശ്രമിക്കുക',
+  },
+  ur: {
+    'mc.title': 'آپ کے لیے', 'mc.subtitle': 'وہ کام جن میں ابھی آپ کی ضرورت ہے۔ آپ کے چنے بغیر کچھ نہیں بھیجا جاتا۔',
+    'mc.checkout': 'نکلنے کا وقت', 'mc.reason': 'وجہ', 'mc.reason_short': 'کم از کم 5 حروف لکھیں',
+    'mc.time_needed': 'نکلنے کا وقت چنیں', 'mc.approver_note': 'فیصلہ آپ کے منظور کنندہ کریں گے۔ وقت یا وجہ درست نہ ہو تو بدل دیں۔',
+    'mc.send': 'منظور کنندہ کو بھیجیں', 'mc.sending': 'بھیج رہے ہیں…', 'mc.sent': 'آپ کے منظور کنندہ کو بھیج دیا', 'mc.send_failed': 'درستی نہیں بھیجی جا سکی',
+    'mc.not_now': 'ابھی نہیں', 'mc.not_now_failed': 'یہ کارڈ چھپایا نہیں جا سکا', 'mc.load_failed': 'آپ کی تجاویز لوڈ نہیں ہو سکیں۔', 'mc.retry': 'دوبارہ کوشش کریں',
+  },
+}

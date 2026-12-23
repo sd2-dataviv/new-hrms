@@ -65,6 +65,8 @@ def camera_for(db: Session, server: FaceServer | None, model_camera_id: str | No
 
 
 _LINKED: set = set()          # (camera id, model name) linked by check_health since this process started
+_READDED: dict = {}           # camera id -> when check_health last added it to its server again
+READD_EVERY = timedelta(minutes=10)
 
 
 def link_earlier_punches(db: Session, camera: Camera, model_name: str | None) -> int:
@@ -244,12 +246,55 @@ def _judge(db: Session, dev, last: datetime | None, now: datetime, reason: str, 
         _close_outage(db, camera=dev if camera else None, machine=None if camera else dev, now=now)
 
 
-def check_health(db: Session, now: datetime | None = None, fetch=None) -> dict:
+def _relink(db: Session, c: Camera, listed: dict) -> dict | None:
+    """The camera's server was changed or reset and runs the same address under a new id: that one is this camera."""
+    from app.services import camera_status
+    from app.services.audit_service import log_action
+    url = secretbox.open_(c.url_enc) if c.url_enc else None
+    if not url:
+        return None
+    key = camera_status.camera_key(url)
+    taken = {i for (i,) in db.query(Camera.model_camera_id).execution_options(skip_scope=True)
+             .filter(Camera.server_id == c.server_id, Camera.id != c.id, Camera.is_active == True)}  # noqa: E712
+    m = next((m for mid, m in listed.items() if mid not in taken and camera_status.camera_key(m.get("url")) == key), None)
+    if m is None:
+        return None
+    old, c.model_camera_id = c.model_camera_id, str(m.get("id"))
+    log_action(db, "camera_relinked", None, {"camera": c.name, "from": old, "to": c.model_camera_id,
+                                             "why": "the same address on its face-model server"},
+               resource_type="camera", resource_id=c.id)
+    return m
+
+
+def _readd(db: Session, c: Camera, srv, add, now: datetime) -> dict | None:
+    """Its server has no camera at this address (a new or emptied server): add it there again, at most every 10 min."""
+    from app.services.audit_service import log_action
+    last = _READDED.get(c.id)
+    url = secretbox.open_(c.url_enc) if c.url_enc else None
+    if not url or (last is not None and now - last < READD_EVERY):
+        return None
+    _READDED[c.id] = now
+    try:
+        made = add(srv, c.name, url) or {}
+    except Exception as err:          # noqa: BLE001 - it stays "missing"; tried again later
+        c.last_error = f"Could not add it to its face-model server: {getattr(err, 'detail', err)}"[:300]
+        return None
+    if not made.get("id"):
+        return None
+    old, c.model_camera_id = c.model_camera_id, str(made["id"])
+    log_action(db, "camera_readded", None, {"camera": c.name, "from": old, "to": c.model_camera_id,
+                                            "why": "its face-model server did not have it"},
+               resource_type="camera", resource_id=c.id)
+    return {**made, "state": made.get("state") or "connecting", "error": None, "last_frame_at": None}
+
+
+def check_health(db: Session, now: datetime | None = None, fetch=None, add=None) -> dict:
     """Every minute (scheduler). `fetch(server)` returns the server's /api/v1/cameras
-    answer (tests pass their own); default: face_model.cameras."""
+    answer and `add(server, name, url)` adds a camera there (tests pass their own); default: face_model."""
     from app.services import face_model
     now = now or _utcnow()
     fetch = fetch or (lambda srv: face_model.cameras(db, server=srv))
+    add = add or (lambda srv, name, url: face_model.add_camera(db, name, url, server=srv))
     cams = db.query(Camera).execution_options(skip_scope=True).filter(Camera.is_active == True).all()  # noqa: E712
     servers = {c.server_id for c in cams}
     by_server: dict = {}
@@ -273,7 +318,12 @@ def check_health(db: Session, now: datetime | None = None, fetch=None) -> dict:
             continue
         info = listed.get(str(c.model_camera_id)) if c.model_camera_id else None
         if info is None:
-            c.state, c.last_error = "missing", "Not on its face-model server"
+            info = _relink(db, c, listed)
+        if info is None:
+            info = _readd(db, c, db.get(FaceServer, c.server_id) if c.server_id else None, add, now)
+        if info is None:
+            c.state, c.last_error = "missing", c.last_error if (c.last_error or "").startswith("Could not add") \
+                else "Not on its face-model server"
             c.last_error_code, c.next_try_at = None, None
             _judge(db, c, c.last_frame_at, now, "not on its face-model server", True)
             continue

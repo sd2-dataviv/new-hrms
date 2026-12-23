@@ -256,6 +256,8 @@ def check_health(db: Session, now: datetime | None = None) -> dict | None:
     if not why:
         return None
     text = "Yesterday the AI Assistant: " + "; ".join(why) + ". Check the AI server under AI Insights."
+    from app.core.permissions import AI_INSIGHTS, permissions_for_user
     for hr in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True).all():  # noqa: E712
-        notify(db, hr.id, "AI Assistant needs a look", text, category="general", link="/ai-insights")
+        if AI_INSIGHTS in permissions_for_user(hr):                   # 60: those who can open AI Insights
+            notify(db, hr.id, "AI Assistant needs a look", text, category="general", link="/ai-insights")
     return {"questions": len(rows), "failed": bad, "p95_ms": p95, "text": text}

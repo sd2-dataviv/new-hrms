@@ -44,6 +44,7 @@ from app.routers import health  # noqa: E402  Go-live Stage 4
 from app.routers import oauth as mcp_oauth_router  # noqa: E402  AI-3
 from app.routers import ai_insights  # noqa: E402  AI-4
 from app.routers import agents as agents_router  # noqa: E402  47 B
+from app.routers import my_cards as my_cards_router  # noqa: E402  61
 from app.routers import app_pages  # noqa: E402  51
 
 # MCP server (thin proxy over this same API). Importing tool_loader registers
@@ -292,6 +293,7 @@ app.include_router(health.router, prefix="/api")   # Stage 4: /api/health (publi
 app.include_router(mcp_oauth_router.router, prefix="/api")   # AI-3: consent page, connected apps, AI apps
 app.include_router(ai_insights.router, prefix="/api")   # AI-4: AI Insights, evaluation cases
 app.include_router(agents_router.router, prefix="/api")   # 47 B: AI agents, Agent Inbox
+app.include_router(my_cards_router.router, prefix="/api")   # 61: the employee's assistant cards
 app.include_router(app_pages.router, prefix="/api")   # 51: the app map (where things are)
 from app.routers import cloud as cloud_router  # noqa: E402  34 D
 from app.services import cloud_plan as _cloud_plan  # noqa: E402

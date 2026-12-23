@@ -144,7 +144,7 @@ def request_correction(payload: CorrectionIn, request: Request, db: Session = De
         raise HTTPException(422, [{"loc": ["body", "login_time"], "type": "value_error",
                                    "msg": "Add the check-in time too: the day has none"}])
     try:
-        login, _, logout, _ = resolve_times(db, current_user.id, payload.date, *proposed.values())
+        login, _, logout, _ = resolve_times(db, current_user.id, payload.date, *proposed.values(), paid_ok=True)
     except DayEditError as err:
         raise HTTPException(400, str(err))
     if login and logout and logout - login > timedelta(hours=MAX_HOURS):
@@ -211,8 +211,8 @@ def _decidable(db: Session, correction_id: int, actor: Employee) -> AttendanceCo
 def approve_correction(correction_id: int, payload: DecisionIn, request: Request, db: Session = Depends(get_db),
                        current_user: Employee = Depends(require_permission(TEAM_TIMESHEET_APPROVE))):
     c = _decidable(db, correction_id, current_user)
-    apply_approved(db, c, current_user, payload.note, request)
-    return view(_get(db, c.id))
+    arrears = apply_approved(db, c, current_user, payload.note, request).arrears_info
+    return {**view(_get(db, c.id)), "arrears": arrears}
 
 
 def apply_approved(db: Session, c: AttendanceCorrection, actor: Employee, note: str | None, request=None,
@@ -226,15 +226,18 @@ def apply_approved(db: Session, c: AttendanceCorrection, actor: Employee, note: 
              or (datetime.strptime(now[k], "%H:%M").time() if now.get(k) else None)
              for k in ("login_time", "lunch_time", "logout_time")]
     try:
-        log, before = apply_day_times(db, c.employee, c.date, *times)
+        log, before = apply_day_times(db, c.employee, c.date, *times, paid_ok=True)   # 59 B
     except DayEditError as err:
         raise HTTPException(400, f"The requested times no longer make a valid day: {err}")
     c.status, c.decided_by, c.decided_at, c.decision_note = "approved", actor.id, datetime.utcnow(), note
     db.commit()
+    from app.services import attendance_arrears              # 59 B: a month already paid
+    arrears = c.arrears_info = attendance_arrears.settle(db, c.employee, c.date, actor)
     after = {"login_time": _t(times[0]), "lunch_time": _t(times[1]), "logout_time": _t(times[2])}
     log_action(db, "correction_approved", actor.id,
                {"correction_id": c.id, "employee_id": c.employee_id, "date": c.date.isoformat(),
-                "before": before, "after": after, "note": note, **({"via": via} if via else {})},
+                "before": before, "after": after, "note": note, **({"via": via} if via else {}),
+                **({"arrears": arrears} if arrears else {})},
                request=request, resource_type="attendance", resource_id=log.id)
     notify(db, c.employee_id, title="Attendance correction approved",
            message=f"Your times for {c.date:%d %b} are now {_times_text(after)}."

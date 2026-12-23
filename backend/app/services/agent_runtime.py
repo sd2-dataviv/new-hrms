@@ -84,6 +84,7 @@ def register(spec: AgentSpec) -> AgentSpec:
 def load() -> dict[str, AgentSpec]:
     from app.services.agents import needs_check_reviewer  # noqa: F401  (registers itself; listed in this order)
     from app.services.agents import attendance_agent  # noqa: F401
+    from app.services.agents import payroll_agent  # noqa: F401
     return REGISTRY
 
 

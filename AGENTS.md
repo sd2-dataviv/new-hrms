@@ -103,6 +103,21 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     leaves one "the day in short" item (company-wide HR only). Approving a check-out makes an approved correction
     (audited, "via attendance_agent"); nothing touches pay or overtime approval, nothing goes by WhatsApp. Run Now
     can take up to about 30 s when the AI writes the day in short (expected).
+- **§58 follow-up: a changed face-model server.** When the root edits a face model's address and the new server runs
+  the same camera address under a new id, the minute health check links the camera to it (audit `camera_relinked`);
+  when the server has no camera at that address, it adds it there (audit `camera_readded`, at most every 10 min per
+  camera; a failed add stays "Not on its server" with the reason). Save on such a camera adds it again too.
+- **§59 Month-end close (47 D).** Timesheets -> Close Month (HR): the checks that stop a month, the payroll state,
+  ready / blocked people, Sign Off N Ready. A correction in a month whose payroll is final is now allowed: the pay
+  difference goes into the next open month as "Attendance arrears, <month>" (a pay input). Payroll Agent in the
+  Agent Inbox (off until turned on): checks draft payslips (25 %+ net change, pay with no paid day -> Hold Salary,
+  no bank, joiner/leaver days, long holds); it never finalises or pays.
+- **§60 AI.** AI Insights needs the new `ai.insights` permission (full HR, or a custom role's "See AI Insights"
+  switch; not assistant / payroll / auditor). AI change cards nobody answered are closed hourly and the asker is
+  told. System Console -> Companies -> Edit -> AI Assistant: Allow Changes, Pay Questions, the company's own AI
+  server (Check button).
+- **§61 Employee Home cards.** "For You" on the employee's (and manager's) Home: missing check-out with a drafted
+  correction, leave about to lapse, comp-off expiring, an ID expiring, a new payslip (Explain It). Not Now hides one.
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

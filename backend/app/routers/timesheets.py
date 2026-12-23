@@ -7,6 +7,8 @@ Monthly timesheet sign-off.
                                     exceptions, signed or not
   POST /timesheets/sign             {year, month, employee_ids, note}
   POST /timesheets/reopen           {year, month, employee_ids}  (HR only)
+  GET  /timesheets/close?year=&month=[&location_id=]   59 A: what still stops the month closing, who is ready
+  POST /timesheets/close            {year, month, location_id}: signs off everyone ready (HR)
 
 A manager signs off their direct reports (never themselves), HR anyone. Only
 a month that has ended can be signed. A signed month refuses HR edits, the
@@ -28,7 +30,7 @@ from app.core.fast_json import fast_get
 from app.models.employee import Employee
 from app.models.timesheet import AttendanceCorrection, TimesheetSignoff
 from app.services import location_service, timeguard, timesheet_service
-from app.services.attendance_status import is_leave_status, live_flags, statuses_for_range_many
+from app.services.attendance_status import NEEDS_CHECK, is_leave_status, live_flags, statuses_for_range_many
 from app.services.audit_service import log_action
 from app.services.shift_service import ShiftResolver
 
@@ -119,6 +121,7 @@ def month_timesheets(year: int = Query(..., ge=2000, le=2100), month: int = Quer
             "overtime_hours": round(overtime / 60, 1),
             "pending_corrections": pending.get(emp.id, 0),
             "open_exceptions": exc.get(emp.id, 0),
+            "needs_check": counts[NEEDS_CHECK],
             "signed": s is not None,
             "signed_by": s.signer.name if s and s.signer else None,
             "signed_at": s.signed_at.isoformat() if s else None,
@@ -221,3 +224,76 @@ def reopen(payload: ReopenIn, request: Request, db: Session = Depends(get_db),
                {"year": payload.year, "month": payload.month, "reopened": removed, "reason": payload.reason},
                request=request, resource_type="timesheet", resource_id=f"{payload.year}-{payload.month:02d}")
     return {"reopened": len(rows)}
+
+
+# ── 59 A: Close Month ─────────────────────────────────────────────────────────
+
+CLOSE_CHECKS = (
+    ("pending_corrections", "Correction requests waiting", "/timesheets?tab=corrections"),
+    ("pending_leaves", "Leave requests waiting", "/leaves"),
+    ("open_exceptions", "TimeGuard exceptions open (missing check-outs, overtime, lateness)", "/timesheets?tab=exceptions"),
+    ("needs_check", "Needs Check days (no punch while a camera was down)", "/attendance"),
+)
+
+
+def _close_state(db: Session, user: Employee, year: int, month: int, location_id: int | None) -> dict:
+    from app.models.leave import LeaveRequest
+    from app.models.payroll import PayrollRecord
+    data = month_timesheets(year=year, month=month, db=db, current_user=user, location_id=location_id,
+                            department=None, page=None, size=50, q=None)
+    rows = data["rows"]
+    ids = [r["employee_id"] for r in rows] or [-1]
+    first, last = timesheet_service.month_range(year, month)
+    leaves = dict(db.query(LeaveRequest.employee_id, func.count(LeaveRequest.id))
+                  .filter(LeaveRequest.status == "pending", LeaveRequest.employee_id.in_(ids),
+                          LeaveRequest.start_date <= last, LeaveRequest.end_date >= first)
+                  .group_by(LeaveRequest.employee_id).all())
+    pay = dict(db.query(PayrollRecord.status, func.count(PayrollRecord.id))
+               .filter(PayrollRecord.year == year, PayrollRecord.month == month, PayrollRecord.run_kind == "regular",
+                       PayrollRecord.employee_id.in_(ids)).group_by(PayrollRecord.status).all())
+    ready, blocked = [], []
+    for r in rows:
+        r["pending_leaves"] = leaves.get(r["employee_id"], 0)
+        if r["signed"]:
+            continue
+        why = [label for key, label, _ in CLOSE_CHECKS if r.get(key)]
+        if not r["can_sign"]:
+            why.append("Another HR signs off your own month")
+        (blocked if why else ready).append({"employee_id": r["employee_id"], "name": r["name"], "reasons": why})
+    checks = [{"key": key, "label": label, "link": link, "count": sum(r.get(key) or 0 for r in rows),
+               "people": sum(1 for r in rows if r.get(key) and not r["signed"])} for key, label, link in CLOSE_CHECKS]
+    return {"year": year, "month": month, "ended": data["ended"], "location_id": location_id,
+            "people": len(rows), "signed": sum(1 for r in rows if r["signed"]), "ready": ready,
+            "blocked": blocked[:200], "blocked_total": len(blocked), "checks": checks,
+            "payroll": {"draft": pay.get("draft", 0), "final": pay.get("final", 0),
+                        "none": len(rows) - pay.get("draft", 0) - pay.get("final", 0)}}
+
+
+@router.get("/close")
+def close_view(year: int = Query(..., ge=2000, le=2100), month: int = Query(..., ge=1, le=12),
+               location_id: Annotated[Optional[int], Query(ge=1)] = None, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_permission(TIMESHEET_REOPEN))):
+    return _close_state(db, current_user, year, month, location_id)
+
+
+class CloseIn(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+    location_id: Optional[StrictInt] = Field(default=None, ge=1)
+
+
+@router.post("/close")
+def close_month(payload: CloseIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_permission(TIMESHEET_REOPEN))):
+    state = _close_state(db, current_user, payload.year, payload.month, payload.location_id)
+    if not state["ended"]:
+        raise HTTPException(400, "A month can be closed only after it has ended")
+    if not state["ready"]:
+        raise HTTPException(409, "Nobody is ready to sign off yet: settle the checks above first")
+    out = sign_off(SignIn(year=payload.year, month=payload.month, note="Closed from Close Month",
+                          employee_ids=[r["employee_id"] for r in state["ready"]]), request, db, current_user)
+    log_action(db, "month_closed", current_user.id,
+               {"year": payload.year, "month": payload.month, "location_id": payload.location_id,
+                "signed": out["signed"], "left": state["blocked_total"]},
+               request=request, resource_type="timesheet", resource_id=f"{payload.year}-{payload.month:02d}")
+    return {**out, "left": state["blocked_total"]}

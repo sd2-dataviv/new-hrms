@@ -240,7 +240,7 @@ def test_only_hr_is_told_which_model_and_why_it_is_down(db, hr, worker, monkeypa
     """Everyone's top bar asks /ai/model: the server's address in an error is not for every employee."""
     from app.services import ai_model
 
-    def down(db):
+    def down(db, entity=None):
         raise ai_model.AIUnavailable("The AI server at http://10.0.0.9:11434 has no model that can chat and use tools.")
     monkeypatch.setattr(ai_model, "choose", down)
     mine, theirs = client_for(db, worker).get("/api/ai/model").json(), client_for(db, hr).get("/api/ai/model").json()
@@ -249,7 +249,7 @@ def test_only_hr_is_told_which_model_and_why_it_is_down(db, hr, worker, monkeypa
 
     class Choice:
         model, auto = "qwen2.5:7b", True
-    monkeypatch.setattr(ai_model, "choose", lambda db: Choice)
+    monkeypatch.setattr(ai_model, "choose", lambda db, entity=None: Choice)
     mine, theirs = client_for(db, worker).get("/api/ai/model").json(), client_for(db, hr).get("/api/ai/model").json()
     assert mine["available"] is True and "model" not in mine and "auto" not in mine and mine["features"]["everyone"] is True
     assert theirs["model"] == "qwen2.5:7b" and theirs["auto"] is True

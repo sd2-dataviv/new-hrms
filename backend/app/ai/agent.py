@@ -222,9 +222,14 @@ def _label(user, name: str) -> str:
     return title_of(name, getattr(user, "language", None) or "en")
 
 
-def allowed_for(user: Employee, tool: dict) -> bool:
+def allowed_for(user: Employee, tool: dict, policy: dict | None = None) -> bool:
+    """`policy` (60): the person's company's AI policy (ai_policy.for_user): no changes, or no pay tools."""
     if tool["policy"] == "blocked":
         return False
+    if policy is not None:
+        from app.services import ai_policy
+        if not ai_policy.tool_ok(policy, tool):
+            return False
     if user.role == "admin":
         return True
     if user.role == "manager":
@@ -581,12 +586,13 @@ class _Turn:
                 if n not in self.seen and n not in self.known]
 
 
-def _model(db, llm):
-    """(client, kwargs) of the chosen model; tests pass their own client."""
+def _model(db, llm, user=None):
+    """(client, kwargs) of the chosen model (60: the person's company's own server when it has one); tests pass
+    their own client."""
     if llm is not None:
         return llm, {"model": "test-model"}
-    from app.services import ai_model
-    choice = ai_model.choose(db)
+    from app.services import ai_model, org_scope
+    choice = ai_model.choose(db, entity=org_scope.entity_of(db, user) if user is not None else None)
     return ai_model.client_for(choice), ai_model.model_kwargs(choice)
 
 
@@ -628,7 +634,7 @@ def _loop(turn: _Turn, messages: list, llm=None):
     from app.services import ai_model
     tr = turn.trace
     try:
-        client, kwargs = _model(turn.db, llm)
+        client, kwargs = _model(turn.db, llm, turn.user)
     except ai_model.AIUnavailable as err:
         tr.end("error", str(err))
         yield _sse({"type": "text", "text": f"❌ {err}"})
@@ -858,7 +864,9 @@ def stream(question: str, db: Session, user: Employee, history: list | None, tok
     words = " ".join(w for w in (question, last_user[:200], (page or {}).get("label", "")) if w).strip()
     try:
         from app.ai import routing
-        allowed = [t for t in toolbox.tools() if allowed_for(user, t)]
+        from app.services import ai_policy
+        policy = ai_policy.for_user(db, user)
+        allowed = [t for t in toolbox.tools() if allowed_for(user, t, policy)]
         sim = routing.scores(db, allowed, words) if allowed else None
         offered = select_tools(allowed, user, question, history, sim, room=0.5 if context else 1.0, **_there(page))
     except (ToolError, Exception) as err:       # noqa: BLE001 - no tools: still answer
@@ -903,7 +911,9 @@ def resume(action_id: str, approve: bool, db: Session, user: Employee, token: st
     state = action.state or {}
     names = set(state.get("offered") or [])
     try:
-        offered = [t for t in toolbox.tools() if t["name"] in names and allowed_for(user, t)]
+        from app.services import ai_policy
+        policy = ai_policy.for_user(db, user)
+        offered = [t for t in toolbox.tools() if t["name"] in names and allowed_for(user, t, policy)]
     except Exception:                           # noqa: BLE001
         offered = []
     from app.ai.tracing import Trace

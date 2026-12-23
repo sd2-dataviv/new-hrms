@@ -98,7 +98,7 @@ export const navItems = [
   { to: '/team-efficiency', area: 'reports', icon: Gauge, label: 'Team Efficiency', permission: TEAM, manage: 'Insights' },   // 43 D
   { to: '/attrition', area: 'reports', icon: TrendingDown, label: 'Attrition', permission: 'analytics.org.read', manage: 'Insights' },
   { to: '/salary-benchmarks', area: 'payroll', icon: BarChart3, label: 'Salary Benchmarks', permission: 'payroll.compute', manage: 'Insights' },
-  { to: '/ai-insights', area: 'reports', icon: Sparkles, label: 'AI Insights', permission: 'audit.read', manage: 'Insights' },   // AI-4
+  { to: '/ai-insights', area: 'reports', icon: Sparkles, label: 'AI Insights', permission: 'ai.insights', manage: 'Insights' },   // AI-4; 60 A
   { to: '/agents', area: 'reports', icon: Bot, label: 'AI Agents', permission: 'audit.read', manage: 'Insights' },   // 47 B
 
   // Setup: one Settings group for now; plan step B moves it behind a gear

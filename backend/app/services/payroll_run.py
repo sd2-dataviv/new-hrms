@@ -170,9 +170,21 @@ def start_in_background(run_id: int, user_id: int | None) -> None:
                     from app.services.notification_service import notify
                     notify(db, user.id, title=f"Payroll run finished: {run.month:02d}/{run.year}",
                            message=summary(run), category="payroll", link="/payroll?tab=run")
+                _check_with_agent(db, user)
         finally:
             db.close()
     threading.Thread(target=work, daemon=True, name=f"payroll-run-{run_id}").start()
+
+
+def _check_with_agent(db: Session, user) -> None:
+    """59 C: the Payroll Agent reads the new drafts, when HR turned it on."""
+    from app.services import agent_runtime as rt
+    try:
+        if rt.settings_of(db, "payroll_agent")["enabled"]:
+            rt.run_agent(db, "payroll_agent", trigger="event", by=user)
+    except Exception as x:          # noqa: BLE001 - the run itself is done; the agent can be run again
+        db.rollback()
+        print(f"[PAYROLL] Payroll Agent after the run: {x}")
 
 
 def summary(run: PayrollRun) -> str:
