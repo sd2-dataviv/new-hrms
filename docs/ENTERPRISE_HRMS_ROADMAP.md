@@ -9784,4 +9784,54 @@ the face live-view camera).
   three places: now one component (`SetByRoot.jsx`). Tests: unit 2711 passed (new
   `test_root_sets_the_whatsapp_link_and_hr_sees_the_state`); browser on hrms-runs (`central_settings_57` with two
   new tests, messaging, wa_files, face models, AI): 77 passed. Chrome on 5195 as HR: the Self-service card and the
-  Messaging note. On 5195 (rollback tags `hr-*:before-58`) and 5215.
+  Messaging note; as root: the address copied, an empty app secret gives "Paste the app secret", New Token asks
+  first and makes one, the audit shows only true/false, no console errors. On 5195 (rollback tags `hr-*:before-58`) and 5215.
+
+## 58. The Attendance Agent (2026-12-23, plan 47 C approved: "ok", with the three defaults)
+
+Defaults approved: a missing check-out takes the last camera sighting, else the shift's end, and HR approves; the agent
+never messages employees on WhatsApp, only in the app after HR's approval; it runs at 06:00 in each site's own time.
+
+- **What it does.** `services/agents/attendance_agent.py`, on the 47 B runtime. Each morning it reads yesterday (and the
+  two days before, so a missed morning is caught) at each site with TimeGuard's rules (`timeguard.find_exceptions`, open
+  ones only) and leaves items in the Agent Inbox:
+  - a check-in with no check-out: **Add Check-out**, the last camera sighting after the check-in, else the shift's end;
+    left alone while the shift ended less than 2 h ago (night shifts) and when the result is not a day (16 h or more);
+  - 3 h or more overtime: **Ask the Manager** to confirm it in Timesheets → Exceptions (an in-app note; overtime is
+    never approved or paid from here; no manager: HR checks it);
+  - the month's 4th late day: **Send Reminder**, the draft shown in the item, sent in the app to the person with a
+    copy to their manager (once a month);
+  - a correction waiting 2 days: **Remind the Approver** (their manager, else HR), in the app;
+  - off-shift and other-site punches: notes;
+  - the day in short: "Tue 20 Oct: 118 of 120 present", with the counts; its words are the AI's when the AI server
+    answers (`timeguard.summarise`), else the rules'. The rules choose every item.
+- **Levels.** It starts at Ask Me to Approve (a per-agent default level). The reminder to an approver may act on its
+  own at Act and Report; the other actions always wait for HR. Nothing is made twice (any status). A run makes at
+  most 200 items, check-outs first; the day in short is made last (so the Inbox shows it first) and says how many
+  were left for the next run.
+- **Approving a check-out** makes an approved correction (`corrections.apply_approved`, now shared with Approve in
+  Timesheets): the month must be open, HR may not decide their own day when there is another HR, and the audit says
+  who approved it with "via attendance_agent". The person sees it in the app; no WhatsApp or SMS.
+- **Site time.** A new half-hourly job (`ai_agents_site_time`) runs it for the timezones where it is now its hour
+  (minute 0-29), once a day each (`run_site_hour`); the 07:30 job no longer runs site-time agents. HR picks the hour
+  on its card (Runs At, 00:00-23:00); the card says "Daily 06:00, each site's own time".
+- **Who sees what.** Items about a person follow HR's scope as before; the day in short is about nobody in particular,
+  so only company-wide HR sees it. The Inbox can be filtered by agent (Show).
+- TimeGuard's overtime and lateness exceptions now also carry the minutes and the late days.
+- **Tests.** Unit: `test_attendance_agent_58.py` (18: defaults, the hour, the sighting and the shift end, approving
+  through a correction with no WhatsApp, settled meanwhile, a night shift left for later, overtime to the manager,
+  the 4th late day at level 0 and 1, the correction reminder acting by itself, notes, the day in short for
+  company-wide HR only, first in the Inbox and kept at the item limit, nothing twice, not in the 07:30 job, once a
+  day at 06:00 in Kolkata and in Dubai, the card); `test_agent_runtime_47` finds its agent by key;
+  `test_slow_lists_34s` compares TimeGuard without the two new fields. The full suite: 2725 passed, 2 failed (that
+  comparison, fixed: 33 passed with the agent tests). Browser on hrms-runs (`attendance_agent_58` new: the hour, Run
+  Now, the item, axe, Approve, the correction; and the Inbox at phone width; plus `timesheets`, `sweep_time_site`):
+  14 passed after the spec waited longer for Run Now (the AI writes the day in short: 4-15 s; 0.3 s for the rules).
+  After the last change `attendance_agent_58` again: 2 passed.
+- **Chrome on 5195 (HR).** The card: Off, Ask Me to Approve, Runs At 06:00, "Daily 06:00, each site's own time".
+  Run Now: "14 item(s); checked 22 Dec": 12 check-outs from the last camera sighting, one note (a check-in at 19:55,
+  after the shift's 19:00 end, is left to HR), and "Tue 22 Dec: 9 of 13 present" written by the AI. Fixed after
+  the first look: the note said the check-in twice, and the day in short was at the bottom; the 14 open items of that
+  first run were removed and the run made again. Runs At 07:00 saved and back to 06:00; the filter; no console
+  errors. Nothing approved on 5195 (approving is covered on hrms-runs). The agent stays off there until HR turns it on.
+- On 5195 (rollback tags `hr-*:before-58-agent`) and 5215. Not on 5185.

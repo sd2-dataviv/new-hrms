@@ -1,7 +1,7 @@
 """47 B: the AI agents and their Agent Inbox (HR).
 
   GET  /agents                       each agent: settings, last run, items waiting
-  PUT  /agents/{key}                 {enabled, level}  (0 suggest, 1 approve, 2 act)
+  PUT  /agents/{key}                 {enabled, level, hour}  (0 suggest, 1 approve, 2 act; hour: site-time agents)
   POST /agents/{key}/run             run it now
   GET  /agents/runs                  what ran, when, how it ended
   GET  /agents/items?state=open|all  the Agent Inbox
@@ -11,7 +11,7 @@
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ router = APIRouter(prefix="/agents", tags=["agents"])
 class SettingsIn(BaseModel):
     enabled: Optional[bool] = None
     level: Optional[Literal[0, 1, 2]] = None
+    hour: Optional[int] = Field(None, ge=0, le=23)
 
 
 def _err(e: rt.AgentError):
@@ -40,8 +41,15 @@ def run_view(r: AgentRun) -> dict:
 
 
 def _visible(db: Session, q):
-    """HR sees items about the people in their scope (the Employee query is already scoped)."""
-    return q.filter(or_(AgentItem.employee_id.is_(None), AgentItem.employee_id.in_(db.query(Employee.id))))
+    """HR sees items about the people in their scope (the Employee query is already scoped). 58: an item about
+    nobody in particular (the day in short) is the whole company's, so only company-wide HR sees it."""
+    from app.services import org_scope
+    mine = AgentItem.employee_id.in_(db.query(Employee.id))
+    return q.filter(mine if org_scope.current(db) is not None else or_(AgentItem.employee_id.is_(None), mine))
+
+
+def _schedule(spec, cfg: dict) -> str:
+    return f"Daily {cfg['hour']:02d}:00, each site's own time" if "hour" in cfg else spec.schedule
 
 
 def item_view(i: AgentItem, names: dict, specs: dict) -> dict:
@@ -61,16 +69,17 @@ def list_agents(db: Session = Depends(get_db), _: Employee = Depends(require_adm
     for key, spec in rt.load().items():
         last = db.query(AgentRun).filter(AgentRun.agent == key).order_by(AgentRun.id.desc()).first()
         waiting = _visible(db, db.query(AgentItem).filter(AgentItem.agent == key, AgentItem.status.in_(OPEN_STATUSES))).count()
-        out.append({"key": key, "name": spec.name, "description": spec.description, "schedule": spec.schedule,
+        cfg = rt.settings_of(db, key)
+        out.append({"key": key, "name": spec.name, "description": spec.description, "schedule": _schedule(spec, cfg),
                     "max_level": max([a.max_level for a in spec.actions.values()] or [0]),
-                    **rt.settings_of(db, key), "last_run": run_view(last) if last else None, "waiting": waiting})
+                    **cfg, "last_run": run_view(last) if last else None, "waiting": waiting})
     return out
 
 
 @router.put("/{key}")
 def change_settings(key: str, body: SettingsIn, db: Session = Depends(get_db), me: Employee = Depends(require_admin)):
     try:
-        out = rt.save_settings(db, key, body.enabled, body.level)
+        out = rt.save_settings(db, key, body.enabled, body.level, body.hour)
     except rt.AgentError as e:
         raise _err(e) from None
     from app.services.audit_service import log_action

@@ -21,6 +21,7 @@ const STATUS = {
 }
 const RUN = { running: 'bg-slate-100 text-slate-700', done: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-800' }
 const LEVELS = [[0, 'Suggest Only'], [1, 'Ask Me to Approve'], [2, 'Act and Report']]
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
 
 function AgentCard({ a }) {
   const qc = useQueryClient()
@@ -57,10 +58,19 @@ function AgentCard({ a }) {
             {LEVELS.filter(([l]) => l <= a.max_level).map(([l, label]) => <option key={l} value={l}>{label}</option>)}
           </select>
         </div>
+        {a.hour != null && (
+          <div>
+            <label className="label" htmlFor={`hour-${a.key}`}>Runs At</label>
+            <select id={`hour-${a.key}`} className="input" value={a.hour} disabled={save.isPending} data-testid={`agent-hour-${a.key}`}
+              aria-describedby={`schedule-${a.key}`} onChange={(e) => save.mutate({ hour: Number(e.target.value) })}>
+              {HOURS.map((h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
+            </select>
+          </div>
+        )}
         <button type="button" className="btn-secondary min-h-11" disabled={run.isPending} onClick={() => run.mutate()} data-testid={`agent-run-${a.key}`}>
           {run.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />} {run.isPending ? 'Running…' : 'Run Now'}
         </button>
-        <p className="text-xs text-slate-500 flex-1 min-w-[12rem]">
+        <p id={`schedule-${a.key}`} className="text-xs text-slate-500 flex-1 min-w-[12rem]">
           <Clock size={12} className="inline -mt-0.5 me-1" aria-hidden="true" />{a.schedule}
           {last ? <> · Last run {when(last.started_at)} <span className={`${pill} ${RUN[last.status] || ''}`}>{last.status}</span> {last.summary || last.error || ''}</> : ' · Has not run yet'}
         </p>
@@ -113,8 +123,8 @@ function ItemCard({ it }) {
   )
 }
 
-function Items({ state }) {
-  const q = useQuery({ queryKey: ['agent-items', state], queryFn: () => api.get('/api/agents/items', { params: { state } }).then((r) => r.data) })
+function Items({ state, agent }) {
+  const q = useQuery({ queryKey: ['agent-items', state, agent], queryFn: () => api.get('/api/agents/items', { params: { state, agent: agent || undefined } }).then((r) => r.data) })
   if (q.isLoading) return <div className="p-4"><LoadingSpinner size="sm" /></div>
   if (q.isError) return <div className="p-4"><LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the Agent Inbox" compact /></div>
   if (!q.data.length) {
@@ -146,6 +156,7 @@ function Activity() {
 
 export default function AgentInbox() {
   const [tab, setTab] = useState('open')
+  const [agent, setAgent] = useState('')
   const agents = useQuery({ queryKey: ['agents'], queryFn: () => api.get('/api/agents').then((r) => r.data) })
   const waiting = (agents.data || []).reduce((n, a) => n + a.waiting, 0)
   return (
@@ -161,7 +172,16 @@ export default function AgentInbox() {
         <Tabs label="Agent Inbox" value={tab} onChange={setTab} className="px-2"
           tabs={[['open', `Inbox${waiting ? ` (${waiting})` : ''}`], ['all', 'All Items'], ['runs', 'Activity']]
             .map(([id, label]) => ({ id, label, testid: `agent-tab-${id}` }))} />
-        {tab === 'runs' ? <Activity /> : <Items state={tab} />}
+        {tab !== 'runs' && (agents.data || []).length > 1 && (
+          <div className="px-4 pt-3 flex flex-wrap items-center gap-2">
+            <label className="text-sm text-slate-600" htmlFor="agent-filter">Show</label>
+            <select id="agent-filter" className="input w-auto min-w-[12rem]" value={agent} onChange={(e) => setAgent(e.target.value)} data-testid="agent-filter">
+              <option value="">All Agents</option>
+              {agents.data.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
+            </select>
+          </div>
+        )}
+        {tab === 'runs' ? <Activity /> : <Items state={tab} agent={agent} />}
       </div>
     </div>
   )

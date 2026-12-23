@@ -211,6 +211,14 @@ def _decidable(db: Session, correction_id: int, actor: Employee) -> AttendanceCo
 def approve_correction(correction_id: int, payload: DecisionIn, request: Request, db: Session = Depends(get_db),
                        current_user: Employee = Depends(require_permission(TEAM_TIMESHEET_APPROVE))):
     c = _decidable(db, correction_id, current_user)
+    apply_approved(db, c, current_user, payload.note, request)
+    return view(_get(db, c.id))
+
+
+def apply_approved(db: Session, c: AttendanceCorrection, actor: Employee, note: str | None, request=None,
+                   via: str | None = None, whatsapp: bool = True) -> AttendanceCorrection:
+    """Apply a pending correction's times as `actor` (who may decide it). 58: the Attendance Agent's approved
+    check-out comes here too, with `via` in the audit and no WhatsApp / SMS (the app only)."""
     timesheet_service.ensure_unlocked(db, c.employee_id, c.date)
     now, was = current_times(db, c.employee_id, c.date), c.original or {}
     # 42: a time not asked for (as the day had it then) stays as the day has it now
@@ -221,26 +229,27 @@ def approve_correction(correction_id: int, payload: DecisionIn, request: Request
         log, before = apply_day_times(db, c.employee, c.date, *times)
     except DayEditError as err:
         raise HTTPException(400, f"The requested times no longer make a valid day: {err}")
-    c.status, c.decided_by, c.decided_at, c.decision_note = "approved", current_user.id, datetime.utcnow(), payload.note
+    c.status, c.decided_by, c.decided_at, c.decision_note = "approved", actor.id, datetime.utcnow(), note
     db.commit()
     after = {"login_time": _t(times[0]), "lunch_time": _t(times[1]), "logout_time": _t(times[2])}
-    log_action(db, "correction_approved", current_user.id,
+    log_action(db, "correction_approved", actor.id,
                {"correction_id": c.id, "employee_id": c.employee_id, "date": c.date.isoformat(),
-                "before": before, "after": after, "note": payload.note},
+                "before": before, "after": after, "note": note, **({"via": via} if via else {})},
                request=request, resource_type="attendance", resource_id=log.id)
     notify(db, c.employee_id, title="Attendance correction approved",
            message=f"Your times for {c.date:%d %b} are now {_times_text(after)}."
-                   + (f" Note: {payload.note}" if payload.note else ""),
-           category="attendance", link="/attendance", created_by=current_user.id,
-           event="correction_approved", params={"date": f"{c.date:%d %b}", "note": payload.note})
-    from app.services import messaging
-    messaging.notify_employee(db, c.employee, "correction_approved", date=f"{c.date:%d %b}")
+                   + (f" Note: {note}" if note else ""),
+           category="attendance", link="/attendance", created_by=actor.id,
+           event="correction_approved", params={"date": f"{c.date:%d %b}", "note": note})
+    if whatsapp:
+        from app.services import messaging
+        messaging.notify_employee(db, c.employee, "correction_approved", date=f"{c.date:%d %b}")
     from app.services import webhooks                       # Phase 8 D
     webhooks.emit(db, "correction.decided", {
         "correction_id": c.id, "employee_id": c.employee_id, "employee_code": c.employee.employee_code,
         "date": c.date.isoformat(), "status": c.status, "note": c.decision_note,
         "login_time": _t(c.login_time), "lunch_time": _t(c.lunch_time), "logout_time": _t(c.logout_time)})
-    return view(_get(db, c.id))
+    return c
 
 
 @router.post("/{correction_id}/reject")

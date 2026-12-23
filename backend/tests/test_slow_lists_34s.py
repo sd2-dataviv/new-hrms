@@ -374,18 +374,23 @@ def test_statuses_for_range_many_is_unchanged(org):
     assert attendance_status.statuses_for_range_many(db, [], FIRST, LAST) == {}
 
 
+def _without_58(rows):
+    """58 added the overtime minutes and the late days for the Attendance Agent; the rest must not change."""
+    return [{k: v for k, v in e.items() if k not in ("minutes", "days")} for e in rows]
+
+
 @pytest.mark.parametrize("status", ["open", "all"])
 def test_find_exceptions_is_unchanged(org, status):
     db = org.db
     old = old_find_exceptions(db, None, FIRST, TODAY, TODAY, status)
     db.expire_all()
-    new = timeguard.find_exceptions(db, None, FIRST, TODAY, TODAY, status)
+    new = _without_58(timeguard.find_exceptions(db, None, FIRST, TODAY, TODAY, status))
     assert json.dumps(new, sort_keys=True, default=str) == json.dumps(old, sort_keys=True, default=str)
     rules = {e["rule"] for e in old}
     assert {"outside_geofence", "impossible_travel", "off_shift", "overtime_spike", "missing_checkout",
             "low_face_score", "spoof_suspected", "late_sync", "factory_limit", "midday_ban"} <= rules
     ids = [p.id for p in org.people[:9]]
-    assert timeguard.find_exceptions(db, ids, FIRST, TODAY, TODAY, status) == \
+    assert _without_58(timeguard.find_exceptions(db, ids, FIRST, TODAY, TODAY, status)) == \
         old_find_exceptions(db, ids, FIRST, TODAY, TODAY, status)
     assert timeguard.find_exceptions(db, [], FIRST, TODAY, TODAY, status) == []
 

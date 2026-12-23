@@ -163,8 +163,8 @@ def test_the_daily_job_runs_only_enabled_agents_then_expires_and_tells_hr(db, do
 
 def test_the_inbox_endpoints(db, down, hr):
     go(db)
-    rows = agents_router.list_agents(db=db, _=hr)
-    assert rows[0]["key"] == KEY and rows[0]["enabled"] and rows[0]["level"] == 1 and rows[0]["waiting"] == 1
+    row = next(r for r in agents_router.list_agents(db=db, _=hr) if r["key"] == KEY)
+    assert row["enabled"] and row["level"] == 1 and row["waiting"] == 1
     got = agents_router.items(state="open", agent=None, limit=50, db=db, _=hr)
     assert got[0]["employee_name"] == down.name and got[0]["action_label"] == "Mark Unpaid"
     assert agents_router.runs(limit=5, agent=None, db=db, _=hr)[0]["status"] == "done"

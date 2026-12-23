@@ -10,6 +10,7 @@ leave items in the Agent Inbox; people decide. This module is the one engine the
   run_agent(db, key, trigger, by)      one run: limits, a lock, an audit row, items written, errors kept
   decide(db, item_id, approve, actor)  Approve (runs the action) / Dismiss; atomic, once
   run_due(db, today)                   the daily job: every enabled agent, then expiry, then HR's digest
+  run_site_hour(db, now)               every half hour: a site-time agent (58) for the sites where it is now its hour
 
 The agent's own text (an employee's note, a camera's message) is data in an item, never an instruction.
 """
@@ -63,6 +64,8 @@ class AgentSpec:
     run: Callable                  # run(ctx)
     actions: dict[str, ActionSpec] = field(default_factory=dict)
     schedule: str = "Daily 07:30"
+    default_level: int = 0
+    site_hour: int | None = None   # 58: runs at this hour of each site's own time (HR may change it), not in run_due
 
     def __post_init__(self):
         bad = NEVER & set(self.actions)
@@ -79,7 +82,8 @@ def register(spec: AgentSpec) -> AgentSpec:
 
 
 def load() -> dict[str, AgentSpec]:
-    from app.services.agents import needs_check_reviewer  # noqa: F401  (registers itself)
+    from app.services.agents import needs_check_reviewer  # noqa: F401  (registers itself; listed in this order)
+    from app.services.agents import attendance_agent  # noqa: F401
     return REGISTRY
 
 
@@ -90,7 +94,7 @@ def _key(agent: str) -> str:
 
 
 def settings_of(db: Session, agent: str) -> dict:
-    """{"enabled": bool, "level": 0-2}; off and 0 until HR changes it."""
+    """{"enabled": bool, "level": 0-2} (+ "hour" for a site-time agent); off and its default level until HR changes it."""
     row = db.get(AppSetting, _key(agent))
     try:
         v = json.loads(row.value) if row and row.value else {}
@@ -98,11 +102,16 @@ def settings_of(db: Session, agent: str) -> dict:
         v = {}
     spec = load().get(agent)
     top = max([a.max_level for a in spec.actions.values()] or [0]) if spec else 0
-    level = v.get("level", 0)
-    return {"enabled": bool(v.get("enabled", False)), "level": min(level, top) if level in (0, 1, 2) else 0}
+    level = v.get("level", spec.default_level if spec else 0)
+    out = {"enabled": bool(v.get("enabled", False)), "level": min(level, top) if level in (0, 1, 2) else 0}
+    if spec is not None and spec.site_hour is not None:
+        hour = v.get("hour", spec.site_hour)
+        out["hour"] = hour if isinstance(hour, int) and 0 <= hour <= 23 else spec.site_hour
+    return out
 
 
-def save_settings(db: Session, agent: str, enabled: bool | None = None, level: int | None = None) -> dict:
+def save_settings(db: Session, agent: str, enabled: bool | None = None, level: int | None = None,
+                  hour: int | None = None) -> dict:
     spec = load().get(agent)
     if spec is None:
         raise AgentError("No such agent", 404)
@@ -112,6 +121,12 @@ def save_settings(db: Session, agent: str, enabled: bool | None = None, level: i
         if level not in (0, 1, 2) or level > top:
             raise AgentError(f"{spec.name} can work at levels 0 to {top}", 422)
         cur["level"] = level
+    if hour is not None:
+        if spec.site_hour is None:
+            raise AgentError(f"{spec.name} runs at a fixed time", 422)
+        if not 0 <= hour <= 23:
+            raise AgentError("Pick an hour from 00 to 23", 422)
+        cur["hour"] = hour
     if enabled is not None:
         cur["enabled"] = bool(enabled)
     row = db.get(AppSetting, _key(agent))
@@ -128,10 +143,12 @@ def save_settings(db: Session, agent: str, enabled: bool | None = None, level: i
 class Context:
     """What an agent gets: the session, its level, and suggest()."""
 
-    def __init__(self, db: Session, spec: AgentSpec, run: AgentRun, level: int, today: date):
+    def __init__(self, db: Session, spec: AgentSpec, run: AgentRun, level: int, today: date, zones=None):
         self.db, self.spec, self.run, self.level, self.today = db, spec, run, level, today
+        self.zones = zones             # 58: only the sites in these timezones (None: every site)
         self.started = time.monotonic()
         self.made = 0
+        self.summary = None            # an agent may set its own run summary
 
     def suggest(self, *, title: str, employee_id: int | None = None, day: date | None = None, detail: str | None = None,
                 evidence: list | None = None, action: str | None = None, params: dict | None = None,
@@ -151,6 +168,7 @@ class Context:
         self.db.flush()
         self.made += 1
         if action and lvl == 2:
+            self.db.commit()           # a failed action rolls back only itself
             _execute(self.db, item, None)
         return item
 
@@ -159,7 +177,8 @@ def _now() -> datetime:
     return datetime.utcnow()
 
 
-def run_agent(db: Session, key: str, trigger: str = "schedule", by=None, today: date | None = None) -> AgentRun:
+def run_agent(db: Session, key: str, trigger: str = "schedule", by=None, today: date | None = None,
+              zones=None) -> AgentRun:
     spec = load().get(key)
     if spec is None:
         raise AgentError("No such agent", 404)
@@ -170,10 +189,10 @@ def run_agent(db: Session, key: str, trigger: str = "schedule", by=None, today: 
     db.add(run)
     db.commit()
     level = settings_of(db, key)["level"]
-    ctx = Context(db, spec, run, level, today or date.today())
+    ctx = Context(db, spec, run, level, today or date.today(), zones)
     try:
         spec.run(ctx)
-        run.status, run.summary = "done", f"{ctx.made} item(s)"
+        run.status, run.summary = "done", (ctx.summary or f"{ctx.made} item(s)")[:300]
     except LimitReached as e:
         run.status, run.summary, run.error = "done", f"{ctx.made} item(s), stopped early", str(e)[:300]
     except Exception as e:  # noqa: BLE001 - one agent's failure must not touch anything else
@@ -273,8 +292,8 @@ def digest(db: Session) -> dict:
 def run_due(db: Session, today: date | None = None) -> dict:
     """Every enabled agent once, then expiry and the digest. One agent's failure is its own run's."""
     out = {}
-    for key in load():
-        if not settings_of(db, key)["enabled"]:
+    for key, spec in load().items():
+        if spec.site_hour is not None or not settings_of(db, key)["enabled"]:
             continue
         try:
             r = run_agent(db, key, "schedule", today=today)
@@ -284,3 +303,54 @@ def run_due(db: Session, today: date | None = None) -> dict:
     out["expired"] = expire_old(db)
     out["digest"] = digest(db)
     return out
+
+
+def run_site_hour(db: Session, now: datetime | None = None) -> dict:
+    """58: each enabled site-time agent, once a day per timezone, for the sites where it is now its hour."""
+    from app.models.location import Location
+    from app.services import location_service
+    instant = now or location_service.utc_now()
+    zones = {tz for (tz,) in db.query(Location.timezone).execution_options(skip_scope=True)
+             .filter(Location.is_active == True).distinct()} or {location_service.FALLBACK_TIMEZONE}  # noqa: E712
+    out = {}
+    for key, spec in load().items():
+        cfg = settings_of(db, key)
+        if spec.site_hour is None or not cfg["enabled"]:
+            continue
+        due = {}
+        for tz in sorted(zones):
+            local = location_service.local_time(instant, tz)
+            if local.hour == cfg["hour"] and local.minute < 30 and _last_day(db, key, tz) != local.date():
+                due[tz] = local.date()
+        if not due:
+            continue
+        try:
+            r = run_agent(db, key, "schedule", zones=set(due))
+            out[key] = r.status
+        except AgentError as e:
+            out[key] = f"skipped: {e}"
+            continue
+        for tz, day in due.items():
+            _set_last_day(db, key, tz, day)
+    return out
+
+
+def _ran_key(key: str, tz: str) -> str:
+    return f"{_key(key)}:ran:{tz}"[:100]
+
+
+def _last_day(db: Session, key: str, tz: str) -> date | None:
+    row = db.get(AppSetting, _ran_key(key, tz))
+    try:
+        return date.fromisoformat(row.value) if row and row.value else None
+    except ValueError:
+        return None
+
+
+def _set_last_day(db: Session, key: str, tz: str, day: date) -> None:
+    row = db.get(AppSetting, _ran_key(key, tz))
+    if row is None:
+        db.add(AppSetting(key=_ran_key(key, tz), value=day.isoformat()))
+    else:
+        row.value = day.isoformat()
+    db.commit()

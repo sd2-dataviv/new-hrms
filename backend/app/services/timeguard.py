@@ -220,8 +220,8 @@ def find_exceptions(db: Session, employee_ids: list[int] | None, start: date, en
 
         is_late, _, overtime = live_flags(log, policy) if log.login_time else (False, False, 0)
         if overtime >= OVERTIME_SPIKE_MIN:
-            out.append(_exc("overtime_spike", f"ot:{log.id}", emp, day,
-                            f"{overtime // 60} h {overtime % 60:02d} m overtime"))
+            out.append({**_exc("overtime_spike", f"ot:{log.id}", emp, day,
+                                f"{overtime // 60} h {overtime % 60:02d} m overtime"), "minutes": overtime})
         rules = factory_rules.get(emp.id)
         if rules is not None:
             for b in india_compliance.day_breaches(log, rules):
@@ -252,10 +252,11 @@ def find_exceptions(db: Session, employee_ids: list[int] | None, start: date, en
 
     for (emp_id, y, m), days in late_days.items():
         if len(days) >= lateness_days():
-            out.append(_exc("repeated_lateness", f"lateness:{emp_id}:{y}-{m:02d}", employees[emp_id], max(days),
-                            f"Late on {len(days)} days in {date(y, m, 1):%B %Y} "
-                            f"({settings.LATE_ALLOWED_PER_MONTH} allowed): "
-                            + ", ".join(f"{d:%d %b}" for d in sorted(days))))
+            out.append({**_exc("repeated_lateness", f"lateness:{emp_id}:{y}-{m:02d}", employees[emp_id], max(days),
+                                f"Late on {len(days)} days in {date(y, m, 1):%B %Y} "
+                                f"({settings.LATE_ALLOWED_PER_MONTH} allowed): "
+                                + ", ".join(f"{d:%d %b}" for d in sorted(days))),
+                        "days": [d.isoformat() for d in sorted(days)]})
 
     out.extend(camera_down_exceptions(db, employee_ids, start, end, {l.employee_id: l for l in logs}, logs))
 

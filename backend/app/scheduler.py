@@ -347,6 +347,23 @@ def _agents_job():
         db.close()
 
 
+def _agents_site_hour_job():
+    """Every half hour: a site-time AI agent (58, the Attendance Agent) for the sites where it is now its hour."""
+    from app.core.database import SessionLocal
+    from app.services import agent_runtime
+
+    db = SessionLocal()
+    try:
+        out = agent_runtime.run_site_hour(db)
+        if out:
+            print(f"[SCHEDULER] AI agents (site time): {out}")
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        print(f"[SCHEDULER] AI agents (site time) failed: {e}")
+    finally:
+        db.close()
+
+
 def _assets_job():
     """Daily: warranty / AMC ending, assets held by leavers, acknowledgements outstanding. Phase 14 C."""
     from app.core.database import SessionLocal
@@ -831,6 +848,7 @@ def _add_jobs() -> None:
     _add(_assets_job, "asset_alerts", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # Phase 14 C
     _add(_boards_job, "leaderboards", trigger=CronTrigger(hour=6, minute=50, timezone="Asia/Kolkata"))  # 43 C
     _add(_agents_job, "ai_agents", trigger=CronTrigger(hour=7, minute=30, timezone="Asia/Kolkata"))  # 47 B
+    _add(_agents_site_hour_job, "ai_agents_site_time", trigger=CronTrigger(minute="0,30", timezone="UTC"))  # 58
     _add(_discipline_job, "discipline", trigger=CronTrigger(hour=7, minute=5, timezone="Asia/Kolkata"))  # 43 B
     _add(_contract_labour_job, "contract_labour",
          trigger=CronTrigger(hour=7, minute=10, timezone="Asia/Kolkata"))                              # 36 A

@@ -94,6 +94,15 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     the scanner are checked before they are saved ("Nothing was saved."). No key or password is ever shown.
     Suites set messaging to test mode as the suites' own root `e2e-root@company.com` (made in the backend
     container, switched off after); never on 5185.
+    Incoming WhatsApp (the Meta verify token and app secret) is the root's too: HR's Self-service tab shows only
+    whether Meta is connected. The root's test message says "from the HRMS".
+  - **Attendance Agent** (roadmap §58, AI Agents page): off until HR turns it on; Ask Me to Approve by default;
+    runs at 06:00 in each site's own time (Runs At on its card) or on Run Now. It suggests a missing check-out (last
+    camera sighting, else the shift's end), asks a manager to confirm 3 h+ overtime, drafts a reminder on the
+    month's 4th late day, reminds approvers of corrections waiting 2 days, notes off-shift / other-site punches, and
+    leaves one "the day in short" item (company-wide HR only). Approving a check-out makes an approved correction
+    (audited, "via attendance_agent"); nothing touches pay or overtime approval, nothing goes by WhatsApp. Run Now
+    can take up to about 30 s when the AI writes the day in short (expected).
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.
