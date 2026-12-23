@@ -144,7 +144,7 @@
 "be:services/messaging:TEXTS:training_due": "السلام علیکم {name}، براہ کرم اپنی ٹریننگ \"{course}\" مکمل کریں (آخری تاریخ {date}): {link}",
 "be:services/messaging:TEXTS:login_code": "سائن ان کے لیے آپ کا کوڈ {code} ہے۔ یہ 5 منٹ تک چلتا ہے۔ کسی کو نہ بتائیں۔",
 "be:services/messaging:TEXTS:reset_code": "نیا پاس ورڈ بنانے کے لیے آپ کا کوڈ {code} ہے۔ یہ 5 منٹ تک چلتا ہے۔ کسی کو نہ بتائیں۔ اگر آپ نے یہ نہیں مانگا تو HR کو بتائیں۔",
-"be:services/messaging:TEXTS:test": "السلام علیکم {name}، یہ HR کی طرف سے ٹیسٹ پیغام ہے۔",
+"be:services/messaging:TEXTS:test": "السلام علیکم {name}، یہ HRMS کی طرف سے ٹیسٹ پیغام ہے۔",
 "be:services/messaging:LEAVE_KINDS:casual": "عام",
 "be:services/messaging:LEAVE_KINDS:sick": "بیماری کی",
 "be:services/messaging:LEAVE_KINDS:earned": "تنخواہ والی",

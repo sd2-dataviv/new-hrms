@@ -124,7 +124,7 @@
 "be:services/messaging:TEXTS:training_due": "నమస్కారం {name}, దయచేసి మీ శిక్షణ \"{course}\" పూర్తి చేయండి (గడువు {date}): {link}",
 "be:services/messaging:TEXTS:login_code": "సైన్ ఇన్ చేయడానికి మీ కోడ్ {code}. ఇది 5 నిమిషాలు పనిచేస్తుంది. ఎవరికీ చెప్పకండి.",
 "be:services/messaging:TEXTS:reset_code": "కొత్త పాస్‌వర్డ్ పెట్టడానికి మీ కోడ్ {code}. ఇది 5 నిమిషాలు పనిచేస్తుంది. ఎవరికీ చెప్పకండి. మీరు అడగకపోతే, HRకి చెప్పండి.",
-"be:services/messaging:TEXTS:test": "నమస్కారం {name}, ఇది HR నుండి టెస్ట్ మెసేజ్.",
+"be:services/messaging:TEXTS:test": "నమస్కారం {name}, ఇది HRMS నుండి టెస్ట్ మెసేజ్.",
 "be:services/messaging:LEAVE_KINDS:casual": "క్యాజువల్",
 "be:services/messaging:LEAVE_KINDS:sick": "అనారోగ్య",
 "be:services/messaging:LEAVE_KINDS:earned": "జీతంతో కూడిన",

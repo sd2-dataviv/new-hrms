@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, FileText, KeyRound, Loader2, Paperclip, RefreshCw, Save, Send, Trash2, MessageSquare } from 'lucide-react'
+import { FileText, Loader2, Paperclip, RefreshCw, Save, Send, Trash2, MessageSquare } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -11,9 +11,9 @@ import { splitErrors, FormError } from './expenseCommon'
 import { focusFirst } from './jobCommon'
 import EmployeePick from './EmployeePick'
 import EmptyState from './EmptyState'
-import { ConfirmDialog } from './hiringCommon'
+import SetByRoot from './SetByRoot'
 
-// Roadmap 28 L: self-service on WhatsApp (settings, Meta / Twilio set-up, a test chat, the conversations)
+// Roadmap 28 L: self-service on WhatsApp (settings, the link's state, a test chat, the conversations)
 
 const KEY = ['wa-selfservice']
 const FEATURE_LABELS = {
@@ -24,21 +24,6 @@ const FEATURE_LABELS = {
 const TONE = { delivered: 'bg-emerald-100 text-emerald-800', read: 'bg-emerald-100 text-emerald-800', sent: 'bg-green-100 text-green-700', test: 'bg-blue-100 text-blue-700', failed: 'bg-red-100 text-red-700', queued: 'bg-amber-100 text-amber-800', received: 'bg-slate-100 text-slate-700' }
 const CODES = ['971', '966', '974', '965', '968', '973', '91', '44', '1']
 const sid = (f) => `wa-set-${f}`
-
-async function copyText(text) {
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
-    else {
-      const t = document.createElement('textarea')
-      t.value = text
-      document.body.appendChild(t)
-      t.select()
-      document.execCommand('copy')
-      t.remove()
-    }
-    toast.success('Copied')
-  } catch { toast.error('Could not copy: select it and copy by hand') }
-}
 
 // "+919876543210" -> "+91••••3210"
 export function maskPhone(p) {
@@ -129,99 +114,21 @@ function SettingsCard({ s }) {
   )
 }
 
-/* ─────────────────────────────────────────────────────────────── Meta / Twilio set-up */
+/* ─────────────────────────────────────────────────────────────── the WhatsApp link (57: the root's) */
 
-function CopyRow({ id, label, value, hint, testid, children }) {
+function LinkState({ s }) {
   return (
-    <div>
-      <label htmlFor={id} className="label">{label}</label>
-      <div className="flex flex-wrap items-center gap-2">
-        <input id={id} readOnly dir="ltr" className="input flex-1 min-w-[14rem] font-mono text-xs min-h-11 sm:min-h-0" value={value || ''} onFocus={(e) => e.target.select()}
-          aria-describedby={hint ? `${id}-hint` : undefined} data-testid={testid} />
-        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => copyText(value || '')} disabled={!value} aria-label={`Copy the ${label.toLowerCase()}`} data-testid={`${testid}-copy`}>
-          <Copy size={14} aria-hidden="true" /> Copy
-        </button>
-        {children}
-      </div>
-      {hint && <p id={`${id}-hint`} className="text-xs text-slate-500 mt-1">{hint}</p>}
-    </div>
-  )
-}
-
-function SetupCard({ s }) {
-  const qc = useQueryClient()
-  const [confirming, setConfirming] = useState(false)
-  const [secret, setSecret] = useState('')
-  const [errs, setErrs] = useState({})
-  const [formErr, setFormErr] = useState('')
-  const token = useMutation({
-    mutationFn: () => api.put('/api/messaging/self-service', { new_verify_token: true }).then((r) => r.data),
-    onSuccess: (d) => { qc.setQueryData(KEY, d); setConfirming(false); toast.success('New token made: paste it in your Meta app') },
-    onError: (e) => toast.error(errorText(e, 'Could not make a new token')),
-  })
-  const save = useMutation({
-    mutationFn: () => api.put('/api/messaging/self-service', { app_secret: secret.trim() }).then((r) => r.data),
-    onSuccess: (d) => { qc.setQueryData(KEY, d); setSecret(''); toast.success('App secret saved') },
-    onError: (e) => {
-      const x = splitErrors(e, ['app_secret'], 'Could not save the app secret')
-      setErrs(x.fields)
-      setFormErr(x.text)
-      toast.error(x.toast)
-      focusFirst(x.fields, (f) => `wa-meta-${f}`)
-    },
-  })
-  const submit = (e) => {
-    e.preventDefault()
-    if (!secret.trim()) { setErrs({ app_secret: 'Paste the app secret' }); focusFirst({ app_secret: 1 }, (f) => `wa-meta-${f}`); return }
-    setErrs({}); setFormErr('')
-    save.mutate()
-  }
-  return (
-    <section className="card p-5 space-y-4" aria-labelledby="wa-setup-title" data-testid="wa-setup">
+    <section className="card p-5 space-y-3" aria-labelledby="wa-setup-title" data-testid="wa-setup">
       <div>
         <h2 id="wa-setup-title" className="font-semibold text-slate-900">Connect the WhatsApp Number</h2>
         <p className="text-sm text-slate-600">Replies are free messages within 24 hours of the worker's message, so no new templates are needed.</p>
       </div>
       {s.provider === 'test' && <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800" data-testid="wa-test-mode">Test mode: while the provider is “test”, nothing is sent. Replies are only written to the conversations below.</p>}
       {s.provider === 'off' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Messaging is off: workers' messages get no reply until your system admin chooses a provider (System Console → Settings).</p>}
-
-      <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3">
-        <legend className="px-1 text-sm font-semibold text-slate-800">Meta (WhatsApp Cloud API)</legend>
-        <p className="text-xs text-slate-600">In your Meta app → WhatsApp → Configuration: paste the address and token, then subscribe to 'messages'.</p>
-        <CopyRow id="wa-meta-webhook" label="Webhook address" value={s.meta_webhook} testid="wa-meta-webhook" />
-        <CopyRow id="wa-meta-token" label="Verify token" value={s.verify_token} testid="wa-verify-token">
-          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setConfirming(true)} disabled={token.isPending} aria-haspopup="dialog" data-testid="wa-new-token">
-            <KeyRound size={14} aria-hidden="true" /> New Token
-          </button>
-        </CopyRow>
-        {confirming && (
-          <ConfirmDialog title="Make a New Verify Token?" confirmLabel="Make a New Token" cancelLabel="Back" busy={token.isPending}
-            onConfirm={() => token.mutate()} onClose={() => { if (!token.isPending) setConfirming(false) }} testid="wa-token-confirm" okTestid="wa-new-token-yes">
-            <p>The old one stops working: paste the new one in your Meta app and verify again.</p>
-          </ConfirmDialog>
-        )}
-        <form onSubmit={submit} noValidate className="space-y-2" data-testid="wa-secret-form">
-          <label htmlFor="wa-meta-app_secret" className="label">App Secret {s.has_app_secret && <span className="font-normal text-emerald-700" data-testid="wa-secret-saved">Saved</span>}</label>
-          <div className="flex flex-wrap items-center gap-2">
-            <input id="wa-meta-app_secret" type="password" autoComplete="new-password" className="input flex-1 min-w-[14rem] min-h-11 sm:min-h-0" value={secret}
-              onChange={(e) => { setSecret(e.target.value); setErrs({}); setFormErr('') }} disabled={save.isPending}
-              placeholder={s.has_app_secret ? 'Enter a new one to change it' : ''}
-              aria-describedby={`wa-meta-app_secret-hint${errs.app_secret ? ' wa-meta-app_secret-error' : ''}`} aria-invalid={errs.app_secret ? true : undefined} data-testid="wa-secret" />
-            <button type="submit" className="btn-secondary min-h-11 sm:min-h-0" disabled={save.isPending} data-testid="wa-secret-save">
-              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Secret'}
-            </button>
-          </div>
-          <p id="wa-meta-app_secret-hint" className="text-xs text-slate-500">Meta app → App settings → Basic. It checks that a message really came from Meta; it is never shown again.</p>
-          <FieldError id="wa-meta-app_secret-error" text={errs.app_secret} />
-          <FormError text={formErr} testid="wa-secret-error" />
-        </form>
-      </fieldset>
-
-      <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3">
-        <legend className="px-1 text-sm font-semibold text-slate-800">Twilio</legend>
-        <CopyRow id="wa-twilio-webhook" label="Twilio address" value={s.twilio_webhook} testid="wa-twilio-webhook"
-          hint="Set it as 'A message comes in' for your WhatsApp sender. Twilio's auth token (set by your system admin) checks the signature." />
-      </fieldset>
+      <p className={`text-sm ${s.has_app_secret ? 'text-emerald-700' : 'text-slate-600'}`} data-testid="wa-link-state">
+        {s.has_app_secret ? 'Meta: connected (its app secret is saved), so messages through Meta get replies.' : 'Meta: not connected yet, so messages through Meta get no reply.'}
+      </p>
+      <SetByRoot testid="wa-managed" />
     </section>
   )
 }
@@ -416,7 +323,7 @@ export default function WaSelfService() {
   return (
     <div className="space-y-5" data-testid="wa-selfservice">
       <SettingsCard s={q.data} />
-      <SetupCard s={q.data} />
+      <LinkState s={q.data} />
       <TestChat />
       <Conversations />
       <p className="flex items-center gap-1.5 text-xs text-slate-500"><MessageSquare size={13} aria-hidden="true" /> A worker is known by their phone number, matched to one active employee. They can send STOP to turn messages off.</p>

@@ -2324,7 +2324,7 @@
  "be:services/messaging:TEXTS:training_due": "Hello {name}, please finish your training \"{course}\" (due {date}): {link}",
  "be:services/messaging:TEXTS:login_code": "{code} is your code to sign in. It works for 5 minutes. Do not share it with anyone.",
  "be:services/messaging:TEXTS:reset_code": "{code} is your code to set a new password. It works for 5 minutes. Do not share it. If you did not ask for it, tell HR.",
- "be:services/messaging:TEXTS:test": "Hello {name}, this is a test message from HR.",
+ "be:services/messaging:TEXTS:test": "Hello {name}, this is a test message from the HRMS.",
  "be:services/messaging:LEAVE_KINDS:casual": "casual",
  "be:services/messaging:LEAVE_KINDS:sick": "sick",
  "be:services/messaging:LEAVE_KINDS:earned": "paid",

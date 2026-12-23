@@ -75,6 +75,8 @@ export async function mockConsole(page, over = {}) {
       faceModel(2, 'Dubai Model', { is_default: false, default: false, online: false, last_error: 'Connection refused', has_api_key: false, api_key_hint: '' })],
     alerts: { it_email: '', source: 'env', env_it_email: '', email_ready: true },
     scanner: { host: 'clamav', port: 3310, source: 'env', env: { host: 'clamav', port: 3310 }, status: { enabled: true, state: 'up', version: 'ClamAV 1.4.1/27500' } },
+    walink: { meta_webhook: 'https://hrms.example/api/messaging/whatsapp/webhook', twilio_webhook: 'https://hrms.example/api/messaging/whatsapp/twilio',
+      verify_token: 'tok-1', has_app_secret: false, enabled: false, provider: 'test' },
     ...over,
   }
   s.last = (method, path) => [...s.calls].reverse().find((c) => c.method === method && c.path === path)
@@ -103,6 +105,7 @@ export async function mockConsole(page, over = {}) {
       if (path === '/settings/messaging/dlt-templates.xlsx') return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: 'xlsx' })
       const key = path.replace('/settings/', '')
       if (['ai', 'messaging', 'email', 'alerts', 'scanner', 'backup'].includes(key)) return json(s[key])
+      if (key === 'whatsapp-link') return json(s.walink)
     }
     if (method === 'PUT' && path === '/settings/ai') {
       const b = body || {}
@@ -140,6 +143,11 @@ export async function mockConsole(page, over = {}) {
       }
       Object.assign(s.messaging, b)
       return json(s.messaging)
+    }
+    if (method === 'PUT' && path === '/settings/whatsapp-link') {
+      if (body.new_verify_token) s.walink.verify_token = 'tok-2'
+      if (body.app_secret) s.walink.has_app_secret = true
+      return json(s.walink)
     }
     if (method === 'POST' && path === '/settings/messaging/test') return json({ ok: true, status: 'test', channel: body.channel || 'whatsapp', provider: 'test', error: null })
     if (method === 'PUT' && path === '/settings/email') {

@@ -2324,7 +2324,7 @@
  "be:services/messaging:TEXTS:training_due": "नमस्ते {name}, कृपया अपनी ट्रेनिंग \"{course}\" पूरी करें (आख़िरी तारीख़ {date}): {link}",
  "be:services/messaging:TEXTS:login_code": "{code} आपका साइन इन कोड है। यह 5 मिनट चलेगा। किसी को न बताएँ।",
  "be:services/messaging:TEXTS:reset_code": "{code} आपका नया पासवर्ड बनाने का कोड है। यह 5 मिनट चलेगा। किसी को न बताएँ। अगर आपने यह नहीं माँगा, तो HR को बताएँ।",
- "be:services/messaging:TEXTS:test": "नमस्ते {name}, यह HR का एक टेस्ट संदेश है।",
+ "be:services/messaging:TEXTS:test": "नमस्ते {name}, यह HRMS का एक टेस्ट संदेश है।",
  "be:services/messaging:LEAVE_KINDS:casual": "कैज़ुअल",
  "be:services/messaging:LEAVE_KINDS:sick": "बीमारी की",
  "be:services/messaging:LEAVE_KINDS:earned": "अर्जित",

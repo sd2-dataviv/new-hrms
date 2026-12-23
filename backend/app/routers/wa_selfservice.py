@@ -1,4 +1,5 @@
-"""Roadmap 28 L: self-service on WhatsApp: the Meta / Twilio webhooks (public, signed) and HR's set-up."""
+"""Roadmap 28 L: self-service on WhatsApp: the Meta / Twilio webhooks (public, signed) and HR's set-up.
+Roadmap 57: the Meta link (verify token, app secret) is the root's, under System Console -> Settings."""
 import hmac
 from typing import Optional
 
@@ -13,7 +14,7 @@ from app.core.database import get_db
 from app.core.dependencies import require_admin, require_full_hr, require_group_hr
 from app.models.employee import Employee
 from app.models.messaging import MessageLog
-from app.services import messaging, wa_media
+from app.services import central_settings, messaging, wa_media
 from app.services import wa_selfservice as svc
 from app.services.audit_service import log_action
 
@@ -26,10 +27,34 @@ def _addresses(request: Request | None = None) -> dict:
     return {"meta_webhook": base + META_PATH, "twilio_webhook": base + TWILIO_PATH}
 
 
-def _view(db: Session, request: Request | None = None) -> dict:
+SERVER_FIELDS = ("app_secret", "new_verify_token")
+
+
+def _view(db: Session) -> dict:
     cfg = svc.settings_of(db)
-    return {**cfg, "has_app_secret": bool(svc.app_secret(db)), **_addresses(request),
+    cfg.pop("verify_token", None)
+    return {**cfg, "has_app_secret": bool(svc.app_secret(db)), "managed": True,
             "provider": messaging.settings_of(db).get("provider"), "features_all": list(svc.FEATURES)}
+
+
+def link_view(db: Session, request: Request | None = None) -> dict:
+    """The root's view of the link: both webhook addresses, the verify token, whether the app secret is saved."""
+    if not svc.settings_of(db).get("verify_token"):
+        svc.save_settings(db, {})
+    cfg = svc.settings_of(db)
+    return {"verify_token": cfg["verify_token"], "has_app_secret": bool(svc.app_secret(db)), "enabled": cfg["enabled"],
+            "provider": messaging.settings_of(db).get("provider"), **_addresses(request)}
+
+
+def save_link(db: Session, actor: central_settings.Actor, app_secret: str | None, new_verify_token: bool,
+              request: Request | None = None) -> dict:
+    app_secret = (app_secret or "").strip() or None
+    if app_secret:
+        actor.not_own({"Meta app secret": app_secret})
+    svc.save_settings(db, {"new_verify_token": new_verify_token}, app_secret=app_secret)
+    actor.audit(db, "central_settings_changed", {"section": "whatsapp_link", "app_secret": bool(app_secret),
+                                                 "new_verify_token": bool(new_verify_token)}, request)
+    return link_view(db, request)
 
 
 class SettingsIn(BaseModel):
@@ -47,20 +72,18 @@ class TestIn(BaseModel):
 
 
 @router.get("/self-service")
-def get_settings(request: Request, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
-    if not svc.settings_of(db).get("verify_token"):
-        svc.save_settings(db, {})
-    return _view(db, request)
+def get_settings(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    return _view(db)
 
 
 @router.put("/self-service")
 def put_settings(body: SettingsIn, request: Request, db: Session = Depends(get_db),
                  user: Employee = Depends(require_group_hr)):                    # company-wide: Group HR only
-    svc.save_settings(db, body.model_dump(exclude={"app_secret"}), app_secret=(body.app_secret or "").strip() or None)
-    log_action(db, "whatsapp_selfservice_settings", user.id,
-               {"enabled": body.enabled, "features": body.features, "app_secret": bool(body.app_secret)},
+    central_settings.root_only(body.app_secret or body.new_verify_token)
+    svc.save_settings(db, body.model_dump(exclude=set(SERVER_FIELDS)))
+    log_action(db, "whatsapp_selfservice_settings", user.id, {"enabled": body.enabled, "features": body.features},
                request=request, resource_type="whatsapp")
-    return _view(db, request)
+    return _view(db)
 
 
 @router.post("/self-service/test")

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { MessageCircle, Loader2, Send, Save, Info } from 'lucide-react'
+import { MessageCircle, Loader2, Send, Save } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
@@ -12,7 +12,7 @@ import EmptyState from '../components/EmptyState'
 import WaSelfService from '../components/WaSelfService'
 import EmployeePick from '../components/EmployeePick'
 import Tabs from '../components/Tabs'
-import { useI18n } from '../i18n'
+import SetByRoot from '../components/SetByRoot'
 import { PROVIDER_SHORT, readyText } from '../services/messagingWords'
 
 const TABS = [['notify', 'Messages to Staff'], ['selfservice', 'Self-service']]
@@ -48,7 +48,6 @@ export default function Messaging() {
 /* WhatsApp / SMS to employees (Phase 7 B): the provider's state (set by the system admin, roadmap 57), the channel,
  * which events, a test message and the log. */
 function Notifications() {
-  const { t } = useI18n()
   const qc = useQueryClient()
   const { data: cfg, isLoading } = useQuery({ queryKey: ['messaging'], queryFn: () => api.get('/api/messaging/settings').then((r) => r.data) })
   const { data: log = [] } = useQuery({ queryKey: ['messaging-log'], queryFn: () => api.get('/api/messaging/log').then((r) => r.data), refetchInterval: 10000 })
@@ -84,7 +83,7 @@ function Notifications() {
         </dl>
         {cfg.provider === 'test' && <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">Test mode: messages are written to the log below and nothing leaves the server. Switch to a provider once the client's WhatsApp Business / Twilio account is ready.</p>}
         {cfg.provider === 'off' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Messaging is off: no WhatsApp or SMS goes to staff until a provider is chosen.</p>}
-        <p className="flex items-start gap-2 text-xs text-slate-500" data-testid="msg-managed"><Info size={14} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /> <span className="min-w-0">{t('common.set_by_root')}</span></p>
+        <SetByRoot testid="msg-managed" small />
       </section>
 
       <form onSubmit={submit} noValidate className="card p-5 space-y-4" data-testid="messaging-form">

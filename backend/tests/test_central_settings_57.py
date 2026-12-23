@@ -20,7 +20,7 @@ from app.models.app_setting import AppSetting
 from app.models.audit_log import AuditLog
 from app.models.device import FaceServer
 from app.models.system_user import SystemUser
-from app.routers import ai_settings, devices, messaging as messaging_router, system_settings
+from app.routers import ai_settings, devices, messaging as messaging_router, system_settings, wa_selfservice
 from app.services import alert_service, central_settings, face_model, malware_scan, messaging, monitoring, system_root
 from app.services import system_overview
 from test_malware_scan_49 import FakeClamd
@@ -28,7 +28,7 @@ from test_punches import db, make_employee  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
-SECRETS = ("mail-pass-0001", "twilio-token-0002", "ai-key-0003", "model-key-0004", "env-pass-0005")
+SECRETS = ("mail-pass-0001", "twilio-token-0002", "ai-key-0003", "model-key-0004", "env-pass-0005", "meta-app-secret-0006")
 
 
 class FakeSMTP:
@@ -79,7 +79,7 @@ def env(db, monkeypatch):  # noqa: F811
     db.add(root)
     db.commit()
     api = FastAPI()
-    for r in (ai_settings.router, devices.router, messaging_router.router, system_settings.router):
+    for r in (ai_settings.router, devices.router, messaging_router.router, system_settings.router, wa_selfservice.router):
         api.include_router(r, prefix="/api")
     api.dependency_overrides[get_db] = lambda: db
     for dep in (get_current_user, require_admin, devices._group_hr, messaging_router._group_hr):
@@ -181,6 +181,23 @@ def test_root_sets_messaging_and_tests_a_typed_number(env, db):  # noqa: F811
     assert r.status_code == 200 and r.json()["ok"] and r.json()["status"] == "test", r.text
     log = db.query(messaging.MessageLog).one()
     assert log.employee_id is None and "System Admin" in log.body
+    no_secrets(env, db)
+
+
+def test_root_sets_the_whatsapp_link_and_hr_sees_the_state(env, db):  # noqa: F811
+    c = env["c"]
+    v = c.get("/api/system/settings/whatsapp-link").json()
+    assert v["meta_webhook"].endswith("/api/messaging/whatsapp/webhook") and v["verify_token"] and not v["has_app_secret"]
+    r = c.put("/api/system/settings/whatsapp-link", json={"app_secret": "meta-app-secret-0006", "new_verify_token": True})
+    assert r.status_code == 200 and r.json()["has_app_secret"] and r.json()["verify_token"] != v["verify_token"]
+    hr = c.get("/api/messaging/self-service").json()
+    assert hr["managed"] and hr["has_app_secret"] and "verify_token" not in hr and "meta_webhook" not in hr
+    for body in ({"app_secret": "x"}, {"new_verify_token": True}):
+        r = c.put("/api/messaging/self-service", json=body)
+        assert r.status_code == 403 and "System Console" in r.text
+    assert c.put("/api/messaging/self-service", json={"enabled": True}).json()["enabled"] is True    # HR's own choice
+    sections = [(a.details or {}).get("section") for a in db.query(AuditLog).filter(AuditLog.system_user_id == env["root"].id)]
+    assert "whatsapp_link" in sections
     no_secrets(env, db)
 
 

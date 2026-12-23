@@ -164,7 +164,7 @@
 "be:services/messaging:TEXTS:training_due": "ನಮಸ್ಕಾರ {name}, ದಯವಿಟ್ಟು ನಿಮ್ಮ ತರಬೇತಿ \"{course}\" ಮುಗಿಸಿ ({date} ರೊಳಗೆ): {link}",
 "be:services/messaging:TEXTS:login_code": "ಸೈನ್ ಇನ್ ಮಾಡಲು ನಿಮ್ಮ ಕೋಡ್ {code}. ಇದು 5 ನಿಮಿಷ ಕೆಲಸ ಮಾಡುತ್ತದೆ. ಇದನ್ನು ಯಾರಿಗೂ ಹೇಳಬೇಡಿ.",
 "be:services/messaging:TEXTS:reset_code": "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಸೆಟ್ ಮಾಡಲು ನಿಮ್ಮ ಕೋಡ್ {code}. ಇದು 5 ನಿಮಿಷ ಕೆಲಸ ಮಾಡುತ್ತದೆ. ಯಾರಿಗೂ ಹೇಳಬೇಡಿ. ನೀವು ಇದನ್ನು ಕೇಳದಿದ್ದರೆ, HR ಗೆ ತಿಳಿಸಿ.",
-"be:services/messaging:TEXTS:test": "ನಮಸ್ಕಾರ {name}, ಇದು HR ನಿಂದ ಪರೀಕ್ಷಾ ಸಂದೇಶ.",
+"be:services/messaging:TEXTS:test": "ನಮಸ್ಕಾರ {name}, ಇದು HRMS ನಿಂದ ಪರೀಕ್ಷಾ ಸಂದೇಶ.",
 "be:services/messaging:LEAVE_KINDS:casual": "ಸಾಂದರ್ಭಿಕ",
 "be:services/messaging:LEAVE_KINDS:sick": "ಅನಾರೋಗ್ಯ",
 "be:services/messaging:LEAVE_KINDS:earned": "ವೇತನ ಸಹಿತ",

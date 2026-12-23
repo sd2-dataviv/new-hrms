@@ -34,7 +34,7 @@
 "be:services/messaging:TEXTS:training_due": "হ্যালো {name}, আপনার ট্রেনিং \"{course}\" শেষ করুন (শেষ তারিখ {date}): {link}",
 "be:services/messaging:TEXTS:login_code": "সাইন ইন করার কোড {code}। এটা 5 মিনিট কাজ করবে। কাউকে বলবেন না।",
 "be:services/messaging:TEXTS:reset_code": "নতুন পাসওয়ার্ড সেট করার কোড {code}। এটা 5 মিনিট কাজ করবে। কাউকে বলবেন না। আপনি না চেয়ে থাকলে HR-কে জানান।",
-"be:services/messaging:TEXTS:test": "হ্যালো {name}, এটা HR-এর একটা টেস্ট মেসেজ।",
+"be:services/messaging:TEXTS:test": "হ্যালো {name}, এটা HRMS-এর একটা টেস্ট মেসেজ।",
 "be:services/messaging:LEAVE_KINDS:casual": "ক্যাজুয়াল",
 "be:services/messaging:LEAVE_KINDS:sick": "অসুস্থতার",
 "be:services/messaging:LEAVE_KINDS:earned": "বেতনসহ",

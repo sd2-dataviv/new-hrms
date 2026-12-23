@@ -11,6 +11,7 @@ import { msg, split } from '../../components/system/sysCommon'
 import { ALL_LANGS, dirOf } from '../../i18n/langs'
 import { PROVIDERS, PROVIDER_SHORT, SMS_VIA, readyText } from '../../services/messagingWords'
 import { SecretInput, SettingsCard, TestResult, ownPassword, settingsKey, useSetting } from './SettingsParts'
+import WaLinkSection from './WaLinkSection'
 
 /* 57 (moved from HR's Messaging): the WhatsApp / SMS provider, its keys, the WhatsApp template names, the SMS way
  * (roadmap 23 Android phone, 24 Indian DLT) for the whole install. HR keeps its channel, events, a test to staff and the log. */
@@ -275,6 +276,7 @@ export default function MessagingCard() {
         <div className="space-y-4">
           <ProviderForm cfg={cfg} onSaved={(v) => qc.setQueryData(settingsKey('messaging'), v)} />
           <PhoneTest cfg={cfg} />
+          <WaLinkSection />
         </div>
       )}
     </SettingsCard>

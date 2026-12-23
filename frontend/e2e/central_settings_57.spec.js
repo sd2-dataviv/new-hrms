@@ -219,6 +219,29 @@ test('WhatsApp & SMS: the root saves the provider and its token (not HR\'s chann
   expect(s.last('POST', '/settings/messaging/test').body).toEqual({ phone: '+919876543210' })
 })
 
+test('WhatsApp link: the root copies the address, makes a new verify token after asking, saves the app secret (never shown)', async ({ page }) => {
+  const s = await mockConsole(page)
+  await page.goto('/system?tab=settings&card=messaging')
+  const link = page.getByTestId('set-wa-link')
+  await expect(link.getByTestId('set-wa-webhook')).toHaveValue('https://hrms.example/api/messaging/whatsapp/webhook')
+  await expect(link.getByTestId('set-wa-token')).toHaveValue('tok-1')
+  await link.getByTestId('set-wa-new-token').click()
+  await expect(page.getByTestId('set-wa-token-confirm')).toBeVisible()
+  await page.getByTestId('set-wa-new-token-yes').click()
+  await expect(link.getByTestId('set-wa-token')).toHaveValue('tok-2')
+  expect(s.last('PUT', '/settings/whatsapp-link').body).toEqual({ new_verify_token: true })
+
+  await expect(link.getByTestId('set-wa-secret-state')).toHaveText('Not set')
+  await link.getByTestId('set-wa-secret-save').click()
+  await expect(page.locator('#set-wa-secret-error')).toHaveText('Paste the app secret')
+  await expect(page.locator('#set-wa-secret')).toBeFocused()
+  await page.locator('#set-wa-secret').fill('meta-app-secret')
+  await link.getByTestId('set-wa-secret-save').click()
+  await expect(link.getByTestId('set-wa-secret-state')).toHaveText('Saved')
+  await expect(page.locator('#set-wa-secret')).toHaveValue('')
+  expect(s.last('PUT', '/settings/whatsapp-link').body).toEqual({ app_secret: 'meta-app-secret' })
+})
+
 test('Alerts to IT and Virus Scan: each choice saves what it says; a scanner that does not answer is not saved; turning it off asks first', async ({ page }) => {
   const s = await mockConsole(page, { alerts: { it_email: '', source: 'env', env_it_email: '', email_ready: false } })
   await page.goto('/system?tab=settings&card=alerts')
@@ -326,6 +349,20 @@ test('HR: Messaging shows the provider read-only with the note; the channel and 
     await admin.put('/api/messaging/settings', { data: { channel: before.channel, events: before.events } })
     await admin.dispose()
   }
+})
+
+test('HR: WhatsApp Self-Service shows the link\'s state with the note, no token or secret field; HR\'s own settings still save', async ({ page, loginAs }) => {
+  await loginAs('admin', '/messaging')
+  await page.getByRole('tab', { name: 'Self-service' }).click()
+  await expect(page.getByTestId('wa-setup')).toBeVisible()
+  await expect(page.getByTestId('wa-managed')).toHaveText(NOTE)
+  await expect(page.getByTestId('wa-link-state')).toContainText('Meta:')
+  await expect(page.locator('#wa-meta-app_secret, [data-testid="wa-verify-token"], [data-testid="wa-meta-webhook"]')).toHaveCount(0)
+  const put = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/messaging/self-service' && r.request().method() === 'PUT')
+  await page.getByTestId('wa-set-save').click()
+  const r = await put
+  expect(r.status()).toBe(200)
+  expect(r.request().postDataJSON()).not.toHaveProperty('app_secret')
 })
 
 test('HR: Devices → Face Models is read-only, with the note and Check Now', async ({ page, loginAs }) => {

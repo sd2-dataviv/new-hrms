@@ -9774,3 +9774,14 @@ the face live-view camera).
   (camera).
 - On 5195 (rollback tags `hr-*:before-57`) and 5215. Not on 5185. Left with HR for now: the Meta app secret for
   incoming WhatsApp (WhatsApp Self Service), not in this plan.
+- **Follow-ups (2026-12-23, asked by the owner).** The Meta link for incoming WhatsApp is now the root's: System
+  Console -> Settings -> WhatsApp & SMS has "Incoming WhatsApp (Self-Service)" (the webhook address to copy, the
+  verify token with New Token after asking, the app secret, never shown again, and the Twilio address;
+  `GET/PUT /api/system/settings/whatsapp-link`, audited as section whatsapp_link). HR's Self-service tab shows only
+  whether Meta is connected, with "Set by your system admin"; HR sending a secret or a new token gets 403, and HR
+  still sets self-service on or off, its features and how long files are kept. The root's test message said
+  "from HR": it now says "from the HRMS" in all 10 languages. The "Set by your system admin" note was copied in
+  three places: now one component (`SetByRoot.jsx`). Tests: unit 2711 passed (new
+  `test_root_sets_the_whatsapp_link_and_hr_sees_the_state`); browser on hrms-runs (`central_settings_57` with two
+  new tests, messaging, wa_files, face models, AI): 77 passed. Chrome on 5195 as HR: the Self-service card and the
+  Messaging note. On 5195 (rollback tags `hr-*:before-58`) and 5215.

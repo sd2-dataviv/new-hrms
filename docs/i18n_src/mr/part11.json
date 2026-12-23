@@ -144,7 +144,7 @@
 "be:services/messaging:TEXTS:training_due": "नमस्कार {name}, कृपया तुमची ट्रेनिंग \"{course}\" पूर्ण करा (शेवटची तारीख {date}): {link}",
 "be:services/messaging:TEXTS:login_code": "साइन इन करण्यासाठी तुमचा कोड {code} आहे. तो 5 मिनिटे चालतो. तो कोणालाही सांगू नका.",
 "be:services/messaging:TEXTS:reset_code": "नवीन पासवर्ड सेट करण्यासाठी तुमचा कोड {code} आहे. तो 5 मिनिटे चालतो. तो कोणालाही सांगू नका. तुम्ही हा मागितला नसेल तर HR ला कळवा.",
-"be:services/messaging:TEXTS:test": "नमस्कार {name}, हा HR कडून आलेला टेस्ट मेसेज आहे.",
+"be:services/messaging:TEXTS:test": "नमस्कार {name}, हा HRMS कडून आलेला टेस्ट मेसेज आहे.",
 "be:services/messaging:LEAVE_KINDS:casual": "किरकोळ",
 "be:services/messaging:LEAVE_KINDS:sick": "आजारपणाची",
 "be:services/messaging:LEAVE_KINDS:earned": "पगारी",

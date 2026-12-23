@@ -2324,7 +2324,7 @@
  "be:services/messaging:TEXTS:training_due": "مرحباً {name}، يرجى إكمال تدريبك \"{course}\" (الموعد {date}): {link}",
  "be:services/messaging:TEXTS:login_code": "{code} هو رمز تسجيل الدخول. صالح لمدة 5 دقائق. لا تشاركه مع أحد.",
  "be:services/messaging:TEXTS:reset_code": "{code} هو رمز تعيين كلمة مرور جديدة. صالح لمدة 5 دقائق. لا تشاركه. إذا لم تطلبه، أخبر الموارد البشرية.",
- "be:services/messaging:TEXTS:test": "مرحباً {name}، هذه رسالة تجريبية من الموارد البشرية.",
+ "be:services/messaging:TEXTS:test": "مرحباً {name}، هذه رسالة تجريبية من نظام الموارد البشرية.",
  "be:services/messaging:LEAVE_KINDS:casual": "عارضة",
  "be:services/messaging:LEAVE_KINDS:sick": "مرضية",
  "be:services/messaging:LEAVE_KINDS:earned": "سنوية",

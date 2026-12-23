@@ -4,6 +4,7 @@
   GET/POST /api/system/settings/face-servers, PUT/DELETE .../{id}   face models; POST .../{id}/secret | check
   GET/PUT /api/system/settings/messaging, POST .../messaging/test   WhatsApp / SMS providers and their keys
   GET     /api/system/settings/messaging/dlt-templates.xlsx         the texts to register on DLT (India)
+  GET/PUT /api/system/settings/whatsapp-link                       incoming WhatsApp: verify token, app secret
   GET/PUT/DELETE /api/system/settings/email, POST .../email/test    the mail server (DELETE: back to .env)
   GET/PUT /api/system/settings/alerts                               where IT alerts go
   GET/PUT /api/system/settings/scanner                              the virus scanner
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.errors import AppError
 from app.models.system_user import SystemUser
-from app.routers import ai_settings, devices, messaging as messaging_router
+from app.routers import ai_settings, devices, messaging as messaging_router, wa_selfservice
 from app.services import central_settings, messaging, monitoring, system_root
 from app.services.central_settings import Actor
 
@@ -140,6 +141,22 @@ def test_messaging(payload: PhoneTestIn, request: Request, db: Session = Depends
                       request=request, resource_type="message", resource_id=log.id)
     return {"ok": log.status in ("sent", "delivered", "read", "test"), "status": log.status,
             "channel": log.channel, "provider": log.provider, "error": log.error}
+
+
+class WaLinkIn(BaseModel):
+    app_secret: Optional[str] = Field(None, max_length=200)
+    new_verify_token: bool = False
+
+
+@router.get("/whatsapp-link")
+def get_whatsapp_link(request: Request, db: Session = Depends(get_db), _: SystemUser = Depends(Root)):
+    return wa_selfservice.link_view(db, request)
+
+
+@router.put("/whatsapp-link")
+def put_whatsapp_link(payload: WaLinkIn, request: Request, db: Session = Depends(get_db),
+                      root: SystemUser = Depends(Root)):
+    return wa_selfservice.save_link(db, _root(root), payload.app_secret, payload.new_verify_token, request)
 
 
 # ─────────────────────────────────────────────────────────────── e-mail (SMTP)

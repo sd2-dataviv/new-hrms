@@ -144,7 +144,7 @@
 "be:services/messaging:TEXTS:training_due": "வணக்கம் {name}, உங்கள் பயிற்சி \"{course}\"-ஐ முடிக்கவும் (கெடு {date}): {link}",
 "be:services/messaging:TEXTS:login_code": "{code} உள்நுழைவதற்கான உங்கள் கோடு. இது 5 நிமிடங்கள் வேலை செய்யும். யாருடனும் பகிர வேண்டாம்.",
 "be:services/messaging:TEXTS:reset_code": "{code} புதிய கடவுச்சொல் அமைப்பதற்கான உங்கள் கோடு. இது 5 நிமிடங்கள் வேலை செய்யும். யாருடனும் பகிர வேண்டாம். நீங்கள் கேட்கவில்லை என்றால், HR-இடம் சொல்லுங்கள்.",
-"be:services/messaging:TEXTS:test": "வணக்கம் {name}, இது HR அனுப்பும் சோதனைச் செய்தி.",
+"be:services/messaging:TEXTS:test": "வணக்கம் {name}, இது HRMS அனுப்பும் சோதனைச் செய்தி.",
 "be:services/messaging:LEAVE_KINDS:casual": "சாதாரண",
 "be:services/messaging:LEAVE_KINDS:sick": "மருத்துவ",
 "be:services/messaging:LEAVE_KINDS:earned": "சம்பளத்துடன்",

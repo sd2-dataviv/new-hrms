@@ -264,15 +264,17 @@ def test_routes_and_blanking(db, ravi, monkeypatch):
     from app.core.dependencies import get_current_user
     from app.routers import wa_selfservice as router_mod
     from app.services import messaging
+    from app.services.central_settings import Actor
     hr = make_employee(db, "Hr", role="admin")
     api = FastAPI()
     api.include_router(router_mod.router, prefix="/api")
     api.dependency_overrides[get_db] = lambda: db
     api.dependency_overrides[get_current_user] = lambda: hr
     c = TestClient(api)
-    v = c.get("/api/messaging/self-service").json()
-    assert v["meta_webhook"].endswith("/api/messaging/whatsapp/webhook") and v["verify_token"]
-    c.put("/api/messaging/self-service", json={"app_secret": "appsec"})
+    assert "verify_token" not in c.get("/api/messaging/self-service").json()        # 57: the link is the root's
+    assert c.put("/api/messaging/self-service", json={"app_secret": "appsec"}).status_code == 403
+    v = router_mod.save_link(db, Actor(hr), "appsec", False)
+    assert v["meta_webhook"].endswith("/api/messaging/whatsapp/webhook") and v["verify_token"] and v["has_app_secret"]
     ok = c.get("/api/messaging/whatsapp/webhook", params={"hub.mode": "subscribe", "hub.verify_token": v["verify_token"],
                                                           "hub.challenge": "12345"})
     assert ok.status_code == 200 and ok.text == "12345"

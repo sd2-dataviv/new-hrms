@@ -124,7 +124,7 @@
 "be:services/messaging:TEXTS:training_due": "നമസ്കാരം {name}, ദയവായി നിങ്ങളുടെ പരിശീലനം \"{course}\" പൂർത്തിയാക്കൂ (അവസാന തീയതി {date}): {link}",
 "be:services/messaging:TEXTS:login_code": "സൈൻ ഇൻ ചെയ്യാനുള്ള നിങ്ങളുടെ കോഡ് {code} ആണ്. ഇത് 5 മിനിറ്റ് മാത്രം പ്രവർത്തിക്കും. ആരോടും പറയരുത്.",
 "be:services/messaging:TEXTS:reset_code": "പുതിയ പാസ്‌വേഡ് സെറ്റ് ചെയ്യാനുള്ള നിങ്ങളുടെ കോഡ് {code} ആണ്. ഇത് 5 മിനിറ്റ് മാത്രം പ്രവർത്തിക്കും. ആരോടും പറയരുത്. നിങ്ങൾ ഇത് ചോദിച്ചില്ലെങ്കിൽ HR-നെ അറിയിക്കൂ.",
-"be:services/messaging:TEXTS:test": "നമസ്കാരം {name}, ഇത് HR-ൽ നിന്നുള്ള ഒരു ടെസ്റ്റ് മെസേജ് ആണ്.",
+"be:services/messaging:TEXTS:test": "നമസ്കാരം {name}, ഇത് HRMS-ൽ നിന്നുള്ള ഒരു ടെസ്റ്റ് മെസേജ് ആണ്.",
 "be:services/messaging:LEAVE_KINDS:casual": "കാഷ്വൽ",
 "be:services/messaging:LEAVE_KINDS:sick": "അസുഖ",
 "be:services/messaging:LEAVE_KINDS:earned": "ശമ്പളമുള്ള",

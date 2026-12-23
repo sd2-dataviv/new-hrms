@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, PlugZap, AlertTriangle, Info } from 'lucide-react'
+import { Loader2, PlugZap, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { errorText } from '../services/errors'
@@ -8,6 +8,7 @@ import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { Modal } from './salaryCommon'
 import { useI18n } from '../i18n'
+import SetByRoot from './SetByRoot'
 
 // 51, plan G: who gets the AI Assistant and what it offers; each can be switched off for the company
 const FEATURES = ['everyone', 'history', 'files', 'voice']
@@ -47,9 +48,7 @@ export default function AISettingsModal({ onClose }) {
             <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the AI settings" compact testId="ai-settings-error" />
           ) : (
             <>
-              <p className="flex items-start gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700" data-testid="ai-managed">
-                <Info size={16} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /> <span className="min-w-0">{t('common.set_by_root')}</span>
-              </p>
+              <SetByRoot testid="ai-managed" />
 
               {data.error ? (
                 <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="ai-error">
