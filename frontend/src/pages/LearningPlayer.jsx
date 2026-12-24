@@ -212,7 +212,7 @@ export default function LearningPlayer() {
               </div>
             </div>
           )}
-          {!c.has_quiz && !done && <p className="text-xs text-slate-500">{t('learning.no_quiz_done')}</p>}
+          {!c.has_quiz && !done && <p className="text-xs text-slate-500" data-testid={c.hr_marks ? 'learning-hr-marks' : undefined}>{t(c.hr_marks ? 'learning.hr_marks' : 'learning.no_quiz_done')}</p>}
         </>
       )}
     </div>

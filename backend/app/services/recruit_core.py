@@ -364,13 +364,24 @@ def country_of(db: Session, entity_id: int) -> str | None:
 
 def tell(db: Session, a: Applicant, text: str, *, application: Application | None = None, hr_id: int | None = None,
          author: str = "hr", channel: str | None = None) -> RecruitMessage:
-    """A message to the candidate: WhatsApp / SMS (the HR message template), kept in the thread."""
-    if a.phone and channel != "web":
+    """A message to the candidate: WhatsApp / SMS (the HR message template), else e-mail (§66), kept in the thread
+    with meta.delivery for an e-mail: test / sent / failed, or no_contact."""
+    delivery = None
+    if channel != "web":
         from app.services import messaging
-        messaging.notify_phone(db, a.phone, country_of(db, a.entity_id), "hr_message", lang=a.language,
-                               name=(a.name or "").split(" ")[0], message=text)
+        if a.phone:
+            messaging.notify_phone(db, a.phone, country_of(db, a.entity_id), "hr_message", lang=a.language,
+                                   name=(a.name or "").split(" ")[0], message=text)
+        elif a.email:
+            from app.models.org import LegalEntity
+            from app.services.recruit_texts import t
+            ent = db.get(LegalEntity, a.entity_id) if a.entity_id else None
+            subject = t(a.language or "en", "email_subject", company=ent.name if ent else "HR")
+            delivery = messaging.notify_email(db, a.email, "hr_message", subject, text, lang=a.language or "en").status
+        else:
+            delivery = "no_contact"
     return add_message(db, a, text, author, channel=channel or ("whatsapp" if a.phone else "email"),
-                       application=application, hr_id=hr_id)
+                       application=application, hr_id=hr_id, meta={"delivery": delivery} if delivery else None)
 
 
 # ─────────────────────────────────────────────── links

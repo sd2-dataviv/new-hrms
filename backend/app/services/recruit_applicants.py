@@ -354,7 +354,7 @@ def application_view(db: Session, app: Application, hr: bool = True) -> dict:
                         "currency": v.currency, "pay_min": v.pay_min, "pay_target": v.pay_target,
                         "pay_max": v.pay_max},
             "messages": [{"id": m.id, "author": m.author, "channel": m.channel, "body": m.body, "hr_id": m.hr_id,
-                          "created_at": iso(m.created_at)}
+                          "created_at": iso(m.created_at), "delivery": (m.meta or {}).get("delivery")}
                          for m in msgs.order_by(RecruitMessage.id.desc()).limit(50)][::-1]}
 
 

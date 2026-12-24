@@ -43,6 +43,11 @@ export default function LetterToSign() {
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {l.override}
         </p>
       )}
+      {l.above_band && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex gap-2 [overflow-wrap:anywhere]" role="note" data-testid="letter-above-band">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {l.above_band} Your signature approves it.
+        </p>
+      )}
       <iframe title={l.what} sandbox="" srcDoc={l.html || ''} className="block w-full h-[65vh] rounded-lg border border-slate-200 bg-white" data-testid="letter-frame" />
       {!waiting ? (
         <p className="card p-4 text-sm text-slate-700 flex items-center gap-2" data-testid="letter-done">

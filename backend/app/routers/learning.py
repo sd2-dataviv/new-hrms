@@ -76,6 +76,10 @@ class AssignIn(BaseModel):
     due_on: Optional[date] = None
 
 
+class CompleteIn(BaseModel):
+    note: str = Field(..., min_length=3, max_length=500)
+
+
 class SessionIn(BaseModel):
     course_id: Optional[int] = None
     trainer_id: Optional[int] = None
@@ -351,6 +355,14 @@ def admin_assignments(course_id: Optional[int] = None, status: Optional[str] = N
 @router.post("/admin/assignments/{aid}/cancel")
 def admin_cancel(aid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     return svc.assignment_row(svc.cancel(db, current_user, _assignment(db, aid), request=request))
+
+
+@router.post("/admin/assignments/{aid}/complete")
+def admin_complete(aid: int, payload: CompleteIn, request: Request, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_admin)):
+    """§66 phase 1: an outside-link course marked complete by HR, with a note."""
+    a = svc.mark_completed(db, current_user, _assignment(db, aid), payload.note.strip(), request=request)
+    return svc.assignment_row(a)
 
 
 @router.get("/admin/certificates/{number}")

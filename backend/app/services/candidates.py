@@ -151,9 +151,11 @@ def offer_view(o: Offer) -> dict:
 
 
 def candidate_view(o: Offer) -> dict:
-    """The same for the candidate's link, without the company's own notes (who asked, a background check override)."""
+    """The same for the candidate's link, without the company's own notes (who asked, a background check override,
+    pay above the band)."""
     out = {k: v for k, v in offer_view(o).items() if k not in ("sign", "signatory")}
-    out["terms"] = {k: v for k, v in (o.terms or {}).items() if k not in ("sign", "signatory", "link_sent")}
+    out["terms"] = {k: v for k, v in (o.terms or {}).items()
+                    if k not in ("sign", "signatory", "link_sent", "above_band")}
     return out
 
 
@@ -373,6 +375,15 @@ def offer_deadline(db: Session, c: Candidate, days: int):
     return last, end.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
 
 
+def above_band_of(db: Session, c: Candidate, terms: dict) -> str | None:
+    """§66 phase 1: the letter's pay above its vacancy's band (a joiner added by hand has no vacancy)."""
+    from app.models.recruit import Application
+    from app.services import recruit_interviews
+    app = (db.query(Application).filter(Application.candidate_id == c.id)
+           .execution_options(skip_scope=True).order_by(Application.id.desc()).first())
+    return recruit_interviews.above_band(app.vacancy, terms) if app is not None and app.vacancy is not None else None
+
+
 def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days: int,
                signatory_id: int | None = None) -> Offer:
     if c.status not in ("selected", "offered", "declined", "expired"):
@@ -383,6 +394,9 @@ def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days
     last, expires = offer_deadline(db, c, days)
     _revoke_links(db, c, "offer")
     t = {**terms_of(db, c), "ref_no": f"OFR/{datetime.utcnow():%Y}/{c.id:05d}"}
+    above = above_band_of(db, c, t)
+    if above:
+        t["above_band"] = above
     html = render_offer(db, c, t, note, accept_by=last.strftime("%d %B %Y"))
     o = Offer(candidate=c, kind="offer", version=len([x for x in c.offers if (x.kind or "offer") == "offer"]) + 1,
               status="draft", terms=t, html=html, html_sha256=sha(html),
@@ -417,6 +431,10 @@ def send_offer(db: Session, o: Offer, user: Employee, base: str) -> dict:
         raise HTTPException(409, "This offer's date has passed: make a new one")
     if o.status == "draft":
         from app.services import signatories
+        if (o.kind or "offer") == "offer" and "above_band" not in (o.terms or {}):   # a draft from before §66
+            above = above_band_of(db, c, o.terms or {})
+            if above:
+                o.terms = {**o.terms, "above_band": above}
         signatories.ensure_signed(o)                          # 48 A5
     raw = new_link(db, c, "offer", o, o.expires_at)
     url = f"{base}/offer/{raw}"

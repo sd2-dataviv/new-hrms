@@ -16,6 +16,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "Your details have been deleted.",
         "hr_took_over": "A person from our HR team will talk to you here now.",
         "hr_handed_back": "Meera is back with you. Ask her anything about the job.",
+        "email_subject": "A message from {company}",
     },
     "hi": {
         "per_monthly": "प्रति माह", "per_daily": "प्रति दिन", "per_ctc_year": "प्रति वर्ष (CTC)",
@@ -29,6 +30,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "आपकी जानकारी मिटा दी गई है।",
         "hr_took_over": "अब हमारी HR टीम का एक व्यक्ति यहाँ आपसे बात करेगा।",
         "hr_handed_back": "मीरा फिर से आपके साथ है। नौकरी के बारे में कुछ भी पूछें।",
+        "email_subject": "{company} की ओर से एक संदेश",
     },
     "ar": {
         "per_monthly": "شهرياً", "per_daily": "يومياً", "per_ctc_year": "سنوياً (إجمالي)",
@@ -42,6 +44,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "تم حذف بياناتك.",
         "hr_took_over": "سيتحدث معك الآن أحد أفراد فريق الموارد البشرية هنا.",
         "hr_handed_back": "عادت ميرا إليك. اسألها أي شيء عن الوظيفة.",
+        "email_subject": "رسالة من {company}",
     },
     "mr": {
         "per_monthly": "महिन्याला",
@@ -60,6 +63,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "तुमची माहिती पुसली गेली आहे.",
         "hr_took_over": "आमच्या HR टीममधील एक व्यक्ती आता इथे तुमच्याशी बोलेल.",
         "hr_handed_back": "मीरा पुन्हा तुमच्यासोबत आहे. नोकरीबद्दल तिला काहीही विचारा.",
+        "email_subject": "{company} कडून एक संदेश",
     },
     "ta": {
         "per_monthly": "மாதத்துக்கு",
@@ -83,6 +87,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "உங்கள் விவரங்கள் நீக்கப்பட்டன.",
         "hr_took_over": "எங்கள் HR குழுவில் ஒருவர் இப்போது இங்கே உங்களிடம் பேசுவார்.",
         "hr_handed_back": "மீரா மீண்டும் உங்களுடன் இருக்கிறார். வேலை பற்றி எதுவும் கேளுங்கள்.",
+        "email_subject": "{company} இடமிருந்து ஒரு செய்தி",
     },
     "te": {
         "per_monthly": "నెలకు",
@@ -101,6 +106,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "మీ వివరాలు తొలగించబడ్డాయి.",
         "hr_took_over": "మా HR టీమ్‌లోని ఒక వ్యక్తి ఇప్పుడు ఇక్కడ మీతో మాట్లాడతారు.",
         "hr_handed_back": "Meera మళ్లీ మీతో ఉన్నారు. ఉద్యోగం గురించి ఏదైనా అడగండి.",
+        "email_subject": "{company} నుండి ఒక సందేశం",
     },
     "kn": {
         "per_monthly": "ತಿಂಗಳಿಗೆ",
@@ -122,6 +128,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಅಳಿಸಲಾಗಿದೆ.",
         "hr_took_over": "ನಮ್ಮ HR ತಂಡದ ಒಬ್ಬರು ಈಗ ಇಲ್ಲಿ ನಿಮ್ಮೊಂದಿಗೆ ಮಾತನಾಡುತ್ತಾರೆ.",
         "hr_handed_back": "Meera ಮತ್ತೆ ನಿಮ್ಮೊಂದಿಗೆ ಇದ್ದಾರೆ. ಉದ್ಯೋಗದ ಬಗ್ಗೆ ಏನು ಬೇಕಾದರೂ ಕೇಳಿ.",
+        "email_subject": "{company} ಅವರಿಂದ ಒಂದು ಸಂದೇಶ",
     },
     "bn": {
         "per_monthly": "মাসে",
@@ -140,6 +147,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "আপনার তথ্য মুছে ফেলা হয়েছে।",
         "hr_took_over": "আমাদের HR টিমের একজন এখন এখানে আপনার সাথে কথা বলবেন।",
         "hr_handed_back": "Meera আবার আপনার সাথে আছে। চাকরি নিয়ে যা খুশি জিজ্ঞাসা করুন।",
+        "email_subject": "{company}-এর পক্ষ থেকে একটি বার্তা",
     },
     "ml": {
         "per_monthly": "മാസം",
@@ -163,6 +171,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "നിങ്ങളുടെ വിവരങ്ങൾ നീക്കം ചെയ്തു.",
         "hr_took_over": "ഞങ്ങളുടെ HR ടീമിലെ ഒരാൾ ഇനി ഇവിടെ നിങ്ങളോട് സംസാരിക്കും.",
         "hr_handed_back": "Meera വീണ്ടും നിങ്ങളോടൊപ്പമുണ്ട്. ജോലിയെക്കുറിച്ച് എന്തും ചോദിക്കാം.",
+        "email_subject": "{company} യിൽ നിന്നുള്ള ഒരു സന്ദേശം",
     },
     "ur": {
         "per_monthly": "ماہانہ",
@@ -181,6 +190,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "erased": "آپ کی تفصیلات مٹا دی گئی ہیں۔",
         "hr_took_over": "ہماری HR ٹیم کا ایک شخص اب یہاں آپ سے بات کرے گا۔",
         "hr_handed_back": "میرا دوبارہ آپ کے ساتھ ہے۔ نوکری کے بارے میں اس سے کچھ بھی پوچھیں۔",
+        "email_subject": "{company} کی طرف سے ایک پیغام",
     },
 }
 

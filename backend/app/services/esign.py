@@ -679,23 +679,9 @@ def live_token(s: SignSigner) -> str | None:
 
 def _email(db: Session, s: SignSigner, event: str, subject: str, text: str, code: str | None = None):
     """Email through SMTP; logged like the phone messages (the "test" provider only logs it)."""
-    from app.models.messaging import MessageLog
     from app.services import messaging
-    test = messaging.settings_of(db)["provider"] == "test"
-    shown = text if test or not code else text.replace(code, "••••••")
-    log = MessageLog(candidate_id=s.candidate_id, employee_id=s.employee_id, channel="email", to=s.email, event=event,
-                     language=s.language, body=shown, provider="test" if test else "smtp", status="queued")
-    db.add(log)
-    db.commit()
-    if test:
-        log.status, log.sent_at = "test", datetime.utcnow()
-    else:
-        from app.services.alert_service import _send_email
-        ok = _send_email(s.email, subject, "<p>" + html_lib.escape(text).replace("\n", "<br/>") + "</p>")
-        log.status, log.sent_at = ("sent", datetime.utcnow()) if ok else ("failed", None)
-        if not ok:
-            log.error = "SMTP not configured or the send failed"
-    db.commit()
+    log = messaging.notify_email(db, s.email, event, subject, text, lang=s.language, candidate_id=s.candidate_id,
+                                 employee_id=s.employee_id, code=code)
     return log if log.status in ("test", "sent") else None
 
 

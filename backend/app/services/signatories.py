@@ -6,6 +6,7 @@
   ask                        puts that person on a draft letter and tells them it waits
   sign / send_back           only that person; the drawn signature and the date go on the letter
   waiting_for                the drafts one person has to sign
+  band_text                  §66 phase 1: an offer above the band is signed by someone other than its maker
 
 A letter's terms keep signatory {id, person_id, name, designation, authority} and
 sign {status: waiting / signed / returned, asked_by, asked_at, at, drawing, note}.
@@ -104,6 +105,7 @@ def ask(db: Session, o: Offer, user: Employee, who: dict) -> None:
         raise HTTPException(409, f"This letter is {o.status}: it can't be changed now")
     if "<!--signatory-->" not in (o.html or ""):
         raise HTTPException(409, "This draft is from before signatories were kept: make it again")
+    _maker_may_not_sign(o, who["person_id"])
     from app.services import candidates
     e = html_lib.escape
     html = candidates.region(o.html, "signatory", f"<b>{e(who['name'])}</b><br>{e(who['designation'])}<br>Authorised Signatory")
@@ -132,9 +134,21 @@ def override_text(db: Session, o: Offer) -> str | None:
             f"{pb.bgv_override.rstrip('.')}." + (f" Risk owner: {i['risk_owner']}." if i.get("risk_owner") else ""))
 
 
+def band_text(o: Offer) -> str | None:
+    """§66 phase 1: the offer's pay above its vacancy's band, kept on the offer when it was made."""
+    return (o.terms or {}).get("above_band") if (o.kind or "offer") == "offer" else None
+
+
+def _maker_may_not_sign(o: Offer, person_id: int | None) -> None:
+    """Above the band, another authorised signatory approves the offer by signing it."""
+    if band_text(o) and person_id is not None and person_id == o.created_by:
+        raise AppError(409, "The pay is above this job's band: choose an authorised signatory other than the "
+                            "person who made the offer.", code="band_needs_other_signatory")
+
+
 def tell(db: Session, o: Offer, by: int | None) -> None:
     from app.services.notification_service import notify
-    warn = override_text(db, o)
+    warn = " ".join(x for x in (override_text(db, o), band_text(o)) if x)
     notify(db, o.terms["signatory"]["person_id"], title=f"{what(o)} to sign",
            message=f"{o.candidate.name}, {o.candidate.designation}." + (f" {warn}" if warn else ""),
            category="approval", link=f"/letters/{o.id}", created_by=by, commit=False)
@@ -160,6 +174,7 @@ def sign(db: Session, o: Offer, user: Employee, drawing: bytes | None) -> Offer:
     who = o.terms["signatory"]
     if who["person_id"] != user.id:
         raise AppError(403, f"Only {who['name']} can sign this letter", code="not_the_signatory")
+    _maker_may_not_sign(o, user.id)
     row = db.get(S, who["id"])
     if row is None or not row.is_active:
         raise HTTPException(409, f"{who['name']} is no longer an authorised signatory: HR has to choose another")
@@ -172,7 +187,8 @@ def sign(db: Session, o: Offer, user: Employee, drawing: bytes | None) -> Offer:
     o.html = candidates.fill_signature(o.html, "company", who["name"], candidates.site_day(db, o.candidate, now), drawing)
     o.html_sha256 = candidates.sha(o.html)
     o.terms = {**o.terms, "sign": {**o.terms["sign"], "status": "signed", "at": now.isoformat(timespec="seconds"),
-                                   "drawing": name, "override_seen": override_text(db, o)}}
+                                   "drawing": name, "override_seen": override_text(db, o),
+                                   "above_band_seen": band_text(o)}}
     _tell_asker(db, o, user, "signed", f"{user.name} signed it for {o.candidate.name}: send it now.")
     db.commit()
     return o
@@ -202,6 +218,7 @@ def ensure_signed(o: Offer) -> None:
     t = o.terms or {}
     st = (t.get("sign") or {}).get("status")
     if st == "signed":
+        _maker_may_not_sign(o, (t.get("signatory") or {}).get("person_id"))
         return
     if st == "waiting":
         raise AppError(409, f"{t['signatory']['name']} has not signed this letter yet", code="not_signed")
@@ -221,7 +238,8 @@ def inbox_items(db: Session, user: Employee) -> list[dict]:
     for o in waiting_for(db, user):
         warn = override_text(db, o)
         out.append({"kind": "letter_sign", "id": o.id, "title": f"{what(o)} to sign: {o.candidate.name}",
-                    "subtitle": o.candidate.designation + (" · background check overridden" if warn else ""),
+                    "subtitle": o.candidate.designation + (" · background check overridden" if warn else "")
+                    + (" · pay above band" if band_text(o) else ""),
                     "employee": None, "created_at": _iso(o.created_at), "overdue": _overdue(o.created_at),
                     "link": f"/letters/{o.id}", "actions": []})
     return out

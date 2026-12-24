@@ -1046,7 +1046,8 @@ def assignment_row(a: CourseAssignment, lang: str = "en", today: date | None = N
             "required_before_work": bool(c and c.required_before_work), "due_on": _iso(a.due_on),
             "status": a.status, "state": _state(a, today), "score": a.score, "attempts": a.attempts,
             "attempts_left": attempts_left(c, a) if c else 0, "completed_at": _iso(a.completed_at),
-            "valid_until": _iso(a.valid_until), "certificate_no": a.certificate_no, "source": a.source}
+            "valid_until": _iso(a.valid_until), "certificate_no": a.certificate_no, "source": a.source,
+            "hr_marks": hr_marks(c), "all_seen": bool(c) and _all_seen(c, a)}
 
 
 def _sort_key(a: CourseAssignment, today: date):
@@ -1127,14 +1128,38 @@ def mark_seen(db: Session, user: Employee, a: CourseAssignment, item_id: int) ->
         _start(a)
     seen = list(dict.fromkeys([*(a.seen or []), int(item_id)]))
     a.seen = seen
-    content = {it.id for it in c.items if it.kind != "question"}
     passed = False
     if a.status in ("assigned", "in_progress") and not any(it.kind == "question" for it in c.items) \
-            and content <= set(seen):
+            and _all_seen(c, a) and not hr_marks(c):
         pass_assignment(db, a, None)                   # no quiz: going through it all is a pass
         passed = True
     db.commit()
     return {"seen": a.seen, "status": a.status, "passed": passed}
+
+
+def hr_marks(c: Course | None) -> bool:
+    """§66 phase 1: a course with an outside link and no quiz is not passed by opening it; HR marks it complete."""
+    return bool(c) and any(it.kind == "link" for it in c.items) and not any(it.kind == "question" for it in c.items)
+
+
+def _all_seen(c: Course, a: CourseAssignment) -> bool:
+    return {it.id for it in c.items if it.kind != "question"} <= set(a.seen or [])
+
+
+def mark_completed(db: Session, hr: Employee, a: CourseAssignment, note: str, request=None) -> CourseAssignment:
+    """§66 phase 1: HR marks one person's outside-link course complete, with a note."""
+    if a.employee_id == hr.id:
+        raise HTTPException(403, "Another HR person marks your own course complete")
+    if a.status not in OPEN:
+        raise HTTPException(409, f"This course is {a.status}")
+    if not hr_marks(a.course):
+        raise HTTPException(409, "Only a course with an outside link and no quiz is marked complete by HR")
+    _start(a)
+    pass_assignment(db, a, None, by=hr)
+    db.commit()
+    _audit(db, "course_marked_completed", hr.id, {"employee_id": a.employee_id, "course_id": a.course_id,
+                                                  "note": note}, request=request, rid=a.course_id)
+    return a
 
 
 def score_answers(c: Course, answers: dict) -> tuple[int, dict]:
@@ -1756,6 +1781,8 @@ def run_daily(db: Session, today: date | None = None) -> dict:
                                                 CourseAssignment.due_on <= today + timedelta(days=SOON_DAYS)).all()):
         if a.status == "failed" and attempts_left(a.course, a) == 0:
             continue                                    # waiting for a manager / HR to allow another go
+        if hr_marks(a.course) and _all_seen(a.course, a):
+            continue                                    # finished on the outside site: waiting for HR to mark it
         got = reminder_level(a.due_on, today)
         if got is None or a.employee is None or not a.employee.is_active:
             continue

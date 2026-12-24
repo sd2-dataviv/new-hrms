@@ -14,6 +14,7 @@ import { FieldError } from '../components/journeyCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps, todayISO } from '../services/validate'
 import Tabs from '../components/Tabs'
+import { Modal } from '../components/salaryCommon'
 
 /* Roadmap 34 J: Learning admin (/learning/admin, HR, English): courses, rules (who must take what, when), people
  * (assign, status, cancel, one more attempt), classroom sessions (schedule, attendance sheet, mark), the compliance
@@ -271,6 +272,9 @@ function People() {
   }
   const [check, setCheck] = useState('')
   const [checked, setChecked] = useState(null)
+  const [completing, setCompleting] = useState(null)
+  const [note, setNote] = useState('')
+  const [noteErr, setNoteErr] = useState('')
   const refresh = () => { qc.invalidateQueries({ queryKey: ['learning-assignments'] }); qc.invalidateQueries({ queryKey: ['learning-admin-courses'] }) }
   const send = useMutation({
     mutationFn: () => api.post('/api/learning/assign', { course_id: Number(assign.course_id), employee_ids: assign.people, due_on: assign.due_on || null }).then((r) => r.data),
@@ -288,6 +292,19 @@ function People() {
     onSuccess: refresh,
     onError: (e) => toast.error(errorText(e, 'Could not change it')),
   })
+  // §66 phase 1: a course with an outside link and no quiz is marked complete by HR
+  const complete = useMutation({
+    mutationFn: ({ id, text }) => api.post(`/api/learning/admin/assignments/${id}/complete`, { note: text }).then((r) => r.data),
+    onSuccess: () => { toast.success('Marked as completed'); setCompleting(null); refresh() },
+    onError: (e) => setNoteErr(errorText(e, 'Could not mark it completed')),
+  })
+  const openComplete = (a) => { setNote(''); setNoteErr(''); setCompleting(a) }
+  const submitComplete = (e) => {
+    e.preventDefault()
+    const text = note.trim()
+    if (text.length < 3) { setNoteErr('Write at least 3 characters'); return }
+    complete.mutate({ id: completing.id, text })
+  }
   const lookup = async () => {
     try { setChecked((await api.get(`/api/learning/admin/certificates/${encodeURIComponent(check.trim())}`)).data) } catch (e) { toast.error(errorText(e, 'Could not check the certificate')) }
   }
@@ -365,7 +382,7 @@ function People() {
                 <tr key={a.id} data-testid={`lrn-asg-${a.id}`}>
                   <td className="p-2">{a.name}{a.employee_code ? <span className="text-xs text-slate-400"> {a.employee_code}</span> : null}</td>
                   <td className="p-2">{a.title}</td>
-                  <td className={`p-2 ${STATUS_TONE[a.state] || ''}`}>{a.state === 'overdue' ? 'Overdue' : a.status_label}</td>
+                  <td className={`p-2 ${STATUS_TONE[a.state] || ''}`}>{a.state === 'overdue' ? 'Overdue' : a.status_label}{a.hr_marks && a.all_seen && a.status === 'in_progress' && <span className="block text-xs text-slate-500">All steps opened: waiting for HR</span>}</td>
                   <td className="p-2 text-center">{a.due_on || ''}</td>
                   <td className="p-2 text-center">{a.score ?? ''}</td>
                   <td className="p-2 text-center">{a.valid_until || ''}</td>
@@ -373,6 +390,7 @@ function People() {
                   <td className="p-2 whitespace-nowrap">
                     {a.certificate_no && <button type="button" className="text-xs text-brand-700 hover:underline me-2" onClick={async () => { const e = await downloadPdf(`/api/learning/assignments/${a.id}/certificate.pdf?lang=en`, `certificate-${a.certificate_no}.pdf`); if (e) toast.error(e) }}>Certificate</button>}
                     {a.status === 'failed' && a.attempts_left === 0 && <button type="button" className="text-xs text-brand-700 hover:underline me-2" onClick={() => act.mutate([a.id, 'retry'])}>One More Attempt</button>}
+                    {a.hr_marks && ['assigned', 'in_progress'].includes(a.status) && <button type="button" className="text-xs text-brand-700 hover:underline me-2" onClick={() => openComplete(a)} data-testid={`lrn-complete-open-${a.id}`}>Mark Completed</button>}
                     {['assigned', 'in_progress', 'failed'].includes(a.status) && <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => act.mutate([a.id, 'cancel'])}>Remove</button>}
                   </td>
                 </tr>
@@ -380,6 +398,25 @@ function People() {
             </tbody>
           </table>
         </div>
+      )}
+      {completing && (
+        <Modal title={`Mark Completed: ${completing.title}`} titleId="lrn-complete-title" onClose={() => setCompleting(null)} testid="lrn-complete">
+          <form onSubmit={submitComplete} noValidate className="space-y-3">
+            <p className="text-sm text-slate-600">{completing.name} finished this course on the linked site. Your note stays in the audit log.</p>
+            <div>
+              <label className="label label-req" htmlFor="lrn-complete-note">Note</label>
+              <textarea id="lrn-complete-note" className="input" rows={3} maxLength={500} value={note} placeholder="e.g. Certificate seen on the course site, 24 Dec"
+                onChange={(e) => { setNote(e.target.value); if (noteErr) setNoteErr('') }} {...invalidProps('lrn-complete-note', noteErr)} />
+              {noteErr && <p id="lrn-complete-note-error" className="field-error" role="alert">{noteErr}</p>}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button type="button" className="btn-secondary" onClick={() => setCompleting(null)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={complete.isPending} data-testid="lrn-complete-save">
+                {complete.isPending && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} Mark Completed
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   )

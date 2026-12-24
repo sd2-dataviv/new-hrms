@@ -79,6 +79,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
             {d.messages.map((m) => (
               <li key={m.id} className={`rounded-md px-2.5 py-1.5 ${m.author === 'candidate' ? 'bg-white border border-slate-200' : m.channel === 'note' ? 'bg-amber-50' : 'bg-brand-50'}`}>
                 <span className="text-xs text-slate-500">{m.author}{m.channel ? ` · ${m.channel}` : ''} · {fmtWhen(m.created_at)}</span>
+                {['failed', 'no_contact'].includes(m.delivery) && <span className="text-xs text-red-700" data-testid="message-not-sent"> · {m.delivery === 'no_contact' ? 'not sent: no phone or e-mail' : 'not sent'}</span>}
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
               </li>
             ))}

@@ -346,6 +346,9 @@ export default function LearningCourseEditor() {
         <section className="space-y-3">
           <h2 className="section-title">Content and Quiz</h2>
           <p className="text-xs text-slate-500">Learners go through the items in this order, then the quiz. A course without questions is passed by going through every item.</p>
+          {f.items.some((x) => x.kind === 'link') && !f.items.some((x) => x.kind === 'question') && (
+            <p className="text-xs text-amber-800 bg-amber-50 rounded-md p-2" role="note" data-testid="course-hr-marks">This course has an outside link and no question: opening it does not pass it. HR marks each person complete under Assignments, or add a question.</p>
+          )}
           <ol className="space-y-3">
             {f.items.map((it, i) => (
               <ItemEditor key={it._k} it={it} i={i} count={f.items.length} set={(p) => setItem(i, p)} move={(d) => move(i, d)}

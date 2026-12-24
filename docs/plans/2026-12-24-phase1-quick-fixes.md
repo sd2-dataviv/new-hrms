@@ -1,7 +1,7 @@
 # Plan: Phase 1 quick fixes (offer above band, e-mail to applicants, outside-link courses)
 
 - **Date:** 2026-12-24
-- **Status:** Draft, waiting for the owner's OK
+- **Status:** Done on branch `fix/phase1-quick-fixes` (OK 2026-12-24); see "As built" at the end
 - **Related:** `docs/plans/2026-12-24-sop-gap-analysis.md` (Phase 1), `docs/requirements/recruitment-manager-and-panel.md`
   (criteria 8 and 11), `docs/requirements/learning-nudges.md` (criterion 1), roadmap §66
 
@@ -130,3 +130,24 @@ changed pages looked at in Chrome on 5215.
 
 ## ADRs needed
 None.
+
+## As built (2026-12-24)
+
+- All three fixes as planned; no migration. Differences from the plan:
+  - Tests are in a new file, `backend/tests/test_phase1_66.py` (14), not spread over the existing files.
+    `test_no_quiz_course_passes_when_everything_is_seen` in `backend/tests/test_learning.py` now uses a "video" item
+    (a YouTube link is a video; an outside "link" item is now marked by HR).
+  - `learning.mark_completed` also refuses an HR person's own course (another HR person marks it).
+  - The offer view for the candidate (`candidates.candidate_view`) hides `above_band`.
+  - Drafts made before the rule get their band checked when sent (`send_offer`).
+  - New Playwright spec `frontend/e2e/learning_link_66.spec.js`.
+- Checks:
+  - Backend unit: the 14 new tests and the related files pass (82 tests). The full unit suite on this machine:
+    2741 passed, 34 failed; the same 34 fail on unchanged `main` (sign-in codes, SSO, privacy and others answer
+    403 here: this machine's `backend/.env` is the 5185 secrets file), so none comes from this change.
+  - `vite build` passes; `check-contrast.mjs` passes; `check-i18n.mjs` passes (run from a path without spaces:
+    the script fails in a folder whose name has a space, a separate small bug).
+  - Playwright on 5215, one worker: `learning_link_66.spec.js` (2) and `learning.spec.js` (5) pass.
+  - Looked at in Chrome on 5215: the learner's text on a phone, the editor hint, Mark Completed (dialog, error,
+    Passed with a certificate), "not sent: no phone or e-mail" on an applicant, the signatory's letter note and
+    Inbox "pay above band"; an HR person choosing themselves for an above-band offer is refused.

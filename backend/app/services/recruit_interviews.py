@@ -1321,8 +1321,8 @@ def candidate_source(db: Session, app: Application) -> str:
     return "portal"
 
 
-def band_warning(v: Vacancy, d: dict) -> str | None:
-    """The offered pay against the vacancy's band, in the vacancy's pay basis (a warning, never a block)."""
+def _band_check(v: Vacancy, d: dict) -> tuple[str, str] | None:
+    """("above" or "below", the text): the offered pay against the vacancy's band, in the vacancy's pay basis."""
     low, high = v.pay_min, v.pay_max or v.pay_target
     if not (low or high):
         return None
@@ -1340,10 +1340,23 @@ def band_warning(v: Vacancy, d: dict) -> str | None:
     same = v.pay_basis == basis or (v.pay_basis == "ctc_year" and d.get("ctc_annual"))
     shown = f"{'' if same else 'about '}{rc.money(amount, v.currency)} {per}"
     if high and amount > high:
-        return f"The pay ({shown}) is above this job's band ({band}): the offer will need approval."
+        return "above", (f"The pay ({shown}) is above this job's band ({band}): an authorised signatory other "
+                         "than the person who makes the offer must sign it.")
     if low and amount < low:
-        return f"The pay ({shown}) is below this job's band ({band})."
+        return "below", f"The pay ({shown}) is below this job's band ({band})."
     return None
+
+
+def band_warning(v: Vacancy, d: dict) -> str | None:
+    """The warning shown at selection, above or below the band."""
+    got = _band_check(v, d)
+    return got[1] if got else None
+
+
+def above_band(v: Vacancy, d: dict) -> str | None:
+    """The warning when the pay is above the band: the offer then needs a signatory other than its maker."""
+    got = _band_check(v, d)
+    return got[1] if got and got[0] == "above" else None
 
 
 def openings_taken(db: Session, v: Vacancy) -> int:

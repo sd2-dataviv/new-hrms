@@ -10016,3 +10016,17 @@ text says it "will need approval"); candidates without a phone receive no messag
 2. P0 CCTV: discovery with the client first; HRMS side (alert/case queue, evidence custody, security-operator role) in parallel.
 3. Offboarding playbooks. 4. Recruitment manager/panel steps. 5. Onboarding hand-offs. 6. Platform hardening.
 7. Incentive plans and bank controls (with the Gulf WPS file). 8. Succession and workforce reports. 9. Learning nudges. 10. Supplies module.
+
+## 67. §66 phase 1 quick fixes: as built (2026-12-24)
+
+Plan and checks: `docs/plans/2026-12-24-phase1-quick-fixes.md`.
+- **Offer above the band:** the offer keeps the band result (`terms.above_band`); the HR person who made it cannot
+  also sign it (refused when the signatory is chosen, at signing and at sending); the signatory sees "pay above
+  band" in the Inbox and on the letter; the selection warning says another signatory must sign. The candidate never
+  sees the band text. Joiners without a vacancy and offers within the band work as before.
+- **Applicants without a phone:** `recruit_core.tell` sends e-mail (`messaging.notify_email`, moved out of e-sign);
+  the applicant page shows "not sent" when the e-mail failed or there is no phone or e-mail.
+- **Outside-link courses:** a course with a link item and no question is not passed by opening it; HR presses Mark
+  Completed on Learning Admin → People (note required, audited `course_marked_completed`, never one's own course);
+  no reminders to the learner while it waits; the learner's text is in 10 languages; the editor shows a hint.
+- Tests: `backend/tests/test_phase1_66.py` (14), `frontend/e2e/learning_link_66.spec.js` (2).

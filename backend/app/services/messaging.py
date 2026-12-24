@@ -1295,6 +1295,29 @@ def notify_phone(db: Session, phone: str | None, country: str | None, event: str
         return None
 
 
+def notify_email(db: Session, to: str, event: str, subject: str, text: str, *, lang: str = "en",
+                 candidate_id: int | None = None, employee_id: int | None = None, code: str | None = None) -> MessageLog:
+    """An e-mail through SMTP, logged like the phone messages; the "test" provider only logs it. A code in the text
+    is masked in the log outside test. The caller reads log.status: test / sent / failed."""
+    import html as html_lib
+    test = settings_of(db)["provider"] == "test"
+    shown = text if test or not code else text.replace(code, "••••••")
+    log = MessageLog(candidate_id=candidate_id, employee_id=employee_id, channel="email", to=to, event=event,
+                     language=lang, body=shown, provider="test" if test else "smtp", status="queued")
+    db.add(log)
+    db.commit()
+    if test:
+        log.status, log.sent_at = "test", datetime.utcnow()
+    else:
+        from app.services.alert_service import _send_email
+        ok = _send_email(to, subject, "<p>" + html_lib.escape(text).replace("\n", "<br/>") + "</p>")
+        log.status, log.sent_at = ("sent", datetime.utcnow()) if ok else ("failed", None)
+        if not ok:
+            log.error = "SMTP not configured or the send failed"
+    db.commit()
+    return log
+
+
 def _deliver_later(log_id: int, values: list[str], body: str | None = None) -> None:
     def work():
         from app.core.database import SessionLocal

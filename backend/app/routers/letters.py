@@ -38,6 +38,7 @@ def _view(db: Session, o: Offer, full: bool = False) -> dict:
            "joining_date": c.joining_date.isoformat() if c.joining_date else None, "ref_no": candidates.ref_of(o),
            "company": t.get("company"), "signatory": t.get("signatory"), "asked_by": by.name if by else None,
            "asked_at": sign.get("asked_at"), "override": signatories.override_text(db, o),
+           "above_band": signatories.band_text(o),
            "status": sign.get("status") if o.status in ("draft", "sent", "accepted") else o.status}
     if full:
         out["html"] = o.html

@@ -138,7 +138,7 @@ def test_quiz_scoring_and_attempts_answers_stay_on_the_server(db, hr):
 
 
 def test_no_quiz_course_passes_when_everything_is_seen(db, hr):
-    c = course(db, hr, items=[{"kind": "text", "body": "One"}, {"kind": "link", "url": "https://youtu.be/x"}])
+    c = course(db, hr, items=[{"kind": "text", "body": "One"}, {"kind": "video", "url": "https://youtu.be/x"}])
     e = emp(db, "Sita")
     learning.assign(db, hr, c, [e.id])
     a = db.query(CourseAssignment).one()
