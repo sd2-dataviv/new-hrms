@@ -38,7 +38,7 @@ ENV FRAME_ANCESTORS="'self'"
 ENV TLS_MODE=off     ICLOCK_ALLOW=all
 
 # At start: 05-hrms-mode.sh writes the mode's pieces, then the image's own
-# 20-envsubst-on-templates.sh fills ${BACKEND_URL} into the template below.
+# 05-hrms-mode.sh turns BACKEND_URL into $hrms_backend (looked up again at run time); the template uses it.
 COPY docker/05-hrms-mode.sh /docker-entrypoint.d/05-hrms-mode.sh
 RUN chmod +x /docker-entrypoint.d/05-hrms-mode.sh && mkdir -p /etc/nginx/hrms /etc/nginx/certs
 COPY nginx.conf /etc/nginx/templates/default.conf.template

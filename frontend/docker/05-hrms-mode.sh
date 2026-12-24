@@ -50,6 +50,12 @@ printf '%s' "$SERVER_NAME" | grep -Eq '^[A-Za-z0-9_.* -]+$' || fail "SERVER_NAME
 printf '%s' "$LISTEN_PORT" | grep -Eq '^[0-9]{1,5}$' || fail "LISTEN_PORT must be a number"
 printf '%s' "$PUBLIC_HTTPS_PORT" | grep -Eq '^[0-9]{1,5}$' || fail "PUBLIC_HTTPS_PORT must be a number"
 printf '%s' "$HSTS_MAX_AGE" | grep -Eq '^[0-9]+$' || fail "HSTS_MAX_AGE must be a number of seconds"
+BACKEND_URL="${BACKEND_URL:-http://hr-backend:8020}"
+printf '%s' "$BACKEND_URL" | grep -Eq '^https?://[A-Za-z0-9_.-]+(:[0-9]{1,5})?$' || fail "BACKEND_URL must be http(s)://host[:port]"
+# the container's DNS (Docker: 127.0.0.11); nginx asks it again, so a recreated backend (new IP) is found
+DNS=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf 2>/dev/null || true)
+DNS="${DNS:-127.0.0.11}"
+case "$DNS" in *:*) DNS="[$DNS]";; esac
 
 # "a, b c" -> "a b c", every entry checked (in this shell, so a bad one stops the start)
 addresses() {
@@ -139,6 +145,7 @@ fi
 
 # ── http level: X-Forwarded-Proto for the backend, and files mode's port 80 ──────
 {
+  printf 'resolver %s valid=10s ipv6=off;\nmap $host $hrms_backend {\n    default %s;\n}\n' "$DNS" "$BACKEND_URL"
   if [ "$TLS_MODE" = "proxy" ]; then
     # the TLS proxy in front says whether the user came in over https
     printf 'map $http_x_forwarded_proto $hrms_forwarded_proto {\n    default $http_x_forwarded_proto;\n    "" $scheme;\n}\n'
@@ -156,7 +163,7 @@ server {
     server_tokens off;
     location /iclock/ {
         include $OUT/iclock-allow.conf;
-        proxy_pass ${BACKEND_URL:-http://hr-backend:8020};
+        proxy_pass \$hrms_backend;
         proxy_http_version 1.1;
         proxy_set_header Host            \$host;
         proxy_set_header X-Real-IP       \$remote_addr;
@@ -164,7 +171,7 @@ server {
     }
     location ^~ /api/iclock/ {
         include $OUT/iclock-allow.conf;
-        proxy_pass ${BACKEND_URL:-http://hr-backend:8020};
+        proxy_pass \$hrms_backend;
         proxy_http_version 1.1;
         proxy_set_header Host            \$host;
         proxy_set_header X-Real-IP       \$remote_addr;

@@ -9935,4 +9935,61 @@ the For You cards come from 5195's data (a leave lapse card, two missing check-o
   finalised; warnings are setup gaps: the site has no state, no Apr-Oct pay for TDS, several people have no salary).
   Found and fixed: a second Payroll Agent run the same day kept the old "Payroll check" numbers (dedupe on the day's
   key); today's open check is now refreshed (test in `test_month_close_59.py`, 30 agent tests pass).
+- **2026-12-24 checks after the restart:** the new For You leave text is on 5195 (seen on Home); 50 HR pages at
+  360/393 px: no sideways scroll, 6 long header titles cut with an ellipsis at 360 px only (the page heading shows
+  them in full); the scanner on 5185 refuses EICAR (422, not saved), keeps a clean file encrypted, and holds a file
+  saved while it is off.
+- **nginx found the wrong backend after a backend-only deploy:** it looked up `backend` once at start, so recreated
+  containers with swapped addresses sent 5195's web to the HR-only backend (employees refused). Now 05-hrms-mode.sh
+  sets a resolver (the container's DNS, 10 s) and `$hrms_backend`; every proxy_pass uses it. Reproduced on 5195
+  (backend .2 <-> .5, frontend not restarted): requests still reach the right backend. Not on 5185 / 5215 yet.
 
+## 65. Hiring: what is built, and the discussion step (plan, for approval, 2026-12-24)
+
+The owner asked for sourcing and job posts on existing platforms, resumes and past candidates, discussions with
+candidates by criteria and pay the admin sets (and more HR discussions when needed), candidates asking Meera for
+jobs on the website, and the interview flow from there. Most of it is §29 (on 5195 and 5185 since 2026-12-02).
+
+**Already built (where):**
+
+| Asked for | Built | Where |
+|---|---|---|
+| Job posts on portals | One screen posts to Naukri, Naukrigulf, Indeed, LinkedIn, Bayt (API with the client's partner account, else a manual kit with a tracked link and QR); Google for Jobs; Indeed XML feed; agency links; referrals; e-mail-in | Hiring → Channels, Vacancy → Posts; `services/recruit_channels.py`, `services/job_connectors/` |
+| Applicants from portals | "Fetch applicants" per live post (API accounts only) | `recruit_channels.fetch_post` |
+| Resumes | PDF / Word / photo (AI OCR), fields read by the local model, encrypted store, duplicate person reused | Applicant page; `resume_parse.py`, `ai_ocr.py` |
+| Past candidates | Talent pool: matches for a vacancy (embeddings, else keywords) with a reason; invite only those who agreed | Hiring → Talent Pool; `talent_pool.py` |
+| Criteria | Knock-out questions, skills score, experience, notice limit; low-confidence resumes to HR | Vacancy form; `recruit_core.screen` |
+| Pay set by admin | Band from the grade (min / target / max), what may be shown (none / up to / range); expected pay over target → "Needs HR" (out of band), over max → "above band"; offer above band needs approval | Vacancy form; `recruit_core.pay_decision`, `recruit_interviews.band_warning` |
+| Meera for candidates | Careers page chat and WhatsApp (en / hi / ar): find jobs, apply, my status, book an interview, talk to a person | `/careers/<company>`; `services/meera.py` |
+| HR talks to candidates | Conversations inbox: take over a Meera chat, reply, notes, hand back | Hiring → Conversations |
+| Interviews | Rounds (in person / phone / video link), slots from shifts minus leave, self-booking from Meera or a link, reminders, scorecards, panel, walk-in drives, select → offer | Hiring → Interviews, My Interviews |
+
+**Gaps, proposed:**
+
+- **A. The discussion step (new, the main gap).** Today Meera only collects the expected pay and notice; anything
+  outside the rules waits for HR with no structure. Proposed: a **Discussion Plan** per vacancy (copied from the
+  template), set by the admin:
+  - questions Meera asks after applying (joining date, current pay, relocation, shift, documents), each with an
+    allowed answer: fits / HR to discuss / not a fit;
+  - pay rules: what Meera may say (the disclosure already set), that she may confirm up to the target, and that
+    between target and max she says "HR will discuss" (she never offers or bargains; no amounts above target
+    are ever said);
+  - the outcome on the applicant page: fits → slot booking offered at once; HR to discuss → a **Discussion** task
+    for the recruiter (due date, call or chat), with Meera's summary; not a fit → polite end, kept in the pool if
+    the candidate agreed.
+  - HR's **Additional Discussion**: from the applicant page, schedule a call or chat (any number of times), record
+    the outcome (agreed pay, joining date, notes); the agreed pay goes to the offer with the band warning.
+  Meera stays a guided flow (no free-form bargaining by the model), in line with the 2026-12-02 decision.
+- **B. Portals for real.** The connectors are ready but untested against the real services: each needs the
+  client's partner account (Naukri integration add-on, Indeed partner, LinkedIn partner, Bayt contract). Option:
+  one **multiposting provider** (one contract, many boards, applicants back by webhook) as one more connector.
+  A scheduler pull of portal applicants (today a button) once an account is live.
+- **C. Meera on the company's own website.** Today she lives on our careers page; add a small embed script (a
+  chat bubble) the client pastes on their site, same chat and rules.
+- **D. Pool re-use when a vacancy opens.** Suggest the pool's top matches to the recruiter on the vacancy page
+  (today HR opens the pool and searches); invites still need HR's click and the candidate's consent.
+- **E. Interviews.** A meeting link per slot (paste or a generated Jitsi link) instead of typing it as the place.
+
+**Open questions for the owner:** what "prices set by admin" means (pay limits per vacancy, as assumed above, or a
+price per job post / sourcing budget); whether the external Meera agent (MCP) should run these discussions
+instead of the in-HRMS guided flow; which portals or provider the client has accounts with.
