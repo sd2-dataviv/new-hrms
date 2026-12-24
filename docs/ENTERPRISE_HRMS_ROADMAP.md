@@ -9993,3 +9993,26 @@ jobs on the website, and the interview flow from there. Most of it is §29 (on 5
 **Open questions for the owner:** what "prices set by admin" means (pay limits per vacancy, as assumed above, or a
 price per job post / sourcing budget); whether the external Meera agent (MCP) should run these discussions
 instead of the in-HRMS guided flow; which portals or provider the client has accounts with.
+
+## 66. Gap analysis against the client's SOPs and use cases (report, for review, 2026-12-24)
+
+The owner shared the client's Recruitment, Onboarding and Offboarding SOPs (2022, "Under Review"), an HR/People and
+Security use-case list (AI monitoring of cash handling on CCTV marked P0) and a requirements/architecture draft.
+Full report with code evidence: `docs/plans/2026-12-24-sop-gap-analysis.md`; one Draft requirement file per area in
+`docs/requirements/`. Jamaica items (TRN, NIS, P45, Sagicor, Ministry of Labour, 65/60 retirement) are reference
+only, mapped to the India/Gulf equivalents. Nothing is built from this section without the owner's OK per phase.
+
+**Biggest gaps:** CCTV cash-handling detection, alert queue and evidence custody (no detection beyond faces);
+offboarding playbooks by type (no redundancy kind, termination messaged at approval, "Exit approved" sent to the
+deceased, no abandonment detection or retirement age); manager and panel steps in hiring; Payroll checker and
+HelpDesk ticket in onboarding; incentive plans; Gulf WPS file without approval; supplies module; succession.
+
+**Corrections to §65:** an offer above the band is only a warning (`band_warning`; offers never check it, though the
+text says it "will need approval"); candidates without a phone receive no messages (`recruit_core.tell`).
+
+**Proposed phases (each needs its own plan and OK):**
+1. Quick fixes: offer above band (another signatory signs), e-mail for phone-less candidates, link-only course
+   (HR marks it complete); plan `docs/plans/2026-12-24-phase1-quick-fixes.md`. Gulf WPS moved to phase 7.
+2. P0 CCTV: discovery with the client first; HRMS side (alert/case queue, evidence custody, security-operator role) in parallel.
+3. Offboarding playbooks. 4. Recruitment manager/panel steps. 5. Onboarding hand-offs. 6. Platform hardening.
+7. Incentive plans and bank controls (with the Gulf WPS file). 8. Succession and workforce reports. 9. Learning nudges. 10. Supplies module.
