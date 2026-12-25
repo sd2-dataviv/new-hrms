@@ -112,6 +112,7 @@ def view(c: Candidate, with_offers: bool = True) -> dict:
            "designation": c.designation, "reporting_manager": ({"id": c.manager.id, "name": c.manager.name}
                                                                 if c.manager else None),
            "shift_id": c.shift_id, "line_id": c.line_id, "employment_type": c.employment_type,
+           "grade_id": c.grade_id,                                # Phase 5
            "pay_basis": c.pay_basis, "monthly_salary": c.monthly_salary, "pay_rate": c.pay_rate,
            "salary_structure_id": c.salary_structure_id, "ctc_annual": c.ctc_annual,
            "joining_date": c.joining_date.isoformat() if c.joining_date else None, "source": c.source,
@@ -883,6 +884,10 @@ def drop(db: Session, c: Candidate, reason: str, by: Employee, request=None) -> 
     _revoke_links(db, c, "offer")
     c.status, c.drop_reason = "dropped", reason.strip()[:300]
     db.commit()
+    from app.models.journey import Journey
+    from app.services import helpdesk                             # Phase 5: IT stops preparing access
+    for j in db.query(Journey).filter(Journey.candidate_id == c.id):
+        helpdesk.note_on_joiner_tickets(db, j, "The joiner is not joining", close=True)
     log_action(db, "candidate_dropped", by.id, {"name": c.name, "reason": c.drop_reason}, request=request,
                resource_type="candidate", resource_id=c.id)
     return c
@@ -911,7 +916,7 @@ def next_choice(db: Session, c: Candidate) -> dict | None:
 
 SELECT_TERMS = ("location_id", "department", "designation", "reporting_manager_id", "shift_id", "employment_type",
                 "pay_basis", "monthly_salary", "pay_rate", "salary_structure_id", "ctc_annual", "notes",
-                "internship_track", "internship_end", "mentor_id")
+                "internship_track", "internship_end", "mentor_id", "grade_id")
 
 
 def offer_next(db: Session, c: Candidate, user: Employee, joining_date=None, phone: str | None = None) -> dict:

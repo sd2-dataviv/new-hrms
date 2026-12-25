@@ -39,6 +39,7 @@ class Candidate(Base):
     shift_id             = Column(Integer, ForeignKey("shifts.id", ondelete="SET NULL"), nullable=True)
     line_id              = Column(Integer, ForeignKey("production_lines.id", ondelete="SET NULL"), nullable=True)
     employment_type      = Column(String(20), nullable=False, default="full_time")
+    grade_id             = Column(Integer, ForeignKey("pay_grades.id", ondelete="SET NULL"), nullable=True)  # Phase 5
     pay_basis            = Column(String(10), nullable=False, default="monthly")       # monthly / daily / hourly / piece
     monthly_salary       = Column(Float, nullable=True)
     pay_rate             = Column(Float, nullable=True)                                  # per day / hour

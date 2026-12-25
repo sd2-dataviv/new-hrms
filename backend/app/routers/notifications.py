@@ -5,7 +5,6 @@ no endpoint that returns another employee's notifications — not even for
 admins, who send them but do not read other people's feeds.
 """
 
-import threading
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -131,19 +130,6 @@ def mark_all_read(
 
 # ── Admin: send ──────────────────────────────────────────────────────────────
 
-def _email_later(addresses: list[str], subject: str, body: str) -> None:
-    """The e-mail copies go out after the answer, one by one: 5,000 of them never hold the request open."""
-    from app.services.alert_service import _send_email
-
-    def work():
-        for to in addresses:
-            try:
-                _send_email(to, subject, body)
-            except Exception as err:  # noqa: BLE001  (one bad address never stops the rest)
-                print(f"[ANNOUNCEMENT] e-mail to {to[:3]}… failed: {err}")
-    threading.Thread(target=work, daemon=True, name="announcement-mail").start()
-
-
 @router.post("", status_code=status.HTTP_201_CREATED)
 def send_notification(
     payload: NotificationSend,
@@ -202,7 +188,8 @@ def send_notification(
         addresses = [e for (e,) in q.with_entities(Employee.email).filter(Employee.email.isnot(None))
                      if e and not e.lower().endswith("@" + NO_EMAIL_DOMAIN)]
         if addresses and central_settings.email_ready(db):
-            _email_later(addresses, payload.title, body)
+            from app.services import messaging
+            messaging.email_many_later(addresses, payload.title, body)
             emailed = len(addresses)                    # on their way
 
     log_action(

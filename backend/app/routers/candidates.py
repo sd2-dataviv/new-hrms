@@ -65,6 +65,7 @@ class CandidateBase(BaseModel):
     shift_id: Optional[int] = None
     line_id: Optional[int] = None
     employment_type: Literal[EMPLOYMENT] = "full_time"
+    grade_id: Optional[int] = None                               # Phase 5: rules by grade (card, vehicle, ...)
     pay_basis: Literal[PAY_BASES] = "monthly"
     monthly_salary: Optional[float] = Field(None, ge=0, le=10_000_000)
     pay_rate: Optional[float] = Field(None, ge=0, le=1_000_000)
@@ -176,6 +177,7 @@ class CandidateUpdate(BaseModel):
     shift_id: Optional[int] = None
     line_id: Optional[int] = None
     employment_type: Optional[Literal[EMPLOYMENT]] = None
+    grade_id: Optional[int] = None
     pay_basis: Optional[Literal[PAY_BASES]] = None
     monthly_salary: Optional[float] = Field(None, ge=0, le=10_000_000)
     pay_rate: Optional[float] = Field(None, ge=0, le=1_000_000)
@@ -253,6 +255,11 @@ def _check_refs(db: Session, data: dict) -> None:
             e = db.get(Employee, data[key])
             if e is None or not e.is_active:
                 raise HTTPException(422, [{"loc": ["body", key], "msg": f"That {label} was not found", "type": "value_error"}])
+    if data.get("grade_id") is not None:                         # Phase 5
+        from app.models.job import PayGrade
+        g = db.get(PayGrade, data["grade_id"])
+        if g is None or not g.is_active:
+            raise HTTPException(422, [{"loc": ["body", "grade_id"], "msg": "Choose a grade from the list", "type": "value_error"}])
 
 
 def _check_joining(db: Session, location_id: Optional[int], day: Optional[date]) -> None:
@@ -406,6 +413,7 @@ def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
         _refuse_duplicates(db, data.get("phone", c.phone), data.get("email", c.email), exclude_id=c.id,
                            same_person_id=data.get("rejoin_of_id", c.rejoin_of_id))
     retyped = any(data.get(k) is not None and data[k] != getattr(c, k) for k in ("monthly_salary", "ctc_annual"))
+    regraded = "grade_id" in data and data["grade_id"] != c.grade_id
     for k, v in data.items():
         setattr(c, k, v)
     if "college" in data and isinstance(data["college"], dict):
@@ -434,6 +442,13 @@ def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
             c.status = "selected"
     db.commit()
     db.refresh(c)
+    if regraded:                                                  # Phase 5: steps and documents by grade follow
+        from app.models.journey import Journey
+        from app.services import joiner_documents, journeys
+        for j in db.query(Journey).filter(Journey.candidate_id == c.id, Journey.status == "active"):
+            journeys.refit(db, j, by=current_user.id)
+        joiner_documents.refit(db, c)
+        db.commit()
     log_action(db, "candidate_updated", current_user.id, {"name": c.name, "fields": sorted(data)}, request=request,
                resource_type="candidate", resource_id=c.id)
     out = svc.view(c)

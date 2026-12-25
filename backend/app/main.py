@@ -141,9 +141,10 @@ app.include_router(platform_sso.router, prefix="/api")
 app.include_router(employees.router, prefix="/api")
 app.include_router(attendance.router, prefix="/api")
 app.include_router(attendance_webhook.router, prefix="/api")
-from app.routers import offcycle, pay_inputs, salary_holds  # noqa: E402  Roadmap 26 G, F, E (before payroll: its /payroll/{employee_id})
+from app.routers import offcycle, pay_inputs, salary_holds, payroll_checks  # noqa: E402  Roadmap 26 G, F, E (before payroll: its /payroll/{employee_id})
 app.include_router(pay_inputs.router, prefix="/api")
 app.include_router(salary_holds.router, prefix="/api")
+app.include_router(payroll_checks.router, prefix="/api")   # Phase 5 (ONB-06)
 app.include_router(offcycle.router, prefix="/api")
 from app.routers import payouts  # noqa: E402  Roadmap 26 A
 app.include_router(payouts.router, prefix="/api")
@@ -168,6 +169,8 @@ app.include_router(wa_selfservice.router, prefix="/api")
 from app.routers import esign  # noqa: E402  Roadmap 28 R
 app.include_router(esign.router, prefix="/api")
 app.include_router(esign.public, prefix="/api")
+from app.routers import public_tasks  # noqa: E402  Phase 5: an outside vendor's step
+app.include_router(public_tasks.public, prefix="/api")
 from app.routers import accounting_apps  # noqa: E402  Roadmap 28 P
 app.include_router(accounting_apps.router, prefix="/api")
 app.include_router(accounting_apps.public, prefix="/api")

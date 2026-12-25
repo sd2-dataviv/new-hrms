@@ -25,7 +25,8 @@ from app.models.journey import (AUTO_TYPES, KINDS, OWNERS, ROLE_OWNERS, STEP_TYP
 
 log = logging.getLogger(__name__)
 SEEDED_KEY = "journey_templates_seeded"
-CONDITION_KEYS = ("entity_id", "location_id", "department", "employment_type", "pay_basis", "country", "site_type")
+CONDITION_KEYS = ("entity_id", "location_id", "department", "employment_type", "pay_basis", "country", "site_type",
+                  "grade_id")                                   # Phase 5: a template per grade too
 GULF = ["AE", "SA", "QA", "KW", "OM", "BH"]
 PPE_KIT = [{"item": "Safety helmet"}, {"item": "Safety shoes"}, {"item": "Gloves"}, {"item": "Ear plugs"},
            {"item": "Reflective vest"}]
@@ -124,7 +125,8 @@ def facts(db: Session, person) -> dict:
     return {"entity_id": ent.id if ent else None, "location_id": loc.id if loc else None,
             "department": person.department, "employment_type": person.employment_type,
             "pay_basis": person.pay_basis or "monthly", "country": ent.country if ent else None,
-            "site_type": office_mode.site_type(loc, ent)}       # 48 B6
+            "site_type": office_mode.site_type(loc, ent),       # 48 B6
+            "grade_id": getattr(person, "grade_id", None)}      # Phase 5
 
 
 def fits(conditions: dict, f: dict) -> bool:
@@ -190,32 +192,65 @@ def resolve(db: Session, owner: str, person: Employee | None, journey: Journey) 
 
 # ─────────────────────────────────────────────────────────────── journeys
 
-def fits_exit(step, exit_kind: str | None) -> bool:
-    """69: an exit step limited to some kinds (config.exit_kinds); none listed: every kind."""
-    kinds = (step.config or {}).get("exit_kinds") or []
-    return not exit_kind or not kinds or exit_kind in kinds
+def fits_step(step, exit_kind: str | None = None, grade_id: int | None = None) -> bool:
+    """A step only for some exit kinds (config.exit_kinds, 69) or some grades (config.grade_ids, Phase 5); none
+    listed: everyone. A step for some grades skips a person with no grade."""
+    c = step.config or {}
+    kinds, grades = c.get("exit_kinds") or [], c.get("grade_ids") or []
+    return (not exit_kind or not kinds or exit_kind in kinds) and (not grades or grade_id in grades)
+
+
+def _assignee(db: Session, s, person, j: Journey) -> int | None:
+    """Who does it; a meeting with a named host is theirs (Phase 5)."""
+    if s.type == "meeting" and (s.config or {}).get("host_id"):
+        return int(s.config["host_id"])
+    return resolve(db, s.owner, person, j)
 
 
 def _task(db: Session, s: JourneyStep, anchor: date, person, j: Journey) -> JourneyTask:
     return JourneyTask(step_id=s.id, sort=s.sort, title=s.title, owner=s.owner, type=s.type,
                        required=s.required, help=s.help, config=dict(s.config or {}),
                        offset_days=s.offset_days, due_date=_due(anchor, s.offset_days),
-                       assignee_id=resolve(db, s.owner, person, j))
+                       assignee_id=_assignee(db, s, person, j))
 
 
 def add_steps(db: Session, j: Journey, keep=None, exit_kind: str | None = None) -> int:
-    """69: the template's steps the journey does not have yet (a confidential exit after its release)."""
+    """69: the template's steps the journey does not have yet (a confidential exit after its release; Phase 5: a
+    grade that now fits)."""
     t = db.get(JourneyTemplate, j.template_id) if j.template_id else None
     if t is None:
         return 0
     have = {x.step_id for x in j.tasks}
     person = j.employee or j.candidate
+    grade = getattr(person, "grade_id", None)
     n = 0
     for s in t.steps:
-        if s.id not in have and fits_exit(s, exit_kind) and (keep is None or keep(s)):
+        if s.id not in have and fits_step(s, exit_kind, grade) and (keep is None or keep(s)):
             j.tasks.append(_task(db, s, j.anchor_date, person, j))
             n += 1
     return n
+
+
+def refit(db: Session, j: Journey, by: int | None = None) -> dict:
+    """Phase 5: after the person's grade changed, the steps that now fit come and open ones that no longer fit are
+    skipped ("No longer applies (grade changed)"); done steps stay. The caller commits."""
+    if j.status != "active" or j.kind not in ("preboarding", "onboarding"):
+        return {"added": 0, "skipped": 0}
+    added = add_steps(db, j)
+    steps = {s.id: s for s in (db.get(JourneyTemplate, j.template_id).steps if j.template_id else [])}
+    grade = getattr(j.employee or j.candidate, "grade_id", None)
+    skipped = 0
+    for t in j.tasks:
+        s = steps.get(t.step_id)
+        if t.status in ("open", "blocked") and s is not None and not fits_step(s, None, grade):
+            t.status, t.done_at, t.done_by, t.note = "skipped", datetime.utcnow(), by, "No longer applies (grade changed)"
+            skipped += 1
+    if added or skipped:
+        from app.services.audit_service import log_action
+        db.flush()
+        log_action(db, "journey_refit", by, {"journey_id": j.id, "added": added, "skipped": skipped},
+                   resource_type="journey", resource_id=j.id)
+    return {"added": added, "skipped": skipped}
 
 
 def start(db: Session, kind: str, person: Employee, anchor: date, template: JourneyTemplate | None = None,
@@ -236,8 +271,9 @@ def start(db: Session, kind: str, person: Employee, anchor: date, template: Jour
                 employee_id=None if cand else person.id, candidate_id=person.id if cand else None,
                 buddy_id=buddy_id, anchor_date=anchor, note=note, created_by=created_by)
     db.add(j)
+    grade = getattr(person, "grade_id", None)
     for s in template.steps:
-        if fits_exit(s, exit_kind) and (keep is None or keep(s)):
+        if fits_step(s, exit_kind, grade) and (keep is None or keep(s)):
             j.tasks.append(_task(db, s, anchor, person, j))
     if commit:
         db.commit()
@@ -260,10 +296,31 @@ def reschedule(db: Session, j: Journey, anchor: date) -> None:
 
 
 def reassign_owners(db: Session, j: Journey) -> None:
-    """After the buddy / manager / an owner changes: open tasks follow."""
+    """After the buddy / manager / an owner changes: open tasks follow (a meeting's named host stays)."""
     for t in j.tasks:
         if t.status == "open":
-            t.assignee_id = resolve(db, t.owner, j.employee or j.candidate, j)
+            t.assignee_id = _assignee(db, t, j.employee or j.candidate, j)
+
+
+def move(db: Session, t: JourneyTask, user: Employee, due: date) -> JourneyTask:
+    """Phase 5: a meeting moves to another day (open again when it was marked)."""
+    if t.type != "meeting":
+        raise HTTPException(409, "Only a meeting moves to another day")
+    if not can_act(db, user, t):
+        raise HTTPException(403, "This task is someone else's")
+    if t.journey.status not in ("active", "completed"):
+        raise HTTPException(409, f"This journey is {t.journey.status}")
+    if due < date.today():
+        raise HTTPException(422, [{"loc": ["body", "due_date"], "msg": "Today or a later day", "type": "value_error"}])
+    if t.status == "done" and (t.evidence or {}).get("attended") is True:
+        raise HTTPException(409, "This meeting was attended: reopen it first to move it")
+    t.due_date, t.status, t.done_at, t.done_by, t.reminded = due, "open", None, None, 0
+    t.offset_days = (due - t.journey.anchor_date).days       # it keeps its new day when the joining day moves
+    t.evidence = None
+    if t.journey.status == "completed":
+        t.journey.status, t.journey.completed_at = "active", None
+    db.commit()
+    return t
 
 
 def _maybe_finish(db: Session, j: Journey) -> bool:
@@ -385,6 +442,11 @@ def complete(db: Session, t: JourneyTask, user: Employee | None, note: str | Non
     elif t.type == "letter":
         if values.get("document_id"):
             evidence["document_id"] = int(values["document_id"])
+    elif t.type == "meeting":                                   # Phase 5: the host or HR marks it
+        if not isinstance(values.get("attended"), bool):
+            raise HTTPException(422, [{"loc": ["body", "values", "attended"], "msg": "Attended or not attended",
+                                       "type": "missing"}])
+        evidence["attended"] = values["attended"]
     elif t.type in AUTO_TYPES:
         evidence.update(_run_auto(db, t))
     if values.get("charge") not in (None, "", 0, "0"):   # Phase 13: e.g. a laptop not returned
@@ -476,6 +538,9 @@ def run_daily(db: Session, today: date | None = None) -> dict:
     from app.services.notification_service import notify
     today = today or date.today()
     out = {"auto": 0, "reminders": 0, "escalations": 0}
+    from app.services import helpdesk, journey_links           # Phase 5: vendors' links by e-mail, joiners' IT tickets
+    links, tickets = journey_links.send_new(db), helpdesk.open_joiner_tickets(db)
+    out.update({k: v for k, v in (("vendor_links", links), ("joiner_tickets", tickets)) if v})
     rows = (db.query(JourneyTask).join(Journey).filter(Journey.status == "active", JourneyTask.status == "open",
                                                        JourneyTask.due_date <= today).all())
     cache: dict = {}
@@ -493,6 +558,8 @@ def run_daily(db: Session, today: date | None = None) -> dict:
                 for pid in ([t.assignee_id] if t.assignee_id else hr_for(db, t.journey.employee, cache)):
                     notify(db, pid, title="Task due today", message=f"{t.title} for {who}.", category="task",
                            link=link, commit=False)
+                if t.owner == "vendor":
+                    journey_links.remind(db, t)                 # Phase 5: the vendor's link again
                 t.reminded = 1
                 out["reminders"] += 1
             elif t.due_date < today and t.reminded < 2:
@@ -531,8 +598,13 @@ def task_view(t: JourneyTask, today: date | None = None) -> dict:
             "journey": {"kind": j.kind, "template": j.template_name, "status": j.status}}
 
 
-def journey_view(j: Journey, with_tasks: bool = True) -> dict:
-    tasks = list(j.tasks)
+def own_steps(tasks) -> list:
+    """Phase 5: what the person sees of their own journey: their steps and their meetings, no internal ones."""
+    return [t for t in tasks if t.owner in ("employee", "candidate") or t.type == "meeting"]
+
+
+def journey_view(j: Journey, with_tasks: bool = True, own: bool = False) -> dict:
+    tasks = own_steps(j.tasks) if own else list(j.tasks)
     required = [t for t in tasks if t.required]
     done = [t for t in required if t.status in ("done", "skipped")]
     today = date.today()
@@ -554,7 +626,7 @@ def journey_view(j: Journey, with_tasks: bool = True) -> dict:
 
 def template_view(t: JourneyTemplate) -> dict:
     return {"id": t.id, "kind": t.kind, "name": t.name, "description": t.description, "conditions": t.conditions or {},
-            "is_active": t.is_active, "steps": [step_view(s) for s in t.steps],
+            "is_active": t.is_active, "steps": [step_view(s) for s in t.steps], "documents": t.documents or [],
             "version": t.updated_at.isoformat() if t.updated_at else None}
 
 

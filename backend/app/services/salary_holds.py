@@ -94,8 +94,10 @@ def hold_for(db: Session, employee_id: int, year: int, month: int) -> SalaryHold
 
 
 def payment_status_for(db: Session, employee_id: int, year: int, month: int, current: str | None) -> str | None:
-    """held while a hold covers the month; a month already released stays released (paid by that file)."""
-    if hold_for(db, employee_id, year, month) is not None:
+    """held while a hold covers the month (or Payroll's new-hire check is open, Phase 5); a month already released
+    stays released (paid by that file)."""
+    from app.services import payroll_checks
+    if hold_for(db, employee_id, year, month) is not None or payroll_checks.blocks_pay(db, employee_id):
         return "held"
     return "released" if current == "released" else None
 
@@ -206,8 +208,10 @@ def release(db: Session, hr: Employee, h: SalaryHold, note: str | None, request=
         h.to_year, h.to_month = t.year, t.month
     h.released_at, h.released_by, h.release_note = now, hr.id, (note or "").strip()[:300] or None
     total = 0.0
+    from app.services import payroll_checks
+    waiting = payroll_checks.blocks_pay(db, h.employee_id)       # Phase 5: Payroll's check releases these itself
     for r in _held_records(db, h):
-        if r.payment_status == "held":
+        if r.payment_status == "held" and not waiting:
             r.payment_status, r.released_at = "released", now
             total += float(r.net_salary or 0) if r.status == "final" else 0.0
     db.commit()

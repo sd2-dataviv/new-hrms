@@ -3,8 +3,8 @@ import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import {
-  AlertTriangle, ArrowLeft, Camera, Check, CheckCircle2, ChevronRight, ClipboardList, FileSignature, Loader2, Plus,
-  RotateCcw, Send, Trash2, Upload,
+  AlertTriangle, ArrowLeft, CalendarClock, CalendarDays, Camera, Check, CheckCircle2, ChevronRight, ClipboardList, FileSignature, Info, Loader2,
+  MapPin, Plus, RotateCcw, Send, Timer, Trash2, Upload, UserRound,
 } from 'lucide-react'
 import api from '../services/api'
 import { errorText, fieldErrors } from '../services/errors'
@@ -13,14 +13,15 @@ import LoadError from '../components/LoadError'
 import LinkCodeStep, { PUBLIC, Problem, isGone, readSession, sayError, statusOf, useLongDate, usePayText, writeSession } from '../components/linkCommon'
 import LetterPages from '../components/LetterPages'
 import SignaturePad from '../components/SignaturePad'
-import { useI18n, LanguagePicker } from '../i18n'
+import { useI18n, LanguagePicker, fillParts } from '../i18n'
 
 /* Phase 11 C: pre-boarding, opened from the WhatsApp / SMS link on the joiner's own phone.
  * The people are often new to smartphones: one step per screen, big text and buttons, plain
  * words, "Step 3 of 7", a "Saved" tick per step. The server keeps everything, so the page
  * picks up where they left off (the form is fetched again every time it opens).
  *   GET  /api/public/join/{token}                      hello; is a code needed (then the code step, shared with /offer)
- *   GET  .../form (X-Link-Session)                     sections + states, what they filled in, files, what is missing
+ *   GET  .../form (X-Link-Session)                     sections + states, what they filled in, files, what is missing,
+ *                                                      documents owed with due dates and form sign links, the first days' meetings (Phase 5)
  *   PUT  .../sections/{key} {data}                     personal / bank / ids / nominees / consent  (422 per field)
  *   POST .../files (multipart kind, slot, file)        documents and the 3 face photos (faces come back with a check)
  *   DELETE .../files/{id}
@@ -450,7 +451,100 @@ function postFile(ctx, { kind, slot, blob, name }) {
   return api.post(`${ctx.base}/files`, fd, ctx.cfg).then((r) => r.data)
 }
 
-function DocCard({ kind, required, file, locked, ctx, country }) {
+// A document's name in the joiner's language: our words for a kind we know, else HR's own
+function docLabel(t, kind, country, fallback) {
+  if (kind === 'national_id') return t({ AE: 'join.f.emirates_id', SA: 'join.f.iqama', QA: 'join.f.qid' }[country] || 'join.doc.national_id')
+  const k = `join.doc.${kind}`
+  return t(k) !== k ? t(k) : (fallback || kind)
+}
+
+/* Phase 5: the documents owed (f.documents), each with its state and due date */
+const DOC_ST = {
+  missing: ['join.docSt.missing', 'bg-slate-100 text-slate-700'],
+  uploaded: ['join.docSt.uploaded', 'bg-sky-50 text-sky-800 border border-sky-200'],
+  verified: ['join.docSt.verified', 'bg-emerald-600 text-white'],
+  returned: ['join.docSt.returned', 'bg-red-600 text-white'],
+  waived: ['join.docSt.waived', 'bg-slate-100 text-slate-700'],
+}
+const OPEN_DOC = ['missing', 'returned']
+const DONE_DOC = ['verified', 'waived']
+
+// Required or optional (a waived one is neither any more)
+function ReqChip({ item }) {
+  const { t } = useI18n()
+  if (item.status === 'waived') return null
+  return item.required
+    ? <span className="rounded-full bg-brand-50 text-brand-700 px-2.5 py-0.5 text-sm font-medium" data-testid={`jd-required-${item.key}`}>{t('join.docRequired')}</span>
+    : <span className="rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5 text-sm font-medium" data-testid={`jd-optional-${item.key}`}>{t('join.docOptional')}</span>
+}
+
+// Where it stands: the state, the due date and if it is late, when it may come after Day 1, HR's note when sent back
+function ItemFacts({ item }) {
+  const { t } = useI18n()
+  const longDate = useLongDate()
+  const [shown, tone] = DOC_ST[item.status] || DOC_ST.missing
+  const key = item.form && item.status === 'verified' ? 'join.docSt.signed' : shown
+  const open = OPEN_DOC.includes(item.status)
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-sm font-medium ${tone}`} data-testid={`jd-status-${item.key}`}>{t(key)}</span>
+        {open && item.due_date && (
+          <span className="inline-flex items-center gap-1.5 text-base text-slate-700" data-testid={`jd-due-${item.key}`}>
+            <CalendarClock size={18} className="shrink-0" aria-hidden="true" /> {t('join.docDue', { date: longDate(item.due_date) })}
+          </span>
+        )}
+        {item.overdue && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-sm font-semibold text-red-700" data-testid={`jd-overdue-${item.key}`}>
+            <AlertTriangle size={14} aria-hidden="true" /> {t('join.docOverdue')}
+          </span>
+        )}
+      </div>
+      {open && item.after_joining && (
+        <p className="flex items-start gap-2 text-base text-slate-700" data-testid={`jd-after-${item.key}`}>
+          <Info size={18} className="mt-0.5 shrink-0 text-brand-600" aria-hidden="true" /> <span className="min-w-0">{t('join.docAfterJoining')}</span>
+        </p>
+      )}
+      {item.status === 'returned' && item.note && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-base text-red-900 whitespace-pre-line break-words" dir="auto" data-testid={`jd-note-${item.key}`}>
+          {t('join.hrSays', { note: item.note })}
+        </p>
+      )}
+    </>
+  )
+}
+
+// A form to fill in and sign (no upload): the sign link, or HR sends it later
+function FormCard({ item, country }) {
+  const { t } = useI18n()
+  const label = docLabel(t, item.key, country, item.label)
+  const done = DONE_DOC.includes(item.status)
+  const tone = item.status === 'verified' ? 'border-emerald-200' : item.overdue ? 'border-red-200' : item.required && !done ? 'border-brand-200' : ''
+  return (
+    <li className={`card p-4 space-y-3 ${tone}`} data-testid={`jd-card-${item.key}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id={`jd-name-${item.key}`} className="text-lg font-semibold me-auto min-w-0 break-words flex items-start gap-2">
+          <FileSignature size={20} className="mt-1 shrink-0 text-brand-600" aria-hidden="true" /> <span className="min-w-0">{label}</span>
+        </h3>
+        <ReqChip item={item} />
+      </div>
+      <ItemFacts item={item} />
+      {!done && (item.sign_link ? (
+        <div className="space-y-2">
+          <p className="text-base text-slate-700">{t('join.docFormHint')}</p>
+          <a href={item.sign_link} className="btn-primary w-full min-h-12 text-lg justify-center" aria-describedby={`jd-name-${item.key}`}
+            data-testid={`jd-sign-${item.key}`}>
+            <FileSignature size={20} aria-hidden="true" /> {t('join.docFormSign')}
+          </a>
+        </div>
+      ) : (
+        <p className="text-base text-slate-600" data-testid={`jd-form-wait-${item.key}`}>{t('join.docFormFromHr')}</p>
+      ))}
+    </li>
+  )
+}
+
+function DocCard({ kind, required, file, locked, ctx, country, item }) {
   const { t } = useI18n()
   const [err, setErr] = useState('')
   const [confirm, setConfirm] = useState(false)
@@ -473,36 +567,43 @@ function DocCard({ kind, required, file, locked, ctx, country }) {
     setErr('')
     up.mutate({ kind, blob: chosen, name: chosen.name })
   }
-  const label = kind === 'national_id' ? t({ AE: 'join.f.emirates_id', SA: 'join.f.iqama', QA: 'join.f.qid' }[country] || 'join.doc.national_id')
-    : t(`join.doc.${kind}`)
+  const label = docLabel(t, kind, country, item?.label)
   const inputId = `jd-file-${kind}`
   const busy = up.isPending || del.isPending
+  const st = item?.status
+  const canChange = !locked && !DONE_DOC.includes(st)          // checked by HR or not needed: nothing to change
+  const tone = st === 'returned' ? 'border-red-300' : st === 'waived' ? '' : file || st === 'verified' ? 'border-emerald-200'
+    : item?.overdue ? 'border-red-200' : required ? 'border-brand-200' : ''
+  const hints = !item || canChange
   return (
-    <li className={`card p-4 space-y-3 ${file ? 'border-emerald-200' : required ? 'border-brand-200' : ''}`} data-testid={`jd-card-${kind}`}>
+    <li className={`card p-4 space-y-3 ${tone}`} data-testid={`jd-card-${kind}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-lg font-semibold me-auto min-w-0 break-words">{label}</h3>
-        {required && <span className="rounded-full bg-brand-50 text-brand-700 px-2.5 py-0.5 text-sm font-medium" data-testid={`jd-required-${kind}`}>{t('join.needed')}</span>}
+        {item ? <ReqChip item={item} />
+          : required && <span className="rounded-full bg-brand-50 text-brand-700 px-2.5 py-0.5 text-sm font-medium" data-testid={`jd-required-${kind}`}>{t('join.needed')}</span>}
       </div>
-      {kind === 'aadhaar_masked' && (
+      {item && <ItemFacts item={item} />}
+      {hints && kind === 'aadhaar_masked' && (
         <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-base text-amber-900" data-testid="jd-aadhaar-note">{t('join.aadhaarCover')}</p>
       )}
-      {t(`join.docHint.${kind}`) !== `join.docHint.${kind}` && <p className="text-sm text-slate-600">{t(`join.docHint.${kind}`)}</p>}
+      {hints && t(`join.docHint.${kind}`) !== `join.docHint.${kind}` && <p className="text-sm text-slate-600">{t(`join.docHint.${kind}`)}</p>}
       {file ? (
-        <p className="flex items-start gap-2 text-base text-emerald-800" data-testid={`jd-file-name-${kind}`}>
-          <CheckCircle2 size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <p className={`flex items-start gap-2 text-base ${st === 'returned' ? 'text-slate-700' : 'text-emerald-800'}`} data-testid={`jd-file-name-${kind}`}>
+          {st === 'returned' ? <AlertTriangle size={20} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />
+            : <CheckCircle2 size={20} className="mt-0.5 shrink-0" aria-hidden="true" />}
           <span className="min-w-0 break-all">{file.name} <span className="text-sm text-slate-500 whitespace-nowrap">({sizeText(file.size)})</span></span>
         </p>
-      ) : (
+      ) : !item && (
         <p className="text-base text-slate-500" data-testid={`jd-empty-${kind}`}>{t('join.noFile')}</p>
       )}
       {up.isPending && <p className="flex items-center gap-2 text-base text-slate-600" role="status"><Loader2 size={18} className="animate-spin" aria-hidden="true" /> {t('join.uploading')}</p>}
       <Problem text={err} testid={`jd-error-${kind}`} />
-      {!locked && (
+      {canChange && (
         <div className="flex flex-col gap-2">
           <input id={inputId} type="file" accept="image/*,application/pdf" className="sr-only peer" onChange={pick} disabled={busy}
             aria-label={file ? t('join.replaceDoc', { doc: label }) : t('join.uploadDoc', { doc: label })} />
           <label htmlFor={inputId}
-            className={`${file ? 'btn-secondary' : 'btn-primary'} w-full min-h-12 text-base justify-center cursor-pointer peer-focus-visible:ring-4 peer-focus-visible:ring-brand-500/40 ${busy ? 'opacity-60 pointer-events-none' : ''}`}
+            className={`${file && st !== 'returned' ? 'btn-secondary' : 'btn-primary'} w-full min-h-12 text-base justify-center cursor-pointer peer-focus-visible:ring-4 peer-focus-visible:ring-brand-500/40 ${busy ? 'opacity-60 pointer-events-none' : ''}`}
             data-testid={`jd-pick-${kind}`}>
             {file ? <RotateCcw size={18} aria-hidden="true" /> : <Upload size={18} aria-hidden="true" />}
             {file ? t('join.replace') : t('join.addPhotoOrPdf')}
@@ -534,6 +635,13 @@ function DocCard({ kind, required, file, locked, ctx, country }) {
 function DocumentsSection({ f, ctx, locked, onNext }) {
   const { t } = useI18n()
   const [more, setMore] = useState(false)
+  // Back from a form's sign page the browser may show this page from its cache: ask the server again
+  useEffect(() => {
+    const back = (e) => { if (e.persisted) ctx.refetch() }
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+  }, [ctx])
+  const owed = f.documents || []
   const required = f.required_documents || []
   const hidden = f.region === 'GULF' ? ['pan_card', 'aadhaar_masked'] : ['visa', 'national_id']
   const fileOf = (kind) => (f.files || []).find((x) => x.kind === kind)
@@ -542,6 +650,23 @@ function DocumentsSection({ f, ctx, locked, onNext }) {
   const hiddenCount = optional.length - shownOptional.length
   const stillNeeded = required.filter((k) => !fileOf(k))
   const card = (k, req) => <DocCard key={k} kind={k} required={req} file={fileOf(k)} locked={locked} ctx={ctx} country={f.country} />
+  const still = stillNeeded.length > 0 && !locked && (
+    <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-base text-amber-900" data-testid="jd-still-needed">
+      {t('join.stillNeeded', { n: stillNeeded.length })}
+    </p>
+  )
+  if (owed.length) {
+    return (
+      <div className="space-y-4">
+        <ul className="space-y-3" data-testid="jd-doc-list">
+          {owed.map((it) => (it.form ? <FormCard key={it.key} item={it} country={f.country} />
+            : <DocCard key={it.key} kind={it.key} item={it} required={it.required} file={fileOf(it.key)} locked={locked} ctx={ctx} country={f.country} />))}
+        </ul>
+        {still}
+        <BigButton type="button" onClick={onNext} data-testid="join-next-documents">{t('join.next')}</BigButton>
+      </div>
+    )
+  }
   return (
     <div className="space-y-4">
       {required.length > 0 && <ul className="space-y-3" data-testid="jd-required-list">{required.map((k) => card(k, true))}</ul>}
@@ -557,11 +682,7 @@ function DocumentsSection({ f, ctx, locked, onNext }) {
           )}
         </div>
       )}
-      {stillNeeded.length > 0 && !locked && (
-        <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-base text-amber-900" data-testid="jd-still-needed">
-          {t('join.stillNeeded', { n: stillNeeded.length })}
-        </p>
-      )}
+      {still}
       <BigButton type="button" onClick={onNext} data-testid="join-next-documents">{t('join.next')}</BigButton>
     </div>
   )
@@ -911,6 +1032,73 @@ function AppointmentBanner({ f, go }) {
   return null
 }
 
+// "1 hour, 30 minutes" in the page's language; "90 min" where the browser can't
+function howLong(minutes, locale, t) {
+  const n = Number(minutes)
+  if (!n) return ''
+  try {
+    const unit = (v, u) => new Intl.NumberFormat(locale, { style: 'unit', unit: u, unitDisplay: 'long' }).format(v)
+    const parts = [Math.floor(n / 60) && unit(Math.floor(n / 60), 'hour'), n % 60 && unit(n % 60, 'minute')].filter(Boolean)
+    return new Intl.ListFormat(locale, { type: 'unit', style: 'long' }).format(parts)
+  } catch {
+    return t('join.dayMinutes', { n })
+  }
+}
+
+/* Phase 5: Your First Days, the meetings HR planned (titles, places and hosts are HR's own words) */
+function FirstDays({ items }) {
+  const { t, locale, fmtDate, fmtTime } = useI18n()
+  if (!items?.length) return null
+  const year = new Date().getFullYear()
+  return (
+    <section className="card p-5 space-y-3" aria-labelledby="join-days-title" data-testid="join-first-days">
+      <h2 id="join-days-title" className="text-lg font-semibold flex items-center gap-2">
+        <CalendarDays size={20} className="text-brand-600 shrink-0" aria-hidden="true" /> {t('join.firstDays')}
+      </h2>
+      <p className="text-base text-slate-600">{t('join.firstDaysIntro')}</p>
+      <ol className="divide-y divide-slate-100 border-t border-slate-100">
+        {items.map((m, i) => {
+          const at = /^\d\d:\d\d$/.test(m.time || '') ? fmtTime(new Date(`${m.date}T${m.time}:00`)) : (m.time || '')
+          const long = howLong(m.minutes, locale, t)
+          const day = fmtDate(m.date, { weekday: 'long', day: 'numeric', month: 'long', ...(Number(String(m.date).slice(0, 4)) !== year ? { year: 'numeric' } : {}) })
+          return (
+            <li key={`${m.date}-${m.time}-${i}`} className="py-4 last:pb-0 space-y-1.5" data-testid={`join-day-${i}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="me-auto text-base font-semibold text-brand-700" data-testid={`join-day-when-${i}`}>
+                  {day}{at && <> · <bdi>{at}</bdi></>}
+                </p>
+                {m.status === 'done' && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-sm font-medium text-emerald-800" data-testid={`join-day-done-${i}`}>
+                    <Check size={14} aria-hidden="true" /> {t('join.dayDone')}
+                  </span>
+                )}
+              </div>
+              <h3 className="text-lg font-semibold break-words" dir="auto">{m.title}</h3>
+              {long && (
+                <p className="flex items-center gap-2 text-base text-slate-700">
+                  <Timer size={18} className="shrink-0 text-slate-500" aria-hidden="true" /> <bdi>{long}</bdi>
+                </p>
+              )}
+              {m.place && (
+                <p className="flex items-start gap-2 text-base text-slate-700">
+                  <MapPin size={18} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+                  <span className="min-w-0 break-words"><span className="sr-only">{t('join.dayWhere')} </span><bdi>{m.place}</bdi></span>
+                </p>
+              )}
+              {m.host && (
+                <p className="flex items-start gap-2 text-base text-slate-700" data-testid={`join-day-host-${i}`}>
+                  <UserRound size={18} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{fillParts(t('join.dayWith'), { host: <bdi>{m.host}</bdi> })}</span>
+                </p>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
 function Home({ f, hello, keys, go }) {
   const { t } = useI18n()
   const longDate = useLongDate()
@@ -991,6 +1179,7 @@ function Home({ f, hello, keys, go }) {
           {t('join.goReview')}
         </button>
       )}
+      <FirstDays items={f.schedule} />
       <p className="text-sm text-slate-500 text-center">{t('join.savedAlways')}</p>
     </div>
   )
@@ -1061,6 +1250,7 @@ function Submitted({ f, go }) {
         <p className="text-lg leading-relaxed">{t('join.submitted')}</p>
       </section>
       <AppointmentBanner f={f} go={go} />
+      <FirstDays items={f.schedule} />
       <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" onClick={() => go('home')} data-testid="join-submitted-home">
         {t('join.backToSteps')}
       </button>

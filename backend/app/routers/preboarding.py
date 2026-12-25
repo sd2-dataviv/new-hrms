@@ -4,7 +4,8 @@ Phase 11 C: pre-boarding.
   The candidate (no login; the pre-boarding link, a code to the phone like the offer):
   GET  /public/join/{token}                       hello + sections and their state (+ the code step)
   POST /public/join/{token}/otp, /verify          as for the offer
-  GET  /public/join/{token}/form                  (X-Link-Session) what they filled in, files, what is missing
+  GET  /public/join/{token}/form                  (X-Link-Session) what they filled in, files, what is missing,
+                                                  the documents owed with due dates and form sign links (Phase 5)
   PUT  /public/join/{token}/sections/{key}        {data}  -> checked; 422 per field
   POST /public/join/{token}/files                 multipart kind, slot (faces 1-3), file
   DELETE /public/join/{token}/files/{id}
@@ -16,7 +17,9 @@ Phase 11 C: pre-boarding.
   GET  /candidates/{id}/preboarding               all of it (bank / ID numbers masked), files, readiness
   POST /candidates/{id}/preboarding/link          (re)send the link
   POST /candidates/{id}/preboarding/sections/{key}/verify | /return {note}
-  GET  /candidates/{id}/files/{file_id}           a document or photo
+  GET  /candidates/{id}/files/{file_id}           a document or photo (a restricted one: HR with the switch)
+  POST /candidates/{id}/documents/{key}/waive     {reason}  an owed document not needed (Phase 5)
+  GET/POST /candidates/{id}/welcome               the all-staff welcome notice: the draft; send it once (Phase 5)
   PUT  /candidates/{id}/bgv                       {status, note, override, risk_owner_id, support_note}
   POST/GET /candidates/{id}/bgv/file              the document behind an override
   POST /candidates/{id}/appointment               {signatory_id} the letter, for the company's signatory to sign
@@ -56,6 +59,10 @@ class NoteIn(BaseModel):
     note: str = Field("", max_length=300)
 
 
+class WaiveIn(BaseModel):
+    reason: str = Field(..., max_length=300)
+
+
 class BgvIn(BaseModel):
     status: Literal[BGV_STATES]
     note: Optional[str] = Field(None, max_length=500)
@@ -86,9 +93,11 @@ def _mask(v: Optional[str], keep: int = 4) -> Optional[str]:
     return "•" * max(len(s) - keep, 0) + s[-keep:]
 
 
-def _file_view(f: CandidateFile, public_view: bool = False) -> dict:
+def _file_view(f: CandidateFile, public_view: bool = False, viewer: Employee | None = None) -> dict:
+    from app.services import vault
     out = {"id": f.id, "kind": f.kind, "slot": f.slot, "name": f.name, "size": f.size, "content_type": f.content_type,
-           "created_at": f.created_at.isoformat() if f.created_at else None}
+           "created_at": f.created_at.isoformat() if f.created_at else None,
+           "restricted": bool(f.restricted), "hidden": viewer is not None and vault.blocked(viewer, f)}   # Phase 5
     if f.kind == "face":
         chk = f.check or {}
         out["check"] = {"ok": chk.get("ok"), "reason": chk.get("reason")}
@@ -97,7 +106,7 @@ def _file_view(f: CandidateFile, public_view: bool = False) -> dict:
     return out
 
 
-def _form(db: Session, c: Candidate, masked: bool) -> dict:
+def _form(db: Session, c: Candidate, masked: bool, viewer: Employee | None = None) -> dict:
     pb = svc.get(db, c)
     data = {k: dict(v) if isinstance(v, dict) else v for k, v in (pb.data or {}).items()}
     if masked:
@@ -114,13 +123,34 @@ def _form(db: Session, c: Candidate, masked: bool) -> dict:
             data["bank"].pop("account_number_again", None)
     fs = svc.files(db, c)
     a = svc.appointment(c)
+    from app.services import joiner_documents, signer_forms
+    owed = joiner_documents.rows(db, c)                 # Phase 5: the documents owed, each with its due date
+    base = cand_svc.public_base(None)
+    documents = [{**joiner_documents.view(r, viewer, public=not masked),
+                  **({"sign_link": signer_forms.link_for(db, r, base)} if r.sign_request_id and not masked else {})}
+                 for r in owed]
     return {"sections": {k: {**svc._state(pb, k), "label": svc.LABELS[k]} for k in svc.enabled(db, c)},
-            "data": data, "files": [_file_view(f, public_view=not masked) for f in fs],
+            "documents": documents, "schedule": [] if masked else _schedule(db, c),
+            "data": data, "files": [_file_view(f, public_view=not masked, viewer=viewer) for f in fs],
             "required_documents": svc.required_docs(db, c), "doc_kinds": list(DOC_KINDS),
             "region": svc.region(svc.country_of(db, c)), "country": svc.country_of(db, c),
             "consent_text": svc.CONSENT_TEXT, "missing": svc.missing(db, c, pb),
             "submitted_at": pb.submitted_at.isoformat() if pb.submitted_at else None,
             "appointment": (cand_svc.offer_view if masked else cand_svc.candidate_view)(a) if a else None}
+
+
+def _schedule(db: Session, c: Candidate) -> list[dict]:
+    """Phase 5: the joiner's orientation meetings (who, where, when) for the join link's Your First Days."""
+    from app.models.journey import Journey
+    out = []
+    for j in db.query(Journey).filter(Journey.candidate_id == c.id, Journey.status.in_(("active", "completed"))):
+        for t in j.tasks:
+            if t.type == "meeting" and t.status != "skipped":
+                cfg = t.config or {}
+                out.append({"title": t.title, "date": t.due_date.isoformat(), "time": cfg.get("time"),
+                            "minutes": cfg.get("minutes"), "place": cfg.get("place"),
+                            "host": t.assignee.name if t.assignee is not None else None, "status": t.status})
+    return sorted(out, key=lambda x: (x["date"], x["time"] or ""))
 
 
 def _cand(db: Session, cid: int) -> Candidate:
@@ -275,11 +305,11 @@ def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(ge
 
 
 @router.get("/candidates/{cid}/preboarding")
-def hr_view(cid: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def hr_view(cid: int, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     c = _cand(db, cid)
     pb = svc.get(db, c)
     db.commit()
-    out = _form(db, c, masked=True)
+    out = _form(db, c, masked=True, viewer=current_user)
     draft = svc.appointment_draft(c)
     tok = cand_svc.live_token(db, c, "preboarding")
     out["link"] = f"{cand_svc.public_base(None)}/join/{tok}" if tok else None   # to show / copy again
@@ -333,9 +363,46 @@ def hr_file(cid: int, file_id: int, request: Request, db: Session = Depends(get_
     f = db.get(CandidateFile, file_id)
     if f is None or f.candidate_id != cid:
         raise HTTPException(404, "File not found")
+    from app.services import vault
+    if vault.blocked(current_user, f):                       # Phase 5: a restricted file
+        vault.refuse_restricted(db, current_user, {"kind": f.kind, "candidate_id": cid, "file_id": f.id}, request)
     log_action(db, "candidate_file_viewed", current_user.id, {"candidate_id": cid, "kind": f.kind}, request=request,
                resource_type="candidate", resource_id=cid)
     return filestore.send(svc.file_path(f), media_type=f.content_type, filename=f.name)
+
+
+@router.post("/candidates/{cid}/documents/{key}/waive")
+def waive_document(cid: int, key: str, payload: WaiveIn, request: Request, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_admin)):
+    """Phase 5: an owed document is not needed for this joiner (HR's reason, audited)."""
+    from app.services import joiner_documents
+    c = _cand(db, cid)
+    r = joiner_documents.waive(db, current_user, c, key, payload.reason, request)
+    return joiner_documents.view(r, current_user)
+
+
+class WelcomeIn(BaseModel):
+    title: Optional[str] = Field(None, max_length=160)
+    text: Optional[str] = Field(None, max_length=4000)
+    audience: Optional[dict] = None
+    email: bool = False
+    whatsapp: bool = False
+
+
+@router.get("/candidates/{cid}/welcome")
+def welcome_draft(cid: int, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    """Phase 5: the welcome notice HR edits: title, text, the joiner's company, and whether it went already."""
+    from app.services import feed
+    return feed.welcome_draft(db, _cand(db, cid))
+
+
+@router.post("/candidates/{cid}/welcome")
+def welcome_send(cid: int, payload: WelcomeIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_admin)):
+    from app.services import feed
+    out = feed.welcome_notice(db, current_user, _cand(db, cid), payload.model_dump(), request)
+    return {"post_id": out["post"].id, "reached": out["reached"], "emailed": out["emailed"],
+            "whatsapp_sent": out["whatsapp_sent"]}
 
 
 @router.put("/candidates/{cid}/bgv")

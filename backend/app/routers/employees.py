@@ -447,8 +447,10 @@ def create_employee(
     _assign_department(db, employee, payload.department)
     db.commit()
     db.refresh(employee)
-    from app.services import probation
+    from app.services import payroll_checks, probation
     probation.start_for_new_hire(db, employee)                  # 39 BUG-19: like a hire from Hiring
+    if payroll_checks.open_for(db, employee, "add", [current_user.id], audit_by=current_user.id, request=request):
+        db.commit()                                              # Phase 5: pay waits for Payroll's check
     log_action(db, "employee_created", current_user.id,
                {"email": employee.email, "role": employee.role, "department": employee.department},
                request=request, resource_type="employee", resource_id=employee.id)

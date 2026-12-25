@@ -10,6 +10,7 @@ import LoadError from './LoadError'
 import EmptyState from './EmptyState'
 import LetterPages from './LetterPages'
 import SignaturePad from './SignaturePad'
+import SignerFields, { answerErrors, answersOut, unanswered } from './SignerFields'
 import { fmtWhen } from './journeyCommon'
 import { FormError } from './expenseCommon'
 import { confirmDiscard, focusFirstError, invalidProps } from '../services/validate'
@@ -113,14 +114,22 @@ function SignItem({ sid, onBack }) {
   const [agree, setAgree] = useState(false)
   const [errs, setErrs] = useState({})
   const [busy, setBusy] = useState(false)
+  const [answers, setAnswers] = useState(null)             // null: the earlier answers from the server, as they were
+  const [showMissing, setShowMissing] = useState(false)
+  const asked = q.data?.signer_fields || []
+  const vals = answers ?? (q.data?.answers || {})
   const refresh = () => { qc.invalidateQueries({ queryKey: ['agreement-mine', sid] }); qc.invalidateQueries({ queryKey: ['agreements-mine'] }); qc.invalidateQueries({ queryKey: ['vault-me'] }) }
   const sign = useMutation({
-    mutationFn: () => api.post(`/api/agreements/mine/${sid}/sign`, { full_name: name.trim(), drawing, agree: true }).then((r) => r.data),
+    mutationFn: () => api.post(`/api/agreements/mine/${sid}/sign`,
+      { full_name: name.trim(), drawing, agree: true, ...(asked.length ? { answers: answersOut(asked, vals) } : {}) }).then((r) => r.data),
     onSuccess: (d) => { toast.success(d.status === 'completed' ? t('doc.sign.signed_all') : t('doc.sign.signed_thanks')); refresh() },
     onError: (e) => {
       const fe = fieldErrors(e)
-      setErrs({ full_name: fe.full_name, drawing: fe.drawing, form: fe.full_name || fe.drawing ? '' : errorText(e, t('sign.errSign')) })
-      if (fe.full_name) document.getElementById('ms-name')?.focus()
+      const ae = answerErrors(fe)
+      const shown = fe.full_name || fe.drawing || Object.keys(ae).length
+      setErrs({ full_name: fe.full_name, drawing: fe.drawing, answers: ae, form: shown ? '' : errorText(e, t('sign.errSign')) })
+      if (Object.keys(ae).length) focusFirstError()
+      else if (fe.full_name) document.getElementById('ms-name')?.focus()
     },
   })
   const back = (
@@ -167,8 +176,19 @@ function SignItem({ sid, onBack }) {
       <LetterPages auth src={`/api/agreements/mine/${sid}/pages`} pages={d.pages} testid="ms-pages"
         note={t('doc.sign.view_note')} />
       {d.can_sign ? (<>
+        <SignerFields fields={asked} values={vals} errors={errs.answers} showMissing={showMissing} disabled={sign.isPending} idPrefix="ms-q"
+          testid="ms-questions"
+          onChange={(k, v) => {
+            setAnswers((x) => ({ ...(x ?? d.answers ?? {}), [k]: v }))
+            setErrs((x) => (x.answers?.[k] ? { ...x, answers: { ...x.answers, [k]: '' } } : x))
+          }} />
         <form className="card p-4 space-y-4" noValidate data-testid="ms-sign-form"
-          onSubmit={(e) => { e.preventDefault(); if (!ready || sign.isPending) return; setErrs({}); sign.mutate() }}>
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!ready || sign.isPending) return
+            if (unanswered(asked, vals).length) { setShowMissing(true); focusFirstError(); return }
+            setErrs({}); sign.mutate()
+          }}>
           <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2"><PenLine size={16} className="text-brand-600" aria-hidden="true" /> {t('sign.signTitle')}</h2>
           <p id="ms-sign-help" className="text-sm text-slate-600">{t('sign.signHelp')}</p>
           <div>

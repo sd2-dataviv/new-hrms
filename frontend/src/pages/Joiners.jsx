@@ -17,9 +17,9 @@ import { Modal } from '../components/salaryCommon'
 import { money } from '../services/money'
 import { useAuth } from '../context/AuthContext'
 import {
-  usePeople, personText, FieldError, errProps, CHOICES, choiceLabel, anchorText, fmtDay, fmtWhen, todayIso, addDays, isoDay,
+  usePeople, personText, FieldError, errProps, CHOICES, choiceLabel, anchorText, fmtDay, fmtWhen, todayIso, addDays, isoDay, useJourneyMeta,
 } from '../components/journeyCommon'
-import { PreboardingCard, PreboardingSettings, absLink, copyText, messageText } from '../components/preboardingHr'
+import { PreboardingCard, PreboardingSettings, WelcomeNotice, absLink, copyText, messageText } from '../components/preboardingHr'
 import SigningSeal from '../components/SigningSeal'
 import DayOneCard from '../components/DayOneCard'          // Phase 11 D (Day 1 hire)
 import { useOfferCheck, OfferMarket } from '../components/benchmarkCommon'
@@ -215,7 +215,7 @@ function Duplicates({ check, rejoinId, onRejoin }) {
 
 const FIELD_IDS = {
   name: 'jn-name', phone: 'jn-phone', email: 'jn-email', location_id: 'jn-site', department: 'jn-department', designation: 'jn-designation',
-  reporting_manager_id: 'jn-manager', shift_id: 'jn-shift', employment_type: 'jn-employment', pay_basis: 'jn-basis',
+  reporting_manager_id: 'jn-manager', shift_id: 'jn-shift', employment_type: 'jn-employment', grade_id: 'jn-grade', pay_basis: 'jn-basis',
   monthly_salary: 'jn-salary', pay_rate: 'jn-rate', joining_date: 'jn-joining', source: 'jn-source', referred_by_id: 'jn-referrer',
   salary_structure_id: 'jn-structure', ctc_annual: 'jn-ctc',
   agency_id: 'jn-agency', language: 'jn-language', notes: 'jn-notes', rejoin_of_id: 'jn-phone',
@@ -228,7 +228,7 @@ const str = (v) => (v === null || v === undefined ? '' : String(v))
 const toForm = (c) => ({
   name: c?.name || '', phone: c?.phone || '', email: c?.email || '', location_id: str(c?.location_id), department: c?.department || '',
   designation: c?.designation || '', reporting_manager_id: str(c?.reporting_manager?.id), shift_id: str(c?.shift_id),
-  employment_type: c?.employment_type || 'full_time', pay_basis: c?.pay_basis || 'monthly', monthly_salary: str(c?.monthly_salary),
+  employment_type: c?.employment_type || 'full_time', grade_id: str(c?.grade_id), pay_basis: c?.pay_basis || 'monthly', monthly_salary: str(c?.monthly_salary),
   salary_structure_id: str(c?.salary_structure_id), ctc_annual: str(c?.ctc_annual),
   pay_rate: str(c?.pay_rate), joining_date: c?.joining_date || '', source: c?.source || 'walk_in', referred_by_id: str(c?.referred_by?.id),
   agency_id: str(c?.agency_id), rejoin_of_id: str(c?.rejoin_of_id), language: c?.language || 'en', notes: c?.notes || '',
@@ -240,7 +240,7 @@ const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v)
 const toBody = (f, pay = false) => ({
   name: f.name.trim().replace(/\s+/g, ' '), phone: f.phone.trim(), email: f.email.trim() || null, location_id: num(f.location_id),
   department: f.department.trim() || null, designation: f.designation.trim().replace(/\s+/g, ' '), reporting_manager_id: num(f.reporting_manager_id),
-  shift_id: num(f.shift_id), employment_type: f.employment_type, pay_basis: f.pay_basis,
+  shift_id: num(f.shift_id), employment_type: f.employment_type, grade_id: num(f.grade_id), pay_basis: f.pay_basis,
   // On a structure the server works the gross out from the CTC
   ...(pay && f.pay_basis === 'monthly' && f.salary_structure_id ? {}
     : { monthly_salary: f.pay_basis === 'monthly' || f.pay_basis === 'stipend' ? num(f.monthly_salary) : null }),
@@ -307,6 +307,8 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
   const dup = check.data
   const { can } = useAuth()
   const payHr = can('payroll.compute')
+  const meta = useJourneyMeta()                    // Phase 5: the active grades (steps and documents only some grades get)
+  const grades = meta.grades
   const structures = useQuery({
     queryKey: ['salary-structures', false],
     queryFn: () => api.get('/api/salary/structures').then((r) => r.data),
@@ -354,11 +356,17 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
       if (!editing) return (await api.post('/api/candidates', body)).data
       return (await api.put(`/api/candidates/${candidate.id}`, body, { headers: { 'If-Match': `"${candidate.version}"` } })).data
     },
-    onSuccess: (data) => {
+    onSuccess: (data, body) => {
       qc.invalidateQueries({ queryKey: ['candidates'] })
       qc.invalidateQueries({ queryKey: ['candidate-check'] })
       if (data?.id) qc.setQueryData(['candidate', String(data.id)], data)
-      toast.success(editing ? 'Saved' : `${data?.name || 'Joiner'} added`)
+      if (editing) {
+        // Phase 5: a new grade adds or skips the journey's grade steps and owed documents (the server does it)
+        for (const key of [['journey'], ['journeys'], ['journey-tasks'], ['inbox'], ['inbox-count'], ['preboarding', String(candidate.id)], ['hire-check', candidate.id]]) {
+          qc.invalidateQueries({ queryKey: key })
+        }
+      }
+      toast.success(editing ? ('grade_id' in (body || {}) ? 'Saved: the steps and documents follow the new grade' : 'Saved') : `${data?.name || 'Joiner'} added`)
       setErrors({})
       setFormError('')
       onSaved?.(data)
@@ -486,6 +494,17 @@ export function JoinerForm({ candidate, onSaved, onCancel }) {
             <select id="jn-employment" className={sel} value={form.employment_type} onChange={set('employment_type')} {...ep('employment_type')}>
               {CHOICES.employment_type.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>)}
+          {(grades.length > 0 || form.grade_id || !meta.query.isSuccess) && field('grade_id', 'Grade',
+            <>
+              <select id="jn-grade" className={sel} value={form.grade_id} onChange={set('grade_id')} disabled={meta.query.isLoading} data-testid="jn-grade" {...ep('grade_id')}>
+                <option value="">{meta.query.isLoading ? 'Loading grades…' : 'No grade'}</option>
+                {grades.map((g) => <option key={g.id} value={String(g.id)}>{g.name}</option>)}
+                {form.grade_id && !meta.query.isLoading && !grades.some((g) => String(g.id) === form.grade_id) && <option value={form.grade_id}>Grade {form.grade_id}</option>}
+              </select>
+              {meta.query.isError && <LoadError compact error={meta.query.error} onRetry={meta.query.refetch} retrying={meta.query.isFetching} fallback="Could not load the grades" testId="jn-grades-error" />}
+            </>,
+            editing && ['accepted', 'preboarding', 'ready'].includes(candidate.status)
+              ? 'A change adds or skips the journey steps and documents set for some grades.' : 'Some journey steps and documents are only for some grades.', true)}
           {field('joining_date', 'Joining day', <input id="jn-joining" type="date" className={sel} min={form.joining_date && form.joining_date === candidate?.joining_date ? undefined : todayISO()} max={isoDaysFromToday(366)} value={form.joining_date} onChange={set('joining_date')} {...ep('joining_date')} />)}
         </div>
       </fieldset>
@@ -1369,7 +1388,7 @@ function timelineOf(c) {
   return ev
 }
 
-function Details({ c, sites, shiftName, agencyName }) {
+function Details({ c, sites, shiftName, agencyName, gradeName }) {
   const rows = [
     ['Mobile', <span dir="ltr" key="p">{c.phone}</span>],
     ['Email', c.email ? <span dir="ltr" key="e">{c.email}</span> : null],
@@ -1379,6 +1398,7 @@ function Details({ c, sites, shiftName, agencyName }) {
     ['Manager', c.reporting_manager?.name],
     ['Shift', shiftName],
     ['Employment', choiceLabel('employment_type', c.employment_type)],
+    ['Grade', gradeName ? <span key="g" data-testid="joiner-grade">{gradeName}</span> : null],
     ['Pay', payText(c, sites.currencyOf(c.location_id))],
     ['Internship', c.employment_type === 'intern'
       ? `${c.internship_track === 'apprentice' ? 'Apprentice' : 'Intern'}${c.internship_end ? `, until ${fmtDay(c.internship_end)}` : ''}${c.mentor ? ` · mentor ${c.mentor.name}` : ''}`
@@ -1415,6 +1435,7 @@ export function JoinerDetail() {
   const c = q.data
   const shifts = useLookup('shifts', '/api/shifts', !!c?.shift_id)
   const agencies = useLookup('agencies', '/api/agencies', !!c?.agency_id)
+  const meta = useJourneyMeta()
   const possibleRejoin = location.state?.possibleRejoin
   const clearRejoin = () => navigate(location.pathname, { replace: true, state: null })
   useEffect(() => { setEditing(false); setWithdrawnNotice(false); setNoReserve(null) }, [id])
@@ -1431,6 +1452,7 @@ export function JoinerDetail() {
   const finished = ['hired', 'dropped'].includes(c.status)
   const shiftName = (shifts.data || []).find((s) => s.id === c.shift_id)?.name || (c.shift_id ? `Shift ${c.shift_id}` : null)
   const agencyName = c.agency_id ? (agencies.data || []).find((a) => a.id === c.agency_id)?.name || `Agency ${c.agency_id}` : null
+  const gradeName = c.grade_id ? meta.grades.find((g) => g.id === c.grade_id)?.name || `Grade ${c.grade_id}` : null
   const events = timelineOf(c)
 
   return (
@@ -1447,6 +1469,7 @@ export function JoinerDetail() {
           <span className="inline-flex items-center gap-1" data-testid="joiner-joins"><CalendarDays size={13} aria-hidden="true" /> {anchorText('onboarding', c.joining_date)}</span>
         </p>
         <Steps status={c.status} />
+        {['ready', 'hired'].includes(c.status) && <WelcomeNotice key={c.id} c={c} />}
         {c.codes?.blocked && <AllowCodes c={c} />}
         {c.status === 'dropped' && c.drop_reason && <p className="text-sm text-slate-600 rounded-lg bg-slate-50 px-3 py-2" data-testid="joiner-drop-reason">Dropped: {c.drop_reason}</p>}
         {noReserve && (
@@ -1482,7 +1505,7 @@ export function JoinerDetail() {
               </button>
             )}
           </div>
-          <Details c={c} sites={sites} shiftName={shiftName} agencyName={agencyName} />
+          <Details c={c} sites={sites} shiftName={shiftName} agencyName={agencyName} gradeName={gradeName} />
         </section>
       )}
 

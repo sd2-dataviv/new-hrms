@@ -1453,6 +1453,7 @@ def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
          "department": dept, "designation": data.get("designation") or v.designation,
          "reporting_manager_id": manager, "shift_id": data.get("shift_id") or v.shift_id, "line_id": None,
          "employment_type": emp_type, "pay_basis": data.get("pay_basis") or "monthly",
+         "grade_id": data.get("grade_id") or v.grade_id,          # Phase 5: rules by grade
          "monthly_salary": data.get("monthly_salary"), "pay_rate": data.get("pay_rate"),
          "salary_structure_id": data.get("salary_structure_id"), "ctc_annual": data.get("ctc_annual"),
          "joining_date": data["joining_date"], "source": source,

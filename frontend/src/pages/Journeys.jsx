@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Route as RouteIcon, ListChecks, Users, UserCog, Plus, Loader2, X, Play, AlertTriangle, ArrowLeft, Search, CheckCircle2,
-  CalendarDays, Trash2, ExternalLink,
+  CalendarDays, Trash2, ExternalLink, Clock, MapPin, UserRound, Mail, LifeBuoy,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -21,14 +21,16 @@ import {
   anchorText, anchorFieldLabel, fmtDay, todayIso, addDays, dueText, dLabel, assigneeText,
 } from '../components/journeyCommon'
 import Tabs from '../components/Tabs'
-import { useI18n } from '../i18n'
+import { TicketStatusBadge } from '../components/helpCommon'
+import { useI18n, fillParts } from '../i18n'
 
 /* Phase 11 A: Journeys. Onboarding (and later pre-boarding, probation, exit) as a list of
  * dated tasks for HR, IT, Admin, Stores, the manager, the buddy and the person themselves.
  *   People      journeys of the people I look after; HR starts one here
  *   My tasks    what is mine to do (HR: also the shared HR queue)
  *   Templates   HR: the steps, who does them and when; who each template fits
- *   Owners      HR: who does the IT / Admin / Stores / Finance / Security steps, per site
+ *   Owners      HR: who does the IT / Admin / Stores / Finance / Security / Facilities / Payroll steps, per site;
+ *               an outside vendor is a contact (name, e-mail) who closes their step from an e-mailed link
  * The server checks every rule again; these screens only help people get it right first time. */
 
 const STATUS_FILTERS = ['active', 'completed', 'cancelled', 'all']
@@ -308,6 +310,55 @@ function groupOf(t, today, week) {
   return 'later'
 }
 
+/* Phase 5: what a meeting, a HelpDesk step or an outside vendor's step needs said (the meeting in the viewer's language) */
+function TaskFacts({ t, isHR }) {
+  const { t: tr } = useI18n()
+  const { user } = useAuth()
+  const c = t.config || {}
+  const open = t.status === 'open' || t.status === 'blocked'
+  if (t.type === 'meeting') {
+    return (
+      <p className="mt-1 text-xs text-slate-700 flex flex-wrap items-center gap-x-3 gap-y-0.5" data-testid={`jt-meeting-${t.id}`}>
+        {c.time && <span className="inline-flex items-center gap-1"><Clock size={12} aria-hidden="true" /> <span dir="ltr">{c.time}</span> · {tr('journey.meet.minutes', { n: c.minutes || 30 })}</span>}
+        {c.place && <span className="inline-flex items-center gap-1 min-w-0 [overflow-wrap:anywhere]"><MapPin size={12} className="shrink-0" aria-hidden="true" /> {tr('journey.meet.where', { place: c.place })}</span>}
+      </p>
+    )
+  }
+  if (t.type === 'helpdesk') {
+    const ev = t.evidence || {}
+    const asks = [c.systems?.length ? `Systems: ${c.systems.join(', ')}` : '', c.devices?.length ? `Devices: ${c.devices.join(', ')}` : ''].filter(Boolean).join(' · ')
+    // Evidence is only sent to HR and the task's own people: others are not told a ticket is still to come
+    const sees = isHR || (!!user && t.assignee?.id === user.id)
+    return (
+      <div className="mt-1 space-y-0.5 text-xs">
+        {asks && <p className="text-slate-600 [overflow-wrap:anywhere]">{asks}</p>}
+        {ev.ticket_id ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Link to={`/help/tickets/${ev.ticket_id}`} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0"
+              data-testid={`jt-ticket-${t.id}`}>
+              <LifeBuoy size={12} aria-hidden="true" /> Ticket <span dir="ltr" className="font-mono">{ev.ticket_number}</span>
+            </Link>
+            {ev.ticket_status && <TicketStatusBadge t={{ status: ev.ticket_status }} team testid={`jt-ticket-status-${t.id}`} />}
+          </p>
+        ) : open && sees ? (
+          <p className="text-slate-500" data-testid={`jt-ticket-wait-${t.id}`}>The ticket opens within the hour.</p>
+        ) : null}
+      </div>
+    )
+  }
+  if (t.owner === 'vendor' && open) {
+    const who = c.contact?.email ? c.contact : null
+    return (
+      <p className="mt-1 text-xs text-slate-600 flex items-start gap-1 [overflow-wrap:anywhere]" data-testid={`jt-vendor-${t.id}`}>
+        <Mail size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
+        {who ? <span>Their link goes to {who.name ? <>{who.name} </> : null}<span dir="ltr">({who.email})</span>; they mark it done there.</span>
+          : <span>Their link goes by e-mail to the Outside Vendor contact under Owners; they mark it done there.</span>}
+      </p>
+    )
+  }
+  return null
+}
+
 function TaskCard({ t, labels, isHR }) {
   const { t: tr } = useI18n()
   const { user } = useAuth()
@@ -329,9 +380,10 @@ function TaskCard({ t, labels, isHR }) {
             {' · '}{t.journey?.template}</>
         )}
         {' · '}<span className={t.overdue ? 'font-medium text-red-600' : ''}>{fmtDay(t.due_date)} ({dueText(t.due_date, t.status)})</span>
-        {!own && <>{' · '}{labels.owners[t.owner] || t.owner}{isHR && !t.assignee ? ' (HR queue)' : ''}</>}
+        {!own && <>{' · '}{labels.owners[t.owner] || t.owner}{isHR && !t.assignee ? (t.owner === 'vendor' ? ' (by e-mail link)' : ' (HR queue)') : ''}</>}
       </p>
       {t.help && <p className="text-xs text-slate-600 mt-1">{t.help}</p>}
+      <TaskFacts t={t} isHR={isHR} />
       <TaskActions task={t} isHR={isHR} canAct />
     </li>
   )
@@ -380,11 +432,18 @@ function MyTasks({ meta, isHR }) {
 
 /* ─────────────────────────────────────────────────────────────── Owners */
 
+// Phase 5: an outside vendor is a contact (name, e-mail), not a person
+const VENDOR = 'vendor'
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+const titleCase = (s) => String(s || '').replace(/\b\p{L}/gu, (c) => c.toUpperCase())
 const toOwnersForm = (rows, roleOwners) => Object.fromEntries(roleOwners.map((o) => {
   const mine = (rows || []).filter((r) => r.owner === o)
+  const all = mine.find((r) => r.location_id == null)
   return [o, {
-    all: String(mine.find((r) => r.location_id == null)?.person?.id || ''),
-    sites: mine.filter((r) => r.location_id != null).map((r) => ({ site: String(r.location_id), person: String(r.person?.id || '') })),
+    all: String(all?.person?.id || ''), allName: all?.contact?.name || '', allEmail: all?.contact?.email || '',
+    sites: mine.filter((r) => r.location_id != null).map((r) => ({
+      site: String(r.location_id), person: String(r.person?.id || ''), name: r.contact?.name || '', email: r.contact?.email || '',
+    })),
   }]
 }))
 
@@ -414,14 +473,29 @@ function OwnersForm({ initial, meta, people, sites }) {
   })
   const setOwner = (o, patch) => setForm((f) => ({ ...f, [o]: { ...f[o], ...patch } }))
   const setSite = (o, n, patch) => setOwner(o, { sites: form[o].sites.map((s, i) => (i === n ? { ...s, ...patch } : s)) })
+  const contactRow = (location, name, email) => ({ owner: VENDOR, location_id: location, contact_name: name.trim() || null, contact_email: email.trim() })
   const submit = (e) => {
     e.preventDefault()
     const errs = {}
     const body = []
     for (const o of roleOwners) {
       const f = form[o]
-      if (f.all) body.push({ owner: o, location_id: null, person_id: Number(f.all) })
       const seen = new Set()
+      if (o === VENDOR) {
+        if (f.allEmail.trim() && !EMAIL.test(f.allEmail.trim())) errs[`${o}.all`] = 'Check the e-mail address (e.g. name@example.com).'
+        else if (!f.allEmail.trim() && f.allName.trim()) errs[`${o}.all`] = 'Add their e-mail, or clear the name.'
+        else if (f.allEmail.trim()) body.push(contactRow(null, f.allName, f.allEmail))
+        f.sites.forEach((s, n) => {
+          if (!s.site && !s.name.trim() && !s.email.trim()) return
+          if (!s.site || !s.email.trim()) { errs[`${o}.${n}`] = 'Choose the site and type the e-mail, or remove this row.'; return }
+          if (!EMAIL.test(s.email.trim())) { errs[`${o}.${n}`] = 'Check the e-mail address (e.g. name@example.com).'; return }
+          if (seen.has(s.site)) { errs[`${o}.${n}`] = 'This site is listed twice.'; return }
+          seen.add(s.site)
+          body.push(contactRow(Number(s.site), s.name, s.email))
+        })
+        continue
+      }
+      if (f.all) body.push({ owner: o, location_id: null, person_id: Number(f.all) })
       f.sites.forEach((s, n) => {
         if (!s.site && !s.person) return
         if (!s.site || !s.person) { errs[`${o}.${n}`] = 'Choose the site and the person, or remove this row.'; return }
@@ -436,12 +510,16 @@ function OwnersForm({ initial, meta, people, sites }) {
     save.mutate(body)
   }
   const personOptions = (people || []).map((p) => <option key={p.id} value={String(p.id)}>{personText(p)}</option>)
+  const siteOptions = sites.map((x) => <option key={x.id} value={String(x.id)}>{x.name}</option>)
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="owners-form" noValidate>
       <div className="space-y-3" data-testid="owners">
         {roleOwners.map((o) => {
           const label = labels.owners[o] || o
           const f = form[o]
+          if (o === VENDOR) {
+            return <VendorOwner key={o} f={f} label={label} siteOptions={siteOptions} hasSites={sites.length > 0} errors={errors} setOwner={setOwner} setSite={setSite} />
+          }
           return (
             <section key={o} className="card p-4 space-y-3" data-testid={`owner-${o}`} aria-labelledby={`ow-${o}-title`}>
               <h3 id={`ow-${o}-title`} className="text-sm font-semibold text-slate-900">{label} Steps</h3>
@@ -502,12 +580,78 @@ function OwnersForm({ initial, meta, people, sites }) {
   )
 }
 
+// Phase 5: the outside vendor's contact for everywhere, and per site (name and e-mail; they get a link, no login)
+function VendorOwner({ f, label, siteOptions, hasSites, errors, setOwner, setSite }) {
+  const o = VENDOR
+  const allErr = errors[`${o}.all`]
+  const grid = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[9rem_1fr_1fr_1fr_2.75rem] gap-2'
+  return (
+    <section className="card p-4 space-y-3" data-testid={`owner-${o}`} aria-labelledby={`ow-${o}-title`}>
+      <div>
+        <h3 id={`ow-${o}-title`} className="text-sm font-semibold text-slate-900">{titleCase(label)} Steps</h3>
+        <p className="text-xs text-slate-500 mt-0.5">
+          A contact outside the company, such as the landlord or a card printer. They get their step by e-mail with a secure link and
+          mark it done there; no login. No contact set: the step waits in HR's shared queue.
+        </p>
+      </div>
+      <div className={`${grid} lg:items-end`}>
+        <span className="text-sm text-slate-600 sm:col-span-2 lg:pb-2">Everywhere</span>
+        <div>
+          <label htmlFor={`ow-${o}-all-name`} className="text-xs text-slate-500">Contact Name</label>
+          <input id={`ow-${o}-all-name`} className="input min-h-11 sm:min-h-0" maxLength={120} value={f.allName} data-testid={`ow-${o}-all-name`}
+            onChange={(e) => setOwner(o, { allName: e.target.value })} />
+        </div>
+        <div>
+          <label htmlFor={`ow-${o}-all-email`} className="text-xs text-slate-500">E-mail</label>
+          <input id={`ow-${o}-all-email`} type="email" dir="ltr" className="input min-h-11 sm:min-h-0 text-start" maxLength={120} value={f.allEmail}
+            data-testid={`ow-${o}-all-email`} onChange={(e) => setOwner(o, { allEmail: e.target.value })} {...errProps(`ow-${o}-all-email`, allErr)} />
+        </div>
+      </div>
+      <FieldError id={`ow-${o}-all-email-error`} text={allErr} />
+      {f.sites.map((s, n) => (
+        <div key={n} className="rounded-lg border border-slate-200 p-2 lg:p-0 lg:border-0" data-testid={`ow-${o}-row-${n}`}>
+          <div className={`${grid} lg:items-center`}>
+            <span className="text-sm text-slate-600 hidden lg:block">At a site</span>
+            <div>
+              <label htmlFor={`ow-${o}-site-${n}`} className="sr-only">{label}: site {n + 1}</label>
+              <select id={`ow-${o}-site-${n}`} className="input min-h-11 sm:min-h-0" value={s.site} onChange={(e) => setSite(o, n, { site: e.target.value })}
+                {...errProps(`ow-${o}-site-${n}`, errors[`${o}.${n}`])}>
+                <option value="">Choose a site</option>
+                {siteOptions}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`ow-${o}-name-${n}`} className="sr-only">{label}: contact name at site {n + 1}</label>
+              <input id={`ow-${o}-name-${n}`} className="input min-h-11 sm:min-h-0" maxLength={120} placeholder="Contact name" value={s.name}
+                data-testid={`ow-${o}-name-${n}`} onChange={(e) => setSite(o, n, { name: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor={`ow-${o}-email-${n}`} className="sr-only">{label}: e-mail at site {n + 1}</label>
+              <input id={`ow-${o}-email-${n}`} type="email" dir="ltr" className="input min-h-11 sm:min-h-0 text-start" maxLength={120} placeholder="E-mail" value={s.email}
+                data-testid={`ow-${o}-email-${n}`} onChange={(e) => setSite(o, n, { email: e.target.value })} />
+            </div>
+            <button type="button" className="p-2.5 text-slate-400 hover:text-red-600 justify-self-end" aria-label={`Remove site ${n + 1} for ${label}`}
+              title={`Remove site ${n + 1}`} onClick={() => setOwner(o, { sites: f.sites.filter((_, i) => i !== n) })}>
+              <Trash2 size={15} />
+            </button>
+          </div>
+          <FieldError id={`ow-${o}-site-${n}-error`} text={errors[`${o}.${n}`]} />
+        </div>
+      ))}
+      <button type="button" className="btn-secondary px-3 py-1.5 text-xs min-h-11 sm:min-h-0" data-testid={`ow-${o}-add`} disabled={!hasSites}
+        onClick={() => setOwner(o, { sites: [...f.sites, { site: '', person: '', name: '', email: '' }] })}>
+        <Plus size={14} /> Add a Site
+      </button>
+    </section>
+  )
+}
+
 function Owners({ meta }) {
   const owners = useQuery({ queryKey: ['journey-owners'], queryFn: () => api.get('/api/journeys/owners').then((r) => r.data) })
   const people = usePeople(true)
   const sites = useQuery({ queryKey: ['locations'], queryFn: () => api.get('/api/locations').then((r) => r.data) })
   const failed = [owners, people, sites].find((x) => x.isError)
-  const names = meta.roleOwners.map((o) => meta.labels.owners[o] || o)
+  const names = meta.roleOwners.filter((o) => o !== VENDOR).map((o) => meta.labels.owners[o] || o)
   const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
   return (
     <div className="space-y-4">
@@ -709,10 +853,11 @@ function CancelJourney({ j }) {
   )
 }
 
-function TimelineTask({ t, labels, isHR, journeyActive, fieldLabels, journeyKind }) {
+function TimelineTask({ t, labels, isHR, journeyActive, journeyStatus, fieldLabels, journeyKind }) {
   const { t: tr } = useI18n()
   const state = t.overdue ? 'overdue' : t.status
   const dot = state === 'done' ? 'bg-emerald-500' : state === 'skipped' ? 'bg-slate-300' : state === 'overdue' ? 'bg-red-500' : 'bg-sky-500'
+  const byLink = t.owner === 'vendor' && !t.assignee            // Phase 5: an outside vendor closes it from an e-mailed link
   return (
     <li className="relative ps-7 pb-5" data-testid={`jd-task-${t.id}`}>
       <span className={`absolute -start-2 top-1 h-3.5 w-3.5 rounded-full ring-4 ring-white ${dot}`} aria-hidden="true" />
@@ -728,13 +873,72 @@ function TimelineTask({ t, labels, isHR, journeyActive, fieldLabels, journeyKind
       </div>
       <p className="text-xs text-slate-500 mt-0.5">
         {labels.owners[t.owner] || t.owner}
-        {' · '}<span data-testid={`jd-task-assignee-${t.id}`} className={!t.assignee ? 'text-amber-700' : ''}>{assigneeText(t) || tr('journey.no_one')}</span>
+        {' · '}<span data-testid={`jd-task-assignee-${t.id}`} className={!t.assignee && !byLink ? 'text-amber-700' : ''}>
+          {byLink ? 'By e-mail link' : assigneeText(t) || tr('journey.no_one')}
+        </span>
         {' · '}{labels.types[t.type] || t.type}
       </p>
       {t.help && <p className="text-xs text-slate-600 mt-1">{t.help}</p>}
+      <TaskFacts t={t} isHR={isHR} />
       <TaskEvidence task={t} fieldLabels={fieldLabels} />
-      <TaskActions task={t} isHR={isHR} canAct={!!t.can_act} journeyActive={journeyActive} journeyKind={journeyKind} />
+      <TaskActions task={t} isHR={isHR} canAct={!!t.can_act} journeyActive={journeyActive} journeyStatus={journeyStatus} journeyKind={journeyKind} />
     </li>
+  )
+}
+
+/* Phase 5: the employee's own meetings in their first days (who, where, when), in their language */
+const byDayAndTime = (a, b) => (a.due_date === b.due_date ? String(a.config?.time || '').localeCompare(String(b.config?.time || '')) : a.due_date < b.due_date ? -1 : 1)
+
+function MyMeetings({ meetings }) {
+  const { t: tr, fmtDate } = useI18n()
+  const today = todayIso()
+  const tomorrow = addDays(today, 1)
+  const chip = 'px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap'
+  return (
+    <section aria-labelledby="jd-meetings-title" className="card p-4 space-y-2" data-testid="jd-meetings">
+      <div>
+        <h2 id="jd-meetings-title" className="section-title mb-0 flex items-center gap-2">
+          <CalendarDays size={16} className="text-brand-600" aria-hidden="true" /> {tr('journey.meet.title')}
+        </h2>
+        <p className="text-sm text-slate-500 mt-0.5">{tr('journey.meet.sub')}</p>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {meetings.map((m) => {
+          const c = m.config || {}
+          const isDone = m.status === 'done'
+          const when = m.due_date === today ? tr('journey.meet.today') : m.due_date === tomorrow ? tr('journey.meet.tomorrow') : ''
+          return (
+            <li key={m.id} className="py-3 space-y-1" data-testid={`jd-meeting-${m.id}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className={`text-sm font-semibold min-w-0 [overflow-wrap:anywhere] ${isDone ? 'text-slate-600' : 'text-slate-900'}`}>{m.title}</p>
+                {isDone ? <span className={`${chip} bg-emerald-50 text-emerald-700`}>{tr('journey.meet.done')}</span>
+                  : when && <span className={`${chip} bg-brand-50 text-brand-700`}>{when}</span>}
+              </div>
+              <p className="text-sm text-slate-700 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <CalendarDays size={14} className="text-slate-400" aria-hidden="true" />
+                  <time dateTime={m.due_date}>{fmtDate(m.due_date, { weekday: 'short', day: 'numeric', month: 'short' })}</time>
+                </span>
+                {c.time && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock size={14} className="text-slate-400" aria-hidden="true" /> <span dir="ltr">{c.time}</span> ({tr('journey.meet.minutes', { n: c.minutes || 30 })})
+                  </span>
+                )}
+              </p>
+              {c.place && (
+                <p className="text-sm text-slate-700 flex items-start gap-1.5 [overflow-wrap:anywhere]">
+                  <MapPin size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" /> {tr('journey.meet.where', { place: c.place })}
+                </p>
+              )}
+              <p className="text-sm text-slate-700 flex items-start gap-1.5">
+                <UserRound size={14} className="mt-0.5 shrink-0 text-slate-400" aria-hidden="true" />
+                {m.assignee?.name ? <span>{fillParts(tr('journey.meet.with'), { name: <bdi>{m.assignee.name}</bdi> })}</span> : tr('journey.meet.no_host')}
+              </p>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
@@ -750,7 +954,21 @@ export function JourneyDetail() {
   const hasValues = (j?.tasks || []).some((t) => t.evidence?.values)
   const fields = useCustomFields({ includeInactive: true, enabled: hasValues })
   const fieldLabels = Object.fromEntries((fields.data || []).map((f) => [f.key, f.label]))
-  const tasks = useMemo(() => [...(j?.tasks || [])].sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0)), [j?.tasks])
+  // Phase 5: the person's own view lists their meetings apart (who, where, when), the rest on the timeline
+  const own = !isHR && !!user && !!j?.employee?.id && j.employee.id === user.id
+  const meetings = useMemo(() => (own ? (j?.tasks || []).filter((t) => t.type === 'meeting' && t.status !== 'skipped').sort(byDayAndTime) : []), [own, j?.tasks])
+  const tasks = useMemo(() => [...(j?.tasks || [])].filter((t) => !own || t.type !== 'meeting')
+    .sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0)), [own, j?.tasks])
+  // ...and its counts are of the steps they see (internal steps stay with HR)
+  const counts = useMemo(() => {
+    if (!own || !j) return j
+    const seen = j.tasks || []
+    const req = seen.filter((t) => t.required)
+    return {
+      open: seen.filter((t) => t.status === 'open').length, overdue: seen.filter((t) => t.overdue).length,
+      progress: req.length ? Math.round((100 * req.filter((t) => t.status === 'done' || t.status === 'skipped').length) / req.length) : 100,
+    }
+  }, [own, j])
   const today = todayIso()
   const todayAt = tasks.findIndex((t) => t.due_date >= today)
 
@@ -786,10 +1004,10 @@ export function JourneyDetail() {
           {j.buddy?.name && <> · {tr('journey.buddy', { name: j.buddy.name })}</>}
         </p>
         <div className="max-w-md">
-          <ProgressBar value={j.progress} label={tr('journey.progress', { name })} testid="jd-progress" />
+          <ProgressBar value={counts.progress} label={tr('journey.progress', { name })} testid="jd-progress" />
           <p className="text-xs text-slate-500 mt-1">
-            {tr('journey.open', { n: j.open })}
-            {j.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="jd-overdue">{tr('journey.overdue', { n: j.overdue })}</span></>}
+            {tr('journey.open', { n: counts.open })}
+            {counts.overdue > 0 && <> · <span className="font-medium text-red-600" data-testid="jd-overdue">{tr('journey.overdue', { n: counts.overdue })}</span></>}
             {j.completed_at && <> · {tr('journey.completed', { day: fmtDay(String(j.completed_at).slice(0, 10)) })}</>}
           </p>
         </div>
@@ -803,19 +1021,23 @@ export function JourneyDetail() {
         {active && isHR && <CancelJourney j={j} />}
       </div>
 
-      <section aria-labelledby="jd-timeline-title" className="card p-4">
-        <h2 id="jd-timeline-title" className="section-title">{tr('journey.steps')}</h2>
-        {tasks.length === 0 ? <EmptyState compact icon={ListChecks} title={tr('journey.no_steps')} text={tr('journey.no_steps_text')} /> : (
-          <ol className="relative border-s-2 border-slate-100 ms-2" data-testid="jd-timeline">
-            {tasks.map((t, i) => (
-              <TodayAware key={t.id} show={active && i === todayAt}>
-                <TimelineTask t={t} labels={meta.labels} isHR={isHR} journeyActive={active} fieldLabels={fieldLabels} journeyKind={j.kind} />
-              </TodayAware>
-            ))}
-            {active && todayAt === -1 && <TodayMarker />}
-          </ol>
-        )}
-      </section>
+      {meetings.length > 0 && <MyMeetings meetings={meetings} />}
+
+      {(tasks.length > 0 || meetings.length === 0) && (
+        <section aria-labelledby="jd-timeline-title" className="card p-4">
+          <h2 id="jd-timeline-title" className="section-title">{tr('journey.steps')}</h2>
+          {tasks.length === 0 ? <EmptyState compact icon={ListChecks} title={tr('journey.no_steps')} text={tr('journey.no_steps_text')} /> : (
+            <ol className="relative border-s-2 border-slate-100 ms-2" data-testid="jd-timeline">
+              {tasks.map((t, i) => (
+                <TodayAware key={t.id} show={active && i === todayAt}>
+                  <TimelineTask t={t} labels={meta.labels} isHR={isHR} journeyActive={active} journeyStatus={j.status} fieldLabels={fieldLabels} journeyKind={j.kind} />
+                </TodayAware>
+              ))}
+              {active && todayAt === -1 && <TodayMarker />}
+            </ol>
+          )}
+        </section>
+      )}
     </div>
   )
 }

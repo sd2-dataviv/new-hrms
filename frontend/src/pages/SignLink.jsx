@@ -9,15 +9,16 @@ import LoadError from '../components/LoadError'
 import LinkCodeStep, { PUBLIC, Problem, isGone, readSession, sayError, statusOf, useLongDate, writeSession } from '../components/linkCommon'
 import LetterPages from '../components/LetterPages'
 import SignaturePad from '../components/SignaturePad'
+import SignerFields, { answerErrors, answersOut, unanswered } from '../components/SignerFields'
 import { downloadPdf } from '../components/esignCommon'
 import { useI18n, LanguagePicker } from '../i18n'
 
 /* Roadmap 28 R: someone outside the app signs a document (an NDA, a contract, a service agreement).
  * No sign-in: the token in the address, a 6-digit code to their phone or email, then the pages
  * (watermarked images), a drawn signature, the typed name and a tick; or "Decline" with a reason.
- *   GET  /api/public/sign/{token}             who it is for, the request's state
+ *   GET  /api/public/sign/{token}             who it is for, the request's state, signer_fields (Phase 5)
  *   POST .../otp, POST .../verify {code}      -> {session}, sent as X-Link-Session
- *   GET  .../document, .../pages/{i}          the pages; POST .../sign | .../decline; GET .../final */
+ *   GET  .../document, .../pages/{i}          the pages; POST .../sign {.., answers} | .../decline; GET .../final */
 
 const sessionKey = (token) => `sign-session:${token}`
 const OPEN = ['sent', 'partly_signed']
@@ -157,7 +158,7 @@ function Decline({ token, session, onDone, onSessionEnded, onGone }) {
   )
 }
 
-function DocStep({ token, session, onDone, onSessionEnded, onGone }) {
+function DocStep({ token, session, fields, onDone, onSessionEnded, onGone }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [name, setName] = useState('')
@@ -166,6 +167,9 @@ function DocStep({ token, session, onDone, onSessionEnded, onGone }) {
   const [nameErr, setNameErr] = useState('')
   const [drawErr, setDrawErr] = useState('')
   const [err, setErr] = useState('')
+  const [answers, setAnswers] = useState({})
+  const [ansErr, setAnsErr] = useState({})
+  const [showMissing, setShowMissing] = useState(false)
   const headers = { 'X-Link-Session': session }
   const doc = useQuery({
     queryKey: ['public-sign-doc', token, session],
@@ -178,8 +182,10 @@ function DocStep({ token, session, onDone, onSessionEnded, onGone }) {
     if (statusOf(doc.error) === 401) onSessionEnded()
     else if (isGone(doc.error)) onGone(errorText(doc.error, t('sign.errDoc')))
   }, [doc.error]) // eslint-disable-line react-hooks/exhaustive-deps
+  const asked = (doc.data?.signer_fields?.length ? doc.data.signer_fields : fields) || []
   const sign = useMutation({
-    mutationFn: () => api.post(`/api/public/sign/${encodeURIComponent(token)}/sign`, { full_name: name.trim(), drawing, agree: true }, { ...PUBLIC, headers }).then((r) => r.data),
+    mutationFn: () => api.post(`/api/public/sign/${encodeURIComponent(token)}/sign`,
+      { full_name: name.trim(), drawing, agree: true, ...(asked.length ? { answers: answersOut(asked, answers) } : {}) }, { ...PUBLIC, headers }).then((r) => r.data),
     onSuccess: (d) => onDone('signed', { name: name.trim(), status: d?.status }),
     onError: (e) => {
       const s = statusOf(e)
@@ -187,11 +193,14 @@ function DocStep({ token, session, onDone, onSessionEnded, onGone }) {
       if (isGone(e)) { onGone(errorText(e, t('sign.errSign'))); return }
       if (s === 422) {
         const fe = fieldErrors(e)
-        if (fe.drawing || fe.full_name) {
+        const ae = answerErrors(fe)
+        if (fe.drawing || fe.full_name || Object.keys(ae).length) {
           setDrawErr(fe.drawing || '')
           setNameErr(fe.full_name || '')
+          setAnsErr(ae)
           setErr('')
-          if (fe.full_name && !fe.drawing) document.getElementById('sign-name')?.focus()
+          if (Object.keys(ae).length) focusFirstError()
+          else if (fe.full_name && !fe.drawing) document.getElementById('sign-name')?.focus()
           return
         }
       }
@@ -236,8 +245,16 @@ function DocStep({ token, session, onDone, onSessionEnded, onGone }) {
       {d.status === 'completed' && d.can_download && <DownloadFinal token={token} session={session} />}
       {d.can_sign && (
         <>
+          <SignerFields fields={asked} values={answers} errors={ansErr} showMissing={showMissing} disabled={sign.isPending} idPrefix="sign-q" big
+            testid="sign-questions"
+            onChange={(k, v) => { setAnswers((x) => ({ ...x, [k]: v })); setAnsErr((x) => (x[k] ? { ...x, [k]: '' } : x)) }} />
           <form className="card p-5 space-y-4" data-testid="sign-form" noValidate
-            onSubmit={(e) => { e.preventDefault(); if (!ready || sign.isPending) return; setNameErr(''); setDrawErr(''); setErr(''); sign.mutate() }}>
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!ready || sign.isPending) return
+              if (unanswered(asked, answers).length) { setShowMissing(true); focusFirstError(); return }
+              setNameErr(''); setDrawErr(''); setErr(''); setAnsErr({}); sign.mutate()
+            }}>
             <h2 className="text-lg font-semibold">{t('sign.signTitle')}</h2>
             <p id="sign-help" className="text-sm text-slate-600">{t('sign.signHelp')}</p>
             <div>
@@ -334,7 +351,7 @@ export default function SignLink() {
     else if (d.status === 'declined') rest = <Notice message={t('sign.isDeclined')} testid="sign-state" />
     else if (d.status === 'cancelled') rest = <Notice message={t('sign.isCancelled')} testid="sign-state" />
     else if (d.status === 'expired') rest = <Notice message={t('sign.isExpired')} testid="sign-state" />
-    else if (needsDoc) rest = session ? <DocStep token={token} session={session} onDone={finish} onSessionEnded={sessionEnded} onGone={setGone} /> : code
+    else if (needsDoc) rest = session ? <DocStep token={token} session={session} fields={d.signer_fields} onDone={finish} onSessionEnded={sessionEnded} onGone={setGone} /> : code
     else if (d.status === 'completed') rest = <Notice message={`${t('sign.completedText')} ${t('sign.senderKeeps')}`} tone="slate" testid="sign-state" />
     else if (copy) rest = <Notice message={t('sign.copyWait')} tone="slate" testid="sign-state" />
     else if (d.signer_status === 'signed') rest = <Notice message={t('sign.alreadySigned')} tone="slate" testid="sign-state" />

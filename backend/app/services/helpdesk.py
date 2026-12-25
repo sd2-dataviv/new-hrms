@@ -444,9 +444,16 @@ def create(db: Session, user: Employee, category_id: int, subject: str, descript
     if open_count := db.query(HelpTicket).filter(HelpTicket.employee_id == user.id, HelpTicket.status.in_(ACTIVE)).count():
         if open_count >= 20:
             raise HTTPException(409, "You have 20 open tickets: close some first")
-    t = HelpTicket(number=_number(db), employee_id=user.id, category_id=cat.id, location_id=user.location_id,
+    return _open(db, user, cat, user.location_id, subject, description, priority, anonymous, files)
+
+
+def _open(db: Session, user: Employee, cat: HelpCategory, location_id: int | None, subject: str, description: str,
+          priority: str = "normal", anonymous: bool = False, files: list[tuple[str, bytes]] | None = None,
+          candidate_id: int | None = None) -> HelpTicket:
+    """A checked ticket: its number, SLA, files, and the first people told (Phase 5 opens joiners' tickets with it)."""
+    t = HelpTicket(number=_number(db), employee_id=user.id, category_id=cat.id, location_id=location_id,
                    subject=subject[:150], description=description, priority=priority, status="open",
-                   anonymous=bool(anonymous))
+                   anonymous=bool(anonymous), candidate_id=candidate_id)
     t.category = cat
     db.add(t)
     db.flush()
@@ -459,6 +466,108 @@ def create(db: Session, user: Employee, category_id: int, subject: str, descript
     _tell(db, _first_contacts(db, t), f"New ticket {t.number}", f"{who}: {t.subject} ({cat.name})",
           f"/help/tickets/{t.id}", _by(t, user))
     return t
+
+
+# ─────────────────────────────────────────────────────────────── Phase 5: a joiner's access and devices
+
+def _requester(db: Session, j) -> Employee | None:
+    """Who the joiner's ticket is from: their manager, else who started the journey, else who made the offer, else HR."""
+    from app.models.candidate import Offer
+    from app.services import journeys
+    person = j.employee or j.candidate
+    ids = [getattr(person, "reporting_manager_id", None), j.created_by]
+    if j.candidate_id:
+        o = db.query(Offer).filter(Offer.candidate_id == j.candidate_id).order_by(Offer.id.desc()).first()
+        ids.append(o.created_by if o else None)
+    for i in ids:
+        e = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == i).first() if i else None
+        if e is not None and e.is_active:
+            return e
+    return next(iter(journeys.hr_heads(db)), None)
+
+
+def open_for_joiner(db: Session, task) -> HelpTicket | None:
+    """The journey's HelpDesk step: one ticket for the joiner's access and devices, before they are an employee."""
+    ensure_defaults(db)
+    j = task.journey
+    person = j.employee or j.candidate
+    cfg = task.config or {}
+    cat = db.get(HelpCategory, int(cfg["category_id"])) if cfg.get("category_id") else None
+    if cat is None or not cat.is_active:
+        cat = (db.query(HelpCategory).filter(HelpCategory.name == "IT", HelpCategory.is_active == True).first()  # noqa: E712
+               or db.query(HelpCategory).filter(HelpCategory.is_active == True).order_by(HelpCategory.sort).first())  # noqa: E712
+    by = _requester(db, j)
+    if person is None or cat is None or by is None:
+        return None
+    mgr = db.query(Employee).execution_options(skip_scope=True).filter(
+        Employee.id == person.reporting_manager_id).first() if getattr(person, "reporting_manager_id", None) else None
+    site = getattr(person, "location", None)
+    lines = [f"New joiner: {person.name}" + (f", {person.designation}" if person.designation else "")
+             + (f" ({person.department})" if person.department else ""),
+             f"Joining: {j.anchor_date:%d %b %Y}" + (f" at {site.name}" if site is not None else ""),
+             f"Needed by: {task.due_date:%d %b %Y}"]
+    lines += [f"Manager: {mgr.name}"] if mgr is not None else []
+    lines += [f"Systems: {', '.join(cfg['systems'])}"] if cfg.get("systems") else []
+    lines += [f"Devices: {', '.join(cfg['devices'])}"] if cfg.get("devices") else []
+    lines += [str(cfg["note"])] if cfg.get("note") else []
+    t = _open(db, by, cat, site.id if site is not None else None,
+              f"Access and devices for {person.name}, joining {j.anchor_date:%d %b %Y}", "\n".join(lines),
+              candidate_id=j.candidate_id)
+    task.evidence = {**(task.evidence or {}), "ticket_id": t.id, "ticket_number": t.number, "ticket_status": t.status}
+    db.commit()
+    from app.services.audit_service import log_action
+    log_action(db, "helpdesk_ticket_for_joiner", None, {"ticket": t.number, "task_id": task.id, "journey_id": j.id},
+               resource_type="help_ticket", resource_id=t.id)
+    return t
+
+
+def open_joiner_tickets(db: Session) -> int:
+    """The hourly journeys job: a ticket for each open HelpDesk step that has none yet (outside `journeys.start`,
+    which runs inside other transactions)."""
+    from app.models.journey import Journey, JourneyTask
+    n = 0
+    for task in (db.query(JourneyTask).join(Journey).filter(Journey.status == "active", JourneyTask.type == "helpdesk",
+                                                            JourneyTask.status == "open").all()):
+        if (task.evidence or {}).get("ticket_id"):
+            continue
+        try:
+            n += 1 if open_for_joiner(db, task) is not None else 0
+        except Exception:  # noqa: BLE001  (one ticket never stops the rest)
+            db.rollback()
+            import logging
+            logging.getLogger(__name__).exception("joiner ticket for task %s", task.id)
+    return n
+
+
+def _journey_tasks_of(db: Session, t: HelpTicket) -> list:
+    from app.models.journey import JourneyTask
+    return [x for x in db.query(JourneyTask).filter(JourneyTask.type == "helpdesk", JourneyTask.status != "skipped")
+            if (x.evidence or {}).get("ticket_id") == t.id]
+
+
+def _sync_journey(db: Session, t: HelpTicket) -> None:
+    """A joiner's ticket moves its journey step: solved, the step is done; reopened, open again."""
+    from app.services import journeys
+    for task in _journey_tasks_of(db, t):
+        task.evidence = {**(task.evidence or {}), "ticket_status": t.status}
+        if t.status == "resolved" and task.status in ("open", "blocked") and task.journey.status == "active":
+            journeys.complete(db, task, None, note=f"Ticket {t.number} solved")
+        elif t.status == "open" and task.status == "done":
+            journeys.reopen(db, task)
+        db.commit()
+
+
+def note_on_joiner_tickets(db: Session, j, text: str, close: bool = False) -> None:
+    """The joining day moved, or the joiner is not joining: a note on their open tickets (closed when they are not)."""
+    for task in j.tasks:
+        tid = (task.evidence or {}).get("ticket_id") if task.type == "helpdesk" else None
+        t = db.get(HelpTicket, tid) if tid else None
+        if t is None or t.status not in ACTIVE:
+            continue
+        _event(db, t, None, text)
+        if close:
+            t.status, t.closed_at, t.paused_at = "closed", _now(), None
+    db.commit()
 
 
 def _unpause(db: Session, t: HelpTicket, now: datetime) -> None:
@@ -574,6 +683,7 @@ def set_status(db: Session, user: Employee, t: HelpTicket, status: str, note: st
         t.resolution_breached = t.resolution_breached or bool(t.resolution_due and now > t.resolution_due)
         _event(db, t, user, "Marked as solved" + (f": {note.strip()[:300]}" if note and note.strip() else ""))
         db.commit()
+        _sync_journey(db, t)                                   # Phase 5: a joiner's step is done
         if not mine:
             _tell(db, [t.employee_id], f"Ticket {t.number} solved", "Tell us how it went (1–5), or reopen it if it isn't.",
                   f"/help/tickets/{t.id}", user.id, event="help_solved", params={"number": t.number})
@@ -593,6 +703,7 @@ def set_status(db: Session, user: Employee, t: HelpTicket, status: str, note: st
         _set_sla(db, t, now, response=False)
         _event(db, t, user, "Reopened" + (f": {reason[:300]}" if reason else ""))
         db.commit()
+        _sync_journey(db, t)
         if mine:
             _tell(db, _first_contacts(db, t), f"Ticket {t.number} reopened", reason[:160], f"/help/tickets/{t.id}",
                   _by(t, user))
@@ -605,6 +716,7 @@ def set_status(db: Session, user: Employee, t: HelpTicket, status: str, note: st
         t.status, t.closed_at, t.paused_at = "closed", now, None
         _event(db, t, user, "Withdrawn by the person")
         db.commit()
+        _sync_journey(db, t)
         return t
     if not handler:
         raise HTTPException(403, "Only the helpdesk team changes the status")
@@ -618,6 +730,7 @@ def set_status(db: Session, user: Employee, t: HelpTicket, status: str, note: st
         t.status = "waiting"
         _event(db, t, user, "Waiting for the person's reply" + (f": {note.strip()[:300]}" if note and note.strip() else ""))
         db.commit()
+        _sync_journey(db, t)
         _tell(db, [t.employee_id], f"Your reply is needed on {t.number}", (note or t.subject)[:160],
               f"/help/tickets/{t.id}", user.id, event="help_waiting", params={"number": t.number, "note": note})
         return t
@@ -625,6 +738,7 @@ def set_status(db: Session, user: Employee, t: HelpTicket, status: str, note: st
     t.status = "in_progress"
     _event(db, t, user, "In progress")
     db.commit()
+    _sync_journey(db, t)
     return t
 
 
@@ -820,6 +934,18 @@ def _person(e: Employee | None) -> dict | None:
     return {"id": e.id, "name": e.name, "employee_code": e.employee_code, "department": e.department} if e else None
 
 
+def _joiner_box(db: Session, t: HelpTicket) -> dict | None:
+    from app.models.candidate import Candidate
+    c = db.query(Candidate).execution_options(skip_scope=True).filter(Candidate.id == t.candidate_id).first()
+    if c is None:
+        return None
+    tasks = _journey_tasks_of(db, t)
+    return {"candidate_id": c.id, "employee_id": c.employee_id, "name": c.name, "designation": c.designation,
+            "department": c.department, "site": c.location.name if c.location is not None else None,
+            "joining_date": c.joining_date.isoformat() if c.joining_date else None,
+            "needed_by": tasks[0].due_date.isoformat() if tasks else None}
+
+
 def ticket_view(db: Session, t: HelpTicket, viewer: Employee, full: bool = True) -> dict:
     mine = viewer.id == t.employee_id
     handler = is_handler(db, viewer, t)
@@ -839,6 +965,8 @@ def ticket_view(db: Session, t: HelpTicket, viewer: Employee, full: bool = True)
                                                              and t.status in ACTIVE)),
            "resolution_breached": bool(t.resolution_breached or (t.status in ("open", "in_progress") and t.resolution_due
                                                                  and now > t.resolution_due))}
+    if t.candidate_id and handler:                             # Phase 5: a joiner's access and devices
+        out["joiner"] = _joiner_box(db, t)
     out["breaching_soon"] = bool(t.status in ("open", "in_progress") and not out["resolution_breached"] and (
         (t.first_response_at is None and t.response_remind_at and now >= t.response_remind_at)
         or (t.resolution_remind_at and now >= t.resolution_remind_at)))

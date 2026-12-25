@@ -28,7 +28,7 @@ const WRITES = ['post', 'put', 'patch', 'delete']
 // `__public: true`: no Authorization header (a stale one must not matter), and a 401 there
 // is the page's own business (its code session ran out), never a token refresh. On that
 // page an expired staff session is also never a jump to /login.
-const onPublicPage = () => typeof window !== 'undefined' && /^\/(offer|join|sign|careers|interview|hiring\/agency)\//.test(window.location.pathname)
+const onPublicPage = () => typeof window !== 'undefined' && /^\/(offer|join|sign|task|careers|interview|hiring\/agency)\//.test(window.location.pathname)
 const toLogin = () => { if (!onPublicPage()) window.location.href = '/login' }
 
 api.interceptors.request.use((config) => {

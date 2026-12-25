@@ -139,7 +139,7 @@ def _employee_tables():
         cls = mapper.class_
         # joiners go by site (their employee_id is empty until Day 1); contract alerts by their own rule
         if "employee_id" in mapper.columns and cls is not HRScope and cls.__name__ not in (
-                "Journey", "ContractAlert", "Candidate"):
+                "Journey", "ContractAlert", "Candidate", "JoinerDocument"):
             out.append(cls)
     return out
 
@@ -208,10 +208,11 @@ def _scope_queries(state):
     from sqlalchemy import select
 
     from app.models.journey import Journey
-    options.append(with_loader_criteria(
-        Journey, lambda cls: or_(cls.employee_id.in_(ids),
-                                 cls.candidate_id.in_(select(Candidate.id).where(Candidate.location_id.in_(locs)))),
-        include_aliases=True))
+    from app.models.preboarding import JoinerDocument
+    options += [with_loader_criteria(
+        m, lambda cls: or_(cls.employee_id.in_(ids),
+                           cls.candidate_id.in_(select(Candidate.id).where(Candidate.location_id.in_(locs)))),
+        include_aliases=True) for m in (Journey, JoinerDocument)]   # Phase 5: a joiner's documents the same way
     # sweep: work orders by site; contract alerts by worker, order site, site or contractor in scope
     from app.models.contract_labour import ContractAlert, ContractWorkOrder
     site_refs = tuple(f"site:{i}" for i in locs)

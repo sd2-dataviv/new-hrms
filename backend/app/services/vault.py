@@ -94,9 +94,40 @@ def path(stored: str) -> str:
 
 # ─────────────────────────────────────────────────────────────── documents
 
+def blocked(user: Employee, d) -> bool:
+    """Phase 5: a restricted document (or joiner file) someone other than its owner may not open."""
+    from app.services import field_security
+    owner = getattr(d, "employee_id", None)
+    return bool(getattr(d, "restricted", False)) and owner != user.id and not field_security.sees_restricted(user)
+
+
+def refuse_restricted(db: Session, user: Employee, details: dict, request=None):
+    """The blocked attempt goes on the record; the answer is a plain 404."""
+    from app.services.audit_service import log_failure
+    rtype = next((t for t in ("employee", "candidate", "sign_request") if details.get(f"{t}_id")), None)
+    log_failure(db, "restricted_document_blocked", user.id, details=details, request=request,
+                resource_type=rtype, resource_id=details.get(f"{rtype}_id") if rtype else None)
+    raise HTTPException(404, "Document not found")
+
+
 def can_see(user: Employee, d: EmployeeIdDocument) -> bool:
-    return (d.employee_id == user.id or user.role == "admin"
-            or user.id in [int(i) for i in (d.shared_with or [])])
+    if d.employee_id == user.id:
+        return True
+    if blocked(user, d):
+        return False
+    return user.role == "admin" or user.id in [int(i) for i in (d.shared_with or [])]
+
+
+def set_restricted(db: Session, user: Employee, d: EmployeeIdDocument, restricted: bool) -> EmployeeIdDocument:
+    """HR who see restricted documents mark one; a restricted document is shared with no manager."""
+    from app.services import field_security
+    if not field_security.sees_restricted(user):
+        raise HTTPException(403, "Only HR who see restricted documents mark them")
+    d.restricted = bool(restricted)
+    if d.restricted:
+        d.shared_with = None
+    db.commit()
+    return d
 
 
 def _dates(issue, expiry) -> tuple[date | None, date | None]:
@@ -128,7 +159,8 @@ def replaces(new: EmployeeIdDocument, old: EmployeeIdDocument) -> bool:
             and (not new.number or not old.number or new.number == old.number))
 
 
-def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes) -> EmployeeIdDocument:
+def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes, owed: bool = False,
+             owed_prev: int | None = None) -> EmployeeIdDocument:
     kind = d.get("kind")
     if kind not in ID_DOCUMENT_KINDS:
         raise _err("kind", "Choose what document it is")
@@ -148,7 +180,9 @@ def add_mine(db: Session, user: Employee, d: dict, filename: str, data: bytes) -
                                                EmployeeIdDocument.superseded == False)  # noqa: E712
            .all())
     for o in old:                                    # the same kind (and number, when both have one): replaced
-        if kind != "other" and (not number or not o.number or o.number == number):   # 42: "Other" keeps them all
+        if owed:                                     # Phase 5: owed from joining replaces only its own earlier copy
+            o.superseded = o.superseded or o.id == owed_prev
+        elif kind != "other" and (not number or not o.number or o.number == number):   # 42: "Other" keeps them all
             o.superseded = True
     doc = EmployeeIdDocument(employee_id=user.id, kind=kind, number=number, issuing_country=country, issue_date=issue,
                              expiry_date=expiry, notes=(str(d.get("notes") or "").strip()[:300]) or None,
@@ -189,6 +223,8 @@ def verify(db: Session, user: Employee, doc: EmployeeIdDocument) -> EmployeeIdDo
     for o in _live(db, doc):                         # verified after a rejection: the older one it replaces goes again
         if replaces(doc, o) and o.id < doc.id:
             o.superseded = True
+    from app.services import joiner_documents
+    joiner_documents.on_vault_check(db, doc)        # Phase 5: an owed document from joining is done
     db.commit()
     _tell(db, [doc.employee_id], "Document checked", f"{ID_DOCUMENT_LABELS[doc.kind]}: verified by HR.", "/my-documents", user.id,
           event="doc_verified", params={"doc_kind": doc.kind})
@@ -206,6 +242,8 @@ def reject(db: Session, user: Employee, doc: EmployeeIdDocument, reason: str | N
         raise _err("reason", "Say what is wrong, so they can send a better one")
     doc.status, doc.reject_reason, doc.verified_by, doc.verified_at = "rejected", reason[:300], user.id, datetime.utcnow()
     _bring_back(db, doc)
+    from app.services import joiner_documents
+    joiner_documents.on_vault_check(db, doc)        # Phase 5: owed again, with HR's reason
     db.commit()
     label = ID_DOCUMENT_LABELS[doc.kind]
     _tell(db, [doc.employee_id], "Document not accepted", f"{label}: {reason}", "/my-documents", user.id,
@@ -238,6 +276,8 @@ def _bring_back(db: Session, doc: EmployeeIdDocument) -> None:
 def share(db: Session, user: Employee, doc: EmployeeIdDocument, manager_ids: list[int]) -> EmployeeIdDocument:
     if user.role != "admin":
         raise HTTPException(403, "HR shares documents")
+    if getattr(doc, "restricted", False) and manager_ids:
+        raise HTTPException(409, "A restricted document is not shared with managers")
     ok = []
     for i in manager_ids or []:
         e = db.get(Employee, int(i))
@@ -256,8 +296,9 @@ def share(db: Session, user: Employee, doc: EmployeeIdDocument, manager_ids: lis
 def doc_view(d: EmployeeIdDocument, user: Employee, today: date | None = None) -> dict:
     today = today or date.today()
     from app.services import field_security          # Phase 17 C: one rule for the document number
-    full = field_security.can_see(None, user, "id_number", d.employee_id)
-    num = d.number if full else (("•" * max(0, len(d.number) - 4) + d.number[-4:]) if d.number else None)
+    hidden = blocked(user, d)                         # Phase 5: listed as restricted, nothing more
+    full = not hidden and field_security.can_see(None, user, "id_number", d.employee_id)
+    num = None if hidden else d.number if full else (("•" * max(0, len(d.number) - 4) + d.number[-4:]) if d.number else None)
     left = (d.expiry_date - today).days if d.expiry_date else None
     owner = d.__dict__.get("_owner")
     return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS.get(d.kind, d.kind),
@@ -268,8 +309,9 @@ def doc_view(d: EmployeeIdDocument, user: Employee, today: date | None = None) -
             "status": d.status, "reject_reason": d.reject_reason, "source": d.source, "superseded": d.superseded,
             "verified_at": d.verified_at.isoformat() + "Z" if d.verified_at else None,
             "file": ({"name": d.file_name, "type": d.file_type, "size": d.file_size,
-                      "url": f"/api/vault/documents/{d.id}/file"} if d.file_stored else None),
+                      "url": f"/api/vault/documents/{d.id}/file"} if d.file_stored and not hidden else None),
             "shared_with": d.shared_with or [] if user.role == "admin" else None,
+            "restricted": bool(getattr(d, "restricted", False)), "hidden": hidden,
             "work_authorisation": d.kind in WORK_AUTH_KINDS, "notes": d.notes if full else None,
             "created_at": d.created_at.isoformat() + "Z" if d.created_at else None,
             **({"employee": owner} if owner else {})}
@@ -289,8 +331,11 @@ def mine(db: Session, user: Employee) -> dict:
         for f in db.query(CandidateFile).filter(CandidateFile.candidate_id == c.id, CandidateFile.kind != "face"):
             pre.append({"id": f.id, "kind": f.kind, "name": f.name, "type": f.content_type, "size": f.size,
                         "url": f"/api/vault/preboarding/{f.id}"})
+    from app.services import joiner_documents
+    owed = [joiner_documents.view(r, user) for r in joiner_documents.open_for_employee(db, user)]
     return {"documents": [doc_view(d, user) for d in rows if not d.superseded],
             "history": [doc_view(d, user) for d in rows if d.superseded],
+            "to_send": owed,                         # Phase 5: still owed from joining, with due dates
             "letters": [{"id": x.id, "type": x.document_type, "name": x.filename,
                          "published_at": x.published_at.isoformat() + "Z" if x.published_at else None,
                          "url": f"/api/documents/download/{quote(x.filename or '')}"} for x in letters],

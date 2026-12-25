@@ -71,9 +71,11 @@ const KIND_LABEL = {
   unmatched_faces: 'Faces', payroll_draft: 'Payroll', login_sheet: 'Login Sheets', incident: 'Incident', webhook_failing: 'Webhook',
   access_review: 'Access Review', access_review_hr: 'Access Review', access_review_due: 'Access Review',   // 34 K
   advert: 'Advert', shortlist: 'Shortlist',   // §70: the hiring manager's tasks
+  payroll_check: 'Payroll', payroll_check_returned: 'Payroll',   // Phase 5: a new hire's pay, bank and IDs
 }
 // The chip in the reader's language (KIND_LABEL stays English: the server's titles start with it)
-const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review' }
+const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review',
+  payroll_check: 'payroll_draft', payroll_check_returned: 'payroll_draft' }
 const kindLabel = (t, kind) => (KIND_LABEL[kind] ? t(`inbox.k.${KIND_ALIAS[kind] || kind}`) : kind)
 
 const keyOf = (item) => `${item.kind}-${item.id}`

@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Send, Loader2, Paperclip, StickyNote, UserCheck, PlayCircle, PauseCircle, CheckCircle2, RotateCcw, Undo2, Star, EyeOff,
-  CalendarClock, Info, MessageSquare, Zap,
+  CalendarClock, Info, MessageSquare, Zap, UserPlus, MapPin, CalendarDays,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -13,7 +13,7 @@ import EmptyState from '../components/EmptyState'
 import { confirmDiscard, focusFirstError } from '../services/validate'
 import { useAuth } from '../context/AuthContext'
 import { errorText } from '../services/errors'
-import { FieldError, errProps } from '../components/journeyCommon'
+import { FieldError, errProps, todayIso } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError, ReceiptViewer } from '../components/expenseCommon'
 import { ConfirmDialog } from '../components/hiringCommon'
 import {
@@ -470,6 +470,36 @@ function RateBox({ t }) {
   )
 }
 
+/* ─────────────────────────────────────────────────────────────── Phase 5: the joiner a ticket is for */
+
+// For the helpdesk team (English): who joins, where and when, and the day IT must be ready by
+function JoinerBox({ j, isHR, tx, active }) {
+  const to = j.employee_id ? `/employees/${j.employee_id}` : j.candidate_id ? `/joiners/${j.candidate_id}` : null
+  const late = active && j.needed_by && j.needed_by < todayIso()
+  const job = [j.designation, j.department].filter(Boolean).join(' · ')
+  return (
+    <section className="card p-4 space-y-1.5 border-sky-200" aria-labelledby="tk-joiner-title" data-testid="ticket-joiner">
+      <h2 id="tk-joiner-title" className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+        <UserPlus size={13} aria-hidden="true" /> For Joiner
+      </h2>
+      <p className="text-sm font-semibold text-slate-900 break-words">
+        {isHR && to ? <Link to={to} className="text-brand-700 hover:underline" data-testid="ticket-joiner-link"><bdi>{j.name}</bdi></Link> : <bdi>{j.name}</bdi>}
+        {j.employee_id && <span className="ms-2 text-xs font-medium text-emerald-700">Joined</span>}
+      </p>
+      {job && <p className="text-sm text-slate-700 break-words">{job}</p>}
+      <p className="text-sm text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+        {j.site && <span className="inline-flex items-center gap-1"><MapPin size={13} aria-hidden="true" /> {j.site}</span>}
+        {j.joining_date && <span className="inline-flex items-center gap-1"><CalendarDays size={13} aria-hidden="true" /> Joining {tx.day(j.joining_date)}</span>}
+      </p>
+      {j.needed_by && (
+        <p className={`text-sm inline-flex items-center gap-1 ${late ? 'font-semibold text-red-700' : 'font-medium text-slate-900'}`} data-testid="ticket-joiner-needed">
+          <CalendarClock size={13} aria-hidden="true" /> Needed by {tx.day(j.needed_by)}{late ? ' (past)' : ''}
+        </p>
+      )}
+    </section>
+  )
+}
+
 /* ─────────────────────────────────────────────────────────────── the page */
 
 export default function HelpTicket() {
@@ -534,6 +564,8 @@ export default function HelpTicket() {
           <p className="text-xs text-slate-500">{mine ? tr('help.confidential_mine') : 'Confidential: only the grievance committee can see this ticket.'}</p>
         )}
       </section>
+
+      {t.joiner && <JoinerBox j={t.joiner} isHR={user?.role === 'admin'} tx={tx} active={isActive(t)} />}
 
       <section className="card p-4" aria-labelledby="tk-desc-title">
         <h2 id="tk-desc-title" className="text-xs font-semibold uppercase tracking-wider text-slate-500">{mine ? tr('help.what_you_asked') : 'What they asked'}</h2>

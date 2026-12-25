@@ -832,18 +832,20 @@ def _mask(number: str | None) -> str | None:
     return number if len(number) <= 4 else "•" * (len(number) - 4) + number[-4:]
 
 
-def _doc_view(d: EmployeeIdDocument, today: date, full: bool) -> dict:
+def _doc_view(d: EmployeeIdDocument, today: date, full: bool, hidden: bool = False) -> dict:
     return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS[d.kind],
-            "number": d.number if full else _mask(d.number), "issuing_country": d.issuing_country,
+            "number": None if hidden else d.number if full else _mask(d.number), "issuing_country": d.issuing_country,
             "issue_date": d.issue_date.isoformat() if d.issue_date else None,
             "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None,
             "days_left": (d.expiry_date - today).days if d.expiry_date else None,
-            "status": _status(d, today), "work_authorisation": d.kind in WORK_AUTH_KINDS, "notes": d.notes,
+            "status": _status(d, today), "work_authorisation": d.kind in WORK_AUTH_KINDS,
+            "notes": None if hidden else d.notes,
+            "restricted": bool(getattr(d, "restricted", False)), "hidden": hidden,       # Phase 5
             # Phase 14 D: HR's check and the file (the vault)
             "check": getattr(d, "status", "verified"), "reject_reason": getattr(d, "reject_reason", None),
             "source": getattr(d, "source", "hr"),
-            "file": ({"name": d.file_name, "url": f"/api/vault/documents/{d.id}/file"} if getattr(d, "file_stored", None)
-                     else None)}
+            "file": ({"name": d.file_name, "url": f"/api/vault/documents/{d.id}/file"}
+                     if getattr(d, "file_stored", None) and not hidden else None)}
 
 
 def _full_number(db: Session, user: Employee, employee_id: int) -> bool:
@@ -870,7 +872,9 @@ def list_documents(employee_id: int, db: Session = Depends(get_db),
             .order_by(EmployeeIdDocument.expiry_date.is_(None), EmployeeIdDocument.expiry_date).all())
     from app.services import field_security      # the full number: as the vault shows it (HR role, or their own)
     full = current_user.role == "admin" and field_security.can_see(db, current_user, "id_number", employee_id)
-    return [_doc_view(d, today, full=full or current_user.id == employee_id) for d in rows]
+    from app.services import vault
+    return [_doc_view(d, today, full=full or current_user.id == employee_id, hidden=vault.blocked(current_user, d))
+            for d in rows]
 
 
 @router.post("/employees/{employee_id}/documents", status_code=201)
@@ -897,17 +901,21 @@ def add_document(employee_id: int, payload: DocIn, request: Request, db: Session
     return _doc_view(d, date.today(), full=_full_number(db, current_user, d.employee_id))
 
 
-def _doc_or_404(db: Session, doc_id: int) -> EmployeeIdDocument:
+def _doc_or_404(db: Session, doc_id: int, user: Employee | None = None,
+                request: Request | None = None) -> EmployeeIdDocument:
     d = db.get(EmployeeIdDocument, doc_id)
     if d is None:
         raise HTTPException(404, "Document not found")
+    from app.services import vault
+    if user is not None and vault.blocked(user, d):               # Phase 5: not edited or deleted by HR without the switch
+        vault.refuse_restricted(db, user, {"kind": d.kind, "employee_id": d.employee_id, "document_id": d.id}, request)
     return d
 
 
 @router.put("/documents/{doc_id}")
 def update_document(doc_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(require_admin)):
-    d = _doc_or_404(db, doc_id)
+    d = _doc_or_404(db, doc_id, current_user, request)
     _same_number(db, payload, d.employee_id, d.id)
     for k, v in payload.model_dump().items():
         setattr(d, k, v)
@@ -921,7 +929,7 @@ def update_document(doc_id: int, payload: DocIn, request: Request, db: Session =
 @router.delete("/documents/{doc_id}", status_code=204)
 def delete_document(doc_id: int, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(require_admin)):
-    d = _doc_or_404(db, doc_id)
+    d = _doc_or_404(db, doc_id, current_user, request)
     emp_id, kind = d.employee_id, d.kind
     db.delete(d)
     db.commit()

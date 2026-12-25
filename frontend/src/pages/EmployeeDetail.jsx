@@ -31,6 +31,8 @@ import EmptyState from '../components/EmptyState'
 import { errorText } from '../services/errors'
 import { blobError } from '../components/expenseCommon'
 import { useAiRecord } from '../components/ai/AiProvider'   // plan G
+import { Badge } from '../components/hiringCommon'
+import { ResubmitCheck } from '../components/PayrollChecks'   // Phase 5
 
 const LABEL_OPTIONS = [
   { value: 'id_proof',    label: 'ID Proof' },
@@ -363,6 +365,12 @@ export default function EmployeeDetail() {
   })
   // plan G: a question asked from this page is about this person
   useAiRecord(employee ? { kind: 'employee', id: employee.id, label: employee.name } : null)
+  // Phase 5: Payroll's check of a new employee (null, or a 403 for HR without payroll access: nothing shown)
+  const { data: payCheck } = useQuery({
+    queryKey: ['payroll-check-of', id],
+    queryFn: () => api.get(`/api/payroll/new-hires/of/${id}`).then((r) => r.data),
+    enabled: isAdmin, retry: false,
+  })
 
   if (empLoading) return <LoadingSpinner />
   if (empError) {
@@ -388,7 +396,21 @@ export default function EmployeeDetail() {
         <span className="px-2 py-0.5 rounded-full text-xs font-medium capitalize bg-slate-100 text-slate-600">
           {empType}
         </span>
+        {payCheck?.status === 'pending' && (
+          <Badge tone="amber" testid="emp-payroll-check" title="Their pay is computed but held until a pay HR person who did not enter or check their pay, bank and IDs approves them">
+            Pending Payroll Approval
+          </Badge>
+        )}
+        {payCheck?.status === 'returned' && <Badge tone="red" testid="emp-payroll-check" title={payCheck.note || undefined}>Returned by Payroll</Badge>}
       </div>
+      {payCheck?.status === 'returned' && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="emp-payroll-returned">
+          <p className="min-w-0 flex-1 break-words">
+            Payroll returned their pay, bank or ID details{payCheck.note ? <>: “{payCheck.note}”.</> : '.'} Fix them on this page, then send them again.
+          </p>
+          <ResubmitCheck check={payCheck} name={employee?.name || 'them'} testid="emp-payroll-resubmit" />
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-4">
         <InfoCard icon={User}         label="Email"

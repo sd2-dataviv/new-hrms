@@ -80,6 +80,12 @@ def can_see(db: Session | None, viewer, field: str, subject_id: int | None = Non
     return False
 
 
+def sees_restricted(viewer) -> bool:
+    """Phase 5: restricted documents (a police record, a medical report): full HR, or a custom role with the switch."""
+    r = hr_role_of(viewer)
+    return r == "full" or (r == "custom" and has_switch(viewer, "sens_restricted"))
+
+
 def sees_all(viewer) -> bool:
     """The viewer sees every sensitive field of everyone (full HR, auditor, payroll, a custom role with all
     four switches): nothing to mask."""

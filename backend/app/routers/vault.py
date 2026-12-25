@@ -4,7 +4,8 @@ Phase 14 D: the document vault and policy acknowledgements.
 The person:
   GET  /vault/meta                         kinds (label, category), categories
   GET  /vault/me                           my documents (current + history), HR's letters, my pre-boarding files
-  POST /vault/me/documents                 multipart: kind, number, issuing_country, issue_date, expiry_date, notes, file
+  POST /vault/me/documents                 multipart: kind, number, issuing_country, issue_date, expiry_date, notes, file,
+                                           item_key (Phase 5: a document still owed from joining)
   GET  /vault/documents/{id}/file          mine; HR (audited); a manager it was shared with (audited)
   GET  /vault/preboarding/{file_id}        a file I sent before joining
   GET  /vault/shared                       managers: documents HR shared with me
@@ -17,7 +18,8 @@ HR:
   GET  /vault/employees/{id}               one person's documents (current + history)
   POST /vault/documents/{id}/file          attach a file to a document HR added
   POST /vault/documents/{id}/verify        POST /vault/documents/{id}/reject {reason}
-  PUT  /vault/documents/{id}/share         {manager_ids}
+  PUT  /vault/documents/{id}/share         {manager_ids}  (never a restricted one)
+  PUT  /vault/documents/{id}/restricted    {restricted}  (HR who see restricted documents; others: listed, no file)
   POST /vault/policies/{id}/publish        {require_ack, audience: {entities, locations, departments}}
   POST /vault/policies/{id}/file           the policy as a PDF
   GET  /vault/policies/{id}/status         who acknowledged, who not (%)
@@ -51,6 +53,10 @@ class ShareIn(BaseModel):
     manager_ids: list[int] = []
 
 
+class RestrictedIn(BaseModel):
+    restricted: bool
+
+
 class PublishIn(BaseModel):
     require_ack: bool = True
     audience: Optional[dict] = None
@@ -71,19 +77,27 @@ def me(db: Session = Depends(get_db), current_user: Employee = Depends(get_curre
 @router.post("/me/documents", status_code=201)
 async def add_mine(request: Request, kind: str = Form(...), number: str = Form(""), issuing_country: str = Form(""),
                    issue_date: str = Form(""), expiry_date: str = Form(""), notes: str = Form(""),
-                   file: UploadFile = File(...), db: Session = Depends(get_db),
+                   item_key: str = Form(""), file: UploadFile = File(...), db: Session = Depends(get_db),
                    current_user: Employee = Depends(get_current_user)):
+    from app.services import joiner_documents
+    owed = joiner_documents.owed_row(db, current_user, item_key) if item_key else None   # Phase 5: owed from joining
     data = await file.read(svc.MAX_FILE + 1)
     d = svc.add_mine(db, current_user, {"kind": kind, "number": number, "issuing_country": issuing_country,
                                         "issue_date": issue_date, "expiry_date": expiry_date, "notes": notes},
-                     file.filename or "document", data)
+                     file.filename or "document", data, owed=owed is not None,
+                     owed_prev=owed.vault_document_id if owed is not None else None)
+    if owed is not None:
+        joiner_documents.on_vault_upload(db, owed, d)
+        db.commit()
     log_action(db, "vault_document_added", current_user.id, {"kind": d.kind}, request=request,
                resource_type="employee", resource_id=current_user.id)
     return svc.doc_view(d, current_user)
 
 
-def _doc(db: Session, user: Employee, doc_id: int) -> EmployeeIdDocument:
+def _doc(db: Session, user: Employee, doc_id: int, request: Request | None = None) -> EmployeeIdDocument:
     d = db.get(EmployeeIdDocument, doc_id)
+    if d is not None and svc.blocked(user, d):                  # Phase 5: restricted, and this HR may not open it
+        svc.refuse_restricted(db, user, {"kind": d.kind, "employee_id": d.employee_id, "document_id": d.id}, request)
     if d is None or not svc.can_see(user, d):
         raise HTTPException(404, "Document not found")
     return d
@@ -92,7 +106,7 @@ def _doc(db: Session, user: Employee, doc_id: int) -> EmployeeIdDocument:
 @router.get("/documents/{doc_id}/file")
 def doc_file(doc_id: int, request: Request, db: Session = Depends(get_db),
              current_user: Employee = Depends(get_current_user)):
-    d = _doc(db, current_user, doc_id)
+    d = _doc(db, current_user, doc_id, request)
     if not d.file_stored:
         raise HTTPException(404, "No file for this document")
     if d.employee_id != current_user.id:                    # HR or a manager it was shared with: on the record
@@ -155,7 +169,7 @@ def employee_docs(employee_id: int, db: Session = Depends(get_db), current_user:
 @router.post("/documents/{doc_id}/file")
 async def attach(doc_id: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
-    d = _doc(db, current_user, doc_id)
+    d = _doc(db, current_user, doc_id, request)
     svc.attach(db, current_user, d, file.filename or "document", await file.read(svc.MAX_FILE + 1))
     log_action(db, "vault_file_attached", current_user.id, {"kind": d.kind}, request=request,
                resource_type="employee", resource_id=d.employee_id)
@@ -164,7 +178,7 @@ async def attach(doc_id: int, request: Request, file: UploadFile = File(...), db
 
 @router.post("/documents/{doc_id}/verify")
 def verify(doc_id: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
-    d = _doc(db, current_user, doc_id)
+    d = _doc(db, current_user, doc_id, request)
     svc.verify(db, current_user, d)
     log_action(db, "vault_document_verified", current_user.id, {"kind": d.kind}, request=request,
                resource_type="employee", resource_id=d.employee_id)
@@ -174,7 +188,7 @@ def verify(doc_id: int, request: Request, db: Session = Depends(get_db), current
 @router.post("/documents/{doc_id}/reject")
 def reject(doc_id: int, payload: ReasonIn, request: Request, db: Session = Depends(get_db),
            current_user: Employee = Depends(require_admin)):
-    d = _doc(db, current_user, doc_id)
+    d = _doc(db, current_user, doc_id, request)
     svc.reject(db, current_user, d, payload.reason or payload.note)
     log_action(db, "vault_document_rejected", current_user.id, {"kind": d.kind, "reason": d.reject_reason},
                request=request, resource_type="employee", resource_id=d.employee_id)
@@ -184,9 +198,19 @@ def reject(doc_id: int, payload: ReasonIn, request: Request, db: Session = Depen
 @router.put("/documents/{doc_id}/share")
 def share(doc_id: int, payload: ShareIn, request: Request, db: Session = Depends(get_db),
           current_user: Employee = Depends(require_admin)):
-    d = _doc(db, current_user, doc_id)
+    d = _doc(db, current_user, doc_id, request)
     svc.share(db, current_user, d, payload.manager_ids)
     log_action(db, "vault_document_shared", current_user.id, {"kind": d.kind, "with": d.shared_with or []},
+               request=request, resource_type="employee", resource_id=d.employee_id)
+    return svc.doc_view(d, current_user)
+
+
+@router.put("/documents/{doc_id}/restricted")
+def mark_restricted(doc_id: int, payload: RestrictedIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_admin)):
+    d = _doc(db, current_user, doc_id, request)
+    svc.set_restricted(db, current_user, d, payload.restricted)
+    log_action(db, "vault_document_restricted", current_user.id, {"kind": d.kind, "restricted": d.restricted},
                request=request, resource_type="employee", resource_id=d.employee_id)
     return svc.doc_view(d, current_user)
 

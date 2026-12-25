@@ -59,7 +59,7 @@ const ROUTES = parseRoutes(fs.readFileSync(new URL('../src/App.jsx', import.meta
   .filter((r) => !ROUTE_RE || ROUTE_RE.test(r.pattern))
 const EXPECT = { '/': '/dashboard', '/*': '/dashboard', '/alumni': '/dashboard', '/hiring': '/hiring/vacancies' }
 const TOKEN_ROUTES = ['/offer/:token', '/join/:token', '/sign/:token', '/careers/link/:token', '/interview/token/:code',
-  '/interview/:token', '/hiring/agency/:token']
+  '/interview/:token', '/hiring/agency/:token', '/task/:token']
 
 // i18n keys, to spot raw keys on screen
 const MSG_DIR = new URL('../src/i18n/messages/', import.meta.url)

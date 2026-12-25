@@ -8,8 +8,9 @@ import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import { fmtDay } from '../components/journeyCommon'
 import {
-  useVerify, RejectForm, ExpiryBadge, DocFacts, FileButton, sourceText,
+  useVerify, RejectForm, ExpiryBadge, DocFacts, FileButton, sourceText, RestrictedBadge, RestrictedNote,
 } from '../components/vaultCommon'
+import RestrictToggle from '../components/RestrictToggle'
 import Tabs from '../components/Tabs'
 
 /* Phase 14 D: HR checks the documents people added (or replaced): look at the photo or PDF, then Verify,
@@ -33,16 +34,23 @@ function QueueRow({ d }) {
           </p>
           <p className="text-xs text-slate-500">{[sourceText(d.source), d.created_at ? `added ${fmtDay(d.created_at)}` : ''].filter(Boolean).join(' · ')}</p>
         </div>
-        <ExpiryBadge doc={d} />
+        <div className="flex flex-wrap gap-1.5">
+          {d.restricted && <RestrictedBadge testid={`dc-restricted-${d.id}`} />}
+          <ExpiryBadge doc={d} />
+        </div>
       </div>
       <DocFacts doc={d} />
       {d.notes && <p className="text-xs text-slate-600 break-words">Note: {d.notes}</p>}
-      {d.file ? (
-        <div className="flex flex-col sm:flex-row gap-2">
-          <FileButton url={d.file.url} name={d.file.name} title={`${d.label}: ${e.name || ''}`} label="Look at the File" testid={`dc-view-${d.id}`} />
+      {/* Phase 5: a restricted document this HR person may not open is listed, nothing more */}
+      {d.hidden ? <RestrictedNote testid={`dc-hidden-${d.id}`} /> : (
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+          {d.file ? (
+            <FileButton url={d.file.url} name={d.file.name} title={`${d.label}: ${e.name || ''}`} label="Look at the File" testid={`dc-view-${d.id}`} />
+          ) : <p className="text-xs text-amber-800 flex items-center gap-1.5"><ShieldAlert size={13} aria-hidden="true" /> No file attached</p>}
+          <RestrictToggle doc={d} className="sm:ms-auto" testid={`dc-restrict-${d.id}`} />
         </div>
-      ) : <p className="text-xs text-amber-800 flex items-center gap-1.5"><ShieldAlert size={13} aria-hidden="true" /> No file attached</p>}
-      {rejecting ? (
+      )}
+      {d.hidden ? null : rejecting ? (
         <RejectForm doc={d} reasonId={`dc-reason-${d.id}`} yesTestid={`dc-reject-yes-${d.id}`} onCancel={() => setRejecting(false)} onDone={() => setRejecting(false)} />
       ) : (
         <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
@@ -64,7 +72,9 @@ function Queue() {
   const q = useQuery({ queryKey: ['vault-queue'], queryFn: () => api.get('/api/vault/queue').then((r) => r.data) })
   if (q.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the documents to check" testId="dc-load-error" />
-  const rows = q.data || []
+  // the ones this HR person cannot open go last (the order is kept within each group)
+  const rows = [...(q.data || [])].sort((a, b) => Number(!!a.hidden) - Number(!!b.hidden))
+  const hidden = rows.filter((d) => d.hidden).length
   if (!rows.length) {
     return (
       <div className="card">
@@ -74,7 +84,10 @@ function Queue() {
   }
   return (
     <div className="space-y-2">
-      <p className="text-sm text-slate-600" data-testid="dc-count">{rows.length === 1 ? '1 document waits' : `${rows.length} documents wait`} for a check.</p>
+      <p className="text-sm text-slate-600" data-testid="dc-count">
+        {rows.length === 1 ? '1 document waits' : `${rows.length} documents wait`} for a check.
+        {hidden > 0 && ` ${hidden === rows.length ? (hidden === 1 ? 'It is' : 'They are') : `${hidden} of them ${hidden === 1 ? 'is' : 'are'}`} restricted: only HR who see restricted documents check ${hidden === 1 ? 'it' : 'them'}.`}
+      </p>
       <ul className="space-y-3" data-testid="dc-list">{rows.map((d) => <QueueRow key={d.id} d={d} />)}</ul>
     </div>
   )

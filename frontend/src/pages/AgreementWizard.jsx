@@ -248,8 +248,10 @@ function FieldsStep({ r, meta, onSaved, onNext }) {
   const names = r.field_names || []
   const [vals, setVals] = useState(() => ({ ...(r.fields || {}) }))
   const [errs, setErrs] = useState({})
+  // Phase 5: the fields the signer fills in (as the request keeps them) are not typed here
+  const asked = r.signer_fields || []
   const auto = names.filter((k) => meta.auto_fields[k])
-  const typed = names.filter((k) => !meta.auto_fields[k])
+  const typed = names.filter((k) => !meta.auto_fields[k] && !asked.some((s) => s.key === k))
   const save = useMutation({
     mutationFn: () => api.put(`/api/agreements/${r.id}`, { fields: Object.fromEntries(Object.entries(vals).filter(([, v]) => String(v).trim())) }).then((res) => res.data),
     onSuccess: (d) => { onSaved(d); onNext() },
@@ -272,9 +274,16 @@ function FieldsStep({ r, meta, onSaved, onNext }) {
       <FieldError id={`ag-f-${k}-error`} text={errs[k]} />
     </div>
   )
+  if (r.template_id && tpls.isLoading) return <div className="card p-4"><LoadingSpinner /></div>
   return (
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate data-testid="ag-step-fields">
       {!names.length && <p className="text-sm text-slate-500">This document has no fields to fill in.</p>}
+      {asked.length > 0 && (
+        <div className="space-y-1" data-testid="ag-signer-fields">
+          <p className="text-sm font-semibold text-slate-900">Filled by the Signer</p>
+          <p className="text-xs text-slate-500">{asked.map((s) => s.label || fieldLabel(meta, s.key)).join(', ')}: the signer fills these in before signing.</p>
+        </div>
+      )}
       {typed.length > 0 && (
         <fieldset className="space-y-2">
           <legend className="text-sm font-semibold text-slate-900">To Type In</legend>

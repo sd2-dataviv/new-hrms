@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle, BadgeCheck, Check, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, Eye, FileSignature, Loader2, Send,
-  Settings2, ShieldCheck, Undo2, X, XCircle,
+  AlertTriangle, BadgeCheck, Ban, Check, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, Eye, FileSignature, FileText, Loader2,
+  Megaphone, Send, Settings2, ShieldCheck, Undo2, X, XCircle,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -10,15 +11,22 @@ import LoadingSpinner from './LoadingSpinner'
 import LoadError from './LoadError'
 import { errorText, fieldErrors } from '../services/errors'
 import { FieldError, errProps, fmtDay, fmtWhen } from './journeyCommon'
-import { focusFirstError } from '../services/validate'
+import { confirmDiscard, focusFirstError } from '../services/validate'
 import SignaturePad from './SignaturePad'
-import { Modal } from './salaryCommon'
+import { Modal, useIndianEntities } from './salaryCommon'
 import LetterSignatory from './LetterSignatory'
 import EmployeePick from './EmployeePick'
+import { ConfirmDialog } from './hiringCommon'
+import { RestrictedBadge, RestrictedNote } from './vaultCommon'
+import { dateText } from './taxCommon'
+import { plural } from '../services/plural'
+import { DOC_LABELS } from './docKinds'
 
 /* Phase 11 C: pre-boarding, HR's side (the joiner fills it in at /join/:token).
  *   <PreboardingCard c />        on /joiners/:id: readiness, the link, each part (check / send back),
- *                                files, background check, the appointment letter (48: the signatory signs, then it goes out)
+ *                                files, the documents owed (Phase 5: due dates, waive), background check,
+ *                                the appointment letter (48: the signatory signs, then it goes out)
+ *   <WelcomeNotice c />          on /joiners/:id once ready to join: the all-staff welcome notice (Phase 5, once)
  *   <PreboardingSettings />      on /joiners: which parts are asked, documents per region, minimum age
  *   copyText, messageText        shared with the offer card (pages/Joiners.jsx)
  * Bank and ID numbers come masked from the server; files come through the api client as blobs. */
@@ -27,11 +35,7 @@ export const SECTION_LABELS = {
   personal: 'Personal details', bank: 'Bank account', ids: 'ID numbers', nominees: 'Nominees', documents: 'Documents',
   faces: 'Face photos', consent: 'Consent',
 }
-export const DOC_LABELS = {
-  photo: 'Photo', pan_card: 'PAN card', aadhaar_masked: 'Aadhaar (masked)', passport: 'Passport', visa: 'Visa',
-  national_id: 'National ID', education: 'Education certificate', relieving: 'Relieving letter', bank_proof: 'Bank proof',
-  other: 'Other',
-}
+export { DOC_LABELS }
 const REGIONS = [['IN', 'India'], ['GULF', 'Gulf (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain)']]
 const STATE = {
   empty: ['Not filled in', 'bg-slate-100 text-slate-600'],
@@ -153,12 +157,13 @@ function FilePreview({ view, onClose }) {
   )
 }
 
-function ViewButton({ c, file, title, onView }) {
+// url: another place of the file (a document sent after Day 1 is in the vault)
+function ViewButton({ c, file, title, onView, url, testid }) {
   const [busy, setBusy] = useState(false)
   const open = async () => {
     setBusy(true)
     try {
-      const { data, headers } = await api.get(`/api/candidates/${c.id}/files/${file.id}`, { responseType: 'blob' })
+      const { data, headers } = await api.get(url || `/api/candidates/${c.id}/files/${file.id}`, { responseType: 'blob' })
       onView({ file, title, url: URL.createObjectURL(data), type: data.type || headers?.['content-type'] || file.content_type })
     } catch (e) {
       toast.error(await blobError(e, 'Could not open the file'))
@@ -168,7 +173,7 @@ function ViewButton({ c, file, title, onView }) {
   }
   return (
     <button type="button" className="btn-secondary px-2.5 py-1 text-xs min-h-11 sm:min-h-0" onClick={open} disabled={busy}
-      data-testid={`pb-view-${file.id}`} aria-label={`View ${title}`}>
+      data-testid={testid || `pb-view-${file.id}`} aria-label={`View ${title}`}>
       {busy ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />} View
     </button>
   )
@@ -197,7 +202,7 @@ function Files({ c, k, form, onView }) {
             <li key={slot} className="flex flex-wrap items-center gap-2" data-testid={`pb-face-${slot}`}>
               <span className="font-medium text-slate-700 w-16 shrink-0">Photo {slot}</span>
               {f ? <span className="flex-1 min-w-0 break-words"><FaceResult check={f.check} /></span> : <span className="flex-1 text-slate-400">Not taken yet</span>}
-              {f && <ViewButton c={c} file={f} title={`Face photo ${slot}`} onView={onView} />}
+              {f && !f.hidden && <ViewButton c={c} file={f} title={`Face photo ${slot}`} onView={onView} />}
             </li>
           )
         })}
@@ -207,25 +212,158 @@ function Files({ c, k, form, onView }) {
   const docs = files.filter((x) => x.kind !== 'face')
   const required = form.required_documents || []
   const missing = required.filter((kind) => !docs.some((d) => d.kind === kind))
+  // Phase 5: a template's own documents have their own keys; their names come with the owed list
+  const docLabel = (kind) => DOC_LABELS[kind] || (form.documents || []).find((x) => x.key === kind)?.label || kind
   return (
     <div className="space-y-2 text-sm">
       {required.length > 0 && (
         <p className="text-xs text-slate-500">
-          Needed for {form.region === 'GULF' ? 'the Gulf' : 'India'}: {required.map((kind) => DOC_LABELS[kind] || kind).join(', ')}
+          {(form.documents || []).length ? 'Needed by Day 1' : `Needed for ${form.region === 'GULF' ? 'the Gulf' : 'India'}`}: {required.map(docLabel).join(', ')}
         </p>
       )}
-      {missing.length > 0 && <p className="text-amber-800" data-testid="pb-docs-missing">Missing: {missing.map((kind) => DOC_LABELS[kind] || kind).join(', ')}</p>}
+      {missing.length > 0 && <p className="text-amber-800" data-testid="pb-docs-missing">Missing: {missing.map(docLabel).join(', ')}</p>}
       {docs.length === 0 ? <p className="text-slate-400">No documents yet</p> : (
         <ul className="space-y-1.5">
           {docs.map((d) => (
             <li key={d.id} className="flex flex-wrap items-center gap-2" data-testid={`pb-doc-${d.kind}`}>
-              <span className="font-medium text-slate-700">{DOC_LABELS[d.kind] || d.kind}</span>
+              <span className="font-medium text-slate-700">{docLabel(d.kind)}</span>
+              {d.restricted && <RestrictedBadge testid={`pb-doc-restricted-${d.kind}`} />}
               <span className="flex-1 min-w-0 text-slate-500 break-all">{d.name} · {sizeText(d.size)}</span>
-              <ViewButton c={c} file={d} title={`${DOC_LABELS[d.kind] || d.kind}: ${d.name}`} onView={onView} />
+              {d.hidden ? <span className="basis-full"><RestrictedNote testid={`pb-doc-hidden-${d.kind}`} /></span>
+                : <ViewButton c={c} file={d} title={`${docLabel(d.kind)}: ${d.name}`} onView={onView} />}
             </li>
           ))}
         </ul>
       )}
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── the documents owed (Phase 5) */
+
+const OWED_STATUS = {
+  missing: ['Missing', 'bg-slate-100 text-slate-700'],
+  uploaded: ['Sent', 'bg-sky-50 text-sky-700'],
+  verified: ['Checked', 'bg-emerald-50 text-emerald-700'],
+  returned: ['Returned', 'bg-red-50 text-red-700'],
+  waived: ['Not Needed', 'bg-slate-100 text-slate-600'],
+}
+const chip = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap'
+
+// HR says why an owed document is not needed for this joiner (kept on the record)
+function WaiveDialog({ c, row, onClose, onDone }) {
+  const [reason, setReason] = useState('')
+  const [reasonErr, setReasonErr] = useState('')
+  const [err, setErr] = useState('')
+  const id = `pb-waive-reason-${row.key}`
+  const waive = useMutation({
+    mutationFn: (text) => api.post(`/api/candidates/${c.id}/documents/${encodeURIComponent(row.key)}/waive`, { reason: text }).then((r) => r.data),
+    onSuccess: () => { toast.success(`${row.label}: not needed for ${first(c)}`); onDone() },
+    onError: (e) => {
+      const fe = fieldErrors(e)
+      if (fe.reason) { setReasonErr(fe.reason); document.getElementById(id)?.focus() } else setErr(errorText(e, 'Could not waive it'))
+    },
+  })
+  const confirm = () => {
+    const text = reason.trim()
+    if (text.length < 3) { setReasonErr(text ? 'At least 3 characters' : 'Say why it is not needed.'); document.getElementById(id)?.focus(); return }
+    setReasonErr('')
+    setErr('')
+    waive.mutate(text)
+  }
+  return (
+    <ConfirmDialog title={`Waive the ${row.label}?`} confirmLabel={waive.isPending ? 'Waiving…' : 'Waive'} busy={waive.isPending}
+      onConfirm={confirm} onClose={() => { if (!waive.isPending && confirmDiscard(!!reason.trim())) onClose() }} testid="pb-waive-dialog">
+      <p>{first(c)} no longer owes it{row.required && c.status !== 'hired' ? ', and it no longer holds up Ready to Join' : ''}.</p>
+      <div>
+        <label htmlFor={id} className="label label-req">Why is it not needed? <span className="font-normal text-slate-400">(kept on the record)</span></label>
+        <textarea id={id} className="input min-h-[4rem]" rows={2} maxLength={300} value={reason} disabled={waive.isPending}
+          placeholder="e.g. A fresher: there is no relieving letter"
+          onChange={(e) => { setReason(e.target.value); if (reasonErr) setReasonErr('') }} {...errProps(id, reasonErr)} data-testid="pb-waive-reason" />
+        <FieldError id={`${id}-error`} text={reasonErr} />
+      </div>
+      <InlineError text={err} testid="pb-waive-error" />
+    </ConfirmDialog>
+  )
+}
+
+function OwedRow({ c, r, file, canWaive, onView, onWaive }) {
+  const [label, tone] = r.form && r.status === 'verified' ? ['Signed', OWED_STATUS.verified[1]]
+    : OWED_STATUS[r.status] || [r.status, 'bg-slate-100 text-slate-700']
+  const fileUrl = r.vault_document_id && !r.candidate_file_id ? `/api/vault/documents/${r.vault_document_id}/file` : null
+  const showFile = !r.hidden && (r.candidate_file_id || r.vault_document_id)
+  const showForm = !r.hidden && r.form && r.sign_request_id
+  const showWaive = canWaive && !['verified', 'waived'].includes(r.status)
+  return (
+    <li className="py-2.5 space-y-1.5" data-testid={`pb-owed-${r.key}`}>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 me-auto">
+          <p className="text-sm font-medium text-slate-900 break-words">{r.label}</p>
+          <p className="text-xs text-slate-600">
+            {r.required ? 'Required' : 'Optional'} · Due {dateText(r.due_date)}{r.after_joining ? ' · After Joining' : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <span className={`${chip} ${tone}`} data-testid={`pb-owed-status-${r.key}`}>{label}</span>
+          {r.overdue && <span className={`${chip} bg-red-50 text-red-700`} data-testid={`pb-owed-overdue-${r.key}`}><AlertTriangle size={12} aria-hidden="true" /> Overdue</span>}
+          {r.restricted && <RestrictedBadge testid={`pb-owed-restricted-${r.key}`} />}
+        </div>
+      </div>
+      {r.status === 'waived' && r.waive_reason && (
+        <p className="text-xs text-slate-600 break-words" data-testid={`pb-owed-waived-${r.key}`}>
+          Not needed: “{r.waive_reason}”{r.waived_at ? ` (${dateText(r.waived_at)})` : ''}
+        </p>
+      )}
+      {r.status !== 'waived' && r.note && (
+        <p className="text-xs text-red-700 break-words" data-testid={`pb-owed-note-${r.key}`}>{r.status === 'returned' ? 'Sent back' : 'Note'}: “{r.note}”</p>
+      )}
+      {r.hidden && <RestrictedNote testid={`pb-owed-hidden-${r.key}`} />}
+      {(showFile || showForm || showWaive) && (
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+          {showFile && (
+            <ViewButton c={c} file={file || { id: r.candidate_file_id || r.vault_document_id, name: r.label, content_type: '' }} url={fileUrl}
+              title={r.label} onView={onView} testid={`pb-owed-view-${r.key}`} />
+          )}
+          {showForm && (
+            <Link to={`/agreements/${r.sign_request_id}`} className="btn-secondary px-2.5 py-1 text-xs min-h-11 sm:min-h-0 justify-center" data-testid={`pb-owed-form-${r.key}`}
+              aria-label={`Open the form: ${r.label}`}>
+              <FileSignature size={13} aria-hidden="true" /> Open Form
+            </Link>
+          )}
+          {showWaive && (
+            <button type="button" className="btn-secondary px-2.5 py-1 text-xs min-h-11 sm:min-h-0 justify-center" onClick={() => onWaive(r)}
+              data-testid={`pb-owed-waive-${r.key}`} aria-label={`Waive the ${r.label}`}>
+              <Ban size={13} aria-hidden="true" /> Waive
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+// Each document the joiner owes, with its due date: sent, checked, overdue, or waived by HR
+function DocumentsOwed({ c, d, canWaive, onView, refresh }) {
+  const [waiving, setWaiving] = useState(null)
+  const rows = d.documents || []
+  if (!rows.length) return null
+  const overdue = rows.filter((r) => r.overdue).length
+  const files = d.files || []
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 space-y-1" role="group" aria-labelledby="pb-owed-title" data-testid="pb-owed">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id="pb-owed-title" className="text-sm font-semibold text-slate-900 me-auto flex items-center gap-1.5">
+          <FileText size={15} className="text-brand-600" aria-hidden="true" /> Documents Owed
+        </h3>
+        {overdue > 0 && <span className={`${chip} bg-red-50 text-red-700`} data-testid="pb-owed-overdue-count"><AlertTriangle size={12} aria-hidden="true" /> {overdue} overdue</span>}
+      </div>
+      <p className="text-xs text-slate-500">Each with its due date. After joining, {first(c)} sends the rest from My Documents.</p>
+      <ul className="divide-y divide-slate-100">
+        {rows.map((r) => (
+          <OwedRow key={r.key} c={c} r={r} file={files.find((f) => f.id === r.candidate_file_id)} canWaive={canWaive} onView={onView} onWaive={setWaiving} />
+        ))}
+      </ul>
+      {waiving && <WaiveDialog c={c} row={waiving} onClose={() => setWaiving(null)} onDone={() => { setWaiving(null); refresh() }} />}
     </div>
   )
 }
@@ -660,7 +798,8 @@ export function PreboardingCard({ c }) {
             <>
               <p className="text-sm font-medium text-slate-800">Before {first(c)} is ready to join:</p>
               <ul className="space-y-1 text-sm">
-                {[['sections', 'Every part checked'], ['bgv', 'Background check'], ['appointment', 'Appointment letter signed both ways']].map(([k, l]) => (
+                {[['sections', 'Every part checked'], ['bgv', 'Background check'], ['appointment', 'Appointment letter signed both ways'],
+                  ...(r.documents_due !== undefined ? [['documents_due', 'No document overdue, every form signed']] : [])].map(([k, l]) => (
                   <li key={k} className={`flex items-center gap-1.5 ${r[k] ? 'text-emerald-700' : 'text-slate-500'}`} data-testid={`pb-ready-${k}`}>
                     {r[k] ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />} {l}
                   </li>
@@ -686,6 +825,9 @@ export function PreboardingCard({ c }) {
           </div>
         )}
 
+        {/* waived after Day 1 too: documents due after joining are still owed */}
+        <DocumentsOwed c={c} d={d} canWaive={!readOnly || c.status === 'hired'} onView={setView} refresh={refresh} />
+
         <ul className="space-y-2" aria-label="Parts">
           {keys.map((k) => (
             <SectionPanel key={k} c={c} k={k} sec={d.sections[k]} form={d} readOnly={readOnly} apply={apply} onView={setView} />
@@ -706,6 +848,111 @@ export function PreboardingCard({ c }) {
       {body}
       {view && <FilePreview view={view} onClose={closeView} />}
     </section>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── the welcome notice (Phase 5) */
+
+// onClose also refreshes the draft: after a send, or a 409 (sent already, or not ready)
+function WelcomeDialog({ c, draft, onClose }) {
+  const ents = useIndianEntities()
+  const [title, setTitle] = useState(draft?.title || '')
+  const [text, setText] = useState(draft?.text || '')
+  const [email, setEmail] = useState(true)
+  const [whatsapp, setWhatsapp] = useState(false)
+  const [errs, setErrs] = useState({})
+  const [err, setErr] = useState('')
+  const ids = draft?.audience?.entity_ids || []
+  const names = ids.map((id) => (ents.data || []).find((e) => e.id === id)?.name).filter(Boolean)
+  const who = !draft?.audience ? 'everyone' : names.length ? `everyone in ${names.join(', ')}` : "everyone in the joiner's company"
+  const send = useMutation({
+    mutationFn: (body) => api.post(`/api/candidates/${c.id}/welcome`, body).then((r) => r.data),
+    onSuccess: (d) => {
+      const by = [email ? `${d.emailed ?? 0} by e-mail` : '', whatsapp ? `${d.whatsapp_sent ?? 0} on WhatsApp` : ''].filter(Boolean).join(', ')
+      toast.success(`Sent to ${plural(d.reached, 'person', 'people')}${by ? ` (${by})` : ''}`)
+      onClose()
+    },
+    onError: (e) => {
+      const fe = fieldErrors(e)
+      if (fe.title || fe.text) { setErrs({ title: fe.title, text: fe.text }); focusFirstError(); return }
+      setErr(errorText(e, 'Could not send the welcome notice'))
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const x = {}
+    if (!title.trim()) x.title = 'Give the notice a title'
+    if (text.trim().length < 3) x.text = text.trim() ? 'At least 3 characters' : 'Write the notice'
+    setErrs(x)
+    setErr('')
+    if (Object.keys(x).length) { focusFirstError(); return }
+    send.mutate({ title: title.trim(), text: text.trim(), email, whatsapp })
+  }
+  const dirty = title !== (draft?.title || '') || text !== (draft?.text || '')
+  const close = () => { if (!send.isPending && confirmDiscard(dirty)) onClose() }
+  const busy = send.isPending
+  return (
+    <Modal title="Send Welcome Notice" titleId="jn-welcome-title-head" onClose={close} testid="jn-welcome-dialog"
+      footer={(
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>Cancel</button>
+          <button type="submit" form="jn-welcome-form" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="jn-welcome-send">
+            {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Megaphone size={15} aria-hidden="true" />} {busy ? 'Sending…' : 'Send'}
+          </button>
+        </div>
+      )}>
+      <form id="jn-welcome-form" className="space-y-3" onSubmit={submit} noValidate>
+        <p className="text-sm text-slate-600" data-testid="jn-welcome-audience">Goes to {who} in the feed, with an in-app notice.</p>
+        <div>
+          <label htmlFor="jn-welcome-title" className="label label-req">Title</label>
+          <input id="jn-welcome-title" className="input min-h-11 sm:min-h-0" maxLength={160} value={title} disabled={busy}
+            onChange={(e) => { setTitle(e.target.value); setErrs((x) => ({ ...x, title: undefined })) }} {...errProps('jn-welcome-title', errs.title)} data-testid="jn-welcome-title" />
+          <FieldError id="jn-welcome-title-error" text={errs.title} />
+        </div>
+        <div>
+          <label htmlFor="jn-welcome-text" className="label label-req">Text</label>
+          <textarea id="jn-welcome-text" className="input" rows={5} maxLength={4000} value={text} disabled={busy}
+            onChange={(e) => { setText(e.target.value); setErrs((x) => ({ ...x, text: undefined })) }} {...errProps('jn-welcome-text', errs.text)} data-testid="jn-welcome-text" />
+          <FieldError id="jn-welcome-text-error" text={errs.text} />
+        </div>
+        <fieldset className="space-y-1">
+          <legend className="sr-only">Also send it</legend>
+          <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0 cursor-pointer">
+            <input type="checkbox" className="h-4 w-4 rounded border-slate-300" checked={email} disabled={busy} onChange={(e) => setEmail(e.target.checked)} data-testid="jn-welcome-email" /> Also by E-mail
+          </label>
+          <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0 cursor-pointer">
+            <input type="checkbox" className="h-4 w-4 rounded border-slate-300" checked={whatsapp} disabled={busy} onChange={(e) => setWhatsapp(e.target.checked)} data-testid="jn-welcome-whatsapp" /> Also by WhatsApp
+          </label>
+        </fieldset>
+        <p className="text-xs text-slate-500">It goes once: it cannot be sent again for {first(c)}.</p>
+        <InlineError text={err} testid="jn-welcome-error" />
+      </form>
+    </Modal>
+  )
+}
+
+// Once a joiner is ready to join (or hired): the all-staff welcome notice, sent once
+export function WelcomeNotice({ c }) {
+  const qc = useQueryClient()
+  const key = ['joiner-welcome', String(c.id)]
+  const [open, setOpen] = useState(false)
+  const q = useQuery({ queryKey: key, queryFn: () => api.get(`/api/candidates/${c.id}/welcome`).then((r) => r.data) })
+  if (q.isLoading) return null
+  if (q.data?.sent) {
+    return (
+      <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-700" data-testid="jn-welcome-sent">
+        <CheckCircle2 size={15} aria-hidden="true" /> Welcome Notice Sent
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-2">
+      <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setOpen(true)} disabled={q.isError} data-testid="jn-welcome">
+        <Megaphone size={15} aria-hidden="true" /> Send Welcome Notice
+      </button>
+      {q.isError && <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the welcome notice" testId="jn-welcome-load-error" />}
+      {open && q.data && <WelcomeDialog c={c} draft={q.data} onClose={() => { setOpen(false); qc.invalidateQueries({ queryKey: key }) }} />}
+    </div>
   )
 }
 

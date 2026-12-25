@@ -1,6 +1,7 @@
 # Requirement: Onboarding hand-offs, checklists and eligibility rules
 
-- **Status:** Draft
+- **Status:** Built with defaults (Phase 5, branch `feat/onboarding-handoffs`; roadmap section given at merge); the
+  open questions below are still for the client
 - **Owner:** HRMS owner (to confirm with the client's HR, Payroll and IT)
 - **Priority / target:** Phase 5 of `docs/plans/2026-12-24-sop-gap-analysis.md`
 
@@ -61,3 +62,7 @@ check, and IT access is not a HelpDesk ticket (gap report sections 2 and 3).
 - [ ] Final document set and which items are required vs optional (client HR).
 - [ ] Grade rules for card, vehicle, tracking, business cards, building pass (client HR / Finance).
 - [ ] Does Payroll approval apply to every change after joining too, or only to new hires? (client Payroll)
+- [ ] The outside contacts per site (landlord, card printer, building pass desk) and their e-mail addresses (client
+  Facilities / Admin).
+- [ ] Which orientation meetings each joiner has (who, where, which day) and which forms they sign (related-party,
+  connected-party, ID signature sheet) with their exact questions (client HR).

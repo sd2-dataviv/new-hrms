@@ -7,9 +7,11 @@ months (and, later, out). Templates are data, so each client sets up its own.
   JourneyStep       one step of a template: owner, day offset from the anchor date
                     (joining day, last day), type and its settings
   JourneyOwner      who does a role's steps ("IT at the Pune site is Ravi"); a site's
-                    person wins over the company-wide one; none: HR picks it up
+                    person wins over the company-wide one; none: HR picks it up. An outside
+                    vendor is a contact (name, e-mail), not a person (Phase 5)
   Journey           one run of a template for a person, from an anchor date
   JourneyTask       one step of that run: due date, assignee, status, evidence
+  TaskLink          Phase 5: an outside vendor's link to mark their task done (stored hashed)
 """
 from datetime import datetime
 
@@ -19,10 +21,12 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 KINDS = ("preboarding", "onboarding", "probation", "confirmation", "exit")
-OWNERS = ("hr", "it", "admin", "stores", "finance", "manager", "buddy", "employee", "candidate", "security")
-ROLE_OWNERS = ("it", "admin", "stores", "finance", "security")  # set up under Journeys -> Owners (security: 69)
+OWNERS = ("hr", "it", "admin", "stores", "finance", "manager", "buddy", "employee", "candidate", "security",
+          "facilities", "payroll", "vendor")
+# set up under Journeys -> Owners (security: 69; facilities, payroll, an outside vendor: Phase 5)
+ROLE_OWNERS = ("it", "admin", "stores", "finance", "security", "facilities", "payroll", "vendor")
 STEP_TYPES = ("checklist", "form", "upload", "acknowledge", "issue_ppe", "issue_asset", "letter", "webhook",
-              "whatsapp", "assign_course")
+              "whatsapp", "assign_course", "helpdesk", "meeting")       # Phase 5: an IT ticket, an orientation meeting
 AUTO_TYPES = ("webhook", "whatsapp", "assign_course")          # done by the system on their day; assign_course: 34 J
 TASK_STATUSES = ("open", "done", "skipped", "blocked")
 
@@ -35,6 +39,7 @@ class JourneyTemplate(Base):
     name        = Column(String(120), nullable=False)
     description = Column(String(500), nullable=True)
     conditions  = Column(JSON, nullable=False, default=dict)   # {entity_id, location_id, department, employment_type, pay_basis}
+    documents   = Column(JSON, nullable=False, default=list)   # Phase 5: the joiner's document set (onboarding)
     is_active   = Column(Boolean, nullable=False, default=True)
     created_by  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
@@ -67,7 +72,9 @@ class JourneyOwner(Base):
     id          = Column(Integer, primary_key=True, index=True)
     owner       = Column(String(20), nullable=False)
     location_id = Column(Integer, ForeignKey("locations.id", ondelete="CASCADE"), nullable=True)   # null: everywhere
-    person_id   = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False)
+    person_id   = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=True)    # none: a vendor
+    contact_name  = Column(String(120), nullable=True)                 # Phase 5: an outside vendor's contact
+    contact_email = Column(String(120), nullable=True)
 
     person = relationship("Employee", foreign_keys=[person_id])
 
@@ -126,3 +133,20 @@ class JourneyTask(Base):
 
     journey  = relationship("Journey", back_populates="tasks")
     assignee = relationship("Employee", foreign_keys=[assignee_id])
+
+
+class TaskLink(Base):
+    __tablename__ = "task_links"
+
+    id           = Column(Integer, primary_key=True, index=True)
+    task_id      = Column(Integer, ForeignKey("journey_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_sha256 = Column(String(64), nullable=False, unique=True)
+    token_sealed = Column(Text, nullable=True)                         # encrypted: the reminder sends the same link
+    email        = Column(String(120), nullable=False)
+    expires_at   = Column(DateTime, nullable=False)
+    opened_at    = Column(DateTime, nullable=True)
+    used_at      = Column(DateTime, nullable=True)
+    revoked_at   = Column(DateTime, nullable=True)
+    created_at   = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    task = relationship("JourneyTask")

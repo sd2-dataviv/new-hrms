@@ -26,7 +26,7 @@ from app.models.compliance import EmployeeStatutory
 from app.models.employee import Employee
 from app.models.payout import CompanyBankAccount, PayoutBatch, PayoutLine
 from app.models.payroll import OffCycleRun, PayrollRecord
-from app.services import secretbox
+from app.services import payroll_checks, secretbox
 
 log = logging.getLogger(__name__)
 LIVE = ("ready", "processing", "paid", "failed", "reversed", "outside")      # a payslip in one of these is taken
@@ -386,6 +386,9 @@ def _prepare_claims(db: Session, hr: Employee, data: dict, mode: str, request=No
         ent = org_scope.entity_of(db, e)
         if entity_id and (ent is None or ent.id != int(entity_id)):
             return
+        if payroll_checks.blocks_pay(db, e.id):                       # Phase 5: not to a bank Payroll has not checked
+            left.append({"employee_id": e.id, "name": name, "why": payroll_checks.WAITING})
+            return
         if not (st and st.payment_mode != "cash" and st.bank_account and st.bank_ifsc):
             left.append({"employee_id": e.id, "name": name, "why": "Paid in cash, or no bank account on file: "
                                                                    "untick \"pay now\" to pay it with the salary"})
@@ -459,6 +462,8 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
         why = None
         if r.id in taken:
             why = f"Already in payment batch #{taken[r.id]}"
+        elif payroll_checks.blocks_pay(db, r.employee_id):          # Phase 5: off-cycle lines too
+            why = payroll_checks.WAITING
         elif r.payment_status == "held":
             why = "Salary on hold"
         elif (r.net_salary or 0) <= 0:
