@@ -211,10 +211,13 @@
       ]
     },
     "/exits": {
-      "what": "People who are leaving: resignations, notice period, clearance and the exit steps.",
-      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation"],
+      "what": "People who are leaving: resignations, notice period, clearance and the exit steps; redundancy, confidential terminations, death and absconding cases; alerts for long absence and retirement.",
+      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting"],
       "tasks": [
-        {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"}
+        {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"},
+        {"do": "Keep a termination confidential, then tell the person", "how": "Start the exit with 'Keep Confidential' ticked; only HR sees it and only Security and IT steps start. Open the exit and press 'Release' to tell the person and their manager. (HR only)", "needs": "employee.write"},
+        {"do": "End someone's access at once", "how": "Open the exit and press 'End Access Now and Tell IT, Security, Finance'; IT, Security and Finance each get a task. (HR only)", "needs": "employee.write"},
+        {"do": "See people absent with no word or near retirement", "how": "Open Exits, tab 'Alerts'; press Start to open the exit or Close with a reason. (HR only)", "needs": "employee.write"}
       ]
     },
     "/employment-relations": {

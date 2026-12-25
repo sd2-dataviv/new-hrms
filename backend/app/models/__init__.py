@@ -11,7 +11,7 @@ from app.models.journey import Journey, JourneyOwner, JourneyStep, JourneyTask, 
 from app.models.candidate import Candidate, CandidateLink, Offer
 from app.models.preboarding import CandidateFile, Preboarding
 from app.models.signatory import AuthorisedSignatory
-from app.models.exit import ExitCase
+from app.models.exit import ExitAlert, ExitCase
 from app.models.expense import ExpenseClaim, ExpenseLine, TravelRequest
 from app.models.tax import TaxDeclaration, TaxProof
 from app.models.helpdesk import HelpArticle, HelpCategory, HelpCommittee, HelpDeflection, HelpMessage, HelpTicket
@@ -136,6 +136,7 @@ __all__ = [
     "Preboarding",
     "CandidateFile",
     "ExitCase",
+    "ExitAlert",
     "ExpenseClaim",
     "ExpenseLine",
     "TravelRequest",

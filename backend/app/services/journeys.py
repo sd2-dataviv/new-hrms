@@ -190,9 +190,37 @@ def resolve(db: Session, owner: str, person: Employee | None, journey: Journey) 
 
 # ─────────────────────────────────────────────────────────────── journeys
 
+def fits_exit(step, exit_kind: str | None) -> bool:
+    """69: an exit step limited to some kinds (config.exit_kinds); none listed: every kind."""
+    kinds = (step.config or {}).get("exit_kinds") or []
+    return not exit_kind or not kinds or exit_kind in kinds
+
+
+def _task(db: Session, s: JourneyStep, anchor: date, person, j: Journey) -> JourneyTask:
+    return JourneyTask(step_id=s.id, sort=s.sort, title=s.title, owner=s.owner, type=s.type,
+                       required=s.required, help=s.help, config=dict(s.config or {}),
+                       offset_days=s.offset_days, due_date=_due(anchor, s.offset_days),
+                       assignee_id=resolve(db, s.owner, person, j))
+
+
+def add_steps(db: Session, j: Journey, keep=None, exit_kind: str | None = None) -> int:
+    """69: the template's steps the journey does not have yet (a confidential exit after its release)."""
+    t = db.get(JourneyTemplate, j.template_id) if j.template_id else None
+    if t is None:
+        return 0
+    have = {x.step_id for x in j.tasks}
+    person = j.employee or j.candidate
+    n = 0
+    for s in t.steps:
+        if s.id not in have and fits_exit(s, exit_kind) and (keep is None or keep(s)):
+            j.tasks.append(_task(db, s, j.anchor_date, person, j))
+            n += 1
+    return n
+
+
 def start(db: Session, kind: str, person: Employee, anchor: date, template: JourneyTemplate | None = None,
           buddy_id: int | None = None, created_by: int | None = None, note: str | None = None,
-          commit: bool = True) -> Journey:
+          commit: bool = True, exit_kind: str | None = None, keep=None) -> Journey:
     if kind not in KINDS:
         raise HTTPException(400, f"Unknown journey kind {kind}")
     cand = _is_candidate(person)
@@ -209,10 +237,8 @@ def start(db: Session, kind: str, person: Employee, anchor: date, template: Jour
                 buddy_id=buddy_id, anchor_date=anchor, note=note, created_by=created_by)
     db.add(j)
     for s in template.steps:
-        j.tasks.append(JourneyTask(step_id=s.id, sort=s.sort, title=s.title, owner=s.owner, type=s.type,
-                                   required=s.required, help=s.help, config=dict(s.config or {}),
-                                   offset_days=s.offset_days, due_date=_due(anchor, s.offset_days),
-                                   assignee_id=resolve(db, s.owner, person, j)))
+        if fits_exit(s, exit_kind) and (keep is None or keep(s)):
+            j.tasks.append(_task(db, s, anchor, person, j))
     if commit:
         db.commit()
         db.refresh(j)

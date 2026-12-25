@@ -134,6 +134,17 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     a CCTV operator can sign in but reaches only the CCTV pages.
   - Known on 5215 only: the stack keeps no files between builds, so after `tester_stack.sh update` older alerts show
     "This picture does not match the one received" (correct for a missing file). Send new events.
+- **§69 Offboarding playbooks (branch `feat/offboarding-playbooks`).**
+  - Exits → Start: kind Redundancy; Keep Confidential (termination, redundancy, not confirmed); Notice Pay in Lieu.
+  - A confidential exit: the person and their manager see nothing (Exits, My Exit, Journeys, Inbox, reports, My
+    Data export, AI) until HR presses Release; only Security and IT steps run before that. Check each place.
+  - End Access Now (any approved exit): login off at once; IT, Security and Finance tasks (set owners under
+    Journeys → Owners, Security is new).
+  - Death: no message to the person; next of kin; hidden announcement in the Feed; F&F to the next of kin, loan
+    Recover / Waive before approval. Absconding: no relieving / experience letter; Documents Posted.
+  - Exits → Alerts: absent > 3 working days with no leave, retirement in 90 days (age 60 by default; Exit Settings).
+  - Letters: acknowledgement on approving a resignation, final payments letter on approving the F&F; Exit Meeting
+    with Send Invite (.ics e-mail; in the calendar feed).
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

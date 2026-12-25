@@ -1,0 +1,30 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}ACKNOWLEDGEMENT OF RESIGNATION{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }}{% endblock %}
+
+{% block content %}
+  <p>Dear <b>{{ employee.name }}</b>,</p>
+
+  <p>We acknowledge your resignation from the position of <b>{{ employee.designation }}</b> in the
+     <b>{{ employee.department }}</b> department. Your last working day will be <b>{{ last_working_day }}</b>.</p>
+
+  {% if assets %}
+  <p>Please return these company items on or before your last working day:</p>
+  <table class="info">
+    {% for a in assets %}<tr><td class="k">{{ a.tag }}</td><td>{{ a.name }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+
+  {% if loans %}
+  <p>These balances are open and will be recovered in your full and final settlement:</p>
+  <table class="info">
+    {% for l in loans %}<tr><td class="k">{{ l.kind }}</td><td>{{ currency_label }} {{ l.balance }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+
+  <p>After your last working day you will receive:</p>
+  <ul>{% for d in documents %}<li>{{ d }}</li>{% endfor %}</ul>
+
+  <p>We thank you for your work with {{ company.name }} and wish you well.</p>
+{% endblock %}

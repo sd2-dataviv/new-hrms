@@ -10056,3 +10056,33 @@ vendor contract `docs/integrations/cctv-event-api.md`; client checklist `docs/pl
 - 5205, fresh stack: Playwright 884 + 35 passed, 10 failed; integration 506 passed, 11 failed. The same tests fail
   on `main` on a fresh stack (they need the 5195 baseline's data), so none come from this phase.
 - Next: the 5195 deploy (5195 is not on this machine); detection model after the client's discovery answers.
+
+## 69. §66 phase 3: offboarding playbooks by kind of exit: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p3-offboarding-playbooks.md`; requirement
+`docs/requirements/offboarding-playbooks.md`. All 11 acceptance criteria in one phase (owner, 2026-12-25).
+- **Kinds and steps:** new kind Redundancy. Exit steps can be limited to some kinds (`config.exit_kinds`, "Only For
+  Exit Kinds" in the template editor); new default steps for termination, redundancy, death, absconding and
+  retirement are added to existing exit templates; handover and exit interview are skipped for death and absconding.
+  New journey owner Security per site (Journeys → Owners).
+- **Confidential exits (termination, redundancy, not confirmed):** HR only until any HR person releases it. Until
+  then: no notice, WhatsApp, webhook, profile change, Inbox item, manager or employee view, journey view, shared
+  report row, personal data export row or AI answer; only the Security and IT steps run; every HR view is audited.
+  Release starts the other steps, cancels leave after the last day and tells the person and their manager. If the
+  last day passes unreleased, access still ends and HR is told to inform the person.
+- **End Access Now:** any approved exit; login (alumni sign-in too), sessions and face off at once, the last day
+  becomes today, and IT, Security and Finance each get a task; a second press changes nothing.
+- **Death:** nothing is sent to the person; the manager and HR get "death in service recorded"; next of kin from the
+  emergency contact (editable); a hidden announcement for HR to publish; the F&F is paid to the next of kin and an
+  open loan waits for HR to recover or waive it. **Absconding:** no relieving or experience letter; Documents Posted
+  records the date and address.
+- **Alerts (daily):** absent more than 3 working days in a row with no leave → HR and the manager, with the emergency
+  contact; closes by itself when the person is present again. 90 days before the retirement age (60, per company,
+  0 = none) → HR; Start opens the exit.
+- **Settlement:** Notice Pay in Lieu (days on the exit); Redundancy Pay: India 15/26 × wages × years (part over
+  6 months counts), HR may change it with a reason; Gulf: EOSB as before.
+- **Cover after exit:** health plans end 3 months after the last day for redundancy and 6 for retirement (settings).
+- **Letters and meeting:** acknowledgement letter when a resignation is approved (items to return, open loans,
+  documents to come); final payments letter when the F&F is approved; exit meeting saved, in the calendar feed and
+  e-mailed as an .ics. Exit notices push a neutral "Exit update" (10 languages) that never names the kind.
+- Tests: `backend/tests/test_offboarding_69.py`; e2e `frontend/e2e/offboarding_69.spec.js`.

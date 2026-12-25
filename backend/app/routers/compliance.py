@@ -1192,10 +1192,24 @@ class ExtraItem(BaseModel):
 class SettlementIn(BaseModel):
     employee_id: int
     last_working_day: date
-    reason: Literal["resignation", "termination", "retirement", "death", "end_of_contract", "other"] = "resignation"
+    reason: Literal["resignation", "termination", "retirement", "death", "end_of_contract", "other",
+                    "redundancy"] = "resignation"
     notice_shortfall_days: float = Field(0, ge=0, le=180)
+    notice_pay_days: int = Field(0, ge=0, le=365)                 # 69: paid in lieu of notice
+    redundancy_amount: Optional[float] = Field(None, ge=0, le=100_000_000, allow_inf_nan=False)   # 69: HR's figure
+    redundancy_reason: Optional[str] = Field(None, max_length=300)
     extra_items: list[ExtraItem] = []
     notes: Optional[str] = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def redundancy_why(self):
+        if self.redundancy_amount is not None and len(" ".join((self.redundancy_reason or "").split())) < 5:
+            raise ValueError("Say why the redundancy pay is changed (5 letters or more)")
+        return self
+
+
+def _day_rate(emp: Employee) -> float:
+    return float(emp.monthly_salary or 0) / 30 if (emp.pay_basis or "monthly") == "monthly" else float(emp.pay_rate or 0)
 
 
 def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict], list[str], str]:
@@ -1272,14 +1286,36 @@ def _settlement(db: Session, emp: Employee, p: SettlementIn) -> tuple[list[dict]
                         "yet. Add it as an extra item for now.")
 
     if p.notice_shortfall_days:
-        per_day = float(emp.monthly_salary or 0) / 30 if (emp.pay_basis or "monthly") == "monthly" \
-            else float(emp.pay_rate or 0)
+        per_day = _day_rate(emp)
         items.append({"code": "notice", "label": "Notice period not served", "amount": -round(per_day * p.notice_shortfall_days, 2),
                       "detail": f"{p.notice_shortfall_days:g} day(s) × {per_day:,.2f}"})
+    if p.notice_pay_days:                                   # 69: the company ends it without the notice
+        per_day = _day_rate(emp)
+        items.append({"code": "notice_pay", "label": "Notice pay in lieu", "amount": round(per_day * p.notice_pay_days, 2),
+                      "detail": f"{p.notice_pay_days} day(s) × {per_day:,.2f}"})
+    if p.reason == "redundancy":                            # 69: India's retrenchment compensation; HR may change it
+        worked, wdetail = (0.0, "No separate redundancy pay here: the end-of-service benefit covers it")
+        if india_compliance.is_indian(ent):
+            from app.services import salary_structure
+            basic = salary_structure.wages_monthly(db, emp, lwd) if (emp.pay_basis or "monthly") == "monthly" \
+                else float(emp.pay_rate or 0) * 26
+            worked, wdetail = india_compliance.retrenchment(basic, india_compliance.to_date(emp.join_date), lwd)
+        if p.redundancy_amount is not None:
+            why = " ".join((p.redundancy_reason or "").split())[:200]
+            items.append({"code": "redundancy", "label": "Redundancy pay", "amount": round(p.redundancy_amount, 2),
+                          "detail": f"Changed by HR: {why} (worked out {worked:,.2f})", "changed": True})
+        elif worked or india_compliance.is_indian(ent):
+            items.append({"code": "redundancy", "label": "Redundancy pay", "amount": worked, "detail": wdetail})
+        else:
+            warnings.append(wdetail + ". Add redundancy pay with its reason if the contract gives one.")
 
     for loan in db.query(EmployeeLoan).filter(EmployeeLoan.employee_id == emp.id, EmployeeLoan.status == "active"):
         bal = india_compliance.loan_balance(loan)
-        if bal > 0.004:
+        if bal > 0.004 and p.reason == "death":             # 69: never recovered by itself: HR decides
+            items.append({"code": f"loan:{loan.id}", "label": f"{loan.kind.title()} balance (#{loan.id})", "amount": 0.0,
+                          "pending_decision": True, "worth": round(bal, 2),
+                          "detail": f"{bal:,.2f} open: HR decides to recover it or waive it"})
+        elif bal > 0.004:
             items.append({"code": f"loan:{loan.id}", "label": f"{loan.kind.title()} balance (#{loan.id})",
                           "amount": -bal, "detail": f"{loan.amount:,.2f} given, {loan.amount - bal:,.2f} recovered"})
     # Phase 14 A: approved expense claims not paid with a salary yet, and a travel advance still open
@@ -1305,7 +1341,7 @@ def _settlement_view(s: FinalSettlement, warnings: list | None = None) -> dict:
     return {"id": s.id, "employee_id": s.employee_id, "employee_name": s.employee.name if s.employee else None,
             "last_working_day": s.last_working_day.isoformat(), "reason": s.reason, "items": s.items,
             "total": s.total, "currency": s.currency, "status": s.status, "notes": s.notes,
-            "leave_decision": s.leave_decision,
+            "leave_decision": s.leave_decision, "payee": s.payee,
             "created_at": s.created_at.isoformat() if s.created_at else None,
             "approved_at": s.approved_at.isoformat() if s.approved_at else None, "warnings": warnings or []}
 
@@ -1418,6 +1454,51 @@ def decide_leave(settlement_id: int, payload: LeaveDecisionIn, request: Request,
     return _settlement_view(s)
 
 
+class LoanDecisionIn(BaseModel):
+    loan_id: int
+    choice: Literal["recover", "waive"]
+    reason: str = Field(..., max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def said(cls, v):
+        v = " ".join(v.split())
+        if len(v) < 5:
+            raise ValueError("Say why (5 letters or more)")
+        return v
+
+
+@router.post("/settlements/{settlement_id}/loan-decision")
+def decide_loan(settlement_id: int, payload: LoanDecisionIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_pay_hr)):
+    """69: after a death an open loan is recovered from the F&F or waived, as HR decides."""
+    s = db.get(FinalSettlement, settlement_id)
+    if s is None:
+        raise HTTPException(404, "Settlement not found")
+    if s.status != "draft":
+        raise HTTPException(409, f"This settlement is already {s.status}")
+    code = f"loan:{payload.loan_id}"
+    line = next((i for i in s.items or [] if i.get("code") == code and "worth" in i), None)
+    if line is None:
+        raise HTTPException(409, "That loan has no decision to make in this settlement")
+    items = []
+    for i in s.items or []:
+        if i.get("code") == code:
+            worth = float(i["worth"])
+            i = {**i, "amount": -round(worth, 2) if payload.choice == "recover" else 0.0, "decision": payload.choice,
+                 "detail": f"{worth:,.2f} open. {'Recovered' if payload.choice == 'recover' else 'Waived'}: {payload.reason}"}
+            i.pop("pending_decision", None)
+        items.append(i)
+    s.items = items
+    s.total = _total(items)
+    db.commit()
+    db.refresh(s)
+    log_action(db, "settlement_loan_decided", current_user.id, {"employee_id": s.employee_id, "loan_id": payload.loan_id,
+                                                               "choice": payload.choice, "reason": payload.reason},
+               request=request, resource_type="final_settlement", resource_id=s.id)
+    return _settlement_view(s)
+
+
 @router.get("/settlements")
 def list_settlements(db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     rows = (db.query(FinalSettlement).options(joinedload(FinalSettlement.employee))
@@ -1435,6 +1516,8 @@ def approve_settlement(settlement_id: int, request: Request, db: Session = Depen
         raise HTTPException(400, f"This settlement is already {s.status}")
     if s.employee_id == current_user.id:
         raise HTTPException(403, "You cannot approve your own full & final")
+    if any(str(i.get("code", "")).startswith("loan:") and i.get("pending_decision") for i in s.items or []):
+        raise AppError(409, "Decide on each open loan first: recover it or waive it.", code="loan_decision_needed")
     if any(i.get("pending") for i in s.items or []):          # approving now would drop the month's salary
         raise HTTPException(409, f"The salary for {s.last_working_day:%B %Y} isn't worked out yet. Save this F&F "
                                  f"again after the last working day ({s.last_working_day:%d %b %Y}), then approve it.")
@@ -1458,7 +1541,10 @@ def approve_settlement(settlement_id: int, request: Request, db: Session = Depen
     for item in s.items or []:
         if str(item.get("code", "")).startswith("loan:"):
             loan = db.get(EmployeeLoan, int(item["code"].split(":")[1]))
-            if loan is not None and loan.status == "active":
+            if loan is not None and loan.status == "active" and item.get("decision") == "waive":     # 69
+                loan.status = "closed"
+                loan.reason = f"{loan.reason or ''} (waived at F&F #{s.id})".strip()[:300]
+            elif loan is not None and loan.status == "active":
                 db.add(LoanRecovery(loan_id=loan.id, employee_id=loan.employee_id, year=lwd.year, month=lwd.month,
                                     amount=-float(item["amount"]), source="settlement"))
                 loan.status = "closed"
@@ -1474,6 +1560,9 @@ def approve_settlement(settlement_id: int, request: Request, db: Session = Depen
     db.refresh(s)
     log_action(db, "settlement_approved", current_user.id, {"employee_id": s.employee_id, "total": s.total},
                request=request, resource_type="final_settlement", resource_id=s.id)
+    from app.services import exit_playbooks                # 69: the final payments letter, from an exit
+    exit_playbooks.final_letter(db, s, current_user)
+    db.refresh(s)
     return _settlement_view(s)
 
 

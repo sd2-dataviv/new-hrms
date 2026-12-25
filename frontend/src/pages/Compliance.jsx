@@ -25,7 +25,7 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
 const GRADES = [['unskilled', 'Unskilled'], ['semi_skilled', 'Semi-skilled'], ['skilled', 'Skilled'], ['highly_skilled', 'Highly skilled']]
 const DEDUCTIONS = [['canteen', 'Canteen'], ['uniform', 'Uniform'], ['fine', 'Fine'], ['damage', 'Damage or loss'], ['other', 'Other']]
-const REASONS = [['resignation', 'Resignation'], ['termination', 'Termination'], ['retirement', 'Retirement'], ['death', 'Death'], ['end_of_contract', 'End of contract'], ['other', 'Other']]
+const REASONS = [['resignation', 'Resignation'], ['termination', 'Termination'], ['redundancy', 'Redundancy'], ['retirement', 'Retirement'], ['death', 'Death'], ['end_of_contract', 'End of contract'], ['other', 'Other']]
 const STATUS_TONE = { pending: 'bg-amber-100 text-amber-800', approved: 'bg-green-100 text-green-700', rejected: 'bg-red-100 text-red-700', cancelled: 'bg-slate-100 text-slate-500', active: 'bg-blue-100 text-blue-700', closed: 'bg-slate-100 text-slate-600', draft: 'bg-amber-100 text-amber-800' }
 
 function keepFile(r) {
@@ -159,6 +159,48 @@ function LeaveDecision({ s, line, onDone }) {
       <FormError text={errs.form} />
       <button className="btn-primary text-xs min-h-11 sm:min-h-0" disabled={save.isPending}>{save.isPending && <Loader2 size={14} className="animate-spin" />} Save Decision</button>
     </form>
+  )
+}
+
+/* 69: after a death an open loan is not recovered by itself: HR recovers it from the F&F or waives it, with a reason */
+const loanId = (line) => Number(String(line.code).split(':')[1])
+function LoanDecision({ s, line, onDone }) {
+  const lid = loanId(line)
+  const id = `ff-loan-${lid}`
+  const [reason, setReason] = useState('')
+  const [errs, setErrs] = useState({})
+  const save = useMutation({
+    mutationFn: (choice) => api.post(`/api/compliance/settlements/${s.id}/loan-decision`, { loan_id: lid, choice, reason: reason.trim() }).then((r) => r.data),
+    onSuccess: (_, choice) => { toast.success(choice === 'waive' ? 'Loan waived' : 'Loan recovered from this full & final'); onDone() },
+    onError: (e) => { const r = splitErrors(e, ['reason'], 'Could not save the decision'); setErrs({ ...r.fields, form: r.text }); focusFirstError() },
+  })
+  const decide = (choice) => {
+    // LoanDecisionIn: 5 to 300 characters
+    if (reason.trim().length < 5) { setErrs({ reason: 'Say why (5 letters or more)' }); focusFirstError(); return }
+    setErrs({})
+    save.mutate(choice)
+  }
+  return (
+    <div className="basis-full rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3 text-sm" data-testid={id}>
+      <p className="text-amber-900 [overflow-wrap:anywhere]"><strong>{line.label}</strong>: {money(line.worth, s.currency)} still open. Recover it from this full & final or waive it, before approving.</p>
+      <div>
+        <label className="label label-req" htmlFor={`${id}-reason`}>Reason</label>
+        <input id={`${id}-reason`} className="input" maxLength={300} value={reason} disabled={save.isPending} data-testid={`ff-loan-reason-${lid}`}
+          onChange={(e) => { setReason(e.target.value); setErrs({}) }} {...invalidProps(`${id}-reason`, errs.reason)} />
+        <FieldMsg id={`${id}-reason`} text={errs.reason} />
+      </div>
+      <FormError text={errs.form} testid={`ff-loan-error-${lid}`} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={save.isPending} onClick={() => decide('recover')}
+          aria-label={`Recover ${line.label}`} data-testid={`ff-loan-recover-${lid}`}>
+          {save.isPending && save.variables === 'recover' && <Loader2 size={14} className="animate-spin" />} Recover
+        </button>
+        <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" disabled={save.isPending} onClick={() => decide('waive')}
+          aria-label={`Waive ${line.label}`} data-testid={`ff-loan-waive-${lid}`}>
+          {save.isPending && save.variables === 'waive' && <Loader2 size={14} className="animate-spin" />} Waive
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -742,14 +784,19 @@ function Bonus() {
 /* ─────────────────────────────────────── Full & final settlement */
 function Settlement() {
   const qc = useQueryClient()
-  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', extras: [] })
+  const [form, setForm] = useState({ employee_id: '', last_working_day: iso(new Date()), reason: 'resignation', notice_shortfall_days: '0', notice_pay_days: '0',
+    redundancy_amount: '', redundancy_reason: '', extras: [] })
   const [preview, setPreview] = useState(null)
   const [errs, setErrs] = useState({})
   const [error, setError] = useState('')
   const list = useQuery({ queryKey: ['settlements'], queryFn: () => api.get('/api/compliance/settlements').then((r) => r.data) })
+  // 69: HR's own redundancy figure (with its reason) only for a redundancy
+  const ownFigure = form.reason === 'redundancy' && form.redundancy_amount !== ''
   const body = () => ({ employee_id: Number(form.employee_id), last_working_day: form.last_working_day, reason: form.reason,
-    notice_shortfall_days: Number(form.notice_shortfall_days || 0), extra_items: form.extras.filter((x) => x.label && x.amount !== '').map((x) => ({ label: x.label, amount: Number(x.amount) })) })
-  const FNF_FIELDS = ['employee_id', 'last_working_day', 'reason', 'notice_shortfall_days', 'notes']
+    notice_shortfall_days: Number(form.notice_shortfall_days || 0), notice_pay_days: Number(form.notice_pay_days || 0),
+    ...(ownFigure ? { redundancy_amount: Number(form.redundancy_amount), redundancy_reason: form.redundancy_reason.trim() } : {}),
+    extra_items: form.extras.filter((x) => x.label && x.amount !== '').map((x) => ({ label: x.label, amount: Number(x.amount) })) })
+  const FNF_FIELDS = ['employee_id', 'last_working_day', 'reason', 'notice_shortfall_days', 'notice_pay_days', 'redundancy_amount', 'redundancy_reason', 'notes']
   const fnfFail = (fallback) => (e) => { const r = splitErrors(e, (k) => FNF_FIELDS.includes(k) || k.startsWith('extra_items'), fallback); setErrs(r.fields); setError(r.text); focusFirstError() }
   const run = useMutation({ mutationFn: (b) => api.post('/api/compliance/settlements/preview', b).then((r) => r.data), onSuccess: (d) => { setError(''); setPreview(d) }, onError: fnfFail('Could not work out the full & final') })
   const save = useMutation({
@@ -761,7 +808,9 @@ function Settlement() {
   const submitFnf = (e) => {
     e.preventDefault()
     const er = checkForm(form, { employee_id: { required: true, requiredText: 'Pick the employee' }, last_working_day: { required: true, label: 'Last working day' },
-      notice_shortfall_days: { minNum: 0, maxNum: 180 } })
+      notice_shortfall_days: { minNum: 0, maxNum: 180 }, notice_pay_days: { integer: true, minNum: 0, maxNum: 365 },
+      ...(ownFigure ? { redundancy_amount: { minNum: 0, maxNum: 100_000_000 } } : {}) })
+    if (ownFigure && form.redundancy_reason.trim().length < 5) er.redundancy_reason = 'Say why the redundancy pay is changed (5 letters or more)'
     form.extras.forEach((x, i) => {
       if (!x.label && x.amount === '') return
       const m = x.label.trim().length < 2 ? 'A label of 2 to 120 characters' : x.amount === '' || !Number.isFinite(Number(x.amount)) ? 'Enter a number' : ''
@@ -779,16 +828,44 @@ function Settlement() {
   })
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">On exit: the last month's salary to the last working day, unused earned leave (under a site's days-worked rule, as in Karnataka: one day for every 20 worked), gratuity (5 years' service; 15/26 of the monthly basic a year), less notice not served and loan balances. Save as a draft, then approve.</p>
+      <p className="text-sm text-slate-500">On exit: the last month's salary to the last working day, unused earned leave (under a site's days-worked rule, as in Karnataka: one day for every 20 worked), gratuity (5 years' service; 15/26 of the monthly basic a year), notice pay in lieu and redundancy pay, less notice not served and loan balances. Save as a draft, then approve.</p>
       <form className="card p-4 space-y-3" data-testid="fnf-form" noValidate onSubmit={submitFnf}>
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
           <div><label className="label label-req" htmlFor="fnf-emp">Employee</label>
             <EmployeePick id="fnf-emp" value={form.employee_id} onChange={(e) => { setF('employee_id')(e); setPreview(null) }}
               placeholder="Select…" optionLabel={(p) => p.name} {...invalidProps('fnf-emp', errs.employee_id)} /><FieldMsg id="fnf-emp" text={errs.employee_id} /></div>
           <div><label className="label label-req" htmlFor="fnf-lwd">Last working day</label><input id="fnf-lwd" type="date" className="input" value={form.last_working_day} onChange={setF('last_working_day')} {...invalidProps('fnf-lwd', errs.last_working_day)} /><FieldMsg id="fnf-lwd" text={errs.last_working_day} /></div>
           <div><label className="label" htmlFor="fnf-reason">Reason</label><select id="fnf-reason" className="input" value={form.reason} onChange={setF('reason')}>{REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
           <div><label className="label" htmlFor="fnf-notice">Notice days not served</label><input id="fnf-notice" type="number" inputMode="decimal" min="0" max="180" step="0.5" className="input" value={form.notice_shortfall_days} onChange={setF('notice_shortfall_days')} {...invalidProps('fnf-notice', errs.notice_shortfall_days)} /><FieldMsg id="fnf-notice" text={errs.notice_shortfall_days} /></div>
+          <div>
+            <label className="label" htmlFor="fnf-notice-pay">Notice Pay in Lieu (Days)</label>
+            <input id="fnf-notice-pay" type="number" inputMode="numeric" min="0" max="365" step="1" className="input" value={form.notice_pay_days} onChange={setF('notice_pay_days')}
+              data-testid="fnf-notice-pay" {...invalidProps('fnf-notice-pay', errs.notice_pay_days)} />
+            <FieldMsg id="fnf-notice-pay" text={errs.notice_pay_days} />
+          </div>
         </div>
+        {form.reason === 'redundancy' && (
+          <fieldset className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="fnf-redundancy">
+            <legend className="px-1 text-sm font-medium text-slate-800">Redundancy Pay</legend>
+            <p className="text-xs text-slate-500">Worked out by law where it applies (India: 15 days' pay for each completed year). To pay another amount, enter it with the reason; leave it empty to keep the worked-out amount.</p>
+            <div className="grid gap-3 sm:grid-cols-[14rem_1fr]">
+              <div>
+                <label className="label" htmlFor="fnf-red-amount">HR's Amount <span className="font-normal text-slate-400">(optional)</span></label>
+                <input id="fnf-red-amount" type="number" inputMode="decimal" min="0" step="0.01" className="input" value={form.redundancy_amount}
+                  onChange={(e) => { setForm({ ...form, redundancy_amount: e.target.value }); setErrs((er) => ({ ...er, redundancy_amount: undefined, redundancy_reason: undefined })) }}
+                  data-testid="fnf-red-amount" {...invalidProps('fnf-red-amount', errs.redundancy_amount)} />
+                <FieldMsg id="fnf-red-amount" text={errs.redundancy_amount} />
+              </div>
+              <div>
+                <label className={ownFigure ? 'label label-req' : 'label'} htmlFor="fnf-red-reason">Why It Is Changed</label>
+                <input id="fnf-red-reason" className="input" maxLength={300} value={form.redundancy_reason} onChange={setF('redundancy_reason')}
+                  placeholder="e.g. As agreed in the settlement letter" data-testid="fnf-red-reason"
+                  {...invalidProps('fnf-red-reason', errs.redundancy_reason)} />
+                <FieldMsg id="fnf-red-reason" text={errs.redundancy_reason} />
+              </div>
+            </div>
+          </fieldset>
+        )}
         {form.extras.map((x, i) => {
           const xe = errs[`extra_items.${i}`] || Object.entries(errs).find(([k]) => k.startsWith(`extra_items.${i}.`))?.[1]
           const setX = (k) => (e) => { setForm({ ...form, extras: form.extras.map((y, j) => (j === i ? { ...y, [k]: e.target.value } : y)) }); setErrs(drop(`extra_items.${i}`)) }
@@ -816,7 +893,10 @@ function Settlement() {
           {preview.warnings.map((w) => <p key={w} className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="shrink-0 mt-0.5" />{w}</p>)}
           <table className="w-full text-sm"><tbody className="divide-y divide-slate-100">
             {preview.items.map((i, k) => (
-              <tr key={k}><td className="py-2">{i.label}<span className="block text-xs text-slate-400">{i.detail}</span></td>
+              <tr key={k}><td className="py-2">{i.label}
+                {i.changed && <span className="chip bg-amber-50 text-amber-800 ms-1.5" data-testid="fnf-line-changed">HR's Amount</span>}
+                {i.pending_decision && String(i.code || '').startsWith('loan:') && <span className="chip bg-amber-50 text-amber-800 ms-1.5" data-testid="fnf-line-decide">Decide After Saving</span>}
+                <span className="block text-xs text-slate-400">{i.detail}</span></td>
                 <td className={`py-2 text-end font-medium ${i.amount < 0 ? 'text-red-600' : ''}`}>{money(i.amount, preview.currency)}</td></tr>
             ))}
             <tr><td className="py-2 font-semibold">{preview.total < 0 ? 'They owe the company' : 'Total payable'}</td><td className={`py-2 text-end text-lg font-bold ${preview.total < 0 ? 'text-red-700' : 'text-brand-700'}`} data-testid="fnf-total">{money(Math.abs(preview.total || 0), preview.currency)}</td></tr>
@@ -829,13 +909,26 @@ function Settlement() {
           {list.data.map((s) => {
             const over = s.status === 'draft' && (s.items || []).find((i) => i.code === 'leave_over')
             const waiting = over && !s.leave_decision
+            // 69: loans after a death wait for HR (recover or waive); decided ones say what was chosen
+            const loans = (s.items || []).filter((i) => String(i.code || '').startsWith('loan:'))
+            const pending = s.status === 'draft' ? loans.filter((i) => i.pending_decision) : []
+            const decided = loans.filter((i) => i.decision)
+            const done = () => qc.invalidateQueries({ queryKey: ['settlements'] })
             return (
             <div key={s.id} className="flex flex-wrap items-center gap-3 p-3 text-sm" data-testid={`fnf-row-${s.id}`}>
-              <span className="flex-1 min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{s.employee_name}</span> · last day {s.last_working_day} · {s.reason.replaceAll('_', ' ')}</span>
+              <span className="flex-1 min-w-0 [overflow-wrap:anywhere]"><span className="font-medium">{s.employee_name}</span> · last day {s.last_working_day} · {s.reason.replaceAll('_', ' ')}
+                {s.payee?.name && (
+                  <span className="block text-xs text-slate-600" data-testid={`ff-payee-${s.id}`}>
+                    Paid To: <span className="font-medium text-slate-800">{s.payee.name}</span>{s.payee.relation ? ` (${s.payee.relation})` : ''}{s.payee.phone ? <> · <span dir="ltr">{s.payee.phone}</span></> : ''}
+                  </span>
+                )}
+              </span>
               <span className="font-semibold">{money(s.total, s.currency)}</span><Badge s={s.status} />
               <button className="btn-secondary text-xs" onClick={() => saveBlob(`/api/compliance/settlements/${s.id}.xlsx`)}><Download size={13} /> Excel</button>
-              {s.status === 'draft' && <button className="btn-primary text-xs" aria-label={`Approve full and final of ${s.employee_name}`} disabled={!!waiting || approve.isPending} onClick={() => approve.mutate(s.id)}><Check size={13} /> Approve</button>}
-              {waiting && <LeaveDecision s={s} line={over} onDone={() => qc.invalidateQueries({ queryKey: ['settlements'] })} />}
+              {s.status === 'draft' && <button className="btn-primary text-xs" aria-label={`Approve full and final of ${s.employee_name}`} disabled={!!waiting || pending.length > 0 || approve.isPending} onClick={() => approve.mutate(s.id)}><Check size={13} /> Approve</button>}
+              {waiting && <LeaveDecision s={s} line={over} onDone={done} />}
+              {pending.map((line) => <LoanDecision key={line.code} s={s} line={line} onDone={done} />)}
+              {decided.map((line) => <p key={line.code} className="basis-full text-xs text-slate-500 [overflow-wrap:anywhere]" data-testid={`ff-loan-note-${loanId(line)}`}>{line.label}: {line.detail}</p>)}
               {s.leave_decision && <p className="basis-full text-xs text-slate-500 [overflow-wrap:anywhere]">Extra leave of {plural(s.leave_decision.days, 'day')}: {LEAVE_CHOICES.find(([v]) => v === s.leave_decision.choice)?.[1]}. {s.leave_decision.reason} ({s.leave_decision.by_name})</p>}
             </div>
           )})}

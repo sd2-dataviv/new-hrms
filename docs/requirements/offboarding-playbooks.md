@@ -1,6 +1,6 @@
 # Requirement: Offboarding playbooks by separation type
 
-- **Status:** Draft
+- **Status:** Built with defaults (roadmap §69); the open questions below are still for the client
 - **Owner:** HRMS owner (to confirm with the client's HR, Payroll, Security and Legal)
 - **Priority / target:** Phase 3 of `docs/plans/2026-12-24-sop-gap-analysis.md`
 

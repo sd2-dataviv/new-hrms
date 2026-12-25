@@ -11,7 +11,7 @@ export const DEFAULT_LABELS = {
   kinds: { preboarding: 'Pre-boarding', onboarding: 'Onboarding', probation: 'Probation', confirmation: 'Confirmation', exit: 'Exit' },
   owners: {
     hr: 'HR', it: 'IT', admin: 'Admin', stores: 'Stores', finance: 'Finance', manager: 'Their manager',
-    buddy: 'Their buddy', employee: 'The employee', candidate: 'The candidate',
+    buddy: 'Their buddy', employee: 'The employee', candidate: 'The candidate', security: 'Security',
   },
   types: {
     checklist: 'Tick when done', form: 'Fill a form', upload: 'Upload a file', acknowledge: 'Read and accept',
@@ -64,7 +64,7 @@ export function useJourneyMeta() {
       labels,
       kinds: m.kinds || Object.keys(DEFAULT_LABELS.kinds),
       owners: m.owners || Object.keys(DEFAULT_LABELS.owners),
-      roleOwners: m.role_owners || ['it', 'admin', 'stores', 'finance'],
+      roleOwners: m.role_owners || ['it', 'admin', 'stores', 'finance', 'security'],
       types: m.types || Object.keys(DEFAULT_LABELS.types),
       conditions: m.conditions || Object.keys(DEFAULT_LABELS.conditions),
       letters: m.letters || DEFAULT_LETTERS,

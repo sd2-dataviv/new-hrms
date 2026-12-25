@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from datetime import datetime, time
 
-from sqlalchemy import (Date, Float, Integer, String, and_, case, cast, column, func, literal, literal_column, or_,
-                        select, union_all)
+from sqlalchemy import (Date, Float, Integer, String, and_, case, cast, column, false, func, literal, literal_column,
+                        or_, select, union_all)
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import aliased, registry
 from sqlalchemy.sql.functions import FunctionElement
@@ -523,7 +523,8 @@ def _exits():
                    "full & final settlement.", X, lambda c: X.employee_id, fields,
                    ["employee_name", "kind", "status", "asked_on", "last_day", "ff_status"],
                    [{"field": "asked_on", "dir": "desc"}],
-                   joins=lambda c, stmt: stmt.outerjoin(S, S.id == X.settlement_id))
+                   joins=lambda c, stmt: stmt.outerjoin(S, S.id == X.settlement_id)       # 69: not a confidential one
+                   .where(or_(X.confidential == false(), X.released_at.isnot(None))))
 
 
 def _learning():

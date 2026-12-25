@@ -19,8 +19,8 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 KINDS = ("preboarding", "onboarding", "probation", "confirmation", "exit")
-OWNERS = ("hr", "it", "admin", "stores", "finance", "manager", "buddy", "employee", "candidate")
-ROLE_OWNERS = ("it", "admin", "stores", "finance")             # set up under Journeys -> Owners
+OWNERS = ("hr", "it", "admin", "stores", "finance", "manager", "buddy", "employee", "candidate", "security")
+ROLE_OWNERS = ("it", "admin", "stores", "finance", "security")  # set up under Journeys -> Owners (security: 69)
 STEP_TYPES = ("checklist", "form", "upload", "acknowledge", "issue_ppe", "issue_asset", "letter", "webhook",
               "whatsapp", "assign_course")
 AUTO_TYPES = ("webhook", "whatsapp", "assign_course")          # done by the system on their day; assign_course: 34 J

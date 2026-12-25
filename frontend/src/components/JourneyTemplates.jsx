@@ -16,6 +16,7 @@ import {
   CHOICES, choiceLabel, letterLabel, FieldError, errProps, errAt, KindBadge, usePeople, personText, offsetText, dLabel,
   fmtDay, todayIso,
 } from './journeyCommon'
+import { useExitMeta } from './exitCommon'
 
 /* Phase 11 A: Journeys > Templates (HR). A template is the list of steps a journey is made
  * from; its conditions say who it fits (the best fit, the most conditions, is picked when a
@@ -28,7 +29,7 @@ const asList = (v) => (v === null || v === undefined || v === '' ? [] : Array.is
 const blankItem = () => ({ item: '', quantity: '1', size: '' })
 const blankStep = () => ({
   _k: nextKey(), title: '', owner: 'hr', offset_days: '0', type: 'checklist', required: true, help: '',
-  items: [blankItem()], message: '', text: '', url: '', fields: [], document_type: '', course_id: '', due_days: '7',
+  items: [blankItem()], message: '', text: '', url: '', fields: [], document_type: '', course_id: '', due_days: '7', exit_kinds: [],
 })
 const toStep = (s) => ({
   ...blankStep(), title: s.title || '', owner: s.owner || 'hr', offset_days: String(s.offset_days ?? 0), type: s.type || 'checklist',
@@ -37,6 +38,7 @@ const toStep = (s) => ({
   message: s.config?.message || '', text: s.config?.text || '', url: s.config?.url || '',
   fields: s.config?.fields || [], document_type: s.config?.document_type || '',
   course_id: s.config?.course_id ? String(s.config.course_id) : '', due_days: String(s.config?.due_days ?? 7),
+  exit_kinds: s.config?.exit_kinds || [],
 })
 const blankConditions = () => ({ entity_id: '', location_id: '', department: '', employment_type: [], pay_basis: [], country: [], site_type: '' })
 const toConditions = (c = {}) => ({
@@ -85,7 +87,9 @@ function toBody(form, isNew) {
     is_active: form.is_active,
     steps: form.steps.map((s) => ({
       title: s.title.trim(), owner: s.owner, offset_days: Number(s.offset_days), required: s.required, type: s.type,
-      help: s.help.trim() || null, config: stepConfig(s),
+      help: s.help.trim() || null,
+      // 69: an exit step only for some kinds of exit (none ticked: every kind)
+      config: { ...stepConfig(s), ...(form.kind === 'exit' && s.exit_kinds.length ? { exit_kinds: s.exit_kinds } : {}) },
     })),
   }
   if (isNew) body.kind = form.kind
@@ -256,10 +260,10 @@ function PersonPreview({ templateId }) {
 
 /* ─────────────────────────────────────────────────────────────── editor */
 
-function ChipChoices({ id, label, options, value, onChange }) {
+function ChipChoices({ id, label, options, value, onChange, note = '(any, if none ticked)', testid }) {
   return (
-    <fieldset>
-      <legend className="label">{label} <span className="font-normal text-slate-400">(any, if none ticked)</span></legend>
+    <fieldset data-testid={testid}>
+      <legend className="label">{label} <span className="font-normal text-slate-400">{note}</span></legend>
       <div className="flex flex-wrap gap-2">
         {options.map(([v, l]) => {
           const on = value.includes(v)
@@ -277,7 +281,7 @@ function ChipChoices({ id, label, options, value, onChange }) {
   )
 }
 
-function StepCard({ step: s, i, count, labels, owners, types, letters, customFields, errors, onChange, onMove, onRemove }) {
+function StepCard({ step: s, i, count, labels, owners, roleOwners, types, letters, exitKinds, customFields, errors, onChange, onMove, onRemove }) {
   const set = (patch) => onChange(i, patch)
   const err = (k) => errAt(errors, `steps.${i}.${k}`)
   // The step's own errors (e.g. "Issue PPE: list at least one item") and its config's, except a quantity (shown at the item)
@@ -313,7 +317,7 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
             {...errProps(`st-owner-${i}`, err('owner'))}>
             {owners.map((o) => <option key={o} value={o}>{labels.owners[o] || o}</option>)}
           </select>
-          {['it', 'admin', 'stores', 'finance'].includes(s.owner) && <p className="text-xs text-slate-400 mt-1">The person set under Owners (per site). No one set: HR's shared queue.</p>}
+          {roleOwners.includes(s.owner) && <p className="text-xs text-slate-400 mt-1">The person set under Owners (per site). No one set: HR's shared queue.</p>}
           {s.owner === 'buddy' && <p className="text-xs text-slate-400 mt-1">No buddy chosen: their manager.</p>}
           <FieldError id={`st-owner-${i}-error`} text={err('owner')} />
         </div>
@@ -349,6 +353,11 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
           <FieldError id={`st-help-${i}-error`} text={err('help')} />
         </div>
       </div>
+
+      {exitKinds && (
+        <ChipChoices id={`st-exit-kinds-${i}`} testid={`st-exit-kinds-${i}`} label="Only For Exit Kinds" note="(every kind, if none ticked)"
+          options={exitKinds} value={s.exit_kinds} onChange={(v) => set({ exit_kinds: v })} />
+      )}
 
       {s.type === 'issue_ppe' && (
         <fieldset className="space-y-2">
@@ -463,8 +472,10 @@ function StepCard({ step: s, i, count, labels, owners, types, letters, customFie
 function TemplateEditor({ mode, template, meta, sites, entities, departments, onClose }) {
   const qc = useQueryClient()
   const isNew = mode === 'new'
-  const { labels, kinds, owners, types, letters } = meta
+  const { labels, kinds, owners, roleOwners, types, letters } = meta
   const [form, setForm] = useState(() => (isNew ? blankTemplate() : toForm(template)))
+  const exitMeta = useExitMeta(form.kind === 'exit')
+  const exitKinds = form.kind === 'exit' ? exitMeta.kinds.map((k) => [k, exitMeta.labels.kinds[k] || k]) : null
   const [startForm] = useState(form)
   const dirty = JSON.stringify(form) !== JSON.stringify(startForm)
   const close = () => { if (confirmDiscard(dirty)) onClose() }
@@ -620,8 +631,8 @@ function TemplateEditor({ mode, template, meta, sites, entities, departments, on
         <legend className="text-sm font-medium text-slate-800">Steps <span className="font-normal text-slate-400">({form.steps.length})</span></legend>
         <ol className="space-y-3">
           {form.steps.map((s, i) => (
-            <StepCard key={s._k} step={s} i={i} count={form.steps.length} labels={labels} owners={owners} types={types} letters={letters}
-              customFields={customFields.data || []} errors={errors} onChange={setStep} onMove={moveStep} onRemove={removeStep} />
+            <StepCard key={s._k} step={s} i={i} count={form.steps.length} labels={labels} owners={owners} roleOwners={roleOwners} types={types} letters={letters}
+              exitKinds={exitKinds} customFields={customFields.data || []} errors={errors} onChange={setStep} onMove={moveStep} onRemove={removeStep} />
           ))}
         </ol>
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0" data-testid="tpl-add-step" disabled={form.steps.length >= 60} onClick={addStep}>

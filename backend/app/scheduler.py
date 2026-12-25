@@ -504,6 +504,9 @@ def _journeys_job():
         from app.services import access_review
         ar = access_review.run_daily(db)                                # 34 K: access review reminders
         out["access_review"] = ar if any(ar.values()) else 0
+        from app.services import exit_playbooks
+        xa = exit_playbooks.run_daily(db)                               # 69: absent with no word, retirement due
+        out["exit_alerts"] = xa if any(xa.values()) else 0
         if any(out.values()):
             print(f"[SCHEDULER] Journeys: {out}")
     finally:

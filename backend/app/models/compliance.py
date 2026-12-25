@@ -178,6 +178,7 @@ class FinalSettlement(Base):
     notes            = Column(String(500), nullable=True)
     # 48 A4: more leave taken than earned: {days, amount, choice: null / recover / advance / waive, reason, by, by_name, at}
     leave_decision   = Column(JSON, nullable=True)
+    payee            = Column(JSON, nullable=True)      # 69: paid to someone else (death: the next of kin)
     created_by       = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     approved_by      = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at       = Column(DateTime, nullable=False, default=datetime.utcnow)

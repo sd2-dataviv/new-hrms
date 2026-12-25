@@ -176,6 +176,18 @@ def _interviews(db: Session, emp: Employee, first: date, last: date, stamp: date
     return out
 
 
+def _exit_meetings(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
+    """69: my exit meeting, once HR has set it."""
+    from app.services import exit_playbooks
+    out = []
+    for cid, at, minutes, place in exit_playbooks.meetings_for(db, emp, first, last):
+        ev = _event(f"exit-meeting-{cid}", "Exit meeting", at, at + timedelta(minutes=minutes), stamp, all_day=False)
+        if place:
+            ev.insert(-1, f"LOCATION:{_esc(place)}")
+        out.append(ev)
+    return out
+
+
 def ics(db: Session, token: str) -> str:
     f = db.query(CalendarFeed).filter(CalendarFeed.token_sha256 == _sha(token or ""),
                                       CalendarFeed.revoked_at.is_(None)).first() if token else None
@@ -196,7 +208,8 @@ def ics(db: Session, token: str) -> str:
     else:
         events = (_leave(db, [emp], first, last, stamp, team=False) + _holidays(db, emp, first, last, stamp)
                   + _shifts(db, emp, first, last, stamp) + _one_on_ones(db, emp, first, last, stamp)
-                  + _interviews(db, emp, first, last, stamp) + _hearings(db, emp, first, last, stamp))
+                  + _interviews(db, emp, first, last, stamp) + _hearings(db, emp, first, last, stamp)
+                  + _exit_meetings(db, emp, first, last, stamp))
         name = "My work calendar"
     f.last_used_at = datetime.utcnow()
     db.commit()

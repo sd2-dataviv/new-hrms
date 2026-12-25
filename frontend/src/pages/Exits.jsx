@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   DoorOpen, Plus, Settings2, Search, Loader2, ArrowLeft, Check, X, AlertTriangle, CalendarDays, ClipboardList, HardHat,
   Wallet, FileText, Power, Undo2, ExternalLink, MessageSquare, Pencil, UserMinus, CheckCircle2, Package,
+  Lock, LockOpen, Siren, Contact, Send, Bell, Megaphone, CalendarClock, Mail,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -13,25 +14,30 @@ import { useAuth } from '../context/AuthContext'
 import { errorText, fieldErrors } from '../services/errors'
 import { money } from '../services/money'
 import {
-  FieldError, errProps, usePeople, personText, fmtDay, fmtWhen, todayIso, daysBetween, ProgressBar,
+  FieldError, errProps, usePeople, personText, fmtDay, fmtWhen, todayIso, daysBetween, addDays, ProgressBar,
 } from '../components/journeyCommon'
 import {
   useExitMeta, ExitStatusBadge, ExitKindBadge, lastDayText, shortfallText, ExitTimeline, NOTICE_COUNTRIES, RATING_KEYS,
+  CONFIDENTIAL_KINDS, EXIT_LETTERS, meetingWhen,
 } from '../components/exitCommon'
 import { AssetStatusBadge, assetMoney } from '../components/assetCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
-import { checkForm, focusFirstError, isoDaysFromToday } from '../services/validate'
+import { checkForm, confirmDiscard, focusFirstError, isoDaysFromToday } from '../services/validate'
 import RehireForm from '../components/RehireForm'      // roadmap 21
 import EmployeePick from '../components/EmployeePick'
 import { Modal } from '../components/salaryCommon'
-import { ConfirmDialog } from '../components/hiringCommon'
+import { ConfirmDialog, Field } from '../components/hiringCommon'
+import Tabs from '../components/Tabs'
+import { useEntities } from './hiring/channelsCommon'
 
 /* Phase 13: exits, for HR and managers.
  *   /exits       the open exits (filters: status, kind, search); HR also: people on notice without an exit,
  *                "Start an exit", Exit settings (notice days per country, alumni days), the exit interview totals
  *   /exits/:id   one exit: dates and notice, the manager's acknowledgement, HR's approval (last day + shortfall),
  *                withdraw, clearance (the exit journey), PPE to collect, F&F, letters, end access, the interview
+ *   69: confidential exits (Release), End Access Now, next of kin, documents posted, the exit meeting,
+ *       /exits?tab=alerts (absent with no word, retirement due)
  * The server checks every rule again; these screens help people get it right first time. */
 
 const STATUS_FILTERS = [
@@ -39,7 +45,40 @@ const STATUS_FILTERS = [
   ['approved', 'Approved: on notice'], ['completed', 'Left'], ['withdrawn', 'Withdrawn'], ['cancelled', 'Cancelled: stayed'], ['all', 'All'],
 ]
 const REFRESH_KEYS = [['exits'], ['exit-suggestions'], ['exit-interview-summary'], ['inbox'], ['inbox-count'], ['my-exit'],
-  ['journeys'], ['journey']]
+  ['journeys'], ['journey'], ['exit-alerts']]
+const KIN_KINDS = ['death', 'absconding']                  // 69: next of kin asked for at the start
+const NO_NOTICE_PAY = ['death', 'absconding']
+
+/* 69: next of kin (death: the F&F is paid to them; absconding: to reach the person) */
+const KIN_FIELDS = [['name', 'Name', 120], ['relation', 'Relation', 60], ['phone', 'Phone', 30], ['email', 'Email', 120], ['address', 'Address', 300]]
+const toKin = (k) => Object.fromEntries(KIN_FIELDS.map(([f]) => [f, k?.[f] || '']))
+const kinBody = (k) => Object.fromEntries(KIN_FIELDS.map(([f]) => [f, k[f].trim() || null]))
+const kinFilled = (k) => KIN_FIELDS.some(([f]) => k[f].trim())
+// required: the card's form (the server needs a name or a phone); the start form may leave it all empty
+function kinErrors(k, required) {
+  const errs = checkForm(k, Object.fromEntries(KIN_FIELDS.map(([f, label, max]) => [f, f === 'email' ? { max, pattern: 'email' } : { max, label }])))
+  if ((required || kinFilled(k)) && !k.name.trim() && !k.phone.trim()) errs.name = errs.name || 'Give at least a name or a phone number.'
+  return errs
+}
+
+function KinFields({ prefix, value, onChange, errors, disabled }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {KIN_FIELDS.map(([f, label, max]) => {
+        const id = `${prefix}-${f}`
+        const common = { id, maxLength: max, value: value[f], disabled, 'data-testid': id, onChange: (e) => onChange(f, e.target.value), ...errProps(id, errors[f]) }
+        return (
+          <Field key={f} id={id} label={label} error={errors[f]} className={f === 'address' ? 'sm:col-span-2' : ''}>
+            {f === 'address' ? <textarea rows={2} className="input" {...common} /> : (
+              <input type={f === 'email' ? 'email' : f === 'phone' ? 'tel' : 'text'} className="input min-h-11 sm:min-h-0" autoComplete="off"
+                dir={f === 'email' || f === 'phone' ? 'ltr' : undefined} {...common} />
+            )}
+          </Field>
+        )
+      })}
+    </div>
+  )
+}
 
 function useWide(query = '(min-width: 768px)') {
   const get = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : true)
@@ -81,13 +120,16 @@ const START_RULES = () => ({
   last_day: lastDayRule(),
   reason: { max: 2000, label: 'Reason' },
   note: { max: 500, label: 'Note' },
+  notice_pay_days: { number: true, integer: true, minNum: 0, maxNum: 365 },
 })
+const START_SHOWN = ['employee_id', 'kind', 'last_day', 'reason', 'note', 'confidential', 'notice_pay_days']
 
 function StartExit({ prefill, labels, kinds, onCancel }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const people = usePeople(true)
-  const [f, setF] = useState({ employee_id: '', kind: '', last_day: '', reason: '', note: '' })
+  const [f, setF] = useState({ employee_id: '', kind: '', last_day: '', reason: '', note: '', confidential: false, notice_pay_days: '0' })
+  const [kin, setKin] = useState(() => toKin(null))
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const firstRef = useRef(null)
@@ -98,15 +140,21 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
     firstRef.current?.focus()
   }, [prefill])
   const set = (k) => (e) => { setF((o) => ({ ...o, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined, employee_id: k === 'employee_id' ? undefined : er.employee_id })) }
+  const secret = CONFIDENTIAL_KINDS.includes(f.kind)
+  const askKin = KIN_KINDS.includes(f.kind)
+  const noticePay = !NO_NOTICE_PAY.includes(f.kind)
+  const kinErrs = Object.fromEntries(KIN_FIELDS.map(([k]) => [k, errors[`next_of_kin.${k}`]]))
   const start = useMutation({
     mutationFn: (body) => api.post('/api/exits', body).then((r) => r.data),
     onSuccess: (data) => {
-      toast.success(`Exit started for ${data?.employee?.name || 'them'}: ${lastDayText(data).toLowerCase()}`)
+      const who = data?.employee?.name || 'them'
+      toast.success(data?.hidden ? `Confidential exit started for ${who}: only HR sees it until you release it`
+        : `Exit started for ${who}: ${lastDayText(data).toLowerCase()}`)
       for (const key of REFRESH_KEYS) qc.invalidateQueries({ queryKey: key })
       if (data?.id) navigate(`/exits/${data.id}`)
     },
     onError: (e) => {
-      const r = splitErrors(e, ['employee_id', 'kind', 'last_day', 'reason', 'note'], 'Could not start the exit')
+      const r = splitErrors(e, (k) => START_SHOWN.includes(k) || k.startsWith('next_of_kin.'), 'Could not start the exit')
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
@@ -116,12 +164,16 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(f, START_RULES())
+    if (askKin) for (const [k, m] of Object.entries(kinErrors(kin, false))) errs[`next_of_kin.${k}`] = m
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
     start.mutate({
       employee_id: Number(f.employee_id), kind: f.kind, last_day: f.last_day,
-      reason: f.reason.trim() || null, note: f.note.trim() || null,
+      reason: f.reason.trim() || null, note: f.kind === 'death' ? null : f.note.trim() || null,
+      confidential: secret && f.confidential,
+      notice_pay_days: noticePay ? Number(f.notice_pay_days || 0) : 0,
+      next_of_kin: askKin && kinFilled(kin) ? kinBody(kin) : null,
     })
   }
   const choices = kinds.filter((k) => k !== 'resignation')
@@ -130,7 +182,7 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 id="ex-start-title" className="section-title mb-0">Start an Exit</h2>
-          <p className="text-xs text-slate-500 mt-0.5">For a termination, end of contract, absconding, retirement, death or not confirmed. It is approved straight away and the clearance checklist starts. Resignations come from the employee.</p>
+          <p className="text-xs text-slate-500 mt-0.5">For a termination, redundancy, end of contract, absconding, retirement, death or not confirmed. It is approved straight away and the clearance checklist starts. Resignations come from the employee.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
           aria-label="Close the start form" onClick={onCancel}><X size={16} /></button>
@@ -161,19 +213,57 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
           <FieldError id="ex-last-day-error" text={errors.last_day} />
           {f.last_day && f.last_day < todayIso() && !errors.last_day && <p className="text-xs text-amber-700 mt-1">That day is in the past: access ends straight after approval.</p>}
         </div>
+        {secret && (
+          <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3">
+            <label htmlFor="ex-confidential" className="flex items-start gap-2.5 text-sm text-slate-800 cursor-pointer min-h-11 sm:min-h-0">
+              <input id="ex-confidential" type="checkbox" className="mt-0.5 h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-brand-600" checked={f.confidential}
+                disabled={start.isPending} data-testid="exit-confidential" aria-invalid={errors.confidential ? true : undefined}
+                aria-describedby={`ex-confidential-help${errors.confidential ? ' ex-confidential-error' : ''}`}
+                onChange={(e) => { const on = e.target.checked; setF((o) => ({ ...o, confidential: on })); setErrors((er) => ({ ...er, confidential: undefined })) }} />
+              <span>
+                <span className="font-medium inline-flex items-center gap-1.5"><Lock size={14} aria-hidden="true" /> Keep Confidential</span>
+                <span id="ex-confidential-help" className="block text-xs text-slate-500 mt-0.5">Only HR sees this exit until you release it. Security and IT steps start now; the person, their manager and their profile hear nothing until then.</span>
+              </span>
+            </label>
+            <FieldError id="ex-confidential-error" text={errors.confidential} />
+          </div>
+        )}
+        {noticePay && (
+          <div>
+            <label htmlFor="ex-notice-pay" className="label">Notice Pay in Lieu (Days) <span className="font-normal text-slate-400">(optional)</span></label>
+            <input id="ex-notice-pay" type="number" inputMode="numeric" min={0} max={365} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
+              value={f.notice_pay_days} onChange={set('notice_pay_days')} disabled={start.isPending} data-testid="exit-notice-pay"
+              aria-describedby={`ex-notice-pay-help${errors.notice_pay_days ? ' ex-notice-pay-error' : ''}`} aria-invalid={errors.notice_pay_days ? true : undefined} />
+            <p id="ex-notice-pay-help" className="text-xs text-slate-400 mt-1">Days of pay instead of the notice; added to the full & final.</p>
+            <FieldError id="ex-notice-pay-error" text={errors.notice_pay_days} />
+          </div>
+        )}
         <div className="sm:col-span-2">
           <label htmlFor="ex-reason" className="label">Reason <span className="font-normal text-slate-400">(optional; HR only)</span></label>
           <textarea id="ex-reason" rows={2} className="input" maxLength={2000} value={f.reason} onChange={set('reason')} disabled={start.isPending}
             placeholder="e.g. Contract ended on 30 Nov" {...errProps('ex-reason', errors.reason)} />
           <FieldError id="ex-reason-error" text={errors.reason} />
         </div>
-        <div className="sm:col-span-2">
-          <label htmlFor="ex-note" className="label">Note to them <span className="font-normal text-slate-400">(optional)</span></label>
-          <input id="ex-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={f.note} onChange={set('note')} disabled={start.isPending}
-            {...errProps('ex-note', errors.note)} />
-          <FieldError id="ex-note-error" text={errors.note} />
-        </div>
+        {f.kind !== 'death' && (
+          <div className="sm:col-span-2">
+            <label htmlFor="ex-note" className="label">Note to them <span className="font-normal text-slate-400">(optional)</span></label>
+            <input id="ex-note" className="input min-h-11 sm:min-h-0" maxLength={500} value={f.note} onChange={set('note')} disabled={start.isPending}
+              {...errProps('ex-note', errors.note)} />
+            <FieldError id="ex-note-error" text={errors.note} />
+          </div>
+        )}
       </div>
+      {askKin && (
+        <fieldset className="rounded-lg border border-slate-200 p-3 space-y-3" data-testid="exit-start-kin">
+          <legend className="px-1 text-sm font-medium text-slate-800 flex items-center gap-1.5"><Contact size={15} aria-hidden="true" /> Next of Kin</legend>
+          <p className="text-xs text-slate-500">
+            {f.kind === 'death' ? 'The full & final is paid to them. ' : 'To reach the person, and where documents are posted. '}
+            Optional: left empty, their emergency contact is used. You can change it on the exit page.
+          </p>
+          <KinFields prefix="exit-start-kin" value={kin} errors={kinErrs} disabled={start.isPending}
+            onChange={(k, v) => { setKin((o) => ({ ...o, [k]: v })); setErrors((er) => ({ ...er, [`next_of_kin.${k}`]: undefined })) }} />
+        </fieldset>
+      )}
       <FormError text={error} testid="ex-start-error" />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onCancel}>Cancel</button>
@@ -187,23 +277,49 @@ function StartExit({ prefill, labels, kinds, onCancel }) {
 
 /* ─────────────────────────────────────────────────────────────── HR: exit settings */
 
-function ExitSettings({ onClose }) {
+// 69: a retirement age is 0 (none) or 45 to 80; a company's own may be empty (the default)
+const AGE_TEXT = '0 (none) or 45 to 80'
+const ageProblem = (v, required) => {
+  if (String(v ?? '').trim() === '') return required ? AGE_TEXT : ''
+  const n = Number(v)
+  return Number.isInteger(n) && (n === 0 || (n >= 45 && n <= 80)) ? '' : AGE_TEXT
+}
+const SETTINGS_SHOWN = (k) => ['alumni_days', 'abandon_days', 'retirement_age'].includes(k)
+  || ['notice_days.', 'retirement_ages.', 'cover_months.'].some((p) => k.startsWith(p))
+
+function ExitSettings({ onClose, kinds, labels }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['exit-settings'], queryFn: () => api.get('/api/exits/settings').then((r) => r.data) })
+  const ents = useEntities()
   const [notice, setNotice] = useState(null)
   const [alumni, setAlumni] = useState('')
+  const [abandon, setAbandon] = useState('')
+  const [retire, setRetire] = useState('')
+  const [ages, setAges] = useState({})
+  const [cover, setCover] = useState({})
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
+  const boxRef = useRef(null)
+  useEffect(() => { boxRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [])     // opened from the Alerts tab, further down
   useEffect(() => {
     if (!q.data) return
     setNotice(Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [cc, String(q.data.notice_days?.[cc] ?? '')])))
     setAlumni(String(q.data.alumni_days ?? ''))
+    setAbandon(String(q.data.abandon_days ?? ''))
+    setRetire(String(q.data.retirement_age ?? ''))
+    setAges(Object.fromEntries(Object.entries(q.data.retirement_ages || {}).map(([k, v]) => [k, String(v)])))
+    setCover({})
   }, [q.data])
+  const coverOf = (k) => cover[k] ?? String(q.data?.cover_months?.[k] ?? 0)
+  const companies = ents.data || []
+  // one company and no company age saved: the default says it all
+  const perCompany = companies.length > 1 || Object.keys(q.data?.retirement_ages || {}).length > 0
+  const clear = (k) => setErrors((er) => ({ ...er, [k]: undefined }))
   const save = useMutation({
     mutationFn: (body) => api.put('/api/exits/settings', body).then((r) => r.data),
     onSuccess: (data) => { qc.setQueryData(['exit-settings'], data); setErrors({}); setError(''); toast.success('Exit settings saved') },
     onError: (e) => {
-      const r = splitErrors(e, [...NOTICE_COUNTRIES.map(([cc]) => `notice_days.${cc}`), 'alumni_days'], 'Could not save the exit settings')
+      const r = splitErrors(e, SETTINGS_SHOWN, 'Could not save the exit settings')
       setErrors(r.fields)
       setError(r.text)
       toast.error(r.toast)
@@ -212,22 +328,37 @@ function ExitSettings({ onClose }) {
   })
   const submit = (e) => {
     e.preventDefault()
-    // Server clamps notice to 0..180 and alumni to 0..1095 (services/exits.py)
+    // Server clamps notice to 0..180 and alumni to 0..1095 (services/exits.py); 69: absent days 0..30, cover 0..24 months
     const days = (max, text) => ({ required: true, requiredText: text, number: true, integer: true, minNum: 0, maxNum: max })
-    const rules = { alumni_days: days(1095, '0 to 1095 days (3 years)') }
+    const rules = { alumni_days: days(1095, '0 to 1095 days (3 years)'), abandon_days: days(30, '0 (off) to 30 working days') }
     for (const [cc] of NOTICE_COUNTRIES) rules[`notice_days.${cc}`] = days(180, '0 to 180 days')
-    const errs = checkForm({ alumni_days: alumni, ...Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [`notice_days.${cc}`, notice[cc]])) }, rules)
+    for (const k of kinds) rules[`cover_months.${k}`] = days(24, '0 to 24 months')
+    const errs = checkForm({
+      alumni_days: alumni, abandon_days: abandon,
+      ...Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [`notice_days.${cc}`, notice[cc]])),
+      ...Object.fromEntries(kinds.map((k) => [`cover_months.${k}`, coverOf(k)])),
+    }, rules)
+    const age = ageProblem(retire, true)
+    if (age) errs.retirement_age = age
+    if (perCompany) for (const c of companies) { const m = ageProblem(ages[c.id], false); if (m) errs[`retirement_ages.${c.id}`] = m }
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
-    save.mutate({ notice_days: Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [cc, Number(notice[cc])])), alumni_days: Number(alumni) })
+    const blank = (v) => String(v ?? '').trim() === ''
+    save.mutate({
+      notice_days: Object.fromEntries(NOTICE_COUNTRIES.map(([cc]) => [cc, Number(notice[cc])])), alumni_days: Number(alumni),
+      abandon_days: Number(abandon), retirement_age: Number(retire),
+      cover_months: Object.fromEntries(kinds.map((k) => [k, Number(coverOf(k))])),
+      // only when the companies loaded: never wipe what is saved
+      ...(perCompany ? { retirement_ages: Object.fromEntries(companies.map((c) => [String(c.id), blank(ages[c.id]) ? null : Number(ages[c.id])])) } : {}),
+    })
   }
   return (
-    <section className="card p-4 space-y-4" data-testid="ex-settings" aria-labelledby="ex-settings-title">
+    <section ref={boxRef} className="card p-4 space-y-4 scroll-mt-4" data-testid="ex-settings" aria-labelledby="ex-settings-title">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 id="ex-settings-title" className="section-title mb-0">Exit Settings</h2>
-          <p className="text-xs text-slate-500 mt-0.5">The notice period after confirmation, by country (during probation the probation policy's notice applies). Alumni: how long a former employee can still sign in to download payslips and letters.</p>
+          <p className="text-xs text-slate-500 mt-0.5">The notice period after confirmation, by country (during probation the probation policy's notice applies). Alumni: how long a former employee can still sign in to download payslips and letters. Then the alerts for HR and the health cover after an exit.</p>
         </div>
         <button type="button" className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center"
           aria-label="Close the exit settings" onClick={onClose}><X size={16} /></button>
@@ -262,6 +393,68 @@ function ExitSettings({ onClose }) {
             <FieldError id="ex-alumni-days-error" text={errors.alumni_days} />
             <p className="text-xs text-slate-400 mt-1">365 = a year. 0 = no sign-in after the last day.</p>
           </div>
+          <fieldset className="space-y-3" data-testid="ex-settings-alerts">
+            <legend className="text-xs font-medium text-slate-600 mb-2">Alerts for HR</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="ex-abandon-days" className="label">Alert After Absent Working Days</label>
+                <input id="ex-abandon-days" type="number" inputMode="numeric" min={0} max={30} step={1} className="input min-h-11 sm:min-h-0 sm:max-w-[10rem]" dir="ltr"
+                  value={abandon} disabled={save.isPending} data-testid="ex-abandon-days"
+                  onChange={(e) => { setAbandon(e.target.value); clear('abandon_days') }} {...errProps('ex-abandon-days', errors.abandon_days)} />
+                <FieldError id="ex-abandon-days-error" text={errors.abandon_days} />
+                <p className="text-xs text-slate-400 mt-1">Absent more working days than this in a row, with no leave: HR and the manager are told. 0 = off.</p>
+              </div>
+              <div>
+                <label htmlFor="ex-retirement-age" className="label">Retirement Age</label>
+                <input id="ex-retirement-age" type="number" inputMode="numeric" min={0} max={80} step={1} className="input min-h-11 sm:min-h-0 sm:max-w-[10rem]" dir="ltr"
+                  value={retire} disabled={save.isPending} data-testid="ex-retirement-age"
+                  onChange={(e) => { setRetire(e.target.value); clear('retirement_age') }} {...errProps('ex-retirement-age', errors.retirement_age)} />
+                <FieldError id="ex-retirement-age-error" text={errors.retirement_age} />
+                <p className="text-xs text-slate-400 mt-1">HR is asked to start the retirement 90 days before. 0 = no retirement age.</p>
+              </div>
+            </div>
+            {ents.isError && <LoadError compact error={ents.error} onRetry={ents.refetch} retrying={ents.isFetching} fallback="Could not load the companies" testId="ex-settings-companies-error" />}
+            {perCompany && companies.length > 0 && (
+              <fieldset className="rounded-lg border border-slate-200 p-3" data-testid="ex-retirement-ages">
+                <legend className="px-1 text-xs font-medium text-slate-600">Retirement Age by Company</legend>
+                <p className="text-xs text-slate-400 mb-2">Empty: the age above. 0: no retirement age for that company.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {companies.map((c) => {
+                    const k = `retirement_ages.${c.id}`
+                    const id = `ex-retirement-age-${c.id}`
+                    return (
+                      <div key={c.id} className="min-w-0">
+                        <label htmlFor={id} className="label [overflow-wrap:anywhere]">{c.name}{c.country ? ` (${c.country})` : ''}</label>
+                        <input id={id} type="number" inputMode="numeric" min={0} max={80} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
+                          placeholder={retire ? `Default (${retire})` : 'Default'} value={ages[c.id] ?? ''} disabled={save.isPending} data-testid={id}
+                          onChange={(e) => { const v = e.target.value; setAges((a) => ({ ...a, [c.id]: v })); clear(k) }} {...errProps(id, errors[k])} />
+                        <FieldError id={`${id}-error`} text={errors[k]} />
+                      </div>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
+          </fieldset>
+          <fieldset data-testid="ex-settings-cover">
+            <legend className="text-xs font-medium text-slate-600 mb-1">Health Cover After Exit (Months)</legend>
+            <p className="text-xs text-slate-400 mb-2">Health plans run on this many months after the last day; the company carries the premium. 0 = they end on the last day.</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {kinds.map((kind) => {
+                const k = `cover_months.${kind}`
+                const id = `ex-cover-${kind}`
+                return (
+                  <div key={kind} className="min-w-0">
+                    <label htmlFor={id} className="label [overflow-wrap:anywhere]">{labels.kinds[kind] || kind}</label>
+                    <input id={id} type="number" inputMode="numeric" min={0} max={24} step={1} className="input min-h-11 sm:min-h-0" dir="ltr"
+                      value={coverOf(kind)} disabled={save.isPending} data-testid={id}
+                      onChange={(e) => { const v = e.target.value; setCover((c) => ({ ...c, [kind]: v })); clear(k) }} {...errProps(id, errors[k])} />
+                    <FieldError id={`${id}-error`} text={errors[k]} />
+                  </div>
+                )
+              })}
+            </div>
+          </fieldset>
           <FormError text={error} testid="ex-settings-error" />
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={onClose}>Close</button>
@@ -386,13 +579,24 @@ function ClearanceText({ c, testid }) {
   return <span className="text-xs text-slate-600" data-testid={testid}>Clearance: <b className="font-semibold text-amber-800">{c.open} open</b> of {c.total}</span>
 }
 
+// 69: a confidential exit not released yet (HR's list only)
+function HiddenChip({ x }) {
+  if (!x.hidden) return null
+  return (
+    <span className="chip bg-amber-50 text-amber-800" data-testid={`exit-hidden-${x.id}`}>
+      <Lock size={11} aria-hidden="true" /> Confidential
+    </span>
+  )
+}
+
 function ExitCard({ x, labels }) {
   return (
     <li data-testid={`exit-${x.id}`}>
       <Link to={`/exits/${x.id}`} className="card block p-3 hover:border-brand-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 min-h-11">
         <div className="flex flex-wrap items-center gap-1.5">
           <p className="font-medium text-slate-900 me-auto min-w-0 break-words">{x.employee?.name}</p>
-          <ExitStatusBadge status={x.status} testid={`exit-status-${x.id}`} />
+          <HiddenChip x={x} />
+          <ExitStatusBadge status={x.status} exit={x} testid={`exit-status-${x.id}`} />
         </div>
         <p className="text-xs text-slate-500 mt-0.5 break-words">
           {[x.employee?.designation, x.employee?.department].filter(Boolean).join(' · ')}
@@ -432,7 +636,7 @@ function ExitTable({ rows, labels, showClearance }) {
                 </p>
               </td>
               <td className="px-4 py-2.5"><ExitKindBadge kind={x.kind} labels={labels} /></td>
-              <td className="px-4 py-2.5"><ExitStatusBadge status={x.status} testid={`exit-status-${x.id}`} /></td>
+              <td className="px-4 py-2.5"><span className="inline-flex flex-wrap items-center gap-1.5"><ExitStatusBadge status={x.status} exit={x} testid={`exit-status-${x.id}`} /><HiddenChip x={x} /></span></td>
               <td className="px-4 py-2.5 text-slate-700 whitespace-nowrap" data-testid={`exit-day-${x.id}`}>{lastDayText(x)}</td>
               {showClearance && <td className="px-4 py-2.5"><ClearanceText c={x.clearance} testid={`exit-clearance-${x.id}`} /></td>}
             </tr>
@@ -440,6 +644,179 @@ function ExitTable({ rows, labels, showClearance }) {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/* ─────────────────────────────────────────────────────────────── HR: alerts (69) */
+
+const ALERT_STATUS = { open: 'Open', closed: 'Closed', started: 'Exit Started' }
+const ALERT_FILTERS = [...Object.entries(ALERT_STATUS), ['all', 'All']]
+const ALERT_KIND = { abandonment: ['Absent With No Word', 'bg-red-50 text-red-700'], retirement: ['Retirement Due', 'bg-brand-50 text-brand-700'] }
+const alertsQuery = (status) => ({ queryKey: ['exit-alerts', status], queryFn: () => api.get('/api/exits/alerts', { params: { status } }).then((r) => r.data) })
+
+function alertText(a) {
+  return a.kind === 'abandonment'
+    ? `Absent ${a.days} working day${a.days === 1 ? '' : 's'} since ${fmtDay(a.on_date)}`
+    : `Reaches retirement age on ${fmtDay(a.on_date)}`
+}
+
+function AlertRow({ a, onStart, onClose }) {
+  const e = a.employee || {}
+  const c = e.emergency_contact
+  const [kindText, tone] = ALERT_KIND[a.kind] || [a.kind, 'bg-slate-100 text-slate-700']
+  const absent = a.kind === 'abandonment'
+  return (
+    <li className="p-3 sm:p-4 flex flex-col sm:flex-row sm:items-start gap-3" data-testid={`alert-row-${a.id}`}>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Link to={`/employees/${e.id}`} className="font-medium text-slate-900 hover:underline [overflow-wrap:anywhere]">{e.name}</Link>
+          {e.employee_code && <span className="font-mono text-xs text-slate-500" dir="ltr">#{e.employee_code}</span>}
+          <span className={`chip ${tone}`} data-testid={`alert-kind-${a.id}`}>{kindText}</span>
+          {a.status !== 'open' && <span className="chip bg-slate-100 text-slate-700" data-testid={`alert-status-${a.id}`}>{ALERT_STATUS[a.status] || a.status}</span>}
+        </div>
+        {e.department && <p className="text-xs text-slate-500">{e.department}</p>}
+        <p className="text-sm text-slate-800" data-testid={`alert-text-${a.id}`}>{alertText(a)}</p>
+        {absent && (
+          <p className="text-xs text-slate-600 [overflow-wrap:anywhere]" data-testid={`alert-contact-${a.id}`}>
+            {c ? <>Emergency contact: <span className="font-medium text-slate-800">{c.name || '—'}</span>{c.relation ? ` (${c.relation})` : ''}
+              {c.phone && <> · <a href={`tel:${c.phone}`} className="font-medium text-brand-700 underline" dir="ltr">{c.phone}</a></>}</>
+              : 'No emergency contact on record.'}
+          </p>
+        )}
+        {a.status !== 'open' && a.close_reason && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{a.close_reason}</p>}
+        {a.exit_id && (
+          <Link to={`/exits/${a.exit_id}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid={`alert-exit-${a.id}`}>
+            <ExternalLink size={13} aria-hidden="true" /> Open the Exit
+          </Link>
+        )}
+      </div>
+      {a.status === 'open' && (
+        <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" onClick={() => onStart(a)} data-testid={`alert-start-${a.id}`}>
+            <UserMinus size={15} aria-hidden="true" /> {absent ? 'Start Absconding Exit' : 'Start Retirement Exit'}
+          </button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => onClose(a)} data-testid={`alert-close-${a.id}`}
+            aria-label={`Close the alert for ${e.name}`}>
+            <X size={15} aria-hidden="true" /> Close…
+          </button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function ExitAlerts({ onSettings }) {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const [status, setStatus] = useState('open')
+  const [starting, setStarting] = useState(null)
+  const [startError, setStartError] = useState('')
+  const [closing, setClosing] = useState(null)
+  const [reason, setReason] = useState('')
+  const [closeError, setCloseError] = useState('')
+  const [closeFormError, setCloseFormError] = useState('')
+  const q = useQuery({ ...alertsQuery(status), placeholderData: (prev) => prev })
+  const rows = q.data || []
+  const refresh = () => { for (const key of REFRESH_KEYS) qc.invalidateQueries({ queryKey: key }) }
+  const start = useMutation({
+    mutationFn: (a) => api.post(`/api/exits/alerts/${a.id}/start`, {}).then((r) => r.data),
+    onSuccess: (data, a) => {
+      setStarting(null)
+      refresh()
+      toast.success(`${a.kind === 'abandonment' ? 'Absconding' : 'Retirement'} exit started for ${a.employee?.name || 'them'}`)
+      if (data?.exit_id) navigate(`/exits/${data.exit_id}`)
+    },
+    onError: (e) => { const text = errorText(e, 'Could not start the exit'); setStartError(text); toast.error(text); refresh() },
+  })
+  const close = useMutation({
+    mutationFn: ({ a, why }) => api.post(`/api/exits/alerts/${a.id}/close`, { reason: why }).then((r) => r.data),
+    onSuccess: (_, { a }) => { setClosing(null); refresh(); toast.success(`Alert closed for ${a.employee?.name || 'them'}`) },
+    onError: (e) => {
+      const r = splitErrors(e, ['reason'], 'Could not close the alert')
+      setCloseError(r.fields.reason || '')
+      setCloseFormError(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
+  })
+  const openStart = (a) => { setStartError(''); setStarting(a) }
+  const openClose = (a) => { setReason(''); setCloseError(''); setCloseFormError(''); setClosing(a) }
+  const submitClose = (e) => {
+    e.preventDefault()
+    // AlertCloseIn: 3 to 300 characters
+    const m = checkForm({ reason }, { reason: { required: true, requiredText: 'Say why it is closed.', min: 3, max: 300 } }).reason
+    setCloseError(m || '')
+    setCloseFormError('')
+    if (m) { focusFirstError(); return }
+    close.mutate({ a: closing, why: reason.trim() })
+  }
+  const absent = starting?.kind === 'abandonment'
+  const who = starting?.employee?.name || 'them'
+  return (
+    <section className="space-y-3" data-testid="exit-alerts" aria-label="Alerts">
+      <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="text-sm text-slate-600">People absent with no word, and retirements due in the next 90 days, checked once a day. An absence alert closes by itself when they punch in again.</p>
+          <button type="button" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0 sm:mt-1" onClick={onSettings} data-testid="alerts-settings">
+            <Settings2 size={14} aria-hidden="true" /> Alert Rules in Exit Settings
+          </button>
+        </div>
+        <div className="sm:w-48 shrink-0">
+          <label htmlFor="alerts-status" className="sr-only">Show alerts</label>
+          <select id="alerts-status" className="input min-h-11 sm:min-h-0" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="alerts-status">
+            {ALERT_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+      </div>
+      {q.isLoading ? <LoadingSpinner /> : q.isError ? (
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the alerts" testId="alerts-load-error" />
+      ) : rows.length === 0 ? (
+        <div className="card">
+          <EmptyState icon={status === 'open' ? CheckCircle2 : Bell} testid="alerts-empty"
+            title={status === 'open' ? 'No Open Alerts' : 'No Alerts Here'}
+            text={status === 'open' ? 'Nobody is absent with no word, and no retirement is due in the next 90 days.' : 'Try another status.'} />
+        </div>
+      ) : (
+        <ul className={`card divide-y divide-slate-100 ${q.isFetching ? 'opacity-70' : ''}`} data-testid="alerts-list">
+          {rows.map((a) => <AlertRow key={a.id} a={a} onStart={openStart} onClose={openClose} />)}
+        </ul>
+      )}
+      {rows.length >= 300 && <p className="text-xs text-slate-500">Showing the latest 300.</p>}
+
+      {starting && (
+        <ConfirmDialog title={absent ? `Start an Absconding Exit for ${who}?` : `Start the Retirement Exit for ${who}?`}
+          confirmLabel={absent ? 'Start Absconding Exit' : 'Start Retirement Exit'} busy={start.isPending}
+          onConfirm={() => start.mutate(starting)} onClose={() => { if (!start.isPending) setStarting(null) }} testid="alert-start-confirm">
+          <p>
+            {absent ? `It is approved straight away with ${fmtDay(addDays(starting.on_date, -1))}, the day before the absence began, as the last working day. Relieving and experience letters are not given.`
+              : `It is approved straight away with ${fmtDay(starting.on_date)} as the last working day.`}
+            {' '}The clearance checklist starts, and you can change the last day on the exit page.
+          </p>
+          <FormError text={startError} testid="alert-start-error" />
+        </ConfirmDialog>
+      )}
+      {closing && (
+        <Modal title={`Close the Alert for ${closing.employee?.name || 'Them'}?`} onClose={() => { if (!close.isPending) setClosing(null) }} testid="alert-close-modal">
+          <form className="space-y-2" noValidate onSubmit={submitClose}>
+            <p className="text-sm text-slate-700">
+              {closing.kind === 'abandonment' ? 'For example: you reached them and they are on sick leave. Nothing else changes.'
+                : 'For example: they stay on past the retirement age, or the date of birth is wrong.'}
+            </p>
+            <label htmlFor="alert-close-reason" className="label label-req">Why</label>
+            <input id="alert-close-reason" className="input min-h-11 sm:min-h-0" maxLength={300} value={reason} disabled={close.isPending}
+              data-testid="alert-close-reason" onChange={(e) => { setReason(e.target.value); setCloseError('') }} {...errProps('alert-close-reason', closeError)} />
+            <FieldError id="alert-close-reason-error" text={closeError} />
+            <FormError text={closeFormError} testid="alert-close-error" />
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setClosing(null)} disabled={close.isPending}>Keep It Open</button>
+              <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={close.isPending} data-testid="alert-close-save">
+                {close.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Close Alert
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </section>
   )
 }
 
@@ -456,10 +833,15 @@ export default function Exits() {
   const term = useDebounced(q.trim())
   const [panel, setPanel] = useState(null)          // 'start' | 'settings'
   const [prefill, setPrefill] = useState(null)
+  const [params, setParams] = useSearchParams()
+  const tab = isHR && params.get('tab') === 'alerts' ? 'alerts' : 'list'
+  const openAlerts = useQuery({ ...alertsQuery('open'), enabled: isHR })      // the count on the tab
+  const alertCount = openAlerts.data?.length || 0
   const list = useQuery({
     queryKey: ['exits', { status, kind, q: term }],
     queryFn: () => api.get('/api/exits', { params: { status, kind: kind || undefined, q: term || undefined } }).then((r) => r.data),
     placeholderData: (prev) => prev,
+    enabled: tab === 'list',
   })
   const rows = list.data || []
   const filtered = !!(term || kind || status !== 'open')
@@ -492,8 +874,19 @@ export default function Exits() {
       </div>
 
       {isHR && panel === 'start' && <StartExit prefill={prefill} labels={labels} kinds={meta.kinds} onCancel={() => { setPanel(null); setPrefill(null) }} />}
-      {isHR && panel === 'settings' && <ExitSettings onClose={() => setPanel(null)} />}
+      {isHR && panel === 'settings' && <ExitSettings onClose={() => setPanel(null)} kinds={meta.kinds} labels={labels} />}
 
+      {isHR && (
+        <Tabs label="Exits" value={tab} onChange={(k) => setParams(k === 'alerts' ? { tab: 'alerts' } : {})} tabs={[
+          { id: 'list', label: 'Exits', icon: DoorOpen, testid: 'exits-tab-list' },
+          { id: 'alerts', label: 'Alerts', icon: Bell, testid: 'exits-tab-alerts', badge: alertCount > 0 && (
+            <><span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold tabular-nums text-amber-900" aria-hidden="true" data-testid="exits-alerts-badge">{alertCount}</span>
+              <span className="sr-only">({alertCount} open)</span></>
+          ) },
+        ]} />
+      )}
+
+      {tab === 'alerts' ? <ExitAlerts onSettings={() => setPanel('settings')} /> : (
       <div className={isHR ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-4 items-start' : 'space-y-4'}>
         <div className="space-y-3 min-w-0">
           {isHR && !lgUp && <Suggestions onStart={startFor} labels={labels} />}
@@ -550,6 +943,7 @@ export default function Exits() {
           </aside>
         )}
       </div>
+      )}
     </div>
   )
 }
@@ -860,6 +1254,349 @@ function EndAccess({ x }) {
   )
 }
 
+/* 69: End Access Now for an urgent exit: access off at once, and a task for today each for IT, Security and Finance */
+function EndAccessNow({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  const name = x.employee?.name
+  const end = useMutation({
+    mutationFn: () => api.post(`/api/exits/${x.id}/end-access`, { urgent: true }).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success(`${name || 'Their'} access ended; IT, Security and Finance each have a task for today`) },
+    onError: (e) => { const text = errorText(e, 'Could not end their access'); setError(text); toast.error(text) },
+  })
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50/50 p-3 space-y-2" data-testid="exit-urgent">
+      <h3 className="text-sm font-semibold text-red-800 flex items-center gap-1.5"><Siren size={15} aria-hidden="true" /> Urgent Exit</h3>
+      <p className="text-xs text-slate-700">Cut access at once and get IT, Security and Finance acting today, for example after a termination for misconduct.</p>
+      <button type="button" className="btn-secondary text-red-700 min-h-11 sm:min-h-0 w-full sm:w-auto justify-center"
+        data-testid="exit-end-now" onClick={() => { setError(''); setOpen(true) }}>
+        <Power size={15} aria-hidden="true" /> End Access Now and Tell IT, Security, Finance…
+      </button>
+      {open && (
+        <ConfirmDialog title={name ? `Urgent Exit: End ${name}'s Access Now?` : 'Urgent Exit: End Their Access Now?'} confirmLabel="End Access Now" danger
+          busy={end.isPending} onConfirm={() => end.mutate()} onClose={() => { if (!end.isPending) setOpen(false) }} testid="exit-end-now-confirm">
+          <ul className="list-disc ps-5 space-y-1">
+            <li>{name ? `${name}'s` : 'Their'} login, open sessions and face recognition are removed now.</li>
+            <li>IT, Security and Finance each get a task for today.</li>
+            {(!x.last_day || x.last_day > todayIso()) && <li>The last working day becomes today.</li>}
+            {x.hidden && <li className="font-medium text-red-800" data-testid="exit-end-now-releases">This confidential exit is released: {name || 'the person'} and their manager are told.</li>}
+          </ul>
+          <p>No alumni sign-in either: HR shares their payslips and letters if needed.</p>
+          <FormError text={error} testid="exit-end-now-error" />
+        </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
+/* 69: a confidential exit: HR only until released (any HR person with exit rights) */
+function Confidential({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  const name = x.employee?.name || 'They'
+  const release = useMutation({
+    mutationFn: () => api.post(`/api/exits/${x.id}/release`).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success(`Released: ${name} and their manager are told`) },
+    onError: (e) => { const text = errorText(e, 'Could not release the exit'); setError(text); toast.error(text) },
+  })
+  if (!x.confidential) return null
+  if (!x.hidden) {
+    return (
+      <p className="text-xs text-slate-500 flex items-center gap-1.5" data-testid="exit-released-note">
+        <LockOpen size={13} aria-hidden="true" /> Confidential exit, released{x.released_at ? ` ${fmtWhen(x.released_at)}` : ''}
+      </p>
+    )
+  }
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 flex flex-col sm:flex-row sm:items-center gap-3" data-testid="exit-confidential-panel">
+      <div className="min-w-0 flex-1 space-y-1">
+        <span className="chip bg-amber-100 text-amber-900" data-testid="exit-hidden-badge"><Lock size={12} aria-hidden="true" /> Confidential: Not Released</span>
+        <p className="text-sm text-amber-900">Only HR can see this exit. {name} and their manager have not been told, their profile is unchanged and only the Security and IT steps have started.</p>
+      </div>
+      {x.status === 'approved' && (
+        <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center shrink-0" data-testid="exit-release" onClick={() => { setError(''); setOpen(true) }}>
+          <Send size={15} aria-hidden="true" /> Release the Exit…
+        </button>
+      )}
+      {open && (
+        <ConfirmDialog title={`Release ${x.employee?.name ? `${x.employee.name}'s` : 'This'} Exit?`} confirmLabel="Release Now" busy={release.isPending}
+          onConfirm={() => release.mutate()} onClose={() => { if (!release.isPending) setOpen(false) }} testid="exit-release-confirm">
+          <p>{name} and their manager are told now.</p>
+          <ul className="list-disc ps-5 space-y-1">
+            <li>Their profile shows the notice{x.last_day ? ` and the last day (${fmtDay(x.last_day)})` : ''}.</li>
+            <li>The rest of the clearance steps start.</li>
+            <li>Leave after the last day is cancelled.</li>
+          </ul>
+          <p>This can't be undone.</p>
+          <FormError text={error} testid="exit-release-error" />
+        </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
+/* 69: next of kin: from the emergency contact when the exit started; HR keeps it right */
+function NextOfKin({ x }) {
+  const apply = useApply(x.id)
+  const [open, setOpen] = useState(false)
+  const [kin, setKin] = useState(() => toKin(x.next_of_kin))
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const k = x.next_of_kin
+  const dirty = JSON.stringify(kin) !== JSON.stringify(toKin(k))
+  const save = useMutation({
+    mutationFn: (body) => api.put(`/api/exits/${x.id}/next-of-kin`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setOpen(false); toast.success('Next of kin saved') },
+    onError: (e) => {
+      const r = splitErrors(e, KIN_FIELDS.map(([f]) => f), 'Could not save the next of kin')
+      setErrors(r.fields)
+      setError(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
+  })
+  const edit = () => { setKin(toKin(k)); setErrors({}); setError(''); setOpen(true) }
+  const shut = () => { if (!save.isPending && confirmDiscard(dirty)) setOpen(false) }
+  const submit = (e) => {
+    e.preventDefault()
+    const errs = kinErrors(kin, true)
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate(kinBody(kin))
+  }
+  return (
+    <section className="card p-4 space-y-3" data-testid="exit-kin" aria-labelledby="ex-kin-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="ex-kin-title" className="section-title mb-0 flex items-center gap-2"><Contact size={16} className="text-brand-600" aria-hidden="true" /> Next of Kin</h2>
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={edit} data-testid="exit-kin-edit">
+          {k ? <><Pencil size={15} aria-hidden="true" /> Edit</> : <><Plus size={15} aria-hidden="true" /> Add Next of Kin</>}
+        </button>
+      </div>
+      <p className="text-xs text-slate-500">
+        {x.kind === 'death' ? 'The full & final is paid to them, and they receive the documents.'
+          : x.kind === 'absconding' ? 'To reach the person; their documents may go here too.' : 'Who to contact for this exit.'}
+      </p>
+      {k ? (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm" data-testid="exit-kin-shown">
+          <div className="min-w-0"><dt className="text-xs text-slate-500">Name</dt><dd className="text-slate-900 [overflow-wrap:anywhere]">{k.name || '—'}{k.relation ? ` (${k.relation})` : ''}</dd></div>
+          {k.phone && <div className="min-w-0"><dt className="text-xs text-slate-500">Phone</dt><dd><a href={`tel:${k.phone}`} className="font-medium text-brand-700 underline" dir="ltr">{k.phone}</a></dd></div>}
+          {k.email && <div className="min-w-0"><dt className="text-xs text-slate-500">Email</dt><dd className="[overflow-wrap:anywhere]"><a href={`mailto:${k.email}`} className="font-medium text-brand-700 underline" dir="ltr">{k.email}</a></dd></div>}
+          {k.address && <div className="min-w-0 sm:col-span-2"><dt className="text-xs text-slate-500">Address</dt><dd className="text-slate-900 whitespace-pre-line [overflow-wrap:anywhere]">{k.address}</dd></div>}
+        </dl>
+      ) : (
+        <p className="text-sm text-slate-600" data-testid="exit-kin-empty">No next of kin recorded, and no emergency contact on their profile.</p>
+      )}
+      {open && (
+        <Modal title="Next of Kin" subtitle={x.employee?.name} onClose={shut} testid="exit-kin-modal">
+          <form className="space-y-3" onSubmit={submit} noValidate>
+            <KinFields prefix="exit-kin" value={kin} errors={errors} disabled={save.isPending}
+              onChange={(f, v) => { setKin((o) => ({ ...o, [f]: v })); setErrors((er) => ({ ...er, [f]: undefined, ...(f === 'phone' ? { name: undefined } : {}) })) }} />
+            <p className="text-xs text-slate-400">At least a name or a phone number. Personal data: removed with the emergency contact under retention.</p>
+            <FormError text={error} testid="exit-kin-error" />
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={shut} disabled={save.isPending}>Cancel</button>
+              <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="exit-kin-save">
+                {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save Next of Kin'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </section>
+  )
+}
+
+/* 69: absconding: the date and address the documents were posted to */
+function DocumentsPosted({ x }) {
+  const apply = useApply(x.id)
+  const posted = x.letters?.posted
+  const [editing, setEditing] = useState(!posted)
+  const [f, setF] = useState({ posted_on: posted?.on || todayIso(), address: posted?.address || '' })
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const ready = ['approved', 'completed'].includes(x.status)
+  const save = useMutation({
+    mutationFn: (body) => api.put(`/api/exits/${x.id}/documents-posted`, body).then((r) => r.data),
+    onSuccess: (data) => { apply(data); setEditing(false); toast.success('Documents posted: recorded') },
+    onError: (e) => {
+      const r = splitErrors(e, ['posted_on', 'address'], 'Could not save it')
+      setErrors(r.fields)
+      setError(r.text)
+      toast.error(r.toast)
+      focusFirstError()
+    },
+  })
+  const set = (k) => (e) => { setF((o) => ({ ...o, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
+  const submit = (e) => {
+    e.preventDefault()
+    // PostedIn: a day not in the future; the address 5 to 300 characters
+    const errs = checkForm(f, {
+      posted_on: { required: true, requiredText: 'Pick the day they were posted.', notFuture: true },
+      address: { required: true, requiredText: 'Write the address the documents went to.', min: 5, max: 300 },
+    })
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate({ posted_on: f.posted_on, address: f.address.trim() })
+  }
+  return (
+    <section className="card p-4 space-y-3" data-testid="exit-posted" aria-labelledby="ex-posted-title">
+      <h2 id="ex-posted-title" className="section-title mb-0 flex items-center gap-2"><Mail size={16} className="text-brand-600" aria-hidden="true" /> Documents Posted</h2>
+      <p className="text-xs text-slate-500">No relieving or experience letter for absconding. Record when the other documents (the F&F statement, notices) were posted to their last known address.</p>
+      {!ready ? <p className="text-sm text-slate-500">After HR approves the exit.</p> : !editing && posted ? (
+        <div className="flex flex-wrap items-start justify-between gap-2" data-testid="exit-posted-saved">
+          <p className="text-sm text-slate-800 min-w-0 [overflow-wrap:anywhere]">
+            Posted on <b className="font-semibold">{fmtDay(posted.on)}</b> to <span className="whitespace-pre-line">{posted.address}</span>
+          </p>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="exit-posted-edit"
+            onClick={() => { setF({ posted_on: posted.on, address: posted.address }); setErrors({}); setError(''); setEditing(true) }}>
+            <Pencil size={15} aria-hidden="true" /> Change
+          </button>
+        </div>
+      ) : (
+        <form className="space-y-3" onSubmit={submit} noValidate>
+          <div className="max-w-xs">
+            <label htmlFor="exit-posted-on" className="label label-req">Posted On</label>
+            <input id="exit-posted-on" type="date" className="input min-h-11 sm:min-h-0" max={todayIso()} value={f.posted_on} disabled={save.isPending}
+              data-testid="exit-posted-on" onChange={set('posted_on')} {...errProps('exit-posted-on', errors.posted_on)} />
+            <FieldError id="exit-posted-on-error" text={errors.posted_on} />
+          </div>
+          <div>
+            <label htmlFor="exit-posted-address" className="label label-req">Address</label>
+            <textarea id="exit-posted-address" rows={2} className="input" maxLength={300} value={f.address} disabled={save.isPending}
+              data-testid="exit-posted-address" onChange={set('address')} {...errProps('exit-posted-address', errors.address)} />
+            <FieldError id="exit-posted-address-error" text={errors.address} />
+          </div>
+          <FormError text={error} testid="exit-posted-error" />
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            {posted && <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setEditing(false)} disabled={save.isPending}>Cancel</button>}
+            <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="exit-posted-save">
+              {save.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} {save.isPending ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
+
+/* 69: the exit meeting, in the person's site time; Send also e-mails it as a calendar invite */
+const toMeeting = (m) => ({ at: m?.at ? String(m.at).slice(0, 16) : '', minutes: String(m?.minutes ?? 30), place: m?.place || '', note: m?.note || '' })
+const meetingBody = (f, send) => ({ at: f.at, minutes: Number(f.minutes), place: f.place.trim() || null, note: f.note.trim() || null, send })
+
+function ExitMeeting({ x }) {
+  const apply = useApply(x.id)
+  const m = x.meeting
+  const [editing, setEditing] = useState(!m?.at)
+  const [f, setF] = useState(() => toMeeting(m))
+  const [errors, setErrors] = useState({})
+  const [error, setError] = useState('')
+  const open = x.status === 'approved'
+  const hidden = !!x.hidden
+  const save = useMutation({
+    mutationFn: (body) => api.put(`/api/exits/${x.id}/meeting`, body).then((r) => r.data),
+    onSuccess: (data, body) => { apply(data); setEditing(false); setError(''); toast.success(body.send ? 'Meeting saved and the invite sent' : 'Meeting saved') },
+    onError: (e) => {
+      const r = splitErrors(e, ['at', 'minutes', 'place', 'note'], 'Could not save the meeting')
+      setErrors(r.fields)
+      setError(editing ? r.text : r.toast)          // sent from the summary: no field to show it on
+      toast.error(r.toast)
+      focusFirstError()
+    },
+  })
+  const set = (k) => (e) => { setF((o) => ({ ...o, [k]: e.target.value })); setErrors((er) => ({ ...er, [k]: undefined })) }
+  const go = (send) => {
+    // MeetingIn: from today to a year ahead, 10 to 240 minutes
+    const errs = checkForm(f, {
+      at: { required: true, requiredText: 'Pick the date and time.', minDate: todayIso(), maxDate: isoDaysFromToday(365), minDateText: 'From today to a year ahead', maxDateText: 'From today to a year ahead' },
+      minutes: { required: true, requiredText: '10 to 240 minutes', number: true, integer: true, minNum: 10, maxNum: 240 },
+      place: { max: 120, label: 'Place' },
+      note: { max: 300, label: 'Note' },
+    })
+    setErrors(errs)
+    setError('')
+    if (Object.keys(errs).length) { focusFirstError(); return }
+    save.mutate(meetingBody(f, send))
+  }
+  const sendBtn = (onClick) => (
+    <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending || hidden} onClick={onClick}
+      data-testid="exit-meeting-send" aria-describedby={hidden ? 'exit-meeting-hidden-hint' : undefined}>
+      {save.isPending && save.variables?.send ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
+      {m?.sent_at && !editing ? 'Send Again' : 'Save & Send Invite'}
+    </button>
+  )
+  return (
+    <section className="card p-4 space-y-3" data-testid="exit-meeting" aria-labelledby="ex-meeting-title">
+      <h2 id="ex-meeting-title" className="section-title mb-0 flex items-center gap-2"><CalendarClock size={16} className="text-brand-600" aria-hidden="true" /> Exit Meeting</h2>
+      {!open && !m?.at ? <p className="text-sm text-slate-500">{x.status === 'completed' ? 'No exit meeting was set.' : 'After HR approves the exit and its last day.'}</p>
+        : (!editing || !open) && m?.at ? (
+          <div className="space-y-2" data-testid="exit-meeting-saved">
+            <p className="text-sm font-medium text-slate-900">{meetingWhen(m.at)} <span className="font-normal text-slate-500">· {m.minutes} min</span></p>
+            {m.place && <p className="text-sm text-slate-700 [overflow-wrap:anywhere]">{m.place}</p>}
+            {m.note && <p className="text-sm text-slate-600 whitespace-pre-line [overflow-wrap:anywhere]">{m.note}</p>}
+            <p className={`text-xs ${m.sent_at ? 'text-emerald-700' : 'text-slate-500'}`} data-testid="exit-meeting-sent">
+              {m.sent_at ? `Invite sent ${fmtWhen(m.sent_at)}` : 'Not sent to them yet.'}
+            </p>
+            {open && (
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" data-testid="exit-meeting-edit"
+                  onClick={() => { setF(toMeeting(m)); setErrors({}); setError(''); setEditing(true) }}>
+                  <Pencil size={15} aria-hidden="true" /> Change
+                </button>
+                {sendBtn(() => save.mutate(meetingBody(toMeeting(m), true)))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); go(false) }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+              <div>
+                <label htmlFor="exit-meeting-at" className="label label-req">Date and Time</label>
+                <input id="exit-meeting-at" type="datetime-local" className="input min-h-11 sm:min-h-0" min={`${todayIso()}T00:00`} max={`${isoDaysFromToday(365)}T23:59`}
+                  value={f.at} disabled={save.isPending} data-testid="exit-meeting-at" onChange={set('at')}
+                  aria-describedby={`exit-meeting-at-help${errors.at ? ' exit-meeting-at-error' : ''}`} aria-invalid={errors.at ? true : undefined} />
+                <p id="exit-meeting-at-help" className="text-xs text-slate-400 mt-1">Their site's local time.</p>
+                <FieldError id="exit-meeting-at-error" text={errors.at} />
+              </div>
+              <div>
+                <label htmlFor="exit-meeting-minutes" className="label label-req">Minutes</label>
+                <input id="exit-meeting-minutes" type="number" inputMode="numeric" min={10} max={240} step={5} className="input min-h-11 sm:min-h-0" dir="ltr"
+                  value={f.minutes} disabled={save.isPending} data-testid="exit-meeting-minutes" onChange={set('minutes')} {...errProps('exit-meeting-minutes', errors.minutes)} />
+                <FieldError id="exit-meeting-minutes-error" text={errors.minutes} />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="exit-meeting-place" className="label">Place <span className="font-normal text-slate-400">(optional)</span></label>
+              <input id="exit-meeting-place" className="input min-h-11 sm:min-h-0" maxLength={120} value={f.place} disabled={save.isPending} placeholder="e.g. HR room, first floor"
+                data-testid="exit-meeting-place" onChange={set('place')} {...errProps('exit-meeting-place', errors.place)} />
+              <FieldError id="exit-meeting-place-error" text={errors.place} />
+            </div>
+            <div>
+              <label htmlFor="exit-meeting-note" className="label">Note to Them <span className="font-normal text-slate-400">(optional)</span></label>
+              <textarea id="exit-meeting-note" rows={2} className="input" maxLength={300} value={f.note} disabled={save.isPending} placeholder="e.g. Bring your ID card and laptop"
+                data-testid="exit-meeting-note" onChange={set('note')} {...errProps('exit-meeting-note', errors.note)} />
+              <FieldError id="exit-meeting-note-error" text={errors.note} />
+            </div>
+            {m?.sent_at && !hidden && <p className="text-xs text-slate-500">The invite already went out: use Save & Send Invite so they get the change.</p>}
+            <FormError text={error} testid="exit-meeting-error" />
+            <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap sm:justify-end gap-2">
+              {m?.at && <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={() => setEditing(false)} disabled={save.isPending}>Cancel</button>}
+              <button type="submit" className="btn-secondary min-h-11 sm:min-h-0 justify-center" disabled={save.isPending} data-testid="exit-meeting-save">
+                {save.isPending && !save.variables?.send ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Save
+              </button>
+              {sendBtn(() => go(true))}
+            </div>
+          </form>
+        )}
+      {open && hidden && <p id="exit-meeting-hidden-hint" className="text-xs text-amber-800" data-testid="exit-meeting-hidden-hint">Release the exit before sending the invite: until then the person is told nothing.</p>}
+      {!editing && error && <FormError text={error} testid="exit-meeting-error" />}
+    </section>
+  )
+}
+
 /* ─────────────────────────────────────────────────────────────── /exits/:id: cards */
 
 function Clearance({ x, isHR }) {
@@ -986,6 +1723,7 @@ function Settlement({ x }) {
   return (
     <section className="card p-4 space-y-3" data-testid="ex-settlement" aria-labelledby="ex-fnf-title">
       <h2 id="ex-fnf-title" className="section-title mb-0 flex items-center gap-2"><Wallet size={16} className="text-brand-600" aria-hidden="true" /> Full & Final</h2>
+      {ready && x.hidden && <p className="text-xs text-amber-800" data-testid="ex-settlement-confidential">The final payments letter reaches their documents only when you release the exit.</p>}
       {!ready ? <p className="text-sm text-slate-500">After HR approves the exit and its last day.</p> : made ? (
         <div className="space-y-2" data-testid="ex-settlement-made">
           <p className="text-sm text-emerald-700 font-medium flex items-center gap-1.5"><CheckCircle2 size={15} aria-hidden="true" /> F&F made{
@@ -1004,7 +1742,8 @@ function Settlement({ x }) {
         </div>
       ) : (
         <div className="space-y-2">
-          <p className="text-xs text-slate-500">Prefilled from the last day: salary, leave encashment, gratuity / end-of-service, loans, the notice shortfall (if recovered) and the clearance charges. Saved as a draft for you to check and approve.</p>
+          <p className="text-xs text-slate-500">Prefilled from the last day: salary, leave encashment, gratuity / end-of-service, notice pay in lieu, redundancy pay, loans, the notice shortfall (if recovered) and the clearance charges. Saved as a draft for you to check and approve.</p>
+          {x.kind === 'death' && <p className="text-xs text-slate-600" data-testid="ex-settlement-kin">Paid to the next of kin. An open loan is not recovered by itself: you decide under Compliance → Full & Final.</p>}
           {!blocked && (
             <button type="button" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={make.isPending}
               onClick={() => { setError(''); make.mutate({}) }} data-testid="ex-settlement-make">
@@ -1053,39 +1792,60 @@ function Letters({ x }) {
   const ready = ['approved', 'completed'].includes(x.status)
   const l = x.letters || {}
   const made = !!(l.relieving || l.experience)
+  const refused = x.kind === 'death' || x.kind === 'absconding'           // 69: absconding too
+  // relieving and experience together once made; the acknowledgement (resignation) and final letter (F&F) when there
+  const rows = EXIT_LETTERS.filter(([k]) => (['relieving', 'experience'].includes(k) ? made : !!l[k]))
+  const docs = rows.length > 0 && (
+    <Link to={`/documents?employee=${x.employee?.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-letters-docs">
+      <ExternalLink size={14} aria-hidden="true" /> Open Their Documents
+    </Link>
+  )
   return (
     <section className="card p-4 space-y-3" data-testid="ex-letters" aria-labelledby="ex-letters-title">
       <h2 id="ex-letters-title" className="section-title mb-0 flex items-center gap-2"><FileText size={16} className="text-brand-600" aria-hidden="true" /> Letters</h2>
-      {x.kind === 'death' ? <p className="text-sm text-slate-500">No relieving or experience letter for this kind of exit.</p>
-        : !ready ? <p className="text-sm text-slate-500">After HR approves the exit and its last day.</p> : (
-          <>
-            {made && (
-              <ul className="space-y-1 text-sm">
-                {[['relieving', 'Relieving letter'], ['experience', 'Experience letter']].map(([k, label]) => (
-                  <li key={k} className="flex items-center gap-1.5" data-testid={`ex-letter-${k}`}>
-                    {l[k] ? <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" /> : <X size={15} className="text-slate-400" aria-hidden="true" />}
-                    <span className="text-slate-800">{label}</span>
-                    <span className="text-xs text-slate-500">{l[k] ? `made (#${l[k]}), published` : 'not made'}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!made && <p className="text-xs text-slate-500">Made from their templates with the last day, and published to their documents (they can download them as alumni too).</p>}
-            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-              <button type="button" className={`${made ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} disabled={make.isPending}
-                onClick={() => make.mutate()} data-testid="ex-letters-make">
-                {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
-                {make.isPending ? 'Making…' : made ? 'Make Them Again' : 'Make Relieving and Experience Letters'}
-              </button>
-              {made && (
-                <Link to={`/documents?employee=${x.employee?.id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="ex-letters-docs">
-                  <ExternalLink size={14} aria-hidden="true" /> Open Their Documents
-                </Link>
-              )}
+      {!ready && !refused ? <p className="text-sm text-slate-500">After HR approves the exit and its last day.</p> : (
+        <>
+          {rows.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {rows.map(([k, , label]) => (
+                <li key={k} className="flex flex-wrap items-center gap-x-1.5" data-testid={`ex-letter-${k}`}>
+                  {l[k] ? <CheckCircle2 size={15} className="text-emerald-600" aria-hidden="true" /> : <X size={15} className="text-slate-400" aria-hidden="true" />}
+                  <span className="text-slate-800">{label}</span>
+                  <span className="text-xs text-slate-500">{l[k] ? `made (#${l[k]}), published` : 'not made'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {refused ? (
+            <>
+              <p className="text-sm text-slate-500" data-testid="ex-letters-refused">No relieving or experience letter for this kind of exit.</p>
+              {docs}
+            </>
+          ) : (
+            <>
+              {!made && <p className="text-xs text-slate-500">Made from their templates with the last day, and published to their documents (they can download them as alumni too).</p>}
+              {x.hidden && <p id="ex-letters-hidden" className="text-xs text-amber-800" data-testid="ex-letters-hidden">Release the exit first: the letters go straight to their documents.</p>}
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+                <button type="button" className={`${made ? 'btn-secondary' : 'btn-primary'} min-h-11 sm:min-h-0 justify-center`} disabled={make.isPending || !!x.hidden}
+                  aria-describedby={x.hidden ? 'ex-letters-hidden' : undefined} onClick={() => make.mutate()} data-testid="ex-letters-make">
+                  {make.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
+                  {make.isPending ? 'Making…' : made ? 'Make Them Again' : 'Make Relieving and Experience Letters'}
+                </button>
+                {docs}
+              </div>
+              {made && <p className="text-xs text-slate-400">Making them again archives the old ones.</p>}
+            </>
+          )}
+          {l.notice_post && (
+            <div className="rounded-lg bg-slate-50 px-3 py-2 space-y-1" data-testid="exit-notice">
+              <p className="text-sm text-slate-700">A hidden announcement is ready for you to edit, and to show in the Feed when the family agrees.</p>
+              <Link to={`/feed?post=${l.notice_post}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline min-h-11 sm:min-h-0" data-testid="exit-notice-post">
+                <Megaphone size={14} aria-hidden="true" /> Open the Announcement Draft
+              </Link>
             </div>
-            {made && <p className="text-xs text-slate-400">Making them again archives the old ones.</p>}
-          </>
-        )}
+          )}
+        </>
+      )}
       <FormError text={error} testid="ex-letters-error" />
     </section>
   )
@@ -1131,6 +1891,7 @@ function Dates({ x }) {
     ['Manager proposes', x.manager_last_day ? fmtDay(x.manager_last_day) : null, 'ex-date-manager'],
     ['Agreed last day', x.last_day ? fmtDay(x.last_day) : 'Not agreed yet', 'ex-date-last'],
     ['Notice shortfall', resign && x.last_day ? shortfallText(x) : null, 'ex-date-shortfall'],
+    ['Notice pay in lieu', x.notice_pay_days ? `${x.notice_pay_days} day${x.notice_pay_days === 1 ? '' : 's'}, paid in the F&F` : null, 'ex-date-notice-pay'],
     ['Access ended', x.access_off_at ? fmtWhen(x.access_off_at) : null, 'ex-date-access'],
     ['Alumni sign-in until', x.alumni_until ? fmtDay(x.alumni_until) : null, 'ex-date-alumni'],
   ].filter(([, v]) => v)
@@ -1177,7 +1938,7 @@ export function ExitDetail() {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="page-title break-words min-w-0" data-testid="ex-name">{x.employee?.name}</h1>
           <ExitKindBadge kind={x.kind} labels={labels} testid="ex-kind-badge" />
-          <ExitStatusBadge status={s} testid="ex-status" />
+          <ExitStatusBadge status={s} exit={x} testid="ex-status" />
         </div>
         <p className="text-sm text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>{[x.employee?.designation, x.employee?.department].filter(Boolean).join(' · ')}</span>
@@ -1185,6 +1946,7 @@ export function ExitDetail() {
           <span className="inline-flex items-center gap-1" data-testid="ex-lastday-text"><CalendarDays size={13} aria-hidden="true" /> {lastDayText(x)}</span>
           {x.manager?.name && <span>Manager: {x.manager.name}</span>}
         </p>
+        {isHR && <Confidential x={x} />}
         {isHR && x.employee?.id && <p className="text-sm"><Link to={`/employees/${x.employee.id}`} className="font-medium text-brand-700 underline">Open their employee record</Link></p>}
       </div>
 
@@ -1222,8 +1984,11 @@ export function ExitDetail() {
                 {isHR && s === 'approved' && <CancelExitForm x={x} />}
               </div>
               {isHR && s === 'approved' && <EndAccess x={x} />}
+              {isHR && s === 'approved' && <EndAccessNow x={x} />}
             </section>
           )}
+          {isHR && (KIN_KINDS.includes(x.kind) || x.next_of_kin) && <NextOfKin x={x} />}
+          {isHR && x.kind === 'absconding' && <DocumentsPosted x={x} />}
           {isHR && s === 'completed' && x.employee && (
             <section className="card p-4 space-y-2" data-testid="ex-rehire" aria-label="Rehire">
               <h2 className="section-title mb-0">Bring Them Back</h2>
@@ -1242,7 +2007,8 @@ export function ExitDetail() {
         <div className="space-y-4 min-w-0">
           {isHR && <Settlement x={x} />}
           {isHR && <Letters x={x} />}
-          <Interview x={x} isHR={isHR} labels={labels} />
+          {isHR && x.kind !== 'death' && <ExitMeeting x={x} />}
+          {x.kind !== 'death' && <Interview x={x} isHR={isHR} labels={labels} />}
           <section className="card p-4" aria-labelledby="ex-tl-title">
             <h2 id="ex-tl-title" className="section-title">What Happened</h2>
             <ExitTimeline x={x} fmtWhen={fmtWhen} />
