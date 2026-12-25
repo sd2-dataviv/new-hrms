@@ -481,12 +481,15 @@ def hr_covering(db: Session, emp: Employee | None, area: str | None = None) -> l
 def covers(r, emp: Employee, ent: LegalEntity | None, default_site: int | None) -> bool:
     """Does this scope row include this person? (the same rule as compute, for one person)"""
     dep, loc = getattr(r, "department_id", None), getattr(r, "location_id", None)
+    # a joiner's stand-in has only `location` and `division_id`
+    e_div, e_dep = getattr(emp, "division_id", None), getattr(emp, "department_id", None)
+    e_loc = getattr(emp, "location_id", None) or getattr(getattr(emp, "location", None), "id", None)
     if r.division_id and not dep and not loc:
-        return r.division_id == emp.division_id
+        return r.division_id == e_div
     if ent is None or r.entity_id != ent.id:
         return False
-    if r.division_id and emp.division_id != r.division_id:
+    if r.division_id and e_div != r.division_id:
         return False
-    if dep and emp.department_id != dep:
+    if dep and e_dep != dep:
         return False
-    return not loc or emp.location_id == loc or (emp.location_id is None and loc == default_site)
+    return not loc or e_loc == loc or (e_loc is None and loc == default_site)

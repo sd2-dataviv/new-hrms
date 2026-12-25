@@ -10239,8 +10239,16 @@ The four branches were merged in order (§70, §71, §72, §73) on `merge/phases
   reveal answers 404 on the record; full HR see its number masked with Show (§72). The company's India account keeps
   §72's rule (masked for everyone, audited Show). The new-hire hold (§71) covers every payment batch line (month,
   off-cycle, Gulf WPS) now that §73 makes every salary file from a batch. Dropping a joiner (§70's service) closes
-  their HelpDesk tickets (§71); Offer to the Next Candidate copies the joiner's grade too.
+  their HelpDesk tickets (§71); Offer to the Next Candidate copies the joiner's grade too. §72's scope rows by site
+  or department also take the stand-in person used for joiners (§71's pay approvers and joiner documents, the
+  pre-boarding notices): `org_scope.covers` reads a site from `location` too (it crashed the New Hires settings).
 - **Left for later:** Gulf Bank File Settings shows the paying IBAN in full to HR with the bank switch, without §72's
   audited Show; the old plain `debit_iban` copy stays in the `gulf_bank_files` setting; Gulf payment-line
   fingerprints are plain SHA-256 (§72 keyed India's; re-keying them needs `key_check.rehash_accounts` to know Gulf
   lines).
+- **Checks:** unit suite 2956 passed (then the scope fix with its test and the related suites); §72's PostgreSQL
+  test on the merged chain (6 passed), down to `f3a5c7e9b1d4` and up again, a Gulf IBAN moved by §73 and sealed by
+  §72. On 5215 (migrated in this order): the four phases' specs (desktop 30, phone 1) and the related older specs
+  pass, except two that need 5195's data (a careers logo on company 3, an agency to pick). Phase 5's spec now puts
+  the new-hire check setting back (it sent list positions, kept the check on and held later specs' pay). `vite
+  build`, `check-i18n`, `check-contrast` and `build-app-map --check` pass.

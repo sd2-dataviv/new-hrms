@@ -89,6 +89,31 @@ def test_off_by_default_and_needs_two_pay_hr_people(db):
     assert svc.on_since(db, ent.id) is None
 
 
+def test_pay_hr_limited_to_a_site_or_department_with_the_joiner_stand_in(db):
+    """§72's scope rows by site or department meet the stand-in person (a site, no record) used for joiners."""
+    from types import SimpleNamespace
+
+    from app.models.department import Department
+    from app.models.org import HRScope
+    from app.services import org_scope
+    ent = company(db)
+    head = db.query(Location).filter_by(name="Head Office").one()
+    whole = make_employee(db, "PayOne", role="admin")
+    site_hr = make_employee(db, "SiteHr", role="admin")
+    dep_hr = make_employee(db, "DeptHr", role="admin")
+    dep = Department(name="Production")
+    db.add(dep)
+    db.flush()
+    db.add_all([HRScope(employee_id=site_hr.id, entity_id=ent.id, location_id=head.id),
+                HRScope(employee_id=dep_hr.id, entity_id=ent.id, department_id=dep.id)])
+    db.commit()
+    ids = svc.approvers(db, ent.id)
+    assert whole.id in ids and site_hr.id in ids and dep_hr.id not in ids      # a department's HR is not the site's
+    assert next(r for r in svc.settings_view(db)["entities"] if r["id"] == ent.id)["approvers"] == len(ids)
+    seen = org_scope.hr_covering(db, SimpleNamespace(id=0, location=head, division_id=None))
+    assert site_hr.id in seen and dep_hr.id not in seen
+
+
 def test_an_auditor_or_a_custom_role_without_the_switch_does_not_count(db):
     ent = company(db)
     make_employee(db, "PayOne", role="admin")

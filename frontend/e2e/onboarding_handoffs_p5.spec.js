@@ -173,7 +173,10 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   test.setTimeout(180_000)
   if (cid) await admin.post(`/api/candidates/${cid}/drop`, { data: { reason: 'test clean-up' } })
-  if (checkBefore) await admin.put('/api/payroll/new-hires/settings', { data: { entity_ids: Object.keys(checkBefore).map(Number) } })
+  if (checkBefore) {                                    // the companies it was on for before (a list of ids)
+    const back = await admin.put('/api/payroll/new-hires/settings', { data: { entity_ids: checkBefore } })
+    expect(back.ok(), await back.text()).toBeTruthy()
+  }
   if (ownersBefore) {
     await admin.put('/api/journeys/owners', { data: ownersBefore.map((o) => ({ owner: o.owner, location_id: o.location_id,
       person_id: o.person?.id ?? null, contact_name: o.contact?.name ?? null, contact_email: o.contact?.email ?? null })) })
@@ -361,7 +364,7 @@ test('the host moves the orientation meeting, then marks it Attended', async ({ 
 })
 
 test('a new hire\'s pay waits: the maker cannot approve, another pay HR person approves on New Hires', async ({ page, loginAs, browser }) => {
-  checkBefore = (await (await admin.get('/api/payroll/new-hires/settings')).json()).entities || {}
+  checkBefore = ((await (await admin.get('/api/payroll/new-hires/settings')).json()).entities || []).filter((e) => e.on).map((e) => e.id)
   await loginAs('admin', '/payroll?tab=new-hires')
   const sw = page.getByTestId(`nh-switch-${entityId}`)
   if ((await sw.getAttribute('aria-checked')) !== 'true') {
