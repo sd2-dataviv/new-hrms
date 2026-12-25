@@ -22,6 +22,9 @@ import Tabs from '../components/Tabs'
  *   /agreements/new       the wizard; /agreements/:id the wizard for a draft, else the request page */
 
 const TABS = [['requests', 'Requests'], ['templates', 'Templates']]
+// Phase 5: what the signer fills in before signing (services/esign.py SIGNER_KINDS)
+const SIGNER_KINDS = [['text', 'Text'], ['long', 'Long Text'], ['yes_no', 'Yes / No'], ['date', 'Date']]
+const askedKeys = (t) => new Set((t?.signer_fields || []).map((s) => s.key))
 const CHIPS = [['', 'All'], ['open', 'Open'], ...STATUS_ORDER.map((s) => [s, STATUS[s][0]])]
 const get = (url, params) => api.get(url, { params }).then((r) => r.data)
 const th = 'text-start font-medium px-3 py-2 whitespace-nowrap'
@@ -135,8 +138,19 @@ function TemplateForm({ t, meta, onClose }) {
   const [starter, setStarter] = useState('')
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
+  // Phase 5: { key: { on, label, kind, required } } for the placeholders the signer fills in
+  const [signer, setSigner] = useState(() => Object.fromEntries((t?.signer_fields || []).map((s) => [s.key,
+    { on: true, label: s.label || '', kind: s.kind || 'text', required: s.required !== false }])))
   const found = useMemo(() => fieldsIn(f.html), [f.html])
-  const typed = meta.query?.data ? found.fields.filter((k) => !meta.auto_fields?.[k]) : []
+  const candidates = found.fields.filter((k) => !meta.auto_fields?.[k])
+  const typed = meta.query?.data ? found.fields.filter((k) => !meta.auto_fields?.[k] && !signer[k]?.on) : []
+  const signerFields = candidates.filter((k) => signer[k]?.on).map((k) => ({
+    key: k, label: (signer[k].label || '').trim() || fieldLabel(meta, k), kind: signer[k].kind || 'text', required: !!signer[k].required }))
+  const setSignerOf = (k, patch) => {
+    setSigner((x) => ({ ...x, [k]: { on: false, label: '', kind: 'text', required: true, ...x[k], ...patch } }))
+    setErrs((x) => ({ ...x, signer_fields: '' }))
+    setFormErr('')
+  }
   const set = (k) => (e) => { const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value; setF((x) => ({ ...x, [k]: v })); setErrs((x) => ({ ...x, [k]: '' })); setFormErr('') }
   const load = useMutation({
     mutationFn: (key) => get(`/api/agreements/starters/${encodeURIComponent(key)}`),
@@ -145,11 +159,11 @@ function TemplateForm({ t, meta, onClose }) {
   })
   const save = useMutation({
     mutationFn: () => {
-      const body = { name: f.name.trim(), kind: f.kind, html: f.html, ...(t ? { is_active: f.is_active } : { starter: starter || null }) }
+      const body = { name: f.name.trim(), kind: f.kind, html: f.html, signer_fields: signerFields, ...(t ? { is_active: f.is_active } : { starter: starter || null }) }
       return (t ? api.put(`/api/agreements/templates/${t.id}`, body) : api.post('/api/agreements/templates', body)).then((r) => r.data)
     },
     onSuccess: (d) => { toast.success(`${d.name} saved (version ${d.version})`); qc.invalidateQueries({ queryKey: ['agreement-templates'] }); onClose() },
-    onError: (e) => { const x = splitErrors(e, ['name', 'kind', 'html'], 'Could not save the template'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
+    onError: (e) => { const x = splitErrors(e, ['name', 'kind', 'html', 'signer_fields'], 'Could not save the template'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   const submit = (e) => {
     e.preventDefault()
@@ -160,7 +174,9 @@ function TemplateForm({ t, meta, onClose }) {
     save.mutate()
   }
   const busy = save.isPending
+  const byKey = (list) => JSON.stringify([...(list || [])].sort((a, b) => a.key.localeCompare(b.key)))
   const dirty = f.name !== (t?.name || '') || f.html !== (t?.html || '') || f.kind !== (t?.kind || 'nda')
+    || byKey(signerFields) !== byKey((t?.signer_fields || []).filter((s) => candidates.includes(s.key)))
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   return (
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate aria-labelledby="tp-title" data-testid="tp-form">
@@ -206,10 +222,15 @@ function TemplateForm({ t, meta, onClose }) {
         <div>
           <dt className="text-xs text-slate-500">Fields found</dt>
           <dd className="flex flex-wrap gap-1 mt-0.5">
-            {found.fields.length ? found.fields.map((k) => (
-              <span key={k} className={`px-1.5 py-0.5 rounded text-xs ${meta.auto_fields[k] ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}
-                title={meta.auto_fields[k] ? 'Filled automatically' : 'Typed in for each request'}>{fieldLabel(meta, k)}{meta.auto_fields[k] ? ' (auto)' : ''}</span>
-            )) : <span className="text-slate-500">None</span>}
+            {found.fields.length ? found.fields.map((k) => {
+              const bySigner = !meta.auto_fields[k] && signer[k]?.on
+              return (
+                <span key={k} className={`px-1.5 py-0.5 rounded text-xs ${meta.auto_fields[k] ? 'bg-emerald-50 text-emerald-800' : bySigner ? 'bg-sky-50 text-sky-800' : 'bg-amber-50 text-amber-900'}`}
+                  title={meta.auto_fields[k] ? 'Filled automatically' : bySigner ? 'Filled by the signer' : 'Typed in for each request'}>
+                  {fieldLabel(meta, k)}{meta.auto_fields[k] ? ' (auto)' : bySigner ? ' (signer)' : ''}
+                </span>
+              )
+            }) : <span className="text-slate-500">None</span>}
           </dd>
           {typed.length > 0 && (
             <p className="text-xs text-amber-900 mt-1" data-testid="tp-typed-note">
@@ -222,6 +243,52 @@ function TemplateForm({ t, meta, onClose }) {
           <dd className="mt-0.5">{found.spots.length ? found.spots.map((n) => `Signer ${n}`).join(', ') : 'None: the signatures go on the record page only'}</dd>
         </div>
       </dl>
+      {candidates.length > 0 && (
+        <fieldset className="space-y-2" aria-describedby="tp-signer-hint" data-testid="tp-signer-fields">
+          <legend className="text-sm font-semibold text-slate-900">Filled by the Signer</legend>
+          <p id="tp-signer-hint" className="text-xs text-slate-500">
+            The signer fills these in before signing, e.g. a related-party disclosure. A joiner's form can only use fields from the person's record or filled by the signer.
+          </p>
+          <ul className="space-y-2">
+            {candidates.map((k) => {
+              const s = signer[k] || { on: false, label: '', kind: 'text', required: true }
+              const id = (x) => `tp-signer-${x}-${k}`
+              return (
+                <li key={k} className="rounded-lg border border-slate-200 px-3 py-2 space-y-2" data-testid={`tp-signer-row-${k}`}>
+                  <label className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm min-h-11 sm:min-h-0 cursor-pointer">
+                    <input type="checkbox" className="h-4 w-4 rounded border-slate-300" checked={s.on} disabled={busy}
+                      onChange={(e) => setSignerOf(k, { on: e.target.checked })} data-testid={id('on')} />
+                    <span className="font-medium text-slate-900">{fieldLabel(meta, k)}</span>
+                    <code className="text-xs text-slate-500" dir="ltr">{`{{${k}}}`}</code>
+                    <span className="text-slate-600">· Filled by the Signer</span>
+                  </label>
+                  {s.on && (
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_10rem_auto] gap-2 sm:items-end sm:ps-6">
+                      <div className="min-w-0">
+                        <label className="label" htmlFor={id('label')}>Label</label>
+                        <input id={id('label')} className="input min-h-11 sm:min-h-0" maxLength={120} value={s.label} placeholder={fieldLabel(meta, k)} disabled={busy}
+                          onChange={(e) => setSignerOf(k, { label: e.target.value })} data-testid={id('label')} />
+                      </div>
+                      <div>
+                        <label className="label" htmlFor={id('kind')}>Kind</label>
+                        <select id={id('kind')} className="input min-h-11 sm:min-h-0" value={s.kind} disabled={busy}
+                          onChange={(e) => setSignerOf(k, { kind: e.target.value })} data-testid={id('kind')}>
+                          {SIGNER_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-10 cursor-pointer" htmlFor={id('required')}>
+                        <input id={id('required')} type="checkbox" className="h-4 w-4 rounded border-slate-300" checked={s.required} disabled={busy}
+                          onChange={(e) => setSignerOf(k, { required: e.target.checked })} data-testid={id('required')} /> Required
+                      </label>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          <FieldError id="tp-signer-error" text={errs.signer_fields} />
+        </fieldset>
+      )}
       {t && (
         <label className="flex items-center gap-2 text-sm min-h-11 sm:min-h-0" htmlFor="tp-active">
           <input id="tp-active" type="checkbox" checked={f.is_active} onChange={set('is_active')} disabled={busy} /> Active (can be chosen for new requests)
@@ -261,6 +328,7 @@ function Templates() {
                 <p className="text-xs text-slate-500">
                   {meta.kinds.find(([k]) => k === t.kind)?.[1] || t.kind} · version {t.version}{t.is_active ? '' : ' · not active'}
                   {t.fields.length ? ` · fields: ${t.fields.map((k) => fieldLabel(meta, k)).join(', ')}` : ''}
+                  {t.signer_fields?.length ? ` · filled by the signer: ${t.signer_fields.map((s) => s.label || fieldLabel(meta, s.key)).join(', ')}` : ''}
                   {t.spots.length ? ` · signature spots: ${t.spots.join(', ')}` : ''}
                 </p>
               </div>
@@ -299,7 +367,8 @@ function SendMany({ onClose }) {
   const departments = useMemo(() => [...new Set(list.map((p) => p.department).filter(Boolean))].sort(), [list])
   const siteList = Array.isArray(sites.data) ? sites.data : sites.data?.locations || []
   const picked = src.startsWith('s:') ? meta.starters.find((s) => s.key === src.slice(2)) : (templates.data || []).find((t) => `t:${t.id}` === src)
-  const typed = (picked?.fields || []).filter((k) => !meta.auto_fields[k])
+  const asked = askedKeys(picked)                       // Phase 5: the signer fills these, not HR
+  const typed = (picked?.fields || []).filter((k) => !meta.auto_fields[k] && !asked.has(k))
   const spots = picked?.spots || []
   const shown = list.filter((p) => !filter.trim() || `${p.name} ${p.employee_code || ''} ${p.department || ''}`.toLowerCase().includes(filter.trim().toLowerCase()))
 

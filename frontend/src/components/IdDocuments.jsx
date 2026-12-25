@@ -13,7 +13,9 @@ import LoadingSpinner from './LoadingSpinner'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import {
   useVaultMeta, useVaultRefresh, useVerify, RejectForm, ExpiryBadge, CheckBadge, FileButton, fileProblem, sourceText,
+  RestrictedBadge, RestrictedNote,
 } from './vaultCommon'
+import RestrictToggle from './RestrictToggle'
 
 export const EXPIRY_TONE = {
   expired: ['Expired', 'bg-red-100 text-red-700'],
@@ -127,6 +129,9 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
   const [open, setOpen] = useState(null)        // null | 'reject' | 'share'
   const status = d.status && ['pending', 'verified', 'rejected'].includes(d.status) ? d.status : d.check
   const sharedNames = (d.shared_with || []).map((i) => peopleById[i]?.name || `#${i}`)
+  // Phase 5: hidden = restricted and this person may not open it (listed, nothing more)
+  const act = isHR && !old && !d.hidden
+  const canView = !!d.file && !d.hidden
   return (
     <li className="py-3 space-y-2 text-sm" data-testid={`id-doc-${d.id}`}>
       <div className="flex flex-wrap items-start gap-2">
@@ -134,26 +139,28 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
           <p className="font-medium text-slate-900 break-words">{d.label}</p>
           <p className="text-xs text-slate-600 break-words">
             {d.number && <span className="font-mono" dir="ltr">{d.number}</span>}
-            {d.issuing_country && <span> · {d.issuing_country}</span>}
-            {d.expiry_date && <span> · expires {d.expiry_date}{bucket(d) ? ` (${bucket(d)})` : ''}</span>}
-            {sourceText(d.source) && <span className="text-slate-500"> · {sourceText(d.source)}</span>}
+            {d.issuing_country && <span>{d.number ? ' · ' : ''}{d.issuing_country}</span>}
+            {d.expiry_date && <span>{d.number || d.issuing_country ? ' · ' : ''}expires {d.expiry_date}{bucket(d) ? ` (${bucket(d)})` : ''}</span>}
+            {sourceText(d.source) && <span className="text-slate-500">{d.number || d.issuing_country || d.expiry_date ? ' · ' : ''}{sourceText(d.source)}</span>}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
+          {d.restricted && <RestrictedBadge testid={`iddoc-restricted-${d.id}`} />}
           {d.expiry_date ? <ExpiryBadge doc={d} /> : <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">No expiry</span>}
           {!old && status && <CheckBadge status={status} testid={`iddoc-status-${d.id}`} />}
         </div>
       </div>
-      {!old && status === 'rejected' && d.reject_reason && (
+      {d.hidden && <RestrictedNote testid={`iddoc-hidden-${d.id}`} />}
+      {!old && !d.hidden && status === 'rejected' && d.reject_reason && (
         <p className="text-xs text-red-700 break-words" data-testid={`iddoc-reason-text-${d.id}`}>Not accepted: {d.reject_reason}</p>
       )}
       {!old && sharedNames.length > 0 && (
         <p className="text-xs text-slate-600 flex items-start gap-1.5"><Share2 size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> Shared with {sharedNames.join(', ')}</p>
       )}
-      <div className="flex flex-wrap gap-2">
-        {d.file && <FileButton url={d.file.url} name={d.file.name} title={d.label} label="View File" testid={`iddoc-view-${d.id}`} className="text-xs" />}
-        {isHR && !old && !d.file && <AttachScan doc={d} />}
-        {isHR && !old && status === 'pending' && open !== 'reject' && (
+      {(canView || act) && <div className="flex flex-wrap gap-2">
+        {canView && <FileButton url={d.file.url} name={d.file.name} title={d.label} label="View File" testid={`iddoc-view-${d.id}`} className="text-xs" />}
+        {act && !d.file && <AttachScan doc={d} />}
+        {act && status === 'pending' && open !== 'reject' && (
           <>
             <button type="button" className="btn-primary text-xs min-h-11 sm:min-h-0 justify-center" disabled={verify.isPending}
               onClick={() => verify.mutate(d.id)} data-testid={`iddoc-verify-${d.id}`}>
@@ -165,13 +172,14 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
             </button>
           </>
         )}
-        {isHR && !old && open !== 'share' && (
+        {act && !d.restricted && open !== 'share' && (
           <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0 justify-center" onClick={() => setOpen('share')}
             data-testid={`iddoc-share-${d.id}`}>
             <Share2 size={14} aria-hidden="true" /> Share with a Manager
           </button>
         )}
-        {isHR && !old && (
+        {act && <RestrictToggle doc={d} testid={`iddoc-restrict-${d.id}`} />}
+        {act && (
           <span className="inline-flex gap-1 ms-auto">
             <button type="button" className="p-2 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-slate-400 hover:text-brand-600"
               aria-label={`Edit ${d.label}`} onClick={onEdit}><Pencil size={14} /></button>
@@ -179,11 +187,11 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
               aria-label={`Remove ${d.label}`} onClick={onRemove} disabled={removing}><Trash2 size={14} /></button>
           </span>
         )}
-      </div>
+      </div>}
       {open === 'reject' && (
         <RejectForm doc={d} reasonId={`iddoc-reason-${d.id}`} yesTestid={`iddoc-reject-yes-${d.id}`} onCancel={() => setOpen(null)} onDone={() => setOpen(null)} />
       )}
-      {open === 'share' && <ShareForm doc={d} onDone={() => setOpen(null)} />}
+      {open === 'share' && !d.restricted && <ShareForm doc={d} onDone={() => setOpen(null)} />}
     </li>
   )
 }
@@ -242,7 +250,7 @@ export default function IdDocuments({ employeeId }) {
     save.mutate(form)
   }
   const err = (id, k) => errors[k] ? <p id={`${id}-error`} className="field-error" role="alert">{errors[k]}</p> : null
-  const waiting = docs.filter((d) => d.status === 'pending').length
+  const waiting = docs.filter((d) => d.status === 'pending' && !d.hidden).length
   const [ask, askDialog] = useConfirm()
 
   return (

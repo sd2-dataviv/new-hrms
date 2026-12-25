@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clock, CheckCircle2, XCircle, AlertTriangle, CalendarClock, CalendarCheck2, Eye, Loader2, X } from 'lucide-react'
+import { Clock, CheckCircle2, XCircle, AlertTriangle, CalendarClock, CalendarCheck2, Eye, Loader2, X, Lock } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { useI18n, translate } from '../i18n'
@@ -249,6 +249,19 @@ export function RejectForm({ doc, reasonId, yesTestid, onDone, onCancel }) {
       </div>
     </form>
   )
+}
+
+/* ─────────────────────────────────────────────────────────────── HR: restricted documents (Phase 5, English: HR views) */
+
+export const RESTRICTED_NOTE = 'Only HR who see restricted documents can open it'
+
+export function RestrictedBadge({ testid }) {
+  return <span className={`${pill} bg-slate-100 text-slate-700`} data-testid={testid}><Lock size={12} aria-hidden="true" /> Restricted</span>
+}
+
+// A hidden row says why there is no number, file or action (Mark / Remove Restricted: components/RestrictToggle.jsx)
+export function RestrictedNote({ testid }) {
+  return <p className="text-xs text-slate-600 flex items-start gap-1.5" data-testid={testid}><Lock size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> {RESTRICTED_NOTE}</p>
 }
 
 /* ─────────────────────────────────────────────────────────────── policies */

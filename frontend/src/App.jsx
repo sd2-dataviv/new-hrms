@@ -113,6 +113,7 @@ const Agreements = lazy(() => import('./pages/Agreements'))
 const AgreementPage = lazy(() => import('./pages/Agreements').then((m) => ({ default: m.AgreementPage })))
 const AgreementWizard = lazy(() => import('./pages/AgreementWizard'))
 const SignLink = lazy(() => import('./pages/SignLink'))
+const VendorTask = lazy(() => import('./pages/VendorTask'))   // Phase 5: an outside vendor's step (no sign-in)
 const LetterToSign = lazy(() => import('./pages/LetterToSign'))   // 48 A5
 // Roadmap 29 D/E: the candidate's public pages (no sign-in)
 const Careers = lazy(() => import('./pages/Careers'))
@@ -210,6 +211,8 @@ export default function App() {
         <Route path="/join/:token" element={<JoinLink />} />
         {/* Roadmap 28 R: someone outside the app signs a document (a code to their phone or email first) */}
         <Route path="/sign/:token" element={later(<SignLink />)} />
+        {/* Phase 5: an outside vendor (landlord, card printer) marks a joiner's step done, from an e-mailed link */}
+        <Route path="/task/:token" element={later(<VendorTask />)} />
         {/* Roadmap 29 D/E: careers page, job + apply, the candidate's status link, interview booking, drive token */}
         <Route path="/careers/link/:token" element={later(<CareersStatus />)} />
         <Route path="/careers/:entityId" element={later(<Careers />)} />

@@ -133,6 +133,9 @@ def why_not(db: Session, emp: Employee, on: date, s: dict) -> str | None:
         return "Advances start after your confirmation"
     if salary_holds.skip_for(db, emp.id, on.year, on.month) or salary_holds.hold_for(db, emp.id, on.year, on.month):
         return "Your salary this month is on hold"
+    from app.services import payroll_checks
+    if payroll_checks.blocks_pay(db, emp.id):                          # Phase 5
+        return "Payroll is still checking your new-hire details"
     final = (db.query(PayrollRecord.id).filter(PayrollRecord.employee_id == emp.id, PayrollRecord.year == on.year,
                                                PayrollRecord.month == on.month, PayrollRecord.status == "final",
                                                PayrollRecord.run_kind == "regular").first())

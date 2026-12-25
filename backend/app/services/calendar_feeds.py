@@ -176,15 +176,40 @@ def _interviews(db: Session, emp: Employee, first: date, last: date, stamp: date
     return out
 
 
+def _meeting(uid: str, summary: str, at: datetime, minutes: int, place: str | None, stamp: datetime) -> list[str]:
+    """A timed meeting with its place (69's exit meeting, Phase 5's orientation meetings)."""
+    ev = _event(uid, summary, at, at + timedelta(minutes=minutes), stamp, all_day=False)
+    if place:
+        ev.insert(-1, f"LOCATION:{_esc(place)}")
+    return ev
+
+
 def _exit_meetings(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
     """69: my exit meeting, once HR has set it."""
     from app.services import exit_playbooks
+    return [_meeting(f"exit-meeting-{cid}", "Exit meeting", at, minutes, place, stamp)
+            for cid, at, minutes, place in exit_playbooks.meetings_for(db, emp, first, last)]
+
+
+def _orientation(db: Session, emp: Employee, first: date, last: date, stamp: datetime) -> list[list[str]]:
+    """Phase 5: the orientation meetings I host, and my own as a new joiner."""
+    from datetime import time
+
+    from sqlalchemy import or_
+
+    from app.models.journey import Journey, JourneyTask
     out = []
-    for cid, at, minutes, place in exit_playbooks.meetings_for(db, emp, first, last):
-        ev = _event(f"exit-meeting-{cid}", "Exit meeting", at, at + timedelta(minutes=minutes), stamp, all_day=False)
-        if place:
-            ev.insert(-1, f"LOCATION:{_esc(place)}")
-        out.append(ev)
+    for t in (db.query(JourneyTask).join(Journey)
+              .filter(JourneyTask.type == "meeting", JourneyTask.status.in_(("open", "done")),
+                      JourneyTask.due_date >= first, JourneyTask.due_date <= last,
+                      Journey.status.in_(("active", "completed")),
+                      or_(JourneyTask.assignee_id == emp.id, Journey.employee_id == emp.id))):
+        c = t.config or {}
+        hh, mm = (int(x) for x in str(c.get("time") or "10:00").split(":"))
+        mine = t.journey.employee_id == emp.id
+        out.append(_meeting(f"orientation-{t.id}", t.title if mine else f"{t.title}: {t.journey.subject_name}",
+                            datetime.combine(t.due_date, time(hh, mm)), int(c.get("minutes") or 30), c.get("place"),
+                            stamp))
     return out
 
 
@@ -209,7 +234,7 @@ def ics(db: Session, token: str) -> str:
         events = (_leave(db, [emp], first, last, stamp, team=False) + _holidays(db, emp, first, last, stamp)
                   + _shifts(db, emp, first, last, stamp) + _one_on_ones(db, emp, first, last, stamp)
                   + _interviews(db, emp, first, last, stamp) + _hearings(db, emp, first, last, stamp)
-                  + _exit_meetings(db, emp, first, last, stamp))
+                  + _exit_meetings(db, emp, first, last, stamp) + _orientation(db, emp, first, last, stamp))
         name = "My work calendar"
     f.last_used_at = datetime.utcnow()
     db.commit()

@@ -20,7 +20,7 @@ import os
 import re
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -285,6 +285,10 @@ def fill(db: Session, r: SignRequest, *, signed: dict[int, bytes] | None = None,
          person: SignSigner | None = None) -> str:
     """The template's text with the fields filled (HTML-escaped) and each {{signature:N}} spot drawn."""
     vals = {**auto_values(db, r, person), **{k: str(v) for k, v in (r.fields or {}).items() if str(v).strip()}}
+    asked = {f["key"]: f for f in r.signer_fields or []}            # Phase 5: filled by the signer
+    who = answerer(r)
+    if who is not None and who.answers:
+        vals.update({k: answer_text(asked[k], v) for k, v in who.answers.items() if k in asked})
     by_pos = {s.position: s for s in r.signers if s.role in ("signer", "company") and s.status != "replaced"}
     missing = []
 
@@ -299,9 +303,10 @@ def fill(db: Session, r: SignRequest, *, signed: dict[int, bytes] | None = None,
             return _sig_html(s, (signed or {}).get(s.position))
         v = vals.get(key)
         if v is None:
-            if strict:
+            if strict and key not in asked:
                 missing.append(field_label(key))
-            return f"<span style='background:#fde68a'>[{html_lib.escape(field_label(key))}]</span>"
+            label = asked[key]["label"] if key in asked else field_label(key)
+            return f"<span style='background:#fde68a'>[{html_lib.escape(label)}]</span>"
         return html_lib.escape(v).replace("\n", "<br/>")
 
     out = PLACEHOLDER.sub(sub, r.html or "")
@@ -337,14 +342,75 @@ def typed_fields(html: str) -> list[str]:
     return [k for k in fields_in(html) if k not in AUTO_FIELDS]
 
 
+SIGNER_KINDS = ("text", "long", "yes_no", "date")
+
+
+def clean_signer_fields(items, html: str) -> list[dict]:
+    """Phase 5: the template's placeholders the signer fills in (a disclosure form): label, kind, required."""
+    have, out, seen = set(fields_in(html)), [], set()
+    for n, i in enumerate(items or []):
+        key = str((i or {}).get("key") or "").strip()
+        if key not in have:
+            raise _err("signer_fields", f"{{{{{key}}}}} is not in the text")
+        if key in seen or key in AUTO_FIELDS:
+            raise _err("signer_fields", f"{{{{{key}}}}} is filled by the app or listed twice")
+        seen.add(key)
+        label = str(i.get("label") or field_label(key)).strip()[:120]
+        kind = i.get("kind") or "text"
+        if kind not in SIGNER_KINDS:
+            raise _err("signer_fields", "A field is text, long text, yes / no or a date")
+        out.append({"key": key, "label": label, "kind": kind, "required": bool(i.get("required", True))})
+    if len(out) > 30:
+        raise _err("signer_fields", "At most 30 fields the signer fills")
+    return out
+
+
+def answerer(r: SignRequest) -> SignSigner | None:
+    """Who fills the signer fields: the first person who signs (not the company)."""
+    if not r.signer_fields:
+        return None
+    return next((s for s in signing(r) if s.role == "signer"), None)
+
+
+def answer_text(field: dict, value) -> str:
+    if field["kind"] == "yes_no":
+        return "Yes" if value == "yes" else "No"
+    if field["kind"] == "date" and value:
+        return date.fromisoformat(str(value)).strftime("%d %b %Y")
+    return str(value)
+
+
+def check_answers(fields: list[dict], answers: dict | None) -> dict:
+    out, answers = {}, answers or {}
+    for f in fields:
+        v = answers.get(f["key"])
+        v = v.strip() if isinstance(v, str) else v
+        if v in (None, ""):
+            if f["required"]:
+                raise HTTPException(422, [{"loc": ["body", "answers", f["key"]], "msg": "Required", "type": "missing"}])
+            continue
+        if f["kind"] == "yes_no" and v not in ("yes", "no"):
+            raise HTTPException(422, [{"loc": ["body", "answers", f["key"]], "msg": "Yes or no", "type": "value_error"}])
+        if f["kind"] == "date":
+            try:
+                date.fromisoformat(str(v))
+            except ValueError:
+                raise HTTPException(422, [{"loc": ["body", "answers", f["key"]], "msg": "A date, YYYY-MM-DD",
+                                           "type": "value_error"}]) from None
+        limit = 3000 if f["kind"] == "long" else 500
+        out[f["key"]] = str(v)[:limit]
+    return out
+
+
 def template_view(t: SignTemplate) -> dict:
-    typed = typed_fields(t.html)
+    asked = {f["key"] for f in t.signer_fields or []}
+    typed = [k for k in typed_fields(t.html) if k not in asked]
     # QA round 2 AG-02: a misspelt field would silently become a typed one
     warn = ([f"Not filled automatically, typed in for each request: {', '.join('{{' + k + '}}' for k in typed)}. "
              "Check the spelling if one should come from the person's record."] if typed else [])
     return {"id": t.id, "name": t.name, "kind": t.kind, "entity_id": t.entity_id, "html": t.html,
             "version": t.version, "starter": t.starter, "is_active": t.is_active, "fields": fields_in(t.html),
-            "typed_fields": typed, "warnings": warn,
+            "typed_fields": typed, "warnings": warn, "signer_fields": t.signer_fields or [],
             "spots": spots_in(t.html), "updated_at": t.updated_at.isoformat() if t.updated_at else None}
 
 
@@ -367,12 +433,14 @@ def save_template(db: Session, user: Employee, d: dict, t: SignTemplate | None =
         raise _err("name", "Give the template a name")
     if t is None:
         t = SignTemplate(name=name, kind=kind, html=html, entity_id=d.get("entity_id"), starter=d.get("starter"),
-                         created_by=user.id, version=1)
+                         created_by=user.id, version=1,
+                         signer_fields=clean_signer_fields(d.get("signer_fields"), html) or None)
         db.add(t)
     else:
-        if html != t.html:
+        asked = clean_signer_fields(d["signer_fields"] if "signer_fields" in d else t.signer_fields, html) or None
+        if html != t.html or asked != t.signer_fields:           # Phase 5: the signer's fields are part of it too
             t.version += 1
-        t.name, t.kind, t.html = name, kind, html
+        t.name, t.kind, t.html, t.signer_fields = name, kind, html, asked
         if "entity_id" in d:
             t.entity_id = d.get("entity_id")
         if d.get("is_active") is not None:
@@ -474,7 +542,7 @@ def create(db: Session, user: Employee, d: dict) -> SignRequest:
         if t is None or not t.is_active:
             raise _err("template_id", "Choose an active template")
         r.template_id, r.template_version, r.html, r.kind = t.id, t.version, t.html, d.get("kind") or t.kind
-        r.entity_id = t.entity_id
+        r.entity_id, r.signer_fields = t.entity_id, t.signer_fields       # Phase 5: as the template has them now
         if not d.get("title"):
             r.title = t.name
     elif starter:
@@ -974,7 +1042,8 @@ def _check_turn(db: Session, r: SignRequest, s: SignSigner) -> None:
 
 
 def sign(db: Session, r: SignRequest, s: SignSigner, full_name: str, drawing: bytes, *, ip: str | None,
-         agent: str | None, verified_by: str, verified_at: datetime | None, base: str) -> SignRequest:
+         agent: str | None, verified_by: str, verified_at: datetime | None, base: str,
+         answers: dict | None = None) -> SignRequest:
     # one signature at a time: a double click (or two signers at once) can't complete the request twice
     db.query(SignRequest).filter(SignRequest.id == r.id).with_for_update().populate_existing().one()
     for x in r.signers:
@@ -982,6 +1051,8 @@ def sign(db: Session, r: SignRequest, s: SignSigner, full_name: str, drawing: by
     _check_turn(db, r, s)
     if _norm(full_name) != _norm(s.name):
         raise _err("full_name", "Type your full name exactly as it is written on the request.")
+    if answerer(r) is s:                                         # Phase 5: the form's questions come first
+        s.answers = check_answers(r.signer_fields, answers)
     now = datetime.utcnow()
     s.drawing_file = _write(f"sig-{r.id}-{s.id}", drawing, "png")
     s.typed_name, s.signed_at, s.status = full_name.strip()[:120], now, "signed"
@@ -1050,6 +1121,13 @@ def record_html(db: Session, r: SignRequest) -> str:
                                         ("IP address", s.ip or "-"), ("Browser", (s.agent or "-")[:150])])
                  + f"<tr><td style='padding:3px 6px;border:1px solid #ccc'><b>Signature (drawn)</b></td>"
                    f"<td style='padding:3px 6px;border:1px solid #ccc'>{img}</td></tr></table>")
+    who = answerer(r)
+    if who is not None and who.answers:                          # Phase 5: what the signer filled in
+        asked = {f["key"]: f for f in r.signer_fields or []}
+        rows += ("<p><b>Filled in by " + e(who.name) + "</b></p><table style='border-collapse:collapse;width:100%'>"
+                 + "".join(f"<tr><td style='padding:3px 6px;border:1px solid #ccc;width:32%'>{e(asked[k]['label'])}</td>"
+                           f"<td style='padding:3px 6px;border:1px solid #ccc'>{e(answer_text(asked[k], v))}</td></tr>"
+                           for k, v in who.answers.items() if k in asked) + "</table>")
     copies = ", ".join(s.name for s in r.signers if s.role == "copy")
     return ("<html><head><meta charset='utf-8'/><style>@page{size:A4;margin:1.8cm}"
             "body{font-family:Helvetica,Arial,sans-serif;font-size:10px;color:#111}</style></head><body>"
@@ -1098,6 +1176,8 @@ def _complete(db: Session, r: SignRequest, base: str) -> None:
     _event(db, r, "completed")
     db.commit()
     _deliver(db, r, pdf, base)
+    from app.services import signer_forms
+    signer_forms.on_complete(db, r)                              # Phase 5: a joiner's form is done
 
 
 def _deliver(db: Session, r: SignRequest, pdf: bytes, base: str) -> None:
@@ -1193,6 +1273,7 @@ def view(r: SignRequest, full: bool = False) -> dict:
            "signed": sum(1 for s in signing(r) if s.status == "signed"), "to_sign": len(signing(r))}
     if full:
         out.update(entity_id=r.entity_id, template_id=r.template_id, template_version=r.template_version,
+                   signer_fields=r.signer_fields or [],                    # Phase 5: the signer fills these, not HR
                    starter=r.starter, html=r.html if r.status == "draft" else None, fields=r.fields or {},
                    field_names=fields_in(r.html) if r.source == "template" else [],
                    spots=spots_in(r.html) if r.source == "template" else [],

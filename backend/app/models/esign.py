@@ -34,6 +34,7 @@ class SignTemplate(Base):
     html       = Column(Text, nullable=False)
     version    = Column(Integer, nullable=False, default=1)
     starter    = Column(String(40), nullable=True)                 # copied from a starter template
+    signer_fields = Column(JSON, nullable=True)                    # Phase 5: [{key, label, kind, required}] the signer fills
     is_active  = Column(Boolean, nullable=False, default=True)
     created_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
@@ -75,6 +76,8 @@ class SignRequest(Base):
     completed_at    = Column(DateTime, nullable=True)
     cancelled_at    = Column(DateTime, nullable=True)
     cancel_reason   = Column(String(300), nullable=True)
+    restricted      = Column(Boolean, nullable=False, default=False)  # Phase 5: a joiner's restricted form
+    signer_fields   = Column(JSON, nullable=True)                     # Phase 5: the template's, as sent
 
     signers = relationship("SignSigner", back_populates="request", order_by="SignSigner.position",
                            cascade="all, delete-orphan")
@@ -114,6 +117,7 @@ class SignSigner(Base):
     decline_reason = Column(String(500), nullable=True)
     notified_at   = Column(DateTime, nullable=True)
     reminded_at   = Column(DateTime, nullable=True)
+    answers       = Column(JSON, nullable=True)                               # Phase 5: what the signer filled in
 
     request   = relationship("SignRequest", back_populates="signers")
     employee  = relationship("Employee", foreign_keys=[employee_id])

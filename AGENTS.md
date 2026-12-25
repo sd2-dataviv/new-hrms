@@ -145,6 +145,36 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   - Exits → Alerts: absent > 3 working days with no leave, retirement in 90 days (age 60 by default; Exit Settings).
   - Letters: acknowledgement on approving a resignation, final payments letter on approving the F&F; Exit Meeting
     with Send Invite (.ics e-mail; in the calendar feed).
+- **Phase 5 Onboarding hand-offs (branch `feat/onboarding-handoffs`; roadmap section given at merge).**
+  - Payroll → New Hires (pay HR). Off for every company until turned on under "Check New Hires For" (it needs two
+    pay HR people). Then hire, Add Employee and import open a check: pay is computed but held (bank, cash and WPS
+    files, payouts, off-cycle, claims, advances) until another pay HR person approves. Whoever verified the joiner's
+    bank or IDs, hired or added them gets 403; a custom role needs Payroll: Change and the Approve switch. Return
+    with a reason asks the employee to check My Profile; Send to Payroll Again. The profile shows the state.
+  - Restricted documents: HR without "See restricted documents" (assistant, payroll, auditor, a custom role without
+    the new switch) sees "Restricted" with no number, file, edit or delete; opening the file by its address gives 404
+    and the audit line `restricted_document_blocked`. Mark Restricted on the profile's ID documents and Check Documents.
+  - Documents a joiner owes: Journeys → Templates → an onboarding template → Documents the Joiner Sends (due days
+    from joining, restricted, a form to sign, grades). The join link lists them with due dates; an overdue required
+    one stops Ready to Join until it is sent or HR presses Waive (joiner page → Documents Owed). After Day 1 they are
+    sent from My Documents → Documents to Send. Reminders every 3 days. With no set, the country list stays.
+  - Forms: Agreements → Templates → Filled by the Signer; such a template in a set is sent to the joiner, who fills
+    it in and signs from the link ("Signed"), open until the item's due day (it moves with the joining day); filed
+    in their vault at hire.
+  - Grades: Joiner form → Grade (from the vacancy at selection); steps with Only For Grades; a grade change adds or
+    skips steps; the hire copies the grade.
+  - Owners: Facilities, Payroll, Outside vendor (a name and an e-mail). Within the hour (or Journeys → Run Reminders
+    Now) the vendor gets an e-mail with a `/task/<token>` link: Mark Done with a note; Send Link Again stops the old
+    link. On 5215 the test provider only logs the e-mail: take the link from Messaging → log.
+  - HelpDesk step (onboarding only): within the hour an IT ticket opens for the joiner (from their manager);
+    solving it ticks the step; the ticket shows For Joiner; a moved joining day adds a note; dropping the joiner
+    closes it.
+  - Orientation meetings (time, place, host): the joiner sees Your Meetings and, before Day 1, Your First Days on the
+    join link; the host marks Attended / Not Attended or Move (an attended one is reopened first); a moved meeting
+    keeps its new day when the joining day moves; both have it in their calendar feed.
+  - The joiner's own journey shows only their steps and meetings (internal steps hidden: expected).
+  - Joiner page → Send Welcome Notice (Ready to Join or hired): feed and e-mail, once; no Day-1 site welcome after it.
+  - Browser spec: `frontend/e2e/onboarding_handoffs_p5.spec.js` (these flows on desktop and phone, axe on four pages).
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

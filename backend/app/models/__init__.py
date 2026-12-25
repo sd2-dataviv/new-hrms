@@ -7,9 +7,9 @@ from app.models.integrations import ApiKey, ChatChannel, Connector, ConnectorRun
 from app.core.idempotency import IdempotencyRecord
 from app.models.custom_field import CustomField
 from app.models.workflow import ApprovalDelegation, ApprovalReminder, AutomationRule, AutomationRun
-from app.models.journey import Journey, JourneyOwner, JourneyStep, JourneyTask, JourneyTemplate
+from app.models.journey import Journey, JourneyOwner, JourneyStep, JourneyTask, JourneyTemplate, TaskLink
 from app.models.candidate import Candidate, CandidateLink, Offer
-from app.models.preboarding import CandidateFile, Preboarding
+from app.models.preboarding import CandidateFile, JoinerDocument, Preboarding
 from app.models.signatory import AuthorisedSignatory
 from app.models.exit import ExitAlert, ExitCase
 from app.models.expense import ExpenseClaim, ExpenseLine, TravelRequest
@@ -21,6 +21,7 @@ from app.models.performance import CalibrationChange, PeerRequest, Pip, ReviewCy
 from app.models.job import JobChange, PayGrade, PayRevision, PayRevisionLine   # Phase 15 D
 from app.models.salary import EmployeeStructure, SalaryStructure                # Roadmap 26 D
 from app.models.pay_inputs import PayDayAdjustment, PayInput, SalaryHold        # Roadmap 26 G, F
+from app.models.payroll_check import PayrollCheck   # Phase 5 (ONB-06)
 from app.models.payout import BankFileLayout, CompanyBankAccount, PayoutBatch, PayoutLine   # Roadmap 26 A
 from app.models.dues import StatutoryChallan, StatutoryDue, TdsCertificate       # Roadmap 26 B, C
 from app.models.payee import LowerDeductionCertificate, Payee, PayeeBill, TdsRate   # Roadmap 28 H
@@ -135,6 +136,8 @@ __all__ = [
     "CandidateLink",
     "Preboarding",
     "CandidateFile",
+    "JoinerDocument",
+    "TaskLink",
     "ExitCase",
     "ExitAlert",
     "ExpenseClaim",
@@ -154,7 +157,7 @@ __all__ = [
     "ProfileChangeRequest",
     "ReviewTemplate", "ReviewCycle", "ReviewForm", "PeerRequest", "CalibrationChange", "Pip",
     "JobTemplate", "Requisition", "Vacancy", "Applicant", "ApplicantFile", "Application", "RecruitMessage", "MeeraSession", "RecruitLink", "InterviewSlot", "Interview", "Scorecard", "WalkInDrive", "DriveToken", "ChannelAccount", "ChannelPost", "Referral", "InboundMail",
-    "PayGrade", "JobChange", "PayRevision", "PayRevisionLine", "SalaryStructure", "EmployeeStructure", "PayInput", "PayDayAdjustment", "SalaryHold", "BankFileLayout", "CompanyBankAccount", "PayoutBatch", "PayoutLine", "StatutoryDue", "StatutoryChallan", "TdsCertificate", "Payee", "PayeeBill", "TdsRate", "LowerDeductionCertificate", "SalaryAdvance", "BenefitPlan", "Dependant", "BenefitEnrolment", "BenefitChange", "BenefitEndorsement", "BenefitCard", "CompanySeal", "CalendarFeed", "YtdFigure",
+    "PayGrade", "JobChange", "PayRevision", "PayRevisionLine", "SalaryStructure", "EmployeeStructure", "PayInput", "PayDayAdjustment", "SalaryHold", "PayrollCheck", "BankFileLayout", "CompanyBankAccount", "PayoutBatch", "PayoutLine", "StatutoryDue", "StatutoryChallan", "TdsCertificate", "Payee", "PayeeBill", "TdsRate", "LowerDeductionCertificate", "SalaryAdvance", "BenefitPlan", "Dependant", "BenefitEnrolment", "BenefitChange", "BenefitEndorsement", "BenefitCard", "CompanySeal", "CalendarFeed", "YtdFigure",
     "Survey", "SurveyQuestion", "SurveyInvite", "SurveyResponse", "SurveyAnswer",
     "FeedPost", "FeedReaction", "FeedComment", "PostRead", "Award", "AwardNomination",
     "SsoProvider", "SsoLoginState", "SsoIdentity", "ScimLink",

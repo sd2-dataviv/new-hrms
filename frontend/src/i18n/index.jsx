@@ -29,7 +29,7 @@ export function loadLang(code) {
 }
 // A candidate's own pages (offer / pre-boarding links) keep their language apart from the HR
 // app's, so a candidate's choice on a shared computer never switches an HR tab (and back)
-const isPublicPage = () => typeof window !== 'undefined' && /^\/(offer|join|sign|careers|interview|hiring\/agency)\//.test(window.location.pathname)
+const isPublicPage = () => typeof window !== 'undefined' && /^\/(offer|join|sign|task|careers|interview|hiring\/agency)\//.test(window.location.pathname)
 const KEY = isPublicPage() ? 'link-lang' : 'lang'
 
 function initial() {

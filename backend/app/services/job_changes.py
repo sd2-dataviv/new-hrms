@@ -437,6 +437,11 @@ def apply(db: Session, jc: JobChange, by_id: int | None, request=None) -> JobCha
         items = compute_arrears(db, jc, emp, before)
         jc.arrears = items or None
         jc.arrears_total = round(sum(i["amount"] for i in items), 3) if items else None
+    if "grade_id" in (jc.after or {}) and not _same(before.get("grade_id"), (jc.after or {}).get("grade_id")):
+        from app.models.journey import Journey
+        from app.services import journeys                       # Phase 5: steps by grade follow during onboarding
+        for j in db.query(Journey).filter(Journey.employee_id == emp.id, Journey.status == "active"):
+            journeys.refit(db, j, by=by_id)
     db.commit()
     from app.services.audit_service import log_action
     log_action(db, "job_change_applied", by_id, {"employee_id": emp.id, "kind": jc.kind, "job_change_id": jc.id,

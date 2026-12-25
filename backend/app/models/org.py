@@ -297,6 +297,7 @@ class EmployeeIdDocument(Base):
     file_size       = Column(Integer, nullable=True)
     superseded      = Column(Boolean, nullable=False, default=False)          # a newer one of the kind replaced it
     shared_with     = Column(JSON, nullable=True)                              # manager ids HR shared it with
+    restricted      = Column(Boolean, nullable=False, default=False)          # Phase 5: only HR who see restricted ones
 
 
 class MinimumWage(Base):

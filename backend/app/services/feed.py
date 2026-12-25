@@ -294,8 +294,10 @@ def _whatsapp(db: Session, emp: Employee, text: str) -> bool:
         return False
 
 
-def announce(db: Session, hr: Employee, data: dict, image: tuple[str, bytes] | None = None, request=None) -> dict:
-    """HR's announcement: the post, an in-app notification to everyone it reaches, WhatsApp only when ticked."""
+def announce(db: Session, hr: Employee, data: dict, image: tuple[str, bytes] | None = None, request=None,
+             dedupe_key: str | None = None, subject_id: int | None = None) -> dict:
+    """HR's announcement: the post, an in-app notification to everyone it reaches, WhatsApp only when ticked,
+    an e-mail copy when ticked (Phase 5, sent after the answer)."""
     if not is_hr(hr):
         raise HTTPException(403, "Only HR posts announcements")
     title = (str(data.get("title") or "").strip() or None)
@@ -306,7 +308,7 @@ def announce(db: Session, hr: Employee, data: dict, image: tuple[str, bytes] | N
     stored = _store_image(image[0], image[1]) if image and image[1] else None
     send_whatsapp = bool(data.get("whatsapp"))
     p = create_post(db, hr, "announcement", text, audience, pinned=bool(data.get("pinned")), title=title,
-                    image=stored, whatsapp=send_whatsapp, commit=False)
+                    image=stored, whatsapp=send_whatsapp, dedupe_key=dedupe_key, subject_id=subject_id, commit=False)
     ctx = People(db)
     people = [e for e in audience_members(db, audience, ctx) if e.id != hr.id]
     _tell(db, [e.id for e in people], f"Announcement: {title}" if title else "New announcement", text[:140],
@@ -318,10 +320,56 @@ def announce(db: Session, hr: Employee, data: dict, image: tuple[str, bytes] | N
         msg = f"{title + ': ' if title else ''}{text[:500]}" + (" (more in the HR app)" if len(text) > 500 else "")
         for e in people:
             sent += 1 if _whatsapp(db, e, msg) else 0
+    emailed = 0
+    if data.get("email"):
+        from html import escape
+
+        from app.services import central_settings, messaging
+        addresses = messaging.mail_addresses(people)
+        if addresses and central_settings.email_ready(db):
+            messaging.email_many_later(addresses, title or "Announcement",
+                                       (f"<h3>{escape(title)}</h3>" if title else "") + f"<p>{escape(text)}</p>")
+            emailed = len(addresses)
     _audit(db, "feed_announcement_posted", hr.id, {"post_id": p.id, "audience": audience, "pinned": p.pinned,
                                                    "whatsapp": send_whatsapp, "reached": len(people),
-                                                   "whatsapp_sent": sent}, "feed_post", p.id, request)
-    return {"post": p, "reached": len(people), "whatsapp_sent": sent}
+                                                   "whatsapp_sent": sent, "emailed": emailed}, "feed_post", p.id,
+           request)
+    return {"post": p, "reached": len(people), "whatsapp_sent": sent, "emailed": emailed}
+
+
+# ─────────────────────────────────────────────────────────────── Phase 5: a joiner's welcome notice
+
+def _notice_key(candidate_id: int) -> str:
+    return f"welcome_notice:{candidate_id}"
+
+
+def welcome_draft(db: Session, c) -> dict:
+    """The notice HR edits before sending: who joins, as what, where and when, to the joiner's company."""
+    from app.services import candidates
+    ent = candidates.entity_of(db, c)
+    bits = [f"as {c.designation}" if c.designation else "", f"in {c.department}" if c.department else "",
+            f"at {c.location.name}" if c.location is not None else ""]
+    job = " ".join(b for b in bits if b)
+    when = f"on {c.joining_date:%d %b %Y}" if c.joining_date else ""
+    return {"title": f"Welcome {c.name}", "text": f"Please welcome {c.name}, who joins us {job} {when}.".replace("  ", " ")
+            .replace(" .", "."), "audience": {"entity_ids": [ent.id]} if ent is not None else None,
+            "sent": db.query(FeedPost.id).filter(FeedPost.dedupe_key == _notice_key(c.id)).first() is not None}
+
+
+def welcome_notice(db: Session, hr: Employee, c, data: dict, request=None) -> dict:
+    """Once per joiner, from Ready to Join on: the feed (with an in-app notice), e-mail and WhatsApp when ticked."""
+    if c.status not in ("ready", "hired"):
+        raise HTTPException(409, f"{c.name} is {c.status}: the welcome notice goes once they are ready to join")
+    draft = welcome_draft(db, c)
+    if draft.pop("sent"):
+        raise HTTPException(409, "The welcome notice was sent already")
+    d = {**draft, **{k: v for k, v in (data or {}).items() if k in ("title", "text", "audience", "email", "whatsapp")
+                     and v not in (None, "")}}
+    out = announce(db, hr, d, request=request, dedupe_key=_notice_key(c.id), subject_id=c.employee_id)
+    _audit(db, "welcome_notice_sent", hr.id, {"candidate_id": c.id, "post_id": out["post"].id,
+                                              "reached": out["reached"], "emailed": out["emailed"]},
+           "candidate", c.id, request)
+    return out
 
 
 def get_post(db: Session, user: Employee, pid: int, ctx: People | None = None) -> FeedPost:
@@ -725,6 +773,12 @@ def _celebration_audience(ctx: People, e: Employee) -> dict | None:
     return _norm_audience({"location_ids": [site] if site else [], "department_ids": [e.department_id] if e.department_id else []})
 
 
+def _noticed(db: Session, e: Employee) -> bool:
+    from app.models.candidate import Candidate
+    ids = [c for (c,) in db.query(Candidate.id).execution_options(skip_scope=True).filter(Candidate.employee_id == e.id)]
+    return bool(ids) and db.query(FeedPost.id).filter(FeedPost.dedupe_key.in_([_notice_key(i) for i in ids])).first() is not None
+
+
 def _post_once(db: Session, kind: str, e: Employee, day: date, text: str, ctx: People, ref: dict | None = None) -> FeedPost | None:
     key = f"{kind}:{e.id}:{day.isoformat()}"
     if db.query(FeedPost.id).filter(FeedPost.dedupe_key == key).first():
@@ -777,7 +831,7 @@ def run_daily(db: Session, today: date | None = None) -> dict:
                 out["anniversaries"] += 1
                 _tell(db, [e.id], f"Happy work anniversary, {first}!", f"{_year_word(years)} with us today. Thank you!",
                       f"/feed?post={p.id}")
-        if jd and jd == day:
+        if jd and jd == day and not _noticed(db, e):           # Phase 5: HR's welcome notice went already
             site = ctx.site(e)
             bits = [f"as {e.designation}" if e.designation else "", f"in {e.department}" if e.department else "",
                     f"at {ctx.loc_name.get(site)}" if site and ctx.loc_name.get(site) else ""]

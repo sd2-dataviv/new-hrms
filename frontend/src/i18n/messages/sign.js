@@ -77,6 +77,11 @@ export default {
     'sign.errSign': 'Could not sign.',
     'sign.errDecline': 'Could not decline.',
     'sign.errDownload': 'Could not download the signed copy.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'Fill In the Form',
+    'sign.qHelp': 'Your answers go into the document. Answer the questions, then sign below.',
+    'sign.qOptional': '(optional)',
+    'sign.qRequired': 'Please answer this question.',
   },
   hi: {
     'sign.title': 'साइन करने के लिए दस्तावेज़',
@@ -155,6 +160,11 @@ export default {
     'sign.errSign': 'साइन नहीं हो सका।',
     'sign.errDecline': 'मना नहीं किया जा सका।',
     'sign.errDownload': 'साइन की हुई कॉपी डाउनलोड नहीं हो सकी।',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'फ़ॉर्म भरें',
+    'sign.qHelp': 'आपके जवाब दस्तावेज़ में लिखे जाएँगे। सवालों के जवाब दें, फिर नीचे साइन करें।',
+    'sign.qOptional': '(ज़रूरी नहीं)',
+    'sign.qRequired': 'कृपया इस सवाल का जवाब दें।',
   },
   ar: {
     'sign.title': 'مستند للتوقيع',
@@ -233,6 +243,11 @@ export default {
     'sign.errSign': 'تعذّر التوقيع.',
     'sign.errDecline': 'تعذّر الرفض.',
     'sign.errDownload': 'تعذّر تنزيل النسخة الموقّعة.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'املأ النموذج',
+    'sign.qHelp': 'تُكتب إجاباتك في المستند. أجب عن الأسئلة، ثم وقّع في الأسفل.',
+    'sign.qOptional': '(اختياري)',
+    'sign.qRequired': 'يرجى الإجابة عن هذا السؤال.',
   },
   mr: {
     'sign.title': 'सही करायचे कागदपत्र',
@@ -311,6 +326,11 @@ export default {
     'sign.errSign': 'सही करता आली नाही.',
     'sign.errDecline': 'नकार देता आला नाही.',
     'sign.errDownload': 'सही केलेली प्रत डाउनलोड करता आली नाही.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'फॉर्म भरा',
+    'sign.qHelp': 'तुमची उत्तरे कागदपत्रात लिहिली जातील. प्रश्नांची उत्तरे द्या, मग खाली सही करा.',
+    'sign.qOptional': '(ऐच्छिक)',
+    'sign.qRequired': 'कृपया या प्रश्नाचे उत्तर द्या.',
   },
   ta: {
     'sign.title': 'கையொப்பமிட வேண்டிய ஆவணம்',
@@ -389,6 +409,11 @@ export default {
     'sign.errSign': 'கையொப்பமிட முடியவில்லை.',
     'sign.errDecline': 'மறுக்க முடியவில்லை.',
     'sign.errDownload': 'கையொப்பமிட்ட நகலைப் பதிவிறக்க முடியவில்லை.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'படிவத்தை நிரப்பவும்',
+    'sign.qHelp': 'உங்கள் பதில்கள் ஆவணத்தில் சேர்க்கப்படும். கேள்விகளுக்குப் பதில் அளித்து, கீழே கையொப்பமிடவும்.',
+    'sign.qOptional': '(விருப்பத்தேர்வு)',
+    'sign.qRequired': 'இந்தக் கேள்விக்குப் பதில் அளிக்கவும்.',
   },
   te: {
     'sign.title': 'సంతకం చేయాల్సిన డాక్యుమెంట్',
@@ -467,6 +492,11 @@ export default {
     'sign.errSign': 'సంతకం చేయలేకపోయాం.',
     'sign.errDecline': 'నిరాకరించలేకపోయాం.',
     'sign.errDownload': 'సంతకం చేసిన కాపీ డౌన్‌లోడ్ చేయలేకపోయాం.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'ఫారం నింపండి',
+    'sign.qHelp': 'మీ సమాధానాలు డాక్యుమెంట్‌లో చేరుతాయి. ప్రశ్నలకు సమాధానం ఇచ్చి, కింద సంతకం చేయండి.',
+    'sign.qOptional': '(ఐచ్ఛికం)',
+    'sign.qRequired': 'దయచేసి ఈ ప్రశ్నకు సమాధానం ఇవ్వండి.',
   },
   kn: {
     'sign.title': 'ಸಹಿ ಮಾಡಬೇಕಾದ ದಾಖಲೆ',
@@ -545,6 +575,11 @@ export default {
     'sign.errSign': 'ಸಹಿ ಮಾಡಲು ಆಗಲಿಲ್ಲ.',
     'sign.errDecline': 'ನಿರಾಕರಿಸಲು ಆಗಲಿಲ್ಲ.',
     'sign.errDownload': 'ಸಹಿ ಮಾಡಿದ ಪ್ರತಿ ಡೌನ್‌ಲೋಡ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'ಫಾರ್ಮ್ ಭರ್ತಿ ಮಾಡಿ',
+    'sign.qHelp': 'ನಿಮ್ಮ ಉತ್ತರಗಳು ದಾಖಲೆಯಲ್ಲಿ ಸೇರುತ್ತವೆ. ಪ್ರಶ್ನೆಗಳಿಗೆ ಉತ್ತರಿಸಿ, ನಂತರ ಕೆಳಗೆ ಸಹಿ ಮಾಡಿ.',
+    'sign.qOptional': '(ಐಚ್ಛಿಕ)',
+    'sign.qRequired': 'ದಯವಿಟ್ಟು ಈ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರಿಸಿ.',
   },
   bn: {
     'sign.title': 'সই করার ডকুমেন্ট',
@@ -623,6 +658,11 @@ export default {
     'sign.errSign': 'সই করা যায়নি।',
     'sign.errDecline': 'প্রত্যাখ্যান করা যায়নি।',
     'sign.errDownload': 'সই করা কপি ডাউনলোড করা যায়নি।',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'ফর্মটা পূরণ করুন',
+    'sign.qHelp': 'আপনার উত্তরগুলো ডকুমেন্টে লেখা হবে। প্রশ্নগুলোর উত্তর দিন, তারপর নিচে সই করুন।',
+    'sign.qOptional': '(ঐচ্ছিক)',
+    'sign.qRequired': 'এই প্রশ্নের উত্তর দিন।',
   },
   ml: {
     'sign.title': 'ഒപ്പിടാനുള്ള ഡോക്യുമെന്റ്',
@@ -701,6 +741,11 @@ export default {
     'sign.errSign': 'ഒപ്പിടാനായില്ല.',
     'sign.errDecline': 'നിരസിക്കാനായില്ല.',
     'sign.errDownload': 'ഒപ്പിട്ട കോപ്പി ഡൗൺലോഡ് ചെയ്യാനായില്ല.',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'ഫോം പൂരിപ്പിക്കുക',
+    'sign.qHelp': 'നിങ്ങളുടെ ഉത്തരങ്ങൾ ഡോക്യുമെന്റിൽ ചേർക്കും. ചോദ്യങ്ങൾക്ക് ഉത്തരം നൽകി താഴെ ഒപ്പിടൂ.',
+    'sign.qOptional': '(ഐച്ഛികം)',
+    'sign.qRequired': 'ദയവായി ഈ ചോദ്യത്തിന് ഉത്തരം നൽകൂ.',
   },
   ur: {
     'sign.title': 'دستخط کے لیے دستاویز',
@@ -779,5 +824,10 @@ export default {
     'sign.errSign': 'دستخط نہیں ہو سکے۔',
     'sign.errDecline': 'انکار نہیں ہو سکا۔',
     'sign.errDownload': 'دستخط شدہ کاپی ڈاؤن لوڈ نہیں ہو سکی۔',
+    // Phase 5: the questions the signer answers before signing
+    'sign.qTitle': 'فارم بھریں',
+    'sign.qHelp': 'آپ کے جوابات دستاویز میں لکھے جائیں گے۔ سوالوں کے جواب دیں، پھر نیچے دستخط کریں۔',
+    'sign.qOptional': '(اختیاری)',
+    'sign.qRequired': 'براہ کرم اس سوال کا جواب دیں۔',
   },
 }

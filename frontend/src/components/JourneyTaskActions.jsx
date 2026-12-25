@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check, Loader2, SkipForward, RotateCcw, UserCog, Download, ExternalLink, HardHat, Laptop, MessageCircle,
-  Webhook, ShieldCheck, FileText, AlertTriangle, Paperclip, Play,
+  Webhook, ShieldCheck, FileText, AlertTriangle, Paperclip, Play, X, CalendarClock, Send,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -14,20 +14,28 @@ import { CustomFieldInputs, useCustomFields } from './CustomFields'
 import LoadError from './LoadError'
 import { timeAgo } from '../pages/Inbox'
 import {
-  FieldError, errProps, usePeople, personText, letterLabel, downloadTaskFile, safeUrl, fmtWhen,
+  FieldError, errProps, usePeople, personText, letterLabel, downloadTaskFile, safeUrl, fmtWhen, fmtDay, todayIso,
 } from './journeyCommon'
 import { assetMetaQuery } from './assetCommon'
 import { plural } from '../services/plural'
 
 /* Phase 11 A: what someone can do with one journey task, by its type, and what it left
  * behind once done. The server checks every rule again (who may act, required fields,
- * "only HR can skip a required step"); this only helps people get it right first time. */
+ * "only HR can skip a required step"); this only helps people get it right first time.
+ * Phase 5: a meeting is marked Attended / Not Attended or moved; a HelpDesk step closes with its ticket;
+ * HR sends an outside vendor's link again. */
 
 const FILE_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
 const MAX_FILE = 10 * 1024 * 1024
 const DONE_LABEL = {
   checklist: 'Mark Done', acknowledge: 'I Accept', issue_ppe: 'Issue PPE', issue_asset: 'Issue', upload: 'Mark Done',
   form: 'Save and Mark Done', letter: 'Mark Done', webhook: 'Run Now', whatsapp: 'Run Now', assign_course: 'Run Now',
+  meeting: 'Attended',
+}
+const SENT_TEXT = {
+  sent: 'A new link was e-mailed to the vendor. The earlier link no longer works.',
+  test: 'A new link was made (test mode: no real e-mail goes out). The earlier link no longer works.',
+  failed: 'The e-mail could not be sent. Check the contact\'s e-mail address and the e-mail settings.',
 }
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there'
 
@@ -58,14 +66,18 @@ function formValues(fields, values) {
   return out
 }
 
-export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyKind }) {
+export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyKind, journeyStatus }) {
   const t = task
   const id = t.id
   const { user } = useAuth()
   const refresh = useTaskRefresh()
   const isOpen = t.status === 'open' || t.status === 'blocked'
+  const isMeeting = t.type === 'meeting'
+  const isTicket = t.type === 'helpdesk'                // done by itself when its ticket is solved
   const items = t.config?.items || []
-  const [panel, setPanel] = useState(null)              // 'skip' | 'assign'
+  const [panel, setPanel] = useState(null)              // 'skip' | 'assign' | 'move'
+  const [moveDay, setMoveDay] = useState('')
+  const [sentText, setSentText] = useState('')
   const [note, setNote] = useState('')
   const [skipNote, setSkipNote] = useState('')
   const [assignee, setAssignee] = useState('')
@@ -127,8 +139,9 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
 
   const done = useMutation({
     mutationFn: (body) => api.post(`/api/journeys/tasks/${id}/done`, body).then((r) => r.data),
-    onSuccess: () => {
-      toast.success(`Done: ${t.title}`); clear(); setNote(''); setCharge(''); setChargeLabel(''); refresh()
+    onSuccess: (_, body) => {
+      toast.success(isMeeting ? `${body?.values?.attended ? 'Attended' : 'Not Attended'}: ${t.title}` : `Done: ${t.title}`)
+      clear(); setNote(''); setCharge(''); setChargeLabel(''); refresh()
       if (t.type === 'issue_asset') { setAssetId(''); for (const key of [['assets'], ['asset'], ['my-assets'], ['employee-assets']]) qc.invalidateQueries({ queryKey: key }) }
     },
     onError: fail('Could not mark this task done', ['note', 'values.asset_tag', 'values.asset_id', 'values.document_id', 'values.charge', 'values.charge_label']),
@@ -165,7 +178,25 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
     onError: fail('The retry did not work'),
   })
   const canRetry = isHR && isOpen && t.config?.followup && t.config?.action === 'retry_face'
+  // Phase 5: a meeting to another day (it opens again if it was marked)
+  const move = useMutation({
+    mutationFn: (day) => api.post(`/api/journeys/tasks/${id}/move`, { due_date: day }).then((r) => r.data),
+    onSuccess: (r, day) => { toast.success(`Moved to ${fmtDay(r?.due_date || day)}: ${t.title}`); clear(); setPanel(null); setMoveDay(''); refresh() },
+    onError: fail('Could not move the meeting', ['due_date']),
+  })
+  // Phase 5: an outside vendor's link again (HR); the earlier one stops
+  const vendorLink = useMutation({
+    mutationFn: () => api.post(`/api/journeys/tasks/${id}/vendor-link`).then((r) => r.data),
+    onSuccess: (r) => {
+      const text = SENT_TEXT[r?.sent] || SENT_TEXT.failed
+      clear()
+      setSentText(text)
+      if (r?.sent === 'failed') toast.error(text); else toast.success(text)
+    },
+    onError: fail('Could not send the link'),
+  })
   const busy = done.isPending || skip.isPending || reopen.isPending || reassign.isPending || upload.isPending || retry.isPending
+    || move.isPending || vendorLink.isPending
 
   const pick = (f) => {
     if (!f) return
@@ -184,8 +215,10 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
     upload.mutate(f)
   }
 
+  const markMeeting = (attended) => { clear(); done.mutate({ note: note.trim() || null, values: { attended } }) }
   const submitDone = (e) => {
     e.preventDefault()
+    if (isMeeting) { markMeeting(true); return }
     const errs = {}
     let vals = {}
     if (t.type === 'issue_asset') {
@@ -231,19 +264,55 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
     clear()
     reassign.mutate(Number(assignee))
   }
+  const submitMove = (e) => {
+    e.preventDefault()
+    if (!moveDay) { setErrors({ due_date: 'Pick the new day.' }); focusFirstError(); return }
+    if (moveDay < todayIso()) { setErrors({ due_date: 'Today or a later day.' }); focusFirstError(); return }
+    clear()
+    move.mutate(moveDay)
+  }
 
-  if (!journeyActive) return null
+  // A meeting moves while its journey runs, or after it finished (it opens again): the host or HR
+  const canMove = isMeeting && (journeyActive || journeyStatus === 'completed')
+    && (t.status === 'open' || (t.status === 'done' && t.evidence?.attended === false))   // an attended one is reopened first
+    && (isHR || canAct || (!!user && t.assignee?.id === user.id))
+  if (!journeyActive && !canMove) return null
   const canSkip = mayDo && (!t.required || isHR)
-  const hrReopen = isHR && (t.status === 'done' || t.status === 'skipped')
-  const hrAssign = isHR && isOpen
-  if (!mayDo && !hrReopen && !hrAssign) return null
+  const hrReopen = journeyActive && isHR && (t.status === 'done' || t.status === 'skipped')
+  const hrAssign = journeyActive && isHR && isOpen
+  const canSend = mayDo && isHR && t.owner === 'vendor'
+  const showForm = mayDo && !isTicket
+  if (!mayDo && !hrReopen && !hrAssign && !canMove) return null
   const doneLabel = DONE_LABEL[t.type] || 'Mark Done'
   const skipErr = errors.skip || (panel === 'skip' ? errors.note : '')
   const noteErr = panel === 'skip' ? '' : errors.note
+  const toggle = (p) => { clear(); setPanel((x) => (x === p ? null : p)) }
+
+  const skipBtn = canSkip && (
+    <button type="button" className="btn-secondary min-h-11 sm:min-h-0" aria-expanded={panel === 'skip'} disabled={busy}
+      aria-label={`Skip ${t.title}`} onClick={() => toggle('skip')}>
+      <SkipForward size={15} /> Skip
+    </button>
+  )
+  const assignBtn = hrAssign && (
+    <button type="button" className="btn-secondary min-h-11 sm:min-h-0" aria-expanded={panel === 'assign'} disabled={busy}
+      aria-label={`Reassign ${t.title}`} onClick={() => toggle('assign')}>
+      <UserCog size={15} /> Reassign
+    </button>
+  )
+  const moveBtn = canMove && (
+    <button type="button" className="btn-secondary min-h-11 sm:min-h-0" aria-expanded={panel === 'move'} disabled={busy} data-testid={`jt-move-${id}`}
+      aria-label={`Move ${t.title} to another day`} onClick={() => { setMoveDay(t.due_date >= todayIso() ? t.due_date : todayIso()); toggle('move') }}>
+      <CalendarClock size={15} /> Move
+    </button>
+  )
 
   return (
     <div className="mt-3 space-y-3" data-testid={`jt-actions-${id}`}>
-      {mayDo && (
+      {mayDo && isTicket && (
+        <p className="text-xs text-slate-500" data-testid={`jt-ticket-hint-${id}`}>Done by itself when IT solves the ticket.</p>
+      )}
+      {showForm && (
         <form onSubmit={submitDone} className="space-y-3" noValidate data-testid={`jt-form-${id}`}>
           {t.type === 'acknowledge' && (
             <div className="space-y-2">
@@ -393,46 +462,48 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
           <div>
             <label htmlFor={`jt-note-${id}`} className="label">Note <span className="font-normal text-slate-400">(optional)</span></label>
             <input id={`jt-note-${id}`} className="input min-h-11 sm:min-h-0" maxLength={1000} value={note} onChange={(e) => { setNote(e.target.value); setErrors((er) => ({ ...er, note: undefined })) }}
-              placeholder={t.type === 'checklist' ? 'e.g. Card number 1042' : ''} {...errProps(`jt-note-${id}`, noteErr)} />
+              placeholder={t.type === 'checklist' ? 'e.g. Card number 1042' : isMeeting ? 'e.g. Came 10 minutes late' : ''} {...errProps(`jt-note-${id}`, noteErr)} />
             <FieldError id={`jt-note-${id}-error`} text={noteErr} />
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="btn-primary min-h-11 sm:min-h-0" data-testid={`jt-done-${id}`}
+            <button type="submit" className="btn-primary min-h-11 sm:min-h-0" data-testid={isMeeting ? `jt-attended-${id}` : `jt-done-${id}`}
               disabled={busy || onlyPerson || (t.type === 'upload' && !file)} aria-label={`${doneLabel} ${t.title}`}>
-              {done.isPending ? <Loader2 size={15} className="animate-spin" /> : t.type === 'webhook' || t.type === 'whatsapp' || t.type === 'assign_course' ? <Play size={15} /> : <Check size={15} />}
+              {done.isPending && (!isMeeting || done.variables?.values?.attended) ? <Loader2 size={15} className="animate-spin" />
+                : t.type === 'webhook' || t.type === 'whatsapp' || t.type === 'assign_course' ? <Play size={15} /> : <Check size={15} />}
               {doneLabel}
             </button>
+            {isMeeting && (
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={busy} data-testid={`jt-missed-${id}`}
+                aria-label={`Not Attended ${t.title}`} onClick={() => markMeeting(false)}>
+                {done.isPending && done.variables?.values?.attended === false ? <Loader2 size={15} className="animate-spin" /> : <X size={15} />} Not Attended
+              </button>
+            )}
+            {moveBtn}
             {canRetry && (
               <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={busy} data-testid={`jt-retry-${id}`}
                 aria-label={`Retry ${t.title}`} onClick={() => { clear(); retry.mutate() }}>
                 {retry.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} Retry Now
               </button>
             )}
-            {canSkip && (
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" aria-expanded={panel === 'skip'} disabled={busy}
-                aria-label={`Skip ${t.title}`} onClick={() => { clear(); setPanel((p) => (p === 'skip' ? null : 'skip')) }}>
-                <SkipForward size={15} /> Skip
+            {canSend && (
+              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={busy} data-testid={`jt-vendor-send-${id}`}
+                aria-label={`Send the link again for ${t.title}`} onClick={() => { clear(); setSentText(''); vendorLink.mutate() }}>
+                {vendorLink.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Send Link Again
               </button>
             )}
-            {hrAssign && (
-              <button type="button" className="btn-secondary min-h-11 sm:min-h-0" aria-expanded={panel === 'assign'} disabled={busy}
-                aria-label={`Reassign ${t.title}`} onClick={() => { clear(); setPanel((p) => (p === 'assign' ? null : 'assign')) }}>
-                <UserCog size={15} /> Reassign
-              </button>
-            )}
+            {skipBtn}
+            {assignBtn}
           </div>
+          {sentText && <p className="text-xs text-slate-600" role="status" data-testid={`jt-vendor-sent-${id}`}>{sentText}</p>}
         </form>
       )}
 
-      {!mayDo && (hrAssign || hrReopen) && (
+      {!showForm && (skipBtn || assignBtn || hrReopen || moveBtn) && (
         <div className="flex flex-wrap gap-2">
-          {hrAssign && (
-            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" aria-expanded={panel === 'assign'} disabled={busy}
-              aria-label={`Reassign ${t.title}`} onClick={() => { clear(); setPanel((p) => (p === 'assign' ? null : 'assign')) }}>
-              <UserCog size={15} /> Reassign
-            </button>
-          )}
+          {moveBtn}
+          {skipBtn}
+          {assignBtn}
           {hrReopen && (
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={busy} data-testid={`jt-reopen-${id}`}
               aria-label={`Reopen ${t.title}`} onClick={() => reopen.mutate()}>
@@ -456,6 +527,25 @@ export function TaskActions({ task, isHR, canAct, journeyActive = true, journeyK
             <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setPanel(null)}>Cancel</button>
             <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} aria-label={`Confirm skip ${t.title}`}>
               {skip.isPending ? <Loader2 size={15} className="animate-spin" /> : <SkipForward size={15} />} Skip Step
+            </button>
+          </div>
+        </form>
+      )}
+
+      {panel === 'move' && canMove && (
+        <form onSubmit={submitMove} className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" noValidate data-testid={`jt-move-form-${id}`}>
+          <label htmlFor={`jt-move-day-${id}`} className="label label-req">New Day</label>
+          <input id={`jt-move-day-${id}`} type="date" className="input sm:w-48 min-h-11 sm:min-h-0" min={todayIso()} autoFocus value={moveDay}
+            data-testid={`jt-move-day-${id}`} onKeyDown={(e) => { if (e.key === 'Escape') setPanel(null) }}
+            onChange={(e) => { setMoveDay(e.target.value); setErrors((er) => ({ ...er, due_date: undefined })) }} {...errProps(`jt-move-day-${id}`, errors.due_date)} />
+          <FieldError id={`jt-move-day-${id}-error`} text={errors.due_date} />
+          <p className="text-xs text-slate-500">
+            {t.status === 'done' ? 'It opens again on the new day, to be marked once more.' : 'Same time and place; the host and the joiner see the new day.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setPanel(null)}>Cancel</button>
+            <button type="submit" className="btn-primary min-h-11 sm:min-h-0" disabled={busy} data-testid={`jt-move-save-${id}`} aria-label={`Confirm move ${t.title}`}>
+              {move.isPending ? <Loader2 size={15} className="animate-spin" /> : <CalendarClock size={15} />} Move Meeting
             </button>
           </div>
         </form>
@@ -512,6 +602,12 @@ export function TaskEvidence({ task, fieldLabels = {} }) {
     for (const [k, v] of Object.entries(ev.values)) rows.push([fieldLabels[k] || k.replace(/_/g, ' '), v === true ? 'Yes' : v === false ? 'No' : String(v ?? '—')])
   }
   if (ev.document_id) rows.push(['Document', `#${ev.document_id}`])
+  if (typeof ev.attended === 'boolean') {             // Phase 5: a meeting
+    rows.push(['Meeting', <span data-testid={`jt-attended-shown-${t.id}`}>{ev.attended ? 'Attended' : 'Not Attended'}</span>])
+  }
+  if (ev.by_vendor) {                                 // Phase 5: closed from the vendor's e-mailed link
+    rows.push(['Done by', <span data-testid={`jt-by-vendor-${t.id}`}><span dir="ltr">{ev.by_vendor}</span> (outside vendor)</span>])
+  }
   if (ev.charge) {                                    // Phase 13: recovered in the F&F
     rows.push(['Charge', (
       <span data-testid={`jt-charge-shown-${t.id}`}>

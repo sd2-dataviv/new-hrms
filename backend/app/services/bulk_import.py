@@ -878,7 +878,10 @@ def apply(db: Session, plan: Plan, by_id: int) -> dict:
     """Save the plan's good rows (one transaction). Returns counts and, for new
     accounts, [{code, name, login, password}] for the one-time login sheet."""
     if plan.kind == "employees":
-        return _apply_employees(db, plan, by_id)
+        out = _apply_employees(db, plan, by_id)
+        from app.services import payroll_checks                 # Phase 5: new rows wait for Payroll's check
+        out["payroll_checks"] = payroll_checks.open_many(db, out.get("new_ids") or [], "import", [by_id])
+        return out
     if plan.kind == "assets":                     # Phase 14 C
         from app.services import assets
         return assets.import_apply(db, plan, by_id)

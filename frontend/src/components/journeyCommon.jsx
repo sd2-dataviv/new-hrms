@@ -12,15 +12,17 @@ export const DEFAULT_LABELS = {
   owners: {
     hr: 'HR', it: 'IT', admin: 'Admin', stores: 'Stores', finance: 'Finance', manager: 'Their manager',
     buddy: 'Their buddy', employee: 'The employee', candidate: 'The candidate', security: 'Security',
+    facilities: 'Facilities', payroll: 'Payroll', vendor: 'Outside vendor',
   },
   types: {
     checklist: 'Tick when done', form: 'Fill a form', upload: 'Upload a file', acknowledge: 'Read and accept',
     issue_ppe: 'Issue PPE', issue_asset: 'Issue an asset', letter: 'A letter', webhook: "Tell the company's IT (webhook)",
     whatsapp: 'Send a WhatsApp message', assign_course: 'Assign a course',
+    helpdesk: 'HelpDesk ticket (IT access and devices)', meeting: 'Orientation meeting',
   },
   conditions: {
     entity_id: 'Company', location_id: 'Site', department: 'Department', employment_type: 'Employment type',
-    pay_basis: 'Pay basis', country: 'Country',
+    pay_basis: 'Pay basis', country: 'Country', site_type: 'Kind of site', grade_id: 'Grade',
   },
 }
 const DEFAULT_LETTERS = ['offer_letter', 'appointment_letter', 'promotion_letter', 'appraisal_letter', 'relieving_letter', 'warning_letter']
@@ -64,10 +66,11 @@ export function useJourneyMeta() {
       labels,
       kinds: m.kinds || Object.keys(DEFAULT_LABELS.kinds),
       owners: m.owners || Object.keys(DEFAULT_LABELS.owners),
-      roleOwners: m.role_owners || ['it', 'admin', 'stores', 'finance', 'security'],
+      roleOwners: m.role_owners || ['it', 'admin', 'stores', 'finance', 'security', 'facilities', 'payroll', 'vendor'],
       types: m.types || Object.keys(DEFAULT_LABELS.types),
       conditions: m.conditions || Object.keys(DEFAULT_LABELS.conditions),
       letters: m.letters || DEFAULT_LETTERS,
+      grades: m.grades || [],                     // Phase 5: HR only, for grade rules
     }
   }, [q.data])
   return { ...meta, query: q }

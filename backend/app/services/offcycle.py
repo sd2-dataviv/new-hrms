@@ -334,15 +334,17 @@ def bank_rows(db: Session, run: OffCycleRun) -> list[list]:
     recs = [r for r in _records(db, run) if r.status == "final" and (r.net_salary or 0) > 0]
     stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(
         EmployeeStatutory.employee_id.in_([r.employee_id for r in recs] or [-1]))}
+    from app.services import payroll_checks
     out = []
     for r in recs:
         e, s = r.employee, stats.get(r.employee_id)
         if e is None:
             continue
-        bank = s is not None and s.payment_mode != "cash" and s.bank_account and s.bank_ifsc
+        waiting = payroll_checks.blocks_pay(db, e.id)                 # Phase 5: no bank details until Payroll approves
+        bank = not waiting and s is not None and s.payment_mode != "cash" and s.bank_account and s.bank_ifsc
         out.append([e.name, s.bank_account if bank else "", s.bank_ifsc if bank else "", f"{float(r.net_salary):.2f}",
                     f"{run.label} ({calendar.month_abbr[run.month]} {run.year})", e.id,
-                    "" if bank else "Cash / no bank account on file"])
+                    payroll_checks.WAITING if waiting else "" if bank else "Cash / no bank account on file"])
     return out
 
 

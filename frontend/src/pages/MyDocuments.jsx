@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   FolderLock, Plus, Loader2, Camera, Upload, X, Info, History, ScrollText, CheckCircle2, FileText, Users2, ChevronRight,
-  AlertTriangle, RotateCcw, FileSignature, IdCard, Download,
+  AlertTriangle, RotateCcw, FileSignature, IdCard, Download, Send, Clock, XCircle, CalendarClock,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -23,42 +23,53 @@ import Tabs from '../components/Tabs'
 
 /* Phase 14 D: my documents (everyone, phone first). My ID, permits, licences and certificates with their
  * expiry and HR's check; the policies I must read and accept; the letters and files HR has for me; and,
- * for a manager, the documents HR shared with them. */
+ * for a manager, the documents HR shared with them. Phase 5: the documents still owed from joining (to_send). */
 
 const FIELDS = ['kind', 'number', 'issuing_country', 'issue_date', 'expiry_date', 'notes', 'file']
 const IDS = { kind: 'dv-kind', number: 'dv-number', issuing_country: 'dv-country', issue_date: 'dv-issue', expiry_date: 'dv-expiry', notes: 'dv-notes', file: 'dv-file' }
 const EMPTY = { kind: '', number: '', issuing_country: '', issue_date: '', expiry_date: '', notes: '' }
 const mb = (n) => `${(Number(n || 0) / (1024 * 1024)).toFixed(1)} MB`
 
-function AddDocumentForm({ meta, docs, preset, onClose }) {
+// item: a document owed from joining (sent with its item_key; its name goes in the notes for HR)
+function AddDocumentForm({ meta, docs, preset, item, onClose }) {
   const { t } = useI18n()
   const refresh = useVaultRefresh()
-  const [form, setForm] = useState({ ...EMPTY, kind: preset || '' })
+  const [start] = useState(() => ({ ...EMPTY, kind: preset || '', notes: item?.label || '' }))
+  const [form, setForm] = useState(start)
   const [file, setFile] = useState(null)
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const refs = useRef({})
+  const titleRef = useRef(null)
   const reg = (k) => (el) => { refs.current[k] = el }
   const focusFirst = (errs) => {
     const k = FIELDS.find((f) => errs[f])
     if (k) refs.current[k]?.focus()
   }
+  // Opened from Documents to Send: brought into view, its title read out
+  useEffect(() => {
+    if (!item) return
+    titleRef.current?.closest('form')?.scrollIntoView?.({ block: 'start' })
+    titleRef.current?.focus({ preventScroll: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
     mutationFn: () => {
       const fd = new FormData()
       for (const k of FIELDS.slice(0, -1)) fd.append(k, k === 'issuing_country' ? form[k].trim().toUpperCase() : form[k].trim())
+      if (item) fd.append('item_key', item.key)
       fd.append('file', file, file.name || 'document')
       return api.post('/api/vault/me/documents', fd).then((r) => r.data)
     },
     onSuccess: (d) => {
-      toast.success(t('doc.added', { label: meta.kindLabel(d.kind) || d.label }))
+      toast.success(t('doc.added', { label: item?.label || meta.kindLabel(d.kind) || d.label }))
       refresh()
       onClose()
     },
     onError: (e) => {
       const status = e?.response?.status
       const r = splitErrors(e, FIELDS, t('doc.add_failed'))
+      if (item && r.fields.item_key) { toast.error(t('doc.send.gone')); refresh(); onClose(); return }   // no longer owed
       const fields = { ...r.fields }
       if ((status === 413 || status === 415) && !fields.file) fields.file = r.toast
       setErrors(fields)
@@ -105,7 +116,7 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
     setErrors((x) => { const n = { ...x }; if (bad) n.file = bad; else delete n.file; return n })
   }
   const busy = save.isPending
-  const dirty = !!file || Object.keys(EMPTY).some((k) => k !== 'kind' && form[k] !== EMPTY[k]) || form.kind !== (preset || '')
+  const dirty = !!file || Object.keys(start).some((k) => form[k] !== start[k])
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   const same = form.kind && form.kind !== 'other' ? docs.find((d) => d.kind === form.kind) : null   // 42: "Other" never replaces
 
@@ -122,8 +133,10 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
     <form className="card p-4 space-y-4" onSubmit={submit} noValidate aria-labelledby="dv-title" data-testid="dv-form">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 id="dv-title" className="section-title mb-0">{t('doc.add')}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">{t('doc.add_hint')}</p>
+          <h2 id="dv-title" ref={titleRef} tabIndex={-1} className="section-title mb-0 [overflow-wrap:anywhere]">
+            {item ? t('doc.send.form_title', { label: item.label }) : t('doc.add')}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">{item ? t('doc.send.form_hint') : t('doc.add_hint')}</p>
         </div>
         <button type="button" onClick={close} aria-label={t('doc.close_form')} disabled={busy}
           className="p-2 -me-2 -mt-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0">
@@ -206,7 +219,8 @@ function AddDocumentForm({ meta, docs, preset, onClose }) {
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
         <button type="button" className="btn-secondary min-h-11 sm:min-h-0 justify-center" onClick={close} disabled={busy}>{t('doc.cancel')}</button>
         <button type="submit" className="btn-primary min-h-11 sm:min-h-0 justify-center" disabled={busy} data-testid="dv-save">
-          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />} {busy ? t('doc.saving') : t('doc.save')}
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : item ? <Send size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
+          {busy ? t('doc.saving') : item ? t('doc.send.send') : t('doc.save')}
         </button>
       </div>
     </form>
@@ -256,9 +270,78 @@ function DocCard({ d, meta, onAgain, old = false }) {
   )
 }
 
+/* Phase 5: what HR asked for at joining and is still to come, each with its due date; a form is signed from its link */
+const SEND_ST = {
+  missing: ['doc.send.st.missing', 'bg-slate-100 text-slate-700', Clock],
+  uploaded: ['doc.send.st.uploaded', 'bg-sky-50 text-sky-800', Clock],
+  returned: ['doc.send.st.returned', 'bg-red-50 text-red-700', XCircle],
+}
+const pill = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold'
+
+function ToSend({ items, onSend }) {
+  const { t } = useI18n()
+  const day = useDay()
+  return (
+    <section className="card p-4 space-y-3 border-amber-300" aria-labelledby="md-send-title" data-testid="md-to-send">
+      <div>
+        <h2 id="md-send-title" className="section-title mb-0 flex items-center gap-2">
+          <Send size={16} className="text-brand-600 shrink-0" aria-hidden="true" /> {t('doc.send.title', { n: items.length })}
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">{t('doc.send.hint')}</p>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {items.map((x) => {
+          const [stKey, tone, Icon] = SEND_ST[x.status] || SEND_ST.missing
+          const nameId = `md-send-name-${x.key}`
+          return (
+            <li key={x.key} className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-3" data-testid={`md-send-${x.key}`}>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <p id={nameId} className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{x.label}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={`${pill} ${tone}`} data-testid={`md-send-status-${x.key}`}><Icon size={12} aria-hidden="true" /> {t(stKey)}</span>
+                  <span className={`${pill} ${x.required ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-600'}`} data-testid={`md-send-req-${x.key}`}>
+                    {t(x.required ? 'doc.send.required' : 'doc.send.optional')}
+                  </span>
+                  {x.due_date && (
+                    <span className="inline-flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap" data-testid={`md-send-due-${x.key}`}>
+                      <CalendarClock size={12} aria-hidden="true" /> {t('doc.send.due', { date: day(x.due_date) })}
+                    </span>
+                  )}
+                  {x.overdue && (
+                    <span className={`${pill} bg-red-50 text-red-700`} data-testid={`md-send-overdue-${x.key}`}>
+                      <AlertTriangle size={12} aria-hidden="true" /> {t('doc.send.overdue')}
+                    </span>
+                  )}
+                </div>
+                {x.status === 'returned' && x.note && (
+                  <p className="text-sm text-red-800 break-words whitespace-pre-line" dir="auto" data-testid={`md-send-note-${x.key}`}>{t('doc.send.hr_says', { note: x.note })}</p>
+                )}
+                {x.form && (
+                  <p className="text-xs text-slate-600 flex items-start gap-1.5" data-testid={`md-send-form-${x.key}`}>
+                    <FileSignature size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> {t('doc.send.form')}
+                  </p>
+                )}
+              </div>
+              {!x.form && x.status !== 'uploaded' && (
+                <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center shrink-0" onClick={() => onSend(x)} aria-describedby={nameId}
+                  data-testid={`md-send-open-${x.key}`}>
+                  {x.status === 'returned' ? <RotateCcw size={15} aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />}
+                  {t(x.status === 'returned' ? 'doc.send.again' : 'doc.send.send')}
+                </button>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function DocsTab({ data, meta }) {
   const { t } = useI18n()
-  const [adding, setAdding] = useState(null)        // null | '' | a kind (adding it again)
+  const [adding, setAdding] = useState(null)        // null | '' | a kind (adding it again) | an owed item (sending it)
+  const item = adding && typeof adding === 'object' ? adding : null
+  const toSend = data.to_send || []
   const docs = data.documents || []
   const history = data.history || []
   const byCat = meta.groups.map((g) => ({ ...g, docs: docs.filter((d) => (d.category || 'other') === g.id) })).filter((g) => g.docs.length)
@@ -269,12 +352,14 @@ function DocsTab({ data, meta }) {
   const soon = docs.filter((d) => d.expiry_state === 'expired' || d.expiry_state === 'soon').length
   return (
     <div className="space-y-4">
+      {toSend.length > 0 && <ToSend items={toSend} onSend={(x) => setAdding(x)} />}
       {adding === null ? (
         <button type="button" className="btn-primary min-h-11 sm:min-h-0 justify-center w-full sm:w-auto" onClick={() => setAdding('')} data-testid="md-add">
           <Plus size={15} aria-hidden="true" /> {t('doc.add')}
         </button>
       ) : (
-        <AddDocumentForm key={adding} meta={meta} docs={docs} preset={adding} onClose={() => setAdding(null)} />
+        <AddDocumentForm key={item ? `send-${item.key}` : adding} meta={meta} docs={docs} preset={item ? item.vault_kind : adding} item={item}
+          onClose={() => setAdding(null)} />
       )}
       {soon > 0 && (
         <p className="text-sm text-amber-900 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 flex items-start gap-1.5" role="status" data-testid="md-expiring">
@@ -500,8 +585,9 @@ export default function MyDocuments() {
   const toRead = pol.data?.to_read?.length || 0
   const signQ = useQuery(myToSignQuery)
   const toSign = signQ.data?.to_sign?.length || 0
+  const toSend = q.data?.to_send?.length || 0
   const tabs = [
-    ['docs', t('doc.tab.docs'), FolderLock],
+    ['docs', t('doc.tab.docs'), FolderLock, toSend],
     ['policies', t('doc.tab.policies'), ScrollText, toRead],
     ['sign', t('doc.tab.sign'), FileSignature, toSign],
     ['hr', t('doc.tab.hr'), FileText],
@@ -522,7 +608,8 @@ export default function MyDocuments() {
       <Tabs label={t('doc.title')} value={tab} onChange={setTab}
         tabs={tabs.map(([key, label, Icon, n]) => ({
           id: key, label, icon: Icon, testid: `md-tab-${key}`,
-          badge: n > 0 && <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 text-[11px] font-semibold" aria-label={key === 'sign' ? t('doc.n_to_sign', { n }) : t('doc.n_to_read', { n })}>{n}</span>,
+          badge: n > 0 && <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 text-[11px] font-semibold"
+            aria-label={t(key === 'sign' ? 'doc.n_to_sign' : key === 'docs' ? 'doc.n_to_send' : 'doc.n_to_read', { n })}>{n}</span>,
         }))} />
 
       {needsMe && (q.isLoading ? <LoadingSpinner /> : q.isError ? (

@@ -49,6 +49,7 @@ class HelpTicket(Base):
     id                   = Column(Integer, primary_key=True, index=True)
     number               = Column(String(20), nullable=False, unique=True)
     employee_id          = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    candidate_id         = Column(Integer, ForeignKey("candidates.id", ondelete="SET NULL"), nullable=True)  # Phase 5: for a joiner
     category_id          = Column(Integer, ForeignKey("help_categories.id", ondelete="RESTRICT"), nullable=False, index=True)
     location_id          = Column(Integer, ForeignKey("locations.id", ondelete="SET NULL"), nullable=True)
     subject              = Column(String(150), nullable=False)

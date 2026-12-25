@@ -600,9 +600,10 @@ def test_m11_l7_tasks(db):
 def test_m15_announcements_once_capped_and_mailed_in_the_background(db, monkeypatch):
     from app.core.config import settings
     from app.routers import notifications
+    from app.services import messaging
     hr, ravi = make_employee(db, "Hr", role="admin"), make_employee(db, "Ravi")
     mailed = []
-    monkeypatch.setattr(notifications, "_email_later", lambda to, subject, body: mailed.append((to, subject)))
+    monkeypatch.setattr(messaging, "email_many_later", lambda to, subject, body: mailed.append((to, subject)))
     monkeypatch.setattr(settings, "SMTP_USER", "hr@example.test")
     monkeypatch.setattr(settings, "SMTP_PASSWORD", "x")
     c = client(db, hr, notifications)

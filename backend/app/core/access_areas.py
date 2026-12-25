@@ -79,11 +79,13 @@ SWITCHES: dict[str, str] = {
     "sens_tax": "See tax ids (PAN, UAN, ESIC, PF)",
     "sens_personal": "See personal details (date of birth, address, phone, ID numbers)",
     "ai_insights": "See AI Insights (people's AI questions and answers)",
+    "sens_restricted": "See restricted documents (e.g. medical, police record)",
 }
 
 # money leaves the company: needs the approve switch (and Change on the area)
 _APPROVE = re.compile(r"^/api/(payroll/finalise$|payroll/off-cycle/[^/]+/(finalise|bank\.csv)$"
                       r"|payouts/batches/[^/]+/(approve|send-code)$|payroll/holds/[^/]+/release$"
+                      r"|payroll/new-hires/([^/]+/approve|approve-many)$"
                       r"|expenses/claims/[^/]+/pay-now$|advances/[^/]+/approve$"
                       r"|compliance/bank-file\.csv$|gulf/(bank-salary\.csv|bank-file)$"
                       r"|payouts/lines/[^/]+/retry$|expenses/travel/[^/]+/(advance-paid|recover)$)")
@@ -138,7 +140,8 @@ _SENS = ("sens_pay", "sens_bank", "sens_tax", "sens_personal")
 # the built-in sub-roles (17 C), as areas + switches, to copy into a new role
 TEMPLATES: dict[str, dict] = {
     "full": {"areas": {k: "change" for k in _ALL},
-             "switches": {"approve": True, "download": True, "ai_insights": True, **{k: True for k in _SENS}}},
+             "switches": {"approve": True, "download": True, "ai_insights": True, "sens_restricted": True,
+                          **{k: True for k in _SENS}}},
     "assistant": {"areas": {**{k: "change" for k in _ALL if k not in ("payroll", "compliance", "privacy",
                                                                       "relations")},
                             "privacy": "view"},

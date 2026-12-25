@@ -101,8 +101,8 @@
       ]
     },
     "/payroll": {
-      "what": "Employees: your payslips and salary advance. Pay HR: compute salaries and run the monthly payroll.",
-      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "वेतन", "तनख्वाह", "सैलरी"],
+      "what": "Employees: payslips and advances. Pay HR: run the monthly payroll, approve new hires ('New Hires').",
+      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "new hire check", "payroll approval", "pending payroll approval", "naye employee ki salary approve", "वेतन", "तनख्वाह", "सैलरी"],
       "tasks": [
         {"do": "See or download my payslip", "how": "Open Payroll: your payslips are listed once HR has finalised the month. Press a month to open it and 'Download PDF' to save it.", "without": "payroll.compute"},
         {"do": "Ask for a salary advance", "how": "Open Payroll, go to the 'Salary Advance' card, enter the 'Amount' and press 'Ask for Advance'. Pay HR decides.", "without": "payroll.compute"},
@@ -158,7 +158,7 @@
     },
     "/my-documents": {
       "what": "Your papers: documents you add, policies to accept, documents to sign and letters from HR.",
-      "words": ["document", "upload document", "aadhaar", "pan card", "id proof", "certificate", "letter", "offer letter", "experience letter", "sign document", "esign", "accept policy", "kagaz", "dastavez", "papers", "दस्तावेज़"],
+      "words": ["document", "upload document", "aadhaar", "pan card", "id proof", "certificate", "letter", "offer letter", "experience letter", "sign document", "esign", "accept policy", "kagaz", "dastavez", "papers", "documents to send", "pending documents", "police verification", "disclosure form", "दस्तावेज़"],
       "tasks": [
         {"do": "Upload one of my documents (ID, certificate)", "how": "Open My Documents, press 'Add a Document', choose what it is and the file, and press 'Add the Document'."},
         {"do": "Sign a document sent to me", "how": "Open My Documents, go to the 'To Sign' tab and press 'Read and Sign' on the document. Draw your signature, type your full name, tick that you agree and press 'Sign'."},
@@ -228,9 +228,10 @@
     },
     "/documents/check": {
       "what": "Documents people uploaded: verify or reject them, and see the ones that expire soon.",
-      "words": ["verify documents", "document verification", "kyc", "expiring documents", "document approval", "visa expiry", "passport expiry"],
+      "words": ["verify documents", "document verification", "kyc", "expiring documents", "document approval", "visa expiry", "passport expiry", "restricted document", "confidential document"],
       "tasks": [
-        {"do": "Verify a document an employee uploaded", "how": "Open Check Documents, go to 'To Check' and press 'Verify' or 'Reject' on the document. (HR only)"}
+        {"do": "Verify a document an employee uploaded", "how": "Open Check Documents, go to 'To Check' and press 'Verify' or 'Reject' on the document. (HR only)"},
+        {"do": "Keep a document restricted (medical report, police record)", "how": "Open Check Documents and press 'Mark Restricted' on the document. After that only HR who see restricted documents open it. (HR only)"}
       ]
     },
     "/hiring": {
@@ -255,9 +256,11 @@
     },
     "/joiners": {
       "what": "Selected candidates before day one: make the offer, collect their papers, get them on board.",
-      "words": ["joiner", "new joiner", "make offer", "onboarding", "pre-joining", "joining", "new hire", "joining formalities"],
+      "words": ["joiner", "new joiner", "make offer", "onboarding", "pre-joining", "joining", "new hire", "joining formalities", "documents owed", "waive document", "welcome notice", "welcome mail"],
       "tasks": [
-        {"do": "Add a joiner and make an offer", "how": "Open Joiners, press 'Add a Joiner', fill the form and press 'Add Joiner'. Then open the joiner and press 'Make Offer'. (HR only)"}
+        {"do": "Add a joiner and make an offer", "how": "Open Joiners, press 'Add a Joiner', fill the form and press 'Add Joiner'. Then open the joiner and press 'Make Offer'. (HR only)"},
+        {"do": "See the documents a joiner owes, or waive one", "how": "Open Joiners and open the joiner: 'Documents Owed' lists each document with its due date. Press 'Waive' on one they do not need and give the reason. (HR only)"},
+        {"do": "Send the welcome notice for a joiner", "how": "Open Joiners, open the joiner (Ready to Join or hired) and press 'Send Welcome Notice'. Check the text and press 'Send'. (HR only)"}
       ]
     },
     "/probation": {
@@ -273,7 +276,12 @@
     },
     "/journeys": {
       "what": "Onboarding and other checklists: the tasks each person must finish, and yours to do.",
-      "words": ["onboarding checklist", "checklist", "induction", "joining tasks", "onboarding tasks", "journey", "first day"]
+      "words": ["onboarding checklist", "checklist", "induction", "joining tasks", "onboarding tasks", "journey", "first day", "company card", "vehicle", "building pass", "landlord", "outside vendor", "orientation meeting", "it access ticket"],
+      "tasks": [
+        {"do": "Add a step only for some grades (company card, vehicle)", "how": "Open Journeys, go to 'Templates', press 'Edit' on the template, tick the grades under 'Only For Grades' on the step and press 'Save Template'. (HR only)"},
+        {"do": "Set who does Facilities, Payroll or outside vendor steps", "how": "Open Journeys and go to 'Owners': choose a person for each site, or for 'Outside vendor' type the contact's name and e-mail, then press 'Save'. (HR only)"},
+        {"do": "List the documents a joiner sends, with due dates", "how": "Open Journeys, go to 'Templates', press 'Edit' on an onboarding template, add them under 'Documents the Joiner Sends' and press 'Save Template'. (HR only)"}
+      ]
     },
     "/performance": {
       "what": "Reviews and KPIs: your self review, your team's reviews, review cycles, KPI updates, leaderboards.",
@@ -345,9 +353,10 @@
     },
     "/agreements": {
       "what": "Agreements to e-sign (NDA, contract…): send to one or many people and see who has signed.",
-      "words": ["agreement", "nda", "contract", "esign", "sign request", "service agreement", "send to sign", "bond", "digital signature"],
+      "words": ["agreement", "nda", "contract", "esign", "sign request", "service agreement", "send to sign", "bond", "digital signature", "form to fill", "disclosure form"],
       "tasks": [
-        {"do": "Send a document for e-sign", "how": "Open Agreements, press 'New Request', follow the steps and press 'Send to Sign'. (HR only)"}
+        {"do": "Send a document for e-sign", "how": "Open Agreements, press 'New Request', follow the steps and press 'Send to Sign'. (HR only)"},
+        {"do": "Make a template the signer fills in (a disclosure form)", "how": "Open Agreements, go to 'Templates', press 'Edit' on the template, tick 'Filled by the Signer' on each field they answer and press 'Save'. (HR only)"}
       ]
     },
     "/hr-policies": {

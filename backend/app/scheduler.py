@@ -507,6 +507,9 @@ def _journeys_job():
         from app.services import exit_playbooks
         xa = exit_playbooks.run_daily(db)                               # 69: absent with no word, retirement due
         out["exit_alerts"] = xa if any(xa.values()) else 0
+        from app.services import joiner_documents
+        jd = joiner_documents.run_daily(db)                             # Phase 5: overdue joiner documents
+        out["joiner_documents"] = jd if any(jd.values()) else 0
         if any(out.values()):
             print(f"[SCHEDULER] Journeys: {out}")
     finally:

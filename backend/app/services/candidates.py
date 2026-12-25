@@ -111,6 +111,7 @@ def view(c: Candidate, with_offers: bool = True) -> dict:
            "designation": c.designation, "reporting_manager": ({"id": c.manager.id, "name": c.manager.name}
                                                                 if c.manager else None),
            "shift_id": c.shift_id, "line_id": c.line_id, "employment_type": c.employment_type,
+           "grade_id": c.grade_id,                                # Phase 5
            "pay_basis": c.pay_basis, "monthly_salary": c.monthly_salary, "pay_rate": c.pay_rate,
            "salary_structure_id": c.salary_structure_id, "ctc_annual": c.ctc_annual,
            "joining_date": c.joining_date.isoformat() if c.joining_date else None, "source": c.source,

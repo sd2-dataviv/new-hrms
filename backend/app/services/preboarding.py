@@ -97,8 +97,15 @@ def enabled(db: Session, c: Candidate | None = None) -> list[str]:
     return [k for k in SECTIONS if s.get(k) and not (k == "faces" and button)]
 
 
-def required_docs(db: Session, c: Candidate) -> list[str]:
+def country_list(db: Session, c: Candidate) -> list[str]:
     return list(settings_of(db)["documents"].get(region(country_of(db, c)), []))
+
+
+def required_docs(db: Session, c: Candidate) -> list[str]:
+    """Phase 5: the joiner's required documents due by Day 1 (their set); before the rows exist, the country list."""
+    from app.services import joiner_documents
+    owed = joiner_documents.required_by_joining(db, c)
+    return owed if owed is not None else country_list(db, c)
 
 
 # ─────────────────────────────────────────────────────────────── checks
@@ -398,7 +405,8 @@ def add_file(db: Session, c: Candidate, kind: str, slot: int | None, filename: s
     if section not in enabled(db, c):
         raise HTTPException(409, "This part is not needed")
     _lock(pb, section)
-    if kind != "face" and kind not in DOC_KINDS:
+    from app.services import joiner_documents
+    if kind != "face" and kind not in DOC_KINDS and kind not in joiner_documents.keys(db, c):
         raise HTTPException(422, [_err("kind", "Unknown kind of document")])
     if kind == "face" and slot not in FACE_SLOTS:
         raise HTTPException(422, [_err("slot", "Face photo 1, 2 or 3")])
@@ -423,6 +431,8 @@ def add_file(db: Session, c: Candidate, kind: str, slot: int | None, filename: s
                       content_type=ctype, size=len(data), sha256=hashlib.sha256(data).hexdigest(), check=check)
     db.add(f)
     db.flush()
+    if kind != "face":
+        joiner_documents.on_upload(db, c, f)                  # Phase 5: the owed document is in
     upload_state(db, c, pb)
     db.commit()
     return f
@@ -444,6 +454,9 @@ def remove_file(db: Session, c: Candidate, file_id: int) -> None:
     _remove_stored(f)
     db.delete(f)
     db.flush()
+    if f.kind != "face":
+        from app.services import joiner_documents
+        joiner_documents.on_removed(db, c, f.kind)
     upload_state(db, c, pb)
     db.commit()
 
@@ -493,6 +506,9 @@ def verify(db: Session, c: Candidate, key: str, user: Employee) -> Preboarding:
     if st not in ("submitted", "filled"):
         raise HTTPException(409, f"There is nothing to check in this part yet ({st})")
     _set_state(pb, key, status="verified", note=None, by=user.id)
+    if key == "documents":
+        from app.services import joiner_documents
+        joiner_documents.on_section(db, c, True)
     db.commit()
     check_ready(db, c)
     return pb
@@ -504,6 +520,9 @@ def send_back(db: Session, c: Candidate, key: str, note: str, user: Employee, ba
         raise HTTPException(422, [_err("note", "Say what to fix")])
     pb = get(db, c)
     _set_state(pb, key, status="returned", note=note.strip()[:300], by=user.id)
+    if key == "documents":
+        from app.services import joiner_documents
+        joiner_documents.on_section(db, c, False, note.strip())
     if c.status == "ready":
         c.status, pb.ready_at = "preboarding", None
     db.commit()
@@ -704,16 +723,21 @@ def readiness(db: Session, c: Candidate, pb: Preboarding | None = None) -> dict:
     bgv_ok = pb.bgv_status == "clear" or bool(pb.bgv_override)
     a = appointment(c)
     appt_ok = bool(a and a.status == "accepted" and (a.signature or {}).get("countersigned_by"))
+    from app.services import joiner_documents
+    late = joiner_documents.blocking(db, c)                   # Phase 5: overdue, neither in nor waived
+    unsigned = [r for r in joiner_documents.unsigned_forms(db, c) if r not in late]
     todo = []
     if not sections_ok:
         todo += [f"Check: {LABELS[k]}" for k in enabled(db, c) if _state(pb, k)["status"] != "verified"]
+    todo += [f"Overdue: {r.label} (send it, or HR waives it)" for r in late]
+    todo += [f"Sign: {r.label}" for r in unsigned]
     if not bgv_ok:
         todo.append("Background check: clear (or a reason to go ahead)")
     if not appt_ok:
         todo.append("Appointment letter: signed by the candidate and countersigned by HR" if a and a.status == "accepted"
                     else "Appointment letter: send and get it signed")
-    return {"ready": sections_ok and bgv_ok and appt_ok, "sections": sections_ok, "bgv": bgv_ok, "appointment": appt_ok,
-            "todo": todo}
+    return {"ready": sections_ok and bgv_ok and appt_ok and not late and not unsigned, "sections": sections_ok,
+            "bgv": bgv_ok, "appointment": appt_ok, "documents_due": not late and not unsigned, "todo": todo}
 
 
 def mark_ready_without_preboarding(db: Session, c: Candidate) -> None:
@@ -774,6 +798,8 @@ def send_link(db: Session, c: Candidate, base: str, fresh: bool = False, notify:
     if c.status not in ("accepted", "preboarding", "ready"):
         raise HTTPException(409, f"{c.name} is {c.status}: pre-boarding starts after the offer is accepted")
     get(db, c)
+    from app.services import joiner_documents
+    joiner_documents.build(db, c)                             # Phase 5: the documents owed, with due dates
     raw = None if fresh else candidates.live_token(db, c, "preboarding")
     raw = raw or candidates.new_link(db, c, "preboarding", None, link_expiry(c))
     db.commit()

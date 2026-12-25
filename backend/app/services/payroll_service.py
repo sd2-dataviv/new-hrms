@@ -733,11 +733,15 @@ def compute_payroll(
     else:
         record = PayrollRecord(employee_id=employee_id, month=month, year=year, status="draft", **fields)
         db.add(record)
+    from app.services import payroll_checks
+    payroll_checks.ensure(db, employee)                          # Phase 5: made after the new-hire check was turned on
     record.payment_status = salary_holds.payment_status_for(db, employee_id, year, month, record.payment_status)
     from app.services import attendance_arrears                  # 59 B: it pays its own attendance now
     attendance_arrears.drop_open(db, employee_id, year, month)
     if record.payment_status == "held":
-        warnings.append("Payment on hold (Payroll → Holds): computed, but left out of the bank and pay files.")
+        warnings.append(f"{payroll_checks.WAITING} (Payroll → New Hires): computed, but left out of the bank and pay "
+                        "files." if payroll_checks.blocks_pay(db, employee_id)
+                        else "Payment on hold (Payroll → Holds): computed, but left out of the bank and pay files.")
     db.commit()
     db.refresh(record)
     # Not stored: shown with this computation (the router adds its own).

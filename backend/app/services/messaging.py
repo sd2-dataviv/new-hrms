@@ -963,6 +963,46 @@ IN_APP = {
         "sign_done": ("سب نے دستخط کر دیے", "{doc} ({number})"),
     },
 }
+# Phase 5: Payroll asks a new hire to check their details; a joiner's document is past its due date
+for _lang, _texts in {
+    "hi": {"payroll_details_check": ("अपने बैंक और आईडी विवरण जाँचें",
+                                     "पेरोल अभी आपके बैंक या आईडी विवरण की पुष्टि नहीं कर सका। 'मेरी प्रोफ़ाइल' खोलें, "
+                                     "विवरण जाँचें और कुछ गलत हो तो बदलाव भेजें।"),
+           "doc_overdue": ("दस्तावेज़ की तारीख निकल गई", "{doc} {date} तक देना था। कृपया इसे 'मेरे दस्तावेज़' में भेजें।")},
+    "ar": {"payroll_details_check": ("يرجى مراجعة بيانات البنك والهوية",
+                                     "لم يتمكن قسم الرواتب من تأكيد بيانات البنك أو الهوية بعد. افتح «ملفي الشخصي» "
+                                     "وراجعها وأرسل تعديلاً إذا كان هناك خطأ."),
+           "doc_overdue": ("مستند تأخر موعده", "كان موعد تسليم {doc} في {date}. يرجى إرساله من «مستنداتي»."),},
+    "mr": {"payroll_details_check": ("तुमचे बँक आणि आयडी तपशील तपासा",
+                                     "पेरोल अजून तुमच्या बँक किंवा आयडी तपशिलांची खात्री करू शकले नाही. 'माझी प्रोफाइल' "
+                                     "उघडा, तपशील तपासा आणि काही चुकीचे असल्यास बदल पाठवा."),
+           "doc_overdue": ("कागदपत्राची मुदत संपली", "{doc} {date} पर्यंत द्यायचे होते. कृपया 'माझी कागदपत्रे' मध्ये पाठवा.")},
+    "ta": {"payroll_details_check": ("உங்கள் வங்கி மற்றும் அடையாள விவரங்களைச் சரிபார்க்கவும்",
+                                     "சம்பளப் பிரிவால் உங்கள் வங்கி அல்லது அடையாள விவரங்களை இன்னும் உறுதிப்படுத்த "
+                                     "முடியவில்லை. 'என் சுயவிவரம்' திறந்து சரிபார்த்து, தவறு இருந்தால் மாற்றம் அனுப்புங்கள்."),
+           "doc_overdue": ("ஆவணத்தின் கெடு கடந்துவிட்டது", "{doc} {date} அன்று தர வேண்டியது. 'என் ஆவணங்கள்' இல் அனுப்புங்கள்.")},
+    "te": {"payroll_details_check": ("మీ బ్యాంక్ మరియు ఐడి వివరాలు తనిఖీ చేయండి",
+                                     "పేరోల్ ఇంకా మీ బ్యాంక్ లేదా ఐడి వివరాలను నిర్ధారించలేకపోయింది. 'నా ప్రొఫైల్' తెరిచి "
+                                     "వాటిని తనిఖీ చేసి, ఏదైనా తప్పు ఉంటే మార్పు పంపండి."),
+           "doc_overdue": ("పత్రం గడువు దాటింది", "{doc} {date} నాటికి ఇవ్వాలి. దయచేసి 'నా పత్రాలు'లో పంపండి.")},
+    "kn": {"payroll_details_check": ("ನಿಮ್ಮ ಬ್ಯಾಂಕ್ ಮತ್ತು ಐಡಿ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ",
+                                     "ವೇತನ ವಿಭಾಗಕ್ಕೆ ಇನ್ನೂ ನಿಮ್ಮ ಬ್ಯಾಂಕ್ ಅಥವಾ ಐಡಿ ವಿವರಗಳನ್ನು ದೃಢಪಡಿಸಲು ಆಗಿಲ್ಲ. 'ನನ್ನ "
+                                     "ಪ್ರೊಫೈಲ್' ತೆರೆದು ಪರಿಶೀಲಿಸಿ, ಏನಾದರೂ ತಪ್ಪಿದ್ದರೆ ಬದಲಾವಣೆ ಕಳುಹಿಸಿ."),
+           "doc_overdue": ("ದಾಖಲೆಯ ಗಡುವು ಮೀರಿದೆ", "{doc} ಅನ್ನು {date} ರೊಳಗೆ ನೀಡಬೇಕಿತ್ತು. ದಯವಿಟ್ಟು 'ನನ್ನ ದಾಖಲೆಗಳು' ನಲ್ಲಿ ಕಳುಹಿಸಿ.")},
+    "bn": {"payroll_details_check": ("আপনার ব্যাংক ও আইডি তথ্য দেখে নিন",
+                                     "পেরোল এখনও আপনার ব্যাংক বা আইডি তথ্য নিশ্চিত করতে পারেনি। 'আমার প্রোফাইল' খুলে দেখে "
+                                     "নিন, কিছু ভুল থাকলে পরিবর্তন পাঠান।"),
+           "doc_overdue": ("নথি জমার তারিখ পেরিয়ে গেছে", "{doc} {date}-এর মধ্যে দেওয়ার কথা ছিল। অনুগ্রহ করে 'আমার নথি'-তে পাঠান।")},
+    "ml": {"payroll_details_check": ("നിങ്ങളുടെ ബാങ്ക്, ഐഡി വിവരങ്ങൾ പരിശോധിക്കുക",
+                                     "നിങ്ങളുടെ ബാങ്ക് അല്ലെങ്കിൽ ഐഡി വിവരങ്ങൾ പേറോളിന് ഇതുവരെ ഉറപ്പാക്കാനായില്ല. 'എന്റെ "
+                                     "പ്രൊഫൈൽ' തുറന്ന് പരിശോധിച്ച്, തെറ്റുണ്ടെങ്കിൽ മാറ്റം അയയ്ക്കുക."),
+           "doc_overdue": ("രേഖയുടെ അവസാന തീയതി കഴിഞ്ഞു", "{doc} {date}-നകം നൽകേണ്ടതായിരുന്നു. ദയവായി 'എന്റെ രേഖകൾ'-ൽ അയയ്ക്കുക.")},
+    "ur": {"payroll_details_check": ("اپنی بینک اور شناختی تفصیلات چیک کریں",
+                                     "پے رول ابھی آپ کی بینک یا شناختی تفصیلات کی تصدیق نہیں کر سکا۔ 'میری پروفائل' کھولیں، "
+                                     "تفصیلات چیک کریں اور کچھ غلط ہو تو تبدیلی بھیجیں۔"),
+           "doc_overdue": ("دستاویز کی تاریخ گزر گئی", "{doc} {date} تک دینا تھا۔ براہ کرم اسے 'میری دستاویزات' میں بھیجیں۔")},
+}.items():
+    IN_APP[_lang].update(_texts)
 DOC_LABELS = {
     "hi": {"passport": "पासपोर्ट", "visa": "वीज़ा", "residence_id": "रेज़िडेंस आईडी (एमिरेट्स आईडी / इक़ामा)",
            "work_permit": "वर्क परमिट", "labour_card": "लेबर कार्ड", "medical_insurance": "मेडिकल बीमा",
@@ -1317,6 +1357,28 @@ def notify_email(db: Session, to: str, event: str, subject: str, text: str, *, l
             log.error = "SMTP not configured or the send failed"
     db.commit()
     return log
+
+
+def email_many_later(addresses: list[str], subject: str, body: str) -> None:
+    """E-mail copies go out after the answer, one by one: 5,000 of them never hold the request open (an announcement,
+    Phase 5's welcome notice). `body` is HTML the caller escaped."""
+    import threading
+
+    from app.services.alert_service import _send_email
+
+    def work():
+        for to in addresses:
+            try:
+                _send_email(to, subject, body)
+            except Exception as err:  # noqa: BLE001  (one bad address never stops the rest)
+                print(f"[ANNOUNCEMENT] e-mail to {to[:3]}… failed: {err}")
+    threading.Thread(target=work, daemon=True, name="announcement-mail").start()
+
+
+def mail_addresses(people) -> list[str]:
+    """The real e-mail addresses of these people (not the made-up ones of people without e-mail)."""
+    from app.models.employee import NO_EMAIL_DOMAIN
+    return [e.email for e in people if e.email and not e.email.lower().endswith("@" + NO_EMAIL_DOMAIN)]
 
 
 def _deliver_later(log_id: int, values: list[str], body: str | None = None) -> None:

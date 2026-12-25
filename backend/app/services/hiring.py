@@ -248,6 +248,8 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
         c.joining_date = today
         for j in _journeys_of(db, c):
             journeys.reschedule(db, j, today)
+        from app.services import joiner_documents
+        joiner_documents.refit(db, c)                          # Phase 5: the documents' due dates move too
     else:
         moved_from = None
     plan, code, missing, problems = plan_for(db, c, take_code=True)
@@ -273,6 +275,8 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
                   "login": emp.email if emp.has_email else emp.employee_code, "password": pw}]
     if c.reporting_manager_id and emp.reporting_manager_id != c.reporting_manager_id:
         emp.reporting_manager_id = c.reporting_manager_id     # a manager without a code is not on the sheet
+    if c.grade_id:
+        emp.grade_id = c.grade_id                              # Phase 5: the grade the joiner was hired on
     emp.join_date = datetime.combine(c.joining_date, datetime.min.time())
     data = _pb_data(db, c)
     consent = data.get("consent") or {}
@@ -308,6 +312,9 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
                                       expiry_date=_parse_d(expiry), notes="From pre-boarding (Day 1)",
                                       created_by=by.id if by else None))
     c.status, c.employee_id = "hired", emp.id
+    from app.services import joiner_documents, signer_forms
+    joiner_documents.at_hire(db, c, emp)                       # Phase 5: what is still owed goes to My Documents
+    signer_forms.at_hire(db, c, emp)                           # and the forms they signed to their vault
     if getattr(c, "salary_structure_id", None) and (c.pay_basis or "monthly") == "monthly":   # 26 D: as offered
         from app.models.salary import EmployeeStructure
         y, m = c.joining_date.year, c.joining_date.month
@@ -318,6 +325,13 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
                                      overrides={}, note="From the offer (Day 1)", created_by=by.id if by else None))
         else:
             row.structure_id = c.salary_structure_id
+    check = None
+    if not converting:                          # Phase 5: Payroll checks pay, bank and IDs before payroll pays them
+        from app.services import payroll_checks, preboarding
+        pb = preboarding.get(db, c, create=False)
+        checked_by = [((pb.sections or {}).get(k) or {}).get("by") for k in ("bank", "ids")] if pb else []
+        check = payroll_checks.open_for(db, emp, "hire", [*checked_by, by.id if by else None], candidate=c,
+                                        audit=False)
     intern_days =internships.on_converted(db, emp, c.joining_date) if converting else None
     if not converting and (c.employment_type or "") == "intern":     # an intern joiner: their internship
         internships.create(db, emp, track=getattr(c, "internship_track", None) or "intern",
@@ -344,7 +358,8 @@ def hire(db: Session, candidate_id: int, by: Employee | None, request=None) -> d
                {"candidate_id": c.id, "employee_id": emp.id, "employee_code": emp.employee_code,
                 "joining_date": c.joining_date.isoformat(), "by": "hr" if by else "day1_job",
                 "rejoin": existing is not None and not converting, "converted_intern": bool(converting),
-               "moved_from": moved_from.isoformat() if moved_from else None},
+               "moved_from": moved_from.isoformat() if moved_from else None,
+               "payroll_check": check.id if check is not None else None},
                request=request, resource_type="employee", resource_id=emp.id)
     db.commit()
     db.refresh(emp)
@@ -630,7 +645,10 @@ def postpone(db: Session, c: Candidate, new_day: date, reason: str, by: Employee
     c.joining_date = new_day
     for j in _journeys_of(db, c):
         journeys.reschedule(db, j, new_day)
-    from app.services import preboarding
+    from app.services import helpdesk, joiner_documents, preboarding
+    joiner_documents.refit(db, c)                              # Phase 5: the documents' due dates move too
+    for j in _journeys_of(db, c):
+        helpdesk.note_on_joiner_tickets(db, j, f"The joining day moved to {new_day:%d %b %Y}")
     preboarding.extend_links(db, c)          # the link keeps working until 30 days after the new day (11 C)
     log_action(db, "joining_postponed", by.id, {"candidate_id": c.id, "from": old.isoformat() if old else None,
                                                 "to": new_day.isoformat(), "reason": reason.strip()[:300]},

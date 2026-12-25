@@ -78,6 +78,7 @@ class TemplateIn(BaseModel):
     entity_id: Optional[int] = None
     starter: Optional[str] = Field(None, max_length=40)
     is_active: Optional[bool] = None
+    signer_fields: Optional[list[dict]] = Field(None, max_length=30)      # Phase 5: filled in by the signer
 
 
 class ReasonIn(BaseModel):
@@ -92,6 +93,7 @@ class SignIn(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=120)
     drawing: str = Field(..., min_length=20, max_length=420_000)
     agree: bool = False
+    answers: dict = Field(default_factory=dict, max_length=30)            # Phase 5: the form's questions
 
 
 def _base(request: Request) -> str:
@@ -407,9 +409,18 @@ def resend(rid: int, sid: int, request: Request, db: Session = Depends(get_db), 
     return {"ok": True}
 
 
+def _open_file(db: Session, rid: int, user: Employee, request: Request) -> SignRequest:
+    """Phase 5: a joiner's restricted form opens only for HR who see restricted documents."""
+    from app.services import field_security, vault
+    r = _req(db, rid)
+    if r.restricted and not field_security.sees_restricted(user):
+        vault.refuse_restricted(db, user, {"kind": "signed_form", "sign_request_id": r.id}, request)
+    return r
+
+
 @router.get("/{rid}/document")
 def document(rid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(hr)):
-    r = _req(db, rid)
+    r = _open_file(db, rid, current_user, request)
     log_action(db, "sign_document_downloaded", current_user.id, {"request_id": rid}, request=request,
                resource_type="sign_request", resource_id=rid)
     return _pdf(_hr_pdf(db, r), f"{r.number}-{r.title}.pdf")
@@ -417,7 +428,7 @@ def document(rid: int, request: Request, db: Session = Depends(get_db), current_
 
 @router.get("/{rid}/final")
 def final(rid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(hr)):
-    r = _req(db, rid)
+    r = _open_file(db, rid, current_user, request)
     data = svc.final_pdf(r)
     log_action(db, "sign_final_downloaded", current_user.id, {"request_id": rid}, request=request,
                resource_type="sign_request", resource_id=rid)
@@ -433,12 +444,19 @@ def _mine(db: Session, sid: int, user: Employee) -> SignSigner:
     return s
 
 
+def _asked(s: SignSigner, answers: bool = True) -> dict:
+    """Phase 5: the fields this signer fills in (and, signed in, what they wrote; a link shows no answers)."""
+    mine = svc.answerer(s.request) is s
+    return {"signer_fields": (s.request.signer_fields or []) if mine else [],
+            "answers": (s.answers or {}) if mine and answers else {}}
+
+
 def _mine_view(s: SignSigner) -> dict:
     r = s.request
     return {"signer_id": s.id, "role": s.role, "status": s.status, "can_sign": svc.can_sign(r, s),
             "signed_at": s.signed_at.isoformat() if s.signed_at else None,
             "request": svc.view(r), "can_download": r.status == "completed" and r.signer_download,
-            "message": r.message}
+            "message": r.message, **_asked(s)}
 
 
 @router.get("/mine/list")
@@ -473,7 +491,7 @@ def mine_sign(sid: int, payload: SignIn, request: Request, db: Session = Depends
     drawing = _agreed(payload)
     r = svc.sign(db, s.request, s, payload.full_name, drawing, ip=client_key(request),
                  agent=request.headers.get("user-agent"), verified_by="sign_in", verified_at=datetime.utcnow(),
-                 base=_base(request))
+                 base=_base(request), answers=payload.answers)
     return {"status": r.status}
 
 
@@ -503,7 +521,7 @@ def _public_view(db: Session, l) -> dict:
             "signer_status": s.status, "language": s.language, "can_sign": svc.can_sign(r, s),
             "can_download": r.status == "completed" and r.signer_download, "signer_download": r.signer_download,
             "expires_at": r.expires_at.isoformat() if r.expires_at else None, "message": r.message,
-            "code_to": svc.mask(s.phone) if s.phone else svc.mask_email(s.email)}
+            "code_to": svc.mask(s.phone) if s.phone else svc.mask_email(s.email), **_asked(s, answers=False)}
 
 
 @public.get("/{token}")
@@ -557,7 +575,7 @@ def public_sign(token: str, payload: SignIn, request: Request, x_link_session: O
     r = svc.sign(db, s.request, s, payload.full_name, drawing, ip=client_key(request),
                  agent=request.headers.get("user-agent"),
                  verified_by="code_email" if l.otp_channel == "email" else "code_phone", verified_at=l.verified_at,
-                 base=_base(request))
+                 base=_base(request), answers=payload.answers)
     return {"status": r.status}
 
 
