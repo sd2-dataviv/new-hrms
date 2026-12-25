@@ -401,7 +401,8 @@ def test_search_and_filters(db, hr, agency, client):
     db.commit()
     names = lambda **kw: [v["name"] for v in svc.workers(db, **kw)]             # noqa: E731
     assert names(q="ramu") == ["Ramu Yadav"] and names(q="w202") == ["Gopi Nath"]
-    assert names(q="4321") == ["Ramu Yadav"] and names(q="2003004") == ["Gopi Nath"]
+    assert names(q="4321") == ["Ramu Yadav"] and names(q="100200300400") == ["Gopi Nath"]
+    assert names(q="2003004") == []                  # §66 phase 6: the UAN is sealed: only a whole one matches
     assert names(q="  ") == ["Gopi Nath", "Hari Lal", "Ramu Yadav"]
     assert names(agency_id=other.id) == ["Hari Lal"] and names(work_order_id=o2.id) == ["Gopi Nath"]
     assert names(agency_id=agency.id, q="hari") == []

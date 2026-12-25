@@ -10,6 +10,7 @@ import { splitErrors, FormError } from './expenseCommon'
 import { useConfirm } from './hiringCommon'
 import EmptyState from './EmptyState'
 import LoadingSpinner from './LoadingSpinner'
+import RevealField from './RevealField'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import {
   useVaultMeta, useVaultRefresh, useVerify, RejectForm, ExpiryBadge, CheckBadge, FileButton, fileProblem, sourceText,
@@ -133,7 +134,10 @@ function DocRow({ d, isHR, onEdit, onRemove, removing, old = false, peopleById }
         <div className="min-w-0 me-auto">
           <p className="font-medium text-slate-900 break-words">{d.label}</p>
           <p className="text-xs text-slate-600 break-words">
-            {d.number && <span className="font-mono" dir="ltr">{d.number}</span>}
+            {d.number && (d.number.includes('•')
+              ? <RevealField value={d.number} canReveal={!!d.can_reveal} label={`${d.label} number`} testid={`iddoc-number-${d.id}`}
+                onReveal={() => api.post(`/api/vault/documents/${d.id}/reveal`).then((r) => r.data.id_number)} />
+              : <span className="font-mono" dir="ltr">{d.number}</span>)}
             {d.issuing_country && <span> · {d.issuing_country}</span>}
             {d.expiry_date && <span> · expires {d.expiry_date}{bucket(d) ? ` (${bucket(d)})` : ''}</span>}
             {sourceText(d.source) && <span className="text-slate-500"> · {sourceText(d.source)}</span>}
@@ -265,7 +269,8 @@ export default function IdDocuments({ employeeId }) {
                 <optgroup key={g.id} label={g.label}>{g.kinds.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}</optgroup>
               ))}
             </select></div>
-          <div><label className="label" htmlFor="idd-number">Number</label><input id="idd-number" className="input" maxLength={60} autoComplete="off" value={form.number} onChange={set('number')} {...invalidProps('idd-number', errors.number)} />{err('idd-number', 'number')}</div>
+          <div><label className="label" htmlFor="idd-number">Number</label><input id="idd-number" className="input" maxLength={60} autoComplete="off" value={form.number} onChange={set('number')} {...invalidProps('idd-number', errors.number)} />{err('idd-number', 'number')}
+            {String(form.number || '').includes('•') && <p className="text-xs text-slate-500 mt-1">Masked: leave it to keep the number, or type the new one.</p>}</div>
           <div><label className="label" htmlFor="idd-country">Issued by (country code)</label><input id="idd-country" className="input uppercase" maxLength={2} placeholder="AE" autoComplete="off" value={form.issuing_country} onChange={set('issuing_country')} {...invalidProps('idd-country', errors.issuing_country)} />{err('idd-country', 'issuing_country')}</div>
           <div><label className="label" htmlFor="idd-issue">Issued</label><input id="idd-issue" type="date" className="input" value={form.issue_date} onChange={set('issue_date')} {...invalidProps('idd-issue', errors.issue_date)} />{err('idd-issue', 'issue_date')}</div>
           <div><label className="label" htmlFor="idd-expiry">Expires</label><input id="idd-expiry" type="date" className="input" value={form.expiry_date} onChange={set('expiry_date')} {...invalidProps('idd-expiry', errors.expiry_date)} />{err('idd-expiry', 'expiry_date')}</div>

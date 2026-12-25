@@ -16,6 +16,7 @@
 #   db         PostgreSQL 16. Not published.
 #   backup     nightly pg_dump + documents into BACKUP_DIR (deploy/backup/backup.sh). Not published.
 #   restore    a tool, never started by `up` (profile "tools"); deploy/backup/restore.sh runs it.
+#   restore-pitr  the same for a point-in-time restore (deploy/backup/restore-pitr.sh), roadmap 66 phase 6.
 name: hrms-prod
 
 x-logging: &logging
@@ -39,12 +40,24 @@ x-backend: &backend
 services:
   db:
     image: postgres:16
+    # roadmap 66 phase 6, point-in-time recovery: every WAL file (at most 5 minutes apart while anything is written) is
+    # compressed, encrypted with BACKUP_KEY and archived into BACKUP_DIR/wal (deploy/backup/archive-wal.sh); the
+    # backup container makes the weekly base backup (replication rights in deploy/db/pg_hba.conf).
+    entrypoint: ["bash", "-c", "mkdir -p /wal && chown postgres:postgres /wal || true; exec docker-entrypoint.sh \"$$@\"", "--"]
+    command: ["postgres", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=300",
+              "-c", "archive_command=bash /opt/hrms-backup/archive-wal.sh %p %f",
+              "-c", "hba_file=/opt/hrms-db/pg_hba.conf"]
     environment:
       POSTGRES_USER: hr_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/.env (letters and digits, 24+)}
       POSTGRES_DB: hr_manager
+      WAL_DIR: /wal
+      BACKUP_KEY: ${BACKUP_KEY:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./deploy/backup:/opt/hrms-backup:ro
+      - ./deploy/db:/opt/hrms-db:ro
+      - ${BACKUP_DIR:-./backups}/wal:/wal
     shm_size: 256m                       # parallel queries on big reports need more than Docker's 64 MB
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hr_user -d hr_manager"]
@@ -108,7 +121,8 @@ services:
 
   scheduler:
     <<: *backend
-    command: ["python", "-m", "app.scheduler_main"]
+    # roadmap 66 phase 6: as the runtime login when RUNTIME_DB_PASSWORD is set (app.db_roles)
+    command: ["python", "-m", "app.db_roles", "exec", "--", "python", "-m", "app.scheduler_main"]
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://hr_user:${POSTGRES_PASSWORD}@db:5432/hr_manager}
       RUN_SCHEDULER: "true"
@@ -168,6 +182,10 @@ services:
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
       BACKUP_COPY_CMD: ${BACKUP_COPY_CMD:-}       # optional: copy each new backup off the server
       BACKUP_KEY: ${BACKUP_KEY:-}                 # encrypts each backup (empty: plain, with a warning)
+      WAL_DIR: /backups/wal                       # roadmap 66 phase 6: the archived WAL (written by the db container)
+      BASE_BACKUP_DAYS: ${BASE_BACKUP_DAYS:-7}    # the base backup for point-in-time recovery, weekly
+      BASE_BACKUP_KEEP: ${BASE_BACKUP_KEEP:-2}    # two of them: a restore to any time of the last ~14 days
+      PITR_DRILL_DAYS: ${PITR_DRILL_DAYS:-30}     # the restore drill (pitr-drill.sh), monthly
       RESTORE_CHECK_DAYS: ${RESTORE_CHECK_DAYS:-30}   # a test restore into a scratch database
       TZ: ${TZ:-Asia/Kolkata}
     volumes:
@@ -199,6 +217,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # roadmap 66 phase 6: point-in-time restore; started only by deploy/backup/restore-pitr.sh (the database stopped)
+  restore-pitr:
+    image: postgres:16
+    profiles: ["tools"]
+    entrypoint: ["bash", "/opt/hrms-backup/restore-pitr-inside.sh"]
+    environment:
+      BACKUP_KEY: ${BACKUP_KEY:-}
+      WAL_DIR: /backups/wal
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - ./deploy/backup:/opt/hrms-backup:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - pgdata:/var/lib/postgresql/data
 
 volumes:
   pgdata:

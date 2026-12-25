@@ -183,7 +183,7 @@ export function ResultTable({ result, testid = 'rb-table', caption }) {
               <th key={c.key} scope="col" className={`px-3 py-2 whitespace-nowrap ${c.type === 'number' ? 'text-end' : 'text-start'}`}>
                 <span className="inline-flex items-center gap-1">
                   {c.label}
-                  {c.masked && <><Lock size={11} aria-hidden="true" /><span className="sr-only">(masked)</span></>}
+                  {(c.masked || result.masked_ids?.includes(c.key)) && <><Lock size={11} aria-hidden="true" /><span className="sr-only">(masked)</span></>}
                 </span>
               </th>
             ))}

@@ -32,3 +32,8 @@ pywebpush==2.5.0             # roadmap 34 E1: web push notifications (VAPID)
 # its http-ece has no wheel (pure Python): built from source, no compiler needed
 --no-binary http-ece
 defusedxml==0.7.1
+# Roadmap 66 phase 6: SAML 2.0 sign-in; lxml and xmlsec must stay a matching pair (both wheels bundle libxml2)
+python3-saml==1.16.0
+lxml==6.2.1
+xmlsec==1.3.18
+isodate==0.7.2

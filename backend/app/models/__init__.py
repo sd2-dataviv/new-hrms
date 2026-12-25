@@ -34,7 +34,8 @@ from app.models.recruit import (JobTemplate, Requisition, RequisitionComment, Va
 from app.models.esign import SignEvent, SignLink, SignRequest, SignSigner, SignTemplate   # Roadmap 28 R
 from app.models.survey import Survey, SurveyAnswer, SurveyInvite, SurveyQuestion, SurveyResponse  # Phase 16 A
 from app.models.feed import Award, AwardNomination, FeedComment, FeedPost, FeedReaction, PostRead   # Phase 16 B
-from app.models.sso import ScimLink, SsoIdentity, SsoLoginState, SsoProvider   # Phase 17 B
+from app.models.sso import (SamlAssertionSeen, ScimGroup, ScimGroupMember, ScimGroupRole, ScimLink,  # 17 B, §66 6
+                            SsoIdentity, SsoLoginState, SsoProvider)
 from app.models.report_builder import ReportBuilderRun, SavedReport   # Phase 17 D
 from app.models.security import AccountSecurity, LoginEvent, RecoveryCode, TrustedDevice   # Phase 17 A
 from app.models.login_code import LoginCode   # roadmap §17: OTP sign-in and forgot password
@@ -157,7 +158,8 @@ __all__ = [
     "PayGrade", "JobChange", "PayRevision", "PayRevisionLine", "SalaryStructure", "EmployeeStructure", "PayInput", "PayDayAdjustment", "SalaryHold", "BankFileLayout", "CompanyBankAccount", "PayoutBatch", "PayoutLine", "StatutoryDue", "StatutoryChallan", "TdsCertificate", "Payee", "PayeeBill", "TdsRate", "LowerDeductionCertificate", "SalaryAdvance", "BenefitPlan", "Dependant", "BenefitEnrolment", "BenefitChange", "BenefitEndorsement", "BenefitCard", "CompanySeal", "CalendarFeed", "YtdFigure",
     "Survey", "SurveyQuestion", "SurveyInvite", "SurveyResponse", "SurveyAnswer",
     "FeedPost", "FeedReaction", "FeedComment", "PostRead", "Award", "AwardNomination",
-    "SsoProvider", "SsoLoginState", "SsoIdentity", "ScimLink",
+    "SsoProvider", "SsoLoginState", "SsoIdentity", "ScimLink", "SamlAssertionSeen", "ScimGroup", "ScimGroupMember",
+    "ScimGroupRole",
     "SavedReport", "ReportBuilderRun",
     "AccountSecurity", "RecoveryCode", "TrustedDevice", "LoginEvent", "LoginCode",
     "ConsentNotice", "ConsentRecord", "DataBreach", "LegalHold", "RetentionMark",

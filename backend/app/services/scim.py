@@ -544,8 +544,9 @@ HR_MANAGED = "HR accounts are managed in the HRMS, not by the identity provider"
 def update_user(db: Session, key: ApiKey, emp: Employee, ch: dict, base: str, request: Request | None,
                 how: str) -> dict:
     # Go-live Stage 3 (the user's decision): SCIM never changes or blocks an HR account, so a mistake or an
-    # attack in the identity system can't lock HR out; HR accounts are managed in the HRMS.
-    if emp.role == "admin":
+    # attack in the identity system can't lock HR out; HR accounts are managed in the HRMS. §66 phase 6: an HR role
+    # a SCIM group gave (role_source "scim") is the identity provider's to manage, so that person is not refused.
+    if emp.role == "admin" and (getattr(emp, "role_source", None) or "manual") != "scim":
         audit(db, "scim_hr_change_refused", key, emp, {"how": how, "fields": sorted(ch)}, request)
         raise ScimError(403, HR_MANAGED)
     link = _ensure_link(db, key, emp)
@@ -584,7 +585,7 @@ def service_provider_config(base: str) -> dict:
         "documentationUri": None,
         "patch": {"supported": True},
         "bulk": {"supported": False, "maxOperations": 0, "maxPayloadSize": 0},
-        "filter": {"supported": True, "maxResults": MAX_RESULTS},
+        "filter": {"supported": True, "maxResults": MAX_RESULTS},           # Users and (§66 phase 6) Groups
         "changePassword": {"supported": False},
         "sort": {"supported": False},
         "etag": {"supported": False},
@@ -595,11 +596,17 @@ def service_provider_config(base: str) -> dict:
     }
 
 
+GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group"
+
+
 def resource_types(base: str) -> list[dict]:
     return [{"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"], "id": "User", "name": "User",
              "endpoint": "/Users", "description": "Employees", "schema": USER,
              "schemaExtensions": [{"schema": ENT, "required": False}],
-             "meta": {"resourceType": "ResourceType", "location": f"{base}/ResourceTypes/User"}}]
+             "meta": {"resourceType": "ResourceType", "location": f"{base}/ResourceTypes/User"}},
+            {"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"], "id": "Group", "name": "Group",
+             "endpoint": "/Groups", "description": "Groups (HR maps one to an HR role in the HRMS)", "schema": GROUP,
+             "meta": {"resourceType": "ResourceType", "location": f"{base}/ResourceTypes/Group"}}]
 
 
 def _attr(name, type_="string", multi=False, required=False, sub=None, mutability="readWrite", uniqueness="none"):
@@ -626,4 +633,10 @@ def schemas(base: str) -> list[dict]:
                         _attr("manager", "complex", sub=[_attr("value"), _attr("$ref", "reference"),
                                                          _attr("displayName", mutability="readOnly")])],
          "meta": {"resourceType": "Schema", "location": f"{base}/Schemas/{ENT}"}},
+        {"schemas": ["urn:ietf:params:scim:schemas:core:2.0:Schema"], "id": GROUP, "name": "Group",
+         "description": "A group",
+         "attributes": [_attr("displayName", required=True, uniqueness="server"), _attr("externalId"),
+                        _attr("members", "complex", True, sub=[_attr("value"), _attr("$ref", "reference"),
+                                                               _attr("display", mutability="readOnly")])],
+         "meta": {"resourceType": "Schema", "location": f"{base}/Schemas/{GROUP}"}},
     ]

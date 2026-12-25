@@ -178,7 +178,10 @@ def cross_checks(fy_start: int, quarter: int, db: Session = Depends(get_db), _: 
 @router.get("/tds-return")
 def tds_return(fy_start: int, quarter: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     _quarter(fy_start, quarter)
-    return {**svc.return_rows(db, fy_start, quarter), "checks": svc.cross_checks(db, fy_start, quarter)}
+    from app.services.field_security import mask                # §66 phase 6: the file keeps them in full
+    data = svc.return_rows(db, fy_start, quarter)
+    data["people"] = [{**r, "pan": mask("pan", r.get("pan")) or ""} for r in data.get("people", [])]
+    return {**data, "checks": svc.cross_checks(db, fy_start, quarter)}
 
 
 @router.get("/tds-return.xlsx")

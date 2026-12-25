@@ -169,7 +169,8 @@ def test_statutory_details_masked(client, people):
     s = client.get(f"/api/compliance/employees/{ravi.id}/statutory", headers=auth(people["assistant"])).json()
     assert s["bank_account"] == "••••9012" and s["uan"] == "••••0400" and s["pan"] == "••••234F"
     s = client.get(f"/api/compliance/employees/{ravi.id}/statutory", headers=auth(people["full"])).json()
-    assert s["bank_account"] == "123456789012" and s["uan"] == "100200300400"
+    assert s["bank_account"] == "••••9012" and s["uan"] == "••••0400"      # §66 phase 6: masked for full HR too
+    assert {"bank_account", "uan", "pan"} <= set(s["can_reveal"])            # ... who may Show them (audited)
     s = client.get(f"/api/compliance/employees/{ravi.id}/statutory", headers=auth(ravi)).json()
     assert s["uan"] == "100200300400" and s["bank_account"].endswith("9012")   # their own: as before
 
@@ -179,8 +180,10 @@ def test_vault_number_uses_the_rule(db, people):
     d = EmployeeIdDocument(employee_id=ravi.id, kind="passport", number="P1234567", status="verified", source="hr")
     db.add(d)
     db.commit()
-    assert vault.doc_view(d, people["assistant"])["number"] == "P1234567"
-    assert vault.doc_view(d, people["auditor"])["number"] == "P1234567"
+    # §66 phase 6: masked for everyone but the person; the auditor may Show it, the assistant may not
+    assert vault.doc_view(d, people["assistant"])["number"] == "••••4567" and not vault.doc_view(d, people["assistant"])["can_reveal"]
+    assert vault.doc_view(d, people["auditor"])["number"] == "••••4567" and vault.doc_view(d, people["auditor"])["can_reveal"]
+    assert vault.doc_view(d, ravi)["number"] == "P1234567"
     assert vault.doc_view(d, people["boss"])["number"].endswith("4567") and "•" in vault.doc_view(d, people["boss"])["number"]
 
 

@@ -4,7 +4,11 @@ Phase 8 B: webhooks to the client's systems.
   EVENTS                      what can be sent
   emit(db, event, data)       queue the event for every active webhook that wants it
                               (sent in the background; never slows or breaks the request)
-  deliver(delivery_id)        POST it, signed; up to 3 tries
+  deliver(delivery_id)        POST it, signed: 3 quick tries, then (§66 phase 6) one try after 1 min, 5 min, 30 min,
+                              2 h, 6 h and 12 h (retry_due, every minute; kept in the database, so a restart loses
+                              nothing); then a dead letter (also at once when the receiver refuses it, 4xx)
+  replay / replay_all / discard   HR's dead letters: sent again (the body keeps the first delivery's id, so the
+                              receiver can drop a duplicate) or closed with a reason
   send_test(db, hook)         a "ping", sent now, once
   check_url(url)              http(s) only; never loopback or link-local (cloud metadata)
 
@@ -20,10 +24,11 @@ import logging
 import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
 import httpx
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -80,7 +85,12 @@ EVENTS = {
     "statutory_due.overdue": "A statutory due (PF, ESI, TDS, PT, LWF) passed its date unpaid",
     "application.stage": "A job application moved to another stage (roadmap 29)",
 }
-RETRY_DELAYS = (0, 2, 10)          # seconds before each try
+RETRY_DELAYS = (0, 2, 10)          # seconds before each quick try
+RETRY_SCHEDULE = (60, 300, 1800, 7200, 21600, 43200)     # then one try after each (about 21 h), then dead
+LEASE = timedelta(minutes=10)      # a send cut off by a restart is picked again after this
+DUE_PER_RUN = 50
+REPLAY_ALL_MAX = 500
+KEEP_DAYS = 90                     # delivered / discarded / replayed rows; dead letters stay until handled
 TIMEOUT = 5.0
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="webhook")
 client_factory = lambda: httpx.Client(timeout=TIMEOUT, follow_redirects=False)  # noqa: E731  (tests replace it)
@@ -176,7 +186,8 @@ def emit(db: Session, event: str, data: dict) -> int:
             return 0
         ids = []
         for h in hooks:
-            d = WebhookDelivery(webhook_id=h.id, event=event, payload=json.loads(json.dumps(data, default=str)))
+            d = WebhookDelivery(webhook_id=h.id, event=event, payload=json.loads(json.dumps(data, default=str)),
+                                state="queued", next_try_at=datetime.utcnow())
             db.add(d)
             db.flush()
             ids.append(d.id)
@@ -224,29 +235,62 @@ _sa_event.listen(Session, "after_commit", _after_commit)
 _sa_event.listen(Session, "after_rollback", _after_rollback)
 
 
-def deliver(delivery_id: int) -> None:
+def _refused(code: int | None) -> bool:
+    return code is not None and 400 <= code < 500 and code not in (408, 429)
+
+
+def _claim(db: Session, delivery_id: int, now: datetime) -> bool:
+    """Only one process sends a delivery at a time (the quick try, the minute job, a replay)."""
+    n = (db.query(WebhookDelivery)
+         .filter(WebhookDelivery.id == delivery_id, WebhookDelivery.state.in_(("queued", "sending")),
+                 or_(WebhookDelivery.next_try_at.is_(None), WebhookDelivery.next_try_at <= now))
+         .update({"state": "sending", "next_try_at": now + LEASE}, synchronize_session=False))
+    db.commit()
+    return n == 1
+
+
+def deliver(delivery_id: int, quick: bool | None = None) -> None:
     from app.core.database import SessionLocal
     db = SessionLocal()
     try:
+        if not _claim(db, delivery_id, datetime.utcnow()):
+            return
         d = db.get(WebhookDelivery, delivery_id)
         hook = db.get(Webhook, d.webhook_id) if d else None
         if d is None or hook is None:
             return
-        body = _envelope(d.id, d.event, d.payload, d.created_at)
+        if not hook.is_active:
+            d.state, d.dead_at, d.next_try_at, d.ok, d.error = "dead", datetime.utcnow(), None, False, "webhook switched off"
+            db.commit()
+            return
+        body = _envelope(d.replay_of or d.id, d.event, d.payload, d.created_at)
         ok, code, err = False, None, None
-        for wait in RETRY_DELAYS:
+        for wait in (RETRY_DELAYS if (d.attempts == 0 if quick is None else quick) else (0,)):
             if wait:
                 time.sleep(wait)
             ok, code, err = _post(hook, d.id, d.event, body)
             d.attempts += 1
-            if ok or (code is not None and 400 <= code < 500 and code not in (408, 429)):
+            if ok or _refused(code):
                 break                          # done, or the receiver refused it: retrying won't help
+        now = datetime.utcnow()
         d.ok, d.status_code, d.error = ok, code, err
-        d.delivered_at = datetime.utcnow() if ok else None
+        d.delivered_at = now if ok else None
+        step = d.attempts - len(RETRY_DELAYS)
+        if ok:
+            d.state, d.next_try_at = "delivered", None
+        elif _refused(code) or step >= len(RETRY_SCHEDULE):
+            d.state, d.next_try_at, d.dead_at = "dead", None, now
+        else:
+            d.state, d.next_try_at = "queued", now + timedelta(seconds=RETRY_SCHEDULE[max(step, 0)])
         hook.last_status = str(code) if code else (err or "failed")[:40]
-        hook.last_delivery_at = datetime.utcnow()
+        hook.last_delivery_at = now
         hook.failures = 0 if ok else (hook.failures or 0) + 1
         db.commit()
+        if d.state == "dead":
+            from app.services.audit_service import log_action
+            log_action(db, "webhook_dead", None, {"webhook": hook.name, "event": d.event, "attempts": d.attempts,
+                                                  "error": (err or str(code or ""))[:120]},
+                       resource_type="webhook_delivery", resource_id=d.id)
     except Exception:
         log.exception("webhook delivery %s", delivery_id)
         db.rollback()
@@ -254,13 +298,124 @@ def deliver(delivery_id: int) -> None:
         db.close()
 
 
+def retry_due(now: datetime | None = None) -> int:
+    """Every minute: the deliveries whose next try is due (and sends a restart cut off), then the daily
+    dead-letter alert. Returns how many were tried."""
+    from app.core.database import SessionLocal
+    db = SessionLocal()
+    try:
+        now = now or datetime.utcnow()
+        ids = [i for (i,) in db.query(WebhookDelivery.id)
+               .filter(WebhookDelivery.state.in_(("queued", "sending")), WebhookDelivery.next_try_at <= now)
+               .order_by(WebhookDelivery.next_try_at).limit(DUE_PER_RUN)]
+        _alert_dead(db, now)
+    finally:
+        db.close()
+    list(_pool.map(deliver, ids))
+    return len(ids)
+
+
+def _alert_dead(db: Session, now: datetime) -> None:
+    """Once a day while dead letters wait: in-app to full HR, e-mail to IT_ALERT_EMAIL."""
+    from app.services import monitoring
+    n = db.query(WebhookDelivery.id).filter(WebhookDelivery.state == "dead").count()
+    if not n:
+        return
+    row, data = monitoring._load(db, "monitor.webhooks.dead", lock=True)
+    if data.get("date") == now.date().isoformat():
+        db.rollback()
+        return
+    monitoring._save(db, row, "monitor.webhooks.dead", {"date": now.date().isoformat(), "count": n})
+    db.commit()
+    monitoring.alert(db, "Webhook deliveries failed", f"{n} webhook deliver{'y' if n == 1 else 'ies'} could not be "
+                     "delivered after a day of tries. Integrations → Webhooks → Dead Letters: send again or discard.")
+
+
+def dead_count(db: Session) -> int:
+    return db.query(WebhookDelivery.id).filter(WebhookDelivery.state == "dead").count()
+
+
+def _new_try(d: WebhookDelivery) -> WebhookDelivery:
+    return WebhookDelivery(webhook_id=d.webhook_id, event=d.event, payload=d.payload, state="queued",
+                           next_try_at=datetime.utcnow(), replay_of=d.replay_of or d.id)
+
+
+def replay(db: Session, d: WebhookDelivery, by, request=None) -> WebhookDelivery:
+    from app.core.errors import AppError
+    from app.services.audit_service import log_action
+    if d.state != "dead":
+        raise AppError(409, "Only a dead letter can be sent again", "delivery_not_dead")
+    hook = db.get(Webhook, d.webhook_id)
+    if hook is None or not hook.is_active:
+        raise AppError(409, "Switch the webhook on first", "webhook_off")
+    n = _new_try(d)
+    d.state = "replayed"
+    db.add(n)
+    db.commit()
+    log_action(db, "webhook_replayed", by.id, {"webhook": hook.name, "event": d.event, "delivery": d.id, "new": n.id},
+               request=request, resource_type="webhook_delivery", resource_id=d.id)
+    _pool.submit(deliver, n.id)
+    return n
+
+
+def replay_all(db: Session, by, hook_id: int | None = None, request=None) -> int:
+    """Every dead letter (of one webhook) queued again, at most REPLAY_ALL_MAX; the minute job sends them."""
+    from app.services.audit_service import log_action
+    q = (db.query(WebhookDelivery).join(Webhook, Webhook.id == WebhookDelivery.webhook_id)
+         .filter(WebhookDelivery.state == "dead", Webhook.is_active == True))  # noqa: E712
+    if hook_id is not None:
+        q = q.filter(WebhookDelivery.webhook_id == hook_id)
+    rows = q.order_by(WebhookDelivery.id).limit(REPLAY_ALL_MAX).all()
+    for d in rows:
+        d.state = "replayed"
+        db.add(_new_try(d))
+    db.commit()
+    if rows:
+        log_action(db, "webhook_replayed", by.id, {"count": len(rows), "webhook_id": hook_id}, request=request,
+                   resource_type="webhook", resource_id=hook_id)
+    return len(rows)
+
+
+def discard(db: Session, d: WebhookDelivery, by, reason: str, request=None) -> WebhookDelivery:
+    from app.core.errors import AppError
+    from app.services.audit_service import log_action
+    if d.state != "dead":
+        raise AppError(409, "Only a dead letter can be discarded", "delivery_not_dead")
+    d.state, d.discarded_by, d.discard_reason = "discarded", by.id, reason.strip()[:300]
+    db.commit()
+    log_action(db, "webhook_discarded", by.id, {"event": d.event, "delivery": d.id, "reason": d.discard_reason},
+               request=request, resource_type="webhook_delivery", resource_id=d.id)
+    return d
+
+
+def trim_old(db: Session, now: datetime | None = None) -> int:
+    cut = (now or datetime.utcnow()) - timedelta(days=KEEP_DAYS)
+    n = (db.query(WebhookDelivery).filter(WebhookDelivery.created_at < cut,
+                                          WebhookDelivery.state.in_(("delivered", "discarded", "replayed")))
+         .delete(synchronize_session=False))
+    db.commit()
+    return n
+
+
+def delivery_view(d: WebhookDelivery, hook_name: str | None = None) -> dict:
+    iso = lambda v: v.isoformat() + "Z" if v else None  # noqa: E731
+    return {"id": d.id, "webhook_id": d.webhook_id, **({"webhook": hook_name} if hook_name is not None else {}),
+            "event": d.event, "ok": d.ok, "state": d.state, "status_code": d.status_code, "error": d.error,
+            "attempts": d.attempts, "created_at": iso(d.created_at), "delivered_at": iso(d.delivered_at),
+            "next_try_at": iso(d.next_try_at) if d.state == "queued" else None, "dead_at": iso(d.dead_at),
+            "replay_of": d.replay_of, "discard_reason": d.discard_reason}
+
+
 def send_test(db: Session, hook: Webhook, by: str) -> dict:
-    d = WebhookDelivery(webhook_id=hook.id, event="ping", payload={"message": "Test from the HRMS", "by": by})
+    d = WebhookDelivery(webhook_id=hook.id, event="ping", payload={"message": "Test from the HRMS", "by": by},
+                        state="sending")
     db.add(d)
     db.flush()
     ok, code, err = _post(hook, d.id, "ping", _envelope(d.id, "ping", d.payload, d.created_at or datetime.utcnow()))
     d.ok, d.status_code, d.error, d.attempts = ok, code, err, 1
     d.delivered_at = datetime.utcnow() if ok else None
+    d.state = "delivered" if ok else "discarded"           # a test is never retried nor a dead letter
+    d.discard_reason = None if ok else "test"
     hook.last_status, hook.last_delivery_at = (str(code) if code else (err or "failed")[:40]), datetime.utcnow()
     hook.failures = 0 if ok else (hook.failures or 0) + 1
     db.commit()

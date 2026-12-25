@@ -67,17 +67,18 @@ class EmployeeStatutory(Base):
 
     id           = Column(Integer, primary_key=True, index=True)
     employee_id  = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, unique=True)
-    uan          = Column(String(12), nullable=True)      # PF Universal Account Number (12 digits)
-    pf_number    = Column(String(30), nullable=True)
-    esic_ip      = Column(String(10), nullable=True)      # ESIC insurance number (10 digits)
-    pan          = Column(String(10), nullable=True)
+    # §66 phase 6: the ID numbers sealed (deterministic, so an exact match still finds them)
+    uan          = Column(SealedString(200), nullable=True)      # PF Universal Account Number (12 digits)
+    pf_number    = Column(SealedString(200), nullable=True)
+    esic_ip      = Column(SealedString(200), nullable=True)      # ESIC insurance number (10 digits)
+    pan          = Column(SealedString(200), nullable=True)
     bank_name    = Column(String(100), nullable=True)
     bank_account = Column(SealedString(200), nullable=True)
     bank_ifsc    = Column(String(11), nullable=True)
     payment_mode = Column(String(10), nullable=False, default="bank")   # bank / cash
     # Phase 6 C (Gulf WPS): the MOHRE labour card personal no. (UAE) or Iqama / national ID (KSA),
     # the IBAN and the bank's routing (agent) code
-    wps_person_id     = Column(String(20), nullable=True)
+    wps_person_id     = Column(SealedString(200), nullable=True)
     iban              = Column(SealedString(200), nullable=True)
     bank_routing_code = Column(String(9), nullable=True)
     bank_changed_at   = Column(DateTime, nullable=True)     # Phase 14 F: payroll flags a change in the month

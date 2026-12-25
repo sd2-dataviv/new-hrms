@@ -393,6 +393,11 @@ def _row(db: Session, emp: Employee, create: bool = False) -> ContractWorker | N
     return w
 
 
+def _masked(field: str, value):
+    from app.services.field_security import mask        # §66 phase 6: the full number only on the Statutory card
+    return mask(field, value)
+
+
 def worker_view(emp: Employee, w: ContractWorker | None, st: EmployeeStatutory | None) -> dict:
     o = w.work_order if w else None
     v = {"employee_id": emp.id, "name": emp.name, "employee_code": emp.employee_code, "agency_id": emp.agency_id,
@@ -406,7 +411,8 @@ def worker_view(emp: Employee, w: ContractWorker | None, st: EmployeeStatutory |
          "nature_of_work": (w.nature_of_work if w and w.nature_of_work else (o.nature_of_work if o else None)),
          "left_site_on": _iso(w.left_site_on if w else None) or _iso(None if emp.is_active else emp.last_working_day),
          "card_no": w.card_no if w else None, "certificate_no": w.certificate_no if w else None,
-         "uan": st.uan if st else None, "esic_ip": st.esic_ip if st else None, "version": _version(w)}
+         "uan": _masked("uan", st.uan if st else None), "esic_ip": _masked("esic_ip", st.esic_ip if st else None),
+         "version": _version(w)}
     v["missing"] = [label for k, label in _REQUIRED if not v.get(k)]
     return v
 
@@ -426,11 +432,12 @@ def _workers_query(db: Session, agency_id: int | None = None, work_order_id: int
     s = (q or "").strip().lower()[:100]
     if s:
         like = "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        uan = s.replace(" ", "")                      # §66 phase 6: the UAN is sealed, so only a whole one matches
         qry = qry.filter(or_(
             func.lower(Employee.name).like(like, escape="\\"), func.lower(Employee.employee_code).like(like, escape="\\"),
             Employee.id.in_(select(ContractWorker.employee_id).where(ContractWorker.aadhaar_last4.like(like, escape="\\"))),
-            Employee.id.in_(select(EmployeeStatutory.employee_id)
-                            .where(func.lower(EmployeeStatutory.uan).like(like, escape="\\")))))
+            *([Employee.id.in_(select(EmployeeStatutory.employee_id).where(EmployeeStatutory.uan == uan))]
+              if uan.isdigit() and len(uan) == 12 else [])))
     return qry
 
 

@@ -115,6 +115,8 @@ class Employee(Base):
     hr_role                 = Column(String(12), nullable=True)
     # Roadmap 28 K: the custom HR role (hr_role "custom"); null = the built-in hr_role
     hr_access_role_id       = Column(Integer, ForeignKey("hr_access_roles.id", ondelete="RESTRICT"), nullable=True)
+    # §66 phase 6: "scim" when the identity provider's groups gave the HR role (they may take it away again)
+    role_source             = Column(String(6), nullable=False, default="manual")
     # Roadmap 18 D: when the person proved they receive mail / messages there (a right one-time code).
     # Cleared whenever the address or number changes (the listener below), whoever changes it.
     email_verified_at       = Column(DateTime, nullable=True)

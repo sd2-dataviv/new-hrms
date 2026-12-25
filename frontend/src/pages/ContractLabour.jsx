@@ -444,7 +444,7 @@ function Workers({ overview }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox value={f.q} onChange={(v) => f.set({ q: v })} label="Search Workers" placeholder="Name, code, Aadhaar last 4 or UAN" testid="cl-search-workers" />
+        <SearchBox value={f.q} onChange={(v) => f.set({ q: v })} label="Search Workers" placeholder="Name, code, Aadhaar last 4 or full UAN" testid="cl-search-workers" />
         <select aria-label="Filter by Contractor" className={selectCls} value={f.agency} onChange={(e) => pickAgency(e.target.value)} data-testid="cl-filter-agency">
           <option value="">All Contractors</option>{overview.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         <select aria-label="Filter by Work Order" className={selectCls} value={f.order} onChange={(e) => f.set({ order: e.target.value })} data-testid="cl-filter-order">

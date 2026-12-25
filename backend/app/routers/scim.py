@@ -12,6 +12,9 @@ with the secret token = an API key with the scope "scim" (Integrations → API k
   PUT    /scim/v2/Users/{id}              replace the attributes sent
   PATCH  /scim/v2/Users/{id}              add / replace / remove (Entra's "False" strings too)
   DELETE /scim/v2/Users/{id}              = deactivate: sign-in blocked, HR told; never an exit
+  §66 phase 6, groups (members are the Users' ids; HR maps a group to an HR role in the HRMS):
+  GET    /scim/v2/Groups?filter=displayName eq "HR Payroll"   GET /scim/v2/Groups/{id}
+  POST   /scim/v2/Groups   PUT / PATCH (members add / remove, displayName) / DELETE /scim/v2/Groups/{id}
 
 Every answer is application/scim+json; errors are SCIM errors ({schemas: [Error], status, scimType,
 detail}), not the app's problem format, so the handlers return their own responses.
@@ -25,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.services import scim as svc
+from app.services import scim_groups as groups
 
 router = APIRouter(prefix="/scim/v2", tags=["SCIM 2.0 (identity provider)"])
 
@@ -81,6 +85,11 @@ def resource_types(request: Request, db: Session = Depends(get_db)):
 @router.get("/ResourceTypes/User")
 def resource_type_user(request: Request, db: Session = Depends(get_db)):
     return _guard(db, request, lambda key: svc.respond(svc.resource_types(_base(request))[0]))
+
+
+@router.get("/ResourceTypes/Group")
+def resource_type_group(request: Request, db: Session = Depends(get_db)):
+    return _guard(db, request, lambda key: svc.respond(svc.resource_types(_base(request))[1]))
 
 
 @router.get("/Schemas")
@@ -172,3 +181,71 @@ def delete_user(user_id: str, request: Request, db: Session = Depends(get_db)):
         svc.delete_user(db, key, svc.get_employee(db, user_id), request)
         return Response(status_code=204)
     return _guard(db, request, work, "delete")
+
+
+# ─────────────────────────────────────────────────────────────── §66 phase 6: groups
+
+def _paging(request: Request) -> tuple:
+    qp = request.query_params
+    try:
+        return (int(qp["startIndex"]) if qp.get("startIndex") else None,
+                int(qp["count"]) if qp.get("count") else None)
+    except ValueError:
+        raise svc.ScimError(400, "startIndex and count are whole numbers", "invalidValue")
+
+
+@router.get("/Groups")
+def list_groups(request: Request, db: Session = Depends(get_db)):
+    def work(key):
+        start, count = _paging(request)
+        qp = request.query_params
+        return svc.respond(groups.list_groups(db, _base(request), qp.get("filter"), start, count,
+                                              qp.get("excludedAttributes")))
+    return _guard(db, request, work)
+
+
+@router.get("/Groups/{group_id}")
+def get_group(group_id: str, request: Request, db: Session = Depends(get_db)):
+    return _guard(db, request, lambda key: svc.respond(groups.to_resource(db, groups.get_group(db, group_id),
+                                                                          _base(request))))
+
+
+async def _group_write(request: Request, db: Session, operation: str, work):
+    try:
+        body = await _body(request)
+    except svc.ScimError as e:
+        body = e
+
+    def run(key):
+        if isinstance(body, svc.ScimError):
+            raise body
+        return work(key, body)
+    return await run_in_threadpool(_guard, db, request, run, operation)
+
+
+@router.post("/Groups")
+async def create_group(request: Request, db: Session = Depends(get_db)):
+    def work(key, body):
+        r = groups.create_group(db, key, body, _base(request), request)
+        return svc.respond(r, 201, {"Location": r["meta"]["location"]})
+    return await _group_write(request, db, "group_create", work)
+
+
+@router.put("/Groups/{group_id}")
+async def replace_group(group_id: str, request: Request, db: Session = Depends(get_db)):
+    return await _group_write(request, db, "group_replace", lambda key, body: svc.respond(
+        groups.replace_group(db, key, groups.get_group(db, group_id), body, _base(request), request)))
+
+
+@router.patch("/Groups/{group_id}")
+async def patch_group(group_id: str, request: Request, db: Session = Depends(get_db)):
+    return await _group_write(request, db, "group_patch", lambda key, body: svc.respond(
+        groups.patch_group(db, key, groups.get_group(db, group_id), body, _base(request), request)))
+
+
+@router.delete("/Groups/{group_id}")
+def delete_group(group_id: str, request: Request, db: Session = Depends(get_db)):
+    def work(key):
+        groups.delete_group(db, key, groups.get_group(db, group_id), request)
+        return Response(status_code=204)
+    return _guard(db, request, work, "group_delete")

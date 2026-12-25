@@ -23,6 +23,10 @@ Who sees what:
     payroll officer              everything (pay, bank, tax ids, and the personal fields payroll needs)
     managers                     the phone of their direct reports; nothing else
     colleagues                   none of it; the phone only when the person shows it in the directory
+
+§66 phase 6: ID numbers and accounts (ID_FIELDS) are masked on every screen for everyone but the person; the full
+value comes only through reveal(), for full HR, payroll, the auditor or a custom role with "See Full ID Numbers"
+(sens_full_ids), and every reveal is audited (who, whose, which fields, when). Files keep the full values.
 """
 from __future__ import annotations
 
@@ -42,6 +46,9 @@ _SWITCH_OF = {**{f: "sens_pay" for f in PAY_FIELDS}, **{f: "sens_bank" for f in 
 DOTS = "••••"
 _KEEP_LAST4 = BANK_FIELDS | TAX_ID_FIELDS | frozenset({"id_number", "aadhaar", "wps_person_id", "phone",
                                                        "phone_personal"})
+ID_FIELDS = TAX_ID_FIELDS | frozenset({"bank_account", "iban", "id_number", "wps_person_id"})
+REVEAL_SWITCH = "sens_full_ids"
+REVEAL_ROLES = ("full", "auditor", "payroll")
 
 
 def manager_sees_phone(viewer, emp) -> bool:
@@ -105,6 +112,51 @@ def mask(field: str, value) -> str | None:
 
 def is_masked(value) -> bool:
     return isinstance(value, str) and value.startswith(DOTS)
+
+
+def looks_masked(value) -> bool:
+    """A value sent back from a masked screen ("••••1234" or "••••••1234"): keep the stored one."""
+    return isinstance(value, str) and "•" in value
+
+
+def may_reveal(db: Session | None, viewer, field: str, subject_id: int | None = None) -> bool:
+    if viewer is None:
+        return False
+    if subject_id is not None and subject_id == getattr(viewer, "id", None):
+        return True
+    r = hr_role_of(viewer)
+    if r in REVEAL_ROLES:
+        return True
+    return r == "custom" and has_switch(viewer, REVEAL_SWITCH) and (field not in SENSITIVE
+                                                                   or can_see(db, viewer, field, subject_id))
+
+
+def mask_ids(viewer, subject_id: int | None, data: dict, fields=ID_FIELDS) -> dict:
+    """A copy with the ID numbers masked (the person sees their own)."""
+    if not isinstance(data, dict) or (subject_id is not None and subject_id == getattr(viewer, "id", None)):
+        return data
+    return {k: (mask(k if k in _KEEP_LAST4 else "id_number", v) if k in fields else v) for k, v in data.items()}
+
+
+def reveal(db: Session, viewer, subject_id: int | None, values: dict, *, request=None, screen: str,
+           resource_type: str = "employee", resource_id=None) -> dict:
+    """The full values of `values` ({field: value}) for this viewer, audited; 403 for a field they may not see."""
+    from app.core.errors import AppError
+    from app.services.audit_service import log_action, log_failure
+    fields = sorted(values)
+    rid = resource_id if resource_id is not None else subject_id
+    refused = [f for f in fields if not may_reveal(db, viewer, f, subject_id if resource_type == "employee" else None)]
+    if refused or not fields:
+        log_failure(db, "sensitive_field_viewed", getattr(viewer, "id", None),
+                    details={"fields": fields, "screen": screen, "refused": refused}, request=request,
+                    resource_type=resource_type, resource_id=rid)
+        raise AppError(403, "You can't see the full numbers. Ask an HR admin for the \"See Full ID Numbers\" "
+                            "switch.", "reveal_not_allowed")
+    if subject_id is None or subject_id != getattr(viewer, "id", None):
+        log_action(db, "sensitive_field_viewed", getattr(viewer, "id", None),
+                   {"fields": fields, "screen": screen, **({"employee_id": subject_id} if subject_id else {})},
+                   request=request, resource_type=resource_type, resource_id=rid)
+    return {f: values[f] for f in fields}
 
 
 def hidden_fields(db: Session | None, viewer, subject_id: int | None = None, fields=None) -> list[str]:

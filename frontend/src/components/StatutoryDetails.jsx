@@ -8,6 +8,8 @@ import { errorText, fieldErrors } from '../services/errors'
 import EmptyState from '../components/EmptyState'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard } from '../services/validate'
 import { splitErrors, FormError } from './expenseCommon'
+import { ConfirmDialog } from './hiringCommon'
+import RevealField from './RevealField'
 
 const FIELDS = [
   ['uan', 'UAN (PF)', '12 digits'], ['pf_number', 'PF member no.', ''], ['esic_ip', 'ESIC IP number', '10 digits'],
@@ -28,6 +30,7 @@ const FORMATS = {
 const LIMITS = { pf_number: { max: 30 }, bank_name: { max: 100 } }
 const MAXLEN = { uan: 16, esic_ip: 14, pan: 12, bank_ifsc: 14, bank_account: 24, bank_routing_code: 12, wps_person_id: 26, iban: 44, pf_number: 30, bank_name: 100 }   // room for spaces, which the server drops
 const NUMERIC = ['uan', 'esic_ip', 'bank_account']
+const masked = (v) => typeof v === 'string' && v.includes('•')
 
 /* India statutory and bank details (Phase 6 B): the PF ECR, ESIC file and bulk
  * NEFT file use them. HR edits; the employee sees theirs, masked. */
@@ -45,31 +48,48 @@ export default function StatutoryDetails({ employeeId }) {
 function StatutoryCard({ employeeId, isHR }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [opening, setOpening] = useState(false)
   const [form, setForm] = useState({})
+  const [start, setStart] = useState({})
+  const [kept, setKept] = useState([])
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const { data, isLoading } = useQuery({
     queryKey: ['statutory', employeeId],
     queryFn: () => api.get(`/api/compliance/employees/${employeeId}/statutory`).then((r) => r.data),
   })
-  useEffect(() => { if (data) setForm(data) }, [data])
+  useEffect(() => { if (data && !editing) setForm(data) }, [data, editing])
+  // §66 phase 6: the full numbers come only through Show (each one logged)
+  const reveal = (fields) => api.post(`/api/compliance/employees/${employeeId}/statutory/reveal`, { fields }).then((r) => r.data)
   const save = useMutation({
     mutationFn: (body) => api.put(`/api/compliance/employees/${employeeId}/statutory`, body).then((r) => r.data),
     onSuccess: (d) => { qc.setQueryData(['statutory', employeeId], d); setEditing(false); toast.success('Statutory details saved') },
     onError: (e) => { const r = splitErrors(e, FIELDS.map(([k]) => k).concat('payment_mode'), 'Could not save the statutory details'); setErrors(r.fields); setError(r.text); focusFirstError() },
   })
-  const dirty = !!data && FIELDS.some(([k]) => (form[k] || '') !== (data[k] || '')) || (form.payment_mode || 'bank') !== (data?.payment_mode || 'bank')
+  const openForm = (shown = {}) => {
+    const f = { ...data, ...shown }
+    const still = FIELDS.map(([k]) => k).filter((k) => masked(f[k]))       // masked and not shown: left as they are
+    still.forEach((k) => { f[k] = '' })
+    setForm(f); setStart(f); setKept(still); setErrors({}); setError(''); setEditing(true)
+  }
+  const startEdit = () => { if (data?.can_reveal?.length) setAsking(true); else openForm() }
+  const showAndEdit = async () => {
+    setOpening(true)
+    try { openForm(await reveal(data.can_reveal)); setAsking(false) } catch (e) { toast.error(errorText(e, 'Could not show the numbers')) } finally { setOpening(false) }
+  }
+  const dirty = editing && (FIELDS.some(([k]) => (form[k] || '') !== (start[k] || '')) || (form.payment_mode || 'bank') !== (start.payment_mode || 'bank'))
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(form, LIMITS)
     for (const [k, [re, msg]] of Object.entries(FORMATS)) {
       const v = String(form[k] || '').replace(/\s/g, '').toUpperCase()
-      if (v && (form[k] || '') !== (data?.[k] || '') && !re.test(v)) errs[k] = msg       // an unchanged value is the server's to judge
+      if (v && (form[k] || '') !== (start[k] || '') && !re.test(v)) errs[k] = msg       // an unchanged value is the server's to judge
     }
     setErrors(errs)
     setError('')
     if (Object.keys(errs).length) { focusFirstError(); return }
-    const body = Object.fromEntries(FIELDS.map(([k]) => [k, (form[k] || '').trim() || null]))
+    const body = Object.fromEntries(FIELDS.filter(([k]) => !(kept.includes(k) && !form[k])).map(([k]) => [k, (form[k] || '').trim() || null]))
     save.mutate({ ...body, payment_mode: form.payment_mode || 'bank' })
   }
   const cancel = () => { if (confirmDiscard(dirty)) { setForm(data); setErrors({}); setError(''); setEditing(false) } }
@@ -77,13 +97,20 @@ function StatutoryCard({ employeeId, isHR }) {
     <div className="card p-5 space-y-3" data-testid="statutory-details">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2"><Landmark size={17} className="text-brand-600" /> Statutory & Bank</h2>
-        {isHR && !editing && <button className="btn-secondary text-xs" onClick={() => setEditing(true)}><Pencil size={13} /> Edit</button>}
+        {isHR && !editing && <button className="btn-secondary text-xs" onClick={startEdit} data-testid="statutory-edit"><Pencil size={13} /> Edit</button>}
       </div>
+      {asking && (
+        <ConfirmDialog title="Edit Statutory Details" confirmLabel="Show Numbers and Edit" busy={opening} testid="statutory-reveal-edit"
+          onConfirm={showAndEdit} onClose={() => setAsking(false)}>
+          <p>The form shows the full ID and account numbers. Opening it is logged in the audit log.</p>
+        </ConfirmDialog>
+      )}
       {isLoading ? <Loader2 className="animate-spin text-slate-400" size={18} /> : editing ? (
         <form onSubmit={submit} noValidate className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {FIELDS.map(([k, label, ph]) => (
             <div key={k} className="min-w-0"><label className="label" htmlFor={`st-${k}`}>{label}</label>
-              <input id={`st-${k}`} className={`input font-mono${['pan', 'bank_ifsc', 'iban', 'wps_person_id'].includes(k) ? ' uppercase' : ''}`} placeholder={ph} value={form[k] || ''}
+              <input id={`st-${k}`} className={`input font-mono${['pan', 'bank_ifsc', 'iban', 'wps_person_id'].includes(k) ? ' uppercase' : ''}`}
+                placeholder={kept.includes(k) ? `${data?.[k]} (unchanged)` : ph} value={form[k] || ''}
                 maxLength={MAXLEN[k]} inputMode={NUMERIC.includes(k) ? 'numeric' : undefined} {...invalidProps(`st-${k}`, errors[k])}
                 onChange={(e) => { setForm({ ...form, [k]: e.target.value }); setErrors((er) => ({ ...er, [k]: undefined })) }} />
               {errors[k] && <p id={`st-${k}-error`} className="field-error" role="alert">{errors[k]}</p>}</div>
@@ -101,7 +128,13 @@ function StatutoryCard({ employeeId, isHR }) {
       ) : (
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           {FIELDS.map(([k, label]) => (
-            <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{label}</dt><dd className="font-mono text-slate-800 [overflow-wrap:anywhere]">{data?.[k] || '—'}</dd></div>
+            <div key={k} className="min-w-0"><dt className="text-xs text-slate-500">{label}</dt>
+              <dd className="font-mono text-slate-800 [overflow-wrap:anywhere]">
+                {masked(data?.[k])
+                  ? <RevealField value={data[k]} canReveal={!!data.can_reveal?.includes(k)} onReveal={() => reveal([k]).then((r) => r[k])}
+                    label={label} testid={`st-view-${k}`} />
+                  : data?.[k] || '—'}
+              </dd></div>
           ))}
           <div><dt className="text-xs text-slate-500">Paid by</dt><dd className="text-slate-800">{data?.payment_mode === 'cash' ? 'Cash' : 'Bank'}</dd></div>
         </dl>

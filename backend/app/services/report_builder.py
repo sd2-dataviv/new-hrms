@@ -1252,6 +1252,37 @@ def templates_view(viewer: Employee) -> list[dict]:
     return out
 
 
+def id_columns(res: Result, definition) -> list[tuple[int, str]]:
+    """(column index, field-security key) of the ID-number columns (§66 phase 6)."""
+    ID_FIELDS = getattr(_fs(), "ID_FIELDS", None) or ()
+    if not ID_FIELDS:
+        return []
+    d = validate(definition)
+    main = CATALOGUE[d["dataset"]]
+    comb = d.get("combine")
+    right = CATALOGUE[comb["definition"]["dataset"]] if comb else None
+    out = []
+    for i, c in enumerate(res.columns):
+        f = (right.by_key.get(c.key[3:]) if right is not None and c.key.startswith("r__") else main.by_key.get(c.key))
+        if f is not None and f.sensitive in ID_FIELDS:
+            out.append((i, f.sensitive))
+    return out
+
+
+def mask_ids_on_screen(res: Result, definition, db: Session | None = None, viewer=None) -> list[str]:
+    """ID numbers are masked on the screen for everyone; with `viewer` (a download) only for those who may not
+    see them in full (field_security.may_reveal)."""
+    fs = _fs()
+    may_reveal = getattr(fs, "may_reveal", lambda *a: False)
+    is_masked = getattr(fs, "is_masked", lambda v: False)
+    cols = [(i, k) for i, k in id_columns(res, definition) if viewer is None or not may_reveal(db, viewer, k)]
+    for row in res.rows:
+        for i, key in cols:
+            if row[i] is not None and not is_masked(row[i]):
+                row[i] = _mask(key, row[i])
+    return [res.columns[i].key for i, _ in cols]
+
+
 def result_view(res: Result, preview: bool) -> dict:
     return {"dataset": res.dataset, "grouped": res.grouped,
             "columns": [{"key": c.key, "label": c.label, "type": c.type, "masked": c.masked} for c in res.columns],

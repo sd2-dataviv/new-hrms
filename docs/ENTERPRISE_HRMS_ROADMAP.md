@@ -10086,3 +10086,37 @@ Plan, decisions and checks: `docs/plans/2026-12-25-p3-offboarding-playbooks.md`;
   documents to come); final payments letter when the F&F is approved; exit meeting saved, in the calendar feed and
   e-mailed as an .ics. Exit notices push a neutral "Exit update" (10 languages) that never names the kind.
 - Tests: `backend/tests/test_offboarding_69.py`; e2e `frontend/e2e/offboarding_69.spec.js`.
+
+## 72. §66 phase 6: platform hardening: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p6-platform-hardening.md`; requirement
+`docs/requirements/platform-hardening.md`. All 7 acceptance criteria in one phase (owner, 2026-12-25). (Numbers 70
+and 71 are phases 4 and 5, built in their own branches.)
+- **ID numbers sealed:** PAN, UAN, ESIC IP, PF number, labour card / Iqama (`employee_statutory`), payees' PAN, the
+  company's account numbers and the landlord's PAN in tax declarations are encrypted in the database (old values
+  sealed by the migration, opened again on downgrade). An exact match still works (UAN clash, payee PAN, TDS
+  matching); the contract-labour search finds a whole UAN only. The payout account hashes are keyed (HMAC), so a copy
+  of the database no longer gives the account numbers away; key rotation renews them.
+- **Masked by default, audited Show:** every screen shows `••••1234` (statutory card, document numbers, company
+  account, payees, report previews, salary TDS screen); full HR, payroll, the auditor and custom roles with the new
+  "See full ID numbers" switch have a Show button. Each Show is in the audit log (`sensitive_field_viewed`: who,
+  whose, which fields, which screen, never the value); refused tries too. Statutory Edit asks first (one audit row).
+  Files keep the full numbers (ECR, ESIC, Form 24Q / 16, bank and WPS files); a report download masks them for
+  people without the switch and names the ID columns in its audit row.
+- **Append-only audit log:** with `RUNTIME_DB_PASSWORD`, the app runs as `hrms_runtime`, which can't change, delete
+  or truncate audit rows (the database refuses); the owner keeps the migrations. Old rows go only through
+  `hrms_audit_trim()` (7-year floor; retention's audit years now 7 to 30). A trigger stops a change by mistake even
+  for the owner. The day's seal is e-mailed to IT. System health and Security Controls say whether it is on.
+- **Point-in-time recovery:** WAL archived every 5 minutes at most (encrypted, `BACKUP_DIR/wal`), weekly base backup,
+  monthly restore drill, `restore-pitr.sh`; RPO 15 min / RTO 4 h written in the RUNBOOK (§9b) with the drill table.
+- **Webhooks:** kept in the database until delivered: 3 quick tries, then 1 min, 5 min, 30 min, 2 h, 6 h, 12 h; then a
+  dead letter (at once for a 4xx). Integrations → Webhooks → Dead Letters: Send Again, Send All Again, Discard with
+  a reason; IT is told once a day while any wait. A restart loses nothing.
+- **SAML 2.0:** a sign-in option can be SAML (metadata address or XML, or by hand); the sign-in page and callback
+  are the same as OIDC. **SCIM groups:** the identity provider pushes groups; HR gives a group an HR role and scope;
+  members get it and lose it when they leave the group. Full Group HR is never given by a group; HR made in the HRMS
+  is never changed.
+- **HR scope by department and site:** an HR Access row can name a site and / or a department (Organisation → HR
+  Access → Only a Site or a Department); every list, report, export and AI answer follows.
+- Tests: `backend/tests/test_platform_hardening_66_6.py`, `backend/tests/test_pg_hardening_66_6.py` (PostgreSQL);
+  e2e `frontend/e2e/platform_hardening_66_6.spec.js`.

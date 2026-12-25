@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import api, { ifMatch } from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
+import ScopeRows from '../components/ScopeRows'
 import { EXPIRY_TONE } from '../components/IdDocuments'
 import GulfRules, { GULF_COUNTRIES, NATIONALS, gulfRulesBody } from '../components/GulfRules'
 import { errorText, fieldErrors } from '../services/errors'
@@ -315,10 +316,12 @@ function Entities({ groupHR, ownIds = [] }) {
 
 function HRAccess() {
   const qc = useQueryClient()
-  const [editing, setEditing] = useState(null)        // {employee_id, name, picks: Set("e:1" / "d:3")}
+  const [editing, setEditing] = useState(null)        // {employee_id, name, picks: Set("e:1" / "d:3"), narrow: [rows]}
   const headsQ = useQuery({ queryKey: ['hr-access'], queryFn: () => api.get('/api/org/hr-access').then((r) => r.data) })
   const { data: heads = [], isLoading } = headsQ
   const { data: entities = [] } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
+  const { data: sites = [] } = useQuery({ queryKey: ['locations'], queryFn: () => api.get('/api/locations').then((r) => r.data), enabled: !!editing })
+  const { data: departments = [] } = useQuery({ queryKey: ['departments'], queryFn: () => api.get('/api/departments').then((r) => r.data.departments), enabled: !!editing })
   const save = useMutation({
     mutationFn: ({ id, scopes }) => api.put(`/api/org/hr-access/${id}`, { scopes }).then((r) => r.data),
     onSuccess: (v) => { qc.invalidateQueries({ queryKey: ['hr-access'] }); setEditing(null); toast.success(v.group_hr ? `${v.name}: Group HR (all entities)` : `${v.name}: access saved`) },
@@ -331,23 +334,28 @@ function HRAccess() {
       if (editing.picks.has(`e:${e.id}`)) scopes.push({ entity_id: e.id })
       else for (const d of e.divisions) if (editing.picks.has(`d:${d.id}`)) scopes.push({ entity_id: e.id, division_id: d.id })
     }
-    save.mutate({ id: editing.employee_id, scopes })
+    save.mutate({ id: editing.employee_id, scopes: [...scopes, ...editing.narrow] })
   }
   if (isLoading) return <LoadingSpinner />
   if (headsQ.isError) return <LoadError error={headsQ.error} onRetry={headsQ.refetch} retrying={headsQ.isFetching} fallback="Could not load the HR Heads" testId="hr-access-load-error" />
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-500">An HR Head sees everything (Group HR) unless limited here to some entities or divisions; then every screen, report, export and AI answer shows only their people.</p>
+      <p className="text-sm text-slate-500">An HR Head sees everything (Group HR) unless limited here to some entities, divisions, sites or departments; then every screen, report, export and AI answer shows only their people.</p>
       <div className="card divide-y divide-slate-100">
         {heads.length === 0 && <EmptyState icon={ShieldCheck} title="No HR Heads Yet" text="People with the HR Head role show here, to limit what they see." testid="hr-access-empty" />}
         {heads.map((h) => (
           <div key={h.employee_id} className="flex flex-wrap items-center gap-3 p-4" data-testid={`hr-${h.employee_id}`}>
             <div className="flex-1 min-w-0"><p className="font-medium text-slate-900 truncate" title={h.name}>{h.name}</p><p className="text-xs text-slate-500 truncate" title={h.email}>{h.email}</p></div>
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${h.group_hr ? 'bg-brand-50 text-brand-700' : 'bg-amber-100 text-amber-800'}`}>
-              {h.group_hr ? 'Group HR (all entities)' : h.scopes.map((s) => s.division ? `${s.entity} › ${s.division}` : s.entity).join(', ')}
+              {h.group_hr ? 'Group HR (all entities)' : h.scopes.map((s) => s.label || (s.division ? `${s.entity} › ${s.division}` : s.entity)).join(', ')}
             </span>
             <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Change access of ${h.name}`}
-              onClick={() => setEditing({ employee_id: h.employee_id, name: h.name, picks: new Set(h.scopes.map((s) => (s.division_id ? `d:${s.division_id}` : `e:${s.entity_id}`))) })}>
+              onClick={() => {
+                const wide = h.scopes.filter((s) => !s.department_id && !s.location_id)
+                const narrow = h.scopes.filter((s) => s.department_id || s.location_id)
+                  .map(({ entity_id, division_id, department_id, location_id }) => ({ entity_id, division_id: division_id || null, department_id: department_id || null, location_id: location_id || null }))
+                setEditing({ employee_id: h.employee_id, name: h.name, narrow, picks: new Set(wide.map((s) => (s.division_id ? `d:${s.division_id}` : `e:${s.entity_id}`))) })
+              }}>
               <ShieldCheck size={14} /> Access
             </button>
           </div>
@@ -373,6 +381,7 @@ function HRAccess() {
                 ))}
               </div>
             ))}
+            <ScopeRows rows={editing.narrow} setRows={(narrow) => setEditing((ed) => ({ ...ed, narrow }))} entities={entities} sites={sites} departments={departments} narrowOnly />
           </div>
         </Modal>
       )}

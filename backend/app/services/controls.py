@@ -410,6 +410,50 @@ def c_audit_chain(db, ctx):
     return _r("pass", f"{v['days']} days sealed, {v['checked']} checked", f"{v['first']} to {v['last']}")
 
 
+def c_audit_append_only(db, ctx):                       # §66 phase 6
+    from app.db_roles import audit_protection
+    a = audit_protection(db)
+    if a["status"] == "na":
+        return _r("na", "Not PostgreSQL", a["message"])
+    return _r("pass" if a["protected"] else "fail", a["message"],
+              f"Database trigger: {'on' if a['trigger'] else 'missing'}")
+
+
+def c_ids_sealed(db, ctx):
+    from app.services import key_check
+    left = key_check.plain_counts(db)
+    if not left:
+        return _r("pass", "No plain ID numbers or account numbers", "PAN, UAN, ESIC, PF, labour card, bank accounts")
+    return _r("fail", f"{sum(left.values())} values not encrypted", ", ".join(sorted(left)))
+
+
+def c_pitr(db, ctx):
+    p = ctx["pitr"]
+    if p["status"] == "na":
+        return _r("na", "Not PostgreSQL")
+    if p["status"] in ("off", "unknown"):
+        return _r("fail", "WAL archiving is off", "RUNBOOK: Point-in-time recovery")
+    last = (p.get("archive") or {}).get("last_archived_at") or "—"
+    if p["status"] == "failing":
+        return _r("fail", f"WAL archiving is failing (last {last})", "Check WAL_DIR and the db container's log")
+    old = "base_backup_old" in p["warnings"]
+    return _r("warn" if old else "pass", f"Last WAL archived {last}",
+              "The weekly base backup is missing or older than 8 days" if old else "")
+
+
+def c_pitr_drill(db, ctx):
+    p = ctx["pitr"]
+    if p["status"] == "na":
+        return _r("na", "Not PostgreSQL")
+    d = p.get("drill") or {}
+    if "drill_failed" in p["warnings"]:
+        return _r("fail", "The last restore drill failed", d.get("error") or "")
+    if not d:
+        return _r("fail", "No restore drill recorded", "deploy/backup/pitr-drill.sh")
+    return _r("warn" if "drill_due" in p["warnings"] else "pass",
+              f"Last drill {d.get('at')}: {d.get('minutes')} min to {d.get('target')}")
+
+
 def c_snapshot_chain(db, ctx):
     v = ctx["snap_chain"]
     if not v["days"]:
@@ -651,6 +695,8 @@ CHECKS = [
     ("sessions", "signin", "Short sessions", c_sessions, "A.8.5", "CC6.1", None),
     ("rate_limits", "signin", "Sign-in rate limits", c_rate_limits, "A.8.5", "CC6.6", None),
     ("audit_chain", "logging", "Audit log sealed every day (tamper evident)", c_audit_chain, "A.8.15", "CC7.2", None),
+    ("audit_append_only", "logging", "The app's database login can't change audit rows", c_audit_append_only,
+     "A.8.15", "CC7.2", None),
     ("snapshot_chain", "logging", "Daily controls record intact", c_snapshot_chain, "A.5.33 A.8.15", "CC4.1", None),
     ("scheduler", "logging", "Background jobs running", c_scheduler, "A.8.16", "CC7.1 A1.1", "/integrations?tab=health"),
     ("alert_people", "logging", "System alerts reach Group HR", c_alert_people, "A.8.16", "CC7.2", None),
@@ -660,6 +706,10 @@ CHECKS = [
     ("backup_encrypted", "data", "Backups encrypted", c_backup_encrypted, "A.8.13 A.8.24", "A1.2 CC6.7", None),
     ("restore_check", "data", "Restore checked in the last 40 days", c_restore_check, "A.8.13", "A1.3", None),
     ("offsite_backup", "data", "A backup copy off the server", c_offsite_backup, "A.8.13", "A1.2", None),
+    ("pitr", "data", "Point-in-time recovery (WAL archived)", c_pitr, "A.8.13", "A1.2", "/integrations?tab=health"),
+    ("pitr_drill", "data", "Restore drill in the last 35 days", c_pitr_drill, "A.8.13 A.5.30", "A1.3", None),
+    ("ids_sealed", "data", "ID and account numbers encrypted in the database", c_ids_sealed, "A.8.24 A.8.11",
+     "CC6.7 C1.1", None),
     ("retention", "data", "Retention runs every day", c_retention, "A.5.33 A.8.10", "C1.2 P4.3", "/privacy/admin"),
     ("production", "config", "Production mode", c_production, "A.8.9", "CC8.1", None),
     ("demo_signup", "config", "No demo data or open sign-up", c_demo_signup, "A.8.9", "CC6.1", None),
@@ -694,6 +744,7 @@ def _context(db: Session, chain: dict | None = None) -> dict:
     admins = _admins(db)
     return {"admins": admins, "ways": ar.two_step_map(db), "signed": ar.last_sign_ins(db),
             "policy": login_security.policy(db), "backup": monitoring.backup_state(db),
+            "pitr": monitoring.pitr_state(db),
             "full_hr": [e for e in admins if ar.is_full_group_hr(db, e)], **(chain or chains(db))}
 
 
@@ -748,8 +799,25 @@ def done_today(db: Session) -> bool:
     return _q(db, ControlSnapshot).filter(ControlSnapshot.day == _now().date()).first() is not None
 
 
+def _mail_seals(db: Session, sealed: int) -> None:
+    """§66 phase 6: the new day seals to IT_ALERT_EMAIL, so a copy lives outside the database."""
+    from app.services import monitoring
+    rows = _q(db, AuditDigest).order_by(AuditDigest.day.desc()).limit(min(sealed, 7)).all()
+    if not rows:
+        return
+    lines = "".join(f"<li>{d.day.isoformat()}: {d.rows} rows, seal <code>{d.digest}</code></li>" for d in reversed(rows))
+    monitoring._email(f"[HRMS] Audit log seal for {rows[0].day.isoformat()}",
+                      f"<p>The audit log's daily seals (keep this e-mail: it proves the rows were not changed "
+                      f"later).</p><ul>{lines}</ul>")
+
+
 def nightly(db: Session) -> dict:
     sealed = digest_days(db)
+    if sealed:
+        try:
+            _mail_seals(db, sealed)
+        except Exception:  # noqa: BLE001  (e-mail must not stop the nightly record)
+            pass
     snap = snapshot(db)
     trimmed = trim(db)
     a, s = verify_audit(db), verify_snapshots(db)

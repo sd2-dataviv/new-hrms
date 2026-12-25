@@ -168,6 +168,12 @@ def _devices_job():
         db.close()
 
 
+def _webhooks_job():
+    """Every minute: webhook deliveries whose next try is due; the daily dead-letter alert (§66 phase 6)."""
+    from app.services import webhooks
+    webhooks.retry_due()
+
+
 def _exits_job():
     """Every 15 minutes: access off for exits whose last day has ended (site time). Phase 13."""
     from app.core.database import SessionLocal
@@ -862,6 +868,7 @@ def _add_jobs() -> None:
     _add(_approval_sla_job, "approval_sla", trigger="interval", minutes=30,
          max_instances=1, coalesce=True)                                                                # Phase 10 C
     _add(_devices_job, "device_health", trigger="interval", minutes=1, max_instances=1, coalesce=True)
+    _add(_webhooks_job, "webhook_retries", trigger="interval", minutes=1, max_instances=1, coalesce=True)  # §66 6
     _add(_cctv_job, "cctv_minutely", trigger="interval", minutes=1, max_instances=1, coalesce=True)    # 68
     if settings.MODEL_LINK_ENABLED:
         _add(_model_link_job, "model_link", trigger="interval", seconds=15, max_instances=1,

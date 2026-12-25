@@ -145,6 +145,21 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   - Exits → Alerts: absent > 3 working days with no leave, retirement in 90 days (age 60 by default; Exit Settings).
   - Letters: acknowledgement on approving a resignation, final payments letter on approving the F&F; Exit Meeting
     with Send Invite (.ics e-mail; in the calendar feed).
+- **§72 Platform hardening (branch `feat/platform-hardening`; roadmap §72).**
+  - ID numbers masked everywhere (`••••1234`): the employee's Statutory & Bank card, document numbers, Payroll →
+    Payouts → Settings (company account), Contractors (PAN), report previews, the salary TDS screen. Full HR, payroll,
+    the auditor and a custom role with "See full ID numbers" get a Show button (back to masked after a minute); the
+    assistant and other custom roles get none. Each Show is in the audit log as `sensitive_field_viewed` (never the
+    number). Statutory Edit asks "Show Numbers and Edit" first. Files (ECR, bank files, Form 16) keep full numbers.
+  - The contract-labour search finds a UAN only when typed whole (expected: the UAN is encrypted).
+  - Webhooks: a failed delivery is retried for about a day, then shows under Integrations → Webhooks → Dead Letters
+    (at once when the receiver answers 4xx): Send Again, Send All Again, Discard (reason required).
+  - Organisation → HR Access → Access → "Only a Site or a Department": add a row; that HR then sees only those people.
+  - Settings → Single Sign-on: Protocol SAML 2.0 (metadata address / XML / by hand); "Groups and HR Roles" (groups come
+    from the identity provider over SCIM; full HR from a group needs a scope).
+  - System health: Audit log "Append-only for the app" (the test stacks set `RUNTIME_DB_PASSWORD`), Point-in-Time
+    Recovery (WAL archived; "base backup missing" is expected: the test stacks have no backup container), Webhook
+    dead letters.
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

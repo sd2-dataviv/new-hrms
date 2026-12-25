@@ -118,7 +118,8 @@ def test_discovery_endpoints(db, client, key):
     rt = client.get(f"{SCIM}/ResourceTypes", headers=h).json()
     assert rt["Resources"][0]["endpoint"] == "/Users"
     sc = client.get(f"{SCIM}/Schemas", headers=h).json()
-    assert {s["id"] for s in sc["Resources"]} == {"urn:ietf:params:scim:schemas:core:2.0:User", ENT}
+    assert {s["id"] for s in sc["Resources"]} == {"urn:ietf:params:scim:schemas:core:2.0:User", ENT,
+                                                  "urn:ietf:params:scim:schemas:core:2.0:Group"}   # §66 phase 6
     assert client.get(f"{SCIM}/Schemas/{ENT}", headers=h).status_code == 200
     scim_error(client.get(f"{SCIM}/Schemas/urn:nope", headers=h), 404)
 

@@ -72,7 +72,12 @@ def rate_for(db: Session, tax_year: int, category: str, payee_type: str) -> TdsR
 
 # ─────────────────────────────────────────────────────────────── payees
 
-def payee_view(p: Payee, db: Session | None = None) -> dict:
+def _pan(v: str | None) -> str | None:
+    from app.services.field_security import mask             # §66 phase 6: masked on screens; Show is audited
+    return mask("pan", v)
+
+
+def payee_view(p: Payee, db: Session | None = None, viewer=None) -> dict:
     warn = []
     if p.pan and PAN_TYPE.get(p.pan[3]) and PAN_TYPE[p.pan[3]] != p.payee_type:
         warn.append(f"The PAN's 4th letter ({p.pan[3]}) says {PAYEE_TYPES[PAN_TYPE[p.pan[3]]].lower()}, "
@@ -87,16 +92,25 @@ def payee_view(p: Payee, db: Session | None = None) -> dict:
             warn.append("Another payee has the same bank account")
     t = date.today()
     return {"id": p.id, "kind": p.kind, "agency_id": p.agency_id, "entity_id": p.entity_id, "name": p.name,
-            "pan": p.pan, "payee_type": p.payee_type, "category": p.category, "email": p.email, "phone": p.phone,
+            "pan": _pan(p.pan), "payee_type": p.payee_type, "category": p.category, "email": p.email, "phone": p.phone,
             "gstin": p.gstin, "bank_name": p.bank_name,
             "bank_account": f"••••{p.bank_account[-4:]}" if p.bank_account else None, "bank_ifsc": p.bank_ifsc,
             "is_active": p.is_active, "notes": p.notes, "warnings": warn,
+            "can_reveal": bool(p.pan and viewer is not None and _may_reveal(db, viewer)),
             "certificates": [{"id": c.id, "number": c.number, "rate": c.rate, "limit": c.limit,
                               "valid_from": c.valid_from.isoformat(), "valid_to": c.valid_to.isoformat(),
                               "current": c.valid_from <= t <= c.valid_to} for c in p.certificates]}
 
 
+def _may_reveal(db, viewer) -> bool:
+    from app.services.field_security import may_reveal
+    return may_reveal(db, viewer, "pan")
+
+
 def save_payee(db: Session, hr: Employee, data: dict, p: Payee | None = None, request=None) -> Payee:
+    from app.services.field_security import looks_masked
+    if looks_masked(data.get("pan")):
+        data = {k: v for k, v in data.items() if k != "pan"}    # sent back masked: unchanged
     new = p is None
     p = p or Payee(kind="freelancer", created_by=hr.id)
     if new or "name" in data:
@@ -246,7 +260,7 @@ def compute_tds(db: Session, p: Payee, category: str, amount: float, bill_date: 
 
 def bill_view(b: PayeeBill) -> dict:
     return {"id": b.id, "payee_id": b.payee_id, "payee": b.payee.name if b.payee else None,
-            "pan": b.payee.pan if b.payee else None, "number": b.number, "bill_date": b.bill_date.isoformat(),
+            "pan": _pan(b.payee.pan) if b.payee else None, "number": b.number, "bill_date": b.bill_date.isoformat(),
             "category": b.category, "amount": b.amount, "gst": b.gst, "tds_rate": b.tds_rate, "tds": b.tds,
             "tds_working": b.tds_working or {}, "override_reason": b.override_reason, "net": b.net,
             "department": b.department, "location_id": b.location_id, "agency_check": b.agency_check,
@@ -418,7 +432,7 @@ def ledger(db: Session, tax_year: int) -> list[dict]:
     out: dict[int, dict] = {}
     for b in db.query(PayeeBill).filter(PayeeBill.status.in_(LIVE), PayeeBill.bill_date >= first,
                                         PayeeBill.bill_date <= last):
-        x = out.setdefault(b.payee_id, {"payee_id": b.payee_id, "payee": b.payee.name, "pan": b.payee.pan,
+        x = out.setdefault(b.payee_id, {"payee_id": b.payee_id, "payee": b.payee.name, "pan": _pan(b.payee.pan),
                                         "bills": 0, "amount": 0.0, "gst": 0.0, "tds": 0.0, "paid": 0.0})
         x["bills"] += 1
         x["amount"] = round(x["amount"] + b.amount, 2)

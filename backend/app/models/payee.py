@@ -29,7 +29,7 @@ class Payee(Base):
     agency_id        = Column(Integer, ForeignKey("agencies.id", ondelete="CASCADE"), nullable=True, unique=True)
     entity_id        = Column(Integer, ForeignKey("legal_entities.id", ondelete="SET NULL"), nullable=True)
     name             = Column(String(120), nullable=False)
-    pan              = Column(String(10), nullable=True, index=True)
+    pan              = Column(SealedString(200), nullable=True, index=True)      # §66 phase 6: sealed
     payee_type       = Column(String(10), nullable=False, default="individual")
     category         = Column(String(12), nullable=False, default="contractor")
     email            = Column(String(120), nullable=True)

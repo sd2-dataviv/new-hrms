@@ -257,11 +257,14 @@ def doc_view(d: EmployeeIdDocument, user: Employee, today: date | None = None) -
     today = today or date.today()
     from app.services import field_security          # Phase 17 C: one rule for the document number
     full = field_security.can_see(None, user, "id_number", d.employee_id)
-    num = d.number if full else (("•" * max(0, len(d.number) - 4) + d.number[-4:]) if d.number else None)
+    own = d.employee_id == user.id                  # §66 phase 6: masked for all but the person; Show is audited
+    num = d.number if own else field_security.mask("id_number", d.number)
     left = (d.expiry_date - today).days if d.expiry_date else None
     owner = d.__dict__.get("_owner")
     return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS.get(d.kind, d.kind),
             "category": ID_DOCUMENT_CATEGORY.get(d.kind, "other"), "number": num, "issuing_country": d.issuing_country,
+            "can_reveal": bool(d.number and not own and field_security.may_reveal(None, user, "id_number",
+                                                                                 d.employee_id)),
             "issue_date": d.issue_date.isoformat() if d.issue_date else None,
             "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None, "days_left": left,
             "expiry_state": None if left is None else "expired" if left < 0 else "soon" if left <= 60 else "ok",

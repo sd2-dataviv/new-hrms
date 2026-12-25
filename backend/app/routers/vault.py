@@ -6,6 +6,7 @@ The person:
   GET  /vault/me                           my documents (current + history), HR's letters, my pre-boarding files
   POST /vault/me/documents                 multipart: kind, number, issuing_country, issue_date, expiry_date, notes, file
   GET  /vault/documents/{id}/file          mine; HR (audited); a manager it was shared with (audited)
+  POST /vault/documents/{id}/reveal        the full number (masked everywhere else), audited (§66 phase 6)
   GET  /vault/preboarding/{file_id}        a file I sent before joining
   GET  /vault/shared                       managers: documents HR shared with me
   GET  /vault/policies/mine                to read (pending) and read
@@ -100,6 +101,18 @@ def doc_file(doc_id: int, request: Request, db: Session = Depends(get_db),
                    request=request, resource_type="employee", resource_id=d.employee_id)
     return filestore.send(svc.path(d.file_stored), media_type=d.file_type or "application/octet-stream",
                         filename=d.file_name or "document")
+
+
+@router.post("/documents/{doc_id}/reveal")
+def reveal_number(doc_id: int, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(get_current_user)):
+    """§66 phase 6: the document's full number, audited."""
+    from app.services import field_security
+    d = _doc(db, current_user, doc_id)
+    if not d.number:
+        raise HTTPException(404, "No number on this document")
+    return field_security.reveal(db, current_user, d.employee_id, {"id_number": d.number}, request=request,
+                                 screen=f"vault:{d.kind}")
 
 
 @router.get("/preboarding/{file_id}")

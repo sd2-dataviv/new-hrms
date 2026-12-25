@@ -1,5 +1,6 @@
 """
-Entity-scoped HR access, enforced for every query of a request (Phase 6 A).
+Entity-scoped HR access, enforced for every query of a request (Phase 6 A); §66 phase 6: a scope row may also
+name a department and / or a site (all of a row's conditions apply together; rows add up).
 
 An HR Head with HRScope rows sees only the employees of those entities (or
 divisions): once get_current_user has signed them in, apply(db, user) puts the
@@ -34,6 +35,29 @@ class Scope:
     location_ids: set
     label: str
     default_in: bool = False   # staff with no site are in this scope
+    rows: tuple = ()           # §66 phase 6: RowRule per scope row (who a new employee may be)
+
+
+@dataclass(frozen=True)
+class RowRule:
+    entity_id: int
+    division_id: int | None
+    department_id: int | None
+    location_id: int | None
+    sites: frozenset           # the row's sites: its own, else its company's
+    no_site: bool              # people with no site belong to it (the default site's company / the default site)
+
+    @property
+    def legacy_division(self) -> bool:
+        """A division alone, as before §66 phase 6: the division's people wherever their site is."""
+        return bool(self.division_id and not self.department_id and not self.location_id)
+
+    def takes(self, location_id, division_id, department_id) -> bool:
+        site_ok = location_id in self.sites if location_id else self.no_site
+        if self.legacy_division:
+            return site_ok
+        return (site_ok and (not self.division_id or division_id in (None, self.division_id))
+                and (not self.department_id or department_id in (None, self.department_id)))
 
 
 def default_entity(db: Session) -> LegalEntity | None:
@@ -98,6 +122,53 @@ def _in_entities(db: Session, entity_ids: set) -> tuple:
     return cond, loc_ids
 
 
+def _default_site_id(db: Session) -> int | None:
+    row = db.query(Location.id).execution_options(skip_scope=True).filter(Location.is_default == True).first()  # noqa: E712
+    return row[0] if row else None
+
+
+def _row_rule(db: Session, r, default_site: int | None) -> tuple:
+    """(the SQL condition for one scope row's people, its RowRule). Department and site narrow the company
+    (§66 phase 6); a division alone keeps its old meaning."""
+    ent_cond, ent_sites = _in_entities(db, {r.entity_id})
+    no_site_entity = default_site in ent_sites if default_site else False
+    dep, loc = getattr(r, "department_id", None), getattr(r, "location_id", None)
+    if r.division_id and not dep and not loc:
+        rule = RowRule(r.entity_id, r.division_id, None, None, frozenset(ent_sites), no_site_entity)
+        return Employee.division_id == r.division_id, rule
+    parts = [ent_cond]
+    if r.division_id:
+        parts.append(Employee.division_id == r.division_id)
+    if dep:
+        parts.append(Employee.department_id == dep)
+    sites, no_site = ent_sites, no_site_entity
+    if loc:
+        sites = [loc] if loc in ent_sites else []
+        no_site = bool(no_site_entity and loc == default_site)
+        parts.append(or_(Employee.location_id == loc, Employee.location_id.is_(None)) if no_site
+                     else Employee.location_id == loc)
+    return and_(*parts), RowRule(r.entity_id, r.division_id, dep, loc, frozenset(sites), no_site)
+
+
+def row_label(r, names: dict) -> str:
+    """"Shreeji India" or "Shreeji India · Pune Plant · Production" (names: {(kind, id): name})."""
+    bits = [names.get(("entity", r.entity_id)) or f"Company {r.entity_id}"]
+    for kind, key in (("division", "division_id"), ("location", "location_id"), ("department", "department_id")):
+        v = getattr(r, key, None)
+        if v:
+            bits.append(names.get((kind, v)) or f"#{v}")
+    return " · ".join(bits)
+
+
+def scope_names(db: Session) -> dict:
+    from app.models.department import Department
+    out = {("entity", e.id): e.name for e in db.query(LegalEntity).execution_options(skip_scope=True)}
+    out.update({("division", d.id): d.name for d in db.query(Division).execution_options(skip_scope=True)})
+    out.update({("location", x.id): x.name for x in db.query(Location).execution_options(skip_scope=True)})
+    out.update({("department", d.id): d.name for d in db.query(Department).execution_options(skip_scope=True)})
+    return out
+
+
 def compute(db: Session, user: Employee) -> Scope | None:
     """None = no entity limit (Group HR, or not an HR Head)."""
     if user.role != "admin":
@@ -105,18 +176,49 @@ def compute(db: Session, user: Employee) -> Scope | None:
     rows = db.query(HRScope).execution_options(skip_scope=True).filter(HRScope.employee_id == user.id).all()
     if not rows:
         return None
-    whole = {r.entity_id for r in rows if r.division_id is None}
-    divisions = {r.division_id for r in rows if r.division_id is not None}
-    entity_ids = whole | {r.entity_id for r in rows}
-    whole_cond, _ = _in_entities(db, whole)
-    _, loc_ids = _in_entities(db, entity_ids)
-    who = or_(whole_cond, Employee.division_id.in_(divisions)) if divisions else whole_cond
-    ids = {i for (i,) in db.query(Employee.id).execution_options(skip_scope=True).filter(who)} | {user.id}
-    names = [e.name for e in db.query(LegalEntity).execution_options(skip_scope=True)
-             .filter(LegalEntity.id.in_(entity_ids))]
-    loc_default = db.query(Location).execution_options(skip_scope=True).filter(
-        Location.is_default == True, Location.id.in_(loc_ids or [-1])).first() is not None  # noqa: E712
-    return Scope(frozenset(entity_ids), ids, set(loc_ids), ", ".join(sorted(names)), loc_default)
+    default_site = _default_site_id(db)
+    conds, rules = [], []
+    for r in rows:
+        cond, rule = _row_rule(db, r, default_site)
+        conds.append(cond)
+        rules.append(rule)
+    entity_ids = {r.entity_id for r in rows}
+    loc_ids = set().union(*(rule.sites for rule in rules))
+    ids = {i for (i,) in db.query(Employee.id).execution_options(skip_scope=True).filter(or_(*conds))} | {user.id}
+    names = scope_names(db)
+    label = ", ".join(sorted({row_label(r, names) for r in rows}))
+    return Scope(frozenset(entity_ids), ids, loc_ids, label, default_site in loc_ids, tuple(rules))
+
+
+def clean_items(db: Session, items) -> list[tuple]:
+    """Scope items ({entity_id, division_id, department_id, location_id}) checked: each part must exist and
+    belong to the company. Returns unique (entity, division, department, location) tuples."""
+    from fastapi import HTTPException
+
+    from app.models.department import Department
+    out = []
+    for s in items:
+        get = s.get if isinstance(s, dict) else lambda k, _s=s: getattr(_s, k, None)
+        ent_id, div_id, dep_id, loc_id = (get("entity_id"), get("division_id"), get("department_id"),
+                                          get("location_id"))
+        ent = db.get(LegalEntity, ent_id) if ent_id else None
+        if ent is None:
+            raise HTTPException(404, "Entity not found")
+        if div_id is not None:
+            d = db.get(Division, div_id)
+            if d is None or d.entity_id != ent.id:
+                raise HTTPException(400, "That division is not part of that entity")
+        if dep_id is not None and db.get(Department, dep_id) is None:
+            raise HTTPException(400, "That department does not exist")
+        if loc_id is not None:
+            loc = db.get(Location, loc_id)
+            owner = entity_of_location(db, loc) if loc is not None else None
+            if loc is None or owner is None or owner.id != ent.id:
+                raise HTTPException(400, "That site is not part of that entity")
+        t = (ent.id, div_id, dep_id, loc_id)
+        if t not in out:
+            out.append(t)
+    return out
 
 
 def apply(db: Session, user: Employee) -> Scope | None:
@@ -271,8 +373,11 @@ def _check_writes(session, flush_context, instances):
     from fastapi import HTTPException
     for obj in list(session.new) + list(session.dirty):
         if isinstance(obj, Employee):
-            if obj.id is None:                       # a new employee: at one of their sites
-                ok = (obj.location_id in scope.location_ids) if obj.location_id else scope.default_in
+            if obj.id is None:                       # a new employee: at one of their sites (and department)
+                if any(r.department_id or r.location_id for r in scope.rows):
+                    ok = any(r.takes(obj.location_id, obj.division_id, obj.department_id) for r in scope.rows)
+                else:
+                    ok = (obj.location_id in scope.location_ids) if obj.location_id else scope.default_in
             else:
                 ok = obj.id in scope.employee_ids
             if not ok:
@@ -343,6 +448,7 @@ def hr_covering(db: Session, emp: Employee | None, area: str | None = None) -> l
     """Active HR whose companies cover this person (group HR always), not the person; with area, only HR allowed there."""
     from app.core.permissions import hr_area_allowed
     ent = entity_of(db, emp) if emp is not None else None
+    default_site = _default_site_id(db)
     rows: dict[int, list] = {}
     for r in db.query(HRScope).execution_options(skip_scope=True).all():
         rows.setdefault(r.employee_id, []).append(r)
@@ -354,9 +460,21 @@ def hr_covering(db: Session, emp: Employee | None, area: str | None = None) -> l
         if area and not hr_area_allowed(h, area):
             continue
         mine = rows.get(h.id)
-        if mine is not None and emp is not None and not any(
-                (r.division_id is not None and r.division_id == emp.division_id)
-                or (r.division_id is None and ent is not None and r.entity_id == ent.id) for r in mine):
+        if mine is not None and emp is not None and not any(covers(r, emp, ent, default_site) for r in mine):
             continue
         out.append(h.id)
     return out
+
+
+def covers(r, emp: Employee, ent: LegalEntity | None, default_site: int | None) -> bool:
+    """Does this scope row include this person? (the same rule as compute, for one person)"""
+    dep, loc = getattr(r, "department_id", None), getattr(r, "location_id", None)
+    if r.division_id and not dep and not loc:
+        return r.division_id == emp.division_id
+    if ent is None or r.entity_id != ent.id:
+        return False
+    if r.division_id and emp.division_id != r.division_id:
+        return False
+    if dep and emp.department_id != dep:
+        return False
+    return not loc or emp.location_id == loc or (emp.location_id is None and loc == default_site)

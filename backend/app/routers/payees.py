@@ -134,19 +134,32 @@ def list_payees(active: Optional[bool] = None, db: Session = Depends(get_db),
     q = db.query(Payee)
     if active is not None:
         q = q.filter(Payee.is_active == active)
-    return [svc.payee_view(p, db) for p in q.order_by(Payee.name).all() if _seen(db, p.entity_id)]
+    return [svc.payee_view(p, db, current_user) for p in q.order_by(Payee.name).all() if _seen(db, p.entity_id)]
 
 
 @router.post("", status_code=201)
 def create_payee(payload: PayeeIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):
-    return svc.payee_view(svc.save_payee(db, current_user, _given(payload), None, request), db)
+    return svc.payee_view(svc.save_payee(db, current_user, _given(payload), None, request), db, current_user)
 
 
 @router.put("/{pid}")
 def update_payee(pid: int, payload: PayeeIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):
-    return svc.payee_view(svc.save_payee(db, current_user, _given(payload), _payee(db, pid), request), db)
+    return svc.payee_view(svc.save_payee(db, current_user, _given(payload), _payee(db, pid), request), db,
+                          current_user)
+
+
+@router.post("/{pid}/reveal")
+def reveal_pan(pid: int, request: Request, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_pay_hr)):
+    """§66 phase 6: the payee's full PAN, audited."""
+    from app.services import field_security
+    p = _payee(db, pid)
+    if not p.pan:
+        raise HTTPException(404, "No PAN saved")
+    return field_security.reveal(db, current_user, None, {"pan": p.pan}, request=request, screen="payee",
+                                 resource_type="payee", resource_id=p.id)
 
 
 @router.post("/from-agency/{agency_id}", status_code=201)

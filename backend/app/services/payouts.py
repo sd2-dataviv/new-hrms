@@ -14,7 +14,6 @@ Roadmap 26 A: paying the salaries through approved payment batches.
 from __future__ import annotations
 
 import calendar
-import hashlib
 import logging
 import threading
 from datetime import date, datetime, timedelta
@@ -66,10 +65,13 @@ def _err(loc: list, msg: str) -> HTTPException:
     return HTTPException(422, [{"loc": ["body", *loc], "msg": msg, "type": "value_error"}])
 
 
-def _hash(account: str | None, ifsc: str | None) -> str | None:
-    if not account:
-        return None
-    return hashlib.sha256(f"{account.strip()}|{(ifsc or '').strip().upper()}".encode()).hexdigest()
+def account_key(account: str | None, ifsc: str | None) -> str | None:
+    return f"{account.strip()}|{(ifsc or '').strip().upper()}" if account else None
+
+
+def _hash(account: str | None, ifsc: str | None, key: bytes | None = None) -> str | None:
+    from app.core.fieldcrypt import lookup_hash          # §66 phase 6: keyed, not a plain SHA-256
+    return lookup_hash(account_key(account, ifsc), key)
 
 
 def mask(account: str | None) -> str | None:
@@ -100,10 +102,12 @@ def account_view(a: CompanyBankAccount | None, entity_id: int | None = None) -> 
                 "provider": "none", "rzp_mode": "test", "rzp_key_id": None, "has_key_secret": False,
                 "has_webhook_secret": False, "rzp_account_number": None, "per_person_limit": 500_000.0,
                 "per_batch_limit": 10_000_000.0, "verify_accounts": False}
-    return {"entity_id": a.entity_id, "account_number": a.account_number, "ifsc": a.ifsc, "bank_name": a.bank_name,
+    # §66 phase 6: the account numbers masked; POST /payouts/accounts/reveal shows them (audited)
+    return {"entity_id": a.entity_id, "account_number": mask(a.account_number), "ifsc": a.ifsc,
+            "bank_name": a.bank_name,
             "layout_id": a.layout_id, "provider": a.provider, "rzp_mode": a.rzp_mode, "rzp_key_id": a.rzp_key_id,
             "has_key_secret": bool(a.rzp_key_secret), "has_webhook_secret": bool(a.rzp_webhook_secret),
-            "rzp_account_number": a.rzp_account_number, "per_person_limit": a.per_person_limit,
+            "rzp_account_number": mask(a.rzp_account_number), "per_person_limit": a.per_person_limit,
             "per_batch_limit": a.per_batch_limit, "verify_accounts": a.verify_accounts}
 
 
@@ -121,6 +125,8 @@ def save_account(db: Session, hr: Employee, entity_id: int | None, data: dict, r
         raise _err(["entity_id"], "Payment batches are for Indian companies (Gulf salaries go by WPS files)")
     ent_id = ent.id if ent is not None else None
     a = account_for(db, ent_id) or CompanyBankAccount(entity_id=ent_id)
+    from app.services.field_security import looks_masked
+    data = {k: v for k, v in data.items() if not (k in ("account_number", "rzp_account_number") and looks_masked(v))}
     if "account_number" in data:
         v = re.sub(r"\s", "", str(data["account_number"] or ""))
         if v and not re.fullmatch(r"[A-Za-z0-9]{5,35}", v):
