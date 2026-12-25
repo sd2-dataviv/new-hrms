@@ -10242,10 +10242,18 @@ The four branches were merged in order (§70, §71, §72, §73) on `merge/phases
   their HelpDesk tickets (§71); Offer to the Next Candidate copies the joiner's grade too. §72's scope rows by site
   or department also take the stand-in person used for joiners (§71's pay approvers and joiner documents, the
   pre-boarding notices): `org_scope.covers` reads a site from `location` too (it crashed the New Hires settings).
-- **Left for later:** Gulf Bank File Settings shows the paying IBAN in full to HR with the bank switch, without §72's
-  audited Show; the old plain `debit_iban` copy stays in the `gulf_bank_files` setting; Gulf payment-line
-  fingerprints are plain SHA-256 (§72 keyed India's; re-keying them needs `key_check.rehash_accounts` to know Gulf
-  lines).
+- **Left for later, fixed on `fix/gulf-iban-followups` (migration `752eb7d96f80`):** Gulf Bank File Settings shows
+  the paying IBAN masked for everyone, with an audited Show IBAN through `POST /payouts/accounts/reveal?entity_id=`
+  (as India's account), and a masked save keeps it. The migration drops the old plain `debit_iban` copy from the
+  `gulf_bank_files` setting (a company account with no IBAN gets it first, sealed); `save_settings` no longer writes
+  it back. Gulf payment-line fingerprints are keyed (`payouts._ghash` through `fieldcrypt.lookup_hash`, key string
+  `payouts.gulf_account_key`): the migration re-keys existing lines, `key_check.rehash_accounts` renews them (IBAN,
+  bank code, WPS ID) at a key change. Still so: §72's migration gives any Gulf line that exists when it runs a
+  random fingerprint (it knows only India's), so going below `c4e6a8b0d2f4` and up again makes unpaid Gulf batches
+  "changed": cancel and prepare them again. Checks: unit suite 2959 passed; §72's PostgreSQL test 7 passed (a Gulf
+  line re-keyed, the setting cleaned, down to §72's and §73's revisions and up); `gulf_bank_files` spec on 5205 (2
+  passed) and the screen in screenshots at 1280 and 390 px; `vite build`, `check-i18n`, `check-contrast`,
+  `build-app-map --check` pass.
 - **Checks:** unit suite 2956 passed (then the scope fix with its test and the related suites); §72's PostgreSQL
   test on the merged chain (6 passed), down to `f3a5c7e9b1d4` and up again, a Gulf IBAN moved by §73 and sealed by
   §72. On 5215 (migrated in this order): the four phases' specs (desktop 30, phone 1) and the related older specs

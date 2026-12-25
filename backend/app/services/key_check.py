@@ -203,8 +203,9 @@ def rehash_accounts(db, old=None) -> int:
     from app.core.fieldcrypt import base_keys
     from app.models.compliance import EmployeeStatutory
     from app.models.payee import Payee
-    from app.models.payout import PayoutLine
-    from app.services.payouts import _hash, account_key
+    from app.models.payout import PayoutBatch, PayoutLine
+    from app.services.gulf_bank_files import bank_code
+    from app.services.payouts import _ghash, _hash, account_key, gulf_account_key
     old = old or [lambda v, k=k: fieldcrypt.lookup_hash(v, k) for k in base_keys()]
 
     def renewed(stored, account, ifsc):
@@ -212,6 +213,11 @@ def rehash_accounts(db, old=None) -> int:
         if not stored or not v:
             return stored
         return _hash(account, ifsc) if any(f(v) == stored for f in old) else None
+
+    def gulf_renewed(stored, s):
+        parts = ((s.iban or "").replace(" ", "").upper(), bank_code(s, None), s.wps_person_id) if s else (None,) * 3
+        v = gulf_account_key(*parts)
+        return _ghash(*parts) if v and any(f(v) == stored for f in old) else None
 
     done = 0
     banks = {}
@@ -223,13 +229,20 @@ def rehash_accounts(db, old=None) -> int:
                 if new is None:
                     o.rzp_fund_account_id = None              # a new fund account at the next payout
                 done += 1
+    stats = {}
     for s in db.query(EmployeeStatutory).execution_options(skip_scope=True):
         banks[("e", s.employee_id)] = (s.bank_account, s.bank_ifsc)
+        stats[s.employee_id] = s
     for p in db.query(Payee).execution_options(skip_scope=True):
         banks[("p", p.id)] = (p.bank_account, p.bank_ifsc)
-    for ln in db.query(PayoutLine).execution_options(skip_scope=True).filter(PayoutLine.account_hash.isnot(None)):
-        acct, ifsc = banks.get(("p", ln.payee_id) if ln.payee_id else ("e", ln.employee_id), (None, None))
-        new = renewed(ln.account_hash, acct, ifsc)
+    lines = (db.query(PayoutLine, PayoutBatch.currency).join(PayoutBatch, PayoutLine.batch_id == PayoutBatch.id)
+             .execution_options(skip_scope=True).filter(PayoutLine.account_hash.isnot(None)))
+    for ln, currency in lines:
+        if not ln.payee_id and (currency or "INR") != "INR":           # a Gulf line, as payouts._account_changed
+            new = gulf_renewed(ln.account_hash, stats.get(ln.employee_id))
+        else:
+            acct, ifsc = banks.get(("p", ln.payee_id) if ln.payee_id else ("e", ln.employee_id), (None, None))
+            new = renewed(ln.account_hash, acct, ifsc)
         if new is not None and new != ln.account_hash:
             ln.account_hash = new                           # unmatched lines keep theirs: the account changed
             done += 1

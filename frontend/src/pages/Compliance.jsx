@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Scale, Timer, FileDown, Coins, Landmark, HandCoins, HardHat, Gift, LogOut, Check, X, Loader2, Plus, Trash2,
   Download, AlertTriangle, Upload, Receipt, Send,
+  Eye,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -469,6 +470,13 @@ function GulfBankFile({ entity }) {
     onSuccess: () => { setForm(null); qc.invalidateQueries({ queryKey: ['gulf-bank-settings', id] }); qc.invalidateQueries({ queryKey: ['gulf-files'] }); toast.success('Bank file settings saved') },
     onError: (e) => setError(errorText(e, 'Could not save the bank file settings')),
   })
+  // §66 phase 6, as India's account: the IBAN comes masked; Show fills it in (logged)
+  const reveal = useMutation({
+    mutationFn: () => api.post('/api/payouts/accounts/reveal', null, { params: { entity_id: id } }).then((r) => r.data),
+    onSuccess: (r) => { if (r.account_number) setForm({ ...cur, debit_iban: r.account_number }) },
+    onError: (e) => toast.error(errorText(e, 'Could not show the IBAN')),
+  })
+  const masked = !!cur && String(cur.debit_iban || '').includes('•')
   const left = entity.bank_file?.left_out || []
   const p = `gbf-${id}`
   return (
@@ -492,7 +500,18 @@ function GulfBankFile({ entity }) {
               {(s.data.layouts || []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select></div>
           <div><label className="label" htmlFor={`${p}-iban`}>IBAN paid from</label>
-            <input id={`${p}-iban`} className="input font-mono" dir="ltr" maxLength={40} value={cur.debit_iban} onChange={(ev) => set('debit_iban', ev.target.value)} disabled={save.isPending} /></div>
+            <input id={`${p}-iban`} className="input font-mono" dir="ltr" maxLength={40} value={cur.debit_iban} onChange={(ev) => set('debit_iban', ev.target.value)} disabled={save.isPending}
+              aria-describedby={masked ? `${p}-iban-note` : undefined} />
+            {masked && (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid={`${p}-iban-masked`}>
+                <span id={`${p}-iban-note`}>The IBAN is masked: leave it to keep it, or type a new one.</span>
+                {s.data.can_reveal && (
+                  <button type="button" className="btn-secondary text-xs" onClick={() => reveal.mutate()} disabled={reveal.isPending || save.isPending} data-testid={`${p}-iban-show`}>
+                    {reveal.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />} Show IBAN
+                  </button>
+                )}
+              </div>
+            )}</div>
           <div><label className="label" htmlFor={`${p}-cust`}>Company's ID at the bank</label>
             <input id={`${p}-cust`} className="input font-mono" dir="ltr" maxLength={20} value={cur.bank_customer_id} onChange={(ev) => set('bank_customer_id', ev.target.value)} disabled={save.isPending} /></div>
           <div><label className="label" htmlFor={`${p}-mol`}>MOL / establishment ID</label>
