@@ -284,6 +284,16 @@ def _scope_queries(state):
     from app.models.payroll import OffCycleRun, PayrollRun
     options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
                 for m in (PayrollRun, OffCycleRun, PayoutBatch, StatutoryDue)]
+    from app.models.incentive import IncentivePlan, IncentiveRun   # Phase 7: plans by company (none = all)
+    from app.models.payout import PayoutResponse
+    from sqlalchemy import select as _select
+    options.append(with_loader_criteria(IncentivePlan, lambda cls: or_(cls.entity_id.is_(None), cls.entity_id.in_(ents)),
+                                        include_aliases=True))
+    options.append(with_loader_criteria(IncentiveRun, lambda cls: cls.plan_id.in_(
+        _select(IncentivePlan.id).where(or_(IncentivePlan.entity_id.is_(None), IncentivePlan.entity_id.in_(ents)))),
+        include_aliases=True))
+    options.append(with_loader_criteria(PayoutResponse, lambda cls: cls.batch_id.in_(
+        _select(PayoutBatch.id).where(PayoutBatch.entity_id.in_(ents))), include_aliases=True))
     options.append(with_loader_criteria(AuditLog, lambda cls: cls.performed_by.in_(ids), include_aliases=True))
     # 29: hiring rows by company; templates with no company are for all
     from app.models.gate import MaterialPass, Visitor     # 33: by site

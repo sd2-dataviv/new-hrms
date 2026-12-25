@@ -7,6 +7,7 @@ Roadmap 26 A: paying the salaries: approved payment batches, paid by a bank file
   PayoutBatch         one source (a month / an off-cycle run / released salaries); made by one pay HR person,
                       approved by another with their 2-step code; mode file or payout
   PayoutLine          one payslip in a batch: amount, masked account, status, RazorpayX ids, UTR
+  PayoutResponse      Phase 7: a bank's response file for a batch (stored encrypted), what it matched
 """
 from datetime import datetime
 
@@ -18,7 +19,7 @@ from app.core.fieldcrypt import SealedString
 
 SOURCES = ("month", "offcycle", "released", "bills", "advances", "claims")
 MODES = ("file", "payout")
-BATCH_STATUSES = ("draft", "approved", "sending", "sent", "done", "failures", "cancelled")
+BATCH_STATUSES = ("draft", "approved", "sending", "sent", "done", "failures", "rejected", "cancelled")
 LINE_STATUSES = ("ready", "processing", "paid", "failed", "reversed", "cancelled", "outside")
 
 
@@ -63,6 +64,7 @@ class BankFileLayout(Base):
     note        = Column(String(300), nullable=True)
     is_active   = Column(Boolean, nullable=False, default=True)
     created_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
+    response    = Column(JSON, nullable=True)        # Phase 7: the bank's response file columns (see payout_responses)
 
 
 class PayoutBatch(Base):
@@ -92,8 +94,22 @@ class PayoutBatch(Base):
     file_name       = Column(String(120), nullable=True)
     cancelled_at    = Column(DateTime, nullable=True)
     note            = Column(String(300), nullable=True)
+    # Phase 7 (§66): currency, pay date (the file's value date), the file as made once (stored encrypted)
+    currency          = Column(String(3), nullable=False, default="INR", server_default="INR")
+    pay_date          = Column(Date, nullable=True)
+    file_path         = Column(String(300), nullable=True)
+    file_sha256       = Column(String(64), nullable=True)
+    file_size         = Column(Integer, nullable=True)
+    file_rows         = Column(Integer, nullable=True)
+    file_total        = Column(Float, nullable=True)
+    file_generated_at = Column(DateTime, nullable=True)
+    file_generated_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    rejected_at       = Column(DateTime, nullable=True)
+    rejected_reason   = Column(String(300), nullable=True)
 
     lines = relationship("PayoutLine", back_populates="batch", cascade="all, delete-orphan", order_by="PayoutLine.id")
+    responses = relationship("PayoutResponse", back_populates="batch", cascade="all, delete-orphan",
+                             order_by="PayoutResponse.id")
 
 
 class PayoutLine(Base):
@@ -115,6 +131,7 @@ class PayoutLine(Base):
     account_masked  = Column(String(40), nullable=True)
     account_hash    = Column(String(64), nullable=True)
     ifsc            = Column(String(11), nullable=True)
+    bank_code       = Column(String(20), nullable=True)      # Phase 7: a Gulf line's bank routing code
     pay_mode        = Column(String(5), nullable=True)       # IMPS / NEFT / RTGS / IFT (same bank)
     flags           = Column(JSON, nullable=True)            # ["bank_changed", "over_limit", "same_account"]
     status          = Column(String(10), nullable=False, default="ready")
@@ -128,3 +145,24 @@ class PayoutLine(Base):
     updated_at      = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     batch = relationship("PayoutBatch", back_populates="lines")
+
+
+class PayoutResponse(Base):
+    """Phase 7: a bank's response file: each matched line paid (UTR) or failed (reason); rows not matched kept masked."""
+    __tablename__ = "payout_responses"
+
+    id           = Column(Integer, primary_key=True, index=True)
+    batch_id     = Column(Integer, ForeignKey("payout_batches.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_name    = Column(String(200), nullable=True)
+    file_path    = Column(String(300), nullable=True)
+    file_sha256  = Column(String(64), nullable=True)
+    rows         = Column(Integer, nullable=False, default=0)
+    paid         = Column(Integer, nullable=False, default=0)
+    failed       = Column(Integer, nullable=False, default=0)
+    settled      = Column(Integer, nullable=False, default=0)        # rows for lines already paid or failed
+    unmatched    = Column(JSON, nullable=True)                       # [{row, ref, amount, why}], account masked
+    rejected_all = Column(Boolean, nullable=False, default=False)
+    uploaded_by  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    uploaded_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    batch = relationship("PayoutBatch", back_populates="responses")

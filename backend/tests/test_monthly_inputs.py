@@ -59,7 +59,10 @@ def test_inputs_are_paid_on_compute_and_on_every_run(db):
     hr, ravi, _ = people(db)
     work(db, ravi, WORKDAYS)
     svc.add_input(db, hr, ravi, 2026, 10, "bonus", 2_000)
-    svc.add_input(db, hr, ravi, 2026, 10, "incentive", 750)
+    with pytest.raises(HTTPException):
+        svc.add_input(db, hr, ravi, 2026, 10, "incentive", 750)        # Phase 7: only from incentive runs
+    db.add(PayInput(employee_id=ravi.id, year=2026, month=10, kind="incentive", amount=750, source="screen"))
+    db.commit()                                                      # one entered before Phase 7 is still paid
     svc.add_input(db, hr, ravi, 2026, 10, "other", 300, label="Night allowance Oct")
     r = oct_pay(db, ravi)
     assert r.bonus == 2_000 and [i["label"] for i in r.input_items] == ["Incentive", "Night allowance Oct"]
@@ -180,7 +183,9 @@ def test_sheet_apply_replaces_its_own_inputs_and_keeps_screen_ones(db):
     hr, ravi, asha = people(db)
     work(db, ravi, WORKDAYS)
     work(db, asha, WORKDAYS)
-    svc.add_input(db, hr, ravi, 2026, 10, "incentive", 400)                       # on screen: kept
+    db.add(PayInput(employee_id=ravi.id, year=2026, month=10, kind="incentive", amount=400, source="screen"))
+    db.add(PayInput(employee_id=ravi.id, year=2026, month=10, kind="incentive", amount=90, source="sheet"))
+    db.commit()                                                      # on screen, and an older sheet's: kept
     plan = svc.check(db, 2026, 10, rows({"employee_code": "E1", "bonus": 1_000, "fine": 50, "days": 1,
                                          "days_reason": "Camera missed 2 Oct"},
                                         {"employee_code": "E2", "other_earning": 300, "other_label": "Night allowance"}))
@@ -192,7 +197,9 @@ def test_sheet_apply_replaces_its_own_inputs_and_keeps_screen_ones(db):
     assert s["changed"] == ["Bonus 1000 → 1200"] and set(s["cleared"]) == {"Fine", "Paid days"}
     svc.apply(db, hr, plan2)
     kinds = sorted((r.kind, r.source, r.amount) for r in db.query(PayInput).filter_by(employee_id=ravi.id))
-    assert kinds == [("bonus", "sheet", 1_200), ("incentive", "screen", 400)]
+    assert kinds == [("bonus", "sheet", 1_200), ("incentive", "screen", 400), ("incentive", "sheet", 90)]
+    old = svc.check(db, 2026, 10, rows({"employee_code": "E1", "incentive": 100}))   # an older sheet's column
+    assert [e["message"] for e in old.errors] == [svc.INCENTIVE_FROM_RUNS]
     assert db.query(PayDeduction).filter_by(employee_id=ravi.id).count() == 0
     assert db.query(PayDayAdjustment).filter_by(employee_id=ravi.id).count() == 0
 
@@ -237,7 +244,8 @@ def test_payslip_pdf_shows_inputs(db):
     from app.services import payslip_pdf
     hr, ravi, _ = people(db)
     work(db, ravi, WORKDAYS[1:])
-    svc.add_input(db, hr, ravi, 2026, 10, "incentive", 500)
+    db.add(PayInput(employee_id=ravi.id, year=2026, month=10, kind="incentive", amount=500, source="screen"))
+    db.commit()
     svc.set_days(db, hr, ravi, 2026, 10, 1, "Camera missed 1 Oct")
     r = oct_pay(db, ravi)
     for lang in LANGS:

@@ -32,6 +32,7 @@ export default {
     'inbox.k.letter_sign': 'Letter to Sign', 'inbox.k.okr_checkin': 'OKR Check-In', 'inbox.k.feedback_request': 'Feedback Asked',
     'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'Faces', 'inbox.k.payroll_draft': 'Payroll', 'inbox.k.login_sheet': 'Login Sheets',
     'inbox.k.incident': 'Incident', 'inbox.k.webhook_failing': 'Webhook', 'inbox.k.access_review': 'Access Review', 'inbox.k.advert': 'Advert', 'inbox.k.shortlist': 'Shortlist',
+    'inbox.k.incentive': 'Incentive',
   },
   hi: {
     'inbox.title': 'इनबॉक्स', 'inbox.waiting': '{n} बाकी', 'inbox.overdue_n': '{n} देर से',
@@ -65,6 +66,7 @@ export default {
     'inbox.k.letter_sign': 'साइन करने का पत्र', 'inbox.k.okr_checkin': 'OKR चेक-इन', 'inbox.k.feedback_request': 'फ़ीडबैक माँगा',
     'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'चेहरे', 'inbox.k.payroll_draft': 'पेरोल', 'inbox.k.login_sheet': 'लॉगिन शीट',
     'inbox.k.incident': 'घटना', 'inbox.k.webhook_failing': 'वेबहुक', 'inbox.k.access_review': 'एक्सेस जाँच', 'inbox.k.advert': 'विज्ञापन मंज़ूरी', 'inbox.k.shortlist': 'शॉर्टलिस्ट',
+    'inbox.k.incentive': 'इंसेंटिव',
   },
   ar: {
     'inbox.title': 'البريد الوارد', 'inbox.waiting': '{n} بانتظارك', 'inbox.overdue_n': '{n} متأخرة',
@@ -96,6 +98,7 @@ export default {
     'inbox.k.letter_sign': 'خطاب للتوقيع', 'inbox.k.okr_checkin': 'متابعة الأهداف', 'inbox.k.feedback_request': 'طلب ملاحظات',
     'inbox.k.one_on_one': 'اجتماع فردي', 'inbox.k.unmatched_faces': 'وجوه', 'inbox.k.payroll_draft': 'الرواتب', 'inbox.k.login_sheet': 'أوراق الدخول',
     'inbox.k.incident': 'حادثة', 'inbox.k.webhook_failing': 'Webhook', 'inbox.k.access_review': 'مراجعة الصلاحيات', 'inbox.k.advert': 'اعتماد إعلان', 'inbox.k.shortlist': 'القائمة المختصرة',
+    'inbox.k.incentive': 'حافز',
   },
   mr: {
     'inbox.title': 'इनबॉक्स', 'inbox.waiting': '{n} बाकी', 'inbox.overdue_n': '{n} उशीर',
@@ -130,6 +133,7 @@ export default {
     'inbox.k.feedback_request': 'अभिप्राय मागितला', 'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'चेहरे',
     'inbox.k.payroll_draft': 'पगारपत्रक', 'inbox.k.login_sheet': 'लॉगिन शीट', 'inbox.k.incident': 'घटना', 'inbox.k.webhook_failing': 'वेबहुक',
     'inbox.k.access_review': 'ॲक्सेस तपासणी', 'inbox.k.advert': 'जाहिरात मंजुरी', 'inbox.k.shortlist': 'शॉर्टलिस्ट',
+    'inbox.k.incentive': 'इन्सेंटिव्ह',
   },
   ta: {
     'inbox.title': 'இன்பாக்ஸ்', 'inbox.waiting': '{n} காத்திருக்கின்றன', 'inbox.overdue_n': '{n} தாமதம்',
@@ -168,6 +172,7 @@ export default {
     'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'முகங்கள்', 'inbox.k.payroll_draft': 'சம்பளப் பட்டியல்',
     'inbox.k.login_sheet': 'உள்நுழைவு தாள்கள்', 'inbox.k.incident': 'சம்பவம்', 'inbox.k.webhook_failing': 'வெப்ஹூக்',
     'inbox.k.access_review': 'அணுகல் சரிபார்ப்பு', 'inbox.k.advert': 'விளம்பர ஒப்புதல்', 'inbox.k.shortlist': 'தேர்வுப் பட்டியல்',
+    'inbox.k.incentive': 'ஊக்கத்தொகை',
   },
   te: {
     'inbox.title': 'ఇన్‌బాక్స్', 'inbox.waiting': '{n} వేచి ఉన్నాయి', 'inbox.overdue_n': '{n} ఆలస్యం',
@@ -203,6 +208,7 @@ export default {
     'inbox.k.okr_checkin': 'OKR చెక్-ఇన్', 'inbox.k.feedback_request': 'అభిప్రాయం అడిగారు', 'inbox.k.one_on_one': '1:1',
     'inbox.k.unmatched_faces': 'ముఖాలు', 'inbox.k.payroll_draft': 'పేరోల్', 'inbox.k.login_sheet': 'లాగిన్ షీట్లు', 'inbox.k.incident': 'సంఘటన',
     'inbox.k.webhook_failing': 'వెబ్‌హుక్', 'inbox.k.access_review': 'యాక్సెస్ తనిఖీ', 'inbox.k.advert': 'ప్రకటన ఆమోదం', 'inbox.k.shortlist': 'షార్ట్‌లిస్ట్',
+    'inbox.k.incentive': 'ఇన్సెంటివ్',
   },
   kn: {
     'inbox.title': 'ಇನ್‌ಬಾಕ್ಸ್', 'inbox.waiting': '{n} ಬಾಕಿ', 'inbox.overdue_n': '{n} ತಡ',
@@ -238,6 +244,7 @@ export default {
     'inbox.k.okr_checkin': 'OKR ಚೆಕ್-ಇನ್', 'inbox.k.feedback_request': 'ಅಭಿಪ್ರಾಯ ಕೇಳಲಾಗಿದೆ', 'inbox.k.one_on_one': '1:1',
     'inbox.k.unmatched_faces': 'ಮುಖಗಳು', 'inbox.k.payroll_draft': 'ಪೇರೋಲ್', 'inbox.k.login_sheet': 'ಲಾಗಿನ್ ಶೀಟ್‌ಗಳು', 'inbox.k.incident': 'ಘಟನೆ',
     'inbox.k.webhook_failing': 'ವೆಬ್‌ಹುಕ್', 'inbox.k.access_review': 'ಪ್ರವೇಶ ಪರಿಶೀಲನೆ', 'inbox.k.advert': 'ಜಾಹೀರಾತು ಅನುಮೋದನೆ', 'inbox.k.shortlist': 'ಶಾರ್ಟ್‌ಲಿಸ್ಟ್',
+    'inbox.k.incentive': 'ಪ್ರೋತ್ಸಾಹಧನ',
   },
   bn: {
     'inbox.title': 'ইনবক্স', 'inbox.waiting': '{n}টি বাকি', 'inbox.overdue_n': '{n}টি দেরি',
@@ -272,6 +279,7 @@ export default {
     'inbox.k.okr_checkin': 'OKR চেক-ইন', 'inbox.k.feedback_request': 'মতামত চাওয়া', 'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'মুখ',
     'inbox.k.payroll_draft': 'বেতন তালিকা', 'inbox.k.login_sheet': 'লগইন শিট', 'inbox.k.incident': 'ঘটনা', 'inbox.k.webhook_failing': 'ওয়েবহুক',
     'inbox.k.access_review': 'অ্যাক্সেস যাচাই', 'inbox.k.advert': 'বিজ্ঞাপন অনুমোদন', 'inbox.k.shortlist': 'শর্টলিস্ট',
+    'inbox.k.incentive': 'ইনসেনটিভ',
   },
   ml: {
     'inbox.title': 'ഇൻബോക്സ്', 'inbox.waiting': '{n} കാത്തിരിക്കുന്നു', 'inbox.overdue_n': '{n} വൈകി',
@@ -308,6 +316,7 @@ export default {
     'inbox.k.okr_checkin': 'OKR ചെക്ക്-ഇൻ', 'inbox.k.feedback_request': 'അഭിപ്രായം ചോദിച്ചു', 'inbox.k.one_on_one': '1:1',
     'inbox.k.unmatched_faces': 'മുഖങ്ങൾ', 'inbox.k.payroll_draft': 'ശമ്പളപ്പട്ടിക', 'inbox.k.login_sheet': 'ലോഗിൻ ഷീറ്റുകൾ',
     'inbox.k.incident': 'സംഭവം', 'inbox.k.webhook_failing': 'വെബ്ഹുക്ക്', 'inbox.k.access_review': 'ആക്സസ് പരിശോധന', 'inbox.k.advert': 'പരസ്യ അംഗീകാരം', 'inbox.k.shortlist': 'ഷോർട്ട്‌ലിസ്റ്റ്',
+    'inbox.k.incentive': 'ഇൻസെന്റീവ്',
   },
   ur: {
     'inbox.title': 'ان باکس', 'inbox.waiting': '{n} باقی', 'inbox.overdue_n': '{n} تاخیر سے',
@@ -342,5 +351,6 @@ export default {
     'inbox.k.feedback_request': 'رائے مانگی', 'inbox.k.one_on_one': '1:1', 'inbox.k.unmatched_faces': 'چہرے', 'inbox.k.payroll_draft': 'پے رول',
     'inbox.k.login_sheet': 'لاگ اِن شیٹس', 'inbox.k.incident': 'واقعہ', 'inbox.k.webhook_failing': 'ویب ہُک',
     'inbox.k.access_review': 'رسائی کی جانچ', 'inbox.k.advert': 'اشتہار کی منظوری', 'inbox.k.shortlist': 'شارٹ لسٹ',
+    'inbox.k.incentive': 'انسینٹو',
   },
 }

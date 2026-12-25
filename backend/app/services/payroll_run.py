@@ -117,7 +117,7 @@ def execute(db: Session, run: PayrollRun) -> PayrollRun:
                    "currency": None, "warnings": [], "error": None,
                    "signed_off": timesheet_service.is_locked(db, emp_id, first)}
             try:
-                rec = payroll_service.compute_payroll(db, emp_id, run.month, run.year)
+                rec = payroll_service.compute_payroll(db, emp_id, run.month, run.year, computed_by=run.created_by)
                 warnings = list(getattr(rec, "warnings", None) or [])
                 if _no_state(db, emp_id):                 # 28 J: shown on the run, not the payslip
                     warnings.append("The site has no state: no professional tax or LWF worked out")
@@ -222,11 +222,26 @@ def finalise(db: Session, record_ids: list[int], user: Employee, early: bool = F
             months = ", ".join(sorted({f"{calendar.month_name[r.month]} {r.year}" for r in still}))
             raise MonthNotOver(f"{months} has not ended yet ({len(still)} payslip(s)): leave or attendance can still "
                                "change. Finalise early only with a reason.")
+    from app.services import incentives, payroll_controls
+    stale = [r for r in rows if r.status != "final" and (r.run_kind or "regular") == "regular"
+             and (r.pay_basis or "monthly") != "piece" and (r.production_pay or 0) > 0
+             and incentives.production_switched(db, r.year, r.month)]
+    if stale:                                  # Phase 7: computed before the incentive moved to its plan
+        from app.core.errors import AppError
+        raise AppError(409, f"Compute {len(stale)} payslip{'s' if len(stale) != 1 else ''} again first "
+                            f"({', '.join(r.employee.name if r.employee else str(r.employee_id) for r in stale[:5])}): "
+                            "the production incentive is now paid from the Production Incentive plan",
+                       code="production_moved")
+    sole = payroll_controls.check_finalise(db, rows, user)     # Phase 7: another pay HR person finalises
     for r in rows:
         if r.status != "final":
             r.status, r.finalized_at, r.finalized_by = "final", now, user.id
             done.append(r)
     db.commit()
+    if done and sole:
+        from app.services.audit_service import log_action
+        log_action(db, "payroll_finalised_sole_hr", user.id, {"entity_ids": sorted(sole), "count": len(done)},
+                   resource_type="payroll")
     if done:                                   # Phase 14 A: the month's expense claims are paid
         from app.services import expenses
         expenses.mark_paid(db, done)

@@ -25,7 +25,7 @@ def gulf(client, admin_token):
 
     def entity(country, **rules):
         r = client.post("/api/org/entities", headers=h, json={"name": f"QA {country} {tag}", "country": country,
-                                                              "rules": rules})
+                                                              "rules": {"finalise_checker": False, **rules}})
         assert r.status_code == 201, r.text
         made["entities"].append(r.json()["id"])
         s = client.post("/api/locations", headers=h, json={"name": unique_name(f"QA Site {country}"),
@@ -113,11 +113,9 @@ def test_uae_payroll_allowances_gpssa_and_wps(client, gulf):
     files = client.get(f"/api/gulf/files?year={YEAR}&month={MONTH}", headers=h).json()
     mine = next(e for e in files["entities"] if e["entity_id"] == gulf["uae"]["id"])
     assert mine["payroll_records"] == 1 and not mine["missing"] and not mine["setup_missing"]
+    assert mine["files"] == [] and mine["bank_file"]["file_format"] == "sif"      # Phase 7: paid by a batch
     sif = client.get(f"/api/gulf/wps-sif?entity_id={gulf['uae']['id']}&year={YEAR}&month={MONTH}", headers=h)
-    assert sif.status_code == 200 and ".SIF" in sif.headers["content-disposition"]
-    lines = sif.text.strip().split("\n")
-    assert lines[0].startswith("EDR,10020030040050,987654321,AE070331234567890123456,2025-03-01,2025-03-31,31,")
-    assert lines[-1].startswith("SCR,1234567890123,123456789,") and ",032025,1," in lines[-1] and ",AED," in lines[-1]
+    assert sif.status_code == 410 and sif.json()["code"] == "moved_to_batches"
     assert client.get(f"/api/gulf/mudad.xlsx?entity_id={gulf['uae']['id']}&year={YEAR}&month={MONTH}",
                       headers=h).status_code == 400
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Trash2, Download, Upload, Calculator, Lock, RotateCcw, ArrowLeft, AlertTriangle, CheckCircle2, X } from 'lucide-react'
+import { Plus, Loader2, Trash2, Download, Upload, Calculator, Lock, RotateCcw, ArrowLeft, AlertTriangle, CheckCircle2, X, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money } from '../services/money'
@@ -17,7 +17,7 @@ import { checkForm, focusFirstError, invalidProps, isoDaysFromToday } from '../s
 /* Roadmap 26 E: off-cycle payroll: a payslip besides the monthly one (bonus, arrears now, claims now, a correction). */
 
 const KINDS = [
-  ['bonus', 'Bonus / Incentive', 'An amount or a % of the monthly gross.'],
+  ['bonus', 'Bonus', 'An amount or a % of the monthly gross. Incentives come from approved incentive runs.'],
   ['arrears', 'Arrears Now', 'Pays pending arrears of job changes now.'],
   ['reimbursement', 'Expense Claims Now', 'Pays approved claims now instead of with the salary.'],
   ['correction', 'Correction', 'A one-time amount with a reason.'],
@@ -256,6 +256,12 @@ function RunPage({ id, onBack }) {
     onSuccess: (v) => { setConfirm(null); changed(v); toast.success(`${v.label} is final`) },
     onError: (e) => setConfirmError(errorText(e, 'Could not finalise the run')),
   })
+  // Phase 7: sent by who computed it; another pay HR person finalises (when the company's rule is on)
+  const send = useMutation({
+    mutationFn: () => api.post(`/api/payroll/off-cycle/${id}/send-for-finalising`).then((r) => r.data),
+    onSuccess: (v) => { changed(v); toast.success(`${v.label}: sent, another pay HR person finalises it`) },
+    onError: (e) => toast.error(errorText(e, 'Could not send the run')),
+  })
   const reopen = useMutation({
     mutationFn: () => api.post(`/api/payroll/off-cycle/${id}/reopen`).then((r) => r.data),
     onSuccess: (v) => { changed(v); toast.success(`${v.label} reopened`) },
@@ -291,7 +297,7 @@ function RunPage({ id, onBack }) {
   const draft = run.status === 'draft'
   const lines = run.lines || []
   const sum = (k) => lines.reduce((s, l) => s + (Number(l[k]) || 0), 0)
-  const busy = compute.isPending || finalise.isPending || reopen.isPending || remove.isPending
+  const busy = compute.isPending || finalise.isPending || reopen.isPending || remove.isPending || send.isPending
 
   return (
     <div className="space-y-5" data-testid="offcycle-run">
@@ -311,11 +317,17 @@ function RunPage({ id, onBack }) {
               <StatusChip status={run.status} />
             </p>
             {run.notes && <p className="mt-1 text-xs text-slate-500 break-words">{run.notes}</p>}
+            {(run.computed_by || run.sent_by) && <p className="mt-1 text-xs text-slate-500" data-testid="offcycle-sent">{run.computed_by ? `Computed by ${run.computed_by}` : ''}{run.computed_by && run.sent_by ? ' · ' : ''}{run.sent_by ? `Sent for finalising by ${run.sent_by}` : ''}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {draft && (
               <button type="button" className="btn-secondary" disabled={busy || !lines.length} onClick={() => compute.mutate()} data-testid="offcycle-compute">
                 {compute.isPending ? <Loader2 size={15} className="animate-spin" /> : <Calculator size={15} aria-hidden="true" />} Compute
+              </button>
+            )}
+            {draft && run.checker && !run.sent_by && (
+              <button type="button" className="btn-secondary" disabled={busy || !lines.length} onClick={() => send.mutate()} data-testid="offcycle-send">
+                {send.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} Send for Finalising
               </button>
             )}
             {draft && (
@@ -332,9 +344,9 @@ function RunPage({ id, onBack }) {
               <Download size={15} aria-hidden="true" /> Download Excel
             </button>
             {!draft && (
-              <button type="button" className="btn-secondary" onClick={() => download(`/api/payroll/off-cycle/${id}/bank.csv`, `Off_cycle_${id}_NEFT.csv`, 'Could not download the bank file')} data-testid="offcycle-bank">
-                <Download size={15} aria-hidden="true" /> Download Bank File
-              </button>
+              <Link className="btn-secondary" to={`/payroll?tab=payouts&new=offcycle&offcycle=${id}`} data-testid="offcycle-bank">
+                <Send size={15} aria-hidden="true" /> Pay by Payment Batch
+              </Link>
             )}
             {draft && (
               <button type="button" className="btn-secondary text-red-700" disabled={busy} aria-expanded={confirm === 'delete'} onClick={() => ask('delete')} data-testid="offcycle-delete">

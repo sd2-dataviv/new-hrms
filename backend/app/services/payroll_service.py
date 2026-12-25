@@ -425,6 +425,13 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
     production, production_list = shopfloor.production_pay(db, employee, year, month)
     if basis == "stipend":                               # a stipend has no overtime or production pay
         overtime_pay, production, production_list = 0.0, 0.0, []
+    production_warnings = []
+    from app.services import incentives as _inc          # Phase 7: the above-target incentive only from approved runs
+    if basis != "piece" and production and _inc.production_switched(db, year, month):
+        if not _inc.production_run_approved(db, employee_id, year, month):
+            production_warnings.append(f"Production above target ({production:,.2f}) is paid only from an approved "
+                                       "Production Incentive run (Payroll → Incentives).")
+        production, production_list = 0.0, []
     # Phase 15 D: salary arrears of a pay change dated in months already paid (taxable, in gross)
     arrears, arrears_basic, arrears_list, arrears_ids = _jobs.arrears_for(db, employee_id, year, month)
     gross_salary  = round(basic_salary + hra + items_total + allowances_total + bonus + overtime_pay + production
@@ -623,6 +630,7 @@ def calculate(db: Session, employee: Employee, month: int, year: int,
         warnings.append(f"{entity.name} is in {entity.country}: Indian PF, ESI and TDS are not applied. "
                         "That country's payroll rules are not built yet.")
     warnings.extend(gulf_warnings)
+    warnings.extend(production_warnings)
     warnings.extend(pt_warnings)
     warnings.extend(tax_warnings)
     warnings.extend(plan.warnings)
@@ -681,6 +689,7 @@ def compute_payroll(
     bonus: float = 0.0,
     deductions: float = 0.0,
     tax: float = 0.0,   # kept for backwards-compat, ignored (TDS is auto)
+    computed_by: int | None = None,     # Phase 7: who computed it (none: the automatic run)
 ) -> PayrollRecord:
     employee = db.query(Employee).filter(Employee.id == employee_id).first()
     if not employee:
@@ -736,6 +745,7 @@ def compute_payroll(
     from app.services import payroll_checks
     payroll_checks.ensure(db, employee)                          # Phase 5: made after the new-hire check was turned on
     record.payment_status = salary_holds.payment_status_for(db, employee_id, year, month, record.payment_status)
+    record.computed_by, record.sent_by, record.sent_at = computed_by, None, None   # Phase 7: send it again
     from app.services import attendance_arrears                  # 59 B: it pays its own attendance now
     attendance_arrears.drop_open(db, employee_id, year, month)
     if record.payment_status == "held":

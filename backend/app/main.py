@@ -148,6 +148,8 @@ app.include_router(payroll_checks.router, prefix="/api")   # Phase 5 (ONB-06)
 app.include_router(offcycle.router, prefix="/api")
 from app.routers import payouts  # noqa: E402  Roadmap 26 A
 app.include_router(payouts.router, prefix="/api")
+from app.routers import incentives  # noqa: E402  Phase 7 (§66)
+app.include_router(incentives.router, prefix="/api")
 from app.routers import dues  # noqa: E402  Roadmap 26 B
 app.include_router(dues.router, prefix="/api")
 from app.routers import tds_certificates  # noqa: E402  Roadmap 26 C

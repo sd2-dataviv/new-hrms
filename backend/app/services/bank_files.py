@@ -222,7 +222,8 @@ def layout_view(l: BankFileLayout) -> dict:
     return {"id": l.id, "name": l.name, "preset": l.preset, "columns": l.columns or [], "separator": l.separator,
             "header_row": l.header_row, "total_row": l.total_row, "date_format": l.date_format,
             "file_type": l.file_type, "codes": l.codes or {}, "note": l.note, "is_active": l.is_active,
-            "region": region(l), "country": (l.codes or {}).get("country") or None}
+            "region": region(l), "country": (l.codes or {}).get("country") or None,
+            "response": response_spec(l)}
 
 
 def layouts(db: Session) -> list[dict]:
@@ -305,6 +306,49 @@ def clean_layout(data: dict) -> dict:
     return {"name": name, "columns": out, "separator": sep, "header_row": bool(data.get("header_row", True)),
             "total_row": bool(data.get("total_row", False)), "date_format": fmt, "file_type": file_type,
             "codes": codes, "note": (str(data.get("note") or "").strip()[:300]) or None}
+
+
+# Phase 7: the bank's response file. A row is matched on the field the bank echoes (our reference, the employee code
+# or the WPS person ID) and the amount; its status word says paid or failed.
+RESPONSE_MATCH = ("ref", "code", "national_id")
+RESPONSE_COLUMNS = {"match": "Reference", "status": "Status", "utr": "UTR", "reason": "Reason", "amount": "Amount"}
+RESPONSE_PAID = ["paid", "success", "successful", "processed", "credited", "completed", "executed"]
+RESPONSE_FAILED = ["failed", "failure", "rejected", "returned", "error", "cancelled", "unpaid"]
+
+
+def response_spec(layout, gulf_format: str | None = None) -> dict:
+    """The response file for files in this layout (a Gulf WPS or list file: matched on the WPS person ID)."""
+    saved = (getattr(layout, "response", None) if layout is not None else None) or {}
+    fields = {c["field"] for c in (layout.columns or [])} if layout is not None else set()
+    auto = ("national_id" if gulf_format in ("sif", "list") or "national_id" in fields
+            else "ref" if "ref" in fields else "code")
+    return {"match": saved.get("match") if saved.get("match") in RESPONSE_MATCH else auto,
+            "columns": {**RESPONSE_COLUMNS, **{k: v for k, v in (saved.get("columns") or {}).items()
+                                               if k in RESPONSE_COLUMNS and v}},
+            "paid": saved.get("paid") or RESPONSE_PAID, "failed": saved.get("failed") or RESPONSE_FAILED}
+
+
+def clean_response(raw) -> dict | None:
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise _err(["response"], "The response file's columns")
+    out = {}
+    if raw.get("match"):
+        if raw["match"] not in RESPONSE_MATCH:
+            raise _err(["response", "match"], "Our reference, the employee code or the WPS person ID")
+        out["match"] = raw["match"]
+    cols = raw.get("columns") or {}
+    if not isinstance(cols, dict):
+        raise _err(["response", "columns"], "The column headers")
+    out["columns"] = {k: str(cols[k]).strip()[:60] for k in RESPONSE_COLUMNS if str(cols.get(k) or "").strip()}
+    for k in ("paid", "failed"):
+        words = raw.get(k) or []
+        if not isinstance(words, list) or len(words) > 20 or any(not str(w).strip() for w in words):
+            raise _err(["response", k], "Up to 20 words")
+        if words:
+            out[k] = sorted({str(w).strip().lower()[:30] for w in words})
+    return out or None
 
 
 def pay_type(amount: float, bene_ifsc: str | None, debit_ifsc: str | None) -> str:

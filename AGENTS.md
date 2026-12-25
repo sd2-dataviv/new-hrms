@@ -210,6 +210,22 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   - System health: Audit log "Append-only for the app" (the test stacks set `RUNTIME_DB_PASSWORD`), Point-in-Time
     Recovery (WAL archived; "base backup missing" is expected: the test stacks have no backup container), Webhook
     dead letters.
+- **§73 Incentives and payroll-to-bank controls (branch `feat/incentives-bank-controls`).** Needs two pay HR people
+  per company (one with the 2-step code to approve batches).
+  - Payroll → Incentives: plans (eligibility, versions, formula parts, cap), runs (New Run, measures sheet,
+    Calculate, Submit), approval by another pay HR person; the maker gets 403 `maker_cannot_approve`, the approver's
+    own line waits for a third person. After approval: the incentive is on the draft payslip, and My Payslips shows
+    How It Was Worked Out. Typing an incentive under Monthly Inputs, or filling the sheet's Incentive column, is refused.
+  - Factories: the above-target production incentive is the "Production Incentive" plan: it reaches the payslip only
+    after its run is approved.
+  - Finalise: Send for Finalising first; the person who computed or sent cannot finalise (403). The only pay HR person
+    of a company may do both. Payroll Settings: the switch and the Usual Pay Day. Off-cycle runs the same.
+  - The 8 old salary file downloads (Gulf SIF / bank file, India bank file, off-cycle bank file, released holds file)
+    answer 410: pay by Payments → Payment Batches. Check: pay date (past refused), Register Check, the file's SHA-256
+    (the same on the second download), Upload Bank Response (paid with UTR, failed with reason, unmatched), Rejected
+    by Bank, reconciliation per currency, account numbers masked without the bank field switch.
+  - Known on 5215 only: stored bank files vanish between builds, so an older batch's file answers 409 `file_missing`
+    (correct). Make a new batch.
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

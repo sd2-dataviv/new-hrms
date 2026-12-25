@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import PayrollRun from '../components/PayrollRun'
 import MyPayslips from '../components/MyPayslips'
@@ -29,6 +29,8 @@ import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { useAiMonth } from '../components/ai/AiProvider'   // plan G
 import { plural } from '../services/plural'
 
+const Incentives = lazy(() => import('../components/Incentives'))   // Phase 7: pay HR only, kept out of the payslip page
+
 // The server keeps bonus and deductions as the month's inputs: 0 to 1 crore (services/monthly_inputs.py)
 const RULES = {
   employee_id: { required: true, requiredText: 'Select an employee' },
@@ -53,7 +55,7 @@ export default function Payroll() {
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const [params, setParams] = useSearchParams()
   // HR opens on Run Payroll; ?tab=one is the one-person form
-  const tab = !canCompute ? 'one' : ['one', 'inputs', 'holds', 'new-hires', 'advances', 'benefits', 'offcycle', 'payouts', 'payees'].includes(params.get('tab')) ? params.get('tab') : 'run'
+  const tab = !canCompute ? 'one' : ['one', 'inputs', 'holds', 'new-hires', 'advances', 'benefits', 'offcycle', 'incentives', 'payouts', 'payees'].includes(params.get('tab')) ? params.get('tab') : 'run'
   const qc = useQueryClient()
   const { t } = useI18n()
   const fmt = (n) => money(n, result?.currency)          // the employee's entity's currency
@@ -116,7 +118,7 @@ export default function Payroll() {
       {!canCompute && <MySalaryAdvance />}
       {canCompute && (
         <Tabs label="Payroll" value={tab} onChange={(k) => setParams(k === 'run' ? {} : { tab: k })}
-          tabs={[['run', 'Run Payroll'], ['one', 'One Employee'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['new-hires', 'New Hires'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['payouts', 'Payouts'], ['payees', 'Contractors']]
+          tabs={[['run', 'Run Payroll'], ['one', 'One Employee'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['new-hires', 'New Hires'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['incentives', 'Incentives'], ['payouts', 'Payouts'], ['payees', 'Contractors']]
             .map(([id, label]) => ({ id, label, testid: `payroll-tab-${id}` }))} />
       )}
       {tab === 'run' && <PayrollRun />}
@@ -126,6 +128,7 @@ export default function Payroll() {
       {tab === 'advances' && <SalaryAdvances />}
       {tab === 'benefits' && <Benefits />}
       {tab === 'offcycle' && <OffCycle />}
+      {tab === 'incentives' && <Suspense fallback={<LoadingSpinner />}><Incentives /></Suspense>}
       {tab === 'payouts' && <Payouts />}
       {tab === 'payees' && <Payees />}
 

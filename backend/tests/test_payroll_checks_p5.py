@@ -19,7 +19,7 @@ from app.models.pay_inputs import SalaryHold
 from app.models.payroll import OffCycleRun, PayrollRecord
 from app.models.payroll_check import PayrollCheck
 from app.models.preboarding import Preboarding
-from app.services import hiring, offcycle, payouts, payroll_checks as svc, salary_advances, salary_holds
+from app.services import hiring, payouts, payroll_checks as svc, salary_advances, salary_holds
 from test_bulk_import import apply as import_apply, run as import_run
 from test_hiring import no_face, setup as hire_setup
 from test_hr_access_roles import _person as custom_person, _role as custom_role
@@ -165,8 +165,9 @@ def test_pay_is_held_on_every_path_while_the_check_is_open(db):
                         offcycle_id=run.id, net_salary=5_000.0, gross_salary=5_000.0, basic_salary=0.0)
     db.add(rec)
     db.commit()
-    row = offcycle.bank_rows(db, run)[0]
-    assert row[1] == "" and row[-1] == svc.WAITING                       # no bank details in the file
+    with pytest.raises(HttpError) as x:                                  # §73: off-cycle pay goes by a payment batch
+        payouts.prepare(db, a, {"source": "offcycle", "offcycle_id": run.id})
+    assert x.value.status_code == 409 and svc.WAITING[1:] in str(x.value.detail)    # left out: no bank line
     assert (salary_advances.why_not(db, e, TODAY, {"enabled": True, "interns": True})
             == "Payroll is still checking your new-hire details")
 

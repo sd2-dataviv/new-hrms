@@ -7,9 +7,6 @@ Roadmap 26 F: skip or hold a person's salary (pay HR). Registered before routers
   DELETE /payroll/holds/{id}                 before any of its months is computed (a skip: any time)
   GET    /payroll/holds/released.csv?start&end   the released salaries' bank file
 """
-import csv
-import io
-from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -20,8 +17,7 @@ from app.core.database import get_db
 from app.core.dependencies import require_pay_hr
 from app.models.employee import Employee
 from app.models.pay_inputs import SalaryHold
-from app.services import excel, salary_holds as svc, statutory_files
-from app.services.audit_service import log_action
+from app.services import salary_holds as svc
 
 router = APIRouter(prefix="/payroll/holds", tags=["Salary holds"])
 
@@ -73,16 +69,7 @@ def remove(hid: int, request: Request, db: Session = Depends(get_db), current_us
 
 
 @router.get("/released.csv")
-def released_file(start: date, end: date, request: Request, db: Session = Depends(get_db),
-                  current_user: Employee = Depends(require_pay_hr)):
-    if end < start:
-        raise HTTPException(422, [{"loc": ["query", "end"], "msg": "On or after the start", "type": "value_error"}])
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow(statutory_files.BANK_HEADERS)
-    w.writerows([[excel.csv_safe(c) for c in row] for row in svc.released_rows(db, start, end)])
-    log_action(db, "statutory_file_downloaded", current_user.id, {"file": "released_salaries", "start": start.isoformat(),
-                                                                 "end": end.isoformat()},
-               request=request, resource_type="compliance")
-    return Response(out.getvalue(), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="Released_salaries_{start}_{end}.csv"'})
+def released_file(_: Employee = Depends(require_pay_hr)):
+    """Phase 7: released salaries are paid by an approved payment batch (Payroll -> Payouts, released salaries)."""
+    from app.services import payouts
+    raise payouts.moved_to_batches()

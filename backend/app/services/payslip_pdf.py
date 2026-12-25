@@ -583,7 +583,8 @@ def render(record, employee, entity, lang: str = "en") -> bytes:
     if getattr(record, "arrears", None):                           # Phase 15 D
         earn.append((pdf.t("arrears"), record.arrears))
     for i in getattr(record, "input_items", None) or []:           # 26 G: the month's one-time inputs
-        earn.append((pdf.t("incentive_once") if i.get("kind") == "incentive" else i["label"], i["amount"]))
+        earn.append((i["label"] if i.get("source") == "incentive"                 # Phase 7: the plan's name
+                     else pdf.t("incentive_once") if i.get("kind") == "incentive" else i["label"], i["amount"]))
     ded = [(k, v) for k, v in ((pdf.t("pf"), record.employee_pf), (pdf.t("esi"), record.esi), (pdf.t("tds"), record.tds),
                                 (pdf.t("pt"), record.professional_tax), (pdf.t("lwf"), record.lwf_employee)) if v]
     ded += [(i["label"], i["employee"]) for i in (record.social_items or []) if i.get("employee")]

@@ -149,6 +149,10 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(discipline.inbox_items(db, user))
     from app.services import payroll_checks                  # Phase 5: new hires for Payroll to check
     out.extend(payroll_checks.inbox_items(db, user))
+    if hr:                                                   # Phase 7: runs to approve, payslips to finalise
+        from app.services import incentives, payroll_controls
+        out.extend(incentives.inbox_items(db, user))
+        out.extend(payroll_controls.inbox_items(db, user))
     out.extend(_probation_items(db, user, hr, mine, team))              # Phase 12
     out.extend(_internship_items(db, user, hr))                         # internships (§11)
     out = _for_custom_role(db, user, out)
@@ -162,7 +166,8 @@ _KIND_AREA = {"leave": "leave", "overtime": "attendance", "correction": "attenda
               "exit": "joining", "unmatched_faces": "attendance", "payroll_draft": "payroll",
               "login_sheet": "employees", "incident": "attendance", "webhook_failing": "organisation",
               "contract_labour": "compliance", "discipline": "relations", "payroll_check": "payroll",
-              "payroll_check_returned": "employees"}
+              "payroll_check_returned": "employees", "incentive_run": "payroll",
+              "incentive_line": "payroll", "incentive_returned": "payroll", "payroll_sent": "payroll"}
 
 
 def _for_custom_role(db: Session, user: Employee, items: list[dict]) -> list[dict]:

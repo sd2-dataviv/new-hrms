@@ -103,12 +103,12 @@
       ]
     },
     "/payroll": {
-      "what": "Employees: payslips and advances. Pay HR: run the monthly payroll, approve new hires ('New Hires').",
-      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "new hire check", "payroll approval", "pending payroll approval", "naye employee ki salary approve", "वेतन", "तनख्वाह", "सैलरी"],
+      "what": "Payslips and salary advance. Pay HR: payroll runs, new hire checks, incentive plans, payment batches to the bank.",
+      "words": ["salary", "payslip", "pay", "tankhwah", "tankha", "tankhah", "vetan", "pagar", "wages", "salary advance", "advance", "run payroll", "salary process", "net pay", "ctc", "salary hold", "off cycle", "payout", "salary credit", "paisa", "new hire check", "payroll approval", "pending payroll approval", "naye employee ki salary approve", "incentive", "incentive plan", "incentive run", "payment batch", "bank file", "wps", "sif", "send for finalising", "वेतन", "तनख्वाह", "सैलरी"],
       "tasks": [
         {"do": "See or download my payslip", "how": "Open Payroll: your payslips are listed once HR has finalised the month. Press a month to open it and 'Download PDF' to save it.", "without": "payroll.compute"},
         {"do": "Ask for a salary advance", "how": "Open Payroll, go to the 'Salary Advance' card, enter the 'Amount' and press 'Ask for Advance'. Pay HR decides.", "without": "payroll.compute"},
-        {"do": "Run the monthly payroll", "how": "Open Payroll and go to the 'Run Payroll' tab. Choose 'Month', 'Year' and 'Who', press 'Run Payroll', check the drafts and press 'Finalise All OK'. (Pay HR only)", "needs": "payroll.compute"}
+        {"do": "Run the monthly payroll", "how": "Open Payroll, 'Run Payroll' tab: choose 'Month', 'Year' and 'Who', press 'Run Payroll', check the drafts, press 'Send All OK for Finalising' if shown (another pay HR person then presses 'Finalise All OK'), else 'Finalise All OK'. Pay it on the 'Payouts' tab. (Pay HR only)", "needs": "payroll.compute"}
       ]
     },
     "/expenses": {
@@ -132,10 +132,10 @@
       ]
     },
     "/compliance": {
-      "what": "Statutory work: overtime, PF / ESI / bank files, dues and challans, minimum wages, bonus, full and final.",
+      "what": "Statutory work: overtime, PF / ESI files, dues and challans, minimum wages, bonus, full and final.",
       "words": ["compliance", "pf", "esi", "esic", "provident fund", "challan", "statutory", "professional tax", "lwf", "minimum wage", "bonus", "gratuity", "fnf", "overtime", "ot", "bank file", "ecr", "loan"],
       "tasks": [
-        {"do": "Download the PF, ESI or bank file of a month", "how": "Run and finalise the payroll of the month first. Then open Compliance, go to the 'Monthly Files' tab, pick the month and press 'Download' on the file. (Pay HR only)", "needs": "payroll.read.all"}
+        {"do": "Download the PF or ESI file of a month", "how": "Run and finalise the payroll of the month first. Then open Compliance, go to the 'Monthly Files' tab, pick the month and press 'Download' on the file. Salaries go by 'Pay by Payment Batch'. (Pay HR only)", "needs": "payroll.read.all"}
       ]
     },
     "/contract-labour": {

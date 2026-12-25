@@ -7,13 +7,15 @@ They are stored, so every compute and every Run payroll pays them.
   view / month_view                       one person's / the month's inputs
   add_input / update_input / delete_input / set_days / save_compute_form      on screen
   template / check / apply / register     the sheet: download (prefilled), preview, apply, the register
+  next_open_month / payable_month / recompute_drafts   Phase 7: where a later input is paid, and recomputing drafts
+Incentives come only from approved incentive runs (Phase 7): kind incentive is refused here; old entries stay.
 """
 from __future__ import annotations
 
 import calendar
 import math
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -25,6 +27,7 @@ from app.models.payroll import PayrollRecord
 
 MAX_AMOUNT = 10_000_000
 COMPUTE_FORM = "Entered at compute"
+INCENTIVE_FROM_RUNS = "Incentives come from an approved incentive run (Payroll → Incentives)"
 NO_DAYS_BASES = ("hourly", "piece", "unpaid")
 
 
@@ -44,6 +47,35 @@ def check_month(year: int, month: int) -> None:
 def final_record(db: Session, employee_id: int, year: int, month: int) -> PayrollRecord | None:
     return (db.query(PayrollRecord).filter(PayrollRecord.employee_id == employee_id, PayrollRecord.year == year,
                                            PayrollRecord.month == month, PayrollRecord.status == "final", PayrollRecord.run_kind == "regular").first())
+
+
+def next_open_month(db: Session, employee_id: int, start: date) -> tuple[int, int]:
+    """The first month from start whose regular payslip is not final."""
+    y, m = start.year, start.month
+    for _ in range(24):
+        if final_record(db, employee_id, y, m) is None:
+            return y, m
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return y, m
+
+
+def payable_month(db: Session, emp: Employee, start: date) -> tuple[int, int] | None:
+    """Phase 7: the first month from start that payroll still pays this person (not final, not skipped, within
+    their employment, not paid by the F&F); None when there is none (paid outside payroll)."""
+    from app.services import salary_holds
+    from app.services.attendance_status import employment_window
+    last = employment_window(emp)[1]
+    y, m = start.year, start.month
+    for _ in range(24):
+        first = date(y, m, 1)
+        if (last is not None and first > last) or (last is None and not emp.is_active):
+            return None
+        if salary_holds.settlement_for(db, emp.id, y, m) is not None:
+            return None
+        if final_record(db, emp.id, y, m) is None and salary_holds.skip_for(db, emp.id, y, m) is None:
+            return y, m
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return None
 
 
 def refuse_final(db: Session, emp: Employee, year: int, month: int) -> None:
@@ -92,7 +124,7 @@ def payroll_inputs(db: Session, employee_id: int, year: int, month: int) -> tupl
                                       PayInput.month == month).order_by(PayInput.id).all())
     bonus = round(sum(float(r.amount) for r in rows if r.kind == "bonus"), 2)
     items = [{"id": r.id, "kind": r.kind, "label": r.label or INPUT_LABELS.get(r.kind, r.kind),
-              "amount": round(float(r.amount), 2)} for r in rows if r.kind != "bonus"]
+              "amount": round(float(r.amount), 2), "source": r.source} for r in rows if r.kind != "bonus"]
     adj = (db.query(PayDayAdjustment).filter(PayDayAdjustment.employee_id == employee_id,
                                              PayDayAdjustment.year == year, PayDayAdjustment.month == month).first())
     return bonus, items, ((float(adj.days), adj.reason) if adj is not None and adj.days else None)
@@ -183,6 +215,8 @@ def add_input(db: Session, hr: Employee, emp: Employee, year: int, month: int, k
     refuse_final(db, emp, year, month)
     if kind not in INPUT_KINDS:
         raise _err(["kind"], "Bonus, incentive or other earning")
+    if kind == "incentive":
+        raise _err(["kind"], INCENTIVE_FROM_RUNS)
     amt = _amount(amount, ["amount"])
     label = (str(label or "").strip()[:80]) or None
     if kind == "other" and not label:
@@ -203,8 +237,14 @@ def add_input(db: Session, hr: Employee, emp: Employee, year: int, month: int, k
     return _input_view(r)
 
 
+def refuse_run_input(r: PayInput) -> None:
+    if r.source == "incentive":
+        raise HTTPException(409, "This incentive comes from an approved incentive run: a correction run changes it")
+
+
 def update_input(db: Session, hr: Employee, r: PayInput, data: dict, request=None) -> dict:
     emp = db.get(Employee, r.employee_id)
+    refuse_run_input(r)
     refuse_final(db, emp, r.year, r.month)
     before = _input_view(r)
     if "amount" in data and data["amount"] is not None:
@@ -222,6 +262,7 @@ def update_input(db: Session, hr: Employee, r: PayInput, data: dict, request=Non
 
 def delete_input(db: Session, hr: Employee, r: PayInput, request=None) -> None:
     emp = db.get(Employee, r.employee_id)
+    refuse_run_input(r)
     refuse_final(db, emp, r.year, r.month)
     v = _input_view(r)
     db.delete(r)
@@ -298,7 +339,6 @@ COLUMNS = [
     _c("employee_code", "Employee code", True, "As on the employee's page"),
     _c("name", "Name", help="For reading only"),
     _c("bonus", "Bonus", help="A one-time bonus this month"),
-    _c("incentive", "Incentive", help="A one-time incentive this month"),
     _c("other_earning", "Other earning", help="Anything else paid once"),
     _c("other_label", "Other earning: what for", help="Shown on the payslip, e.g. Night allowance Oct"),
     _c("fine", "Fine"), _c("damage", "Damage or loss"), _c("uniform", "Uniform"), _c("canteen", "Canteen"),
@@ -308,7 +348,8 @@ COLUMNS = [
     _c("hold", "Hold this month", help="yes: computed, but kept out of the bank file until released (26 F)"),
     _c("hold_reason", "Hold: reason", help="For HR; the worker doesn't see it"),
 ]
-EARN_COLS = {"bonus": "bonus", "incentive": "incentive", "other_earning": "other"}
+EARN_COLS = {"bonus": "bonus", "other_earning": "other"}
+OLD_COLUMNS = [_c("incentive", "Incentive")]         # an older sheet's column: refused when filled (Phase 7)
 DED_COLS = {"fine": "fine", "damage": "damage", "uniform": "uniform", "canteen": "canteen", "other_deduction": "other"}
 INFO_HEADERS = ["Entered on screen (kept)", "Status"]
 
@@ -333,13 +374,14 @@ def template(db: Session, year: int, month: int, entity_id: int | None = None, l
         my_d = [d for d in deds if d.employee_id == e.id]
         sheet_in = {r.kind: r for r in mine if r.source == "sheet"}
         sheet_d = {d.kind: d for d in my_d if (getattr(d, "source", None) or "screen") == "sheet"}
-        screen = ([f"{r.label or INPUT_LABELS[r.kind]} {r.amount:g}" for r in mine if r.source != "sheet"]
+        screen = ([f"{r.label or INPUT_LABELS[r.kind]} {r.amount:g}" for r in mine
+                   if r.source != "sheet" or r.kind == "incentive"]
                   + [f"{DEDUCTION_LABELS.get(d.kind, d.kind)} -{d.amount:g}" for d in my_d
                      if (getattr(d, "source", None) or "screen") != "sheet"])
         a = adjs.get(e.id)
         note = next((d.note for d in sheet_d.values() if d.note), "")
         rows.append([e.employee_code or "", e.name,
-                     *(sheet_in[k].amount if k in sheet_in else "" for k in ("bonus", "incentive", "other")),
+                     *(sheet_in[k].amount if k in sheet_in else "" for k in ("bonus", "other")),
                      (sheet_in["other"].label or "") if "other" in sheet_in else "",
                      *(sheet_d[k].amount if k in sheet_d else "" for k in ("fine", "damage", "uniform", "canteen", "other")),
                      note, a.days if a is not None else "", a.reason if a is not None else "",
@@ -368,7 +410,7 @@ class InputsPlan:
         self.error_rows.add(row)
 
     def view(self, file_name: str = "") -> dict:
-        label = {c["key"]: c["label"] for c in COLUMNS}
+        label = {c["key"]: c["label"] for c in COLUMNS + OLD_COLUMNS}
         return {"file_name": file_name, "year": self.year, "month": self.month, "rows": self.rows,
                 "ok_rows": len(self.items), "error_rows": len(self.error_rows),
                 "errors": [{**e, "column": label.get(e["column"], e["column"])} for e in self.errors[:1000]],
@@ -382,7 +424,7 @@ class InputsPlan:
 def read(file_name: str, data: bytes) -> list[tuple[int, dict]]:
     from app.services import bulk_import
     try:
-        return bulk_import.read_rows("monthly_inputs", file_name, data, columns=COLUMNS)
+        return bulk_import.read_rows("monthly_inputs", file_name, data, columns=COLUMNS, extra=OLD_COLUMNS)
     except bulk_import.ImportError_ as e:
         raise HTTPException(400, str(e)) from None
 
@@ -397,7 +439,8 @@ def _cell_amount(v) -> float | None:
 
 
 def _sheet_values(db: Session, emp_id: int, year: int, month: int) -> tuple[dict, dict, tuple | None]:
-    earn = {r.kind: float(r.amount) for r in _rows(db, PayInput, [emp_id], year, month) if r.source == "sheet"}
+    earn = {r.kind: float(r.amount) for r in _rows(db, PayInput, [emp_id], year, month)
+            if r.source == "sheet" and r.kind != "incentive"}                      # an older sheet's incentive stays
     ded = {d.kind: float(d.amount) for d in _rows(db, PayDeduction, [emp_id], year, month)
            if (getattr(d, "source", None) or "screen") == "sheet"}
     a = _rows(db, PayDayAdjustment, [emp_id], year, month)
@@ -439,6 +482,9 @@ def check(db: Session, year: int, month: int, rows: list[tuple[int, dict]], enti
             plan.err(n, "employee_code", f"{e.name}'s payroll for {month_label(year, month)} is final: reopen it first")
             continue
         bad = False
+        if str(r.get("incentive") or "").strip():
+            plan.err(n, "incentive", INCENTIVE_FROM_RUNS)
+            bad = True
         earn, ded = {}, {}
         for col, kind in (*EARN_COLS.items(), *DED_COLS.items()):
             try:
@@ -533,7 +579,8 @@ def apply(db: Session, hr: Employee, plan: InputsPlan, request=None) -> list[int
     changed = []
     for _, e, p in plan.items:
         (db.query(PayInput).filter(PayInput.employee_id == e.id, PayInput.year == y, PayInput.month == m,
-                                   PayInput.source == "sheet").delete(synchronize_session=False))
+                                   PayInput.source == "sheet", PayInput.kind != "incentive")   # old incentives stay
+         .delete(synchronize_session=False))
         (db.query(PayDeduction).filter(PayDeduction.employee_id == e.id, PayDeduction.year == y,
                                        PayDeduction.month == m, PayDeduction.source == "sheet")
          .delete(synchronize_session=False))
@@ -592,6 +639,22 @@ def drafts_to_recompute(db: Session, employee_ids: list[int], year: int, month: 
     return [r.employee_id for r in db.query(PayrollRecord.employee_id).filter(
         PayrollRecord.year == year, PayrollRecord.month == month, PayrollRecord.status == "draft", PayrollRecord.run_kind == "regular",
         PayrollRecord.employee_id.in_(employee_ids or [-1]))]
+
+
+def recompute_drafts(db: Session, hr: Employee, year: int, month: int, employee_ids: list[int],
+                     entity_id: int | None = None, location_id: int | None = None) -> tuple[int | None, int]:
+    """Drafts already computed for these people are computed again in the background: (run id, how many)."""
+    from app.models.payroll import PayrollRun
+    from app.services import payroll_run
+    drafts = drafts_to_recompute(db, employee_ids, year, month)
+    if not drafts:
+        return None, 0
+    run = PayrollRun(year=year, month=month, entity_id=entity_id, location_id=location_id, trigger="inputs",
+                     status="running", results=[], only_ids=drafts, created_by=hr.id)
+    db.add(run)
+    db.commit()
+    payroll_run.start_in_background(run.id, hr.id)
+    return run.id, len(drafts)
 
 
 def register(db: Session, year: int, month: int) -> bytes:

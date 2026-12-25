@@ -146,7 +146,10 @@ def test_final_lock_and_month_files(db):
     ecr = statutory_files.pf_ecr(rows).strip().split("#~#")
     assert int(ecr[2]) == round(reg.gross_salary + 10_000)                              # the month's gross with the bonus
     assert [b[3] for b in statutory_files.bank_rows(rows, 2026, 10)] == [f"{reg.net_salary:.2f}"]
-    assert [b[3] for b in offcycle.bank_rows(db, run)] == [f"{db.query(PayrollRecord).filter_by(offcycle_id=run.id).one().net_salary:.2f}"]
+    from app.services import payouts                                                   # Phase 7: paid by a batch
+    batch = payouts.prepare(db, hr, {"source": "offcycle", "offcycle_id": run.id})
+    assert [ln.amount for ln in batch.lines] == [db.query(PayrollRecord).filter_by(offcycle_id=run.id).one().net_salary]
+    assert batch.pay_date == date(2026, 11, 10)                                         # its pay date has passed: today
     from app.services import tax_declarations
     st = tax_declarations.statement(db, ravi, "2026-27")
     assert next(m for m in st["months"] if m["month"] == "2026-10")["gross"] == round(reg.gross_salary + 10_000, 2)

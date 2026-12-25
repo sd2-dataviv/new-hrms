@@ -8,6 +8,12 @@ const DAYS = ['2025-04-01', '2025-04-02', '2025-04-03']
 let admin, qatar, kuwait
 const sites = [], workers = []
 
+// an IBAN with the right check digits (a batch refuses a wrong one)
+function iban(cc, bban) {
+  const n = BigInt([...`${bban}${cc}00`].map((ch) => (/\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55))).join(''))
+  return `${cc}${String(98n - (n % 97n)).padStart(2, '0')}${bban}`
+}
+
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => { admin = await apiAs('admin') })
@@ -55,6 +61,7 @@ test('Group HR adds a Qatar entity with its own country rules', async ({ page, l
   await modal.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText(`QA Doha ${tag} saved`)).toBeVisible()
   qatar = (await (await admin.get('/api/org/entities')).json()).find((e) => e.name === `QA Doha ${tag}`)
+  await admin.put('/api/payroll/controls', { data: { entity_id: qatar.id, finalise_checker: false } })   // one HR finalises here (Phase 7's rule: its own spec)
   expect(qatar.payroll_pack).toBe('qatar')
   expect(qatar.rules.wps_payer_id).toBe('12345')
   expect(qatar.rules.si_items[0]).toMatchObject({ label: 'GRSIA pension', applies: 'nationals', employee_percent: 7, employer_percent: 14 })
@@ -71,6 +78,7 @@ test('Group HR saves a Kuwait entity from the form (resignation share 0.6667)', 
   await modal.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText(`QA Kuwait ${tag} saved`)).toBeVisible()
   kuwait = (await (await admin.get('/api/org/entities')).json()).find((e) => e.name === `QA Kuwait ${tag}`)
+  await admin.put('/api/payroll/controls', { data: { entity_id: kuwait.id, finalise_checker: false } })   // one HR finalises here (Phase 7's rule: its own spec)
   expect(kuwait.rules.eosb_resignation).toEqual([{ under_years: 3, share: 0 }, { under_years: 5, share: 0.5 }, { under_years: 10, share: 0.6667 }])
   expect(kuwait.rules.eosb_cap_months).toBe(18)
 })
@@ -105,19 +113,23 @@ test('a Kuwaiti payslip is in dinars to the fils, with PIFSS', async ({ page, lo
   await expect(page.getByText(/not built yet/)).toHaveCount(0)
 })
 
-test('Monthly files: the Qatar WPS salary file', async ({ page, loginAs }) => {
+test('Monthly files: the Qatar salaries are paid by a payment batch in the WPS SIF', async ({ page, loginAs }) => {
   const hamad = await staff(qatar, 'Hamad', { nationality: 'QA', monthly_salary: 20000 })
   await admin.put(`/api/compliance/employees/${hamad.id}/statutory`, { data: {
-    wps_person_id: '28463400001', iban: 'QA30QNBA000000000123456789012', bank_routing_code: 'QNB' } })
+    wps_person_id: '28463400001', iban: iban('QA', 'QNBA000000000123456789012'), bank_routing_code: 'QNB' } })
   const rec = await (await admin.post(`/api/payroll/compute/${hamad.id}/4/2025`, { data: {} })).json()
   await admin.post('/api/payroll/finalise', { data: { record_ids: [rec.id] } })
+  expect((await admin.get(`/api/gulf/qatar-sif?entity_id=${qatar.id}&year=2025&month=4`)).status()).toBe(410)   // Phase 7
   await loginAs('admin', '/compliance?tab=files')
   await page.getByLabel('Month').first().selectOption('4')
   await page.getByLabel('Year').first().fill('2025')
   const box = page.getByTestId(`gulf-entity-${qatar.id}`)
   await expect(box).toContainText('1 payroll record')
   await expect(box.getByRole('button', { name: /GRSIA contributions/ })).toBeVisible()
-  const download = page.waitForEvent('download')
-  await box.getByRole('button', { name: /WPS SIF \(Qatar\)/ }).click()
-  expect((await download).suggestedFilename()).toMatch(/^SIF_12345_QNB_\d{8}_\d{4}\.csv$/)
+  await page.getByTestId(`gulf-pay-batch-${qatar.id}`).click()
+  await page.getByTestId('payout-prepare').click()
+  const batch = page.getByTestId('payout-batch')
+  await expect(batch.getByTestId('payout-batch-status')).toHaveText('Waiting for approval')
+  await expect(batch).toContainText('QAR')
+  await expect(batch).toContainText('WPS salary file (SIF)')
 })

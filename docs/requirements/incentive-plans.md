@@ -1,6 +1,6 @@
 # Requirement: Incentive plans with approval before payroll
 
-- **Status:** Draft
+- **Status:** Built with defaults (roadmap §73); the open questions below are still for the client
 - **Owner:** HRMS owner (to confirm with the client's HR and Finance)
 - **Priority / target:** Phase 7 of `docs/plans/2026-12-24-sop-gap-analysis.md`
 
@@ -48,4 +48,9 @@ formula versions or approval, and payroll finalisation has no second person (gap
 
 ## Open questions
 - [ ] Which incentive schemes exist today, with formulas and cadence? (client HR / Finance)
-- [ ] Who approves, and is there a budget cap? (client Finance)
+- [ ] Who approves, and is there a budget cap? (client Finance) Built: another pay HR person approves (a custom role
+  needs the Approve switch); a version may set a budget, and a run above it needs a note before it is sent.
+- [ ] Are the defaults right: periods from the plan's year start (April in India, January in the Gulf), joiners and
+  leavers pro-rata by days employed, payment in the month after the period? (client HR / Finance)
+- [ ] Factories: is the above-target production incentive still paid as today (now the "Production Incentive" plan,
+  approved each month before payroll), or by another formula? (client Operations / Finance)

@@ -19,8 +19,6 @@ a scoped HR Head sees only their people (org_scope).
                     GET /compliance/settlements/{id}.xlsx
 """
 import calendar
-import csv
-import io
 import math
 import os
 import re
@@ -808,21 +806,10 @@ def esic_file(year: int, month: int, request: Request, entity_id: Optional[int] 
 
 
 @router.get("/bank-file.csv")
-def bank_file(year: int, month: int, request: Request, entity_id: Optional[int] = None, db: Session = Depends(get_db),
-              current_user: Employee = Depends(require_pay_hr)):
-    _month(year, month)
-    rows = statutory_files.month_rows(db, year, month, entity_id=entity_id)
-    lines = statutory_files.bank_rows(rows, year, month)
-    _not_empty(rows, lines, year, month, "Nobody with bank details is paid")
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow(statutory_files.BANK_HEADERS)
-    w.writerows([[excel.csv_safe(c) for c in row]                     # 37 B3: no formulas from names
-                 for row in lines])
-    log_action(db, "statutory_file_downloaded", current_user.id, {"file": "bank_neft", "year": year, "month": month},
-               request=request, resource_type="compliance")
-    return Response(out.getvalue(), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="NEFT_{year}_{month:02d}{_tag(entity_id)}.csv"'})
+def bank_file(_: Employee = Depends(require_pay_hr)):
+    """Phase 7: the month's salaries are paid by an approved payment batch (Payroll -> Payouts)."""
+    from app.services import payouts
+    raise payouts.moved_to_batches()
 
 
 @router.get("/cash-register.xlsx")

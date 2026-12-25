@@ -20,7 +20,7 @@ from datetime import date, datetime
 import pytest
 
 from app.models.compliance import EmployeeStatutory
-from app.routers.gulf import QATAR_HEADER, QATAR_RECORD, oman_sif_text, qatar_sif_text, sif_text
+from app.services.gulf_bank_files import QATAR_HEADER, QATAR_RECORD, oman_sif_text, qatar_sif_text, sif_text
 from app.services import statutory_files
 from test_gulf_four import entity as gulf_entity
 from test_gulf_payroll import allow, entity as uae_entity, month, pay, person, work

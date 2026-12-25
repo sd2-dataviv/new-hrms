@@ -24,7 +24,6 @@ from app.core.dependencies import require_pay_hr
 from app.core.params import Month, Year
 from app.models.employee import Employee
 from app.models.pay_inputs import PayInput
-from app.models.payroll import PayrollRun
 from app.services import excel
 from app.services import monthly_inputs as svc
 
@@ -129,18 +128,10 @@ async def import_sheet(request: Request, year: Year, month: Month, entity_id: Op
     if not plan.items:
         raise HTTPException(400, "No good rows to import")
     changed = svc.apply(db, current_user, plan, request)
-    drafts = svc.drafts_to_recompute(db, changed, year, month)
-    run_id = None
-    if drafts:                                  # decision 5: drafts already computed are recomputed at once
-        from app.services import payroll_run
-        run = PayrollRun(year=year, month=month, entity_id=entity_id, location_id=location_id, trigger="inputs",
-                         status="running", results=[], only_ids=drafts, created_by=current_user.id)
-        db.add(run)
-        db.commit()
-        run_id = run.id
-        payroll_run.start_in_background(run.id, current_user.id)
+    # decision 5: drafts already computed are recomputed at once
+    run_id, recomputing = svc.recompute_drafts(db, current_user, year, month, changed, entity_id, location_id)
     return {"imported": len(plan.items), "changed": len(changed), "skipped_rows": len(plan.error_rows),
-            "recompute_run_id": run_id, "recomputing": len(drafts)}
+            "recompute_run_id": run_id, "recomputing": recomputing}
 
 
 @router.get("/register.xlsx")

@@ -110,7 +110,7 @@ def test_every_approve_rule_matches_a_real_route(hr_routes):
     real = {p.replace("{", "").replace("}", "") for p in paths}
     hits = [p for p in real if aa._APPROVE.match(p)]
     for want in ("payroll/finalise", "payouts/batches/bid/approve", "expenses/claims/claim_id/pay-now",
-                 "compliance/bank-file.csv", "advances/aid/approve", "payroll/holds/hid/release"):
+                 "advances/aid/approve", "payroll/holds/hid/release"):
         assert any(h.endswith(want) for h in hits), want
 
 

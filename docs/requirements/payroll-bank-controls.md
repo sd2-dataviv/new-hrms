@@ -1,6 +1,6 @@
 # Requirement: Payroll-to-bank controls and evidence
 
-- **Status:** Draft
+- **Status:** Built with defaults (roadmap §73); the open questions below are still for the client
 - **Owner:** HRMS owner (to confirm with the client's Payroll and Finance)
 - **Priority / target:** Phase 7 of `docs/plans/2026-12-24-sop-gap-analysis.md` (the Gulf WPS file moved here
   from Phase 1, owner, 2026-12-24)
@@ -48,5 +48,10 @@ reconciliation, and the Gulf WPS file is built with no batch and no approval (ga
 - Host-to-host / SFTP and ISO 20022 pain.001 until the client names a bank that needs it.
 
 ## Open questions
-- [ ] Which bank and response format does the client use? (client Finance)
-- [ ] Should payroll finalisation also need a checker (see `incentive-plans.md`)? (client Payroll)
+- [ ] Which bank and response format does the client use? (client Finance) Built: each bank layout sets its response
+  columns and the words for paid and failed; matched on our reference, the employee code or the WPS person ID.
+- [x] Should payroll finalisation also need a checker (see `incentive-plans.md`)? (client Payroll) Owner, 2026-12-25:
+  yes, Send for Finalising then another pay HR person finalises; on for new companies, a switch for others.
+- [ ] UAE: is the salary file sent as the WPS SIF or in the bank's own layout? (client Finance)
+- [ ] Are the payment limits right (Gulf: 50,000 per person and 2,000,000 per batch in AED, SAR and QAR; 5,000 and
+  200,000 in KWD, BHD and OMR) and is the usual pay day the last day of the month? (client Finance)

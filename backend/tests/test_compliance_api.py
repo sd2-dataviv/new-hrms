@@ -28,7 +28,7 @@ def factory(client, admin_token):
     tag = uuid.uuid4().hex[:6]
     state = f"QA State {tag}"
     ent = client.post("/api/org/entities", headers=h, json={"name": f"QA Factory {tag}", "country": "IN",
-                                                            "rules": {"factory": True}})
+                                                            "rules": {"factory": True, "finalise_checker": False}})
     assert ent.status_code == 201, ent.text
     assert ent.json()["factory"] and ent.json()["rules"]["ot_multiplier_min"] == 2.0
     site = client.post("/api/locations", headers=h, json={"name": unique_name("QA Plant"), "timezone": "Asia/Kolkata",
@@ -168,7 +168,7 @@ def test_statutory_details_and_month_files(client, admin_token, factory):
     line = next(l for l in ecr.text.splitlines() if l.startswith(uan)).split("#~#")
     assert len(line) == 11 and int(line[4]) == min(int(line[3]), 15000)   # EPS wages: up to the ceiling
     neft = client.get(f"/api/compliance/bank-file.csv?year={YEAR}&month={MONTH}", headers=h)
-    assert neft.status_code == 200 and acct in neft.text and "HDFC0001234" in neft.text
+    assert neft.status_code == 410 and neft.json()["code"] == "moved_to_batches"     # Phase 7: payment batches only
     none = client.get(f"/api/compliance/esic.xlsx?year={YEAR}&month={MONTH}{one}", headers=h)
     assert none.status_code == 409 and none.json()["code"] == "nothing_to_file"      # above the ESI ceiling
     for path in ("cash-register.xlsx", "registers.xlsx"):

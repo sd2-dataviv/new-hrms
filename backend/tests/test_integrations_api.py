@@ -34,7 +34,8 @@ def _stub(name=TAG):
 def setup(client, admin_token):
     h = auth(admin_token)
     made = {"emp": [], "site": [], "ent": [], "hook": [], "key": []}
-    e = client.post("/api/org/entities", headers=h, json={"name": f"QA Books {TAG}", "country": "IN"})
+    e = client.post("/api/org/entities", headers=h, json={"name": f"QA Books {TAG}", "country": "IN",
+                                                          "rules": {"finalise_checker": False}})
     assert e.status_code == 201, e.text
     made["ent"].append(e.json()["id"])
     s = client.post("/api/locations", headers=h, json={"name": unique_name("QA Books site"), "timezone": "Asia/Kolkata",

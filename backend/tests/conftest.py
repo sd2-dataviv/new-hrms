@@ -48,6 +48,13 @@ def _as_strict_as_postgres(mapper, _connection, obj):
             raise AssertionError(f"{col}: {len(value)} characters, the column holds {size}")
 
 
+@pytest.fixture(autouse=True)
+def _payout_files(tmp_path, monkeypatch):
+    """Phase 7: the bank files and responses a test stores go to its own temp folder."""
+    from app.services import payouts
+    monkeypatch.setattr(payouts, "FILES_DIR", str(tmp_path / "payouts"))
+
+
 def _portal_mode() -> str:
     try:
         return httpx.get(f"{BASE_URL}/api/auth/portal-config", timeout=10).json().get("portal_mode", "all_roles")

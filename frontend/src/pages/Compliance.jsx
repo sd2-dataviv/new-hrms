@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Scale, Timer, FileDown, Coins, Landmark, HandCoins, HardHat, Gift, LogOut, Check, X, Loader2, Plus, Trash2,
-  Download, AlertTriangle, Upload, Receipt,
+  Download, AlertTriangle, Upload, Receipt, Send,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -342,7 +342,6 @@ function Files() {
   const files = [
     ['PF ECR (EPFO upload)', `/api/compliance/pf-ecr.txt?${q}`, data && plural(data.pf.in_file, 'member'), { id: 'pf-left', what: 'UAN', file: 'pf_ecr', people: data?.pf.missing_uan || [] }],
     ['ESIC contribution', `/api/compliance/esic.xlsx?${q}`, data && `${data.esi.in_file} IP(s)`, { id: 'esi-left', what: 'ESIC IP number', file: 'esic', people: data?.esi.missing_ip || [] }],
-    ['Bank NEFT file', `/api/compliance/bank-file.csv?${q}`, data && `${data.bank.in_file} · ${money(data.bank.amount, 'INR')}`],
     ['Cash register', `/api/compliance/cash-register.xlsx?${q}`, data && `${data.cash.count} · ${money(data.cash.amount, 'INR')}`],
     ['Registers: muster roll, overtime, wages, fines & deductions', `/api/compliance/registers.xlsx?${q}`, ''],
   ]
@@ -388,11 +387,18 @@ function Files() {
           </div>
         )}
         <div className="card divide-y divide-slate-100">
+          <div className="flex flex-wrap items-center gap-3 p-4 sm:flex-nowrap" data-testid="files-pay-batch">
+            <Send size={18} className="text-brand-600 shrink-0" aria-hidden="true" />
+            <div className="flex-1 min-w-0"><p className="font-medium text-slate-900">Salaries to the Bank</p>
+              <p className="text-xs text-slate-500">{data.bank.in_file} · {money(data.bank.amount, 'INR')}: paid by a payment batch that another pay HR person approves (the bank file comes from it).</p></div>
+            <Link className="btn-secondary text-xs" to={`/payroll?tab=payouts&new=month&year=${ym.year}&month=${ym.month}${ent ? `&entity=${ent}` : ''}`}
+              data-testid="files-pay-batch-link"><Send size={14} aria-hidden="true" /> Pay by Payment Batch</Link>
+          </div>
           {files.map(([label, path, note, left]) => (
             <div key={label} className={`flex flex-wrap items-center gap-3 p-4 ${asking === left?.id ? '' : 'sm:flex-nowrap'}`}>
               <FileDown size={18} className="text-brand-600 shrink-0" />
               <div className="flex-1 min-w-0"><p className="font-medium text-slate-900">{label}</p>{note && <p className="text-xs text-slate-500">{note}</p>}
-                {label === 'Bank NEFT file' && <p className="text-xs text-slate-500" data-testid="files-held-note">Held salaries are left out; released ones are in <Link to="/payroll?tab=holds" className="text-brand-700 hover:underline">Payroll → Holds → Released salaries file</Link></p>}</div>
+</div>
               <button className="btn-secondary text-xs" aria-label={`Download ${label}`} onClick={() => (left?.people.length ? setAsking(left.id) : saveBlob(path))}><Download size={14} /> Download</button>
               {left && asking === left.id && left.people.length > 0 && <MissingPanel {...left} ym={ym} entity={ent} onClose={() => setAsking(null)} />}
             </div>
@@ -405,7 +411,9 @@ function Files() {
   )
 }
 
-/* ─────────────────────────────────────── Gulf: WPS SIF (UAE), Mudad and GOSI (Saudi Arabia) */
+const FILE_FORMAT = { sif: 'WPS salary file (SIF)', layout: "The bank's own layout", list: 'Bank salary list' }
+
+/* ─────────────────────────────────────── Gulf: Mudad and GOSI (Saudi Arabia), contributions; salaries by payment batch */
 function GulfFiles({ ym }) {
   const q = `year=${ym.year}&month=${ym.month}`
   const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ['gulf-files', ym], queryFn: () => api.get(`/api/gulf/files?${q}`).then((r) => r.data) })
@@ -427,70 +435,57 @@ function GulfFiles({ ym }) {
               {files.map(([label, path]) => (
                 <button key={label} className="btn-secondary text-xs" aria-label={`Download ${label} for ${e.entity}`} onClick={() => saveBlob(path)}><Download size={14} /> {label}</button>
               ))}
+              <Link className="btn-secondary text-xs" to={`/payroll?tab=payouts&new=month&${q}&entity=${e.entity_id}`} aria-label={`Pay ${e.entity}'s salaries by payment batch`}
+                data-testid={`gulf-pay-batch-${e.entity_id}`}><Send size={14} aria-hidden="true" /> Pay by Payment Batch</Link>
             </div>
             {e.drafts > 0 && <p className="text-xs text-blue-700">{e.drafts} still {e.drafts === 1 ? 'a draft' : 'drafts'}, not in the files: finalise them on Payroll → Run payroll.</p>}
             {e.setup_missing.length > 0 && <p className="text-xs text-red-600 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />Set the {e.setup_missing.join(' and ')} on Organisation → {e.entity} → Country rules.</p>}
             {e.missing.length > 0 && <p className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
               {e.missing.length} left out (no ID no., IBAN{['uae', 'qatar', 'oman'].includes(e.pack) ? ' or bank code' : ''}): {e.missing.slice(0, 3).map((m) => m.name).join(', ')}{e.missing.length > 3 ? ` and ${e.missing.length - 3} more` : ''}</p>}
-            <GulfBankFile entity={e} q={q} />
+            <GulfBankFile entity={e} />
           </div>
         )
       })}
-      <p className="text-xs text-slate-400">Built from the public WPS, Mudad and insurer formats: check them once with your bank, Mudad and the insurer before the first real upload.</p>
+      <p className="text-xs text-slate-400">The WPS and bank salary files come from an approved payment batch (Payroll → Payouts). Built from the public WPS, Mudad and insurer formats: check them once with your bank, Mudad and the insurer before the first real upload.</p>
     </div>
   )
 }
 
-/* 34 G: the salaries in the Gulf bank's own layout (Al Rajhi, SNB, SAB, Riyad Bank WPS; Emirates NBD SIF) */
-function GulfBankFile({ entity, q }) {
+/* 34 G / Phase 7: the company's salary file settings (the file itself comes from an approved payment batch) */
+function GulfBankFile({ entity }) {
   const qc = useQueryClient()
   const id = entity.entity_id
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(null)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const s = useQuery({ queryKey: ['gulf-bank-settings', id], enabled: open,
     queryFn: () => api.get('/api/gulf/bank-file-settings', { params: { entity_id: id } }).then((r) => r.data) })
-  const cur = form || (s.data ? { layout_id: s.data.layout_id ? String(s.data.layout_id) : '', debit_iban: s.data.debit_iban, bank_customer_id: s.data.bank_customer_id, mol_id: s.data.mol_id } : null)
+  const cur = form || (s.data ? { layout_id: s.data.layout_id ? String(s.data.layout_id) : '', debit_iban: s.data.debit_iban, bank_customer_id: s.data.bank_customer_id, mol_id: s.data.mol_id,
+    file_format: s.data.file_format, per_person_limit: String(s.data.per_person_limit ?? ''), per_batch_limit: String(s.data.per_batch_limit ?? '') } : null)
   const set = (k, v) => { setForm({ ...cur, [k]: v }); setError('') }
   const save = useMutation({
-    mutationFn: () => api.put('/api/gulf/bank-file-settings', { entity_id: id, ...cur, layout_id: cur.layout_id ? Number(cur.layout_id) : null }).then((r) => r.data),
+    mutationFn: () => api.put('/api/gulf/bank-file-settings', { entity_id: id, ...cur, layout_id: cur.layout_id ? Number(cur.layout_id) : null,
+      per_person_limit: cur.per_person_limit ? Number(cur.per_person_limit) : null, per_batch_limit: cur.per_batch_limit ? Number(cur.per_batch_limit) : null }).then((r) => r.data),
     onSuccess: () => { setForm(null); qc.invalidateQueries({ queryKey: ['gulf-bank-settings', id] }); qc.invalidateQueries({ queryKey: ['gulf-files'] }); toast.success('Bank file settings saved') },
     onError: (e) => setError(errorText(e, 'Could not save the bank file settings')),
   })
-  const download = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      const r = await api.get(`/api/gulf/bank-file?entity_id=${id}&${q}`, { responseType: 'blob' })
-      const url = URL.createObjectURL(r.data)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = (r.headers['content-disposition'] || '').match(/filename="([^"]+)"/)?.[1] || 'salaries.txt'
-      a.click()
-      URL.revokeObjectURL(url)
-    } catch (e) {
-      let text = 'Could not make the bank file'
-      try { text = JSON.parse(await e.response.data.text()).detail || text } catch { /* not JSON */ }
-      setError(typeof text === 'string' ? text : 'Could not make the bank file')
-    }
-    setBusy(false)
-  }
   const left = entity.bank_file?.left_out || []
   const p = `gbf-${id}`
   return (
     <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid={`gulf-bank-file-${id}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 min-w-0 text-sm text-slate-700">Bank Salary File (your bank's own layout)</p>
+        <p className="flex-1 min-w-0 text-sm text-slate-700">Salary File Settings{entity.bank_file?.file_format && <span className="text-xs text-slate-500"> · {FILE_FORMAT[entity.bank_file.file_format] || entity.bank_file.file_format}</span>}</p>
         <button type="button" className="btn-secondary text-xs" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Settings</button>
-        <button type="button" className="btn-secondary text-xs" disabled={busy || !entity.bank_file?.layout_id} onClick={download} aria-label={`Download the bank salary file for ${entity.entity}`}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Bank File</button>
       </div>
-      {!entity.bank_file?.layout_id && <p className="text-xs text-slate-500">Pick the bank's layout under Settings first.</p>}
+      {entity.bank_file?.file_format === 'layout' && !entity.bank_file?.layout_id && <p className="text-xs text-slate-500">Pick the bank's layout under Settings first.</p>}
       {left.length > 0 && <p className="text-xs text-amber-700 flex gap-1"><AlertTriangle size={13} className="mt-0.5 shrink-0" />
-        {left.length} not in the bank file: {left.slice(0, 3).map((m) => `${m.name} (${m.why})`).join(', ')}{left.length > 3 ? ` and ${left.length - 3} more` : ''}</p>}
+        {left.length} not in a payment batch: {left.slice(0, 3).map((m) => `${m.name} (${m.why})`).join(', ')}{left.length > 3 ? ` and ${left.length - 3} more` : ''}</p>}
       {open && (s.error ? <LoadError compact error={s.error} onRetry={s.refetch} retrying={s.isFetching} fallback="Could not load the bank settings" /> : s.isLoading || !cur ? <LoadingSpinner /> : (
         <form className="grid gap-3 sm:grid-cols-2" noValidate onSubmit={(ev) => { ev.preventDefault(); save.mutate() }}>
+          <div><label className="label" htmlFor={`${p}-format`}>File format</label>
+            <select id={`${p}-format`} className="input" value={cur.file_format} onChange={(ev) => set('file_format', ev.target.value)} disabled={save.isPending} data-testid={`${p}-format`}>
+              {(s.data.formats || []).map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select></div>
           <div><label className="label" htmlFor={`${p}-layout`}>Bank layout</label>
             <select id={`${p}-layout`} className="input" value={cur.layout_id} onChange={(ev) => set('layout_id', ev.target.value)} disabled={save.isPending}>
               <option value="">Not chosen</option>
@@ -503,6 +498,10 @@ function GulfBankFile({ entity, q }) {
           <div><label className="label" htmlFor={`${p}-mol`}>MOL / establishment ID</label>
             <input id={`${p}-mol`} className="input font-mono" dir="ltr" maxLength={20} value={cur.mol_id} placeholder={s.data.mol_id_used || ''} onChange={(ev) => set('mol_id', ev.target.value)} disabled={save.isPending} />
             {!cur.mol_id && s.data.mol_id_used && <p className="text-xs text-slate-400 mt-1">Empty: {s.data.mol_id_used} from the country rules is used.</p>}</div>
+          <div><label className="label" htmlFor={`${p}-person`}>Limit per person ({s.data.currency})</label>
+            <input id={`${p}-person`} type="number" min={0} step="1" inputMode="decimal" className="input" value={cur.per_person_limit} onChange={(ev) => set('per_person_limit', ev.target.value)} disabled={save.isPending} /></div>
+          <div><label className="label" htmlFor={`${p}-batch`}>Limit per batch ({s.data.currency})</label>
+            <input id={`${p}-batch`} type="number" min={0} step="1" inputMode="decimal" className="input" value={cur.per_batch_limit} onChange={(ev) => set('per_batch_limit', ev.target.value)} disabled={save.isPending} /></div>
           <p className="sm:col-span-2 text-xs text-slate-500">{(s.data.layouts || []).find((l) => String(l.id) === cur.layout_id)?.note || 'The layouts are on Payroll → Payouts → Bank file layouts; copy one to change it.'}</p>
           <div className="sm:col-span-2 flex justify-end">
             <button className="btn-primary text-xs" disabled={save.isPending}>{save.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {save.isPending ? 'Saving…' : 'Save'}</button>
