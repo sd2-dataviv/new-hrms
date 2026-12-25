@@ -16,7 +16,7 @@ from app.models.compliance import EmployeeStatutory
 from app.models.location import Location
 from app.models.org import COUNTRIES, RULES_BY_PACK, LegalEntity
 from app.routers import org as org_router
-from app.routers.gulf import oman_sif_text, qatar_sif_text
+from app.services.gulf_bank_files import oman_sif_text, qatar_sif_text
 from app.services import gulf_payroll, india_compliance, location_service, statutory_files
 from app.services.leave_policy import entitled_days
 from test_gulf_payroll import WORKDAYS, allow, month, pay, person

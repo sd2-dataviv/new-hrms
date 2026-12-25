@@ -984,13 +984,8 @@ def sync_subsistence(db: Session, case: DisciplineCase, today: date | None = Non
 # ─────────────────────────────────────────────────────────────── penalties
 
 def _next_open_month(db: Session, employee_id: int, start: date) -> tuple[int, int]:
-    from app.services.monthly_inputs import final_record
-    y, m = start.year, start.month
-    for _ in range(24):
-        if final_record(db, employee_id, y, m) is None:
-            return y, m
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    return y, m
+    from app.services.monthly_inputs import next_open_month
+    return next_open_month(db, employee_id, start)
 
 
 def _penalty(db: Session, hr: Employee, case: DisciplineCase, data: dict) -> tuple[DisciplinePenalty, dict]:

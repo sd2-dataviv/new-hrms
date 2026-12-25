@@ -11,8 +11,6 @@ Roadmap 26 E: off-cycle payroll (pay HR). Registered before routers/payroll.py.
   DELETE /payroll/off-cycle/{id}                  a draft run
   GET    /payroll/off-cycle/{id}.xlsx, /payroll/off-cycle/{id}/bank.csv
 """
-import csv
-import io
 from datetime import date
 from typing import Any, Optional
 
@@ -24,7 +22,7 @@ from app.core.database import get_db
 from app.core.dependencies import require_pay_hr
 from app.models.employee import Employee
 from app.models.payroll import OffCycleRun, PayrollRecord
-from app.services import excel, statutory_files
+from app.services import excel
 from app.services import offcycle as svc
 
 router = APIRouter(prefix="/payroll/off-cycle", tags=["Off-cycle payroll"])
@@ -75,16 +73,10 @@ def export(oid: int, db: Session = Depends(get_db), _: Employee = Depends(requir
 
 
 @router.get("/{oid}/bank.csv")
-def bank(oid: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    run = _run(db, oid)
-    if run.status != "final":
-        raise HTTPException(409, "Finalise it first: the bank file pays final payslips only")
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow(statutory_files.BANK_HEADERS)
-    w.writerows([[excel.csv_safe(c) for c in row] for row in svc.bank_rows(db, run)])
-    return Response(out.getvalue(), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="Off_cycle_{run.id}_NEFT.csv"'})
+def bank(oid: int, _: Employee = Depends(require_pay_hr)):
+    """Phase 7: an off-cycle run is paid by an approved payment batch (Payroll -> Payouts)."""
+    from app.services import payouts
+    raise payouts.moved_to_batches()
 
 
 @router.get("/{oid}")
@@ -143,6 +135,11 @@ def remove(oid: int, record_id: int, request: Request, db: Session = Depends(get
 @router.post("/{oid}/compute")
 def compute(oid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
     return svc.compute_run(db, current_user, _run(db, oid), request)
+
+
+@router.post("/{oid}/send-for-finalising")
+def send(oid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
+    return svc.send_run(db, current_user, _run(db, oid), request)
 
 
 @router.post("/{oid}/finalise")

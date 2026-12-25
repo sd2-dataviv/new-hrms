@@ -300,7 +300,7 @@ def test_a_missing_number_blocks_the_file_and_leaves_a_draft(db, route, file, fi
     assert call(**ask).status_code == 200
 
 
-@pytest.mark.parametrize("route", ["pf_ecr", "esic_file", "bank_file"])
+@pytest.mark.parametrize("route", ["pf_ecr", "esic_file"])        # the bank file: a payment batch (Phase 7)
 def test_a_file_to_submit_is_never_empty(db, route):
     from app.routers import compliance as C
     hr, _ = people(db)

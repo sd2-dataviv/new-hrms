@@ -104,8 +104,12 @@ class EntityFields(BaseModel):
         if v is None:
             return v
         out = {}
+        from app.services import payroll_controls
         for k, val in v.items():
             if k in office_mode.RULE_KEYS or k in company_kind.RULE_KEYS:   # 45 / 50 E: sent on their own
+                continue
+            if k in payroll_controls.RULE_KEYS:                         # Phase 7: the payroll controls
+                out[k] = payroll_controls.check_rule(k, val)
                 continue
             if k not in ALL_RULE_DEFAULTS:
                 raise ValueError(f"Unknown rule {k}")
@@ -348,7 +352,8 @@ def _entity_view(e: LegalEntity) -> dict:
             "timezone": e.timezone, "weekend_days": e.weekend_days or [], "payroll_pack": e.payroll_pack,
             "registration": e.registration or {}, "address": e.address, "is_default": e.is_default,
             "rules": {k: v for k, v in india_compliance.rules_of(e).items()
-                      if k not in office_mode.RULE_KEYS and k not in company_kind.RULE_KEYS},
+                      if k not in office_mode.RULE_KEYS and k not in company_kind.RULE_KEYS
+                      and k not in ("finalise_checker", "pay_day")},     # Phase 7: Payroll -> Settings
             "factory": bool((e.rules or {}).get("factory")) and e.payroll_pack == "india",
             "is_active": e.is_active, "version": version_of(e),
             "pay_mode": office_mode.pay_mode_of(e), "go_live": office_mode.go_live_iso(e),
@@ -407,7 +412,8 @@ def make_entity(db: Session, payload: EntityIn) -> LegalEntity:
                     currency=payload.currency or pack["currency"], timezone=payload.timezone or pack["timezone"],
                     weekend_days=payload.weekend_days if payload.weekend_days is not None else pack["weekend"],
                     payroll_pack=pack["pack"], registration=payload.registration or {}, address=payload.address,
-                    rules={**(payload.rules or {}), **office_mode.settings_in(payload),
+                    rules={"finalise_checker": True,             # Phase 7: another pay HR person finalises
+                           **(payload.rules or {}), **office_mode.settings_in(payload),
                            **company_kind.settings_in(payload)})
     db.add(e)
     db.flush()

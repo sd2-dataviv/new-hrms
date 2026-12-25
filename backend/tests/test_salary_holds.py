@@ -94,8 +94,10 @@ def test_hold_is_in_the_ecr_not_in_the_bank_file_and_released_once(db):
     db.refresh(r1)
     assert r1.payment_status == "released" and h.to_month == date.today().month
     today = date.today()
-    released = svc.released_rows(db, today - timedelta(days=1), today + timedelta(days=1))
-    assert [x[0] for x in released] == ["Ravi"] and "(released)" in released[0][4]
+    from app.services import payouts                                                    # Phase 7: paid by a batch
+    released = payouts.prepare(db, hr, {"source": "released", "released_from": today - timedelta(days=1),
+                                        "released_to": today + timedelta(days=1)})
+    assert [ln.name for ln in released.lines] == ["Ravi"] and released.label.startswith("Released salaries")
     rows = statutory_files.month_rows(db, 2026, 10)
     assert [b[0] for b in statutory_files.bank_rows(rows, 2026, 10)] == ["Asha"]         # never in the month file again
     with pytest.raises(HTTPException) as e:

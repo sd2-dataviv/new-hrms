@@ -178,7 +178,7 @@ def test_bills_in_a_bank_file_and_left_out(db):
     batch = payouts.prepare(db, maker, {"source": "bills", "mode": "file"})
     assert batch.count == 1 and batch.left_out[0]["why"] == "No bank account on file"
     approve_batch(db, checker, secret, batch)
-    data, name = payouts.bank_file(db, maker, batch)
+    data, name, _ = payouts.bank_file(db, maker, batch)
     assert b"50100000009" in data and b"Ravi Sharma" in data
     ln = batch.lines[0]
     payouts.mark_sent(db, maker, batch)

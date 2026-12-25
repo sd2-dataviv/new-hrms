@@ -24,7 +24,7 @@ def four(client, admin_token):
 
     def entity(country, **rules):
         r = client.post("/api/org/entities", headers=h, json={"name": f"QA {country} {tag}", "country": country,
-                                                              "rules": rules})
+                                                              "rules": {"finalise_checker": False, **rules}})
         assert r.status_code == 201, r.text
         made["entities"].append(r.json()["id"])
         s = client.post("/api/locations", headers=h, json={"name": unique_name(f"QA Site {country}"),
@@ -96,7 +96,7 @@ def test_kuwait_payroll_in_fils_with_pifss(client, four):
     client.put(f"/api/compliance/employees/{fahad['id']}/statutory", headers=h, json={
         "wps_person_id": "290010112345", "iban": "KW81CBKU0000000000001234560101"})
     f = client.get(f"/api/gulf/bank-salary.csv?entity_id={four['kw']['id']}&year={YEAR}&month={MONTH}", headers=h)
-    assert f.status_code == 200 and "KWD" in f.text and "290010112345" in f.text, f.text
+    assert f.status_code == 410                                                    # Phase 7: payment batches only
     c = client.get(f"/api/gulf/contributions.xlsx?entity_id={four['kw']['id']}&year={YEAR}&month={MONTH}", headers=h)
     assert c.status_code == 200 and c.content[:2] == b"PK"
     pre = client.post("/api/compliance/settlements/preview", headers=h, json={
@@ -117,21 +117,18 @@ def test_qatar_wps_file(client, four):
     client.post("/api/payroll/finalise", headers=h, json={"record_ids": [p["id"]]})
     files = client.get(f"/api/gulf/files?year={YEAR}&month={MONTH}", headers=h).json()
     mine = next(e for e in files["entities"] if e["entity_id"] == four["qa"]["id"])
-    assert [f["path"] for f in mine["files"]] == ["qatar-sif", "contributions.xlsx"]
+    assert [f["path"] for f in mine["files"]] == ["contributions.xlsx"]            # the WPS file: a payment batch
     assert mine["payroll_records"] == 1 and not mine["missing"] and not mine["setup_missing"]
-    sif = client.get(f"/api/gulf/qatar-sif?entity_id={four['qa']['id']}&year={YEAR}&month={MONTH}", headers=h)
-    assert sif.status_code == 200 and sif.headers["content-disposition"].startswith('attachment; filename="SIF_12345_QNB_')
-    lines = sif.text.strip().splitlines()          # CRLF line ends (RFC 4180)
-    assert lines[1].startswith("12345,") and ",202504," in lines[1] and lines[1].endswith(",1,1")   # 1 record, SIF v1
-    assert lines[3].startswith("000001,28463400001,,Hamad ")
-    for wrong in ("oman-sif", "wps-sif", "mudad.xlsx"):
-        assert client.get(f"/api/gulf/{wrong}?entity_id={four['qa']['id']}&year={YEAR}&month={MONTH}",
-                          headers=h).status_code == 400
+    for gone in ("qatar-sif", "oman-sif", "wps-sif"):
+        assert client.get(f"/api/gulf/{gone}?entity_id={four['qa']['id']}&year={YEAR}&month={MONTH}",
+                          headers=h).status_code == 410
+    assert client.get(f"/api/gulf/mudad.xlsx?entity_id={four['qa']['id']}&year={YEAR}&month={MONTH}",
+                      headers=h).status_code == 400
 
 
 def test_employees_cannot_download_gulf_files(client, four, alice_token):
     a = auth(alice_token)
-    for path in ("qatar-sif", "bank-salary.csv", "contributions.xlsx"):
+    for path in ("contributions.xlsx",):
         assert client.get(f"/api/gulf/{path}?entity_id={four['qa']['id']}&year={YEAR}&month={MONTH}",
                           headers=a).status_code == 403
 

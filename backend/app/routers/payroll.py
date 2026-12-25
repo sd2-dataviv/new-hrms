@@ -1,18 +1,18 @@
 from datetime import datetime, timedelta
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session, defer, joinedload
 
 from app.core.database import get_db
-from app.core.dependencies import ensure_hr_area, ensure_self_or_admin, get_current_user, require_pay_hr
+from app.core.dependencies import ensure_hr_area, ensure_self_or_admin, get_current_user, require_full_hr, require_pay_hr
 from app.core.fast_json import fast_get
 from app.core.langs import LANGS, Lang
 from app.models.employee import Employee
 from app.models.payroll import PayrollRecord, PayrollRun
 from app.schemas.payroll import PayrollComputeRequest, PayrollRecordResponse
-from app.services import excel, org_scope, payroll_run, payroll_service, timesheet_service
+from app.services import excel, org_scope, payroll_controls, payroll_run, payroll_service, timesheet_service
 from app.services.audit_service import log_action
 from app.services.payroll_run import PayrollLocked
 from app.services.timesheet_service import month_range
@@ -45,6 +45,7 @@ def compute_payroll(
             employee_id=employee_id,
             month=month,
             year=year,
+            computed_by=current_user.id,
         )
     except PayrollLocked as e:
         raise HTTPException(status_code=409, detail=str(e))
@@ -181,9 +182,20 @@ def get_run(run_id: int, db: Session = Depends(get_db), current_user: Employee =
     view = _run_view(run)
     # the records' current status (finalised since the run, or reopened)
     ids = [r["record_id"] for r in view["results"] if r.get("record_id")]
-    status = dict(db.query(PayrollRecord.id, PayrollRecord.status).filter(PayrollRecord.id.in_(ids or [-1])).all())
+    rows = {x.id: x for x in db.query(PayrollRecord.id, PayrollRecord.status, PayrollRecord.computed_by,
+                                      PayrollRecord.sent_by).filter(PayrollRecord.id.in_(ids or [-1])).all()}
+    who = {e.id: e.name for e in db.query(Employee.id, Employee.name).filter(Employee.id.in_(
+        {i for x in rows.values() for i in (x.computed_by, x.sent_by) if i} or {-1}))}
+    drafts = (db.query(PayrollRecord).options(joinedload(PayrollRecord.employee))
+              .filter(PayrollRecord.id.in_([i for i, x in rows.items() if x.status == "draft"] or [-1])).all())
+    said = payroll_controls.judge(db, drafts, current_user)
     for r in view["results"]:
-        r["record_status"] = status.get(r.get("record_id"))
+        x = rows.get(r.get("record_id"))
+        r["record_status"] = x.status if x is not None else None
+        r["computed_by"] = who.get(x.computed_by) if x is not None else None     # Phase 7
+        r["sent_by"] = who.get(x.sent_by) if x is not None else None
+        rule = said.get(r.get("record_id"), (None,))[0]
+        r["needs_send"], r["mine"] = rule == "send", rule == "mine"
     return view
 
 
@@ -218,6 +230,38 @@ def finalise(payload: FinaliseIn, request: Request, db: Session = Depends(get_db
                 **({"early": True, "reason": reason} if payload.early else {})},
                request=request, resource_type="payroll")
     return {"finalised": len(done), "record_ids": [r.id for r in done]}
+
+
+class SendIn(BaseModel):
+    record_ids: list[DbId] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/send-for-finalising")
+def send_for_finalising(payload: SendIn, request: Request, db: Session = Depends(get_db),
+                        current_user: Employee = Depends(require_pay_hr)):
+    """Phase 7: drafts checked and sent; another pay HR person finalises them (when the company's rule is on)."""
+    rows = payroll_controls.send(db, payload.record_ids, current_user, request)
+    return {"sent": len(rows), "record_ids": [r.id for r in rows]}
+
+
+class ControlsIn(BaseModel):
+    entity_id: Optional[int] = None
+    finalise_checker: Optional[bool] = None
+    pay_day: Optional[int | Literal["last"]] = None
+
+
+@router.get("/controls")
+def controls(entity_id: Optional[int] = None, db: Session = Depends(get_db),
+             _: Employee = Depends(require_pay_hr)):
+    return payroll_controls.view(db, payroll_controls.entity_for(db, entity_id))
+
+
+@router.put("/controls")
+def save_controls(payload: ControlsIn, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(require_full_hr)):
+    data = payload.model_dump(exclude_unset=True)
+    return payroll_controls.save(db, current_user, payroll_controls.entity_for(db, data.pop("entity_id", None)), data,
+                                 request)
 
 
 @router.post("/records/{record_id}/reopen")
@@ -283,6 +327,15 @@ def get_payroll_record(
     if current_user.role != "admin" and record.status != "final":
         raise HTTPException(status_code=404, detail="Payroll record not found")
     return record
+
+
+@router.get("/record/{record_id}/incentives")
+def record_incentives(record_id: int, request: Request, db: Session = Depends(get_db),
+                      current_user: Employee = Depends(get_current_user)):
+    """Phase 7: how each incentive on this payslip was worked out (the employee's own final payslip, or pay HR)."""
+    from app.services import incentives
+    record = get_payroll_record(record_id, request, db, current_user)
+    return {"record_id": record.id, "incentives": incentives.explain(db, record)}
 
 
 @router.get("/record/{record_id}/payslip.pdf")

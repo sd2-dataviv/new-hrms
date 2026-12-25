@@ -61,7 +61,7 @@ export default function MyPayslips() {
           ...(r.production_pay ? [[t(r.pay_basis === 'piece' ? 'payslip.piece' : 'payslip.incentive'), r.production_pay]] : []),
           ...(r.bonus ? [[t('payslip.bonus'), r.bonus]] : []),
           ...(r.arrears ? [[t('payslip.arrears'), r.arrears]] : []),
-          ...(r.input_items || []).map((i) => [i.kind === 'incentive' ? t('payslip.incentive_once') : i.label, i.amount]),
+          ...(r.input_items || []).map((i) => [i.source === 'incentive' ? i.label : i.kind === 'incentive' ? t('payslip.incentive_once') : i.label, i.amount]),
         ]
         const ded = [
           ...(r.employee_pf ? [[t('payslip.pf'), r.employee_pf]] : []),
@@ -125,6 +125,7 @@ export default function MyPayslips() {
                     ))}
                   </div>
                 ))}
+                {(r.input_items || []).some((i) => i.source === 'incentive') && <IncentiveHow id={r.id} t={t} locale={locale} />}
                 {/* Phase 14 A: approved expense claims paid back with the salary (not taxed, outside gross, in net pay) */}
                 {r.reimbursement > 0 && (
                   <div className="sm:col-span-2" data-testid={`payslip-reimbursement-${r.id}`}>
@@ -166,6 +167,67 @@ export default function MyPayslips() {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+
+/* Phase 7: how each incentive on the payslip was worked out (the plan, the person's figures, each part) */
+function IncentiveHow({ id, t, locale }) {
+  const [open, setOpen] = useState(false)
+  const q = useQuery({ queryKey: ['payslip-incentives', id], enabled: open,
+    queryFn: () => api.get(`/api/payroll/record/${id}/incentives`).then((r) => r.data.incentives) })
+  const num = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString(locale, { maximumFractionDigits: 3 }))
+  return (
+    <div className="sm:col-span-2" data-testid={`payslip-incentive-${id}`}>
+      <button type="button" className="text-sm text-brand-700 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}
+        data-testid={`payslip-incentive-how-${id}`}>{open ? t('payslip.inc_hide') : t('payslip.inc_how')}</button>
+      {open && (q.isLoading ? <LoadingSpinner /> : q.isError ? (
+        <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the details" />
+      ) : (
+        <div className="mt-2 space-y-3">
+          {!q.data?.length && <p className="text-slate-500">{t('payslip.inc_none')}</p>}
+          {(q.data || []).map((x) => <IncentiveCard key={x.input_id} x={x} t={t} num={num} />)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function IncentiveCard({ x, t, num }) {
+  const cash = (v) => money(Number(v) || 0, x.currency)
+  const names = Object.fromEntries((x.measures || []).map((m) => [m.key, m.name]))
+  const fparts = x.formula?.parts || []
+  const lines = (x.parts || []).map((p, i) => {
+    const f = (p.kind === 'multiplier' ? x.formula?.multiplier : fparts[i]) || {}
+    const v = { measure: names[p.measure] || p.measure, value: num(p.value), amount: p.amount != null ? cash(p.amount) : '' }
+    if (p.kind === 'per_unit') return t('payslip.inc_per_unit', { ...v, threshold: num(f.threshold), rate: num(f.rate) })
+    if (p.kind === 'percent') return t('payslip.inc_percent', { ...v, percent: num(f.percent) })
+    if (p.kind === 'slabs') return t('payslip.inc_slabs', { ...v, achieved: num(p.achieved), pay: num(p.pay_percent), base: cash(p.base) })
+    if (p.kind === 'rating') return t('payslip.inc_rating', { ...v, pay: num(p.pay_percent), base: cash(p.base) })
+    if (p.kind === 'production') return t('payslip.inc_production', v)
+    if (p.kind === 'multiplier') return t('payslip.inc_multiplier', { value: num(p.value), factor: num(p.factor) })
+    return ''
+  }).filter(Boolean)
+  const partial = x.period_days && Number(x.factor) !== 1
+  return (
+    <div className="rounded-lg border border-slate-200 p-3 text-sm space-y-1.5">
+      <p className="font-medium text-slate-900 flex justify-between gap-3"><span className="min-w-0 break-words">{x.plan} · {x.period}</span><span className="shrink-0" dir="ltr">{cash(x.amount)}</span></p>
+      {(x.measures || []).length > 0 && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{t('payslip.inc_figures')}</p>
+          <ul className="text-slate-700">
+            {x.measures.map((m) => <li key={m.key}>{m.name}: <span dir="ltr">{m.source === 'production' ? cash(m.value) : num(m.value)}{m.unit && m.source === 'sheet' ? ` ${m.unit}` : ''}</span></li>)}
+          </ul>
+        </div>
+      )}
+      <ul className="text-slate-600 list-disc ps-5 space-y-0.5">
+        {lines.map((l, i) => <li key={i}>{l}</li>)}
+        {partial && <li>{t('payslip.inc_prorate', { days: x.days, total: x.period_days })}</li>}
+        {x.capped && <li>{t('payslip.inc_capped')}</li>}
+        {x.kind === 'correction' && x.before != null && <li>{t('payslip.inc_correction', { before: cash(x.before), now: cash(x.worked_out) })}</li>}
+        {x.changed && <li>{t('payslip.inc_changed')}</li>}
+      </ul>
     </div>
   )
 }

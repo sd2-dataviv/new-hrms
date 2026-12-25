@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
   admin = await apiAs('admin')
-  entity = await (await admin.post('/api/org/entities', { data: { name: `QA Ledger ${TAG}`, country: 'IN' } })).json()
+  entity = await (await admin.post('/api/org/entities', { data: { name: `QA Ledger ${TAG}`, country: 'IN', rules: { finalise_checker: false } } })).json()
   site = await (await admin.post('/api/locations', { data: { name: `QA Ledger site ${TAG}`, timezone: 'Asia/Kolkata', entity_id: entity.id } })).json()
   worker = await (await admin.post('/api/employees', { data: { name: `Ledger ${TAG}`, email: `ledger.${TAG}@company.com`, password: 'Welcome@123',
     role: 'employee', designation: 'Operator', monthly_salary: 24000, location_id: site.id, join_date: '2020-01-01' } })).json()

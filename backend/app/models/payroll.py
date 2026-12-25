@@ -93,6 +93,10 @@ class PayrollRecord(Base):
     status          = Column(String(10), nullable=False, default="draft")    # draft / final
     finalized_at    = Column(DateTime, nullable=True)
     finalized_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    # Phase 7 (§66): who computed it (empty: the automatic run) and who sent it for finalising
+    computed_by     = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    sent_by         = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    sent_at         = Column(DateTime, nullable=True)
 
     employee = relationship("Employee", back_populates="payroll_records", foreign_keys=[employee_id])
 
@@ -134,7 +138,7 @@ class PayrollRun(Base):
 
 
 OFFCYCLE_KINDS = ("bonus", "arrears", "reimbursement", "correction")
-OFFCYCLE_LABELS = {"bonus": "Bonus / incentive", "arrears": "Arrears now", "reimbursement": "Expense claims now",
+OFFCYCLE_LABELS = {"bonus": "Bonus", "arrears": "Arrears now", "reimbursement": "Expense claims now",
                    "correction": "Correction"}
 
 
@@ -156,6 +160,9 @@ class OffCycleRun(Base):
     created_at   = Column(DateTime, nullable=False, default=datetime.utcnow)
     finalized_at = Column(DateTime, nullable=True)
     finalized_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    computed_by  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)   # Phase 7
+    sent_by      = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    sent_at      = Column(DateTime, nullable=True)
 
 
 class YtdFigure(Base):

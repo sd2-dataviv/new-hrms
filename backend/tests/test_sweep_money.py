@@ -102,7 +102,7 @@ def test_bank_file_refuses_a_line_whose_account_changed_after_approval(db):
     assert e.value.status_code == 409 and "Worker0" in e.value.detail and "Worker1" not in e.value.detail
     st.bank_account = "50100000000"                                    # back to the approved account
     db.commit()
-    data, name = payouts.bank_file(db, checker, batch)
+    data, name, _ = payouts.bank_file(db, checker, batch)
     assert data and name
 
 
@@ -632,8 +632,9 @@ def test_gulf_allowance_guards_and_csv_cells(db):
     db.add(PayrollRecord(employee_id=omar.id, year=2026, month=3, status="final", net_salary=1000))
     db.commit()
     assert c.delete(f"/api/gulf/allowances/{r.json()['id']}").status_code == 409                 # paid in a final month
-    assert gulf._csv(["=HYPERLINK(1)", "-12.50", "+971", "Omar"]) == "'=HYPERLINK(1),-12.50,'+971,Omar"
-    assert gulf._rfc4180([["@x", None, 5]]) == "'@x,,5\r\n"
+    from app.services import gulf_bank_files
+    assert gulf_bank_files._csv(["=HYPERLINK(1)", "-12.50", "+971", "Omar"]) == "'=HYPERLINK(1),-12.50,'+971,Omar"
+    assert gulf_bank_files._rfc4180([["@x", None, 5]]) == "'@x,,5\r\n"
 
 
 # ─────────────────────────────────────────────────────────────── assets (F06, F31, F34, F36)

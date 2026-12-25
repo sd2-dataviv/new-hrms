@@ -7,7 +7,7 @@ Roadmap 26 F: skip a person's payroll for some months, or hold their pay.
 
   skip_for / hold_for / payment_status_for     what payroll reads
   create / release / remove / listing          the page
-  released_rows / remind                       the released file, the 60-day reminder
+  remind                                       the 60-day reminder (released salaries: a payment batch)
 """
 from __future__ import annotations
 
@@ -234,28 +234,6 @@ def _log(db, hr: Employee, action: str, h: SalaryHold, request=None, extra: dict
 
 
 # ─────────────────────────────────────────────────────────────── files and reminders
-
-def released_rows(db: Session, start: date, end: date) -> list[list]:
-    """The bank file of salaries released between start and end (final records paid by bank)."""
-    from app.models.compliance import EmployeeStatutory
-    recs = (db.query(PayrollRecord).filter(PayrollRecord.payment_status == "released", PayrollRecord.status == "final", PayrollRecord.run_kind == "regular",
-                                           PayrollRecord.released_at >= datetime.combine(start, datetime.min.time()),
-                                           PayrollRecord.released_at < datetime.combine(end + timedelta(days=1),
-                                                                                         datetime.min.time()))
-            .order_by(PayrollRecord.released_at).all())
-    stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(
-        EmployeeStatutory.employee_id.in_([r.employee_id for r in recs] or [-1]))}
-    out = []
-    for r in recs:
-        e, s = r.employee, stats.get(r.employee_id)
-        if e is None or (r.net_salary or 0) <= 0:
-            continue
-        bank = s is not None and s.payment_mode != "cash" and s.bank_account and s.bank_ifsc
-        out.append([e.name, s.bank_account if bank else "", s.bank_ifsc if bank else "", f"{float(r.net_salary):.2f}",
-                    f"Salary {calendar.month_abbr[r.month]} {r.year} (released)", e.id,
-                    "" if bank else "Cash / no bank account on file"])
-    return out
-
 
 def remind(db: Session, now: datetime | None = None) -> int:
     """Pay HR is told once about a hold open longer than REMIND_AFTER_DAYS."""

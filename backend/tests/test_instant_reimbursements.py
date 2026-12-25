@@ -97,7 +97,7 @@ def test_paid_by_bank_file_and_not_by_the_payroll(db):
     total, items, ids = svc.payroll_items(db, ravi.id, 2026, 11)
     assert ids == [later.id] and total == 300                                 # the pay-now claim is not in it
     approve_batch(db, checker, secret, b)
-    data, _ = payouts.bank_file(db, hr, b)
+    data, _, _ = payouts.bank_file(db, hr, b)
     assert b"50100000077" in data
     payouts.mark_sent(db, hr, b)
     payouts.mark_paid(db, hr, b, None)

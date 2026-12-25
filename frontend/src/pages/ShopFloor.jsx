@@ -187,7 +187,7 @@ function Operations() {
   })
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">Each operation's rate a good piece (piece-rate workers), the day's target, and the incentive a good piece above the target (everyone else).</p>
+      <p className="text-sm text-slate-500">Each operation's rate a good piece (piece-rate workers), the day's target, and the incentive a good piece above the target (everyone else), paid through the Production Incentive plan (Payroll → Incentives) once pay HR approves its run.</p>
       <form className="card p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_2fr_1fr_1fr_1fr_1fr_auto] items-start" data-testid="rate-form" noValidate
         onSubmit={(e) => {
           e.preventDefault()

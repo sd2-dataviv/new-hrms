@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Play, Loader2, Download, Check, RotateCcw, AlertTriangle, History } from 'lucide-react'
+import { Play, Loader2, Download, Check, RotateCcw, AlertTriangle, History, Send, Settings } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money } from '../services/money'
@@ -8,6 +8,7 @@ import { errorText } from '../services/errors'
 import { checkForm, focusFirstError, invalidProps } from '../services/validate'
 import { FormError } from './expenseCommon'
 import EmptyState from './EmptyState'
+import { Modal } from './salaryCommon'
 import { useAiMonth } from './ai/AiProvider'   // plan G
 import { plural } from '../services/plural'
 
@@ -99,6 +100,14 @@ Reason for finalising early:`, '')
       const m = errorText(e, 'Could not finalise the payslips'); setFinErr(m); toast.error(m)
     },
   })
+  // Phase 7: sent for finalising by who computed them; another pay HR person finalises (when the company's rule is on)
+  const send = useMutation({
+    mutationFn: (ids) => api.post('/api/payroll/send-for-finalising', { record_ids: ids }).then((r) => r.data),
+    onMutate: () => setFinErr(''),
+    onSuccess: (r) => { refresh(); setPicked(new Set()); toast.success(`${plural(r.sent, 'payslip')} sent: another pay HR person finalises them`) },
+    onError: (e) => { const m = errorText(e, 'Could not send the payslips'); setFinErr(m); toast.error(m) },
+  })
+  const [settings, setSettings] = useState(false)
   const reopen = useMutation({
     mutationFn: (id) => api.post(`/api/payroll/records/${id}/reopen`).then((r) => r.data),
     onSuccess: () => { refresh(); toast.success('Reopened: it is a draft again') },
@@ -117,6 +126,9 @@ Reason for finalising early:`, '')
   const skipped = (run?.results || []).filter((r) => r.status === 'skipped').length
   const drafts = (run?.results || []).filter((r) => r.record_id && r.record_status === 'draft')
   const okDrafts = drafts.filter((r) => r.status === 'ok')
+  const unsent = okDrafts.filter((r) => r.needs_send)
+  const finalisable = okDrafts.filter((r) => !r.needs_send && !r.mine)
+  const pickedSend = drafts.filter((r) => picked.has(r.record_id) && r.needs_send).map((r) => r.record_id)
   const running = run?.status === 'running'
   const pct = run?.total ? Math.round(100 * run.done / run.total) : 0
   const toggle = (id) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -138,7 +150,10 @@ Reason for finalising early:`, '')
             <optgroup label="A site">{sites.filter((x) => x.is_active).map((x) => <option key={x.id} value={`s:${x.id}`}>{x.name}</option>)}</optgroup>
           </select></div>
         <button className="btn-primary" disabled={start.isPending || running}>{start.isPending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />} {start.isPending ? 'Starting…' : 'Run Payroll'}</button>
-        <p className="md:col-span-4 text-xs text-slate-500">Each person's pay is computed as a draft (final ones are left as they are). Check the results, then finalise: final payslips are locked, shown to the employee and used for the monthly files. On the 1st of each month last month runs by itself.</p>
+        <div className="md:col-span-4 flex flex-wrap items-start gap-3">
+          <p className="flex-1 min-w-[16rem] text-xs text-slate-500">Each person's pay is computed as a draft (final ones are left as they are). Check the results, send them for finalising, then finalise: final payslips are locked, shown to the employee and used for the monthly files. On the 1st of each month last month runs by itself.</p>
+          <button type="button" className="btn-secondary text-xs" onClick={() => setSettings(true)} data-testid="payroll-settings-open"><Settings size={14} aria-hidden="true" /> Payroll Settings</button>
+        </div>
         {notComputed.length > 0 && (
           <p className="md:col-span-4 flex items-start gap-1.5 text-xs font-medium text-amber-800" data-testid="run-advances-not-computed">
             <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> Salary advances paid to {notComputed.length} {notComputed.length === 1 ? 'person' : 'people'} not computed yet: {notComputed.map((x) => x.name).join(', ')}
@@ -168,10 +183,13 @@ Reason for finalising early:`, '')
                 className={`inline-flex min-h-10 items-center px-3 py-1 rounded-full border text-xs font-medium tabular-nums sm:min-h-0 ${filter === k ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}>{l}</button>
             ))}
             <span className="flex-1" />
-            {okDrafts.length > 0 && <button className="btn-primary text-xs" disabled={finalise.isPending} onClick={() => finalise.mutate(okDrafts.map((r) => r.record_id))}><Check size={14} /> {finalise.isPending ? 'Finalising…' : `Finalise All OK (${okDrafts.length})`}</button>}
+            {unsent.length > 0 && <button className="btn-secondary text-xs" disabled={send.isPending} onClick={() => send.mutate(unsent.map((r) => r.record_id))} data-testid="run-send-ok"><Send size={14} aria-hidden="true" /> {send.isPending ? 'Sending…' : `Send All OK for Finalising (${unsent.length})`}</button>}
+            {finalisable.length > 0 && <button className="btn-primary text-xs" disabled={finalise.isPending} onClick={() => finalise.mutate(finalisable.map((r) => r.record_id))} data-testid="run-finalise-ok"><Check size={14} /> {finalise.isPending ? 'Finalising…' : `Finalise All OK (${finalisable.length})`}</button>}
+            {pickedSend.length > 0 && <button className="btn-secondary text-xs" disabled={send.isPending} onClick={() => send.mutate(pickedSend)}><Send size={14} aria-hidden="true" /> {send.isPending ? 'Sending…' : `Send Selected (${pickedSend.length})`}</button>}
             {picked.size > 0 && <button className="btn-secondary text-xs" disabled={finalise.isPending} onClick={() => finalise.mutate([...picked])}><Check size={14} /> {finalise.isPending ? 'Finalising…' : `Finalise Selected (${picked.size})`}</button>}
           </div>
           <FormError text={finErr} testid="run-finalise-error" />
+          {okDrafts.some((r) => r.mine) && <p className="text-xs text-slate-500" data-testid="run-maker-note">Payslips you computed or sent are finalised by another pay HR person (Payroll Settings).</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[720px]" data-testid="run-table">
               <thead className="table-head"><tr>{['', 'Employee', 'Result', 'Gross', 'Net', 'Payslip', 'Notes'].map((h, i) => <th key={i} className={`px-3 py-2 font-medium whitespace-nowrap ${i === 3 || i === 4 ? 'text-end' : 'text-start'}`}>{h}</th>)}</tr></thead>
@@ -185,7 +203,7 @@ Reason for finalising early:`, '')
                     <td className="px-3 py-2 text-end font-medium text-slate-900 tabular-nums whitespace-nowrap">{r.net != null ? money(r.net, r.currency) : '—'}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {r.record_status === 'final' ? <span className="text-xs text-blue-700">Final <button className="ms-1 inline-flex rounded p-1 align-middle text-slate-500 hover:bg-slate-100 hover:text-red-600" aria-label={`Reopen ${r.name}`} onClick={() => reopen.mutate(r.record_id)}><RotateCcw size={12} /></button></span>
-                        : r.record_status === 'draft' ? <span className="text-xs text-slate-500">Draft <button className="ms-1 text-brand-700 hover:underline" aria-label={`Finalise ${r.name}`} onClick={() => finalise.mutate([r.record_id])}>Finalise</button></span> : '—'}
+                        : r.record_status === 'draft' ? <span className="text-xs text-slate-500">Draft{r.sent_by && <span className="ms-1 text-slate-600" data-testid={`run-sent-${r.employee_id}`}>· Sent by {r.sent_by}</span>} {!r.mine && !r.needs_send && <button className="ms-1 text-brand-700 hover:underline" aria-label={`Finalise ${r.name}`} onClick={() => finalise.mutate([r.record_id])}>Finalise</button>}</span> : '—'}
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-600 max-w-md">
                       {r.error && <span className={r.status === 'skipped' ? 'text-slate-600' : 'text-red-600'}>{r.error}</span>}
@@ -201,6 +219,8 @@ Reason for finalising early:`, '')
           </div>
         </div>
       )}
+
+      {settings && <PayrollSettings entities={entities} entityId={run?.entity_id} onClose={() => setSettings(false)} />}
 
       {runs.length > 0 && (
         <div className="card p-5">
@@ -218,5 +238,58 @@ Reason for finalising early:`, '')
         </div>
       )}
     </div>
+  )
+}
+
+
+/* Phase 7: a company's payroll controls (full HR saves): another pay HR person finalises; the usual pay day */
+function PayrollSettings({ entities, entityId, onClose }) {
+  const qc = useQueryClient()
+  const active = entities.filter((x) => x.is_active)
+  const [ent, setEnt] = useState(String(entityId || active.find((x) => x.is_default)?.id || active[0]?.id || ''))
+  const [form, setForm] = useState(null)
+  const [err, setErr] = useState('')
+  const q = useQuery({
+    queryKey: ['payroll-controls', ent], enabled: !!ent || active.length === 0,
+    queryFn: () => api.get('/api/payroll/controls', { params: ent ? { entity_id: Number(ent) } : {} }).then((r) => r.data),
+  })
+  const cur = form || (q.data ? { finalise_checker: q.data.finalise_checker, pay_day: String(q.data.pay_day) } : null)
+  const save = useMutation({
+    mutationFn: () => api.put('/api/payroll/controls', { entity_id: ent ? Number(ent) : null, finalise_checker: cur.finalise_checker,
+      pay_day: cur.pay_day === 'last' ? 'last' : Number(cur.pay_day) }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['payroll-controls'] }); toast.success('Payroll settings saved'); onClose() },
+    onError: (e) => setErr(errorText(e, 'Could not save the payroll settings')),
+  })
+  return (
+    <Modal title="Payroll Settings" onClose={onClose} testid="payroll-settings">
+      <div className="space-y-4">
+        {active.length > 1 && (
+          <div><label className="label" htmlFor="ps-entity">Company</label>
+            <select id="ps-entity" className="input" value={ent} onChange={(e) => { setEnt(e.target.value); setForm(null); setErr('') }}>
+              {active.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+        )}
+        {q.isLoading || !cur ? <Loader2 size={18} className="animate-spin text-slate-400" aria-label="Loading" /> : (
+          <>
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input type="checkbox" className="mt-1" checked={cur.finalise_checker} onChange={(e) => setForm({ ...cur, finalise_checker: e.target.checked })} data-testid="ps-checker" />
+              <span><span className="font-medium text-slate-900">Finalise Needs a Second Person</span>
+                <span className="block text-xs text-slate-500">Who computes payslips sends them for finalising; another pay HR person finalises them. With only one pay HR person who may approve, that person does both and the audit log records it. {q.data.approvers} pay HR {q.data.approvers === 1 ? 'person' : 'people'} may approve here.</span></span>
+            </label>
+            <div><label className="label" htmlFor="ps-payday">Usual Pay Day</label>
+              <select id="ps-payday" className="input" value={cur.pay_day} onChange={(e) => setForm({ ...cur, pay_day: e.target.value })} data-testid="ps-payday">
+                <option value="last">The last day of the month</option>
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>Day {d} of the next month</option>)}
+              </select>
+              <p className="mt-1 text-xs text-slate-500">A payment batch's pay date starts from it; the bank file's value date is the pay date.</p></div>
+          </>
+        )}
+        <FormError text={err} testid="ps-error" />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-primary" disabled={!cur || save.isPending} onClick={() => save.mutate()} data-testid="ps-save">
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}{save.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </div>
+    </Modal>
   )
 }

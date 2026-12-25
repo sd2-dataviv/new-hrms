@@ -44,10 +44,7 @@ def snapshot_rates(e: ProductionEntry, r) -> None:
     e.rate, e.target_per_day, e.incentive_rate = r.rate, r.target_per_day, r.incentive_rate
 
 
-def production_pay(db: Session, employee: Employee, year: int, month: int) -> tuple[float, list[dict]]:
-    """(amount, [{"code", "name", "good", "rejected", "pay"}]) for the month, per operation."""
-    first, last = month_range(year, month)
-    piece = (employee.pay_basis or "monthly") == "piece"
+def _by_operation(db: Session, employee: Employee, first: date, last: date, piece: bool) -> dict:
     by_op: dict = {}
     for e in (db.query(ProductionEntry).options(joinedload(ProductionEntry.piece_rate))
               .filter(ProductionEntry.employee_id == employee.id, ProductionEntry.date >= first,
@@ -55,18 +52,36 @@ def production_pay(db: Session, employee: Employee, year: int, month: int) -> tu
         r = e.piece_rate
         good = max(0.0, float(e.quantity or 0))
         rate, target, extra = rates_of(e)
+        above = max(0.0, good - float(target)) if target and extra else 0.0
         if piece:
             pay = good * float(rate or 0)
-        elif target and extra:
-            pay = max(0.0, good - float(target)) * float(extra)
         else:
-            pay = 0.0
-        row = by_op.setdefault(r.id, {"code": r.code, "name": r.name, "good": 0.0, "rejected": 0.0, "pay": 0.0})
+            pay = above * float(extra or 0)
+        row = by_op.setdefault(r.id, {"code": r.code, "name": r.name, "good": 0.0, "rejected": 0.0, "above": 0.0,
+                                      "pay": 0.0})
         row["good"] += good
         row["rejected"] += float(e.rejected or 0)
+        row["above"] += above
         row["pay"] += pay
-    items = [{**v, "pay": round(v["pay"], 2)} for v in by_op.values() if v["pay"] or piece]
+    return by_op
+
+
+def production_pay(db: Session, employee: Employee, year: int, month: int) -> tuple[float, list[dict]]:
+    """(amount, [{"code", "name", "good", "rejected", "pay"}]) for the month, per operation."""
+    first, last = month_range(year, month)
+    piece = (employee.pay_basis or "monthly") == "piece"
+    items = [{k: v[k] for k in ("code", "name", "good", "rejected")} | {"pay": round(v["pay"], 2)}
+             for v in _by_operation(db, employee, first, last, piece).values() if v["pay"] or piece]
     return round(sum(i["pay"] for i in items), 2), items
+
+
+def above_target(db: Session, employee: Employee, first: date, last: date) -> tuple[float, float]:
+    """Phase 7: (incentive, pieces above the day's targets) between the dates for a non-piece worker, at the rates
+    stored on each entry; nothing for a piece worker (their pieces are their pay)."""
+    if (employee.pay_basis or "monthly") == "piece":
+        return 0.0, 0.0
+    ops = _by_operation(db, employee, first, last, False).values()
+    return round(sum(v["pay"] for v in ops), 2), round(sum(v["above"] for v in ops), 3)
 
 
 def canteen_total(db: Session, employee_id: int, year: int, month: int) -> tuple[float, int]:

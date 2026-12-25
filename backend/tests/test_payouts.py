@@ -26,6 +26,7 @@ from app.models.compliance import EmployeeStatutory
 from app.models.payout import BankFileLayout, PayoutLine
 from app.models.payroll import PayrollRecord
 from app.models.security import AccountSecurity
+from app.core.errors import AppError
 from app.services import bank_files, location_service, mfa, payroll_service, payouts as svc, secretbox
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
@@ -143,7 +144,7 @@ def test_maker_checker_code_limits_and_the_file(db):
     bank_files.ensure_presets(db)
     hdfc = db.query(BankFileLayout).filter_by(preset="hdfc").one()
     svc.save_account(db, maker, None, {"layout_id": hdfc.id})
-    data, name = svc.bank_file(db, maker, b)
+    data, name, _ = svc.bank_file(db, maker, b)
     assert "IFT" in {ln.pay_mode for ln in b.lines}                      # the same bank as the company
     text = data.decode()
     assert name.endswith("_hdfc.csv") and "50100000000" in text and text.startswith("I,")    # same bank: I
@@ -331,5 +332,6 @@ def test_a_failed_bank_file_line_is_paid_again_in_a_new_batch(db):
     assert [ln.record_id for ln in again.lines] == [failed.record_id]
     db.refresh(b)
     assert failed.status == "moved" and f"batch #{again.id}" in failed.note and b.status == "done"
-    with pytest.raises(HTTPException):
+    with pytest.raises(AppError) as e:
         svc.prepare(db, maker, {"source": "month", "year": 2026, "month": 10})      # now taken by the new batch
+    assert e.value.code == "duplicate_batch" and f"#{again.id}" in e.value.detail

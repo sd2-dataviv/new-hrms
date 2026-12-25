@@ -34,6 +34,7 @@ test('Group HR adds a UAE entity with its country rules', async ({ page, loginAs
   await modal.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText(`QA Dubai ${tag} saved`)).toBeVisible()
   entity = (await (await admin.get('/api/org/entities')).json()).find((e) => e.name === `QA Dubai ${tag}`)
+  await admin.put('/api/payroll/controls', { data: { entity_id: entity.id, finalise_checker: false } })   // one HR finalises here (Phase 7's rule: its own spec)
   expect(entity.rules.wps_employer_id).toBe('1234567890123')
   expect(entity.rules.ramadan_periods).toEqual([{ start: '2027-02-08', end: '2027-03-09' }])
 
@@ -77,17 +78,22 @@ test('HR adds allowances; the payslip is in AED with no income tax', async ({ pa
   await expect(page.getByText(/AED/).first()).toBeVisible()
 })
 
-test('Monthly files: the UAE WPS salary file', async ({ page, loginAs }) => {
+test('Monthly files: the UAE salaries are paid by a payment batch in the WPS SIF', async ({ page, loginAs }) => {
   const recs = await (await admin.get(`/api/payroll/${worker.id}`)).json()
   await admin.post('/api/payroll/finalise', { data: { record_ids: recs.map((r) => r.id) } })    // the files use final payroll
   await admin.put(`/api/compliance/employees/${worker.id}/statutory`, { data: {
     wps_person_id: '10020030040050', iban: 'AE070331234567890123456', bank_routing_code: '987654321' } })
+  // Phase 7: no direct salary file; the SIF comes from an approved batch (gulf_bank_files.spec.js approves one)
+  expect((await admin.get(`/api/gulf/wps-sif?entity_id=${entity.id}&year=2025&month=3`)).status()).toBe(410)
   await loginAs('admin', '/compliance?tab=files')
   await page.getByLabel('Month').first().selectOption('3')
   await page.getByLabel('Year').first().fill('2025')
   const box = page.getByTestId(`gulf-entity-${entity.id}`)
   await expect(box).toContainText('1 payroll record')
-  const download = page.waitForEvent('download')
-  await box.getByRole('button', { name: /WPS salary file/ }).click()
-  expect((await download).suggestedFilename()).toMatch(/^1234567890123\d{12}\.SIF$/)
+  await page.getByTestId(`gulf-pay-batch-${entity.id}`).click()
+  await page.getByTestId('payout-prepare').click()
+  const batch = page.getByTestId('payout-batch')
+  await expect(batch.getByTestId('payout-batch-status')).toHaveText('Waiting for approval')
+  await expect(batch).toContainText('AED')
+  await expect(batch).toContainText('WPS salary file (SIF)')
 })

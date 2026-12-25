@@ -10086,3 +10086,52 @@ Plan, decisions and checks: `docs/plans/2026-12-25-p3-offboarding-playbooks.md`;
   documents to come); final payments letter when the F&F is approved; exit meeting saved, in the calendar feed and
   e-mailed as an .ics. Exit notices push a neutral "Exit update" (10 languages) that never names the kind.
 - Tests: `backend/tests/test_offboarding_69.py`; e2e `frontend/e2e/offboarding_69.spec.js`.
+
+## 73. §66 phase 7: incentive plans and payroll-to-bank controls: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p7-incentives-bank-controls.md`; requirements
+`docs/requirements/incentive-plans.md` (I1-I7) and `docs/requirements/payroll-bank-controls.md` (B1-B8). All 15
+criteria in one phase (owner, 2026-12-25); the Gulf WPS file moved here from phase 1.
+- **Incentive plans (Payroll → Incentives):** cadence monthly, quarterly, half-yearly or yearly from the plan's year
+  start; eligibility by grade, department, location, employment type, pay basis, months of service and not on
+  notice; dated versions. A version's formula is fixed parts that add up (per unit, slabs, rating, percent of pay,
+  production above target), an optional rating multiplier, pro-rata for joiners and leavers (days, full or none), a
+  cap (lines above it are flagged and need a note) and a minimum payout. A run uses the version in force on the
+  period's first day; a version used by an approved run is locked; a version changed after calculating needs
+  Calculate again (`recalculate_first`). Measures come by sheet (template, check, apply). Money in decimals; each run
+  keeps the SHA-256 of its inputs.
+- **Maker and approver:** whoever created, calculated or sent the run cannot approve it (`maker_cannot_approve`); the
+  approver is another pay HR person (a custom role needs the Approve switch); the approver's own line is held back
+  for a third person. Approved lines become incentive pay inputs in the pay month, or the next open month; a leaver
+  with no open month is listed as outside payroll. A correction run pays the difference, negative too. Incentives can
+  no longer be typed as monthly inputs or sent in the inputs sheet.
+- **Production incentive:** the factory above-target incentive is now a "Production Incentive" plan (made by the
+  migration for each company whose piece rates pay one); piece pay stays wage. From the switch month (`incentive_production_from`, the migration
+  month) a payslip gets it only from an approved run; an older draft still carrying it cannot be finalised
+  (`production_moved`).
+- **Payslip:** the incentive line carries the plan's name and How It Was Worked Out (plan, version, measures, result),
+  for the employee only (`GET /payroll/record/{id}/incentives`).
+- **Finalise checker:** Send for Finalising, then another pay HR person finalises; whoever computed or sent cannot
+  (`not_sent`, `maker_cannot_approve`), for automatic-run payslips and off-cycle runs too. The only pay HR approver of
+  a company may do both, audited `payroll_finalised_sole_hr`. On for new companies; others switch it on under Payroll
+  → Payroll Settings (with the Usual Pay Day).
+- **Every salary file through a payment batch:** the 8 direct files (Gulf bank file, WPS SIF, Qatar and Oman SIF,
+  bank salary CSV; India compliance bank file, off-cycle bank file, released holds file) answer 410
+  `moved_to_batches`, and their pages link to Pay by Payment Batch. Gulf batches are in the company's currency with
+  IBANs masked, Gulf limits per currency, and the WPS SIF, bank layout or salary list made from the batch only.
+- **File evidence:** the file is made once, at the first download, stored encrypted with its SHA-256, size, rows,
+  total and time; later downloads give the same bytes (`X-File-SHA256`); a stored file that is gone answers 409
+  `file_missing` and is never rebuilt. Auditors see the hash, not the file.
+- **Control total, pay date, duplicates:** Register Check compares each line with its payslip's net before approval
+  (`control_total_mismatch`); a reopened payslip's line is cancelled and the batch recounted. Pay date from the
+  company's Usual Pay Day, editable, past refused (`pay_date_passed`), used as the value date in the India files and
+  Gulf layouts (the SIF has no such field). The same payslips in a second live batch answer 409 naming the batch
+  (`duplicate_batch`).
+- **Bank response:** each bank layout sets its response columns (match field, status, UTR, reason, amount and the
+  words for paid and failed). Upload marks lines paid with the UTR or failed with the reason, matched on reference,
+  employee code or WPS ID plus the amount; unmatched rows are listed masked. Rejected by Bank fails the whole batch and
+  its lines can be batched again.
+- **Reconciliation** per currency, with off-cycle and Gulf batches. **Masking:** account numbers and IBANs are masked
+  without the bank field switch; a masked save keeps the old value.
+- Tests: `backend/tests/test_incentives_p7.py`, `test_payroll_controls_p7.py`, `test_bank_controls_p7.py`,
+  `test_gulf_bank_files.py`; e2e `frontend/e2e/incentives_bank_p7.spec.js`, `gulf_bank_files.spec.js`.

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Download, History, Plus, Check, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Loader2, History, Plus, Check, Trash2, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import EmployeePick, { usePeopleByIds } from './EmployeePick'
@@ -8,7 +9,7 @@ import { money } from '../services/money'
 import LoadError from './LoadError'
 import LoadingSpinner from './LoadingSpinner'
 import { splitErrors, FormError } from './expenseCommon'
-import { downloadFile, dateText } from './taxCommon'
+import { dateText } from './taxCommon'
 import EmptyState from './EmptyState'
 import { focusFirstError } from '../services/validate'
 
@@ -184,32 +185,27 @@ function HoldRow({ h, currency, refresh }) {
   )
 }
 
+// Phase 7: released salaries are paid by a payment batch (another pay HR person approves it)
 function ReleasedFile() {
   const today = new Date()
   const [range, setRange] = useState(() => ({ start: ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30)), end: ymd(today) }))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const download = async () => {
-    setBusy(true)
-    setError(await downloadFile('/api/payroll/holds/released.csv', range, 'Released_salaries.csv', 'Could not download the file'))
-    setBusy(false)
-  }
+  const bad = !range.start || !range.end || range.end < range.start
   return (
     <div className="card p-5 space-y-3" data-testid="released-file">
       <div>
-        <h3 className="font-semibold text-slate-900">Released Salaries File</h3>
-        <p className="text-xs text-slate-500">A bank (NEFT) file of the held salaries released in these dates, to pay them once.</p>
+        <h3 className="font-semibold text-slate-900">Pay Released Salaries</h3>
+        <p className="text-xs text-slate-500">The held salaries released in these dates are paid once, by a payment batch that another pay HR person approves.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="label" htmlFor="released-start">From</label>
-          <input id="released-start" type="date" className="input" value={range.start} onChange={(e) => { setRange({ ...range, start: e.target.value }); setError('') }} /></div>
+          <input id="released-start" type="date" className="input" value={range.start} onChange={(e) => setRange({ ...range, start: e.target.value })} /></div>
         <div><label className="label" htmlFor="released-end">To</label>
-          <input id="released-end" type="date" className="input" value={range.end} min={range.start} onChange={(e) => { setRange({ ...range, end: e.target.value }); setError('') }} /></div>
-        <button type="button" className="btn-secondary" onClick={download} disabled={busy || !range.start || !range.end || range.end < range.start}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {busy ? 'Downloading…' : 'Download'}</button>
+          <input id="released-end" type="date" className="input" value={range.end} min={range.start} onChange={(e) => setRange({ ...range, end: e.target.value })} /></div>
+        <Link className={`btn-secondary ${bad ? 'opacity-60 pointer-events-none' : ''}`} aria-disabled={bad || undefined}
+          to={`/payroll?tab=payouts&new=released&from=${range.start}&to=${range.end}`} data-testid="released-pay-batch">
+          <Send size={14} aria-hidden="true" /> Pay by Payment Batch</Link>
       </div>
       {range.start && range.end && range.end < range.start && <p className="field-error" role="alert">The end date is before the start date</p>}
-      <FormError text={error} />
     </div>
   )
 }

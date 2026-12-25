@@ -10,21 +10,28 @@ Roadmap 26 A: paying the salaries through approved payment batches.
   payouts     RazorpayX: a contact and a fund account per person (again when the bank changes), one payout per line
               with an idempotency key per attempt; statuses from the signed webhook and a 10-minute check
   retry / write_off / cancel / reconciliation / the reopen guard
+Phase 7 (§66): Gulf companies (the WPS / bank file, in the company's currency), a pay date (the file's value date),
+the batch checked against the payroll register before approval, the file made once and stored encrypted with its
+SHA-256 (downloads give the same bytes), the bank's response file, a whole file rejected by the bank, reconciliation
+of month, off-cycle and Gulf pay per currency.
 """
 from __future__ import annotations
 
 import calendar
 import hashlib
 import logging
+import os
 import threading
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.errors import AppError
+
 from app.models.compliance import EmployeeStatutory
 from app.models.employee import Employee
-from app.models.payout import CompanyBankAccount, PayoutBatch, PayoutLine
+from app.models.payout import CompanyBankAccount, PayoutBatch, PayoutLine, PayoutResponse
 from app.models.payroll import OffCycleRun, PayrollRecord
 from app.services import secretbox
 
@@ -32,6 +39,11 @@ log = logging.getLogger(__name__)
 LIVE = ("ready", "processing", "paid", "failed", "reversed", "outside")      # a payslip in one of these is taken
 REPAYABLE = ("failed", "reversed")      # a bank-file line in one of these is paid again in a new batch
 LINK_COLS = ("record_id", "bill_id", "advance_id", "claim_id", "trip_id")
+FILES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "stored_documents", "payouts")
+# (per person, per batch) when a company has set none: India's, the Gulf's in AED / SAR / QAR, or in dinars and rials
+LIMITS = {"INR": (500_000.0, 10_000_000.0), "KWD": (5_000.0, 200_000.0), "BHD": (5_000.0, 200_000.0),
+          "OMR": (5_000.0, 200_000.0)}
+GULF_LIMITS = (50_000.0, 2_000_000.0)
 
 
 def live_lines(db: Session, col, ids):
@@ -76,6 +88,71 @@ def mask(account: str | None) -> str | None:
     return f"••••{account.strip()[-4:]}" if account else None
 
 
+def _ghash(iban: str | None, code: str | None, person_id: str | None) -> str | None:
+    """A Gulf line's account fingerprint: the IBAN, the bank code and the WPS person ID."""
+    if not iban:
+        return None
+    return hashlib.sha256(f"{iban.strip().upper()}|{(code or '').strip().upper()}|{(person_id or '').strip()}"
+                          .encode()).hexdigest()
+
+
+def default_limits(currency: str | None) -> tuple[float, float]:
+    return LIMITS.get((currency or "INR").upper(), GULF_LIMITS)
+
+
+def limits_of(acct: CompanyBankAccount | None, currency: str | None) -> tuple[float, float]:
+    if acct is None:
+        return default_limits(currency)
+    return float(acct.per_person_limit), float(acct.per_batch_limit)
+
+
+def moved_to_batches() -> AppError:
+    """Phase 7: the old direct salary-file downloads."""
+    return AppError(410, "Salary files now come from an approved payment batch (Payroll → Payouts)",
+                    code="moved_to_batches")
+
+
+def _company(db: Session, entity_id):
+    from app.models.org import LegalEntity
+    from app.services import org_scope
+    return db.get(LegalEntity, int(entity_id)) if entity_id else org_scope.default_entity(db)
+
+
+def _is_gulf(ent) -> bool:
+    from app.services import gulf_payroll
+    return gulf_payroll.is_gulf(ent)
+
+
+def _today(ent) -> date:
+    """Today where the company is (a pay date is past by its own calendar)."""
+    from app.services import location_service
+    return location_service.now_in((getattr(ent, "timezone", None) or location_service.FALLBACK_TIMEZONE)).date()
+
+
+def _pay_date(db: Session, data: dict, ent, run=None) -> date:
+    """The batch's pay date (the file's value date): as given (not past), else the off-cycle run's or the company's
+    usual pay day, never before today."""
+    from app.services import payroll_controls
+    raw, today = data.get("pay_date"), _today(ent)
+    if raw:
+        try:
+            d = raw if isinstance(raw, date) else date.fromisoformat(str(raw))
+        except ValueError:
+            raise _err(["pay_date"], "A date") from None
+        if d < today:
+            raise _err(["pay_date"], f"The pay date has passed (today is {today:%d %b %Y})")
+    elif run is not None:
+        d = run.pay_date
+    elif data.get("source") == "month" and data.get("year") and data.get("month"):
+        d = payroll_controls.usual_pay_date(ent, int(data["year"]), int(data["month"]))
+    else:
+        d = today
+    d = max(d, today)
+    if d > today + timedelta(days=366):
+        raise _err(["pay_date"], "Within a year")
+    return d
+
+
 def _log(db, user: Employee | None, action: str, b: PayoutBatch, extra: dict | None = None, request=None) -> None:
     from app.services.audit_service import log_action
     log_action(db, action, user.id if user else None, {"batch_id": b.id, "source": b.source, "mode": b.mode,
@@ -94,13 +171,19 @@ def account_for(db: Session, entity_id: int | None) -> CompanyBankAccount | None
                                                else CompanyBankAccount.entity_id == entity_id).first()
 
 
-def account_view(a: CompanyBankAccount | None, entity_id: int | None = None) -> dict:
+def account_view(a: CompanyBankAccount | None, entity_id: int | None = None, db: Session | None = None,
+                 viewer=None) -> dict:
+    """The company's paying account; the number masked unless the viewer may see bank details (Phase 7)."""
+    from app.services import field_security
+    number = a.account_number if a is not None else None
+    if number and viewer is not None and not field_security.can_see(db, viewer, "bank_account"):
+        number = field_security.mask("bank_account", number)
     if a is None:
         return {"entity_id": entity_id, "account_number": None, "ifsc": None, "bank_name": None, "layout_id": None,
                 "provider": "none", "rzp_mode": "test", "rzp_key_id": None, "has_key_secret": False,
                 "has_webhook_secret": False, "rzp_account_number": None, "per_person_limit": 500_000.0,
                 "per_batch_limit": 10_000_000.0, "verify_accounts": False}
-    return {"entity_id": a.entity_id, "account_number": a.account_number, "ifsc": a.ifsc, "bank_name": a.bank_name,
+    return {"entity_id": a.entity_id, "account_number": number, "ifsc": a.ifsc, "bank_name": a.bank_name,
             "layout_id": a.layout_id, "provider": a.provider, "rzp_mode": a.rzp_mode, "rzp_key_id": a.rzp_key_id,
             "has_key_secret": bool(a.rzp_key_secret), "has_webhook_secret": bool(a.rzp_webhook_secret),
             "rzp_account_number": a.rzp_account_number, "per_person_limit": a.per_person_limit,
@@ -117,10 +200,16 @@ def save_account(db: Session, hr: Employee, entity_id: int | None, data: dict, r
         ent = db.get(LegalEntity, entity_id)
         if ent is None:
             raise HTTPException(404, "Company not found")
+    if ent is not None and _is_gulf(ent):
+        raise _err(["entity_id"], "A Gulf company's paying IBAN, layout and limits are set on Compliance → Gulf → "
+                                  "Bank File Settings")
     if ent is not None and ent.payroll_pack != "india":
-        raise _err(["entity_id"], "Payment batches are for Indian companies (Gulf salaries go by WPS files)")
+        raise _err(["entity_id"], "Payment batches are for Indian and Gulf companies")
     ent_id = ent.id if ent is not None else None
     a = account_for(db, ent_id) or CompanyBankAccount(entity_id=ent_id)
+    from app.services import field_security
+    if "account_number" in data and field_security.is_masked(data["account_number"]):
+        data = {k: v for k, v in data.items() if k != "account_number"}            # a masked value keeps the number
     if "account_number" in data:
         v = re.sub(r"\s", "", str(data["account_number"] or ""))
         if v and not re.fullmatch(r"[A-Za-z0-9]{5,35}", v):
@@ -204,15 +293,16 @@ def _taken(db: Session, record_ids: list[int]) -> dict[int, int]:
 
 
 def _candidates(db: Session, data: dict) -> tuple[list[PayrollRecord], str, int | None]:
-    """(final payslips of the source, the batch label, the company)."""
+    """(final payslips of the source, the batch label, the company). Phase 7: a Gulf company's too."""
     from app.services import statutory_files
     source = data.get("source")
+    entity_id = data.get("entity_id") or None
+    gulf = _is_gulf(_company(db, entity_id)) if entity_id else False
     if source == "month":
         y, m = int(data.get("year") or 0), int(data.get("month") or 0)
         if not (2000 <= y <= 2100 and 1 <= m <= 12):
             raise _err(["month"], "The month")
-        entity_id = data.get("entity_id") or None
-        rows = statutory_files.month_rows(db, y, m, india_only=True, entity_id=entity_id)
+        rows = statutory_files.month_rows(db, y, m, india_only=not gulf, entity_id=entity_id)
         loc = data.get("location_id")
         if loc:
             from app.services import location_service
@@ -222,7 +312,8 @@ def _candidates(db: Session, data: dict) -> tuple[list[PayrollRecord], str, int 
                 if site is not None and site.id == int(loc):
                     keep.append(r)
             rows = keep
-        recs = [r.record for r in rows if getattr(r.record, "run_kind", "regular") == "regular"]
+        recs = [r.record for r in rows if getattr(r.record, "run_kind", "regular") == "regular"
+                and not (gulf and r.record.is_contractor)]
         return recs, f"Salaries {calendar.month_abbr[m]} {y}", entity_id
     if source == "offcycle":
         run = db.get(OffCycleRun, int(data.get("offcycle_id") or 0))
@@ -242,14 +333,16 @@ def _candidates(db: Session, data: dict) -> tuple[list[PayrollRecord], str, int 
                                                PayrollRecord.released_at >= datetime.combine(start, datetime.min.time()),
                                                PayrollRecord.released_at < datetime.combine(end + timedelta(days=1),
                                                                                              datetime.min.time())).all())
-        entity_id = data.get("entity_id") or None
         from app.services import india_compliance, org_scope
         keep = []
-        for r in recs:                                       # like the month source: India only, this company only
+        for r in recs:                                       # like the month source: this company (India or Gulf)
             ent = org_scope.entity_of(db, r.employee) if r.employee is not None else None
             if ent is None and r.employee is None:
                 continue
-            if not india_compliance.is_indian(ent) or (entity_id and (ent is None or ent.id != int(entity_id))):
+            if gulf:
+                if ent is None or ent.id != int(entity_id) or r.is_contractor:
+                    continue
+            elif not india_compliance.is_indian(ent) or (entity_id and (ent is None or ent.id != int(entity_id))):
                 continue
             keep.append(r)
         return keep, f"Released salaries {start:%d %b} – {end:%d %b %Y}", entity_id
@@ -433,27 +526,43 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
     mode = data.get("mode") or "file"
     if mode not in ("file", "payout"):
         raise _err(["mode"], "A bank file or RazorpayX payouts")
-    if data.get("source") == "bills":
-        return _prepare_bills(db, hr, data, mode, request)
-    if data.get("source") == "advances":
-        return _prepare_advances(db, hr, data, mode, request)
-    if data.get("source") == "claims":
-        return _prepare_claims(db, hr, data, mode, request)
+    others = {"bills": _prepare_bills, "advances": _prepare_advances, "claims": _prepare_claims}
+    if data.get("source") in others:
+        pay_date = _pay_date(db, data, _company(db, data.get("entity_id")))
+        b = others[data["source"]](db, hr, data, mode, request)
+        b.pay_date = pay_date
+        db.commit()
+        return b
     recs, label, entity_id = _candidates(db, data)
+    ent = _company(db, entity_id)
+    gulf = _is_gulf(ent)
+    currency = ((ent.currency if ent is not None else None) or "INR").upper()
+    from app.services.gulf_payroll import money_dp
+    dp = money_dp(currency)
+    if gulf and mode == "payout":
+        raise _err(["mode"], "A Gulf company pays by its WPS or bank file (RazorpayX is for India)")
     acct = account_for(db, entity_id)
     if mode == "payout" and (acct is None or acct.provider != "razorpayx"):
         raise _err(["mode"], "Set up RazorpayX for this company first (Payroll → Payouts → Settings)")
+    run = db.get(OffCycleRun, int(data["offcycle_id"])) if data.get("source") == "offcycle" else None
+    pay_date = _pay_date(db, data, ent, run)
+    fmt = None
+    if gulf:
+        from app.services import gulf_bank_files
+        fmt = gulf_bank_files.file_format(db, ent)
+        if fmt == "layout":
+            gulf_bank_files.layout_for(db, ent)               # the bank's layout first, before anyone approves
     stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(
         EmployeeStatutory.employee_id.in_([r.employee_id for r in recs] or [-1]))}
     taken = _taken(db, [r.id for r in recs])
-    limit = float(acct.per_person_limit if acct else 500_000.0)
+    limit = limits_of(acct, currency)[0]
     lines, left = [], []
     for r in recs:
         e = r.employee
         if e is None:
             continue
-        ent = org_scope.entity_of(db, e)
-        if entity_id and (ent is None or ent.id != int(entity_id)):
+        e_ent = org_scope.entity_of(db, e)
+        if entity_id and (e_ent is None or e_ent.id != int(entity_id)):
             continue
         s = stats.get(r.employee_id)
         why = None
@@ -463,6 +572,8 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
             why = "Salary on hold"
         elif (r.net_salary or 0) <= 0:
             why = "Nothing to pay (net 0)"
+        elif gulf:
+            why = gulf_bank_files.person_problem(s, ent, fmt)
         elif not (s and s.payment_mode != "cash" and s.bank_account and s.bank_ifsc):
             why = "Paid in cash, or no bank account on file"
         if why:
@@ -471,11 +582,19 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
         flags = []
         if s.bank_changed_at and s.bank_changed_at >= datetime.utcnow() - timedelta(days=45):
             flags.append("bank_changed")
-        if float(r.net_salary) > limit + 0.004:
+        amount = round(float(r.net_salary), dp)
+        if amount > limit + 0.004:
             flags.append("over_limit")
+        if gulf:
+            iban = (s.iban or "").replace(" ", "").upper()
+            code = gulf_bank_files.bank_code(s, gulf_bank_files.COUNTRY_OF_PACK.get(ent.payroll_pack))
+            lines.append(PayoutLine(record_id=r.id, employee_id=e.id, name=e.name, amount=amount,
+                                    account_masked=mask(iban), account_hash=_ghash(iban, code, s.wps_person_id),
+                                    bank_code=code or None, flags=flags or None, status="ready"))
+            continue
         if acct is not None and acct.verify_accounts and s.bank_verified_at is None:
             flags.append("not_verified")
-        lines.append(PayoutLine(record_id=r.id, employee_id=e.id, name=e.name, amount=round(float(r.net_salary), 2),
+        lines.append(PayoutLine(record_id=r.id, employee_id=e.id, name=e.name, amount=amount,
                                 account_masked=mask(s.bank_account), account_hash=_hash(s.bank_account, s.bank_ifsc),
                                 ifsc=s.bank_ifsc, flags=flags or None, status="ready"))
     seen: dict[str, int] = {}
@@ -485,27 +604,35 @@ def prepare(db: Session, hr: Employee, data: dict, request=None) -> PayoutBatch:
         if seen.get(ln.account_hash, 0) > 1:
             ln.flags = (ln.flags or []) + ["same_account"]
     if not lines:
-        raise HTTPException(409, "Nothing to pay in this batch" + (f": {left[0]['why'].lower()}" if left else ""))
+        dup = sorted({taken[r.id] for r in recs if r.id in taken})
+        if dup and all(x["why"].startswith("Already in payment batch") for x in left):
+            raise AppError(409, "These payslips are already in payment batch " + ", ".join(f"#{i}" for i in dup)
+                                + ": a payslip is paid by one batch. Cancel that batch first to pay them in a new one",
+                           code="duplicate_batch")
+        why = left[0]["why"] if left else ""
+        raise HTTPException(409, "Nothing to pay in this batch" + (f": {why[:1].lower() + why[1:] if why[1:2].islower() else why}"
+                                                                    if why else ""))
     b = PayoutBatch(source=data["source"], year=data.get("year"), month=data.get("month"), entity_id=entity_id,
                     location_id=data.get("location_id") or None, offcycle_id=data.get("offcycle_id") or None,
                     released_from=date.fromisoformat(str(data["released_from"])) if data.get("released_from") else None,
                     released_to=date.fromisoformat(str(data["released_to"])) if data.get("released_to") else None,
                     mode=mode, status="draft", label=label[:160], count=len(lines),
-                    total=round(sum(l.amount for l in lines), 2), left_out=left or None, created_by=hr.id,
-                    note=(str(data.get("note") or "").strip()[:300]) or None)
+                    total=round(sum(l.amount for l in lines), dp), left_out=left or None, created_by=hr.id,
+                    note=(str(data.get("note") or "").strip()[:300]) or None, currency=currency, pay_date=pay_date)
     b.lines = lines
     db.add(b)
     db.flush()
     _supersede(db, b)
     db.commit()
-    _log(db, hr, "payout_batch_prepared", b, request=request)
+    _log(db, hr, "payout_batch_prepared", b, {"currency": currency, "pay_date": pay_date.isoformat()},
+         request=request)
     return b
 
 
 # ─────────────────────────────────────────────────────────────── views
 
-def batch_view(db: Session, b: PayoutBatch, viewer: Employee | None = None) -> dict:
-    ids = {i for i in (b.created_by, b.approved_by) if i}
+def batch_view(db: Session, b: PayoutBatch, viewer: Employee | None = None, full: bool = True) -> dict:
+    ids = {i for i in (b.created_by, b.approved_by, b.file_generated_by) if i}
     names = {e.id: e.name for e in db.query(Employee).filter(Employee.id.in_(ids or [-1]))}
     counts: dict[str, int] = {}
     for ln in b.lines:
@@ -521,33 +648,95 @@ def batch_view(db: Session, b: PayoutBatch, viewer: Employee | None = None) -> d
             note = "Only your own salary is in this batch: another pay HR person approves it"
         elif mine:
             note = "Your own salary is held back when you approve: another pay HR person approves it in a new batch"
-    return {"id": b.id, "source": b.source, "label": b.label, "mode": b.mode, "status": b.status,
-            "year": b.year, "month": b.month, "entity_id": b.entity_id, "offcycle_id": b.offcycle_id,
-            "count": b.count, "total": b.total, "paid_total": paid, "counts": counts, "left_out": b.left_out or [],
-            "created_by": names.get(b.created_by), "created_at": b.created_at.isoformat() if b.created_at else None,
-            "approved_by": names.get(b.approved_by), "approved_at": b.approved_at.isoformat() if b.approved_at else None,
-            "approved_method": b.approved_method, "sent_at": b.sent_at.isoformat() if b.sent_at else None,
-            "note": b.note, "file_name": b.file_name,
-            "can_approve": (viewer is not None and b.status == "draft" and viewer.id != b.created_by and not only_mine),
-            "approve_note": note,
-            "lines": [{"id": ln.id, "record_id": ln.record_id, "employee_id": ln.employee_id, "payee_id": ln.payee_id,
-                       "bill_id": ln.bill_id, "advance_id": ln.advance_id, "claim_id": ln.claim_id, "trip_id": ln.trip_id, "name": ln.name,
-                       "amount": ln.amount, "account": ln.account_masked, "ifsc": ln.ifsc, "pay_mode": ln.pay_mode,
-                       "flags": ln.flags or [], "status": ln.status, "utr": ln.utr, "failure_reason": ln.failure_reason,
-                       "attempt": ln.attempt, "paid_at": ln.paid_at.isoformat() if ln.paid_at else None,
-                       "note": ln.note} for ln in b.lines]}
+    out = {"id": b.id, "source": b.source, "label": b.label, "mode": b.mode, "status": b.status,
+           "year": b.year, "month": b.month, "entity_id": b.entity_id, "offcycle_id": b.offcycle_id,
+           "count": b.count, "total": b.total, "paid_total": paid, "counts": counts, "left_out": b.left_out or [],
+           "created_by": names.get(b.created_by), "created_at": b.created_at.isoformat() if b.created_at else None,
+           "approved_by": names.get(b.approved_by), "approved_at": b.approved_at.isoformat() if b.approved_at else None,
+           "approved_method": b.approved_method, "sent_at": b.sent_at.isoformat() if b.sent_at else None,
+           "note": b.note, "file_name": b.file_name,
+           "can_approve": (viewer is not None and b.status == "draft" and viewer.id != b.created_by and not only_mine),
+           "can_edit": viewer is not None and b.status == "draft" and viewer.id == b.created_by,
+           "approve_note": note,
+           # Phase 7: currency, pay date, the file's evidence, the bank's answer
+           "currency": b.currency or "INR", "pay_date": b.pay_date.isoformat() if b.pay_date else None,
+           "file": ({"sha256": b.file_sha256, "size": b.file_size, "rows": b.file_rows, "total": b.file_total,
+                     "generated_at": b.file_generated_at.isoformat() if b.file_generated_at else None,
+                     "generated_by": names.get(b.file_generated_by)} if b.file_sha256 else None),
+           "rejected_at": b.rejected_at.isoformat() if b.rejected_at else None, "rejected_reason": b.rejected_reason,
+           "responses": len(b.responses)}
+    if not full:
+        return out
+    ent = _company(db, b.entity_id)
+    out["region"] = "gulf" if _is_gulf(ent) else "india"
+    if out["region"] == "gulf":
+        from app.services import gulf_bank_files
+        out["file_format"] = gulf_bank_files.file_format(db, ent)
+    if b.status == "draft":
+        out["register"] = register_check(db, b)
+    out["lines"] = [{"id": ln.id, "record_id": ln.record_id, "employee_id": ln.employee_id, "payee_id": ln.payee_id,
+                     "bill_id": ln.bill_id, "advance_id": ln.advance_id, "claim_id": ln.claim_id, "trip_id": ln.trip_id,
+                     "name": ln.name, "amount": ln.amount, "account": ln.account_masked, "ifsc": ln.ifsc,
+                     "bank_code": ln.bank_code, "pay_mode": ln.pay_mode, "flags": ln.flags or [], "status": ln.status,
+                     "utr": ln.utr, "failure_reason": ln.failure_reason, "attempt": ln.attempt,
+                     "paid_at": ln.paid_at.isoformat() if ln.paid_at else None, "note": ln.note} for ln in b.lines]
+    return out
+
+
+def register_check(db: Session, b: PayoutBatch, exclude: set | None = None) -> dict:
+    """Phase 7: the batch against the payroll register. Each ready payslip line is its final payslip's net in the
+    batch's currency, and the lines add up to the batch total."""
+    from app.services.gulf_payroll import money_dp
+    dp = money_dp(b.currency)
+    half = 10 ** -dp / 2
+    exclude = exclude or set()
+    ready = [ln for ln in b.lines if ln.status == "ready" and ln.id not in exclude]
+    recs = {r.id: r for r in db.query(PayrollRecord).filter(
+        PayrollRecord.id.in_([ln.record_id for ln in ready if ln.record_id] or [-1]))}
+    bad, register = [], 0.0
+    for ln in ready:
+        if not ln.record_id:                                   # a bill, an advance, a claim: its own amount
+            register += ln.amount
+            continue
+        r = recs.get(ln.record_id)
+        net = round(float(r.net_salary or 0), dp) if r is not None else None
+        register += net or 0.0
+        why = ("The payslip is gone" if r is None else "The payslip is not final" if r.status != "final"
+               else f"Paid in {r.currency}" if (r.currency or "INR").upper() != (b.currency or "INR").upper()
+               else f"The payslip's net is now {net:,.{dp}f}" if abs(net - ln.amount) > half else None)
+        if why:
+            bad.append({"line_id": ln.id, "name": ln.name, "amount": ln.amount, "register": net, "why": why})
+    lines_total = round(sum(ln.amount for ln in ready), dp)
+    batch_total = round(b.total - sum(ln.amount for ln in b.lines if ln.id in exclude and ln.status == "ready"), dp)
+    register = round(register, dp)
+    diff = round(lines_total - register, dp)
+    ok = not bad and abs(lines_total - batch_total) <= half and abs(diff) <= half
+    return {"batch_total": batch_total, "lines_total": lines_total, "register_total": register, "difference": diff,
+            "ok": ok, "lines": bad[:50]}
+
+
+def update_batch(db: Session, hr: Employee, b: PayoutBatch, data: dict, request=None) -> PayoutBatch:
+    """A draft's pay date or note, by who prepared it (an approver who changed it would approve their own change)."""
+    if b.status != "draft":
+        raise HTTPException(409, "Only a draft batch changes")
+    if hr.id != b.created_by:
+        raise HTTPException(403, "Who prepared the batch changes it")
+    before = {"pay_date": b.pay_date.isoformat() if b.pay_date else None, "note": b.note}
+    if data.get("pay_date"):
+        b.pay_date = _pay_date(db, {"pay_date": data["pay_date"]}, _company(db, b.entity_id))
+    if "note" in data:
+        b.note = (str(data["note"] or "").strip()[:300]) or None
+    db.commit()
+    _log(db, hr, "payout_batch_changed", b, {"before": before, "after": {
+        "pay_date": b.pay_date.isoformat() if b.pay_date else None, "note": b.note}}, request)
+    return b
 
 
 def listing(db: Session, status: str | None = None) -> list[dict]:
     q = db.query(PayoutBatch)
     if status:
         q = q.filter(PayoutBatch.status == status)
-    out = []
-    for b in q.order_by(PayoutBatch.id.desc()).limit(200):
-        v = batch_view(db, b)
-        v.pop("lines")
-        out.append(v)
-    return out
+    return [batch_view(db, b, full=False) for b in q.order_by(PayoutBatch.id.desc()).limit(200)]
 
 
 # ─────────────────────────────────────────────────────────────── approving
@@ -598,8 +787,14 @@ def approve(db: Session, hr: Employee, b: PayoutBatch, code: str | None, method:
         raise HTTPException(403, "Only your own salary is in this batch: another pay HR person approves it")
     total = round(b.total - sum(ln.amount for ln in own), 2)          # the approver's own line is held back
     acct = account_for(db, b.entity_id)
-    limit_person = float(acct.per_person_limit if acct else 500_000.0)
-    limit_batch = float(acct.per_batch_limit if acct else 10_000_000.0)
+    limit_person, limit_batch = limits_of(acct, b.currency)
+    check = register_check(db, b, {ln.id for ln in own})               # Phase 7: before the code is used up
+    if not check["ok"]:
+        first = check["lines"][0] if check["lines"] else None
+        raise AppError(409, f"The batch ({check['lines_total']:,.2f}) does not match the payroll register "
+                            f"({check['register_total']:,.2f}): difference {check['difference']:,.2f}"
+                            + (f"; {first['name']}: {first['why']}" if first else "")
+                            + ". Cancel this batch and prepare a new one", code="control_total_mismatch")
     over = [ln for ln in rest if ln.amount > limit_person + 0.004]
     if over:
         raise HTTPException(409, f"{over[0].name}: {over[0].amount:,.2f} is over the per-person limit "
@@ -657,20 +852,25 @@ def _account_changed(db: Session, ln: PayoutLine, stats: dict | None = None) -> 
     else:
         s = (stats or {}).get(ln.employee_id) or db.query(EmployeeStatutory).filter(
             EmployeeStatutory.employee_id == ln.employee_id).first()
+    if s is not None and not ln.payee_id and (ln.batch.currency or "INR") != "INR":     # Phase 7: a Gulf line
+        from app.services import gulf_bank_files
+        return _ghash((s.iban or "").replace(" ", "").upper(), gulf_bank_files.bank_code(s, None),
+                      s.wps_person_id) != ln.account_hash
     return s is None or _hash(s.bank_account, s.bank_ifsc) != ln.account_hash
 
 
-def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[bytes, str]:
+def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[bytes, str, str]:
+    """(bytes, file name, SHA-256). Phase 7: made once, at the first download, and stored encrypted; every later
+    download sends the same bytes. The value date is the batch's pay date."""
+    from app.core.permissions import hr_role_of
     from app.models.payout import BankFileLayout
-    from app.services import bank_files
+    from app.services import bank_files, filestore
+    if hr_role_of(hr) == "auditor":
+        raise HTTPException(403, "An auditor reads the batch and its file's hash; the file itself is for pay HR")
     if b.mode != "file":
         raise HTTPException(409, "This batch is paid by RazorpayX payouts")
-    if b.status not in ("approved", "sent", "done", "failures"):
+    if b.status not in ("approved", "sent", "done", "failures", "rejected"):
         raise HTTPException(409, "The bank file comes after the batch is approved")
-    acct = account_for(db, b.entity_id)
-    bank_files.ensure_presets(db)
-    layout = (acct.layout if acct is not None and acct.layout is not None
-              else db.query(BankFileLayout).filter(BankFileLayout.preset == "generic").first())
     stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(
         EmployeeStatutory.employee_id.in_([ln.employee_id for ln in b.lines] or [-1]))}
     changed = [ln.name for ln in b.lines if ln.status in ("ready", "processing") and _account_changed(db, ln, stats)]
@@ -678,34 +878,89 @@ def bank_file(db: Session, hr: Employee, b: PayoutBatch, request=None) -> tuple[
         raise HTTPException(409, "The bank account changed after approval for " + ", ".join(changed[:10])
                             + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
                             + ": cancel this batch and prepare a new one, so it is approved again")
-    rows = []
-    text = b.label or "Salary"
-    for ln in b.lines:
-        if ln.status not in ("ready", "processing"):
-            continue
-        if ln.payee_id:                                     # 28 H: a contractor / freelancer
-            from app.models.payee import Payee
-            s = db.get(Payee, ln.payee_id)
-            e = None
-            code = f"P{ln.payee_id}"
-        else:
-            e, s = db.get(Employee, ln.employee_id), stats.get(ln.employee_id)
-            code = e.employee_code if e else ""
-        if s is None or not s.bank_account:
-            continue
-        rows.append({"name": ln.name if e or not s else s.name, "account": s.bank_account, "ifsc": s.bank_ifsc,
-                     "amount": ln.amount, "narration": text[:30], "code": code,
-                     "email": (e.email if e else getattr(s, "email", "")) or "",
-                     "phone": (e.phone if e else getattr(s, "phone", "")) or "", "bank_name": s.bank_name or "",
-                     "ref": f"HRMS{ln.id}", "bene_code": code})
-        kind = bank_files.pay_type(ln.amount, s.bank_ifsc, acct.ifsc if acct else None)
-        ln.pay_mode = ln.pay_mode or ("IFT" if kind == "same_bank" else kind.upper())     # within the bank
-    data, ext = bank_files.render(layout, rows, acct.account_number if acct else None, acct.ifsc if acct else None,
-                                  date.today())
-    b.file_name = f"Payments_{b.id}_{layout.preset or 'custom'}.{ext}"
+    if b.file_sha256:                                         # made once: never again (retention may have removed it)
+        try:
+            data = filestore.read(b.file_path) if b.file_path else None
+        except Exception:  # noqa: BLE001 - never made again: the stored one is the evidence
+            data = None
+        sha = hashlib.sha256(data).hexdigest() if data is not None else None
+        if sha is None or sha != b.file_sha256:
+            raise AppError(409, "This batch's stored file is missing or changed: it is never made again. Ask the "
+                                "system admin to restore it from the backup", code="file_missing")
+        _log(db, hr, "payout_file_downloaded", b, {"sha256": sha, "again": True}, request)
+        return data, b.file_name, sha
+    ent = _company(db, b.entity_id)
+    if b.pay_date and b.pay_date < _today(ent):
+        raise AppError(409, f"The pay date ({b.pay_date:%d %b %Y}) has passed: cancel this batch and prepare it again "
+                            "with a new pay date", code="pay_date_passed")
+    lines = [ln for ln in b.lines if ln.status in ("ready", "processing")]
+    value_date = b.pay_date or _today(ent)
+    from app.services import location_service
+    now = location_service.now_in(getattr(ent, "timezone", None) or location_service.FALLBACK_TIMEZONE).replace(tzinfo=None)
+    if _is_gulf(ent):
+        from app.services import gulf_bank_files, statutory_files
+        recs = {r.id: r for r in db.query(PayrollRecord).filter(
+            PayrollRecord.id.in_([ln.record_id for ln in lines] or [-1]))}
+        rows = [statutory_files.Row(recs[ln.record_id], recs[ln.record_id].employee, ent, stats.get(ln.employee_id))
+                for ln in lines if ln.record_id in recs]
+        if len(rows) != len(lines):
+            raise AppError(409, "A payslip of this batch is gone: cancel it and prepare a new one",
+                           code="line_without_account")
+        y, m = _period(db, b, rows)
+        name, data, _ = gulf_bank_files.batch_file(db, ent, rows, y, m, now, value_date)
+    else:
+        acct = account_for(db, b.entity_id)
+        bank_files.ensure_presets(db)
+        layout = (acct.layout if acct is not None and acct.layout is not None
+                  else db.query(BankFileLayout).filter(BankFileLayout.preset == "generic").first())
+        rows, missing = [], []
+        text = b.label or "Salary"
+        for ln in lines:
+            if ln.payee_id:                                     # 28 H: a contractor / freelancer
+                from app.models.payee import Payee
+                s = db.get(Payee, ln.payee_id)
+                e = None
+                code = f"P{ln.payee_id}"
+            else:
+                e, s = db.get(Employee, ln.employee_id), stats.get(ln.employee_id)
+                code = e.employee_code if e else ""
+            if s is None or not s.bank_account:
+                missing.append(ln.name)
+                continue
+            rows.append({"name": ln.name if e or not s else s.name, "account": s.bank_account, "ifsc": s.bank_ifsc,
+                         "amount": ln.amount, "narration": text[:30], "code": code,
+                         "email": (e.email if e else getattr(s, "email", "")) or "",
+                         "phone": (e.phone if e else getattr(s, "phone", "")) or "", "bank_name": s.bank_name or "",
+                         "ref": f"HRMS{ln.id}", "bene_code": code})
+            kind = bank_files.pay_type(ln.amount, s.bank_ifsc, acct.ifsc if acct else None)
+            ln.pay_mode = ln.pay_mode or ("IFT" if kind == "same_bank" else kind.upper())     # within the bank
+        if missing:
+            raise AppError(409, "No bank account on file for " + ", ".join(missing[:10]) + ": cancel this batch and "
+                                "prepare a new one", code="line_without_account")
+        data, ext = bank_files.render(layout, rows, acct.account_number if acct else None, acct.ifsc if acct else None,
+                                      value_date)
+        name = f"Payments_{b.id}_{layout.preset or 'custom'}.{ext}"
+    sha = hashlib.sha256(data).hexdigest()
+    path = os.path.join(FILES_DIR, f"batch_{b.id}_{sha[:16]}{os.path.splitext(name)[1]}")
+    filestore.write(path, data, scan=False)
+    b.file_path, b.file_sha256, b.file_size, b.file_rows = path, sha, len(data), len(lines)
+    b.file_total = round(sum(ln.amount for ln in lines), 3)
+    b.file_generated_at, b.file_generated_by, b.file_name = datetime.utcnow(), hr.id, name[:120]
     db.commit()
-    _log(db, hr, "payout_file_downloaded", b, {"layout": layout.name, "rows": len(rows)}, request)
-    return data, b.file_name
+    _log(db, hr, "payout_file_generated", b, {"sha256": sha, "size": len(data), "rows": len(lines),
+                                              "total": b.file_total, "value_date": value_date.isoformat()}, request)
+    return data, b.file_name, sha
+
+
+def _period(db: Session, b: PayoutBatch, rows: list) -> tuple[int, int]:
+    """The salary month a Gulf file names: the batch's month, the off-cycle run's, or the latest payslip's."""
+    if b.year and b.month:
+        return b.year, b.month
+    if b.offcycle_id:
+        run = db.get(OffCycleRun, b.offcycle_id)
+        if run is not None:
+            return run.year, run.month
+    return max((r.record.year, r.record.month) for r in rows)
 
 
 def mark_sent(db: Session, hr: Employee, b: PayoutBatch, request=None) -> PayoutBatch:
@@ -718,6 +973,134 @@ def mark_sent(db: Session, hr: Employee, b: PayoutBatch, request=None) -> Payout
     db.commit()
     _log(db, hr, "payout_batch_sent", b, request=request)
     return b
+
+
+def reject(db: Session, hr: Employee, b: PayoutBatch, reason: str | None, request=None) -> PayoutBatch:
+    """Phase 7: the bank rejected the whole file: every open line failed with the reason (paid again in a new
+    batch); the batch stays "rejected"."""
+    if b.mode != "file" or b.status not in ("approved", "sent", "failures") or not b.file_sha256:
+        raise HTTPException(409, "Only a bank-file batch whose file was made and given to the bank")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise _err(["reason"], "The bank's reason (at least 3 characters)")
+    before, failed_before = b.status, _failed(b)
+    for ln in b.lines:
+        if ln.status in ("ready", "processing"):
+            ln.status, ln.failure_reason = "failed", f"Rejected by the bank: {reason}"[:300]
+    b.status, b.rejected_at, b.rejected_reason = "rejected", datetime.utcnow(), reason[:300]
+    db.commit()
+    _log(db, hr, "payout_batch_rejected", b, {"reason": reason[:300]}, request)
+    batch_hooks(db, b, before, failed_before)
+    return b
+
+
+def response_spec_of(db: Session, b: PayoutBatch) -> dict:
+    """How the bank's response for this batch's file reads (the company's layout, or the Gulf WPS / list file)."""
+    from app.models.payout import BankFileLayout
+    from app.services import bank_files
+    ent = _company(db, b.entity_id)
+    acct = account_for(db, b.entity_id)
+    fmt = None
+    if _is_gulf(ent):
+        from app.services import gulf_bank_files
+        fmt = gulf_bank_files.file_format(db, ent)
+    layout = acct.layout if acct is not None and acct.layout is not None else (
+        None if fmt in ("sif", "list") else db.query(BankFileLayout).filter(BankFileLayout.preset == "generic").first())
+    return bank_files.response_spec(layout, fmt)
+
+
+def _keys(db: Session, b: PayoutBatch, match: str) -> dict[str, PayoutLine]:
+    """The batch's lines by the field the bank echoes."""
+    if match == "ref":
+        return {f"HRMS{ln.id}": ln for ln in b.lines}
+    ids = [ln.employee_id for ln in b.lines if ln.employee_id]
+    if match == "national_id":
+        pid = {s.employee_id: (s.wps_person_id or "").strip() for s in db.query(EmployeeStatutory).filter(
+            EmployeeStatutory.employee_id.in_(ids or [-1]))}
+        return {pid[ln.employee_id]: ln for ln in b.lines if pid.get(ln.employee_id)}
+    codes = {e.id: (e.employee_code or "").strip() for e in db.query(Employee).filter(Employee.id.in_(ids or [-1]))}
+    out = {codes[ln.employee_id]: ln for ln in b.lines if ln.employee_id and codes.get(ln.employee_id)}
+    out.update({f"P{ln.payee_id}": ln for ln in b.lines if ln.payee_id})
+    return out
+
+
+def upload_response(db: Session, hr: Employee, b: PayoutBatch, file_name: str, data: bytes,
+                    request=None) -> PayoutResponse:
+    """Phase 7: the bank's response file. Each row matched to a line (the echoed field and the amount): paid with
+    its UTR, or failed with the reason; rows not matched are listed (an ID number masked); lines already settled are
+    counted and left as they are. The file is stored encrypted with its hash."""
+    from app.services import bulk_import, field_security, filestore
+    if b.mode != "file" or b.status not in ("sent", "failures", "done"):
+        raise HTTPException(409, "Mark the batch sent to the bank first")
+    spec = response_spec_of(db, b)
+    cols = spec["columns"]
+    columns = [{"key": k, "label": cols[k], "required": k in ("match", "status"), "help": ""} for k in cols]
+    try:
+        rows = bulk_import.read_rows("payout_response", file_name, data, columns=columns)
+    except bulk_import.ImportError_ as e:
+        raise AppError(422, f"{e}: the response needs '{cols['match']}' and '{cols['status']}' columns (Payouts → "
+                            "Layouts → Response Columns)", code="response_unreadable") from None
+    by = _keys(db, b, spec["match"])
+    paid_words, failed_words = set(spec["paid"]), set(spec["failed"])
+    before, failed_before = b.status, _failed(b)
+    now = datetime.utcnow()
+    paid = failed = settled = 0
+    unmatched = []
+
+    def shown(key: str) -> str:
+        return field_security.mask("wps_person_id", key) if spec["match"] == "national_id" else key[:40]
+    for n, r in rows:
+        key = bulk_import._s(r.get("match"))
+        word = bulk_import._s(r.get("status")).lower()
+        try:
+            amount = float(bulk_import._s(r.get("amount")).replace(",", "")) if bulk_import._s(r.get("amount")) else None
+        except ValueError:
+            amount = None
+        ln = by.get(key)
+        why = None
+        if ln is None:
+            why = "No line of this batch has this reference"
+        elif amount is not None and abs(amount - ln.amount) > 0.01:
+            why = f"The amount is not the line's ({ln.amount:,.2f})"
+        elif word not in paid_words and word not in failed_words:
+            why = f"Status '{word[:30]}' is neither paid nor failed (Response Columns)"
+        if why:
+            unmatched.append({"row": n, "ref": shown(key), "amount": amount, "why": why})
+            continue
+        if ln.status != "processing":
+            settled += 1
+            continue
+        if word in paid_words:
+            _paid(db, ln, bulk_import._s(r.get("utr"))[:40] or None, now)
+            paid += 1
+        else:
+            ln.status, ln.failure_reason = "failed", (bulk_import._s(r.get("reason")) or f"Failed at the bank ({word})")[:300]
+            failed += 1
+    ext = os.path.splitext(file_name or "")[1].lower()[:6] or ".csv"
+    sha = hashlib.sha256(data).hexdigest()
+    path = os.path.join(FILES_DIR, f"response_{b.id}_{sha[:16]}{ext}")
+    filestore.write(path, data)
+    resp = PayoutResponse(batch_id=b.id, file_name=(file_name or "")[:200], file_path=path, file_sha256=sha,
+                          rows=len(rows), paid=paid, failed=failed, settled=settled, unmatched=unmatched[:500] or None,
+                          rejected_all=bool(failed and not paid and all(ln.status != "processing" for ln in b.lines)
+                                            and all(ln.status in ("failed", "cancelled", "moved") for ln in b.lines)),
+                          uploaded_by=hr.id, uploaded_at=now)
+    db.add(resp)
+    _settle(b)
+    db.commit()
+    _log(db, hr, "payout_response_uploaded", b, {"response_id": resp.id, "rows": len(rows), "paid": paid,
+                                                 "failed": failed, "settled": settled, "unmatched": len(unmatched),
+                                                 "sha256": sha}, request)
+    batch_hooks(db, b, before, failed_before)
+    return resp
+
+
+def response_view(db: Session, r: PayoutResponse) -> dict:
+    who = db.get(Employee, r.uploaded_by) if r.uploaded_by else None
+    return {"id": r.id, "batch_id": r.batch_id, "file_name": r.file_name, "sha256": r.file_sha256, "rows": r.rows,
+            "paid": r.paid, "failed": r.failed, "settled": r.settled, "unmatched": r.unmatched or [],
+            "rejected_all": r.rejected_all, "uploaded_by": who.name if who else None,
+            "uploaded_at": r.uploaded_at.isoformat() if r.uploaded_at else None}
 
 
 def mark_paid(db: Session, hr: Employee, b: PayoutBatch, failed: list[dict] | None, request=None) -> PayoutBatch:
@@ -852,6 +1235,8 @@ def _failed(b: PayoutBatch) -> set[int]:
 
 
 def _settle(b: PayoutBatch) -> None:
+    if b.status == "rejected":                                 # Phase 7: a rejected file stays rejected (its lines
+        return                                                 # are paid again in a new batch)
     st = [ln.status for ln in b.lines]
     if any(s in ("ready", "processing") for s in st):
         b.status = "sending" if b.mode == "payout" else "sent"
@@ -1070,38 +1455,84 @@ def cancel_line(db: Session, hr: Employee, ln: PayoutLine, request=None) -> Payo
 # ─────────────────────────────────────────────────────────────── reconciliation and the reopen guard
 
 def reconciliation(db: Session, year: int, month: int, entity_id: int | None = None) -> dict:
+    """The month's pay against the batches, per currency (Phase 7: off-cycle and Gulf pay too); the top-level counts
+    are the rupee pay, as before."""
     from app.services import statutory_files
-    rows = statutory_files.month_rows(db, year, month, india_only=True, entity_id=entity_id)
-    recs = [r.record for r in rows if getattr(r.record, "run_kind", "regular") == "regular" and (r.record.net_salary or 0) > 0]
-    lines = {ln.record_id: ln for ln in db.query(PayoutLine).filter(PayoutLine.record_id.in_([r.id for r in recs] or [-1]),
-                                                                    PayoutLine.status != "cancelled")}
-    out = {"computed": [0, 0.0], "paid": [0, 0.0], "processing": [0, 0.0], "failed": [0, 0.0], "held": [0, 0.0],
-           "not_in_batch": [0, 0.0]}
+    rows = statutory_files.month_rows(db, year, month, india_only=False, entity_id=entity_id)
+    recs = [x for r in rows for x in r.records if (x.net_salary or 0) > 0]
+    live: dict[int, PayoutLine] = {}
+    for ln in (db.query(PayoutLine).filter(PayoutLine.record_id.in_([r.id for r in recs] or [-1]),
+                                           PayoutLine.status.notin_(("cancelled", "moved")))
+               .order_by(PayoutLine.id)):
+        live[ln.record_id] = ln                                # the latest line pays it
+    by: dict[str, dict] = {}
 
-    def add(k, amt):
+    def add(cur, k, amt):
+        out = by.setdefault(cur, {k2: [0, 0.0] for k2 in ("computed", "paid", "processing", "failed", "held",
+                                                           "not_in_batch")})
         out[k][0] += 1
-        out[k][1] = round(out[k][1] + float(amt or 0), 2)
+        out[k][1] = round(out[k][1] + float(amt or 0), 3)
     for r in recs:
-        add("computed", r.net_salary)
-        ln = lines.get(r.id)
+        cur = (r.currency or "INR").upper()
+        add(cur, "computed", r.net_salary)
+        ln = live.get(r.id)
         if r.payment_status == "held":
-            add("held", r.net_salary)
+            add(cur, "held", r.net_salary)
         elif ln is None:
-            add("not_in_batch", r.net_salary)
+            add(cur, "not_in_batch", r.net_salary)
         elif ln.status in ("paid", "outside"):
-            add("paid", ln.amount)
+            add(cur, "paid", ln.amount)
         elif ln.status in ("failed", "reversed"):
-            add("failed", ln.amount)
+            add(cur, "failed", ln.amount)
         else:
-            add("processing", ln.amount)
-    return {"year": year, "month": month, **{k: {"count": v[0], "amount": v[1]} for k, v in out.items()}}
+            add(cur, "processing", ln.amount)
+    shape = {cur: {k: {"count": v[0], "amount": v[1]} for k, v in vals.items()} for cur, vals in by.items()}
+    empty = {k: {"count": 0, "amount": 0.0} for k in ("computed", "paid", "processing", "failed", "held",
+                                                     "not_in_batch")}
+    run_ids = [i for (i,) in db.query(OffCycleRun.id).filter(OffCycleRun.year == year, OffCycleRun.month == month)]
+    first, last = date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+    from sqlalchemy import and_, or_
+    q = db.query(PayoutBatch).filter(PayoutBatch.status != "cancelled", or_(
+        and_(PayoutBatch.source == "month", PayoutBatch.year == year, PayoutBatch.month == month),
+        PayoutBatch.offcycle_id.in_(run_ids or [-1]),
+        and_(PayoutBatch.source == "released", PayoutBatch.released_from <= last, PayoutBatch.released_to >= first)))
+    if entity_id:
+        q = q.filter(PayoutBatch.entity_id == entity_id)
+    batches = [{"id": b.id, "label": b.label, "source": b.source, "status": b.status, "currency": b.currency or "INR",
+                "count": b.count, "total": b.total, "file_sha256": b.file_sha256, "responses": len(b.responses),
+                "unmatched": sum(len(x.unmatched or []) for x in b.responses)}
+               for b in q.order_by(PayoutBatch.id)]
+    return {"year": year, "month": month, **shape.get("INR", empty),
+            "currencies": [{"currency": cur, **vals} for cur, vals in sorted(shape.items())], "batches": batches}
+
+
+def purge_files(db: Session, before: datetime) -> int:
+    """Retention: stored bank files and responses made before this time are deleted; their hashes stay as the
+    record of what was sent."""
+    from app.services import retention
+    n = 0
+    for b in db.query(PayoutBatch).filter(PayoutBatch.file_path.isnot(None), PayoutBatch.file_generated_at < before):
+        retention._remove(b.file_path)
+        b.file_path = None
+        n += 1
+    for r in db.query(PayoutResponse).filter(PayoutResponse.file_path.isnot(None), PayoutResponse.uploaded_at < before):
+        retention._remove(r.file_path)
+        r.file_path = None
+        n += 1
+    return n
 
 
 def reopen_guard(db: Session, record: PayrollRecord) -> None:
-    """A payslip being reopened: a line not sent yet is cancelled; one sent or paid stops the reopen."""
+    """A payslip being reopened: a line not sent yet is cancelled (its draft batch recounted); one sent or paid
+    stops the reopen."""
     for ln in db.query(PayoutLine).filter(PayoutLine.record_id == record.id, PayoutLine.status.in_(LIVE)).all():
         if ln.status == "ready" and ln.batch.status == "draft":
             ln.status = "cancelled"
+            b = ln.batch
+            keep = [x for x in b.lines if x.status not in ("cancelled", "moved")]
+            b.count, b.total = len(keep), round(sum(x.amount for x in keep), 3)
             continue
         raise HTTPException(409, f"This payslip is in payment batch #{ln.batch_id} ({ln.status}): "
                                  "reopening it could pay it twice. Cancel or settle that line first.")
+
+

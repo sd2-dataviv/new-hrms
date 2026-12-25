@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, ArrowLeft, ArrowUp, ArrowDown, Download, Send, Check, X, RotateCcw, KeyRound, Trash2, AlertTriangle, Copy, PlugZap, Save, Ban } from 'lucide-react'
+import { Plus, Loader2, ArrowLeft, ArrowUp, ArrowDown, Download, Send, Check, X, RotateCcw, KeyRound, Trash2, AlertTriangle, Copy, PlugZap, Save, Ban, Upload, ShieldCheck, CalendarDays, Settings2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money } from '../services/money'
@@ -14,6 +14,9 @@ import { fmtWhen } from './journeyCommon'
 import EmptyState from './EmptyState'
 import { checkForm, checkField, focusFirstError } from '../services/validate'
 import Tabs from './Tabs'
+import { plural } from '../services/plural'
+import { Modal } from './salaryCommon'
+import { ConfirmDialog } from './hiringCommon'
 
 /* Payroll → Payouts (26 A): pay salaries through an approved payment batch (a bank file or RazorpayX payouts). */
 
@@ -30,7 +33,7 @@ const BATCH = {
   draft: ['Waiting for approval', 'bg-slate-100 text-slate-700'], approved: ['Approved', 'bg-sky-50 text-sky-700'],
   sending: ['Paying', 'bg-violet-50 text-violet-700'], sent: ['Sent to bank', 'bg-blue-100 text-blue-700'],
   done: ['Paid', 'bg-emerald-100 text-emerald-800'], failures: ['Some failed', 'bg-red-50 text-red-700'],
-  cancelled: ['Cancelled', 'bg-slate-100 text-slate-500'],
+  rejected: ['Rejected by bank', 'bg-red-50 text-red-700'], cancelled: ['Cancelled', 'bg-slate-100 text-slate-500'],
 }
 const LINE = {
   ready: ['Ready', 'bg-slate-100 text-slate-700'], processing: ['Processing', 'bg-violet-50 text-violet-700'],
@@ -63,6 +66,14 @@ const errProps = (id, text) => ({ 'aria-invalid': text ? true : undefined, 'aria
 
 const useEntities = () => useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
 const indian = (list) => list.filter((x) => x.is_active && (x.payroll_pack || 'india') === 'india')
+// Phase 7: salaries of Indian and Gulf companies go through batches (Gulf: the WPS or the bank's file, never RazorpayX)
+const GULF = ['uae', 'ksa', 'qatar', 'kuwait', 'oman', 'bahrain']
+const isGulf = (x) => !!x && GULF.includes(x.payroll_pack)
+const payable = (list) => list.filter((x) => x.is_active && ((x.payroll_pack || 'india') === 'india' || isGulf(x)))
+const cur = (b) => b?.currency || 'INR'
+const short = (sha) => (sha ? `${sha.slice(0, 12)}…` : '')
+const FORMAT = { sif: 'WPS salary file (SIF)', layout: "The bank's own layout", list: 'Bank salary list' }
+const SOURCE_KEYS = ['month', 'offcycle', 'released', 'bills', 'advances', 'claims']
 // advances and claims are paid in every country; bills are India only
 const ANY_COUNTRY = ['advances', 'claims']
 const sourceEntities = (source, list) => (ANY_COUNTRY.includes(source) ? list.filter((x) => x.is_active) : indian(list))
@@ -81,7 +92,7 @@ export default function Payouts() {
       )}
       {batchId ? <BatchPage key={batchId} id={batchId} onBack={() => go({})} />
         : view === 'settings' ? <Settings />
-          : <><BatchList start={params.get('new') === 'claims' ? 'claims' : null} onOpen={(id) => go({ batch: String(id) })} /><Reconciliation /></>}
+          : <><BatchList start={SOURCE_KEYS.includes(params.get('new')) ? params.get('new') : null} onOpen={(id) => go({ batch: String(id) })} /><Reconciliation /></>}
     </div>
   )
 }
@@ -137,8 +148,8 @@ function BatchList({ onOpen, start }) {
                   <td className={td}><ModeChip mode={b.mode} /></td>
                   <td className={td}><Chip map={BATCH} k={b.status} /></td>
                   <td className={num}>{b.count}</td>
-                  <td className={`${num} font-medium text-slate-900`}>{inr(b.total)}</td>
-                  <td className={num}>{inr(b.paid_total)}</td>
+                  <td className={`${num} font-medium text-slate-900`}>{money(b.total, cur(b))}</td>
+                  <td className={num}>{money(b.paid_total, cur(b))}</td>
                   <td className={`${td} text-xs text-slate-600`}>{b.created_by || '—'}<span className="block text-slate-400">{b.approved_by ? `Approved by ${b.approved_by}` : 'Not approved'}</span></td>
                   <td className={`${td} whitespace-nowrap text-xs text-slate-500`}>{when(b.created_at)}</td>
                 </tr>
@@ -159,15 +170,21 @@ const SOURCES = [
   ['advances', 'Salary advances', 'Approved advances not paid yet, to the salary account.'],
   ['claims', 'Expense claims and travel advances', 'Approved claims marked "pay now", and travel advances not paid yet.'],
 ]
-const BATCH_FIELDS = ['source', 'year', 'month', 'entity_id', 'location_id', 'offcycle_id', 'released_from', 'released_to', 'trips', 'mode', 'note']
+const BATCH_FIELDS = ['source', 'year', 'month', 'entity_id', 'location_id', 'offcycle_id', 'released_from', 'released_to', 'trips', 'mode', 'note', 'pay_date']
 
 function NewBatchForm({ source, onCancel, onCreated }) {
   const qc = useQueryClient()
   const today = new Date()
-  const [form, setForm] = useState(() => ({
-    source: source || 'month', ...lastMonth(), scope: '', offcycle_id: '', bill_entity: '', trips: true, mode: 'file', note: '',
-    released_from: ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30)), released_to: ymd(today),
-  }))
+  const [params] = useSearchParams()                     // Phase 7: opened from Compliance, Off-cycle or Holds
+  const [form, setForm] = useState(() => {
+    const ent = params.get('entity') || ''
+    return {
+      source: source || 'month', ...lastMonth(), ...(params.get('year') ? { year: params.get('year') } : {}),
+      ...(params.get('month') ? { month: params.get('month') } : {}), scope: ent ? `e:${ent}` : '',
+      offcycle_id: params.get('offcycle') || '', bill_entity: '', released_entity: ent, trips: true, mode: 'file', note: '', pay_date: '',
+      released_from: params.get('from') || ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 30)), released_to: params.get('to') || ymd(today),
+    }
+  })
   const [errs, setErrs] = useState({ fields: {}, text: '' })
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrs((x) => ({ fields: { ...x.fields, [k]: undefined }, text: '' })) }
   const { data: entities = [] } = useEntities()
@@ -175,6 +192,11 @@ function NewBatchForm({ source, onCancel, onCreated }) {
   const runs = useQuery({ queryKey: ['offcycle-runs', ''], queryFn: () => api.get('/api/payroll/off-cycle', { params: {} }).then((r) => r.data),
     enabled: form.source === 'offcycle' })
   const finals = (runs.data || []).filter((r) => r.status === 'final')
+  const chosen = form.source === 'month' && form.scope.startsWith('e:') ? entities.find((x) => String(x.id) === form.scope.slice(2))
+    : form.source === 'released' ? entities.find((x) => String(x.id) === form.released_entity)
+      : form.source === 'offcycle' ? entities.find((x) => x.id === finals.find((r) => String(r.id) === form.offcycle_id)?.entity_id) : null
+  const gulf = isGulf(chosen)
+  useEffect(() => { if (gulf && form.mode !== 'file') setForm((f) => ({ ...f, mode: 'file' })) }, [gulf, form.mode])
   const create = useMutation({
     mutationFn: (b) => api.post('/api/payouts/batches', b).then((r) => r.data),
     onSuccess: (b) => {
@@ -196,11 +218,12 @@ function NewBatchForm({ source, onCancel, onCreated }) {
         released_to: { required: true, requiredText: 'The last day', minDate: form.released_from || undefined, minDateText: 'On or after the start date' },
       } : {}),
       note: { max: 300 },
+      pay_date: { minDate: ymd(today), minDateText: 'Today or later' },
     })
     setErrs({ fields: f, text: '' })
     if (Object.keys(f).length) { focusFirstError(); return }
     const [kind, id] = form.scope.split(':')
-    const b = { source: form.source, mode: form.mode, note: form.note.trim() || null }
+    const b = { source: form.source, mode: form.mode, note: form.note.trim() || null, ...(form.pay_date ? { pay_date: form.pay_date } : {}) }
     if (form.source === 'month') {
       Object.assign(b, { year: Number(form.year), month: Number(form.month),
         entity_id: kind === 'e' ? Number(id) : null, location_id: kind === 's' ? Number(id) : null })
@@ -210,7 +233,8 @@ function NewBatchForm({ source, onCancel, onCreated }) {
       if (form.bill_entity) b.entity_id = Number(form.bill_entity)
       if (form.source === 'claims') b.trips = form.trips
     } else {
-      Object.assign(b, { released_from: form.released_from, released_to: form.released_to })
+      Object.assign(b, { released_from: form.released_from, released_to: form.released_to,
+        ...(form.released_entity ? { entity_id: Number(form.released_entity) } : {}) })
     }
     create.mutate(b)
   }
@@ -255,7 +279,7 @@ function NewBatchForm({ source, onCancel, onCreated }) {
             <select id="pb-scope" className="input" value={form.scope} onChange={(e) => set('scope', e.target.value)} disabled={busy}
               {...errProps('pb-scope', fe.entity_id || fe.location_id)}>
               <option value="">Everyone</option>
-              <optgroup label="A company">{indian(entities).map((x) => <option key={x.id} value={`e:${x.id}`}>{x.name}</option>)}</optgroup>
+              <optgroup label="A company">{payable(entities).map((x) => <option key={x.id} value={`e:${x.id}`}>{x.name}{isGulf(x) ? ` (${x.currency})` : ''}</option>)}</optgroup>
               <optgroup label="A site">{sites.filter((x) => x.is_active).map((x) => <option key={x.id} value={`s:${x.id}`}>{x.name}</option>)}</optgroup>
             </select>
             <FieldMsg id="pb-scope-error" text={fe.entity_id || fe.location_id} />
@@ -310,13 +334,33 @@ function NewBatchForm({ source, onCancel, onCreated }) {
               {...errProps('pb-to', fe.released_to)} />
             <FieldMsg id="pb-to-error" text={fe.released_to} />
           </div>
+          {payable(entities).length > 1 && (
+            <div>
+              <label className="label" htmlFor="pb-released-entity">Company</label>
+              <select id="pb-released-entity" className="input" value={form.released_entity} onChange={(e) => set('released_entity', e.target.value)} disabled={busy}
+                {...errProps('pb-released-entity', fe.entity_id)}>
+                <option value="">Indian companies</option>
+                {payable(entities).filter(isGulf).map((x) => <option key={x.id} value={x.id}>{x.name} ({x.currency})</option>)}
+              </select>
+              <FieldMsg id="pb-released-entity-error" text={fe.entity_id} />
+            </div>
+          )}
         </div>
       )}
 
+      <div className="max-w-xs">
+        <label className="label" htmlFor="pb-pay-date">Pay Date <span className="font-normal text-slate-400">(optional)</span></label>
+        <input id="pb-pay-date" type="date" className="input" min={ymd(today)} value={form.pay_date} onChange={(e) => set('pay_date', e.target.value)} disabled={busy}
+          data-testid="pb-pay-date" aria-describedby={fe.pay_date ? 'pb-pay-date-error' : 'pb-pay-date-hint'} aria-invalid={fe.pay_date ? true : undefined} />
+        {fe.pay_date ? <FieldMsg id="pb-pay-date-error" text={fe.pay_date} />
+          : <p id="pb-pay-date-hint" className="text-xs text-slate-400 mt-1">The bank file's value date. Blank: the usual pay day (Payroll Settings), never before today.</p>}
+      </div>
+
       <fieldset>
         <legend className="label label-req">How it is paid</legend>
+        {gulf && <p className="text-xs text-slate-500 mb-1">A Gulf company pays by its WPS or bank file.</p>}
         <div className="flex flex-wrap gap-4 text-sm">
-          {[['file', 'Bank file (upload it on the bank portal)'], ['payout', 'RazorpayX payouts (the app pays each person)']].map(([k, l]) => (
+          {[['file', 'Bank file (upload it on the bank portal)'], ...(gulf ? [] : [['payout', 'RazorpayX payouts (the app pays each person)']])].map(([k, l]) => (
             <label key={k} className="flex items-center gap-2" htmlFor={`pb-mode-${k}`}>
               <input id={`pb-mode-${k}`} type="radio" name="pb-mode" value={k} checked={form.mode === k} onChange={() => set('mode', k)} disabled={busy} /> {l}
             </label>
@@ -388,16 +432,21 @@ function BatchPage({ id, onBack }) {
       </button>
       <div className="card p-5 space-y-3">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 basis-64">
             <h2 className="text-lg font-semibold text-slate-900 break-words" data-testid="payout-batch-label">{b.label} <span className="text-sm font-normal text-slate-400">#{b.id}</span></h2>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
               <ModeChip mode={b.mode} />
               <Chip map={BATCH} k={b.status} testid="payout-batch-status" />
               <span>{countText(b)}</span>
               <span className="text-slate-400">·</span>
-              <span>Total <strong className="text-slate-900">{inr(b.total)}</strong></span>
+              <span>Total <strong className="text-slate-900">{money(b.total, cur(b))}</strong></span>
               <span className="text-slate-400">·</span>
-              <span>Paid {inr(b.paid_total)}</span>
+              <span>Paid {money(b.paid_total, cur(b))}</span>
+            </p>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600" data-testid="payout-pay-date">
+              <CalendarDays size={13} aria-hidden="true" /> Pay date {b.pay_date ? dateText(b.pay_date) : '—'}
+              {b.region === 'gulf' && b.file_format && <span className="text-slate-400">· {FORMAT[b.file_format] || b.file_format}</span>}
+              {b.can_edit && <PayDateEdit batch={b} onChanged={changed} />}
             </p>
             <p className="mt-1 text-xs text-slate-500">
               Prepared by {b.created_by || '—'}{b.created_at ? ` on ${when(b.created_at)}` : ''}
@@ -436,12 +485,19 @@ function BatchPage({ id, onBack }) {
         )}
       </div>
 
+      {b.status === 'rejected' && (
+        <p className="card p-4 text-sm text-red-800 bg-red-50/60 border-red-200 flex items-start gap-1.5" role="status" data-testid="payout-rejected">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>Rejected by the bank{b.rejected_at ? ` on ${when(b.rejected_at)}` : ''}: {b.rejected_reason}. Its unpaid lines are paid again in a new batch.</span>
+        </p>
+      )}
+      {b.register && <RegisterCheck batch={b} />}
       {b.can_approve && <ApprovePanel batch={b} onDone={changed} />}
       {!b.can_approve && b.approve_note && (
         <p className="card p-4 text-sm text-slate-700 flex items-center gap-1.5" data-testid="payout-approve-note">
           <AlertTriangle size={15} className="text-amber-600 shrink-0" aria-hidden="true" /> {b.approve_note}</p>
       )}
-      {b.mode === 'file' && ['approved', 'sent', 'failures', 'done'].includes(b.status) && <FileSteps batch={b} onChanged={changed} />}
+      {b.mode === 'file' && ['approved', 'sent', 'failures', 'done', 'rejected'].includes(b.status) && <FileSteps batch={b} onChanged={changed} />}
 
       {b.left_out?.length > 0 && (
         <div className="card overflow-x-auto" data-testid="payout-left-out">
@@ -465,13 +521,13 @@ function BatchPage({ id, onBack }) {
         {!lines.length ? <EmptyState compact title="No Payments in This Batch" text="Everyone it could pay is listed under Left Out, with the reason." /> : (
           <table className="w-full text-sm min-w-[1000px] mt-2" data-testid="payout-lines">
             <thead className="table-head"><tr>
-              {['Name', 'Account', 'IFSC'].map((h) => <th key={h} className={th}>{h}</th>)}
+              {['Name', 'Account', b.region === 'gulf' ? 'Bank Code' : 'IFSC'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={`${th} text-end`}>Amount</th>
               {['Mode', 'Flags', 'Status', 'UTR / Reason'].map((h) => <th key={h} className={th}>{h}</th>)}
               <th className={th}><span className="sr-only">Actions</span></th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {lines.map((l) => <LineRow key={l.id} l={l} mode={b.mode} batchId={b.id} onChanged={changed} />)}
+              {lines.map((l) => <LineRow key={l.id} l={l} mode={b.mode} batchId={b.id} currency={cur(b)} onChanged={changed} />)}
             </tbody>
           </table>
         )}
@@ -480,7 +536,7 @@ function BatchPage({ id, onBack }) {
   )
 }
 
-function LineRow({ l, mode, batchId, onChanged }) {
+function LineRow({ l, mode, batchId, currency, onChanged }) {
   const [open, setOpen] = useState(null)               // 'retry' | 'outside' | 'cancel'
   const [note, setNote] = useState('')
   const [err, setErr] = useState({ fields: {}, text: '' })
@@ -504,8 +560,8 @@ function LineRow({ l, mode, batchId, onChanged }) {
       <tr data-testid={`payout-line-${l.id}`}>
         <td className={td}><span className="block max-w-[14rem] truncate font-medium text-slate-900" title={l.name}>{l.name}</span>{l.attempt > 1 && <span className="block text-xs text-slate-400">Try {l.attempt}</span>}</td>
         <td className={`${td} font-mono text-xs`} dir="ltr">{l.account || '—'}</td>
-        <td className={`${td} font-mono text-xs`} dir="ltr">{l.ifsc || '—'}</td>
-        <td className={`${num} font-medium text-slate-900`}>{inr(l.amount)}</td>
+        <td className={`${td} font-mono text-xs`} dir="ltr">{l.ifsc || l.bank_code || '—'}</td>
+        <td className={`${num} font-medium text-slate-900`}>{money(l.amount, currency)}</td>
         <td className={`${td} text-xs`}>{l.pay_mode || '—'}</td>
         <td className={td}>
           <span className="flex flex-wrap gap-1">
@@ -656,6 +712,51 @@ function CodeForm({ batchId, idp, label, testid, title, note, submit, pending, f
   )
 }
 
+// Phase 7: the batch against the payroll register, before anyone approves
+function RegisterCheck({ batch }) {
+  const r = batch.register
+  const c = cur(batch)
+  if (r.ok) {
+    return (
+      <p className="card p-4 text-sm text-emerald-800 flex items-center gap-1.5" role="status" data-testid="payout-register-ok">
+        <ShieldCheck size={15} className="shrink-0" aria-hidden="true" /> Matches the payroll register: {money(r.register_total, c)}
+      </p>
+    )
+  }
+  return (
+    <div className="card p-4 space-y-2 border-red-200 bg-red-50/50" role="alert" data-testid="payout-register-bad">
+      <p className="text-sm font-semibold text-red-800 flex items-center gap-1.5"><AlertTriangle size={15} aria-hidden="true" /> Does Not Match the Payroll Register</p>
+      <p className="text-sm text-slate-700">Batch {money(r.lines_total, c)} · register {money(r.register_total, c)} · difference <strong>{money(r.difference, c)}</strong>. Approval is refused: cancel this batch and prepare a new one.</p>
+      {r.lines?.length > 0 && (
+        <ul className="text-xs text-slate-700 list-disc ps-5 space-y-0.5">
+          {r.lines.map((x) => <li key={x.line_id}><bdi>{x.name}</bdi>: {money(x.amount, c)} in the batch · {x.why}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function PayDateEdit({ batch, onChanged }) {
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState(batch.pay_date || '')
+  const [err, setErr] = useState('')
+  const save = useMutation({
+    mutationFn: () => api.put(`/api/payouts/batches/${batch.id}`, { pay_date: value }).then((r) => r.data),
+    onSuccess: (v) => { setOpen(false); onChanged(v); toast.success('Pay date changed') },
+    onError: (e) => setErr(errorText(e, 'Could not change the pay date')),
+  })
+  if (!open) return <button type="button" className="text-brand-700 hover:underline" onClick={() => { setErr(''); setOpen(true) }} data-testid="payout-pay-date-edit">Change</button>
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor={`pd-${batch.id}`}>New pay date</label>
+      <input id={`pd-${batch.id}`} type="date" className="input py-1 text-xs w-40" min={ymd(new Date())} value={value} onChange={(e) => { setValue(e.target.value); setErr('') }} disabled={save.isPending} />
+      <button type="button" className="btn-primary text-xs" disabled={!value || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
+      <button type="button" className="btn-secondary text-xs" onClick={() => setOpen(false)} disabled={save.isPending}>Cancel</button>
+      {err && <span className="text-red-700" role="alert">{err}</span>}
+    </span>
+  )
+}
+
 function ApprovePanel({ batch, onDone }) {
   const me = useQuery({ queryKey: ['payout-me'], queryFn: () => api.get('/api/auth/me').then((r) => r.data), staleTime: 60_000 })
   const methods = me.data?.mfa_methods || []
@@ -698,7 +799,7 @@ function ApprovePanel({ batch, onDone }) {
     <form className="card p-5 space-y-3 border-brand-200" data-testid="payout-approve" aria-label="Approve the batch" noValidate
       onSubmit={(e) => { e.preventDefault(); clear(); approve.mutate() }}>
       <h3 className="font-semibold text-slate-900 flex items-center gap-1.5"><KeyRound size={16} aria-hidden="true" /> Approve with Your 2-step Code</h3>
-      <p className="text-xs text-slate-500">{countText(batch)}, {inr(batch.total)}{batch.mode === 'payout' ? ': RazorpayX starts paying as soon as you approve.' : ': then the bank file can be downloaded.'}</p>
+      <p className="text-xs text-slate-500">{countText(batch)}, {money(batch.total, cur(batch))}{batch.mode === 'payout' ? ': RazorpayX starts paying as soon as you approve.' : ': then the bank file can be downloaded.'}</p>
       {batch.approve_note && <p className="text-xs text-amber-800 flex items-center gap-1.5" data-testid="payout-own-held"><AlertTriangle size={13} aria-hidden="true" /> {batch.approve_note}</p>}
       {methods.length > 1 && <fieldset>
         <legend className="label">Your code from</legend>
@@ -735,15 +836,20 @@ function ApprovePanel({ batch, onDone }) {
 }
 
 function FileSteps({ batch, onChanged }) {
+  const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [marking, setMarking] = useState(false)
+  const [rejecting, setRejecting] = useState(false)
+  const [reason, setReason] = useState('')
+  const [result, setResult] = useState(null)
   const [failed, setFailed] = useState({})              // line id -> reason
+  const c = cur(batch)
   const processing = (batch.lines || []).filter((l) => l.status === 'processing')
   const download = async () => {
     setBusy(true)
     setError('')
-    const e = await downloadFile(`/api/payouts/batches/${batch.id}/file`, undefined, `Payments_${batch.id}.csv`, 'Could not download the bank file')
+    const e = await downloadFile(`/api/payouts/batches/${batch.id}/file`, undefined, batch.file_name || `Payments_${batch.id}.csv`, 'Could not download the bank file')
     setBusy(false)
     if (e) setError(e)
     else onChanged(null)
@@ -755,23 +861,45 @@ function FileSteps({ batch, onChanged }) {
   })
   const paid = useMutation({
     mutationFn: () => api.post(`/api/payouts/batches/${batch.id}/paid`, {
-      failed: Object.entries(failed).map(([id, reason]) => ({ line_id: Number(id), reason: reason.trim() || 'Failed at the bank' })),
+      failed: Object.entries(failed).map(([id, why]) => ({ line_id: Number(id), reason: why.trim() || 'Failed at the bank' })),
     }).then((r) => r.data),
     onSuccess: (v) => { setMarking(false); setFailed({}); onChanged(v); toast.success('Marked paid') },
     onError: (e) => setError(errorText(e, 'Could not mark it paid')),
   })
+  // Phase 7: the bank's response file, and a whole file rejected by the bank
+  const upload = useMutation({
+    mutationFn: (file) => { const fd = new FormData(); fd.append('file', file); return api.post(`/api/payouts/batches/${batch.id}/response`, fd).then((r) => r.data) },
+    onSuccess: (r) => { setResult(r.response); onChanged(r.batch); qc.invalidateQueries({ queryKey: ['payout-responses', batch.id] }); toast.success(`Bank response read: ${r.response.paid} paid, ${r.response.failed} failed`) },
+    onError: (e) => setError(errorText(e, 'Could not read the bank response')),
+  })
+  const reject = useMutation({
+    mutationFn: () => api.post(`/api/payouts/batches/${batch.id}/rejected`, { reason: reason.trim() }).then((r) => r.data),
+    onSuccess: (v) => { setRejecting(false); setReason(''); onChanged(v); toast.success('Marked rejected by the bank') },
+    onError: (e) => setError(errorText(e, 'Could not mark it rejected')),
+  })
   const toggle = (id) => setFailed((f) => { const n = { ...f }; if (id in n) delete n[id]; else n[id] = ''; return n })
-  const pending = busy || sent.isPending || paid.isPending
+  const pending = busy || sent.isPending || paid.isPending || upload.isPending || reject.isPending
   const nFailed = Object.keys(failed).length
+  const canAnswer = ['sent', 'failures', 'done'].includes(batch.status)
+  const canReject = batch.file && ['approved', 'sent', 'failures'].includes(batch.status)
   return (
     <div className="card p-5 space-y-3" data-testid="payout-file-steps">
       <h3 className="font-semibold text-slate-900">Bank File</h3>
       <ol className="text-sm text-slate-600 list-decimal ms-5 space-y-0.5">
         <li>Download the bank file and upload it on the bank portal.</li>
         <li>Mark it sent to the bank once uploaded.</li>
-        <li>When the bank has paid it, mark it paid (tick any line the bank did not pay).</li>
+        <li>Upload the bank's response file, or mark it paid by hand (tick any line the bank did not pay).</li>
       </ol>
-      {batch.file_name && <p className="text-xs text-slate-500 min-w-0 [overflow-wrap:anywhere]">Last file: <span className="font-mono">{batch.file_name}</span></p>}
+      {batch.file && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 space-y-1" data-testid="payout-file-evidence">
+          <p className="font-medium text-slate-800 flex items-center gap-1.5"><ShieldCheck size={14} aria-hidden="true" /> The File Sent</p>
+          <p className="flex flex-wrap items-center gap-2">SHA-256 <span className="font-mono text-slate-800 [overflow-wrap:anywhere]" dir="ltr" title={batch.file.sha256}>{short(batch.file.sha256)}</span>
+            <button type="button" className="text-brand-700 hover:underline inline-flex items-center gap-1" onClick={() => navigator.clipboard?.writeText(batch.file.sha256).then(() => toast.success('Copied'), () => {})}
+              aria-label="Copy the file's SHA-256"><Copy size={12} aria-hidden="true" /> Copy</button></p>
+          <p>{batch.file_name && <span className="font-mono [overflow-wrap:anywhere]">{batch.file_name}</span>} · {Number(batch.file.size || 0).toLocaleString()} bytes · {plural(batch.file.rows, 'row')} · {money(batch.file.total, c)}</p>
+          <p>Made {when(batch.file.generated_at)}{batch.file.generated_by ? ` by ${batch.file.generated_by}` : ''}. Every download gives this same file.</p>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary" onClick={download} disabled={pending} data-testid="payout-download">
           {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} aria-hidden="true" />} Download Bank File
@@ -781,12 +909,31 @@ function FileSteps({ batch, onChanged }) {
             {sent.isPending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} aria-hidden="true" />} Mark Sent to Bank
           </button>
         )}
+        {canAnswer && (
+          <label className={`btn-secondary cursor-pointer ${pending ? 'opacity-60 pointer-events-none' : ''}`} data-testid="payout-response-upload">
+            {upload.isPending ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} aria-hidden="true" />} Upload Bank Response
+            <input type="file" className="sr-only" accept=".csv,.xlsx,.xlsm" disabled={pending}
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setError(''); setResult(null); upload.mutate(f) } }} />
+          </label>
+        )}
         {['sent', 'failures'].includes(batch.status) && processing.length > 0 && !marking && (
-          <button type="button" className="btn-primary" onClick={() => { setError(''); setMarking(true) }} disabled={pending} data-testid="payout-mark-paid">
-            <Check size={15} aria-hidden="true" /> Mark Paid
+          <button type="button" className="btn-secondary" onClick={() => { setError(''); setMarking(true) }} disabled={pending} data-testid="payout-mark-paid">
+            <Check size={15} aria-hidden="true" /> Mark Paid by Hand
+          </button>
+        )}
+        {canReject && (
+          <button type="button" className="btn-secondary text-red-700" onClick={() => { setError(''); setRejecting(true) }} disabled={pending} data-testid="payout-reject">
+            <Ban size={15} aria-hidden="true" /> Rejected by Bank
           </button>
         )}
       </div>
+      {result && (
+        <div className="rounded-lg border border-slate-200 p-3 text-sm space-y-1" role="status" data-testid="payout-response-result">
+          <p className="text-slate-800">{result.paid} paid · {result.failed} failed · {result.settled} already settled · {result.unmatched.length} not matched</p>
+          {result.unmatched.length > 0 && <ResponseUnmatched rows={result.unmatched} currency={c} />}
+        </div>
+      )}
+      {batch.responses > 0 && <ResponseList batchId={batch.id} currency={c} />}
       {marking && processing.length > 0 && (
         <form className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2" aria-label="Mark paid" noValidate
           onSubmit={(e) => { e.preventDefault(); setError(''); paid.mutate() }}>
@@ -796,7 +943,7 @@ function FileSteps({ batch, onChanged }) {
               <div key={l.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
                 <label className="flex items-center gap-2 min-w-0 sm:min-w-[14rem] flex-1">
                   <input type="checkbox" checked={l.id in failed} onChange={() => toggle(l.id)} disabled={pending} aria-label={`${l.name} failed`} />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{l.name} <span className="text-xs text-slate-500">· {inr(l.amount)} · <span dir="ltr">{l.account}</span></span></span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{l.name} <span className="text-xs text-slate-500">· {money(l.amount, c)} · <span dir="ltr">{l.account}</span></span></span>
                 </label>
                 {l.id in failed && (
                   <input className="input py-1 text-sm flex-1 min-w-0 sm:min-w-[12rem]" maxLength={300} placeholder="Reason (e.g. Account closed)" aria-label={`Reason for ${l.name}`}
@@ -812,7 +959,52 @@ function FileSteps({ batch, onChanged }) {
           </div>
         </form>
       )}
+      {rejecting && (
+        <ConfirmDialog title="Rejected by the Bank" danger confirmLabel={reject.isPending ? 'Saving…' : 'Mark Rejected'} busy={reject.isPending || reason.trim().length < 3}
+          onClose={() => setRejecting(false)} onConfirm={() => reject.mutate()} testid="payout-reject-dialog">
+          <p>The bank refused the whole file of {batch.label}. Every line not paid yet is marked failed with this reason, and can be paid again in a new batch.</p>
+          <label className="label label-req" htmlFor="pr-reason">The bank's reason</label>
+          <input id="pr-reason" className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Wrong debit account" />
+          {error && <FormError text={error} />}
+        </ConfirmDialog>
+      )}
       <FormError text={error} testid="payout-file-error" />
+    </div>
+  )
+}
+
+function ResponseUnmatched({ rows, currency }) {
+  return (
+    <details>
+      <summary className="cursor-pointer text-xs text-amber-800">Rows not matched ({rows.length})</summary>
+      <ul className="mt-1 text-xs text-slate-600 list-disc ps-5 space-y-0.5">
+        {rows.map((r, i) => <li key={`${r.row}-${i}`}>Row {r.row}: <span className="font-mono" dir="ltr">{r.ref || '—'}</span>{r.amount != null ? ` · ${money(r.amount, currency)}` : ''} · {r.why}</li>)}
+      </ul>
+    </details>
+  )
+}
+
+function ResponseList({ batchId, currency }) {
+  const q = useQuery({ queryKey: ['payout-responses', batchId], queryFn: () => api.get(`/api/payouts/batches/${batchId}/responses`).then((r) => r.data) })
+  if (q.isLoading) return <LoadingSpinner />
+  if (q.isError) return <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the bank responses" />
+  return (
+    <div className="overflow-x-auto" data-testid="payout-responses">
+      <p className="text-sm font-medium text-slate-800">Bank Responses</p>
+      <table className="w-full text-sm min-w-[640px] mt-1">
+        <thead className="table-head"><tr>{['File', 'Uploaded', 'Paid', 'Failed', 'Settled', 'Not Matched', 'SHA-256'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-slate-100">
+          {q.data.map((r) => (
+            <tr key={r.id}>
+              <td className={`${td} max-w-[12rem] truncate`} title={r.file_name}>{r.file_name || '—'}</td>
+              <td className={`${td} text-xs text-slate-600`}>{when(r.uploaded_at)}{r.uploaded_by ? ` · ${r.uploaded_by}` : ''}</td>
+              <td className={num}>{r.paid}</td><td className={num}>{r.failed}</td><td className={num}>{r.settled}</td>
+              <td className={td}>{r.unmatched.length ? <ResponseUnmatched rows={r.unmatched} currency={currency} /> : '0'}</td>
+              <td className={`${td} font-mono text-xs`} dir="ltr" title={r.sha256}>{short(r.sha256)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -833,7 +1025,7 @@ function Reconciliation() {
     <div className="card p-5 space-y-3" data-testid="payout-recon">
       <div>
         <h3 className="font-semibold text-slate-900">Reconciliation</h3>
-        <p className="text-xs text-slate-500">A month's final salaries against what the payment batches paid.</p>
+        <p className="text-xs text-slate-500">A month's final pay (regular and off-cycle, India and the Gulf) against what the payment batches paid, per currency.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <div><label className="label" htmlFor="pr-month">Month</label>
@@ -844,19 +1036,46 @@ function Reconciliation() {
         <div><label className="label" htmlFor="pr-entity">Company</label>
           <select id="pr-entity" className="input" value={form.entity_id} onChange={(e) => setForm({ ...form, entity_id: e.target.value })}>
             <option value="">All companies</option>
-            {indian(entities).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+            {payable(entities).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
       </div>
       {q.isLoading ? <LoadingSpinner /> : q.isError ? (
         <LoadError compact error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the reconciliation" />
       ) : q.data && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {rows.map(([k, l]) => (
-            <div key={k} className={`rounded-lg p-3 ${k === 'failed' && q.data[k]?.count ? 'bg-red-50' : k === 'not_in_batch' && q.data[k]?.count ? 'bg-amber-50' : 'bg-slate-50'}`} data-testid={`payout-recon-${k}`}>
-              <p className="text-xs text-slate-500">{l}</p>
-              <p className="text-lg font-bold text-slate-900">{q.data[k]?.count ?? 0}</p>
-              <p className="text-xs text-slate-600 tabular-nums">{inr(q.data[k]?.amount)}</p>
+        <div className="space-y-4">
+          {(q.data.currencies?.length ? q.data.currencies : [{ currency: 'INR', ...q.data }]).map((x, ci) => (
+            <div key={x.currency} className="space-y-2" data-testid={`payout-recon-${x.currency}`}>
+              {(q.data.currencies?.length || 0) > 1 && <p className="text-sm font-medium text-slate-800">{x.currency}</p>}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                {rows.map(([k, l]) => (
+                  <div key={k} className={`rounded-lg p-3 ${k === 'failed' && x[k]?.count ? 'bg-red-50' : k === 'not_in_batch' && x[k]?.count ? 'bg-amber-50' : 'bg-slate-50'}`}
+                    data-testid={ci === 0 ? `payout-recon-${k}` : undefined}>
+                    <p className="text-xs text-slate-500">{l}</p>
+                    <p className="text-lg font-bold text-slate-900">{x[k]?.count ?? 0}</p>
+                    <p className="text-xs text-slate-600 tabular-nums">{money(x[k]?.amount || 0, x.currency)}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
+          {q.data.batches?.length > 0 && (
+            <div className="overflow-x-auto" data-testid="payout-recon-batches">
+              <p className="text-sm font-medium text-slate-800">The Month's Batches</p>
+              <table className="w-full text-sm min-w-[640px] mt-1">
+                <thead className="table-head"><tr>{['Batch', 'Status', 'Total', 'File SHA-256', 'Bank Responses'].map((h) => <th key={h} className={h === 'Total' ? `${th} text-end` : th}>{h}</th>)}</tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {q.data.batches.map((x) => (
+                    <tr key={x.id}>
+                      <td className={`${td} max-w-[16rem] truncate`} title={x.label}>#{x.id} · {x.label}</td>
+                      <td className={td}><Chip map={BATCH} k={x.status} /></td>
+                      <td className={num}>{money(x.total, x.currency)}</td>
+                      <td className={`${td} font-mono text-xs`} dir="ltr" title={x.file_sha256 || ''}>{x.file_sha256 ? short(x.file_sha256) : '—'}</td>
+                      <td className={`${td} text-xs ${x.unmatched ? 'text-amber-800' : 'text-slate-600'}`}>{x.responses ? `${x.responses} · ${x.unmatched} not matched` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -883,7 +1102,7 @@ function Settings() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-0">
             <h3 className="font-semibold text-slate-900">Paying Salaries</h3>
-            <p className="text-xs text-slate-500">The company's bank account, its bank file layout and RazorpayX.</p>
+            <p className="text-xs text-slate-500">The company's bank account, its bank file layout and RazorpayX. A Gulf company's IBAN, file format and limits: Compliance → Gulf → Bank File Settings.</p>
           </div>
           {list.length > 1 && (
             <div><label className="label" htmlFor="ps-entity">Company</label>
@@ -927,7 +1146,7 @@ function AccountForm({ entityId, initial }) {
       } : {}),
     })
     const acct = String(form.account_number || '').replace(/\s/g, '')
-    if (acct && !/^[A-Za-z0-9]{5,35}$/.test(acct)) f.account_number = '5 to 35 letters or digits'
+    if (acct && !acct.startsWith('••••') && !/^[A-Za-z0-9]{5,35}$/.test(acct)) f.account_number = '5 to 35 letters or digits'   // masked: kept
     for (const k of ['per_person_limit', 'per_batch_limit']) if (f[k] === '0.01 or more') f[k] = 'More than 0'
     return f
   }
@@ -1057,6 +1276,7 @@ function Layouts() {
   const qc = useQueryClient()
   const q = useLayouts()
   const [adding, setAdding] = useState(false)
+  const [answer, setAnswer] = useState(null)              // Phase 7: the layout whose response columns are edited
   const toggle = useMutation({
     mutationFn: (l) => api.put(`/api/payouts/layouts/${l.id}`, { is_active: !l.is_active }).then((r) => r.data),
     onSuccess: (l) => { qc.invalidateQueries({ queryKey: ['payout-layouts'] }); toast.success(`${l.name}: ${l.is_active ? 'in use' : 'hidden'}`) },
@@ -1088,7 +1308,9 @@ function Layouts() {
                   <td className={`${td} uppercase text-xs`}>{l.file_type}{l.header_row ? '' : <span className="normal-case text-slate-400"> · no header</span>}</td>
                   <td className={td}>{l.columns.length}</td>
                   <td className={`${td} text-xs text-slate-500 max-w-xs`}>{l.note || '—'}</td>
-                  <td className={`${td} text-end`}>
+                  <td className={`${td} text-end whitespace-nowrap`}>
+                    <button type="button" className="btn-secondary text-xs me-1" onClick={() => setAnswer(l)} aria-label={`Response columns of ${l.name}`}
+                      data-testid={`payout-layout-response-${l.id}`}><Settings2 size={13} aria-hidden="true" /> Response</button>
                     <button type="button" className="btn-secondary text-xs" disabled={toggle.isPending} onClick={() => toggle.mutate(l)}
                       aria-label={`${l.is_active ? 'Hide' : 'Use'} ${l.name}`}>{l.is_active ? 'Hide' : 'Use'}</button>
                   </td>
@@ -1098,7 +1320,54 @@ function Layouts() {
           </table>
         </div>
       )}
+      {answer && <ResponseForm layout={answer} onClose={() => setAnswer(null)} />}
     </div>
+  )
+}
+
+const MATCH = [['ref', 'Our reference (HRMS + line number)'], ['code', 'The employee code'], ['national_id', 'The WPS person ID']]
+const RESPONSE_COLS = [['match', 'Reference column'], ['status', 'Status column'], ['utr', 'UTR column'], ['reason', 'Reason column'], ['amount', 'Amount column']]
+
+// Phase 7: how the bank's response file for this layout reads
+function ResponseForm({ layout, onClose }) {
+  const qc = useQueryClient()
+  const r = layout.response || {}
+  const [form, setForm] = useState(() => ({ match: r.match || 'code', ...Object.fromEntries(RESPONSE_COLS.map(([k]) => [k, r.columns?.[k] || ''])),
+    paid: (r.paid || []).join(', '), failed: (r.failed || []).join(', ') }))
+  const [err, setErr] = useState('')
+  const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErr('') }
+  const words = (t) => t.split(',').map((w) => w.trim()).filter(Boolean)
+  const save = useMutation({
+    mutationFn: () => api.put(`/api/payouts/layouts/${layout.id}`, { response: { match: form.match,
+      columns: Object.fromEntries(RESPONSE_COLS.map(([k]) => [k, form[k].trim()]).filter(([, v]) => v)), paid: words(form.paid), failed: words(form.failed) } }).then((x) => x.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['payout-layouts'] }); toast.success(`${layout.name}: response columns saved`); onClose() },
+    onError: (e) => setErr(errorText(e, 'Could not save the response columns')),
+  })
+  return (
+    <Modal title={`Bank Response: ${layout.name}`} onClose={onClose} testid="payout-response-form">
+      <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+        <p className="text-xs text-slate-500">How the bank's answer to this layout's files reads. Each row is matched on the field below and the amount.</p>
+        <div><label className="label" htmlFor="rf-match">Rows carry</label>
+          <select id="rf-match" className="input" value={form.match} onChange={(e) => set('match', e.target.value)}>
+            {MATCH.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {RESPONSE_COLS.map(([k, l]) => (
+            <div key={k}><label className="label" htmlFor={`rf-${k}`}>{l}</label>
+              <input id={`rf-${k}`} className="input" maxLength={60} value={form[k]} onChange={(e) => set(k, e.target.value)} placeholder="The header in the bank's file" /></div>
+          ))}
+        </div>
+        <div><label className="label" htmlFor="rf-paid">Words that mean paid</label>
+          <input id="rf-paid" className="input" value={form.paid} onChange={(e) => set('paid', e.target.value)} placeholder="paid, success, credited" /></div>
+        <div><label className="label" htmlFor="rf-failed">Words that mean failed</label>
+          <input id="rf-failed" className="input" value={form.failed} onChange={(e) => set('failed', e.target.value)} placeholder="failed, rejected, returned" /></div>
+        <FormError text={err} testid="payout-response-form-error" />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={save.isPending}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="payout-response-save">
+            {save.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}{save.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 

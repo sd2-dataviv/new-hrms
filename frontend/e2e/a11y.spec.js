@@ -7,7 +7,8 @@ import { test, expect } from './fixtures.js'
 const HR_PAGES = ['/dashboard', '/inbox', '/employees', '/attendance', '/leaves', '/payroll', '/expenses', '/help', '/helpdesk',
   '/asset-register', '/my-documents', '/performance', '/okrs', '/feedback', '/feed', '/surveys', '/surveys/admin', '/awards',
   '/job-changes', '/pay-revisions', '/report-builder', '/reports', '/security', '/privacy', '/privacy/admin', '/my-profile',
-  '/directory', '/org-chart', '/timesheets', '/shifts', '/organisation', '/compliance', '/tax/admin']
+  '/directory', '/org-chart', '/timesheets', '/shifts', '/organisation', '/compliance', '/tax/admin',
+  '/payroll?tab=incentives', '/payroll?tab=incentives&view=plans', '/payroll?tab=payouts']   // roadmap 73
 const WORKER_PAGES = ['/dashboard', '/punch', '/attendance', '/leaves', '/payroll', '/expenses', '/help', '/my-documents',
   '/my-profile', '/feed', '/surveys', '/performance', '/tax', '/security', '/privacy']
 const OUT = process.env.A11Y_REPORT || ''

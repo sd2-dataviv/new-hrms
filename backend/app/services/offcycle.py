@@ -7,13 +7,12 @@ arrears now, expense claims now, a correction). One kind per run; the payroll mo
                                                              on arrears of PF wages, ESI as the month's, no PT /
                                                              LWF / deductions / loans
   finalise_run / reopen_run                                  the same lock as the monthly payslips
-  view / listing / bank_rows / export                        the page and its files
+  view / listing / export                                   the page and its export (paid by a payment batch)
 An item an off-cycle payslip pays (an expense claim, a job change's arrears) is stamped with that record's id,
 so the regular month never pays it again; removing the person releases it.
 """
 from __future__ import annotations
 
-import calendar
 from datetime import date, datetime
 
 from fastapi import HTTPException
@@ -137,7 +136,7 @@ def add_people(db: Session, hr: Employee, run: OffCycleRun, people: list[dict], 
                             net_salary=0.0)
         db.add(rec)
         db.flush()
-        compute_line(db, run, rec)
+        compute_line(db, run, rec, hr.id)
         have.add(emp.id)
         added.append(rec.id)
     db.commit()
@@ -167,8 +166,10 @@ def delete_run(db: Session, hr: Employee, run: OffCycleRun, request=None) -> Non
 
 # ─────────────────────────────────────────────────────────────── the pay
 
-def compute_line(db: Session, run: OffCycleRun, rec: PayrollRecord) -> list[str]:
+def compute_line(db: Session, run: OffCycleRun, rec: PayrollRecord, by: int | None = None) -> list[str]:
     """One person's off-cycle pay, stored on rec (not committed). Returns the warnings."""
+    rec.computed_by, rec.sent_by, rec.sent_at = by, None, None          # Phase 7: send it again
+    run.computed_by, run.sent_by, run.sent_at = by, None, None
     from app.services import (expenses, income_tax, india_compliance, job_changes, org_scope, payroll_service,
                               tax_declarations)
     from app.services.gulf_payroll import money_dp
@@ -246,10 +247,23 @@ def compute_run(db: Session, hr: Employee, run: OffCycleRun, request=None) -> di
     _draft(run)
     out = {}
     for rec in _records(db, run):
-        out[rec.id] = compute_line(db, run, rec)
+        out[rec.id] = compute_line(db, run, rec, hr.id)
     db.commit()
     _log(db, hr, "offcycle_computed", run, {"people": len(out)}, request)
     return view(db, run, out)
+
+
+def send_run(db: Session, hr: Employee, run: OffCycleRun, request=None) -> dict:
+    """Phase 7: the run checked and sent; another pay HR person finalises it (when the company's rule is on)."""
+    _draft(run)
+    recs = _records(db, run)
+    if not recs:
+        raise HTTPException(409, "Add the people first")
+    from app.services import payroll_controls
+    payroll_controls.send(db, [r.id for r in recs], hr, request)
+    run.sent_by, run.sent_at = hr.id, datetime.utcnow()
+    db.commit()
+    return view(db, run)
 
 
 def finalise_run(db: Session, hr: Employee, run: OffCycleRun, request=None) -> dict:
@@ -293,8 +307,11 @@ def reopen_run(db: Session, hr: Employee, run: OffCycleRun, request=None) -> dic
 # ─────────────────────────────────────────────────────────────── views and files
 
 def view(db: Session, run: OffCycleRun, warnings: dict | None = None) -> dict:
+    from app.services import payroll_controls
     recs = _records(db, run)
     names = {e.id: e for e in db.query(Employee).filter(Employee.id.in_([r.employee_id for r in recs] or [-1]))}
+    names_of = {e.id: e.name for e in db.query(Employee).filter(Employee.id.in_(
+        [i for i in (run.computed_by, run.sent_by) if i] or [-1]))}
     lines = []
     for r in recs:
         e = names.get(r.employee_id)
@@ -309,6 +326,8 @@ def view(db: Session, run: OffCycleRun, warnings: dict | None = None) -> dict:
     return {"id": run.id, "kind": run.kind, "kind_label": OFFCYCLE_LABELS.get(run.kind, run.kind), "label": run.label,
             "year": run.year, "month": run.month, "pay_date": run.pay_date.isoformat(), "entity_id": run.entity_id,
             "status": run.status, "notes": run.notes, "lines": lines,
+            "computed_by": names_of.get(run.computed_by), "sent_by": names_of.get(run.sent_by),
+            "checker": payroll_controls.checker_for(db, run.entity_id),
             "totals": {"people": len(lines), "gross": round(sum(float(x["gross"] or 0) for x in lines), 2),
                        "tds": round(sum(float(x["tds"] or 0) for x in lines), 2),
                        "net": round(sum(float(x["net"] or 0) for x in lines), 2)},
@@ -325,24 +344,6 @@ def listing(db: Session, year: int | None = None) -> list[dict]:
         v = view(db, run)
         v.pop("lines")
         out.append(v)
-    return out
-
-
-def bank_rows(db: Session, run: OffCycleRun) -> list[list]:
-    """The run's bank file (final only): one line a person paid by bank."""
-    from app.models.compliance import EmployeeStatutory
-    recs = [r for r in _records(db, run) if r.status == "final" and (r.net_salary or 0) > 0]
-    stats = {s.employee_id: s for s in db.query(EmployeeStatutory).filter(
-        EmployeeStatutory.employee_id.in_([r.employee_id for r in recs] or [-1]))}
-    out = []
-    for r in recs:
-        e, s = r.employee, stats.get(r.employee_id)
-        if e is None:
-            continue
-        bank = s is not None and s.payment_mode != "cash" and s.bank_account and s.bank_ifsc
-        out.append([e.name, s.bank_account if bank else "", s.bank_ifsc if bank else "", f"{float(r.net_salary):.2f}",
-                    f"{run.label} ({calendar.month_abbr[run.month]} {run.year})", e.id,
-                    "" if bank else "Cash / no bank account on file"])
     return out
 
 

@@ -34,9 +34,9 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "leave": ("Leave and holidays", "Leave approvals and balances, holidays, leave policy",
               ("/api/leaves", "/api/holidays")),
     "payroll": ("Payroll", "Payroll runs, salary, structures, grades, revisions, holds, inputs, off-cycle, "
-                "advances, payouts, payees, contractor agencies, tax, benchmarks",
+                "advances, payouts, payees, contractor agencies, tax, benchmarks, incentives",
                 ("/api/payroll", "/api/salary", "/api/pay-grades", "/api/pay-revisions", "/api/advances",
-                 "/api/payouts", "/api/payees", "/api/tax", "/api/benchmarks", "/api/agencies")),
+                 "/api/payouts", "/api/payees", "/api/tax", "/api/benchmarks", "/api/agencies", "/api/incentives")),
     "expenses": ("Expenses", "Claims and reimbursements", ("/api/expenses",)),
     "compliance": ("Compliance", "Statutory files, dues and challans, PT and LWF, minimum wages, Gulf WPS, "
                    "contract labour", ("/api/compliance", "/api/gulf", "/api/contract-labour")),
@@ -82,10 +82,10 @@ SWITCHES: dict[str, str] = {
 }
 
 # money leaves the company: needs the approve switch (and Change on the area)
-_APPROVE = re.compile(r"^/api/(payroll/finalise$|payroll/off-cycle/[^/]+/(finalise|bank\.csv)$"
-                      r"|payouts/batches/[^/]+/(approve|send-code)$|payroll/holds/[^/]+/release$"
+_APPROVE = re.compile(r"^/api/(payroll/finalise$|payroll/off-cycle/[^/]+/finalise$"
+                      r"|payouts/batches/[^/]+/(approve|send-code|file)$|payroll/holds/[^/]+/release$"
                       r"|expenses/claims/[^/]+/pay-now$|advances/[^/]+/approve$"
-                      r"|compliance/bank-file\.csv$|gulf/(bank-salary\.csv|bank-file)$"
+                      r"|incentives/(runs|lines)/[^/]+/approve$"
                       r"|payouts/lines/[^/]+/retry$|expenses/travel/[^/]+/(advance-paid|recover)$)")
 # a POST that only reads (a preview, a search, a question)
 _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"

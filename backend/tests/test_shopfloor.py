@@ -73,9 +73,18 @@ def test_others_get_the_incentive_above_the_days_target(db):
     stitch = op(db, target=300, incentive=1.5)
     pieces(db, e, stitch, WORKDAYS[0], 360)                    # 60 above target
     pieces(db, e, stitch, WORKDAYS[1], 250)                    # below: nothing
+    from app.models.app_setting import AppSetting
+    from app.services import incentives, shopfloor
+    db.add(AppSetting(key=incentives.SWITCH_KEY, value="2026-11-01"))        # Phase 7: from November, by runs
+    db.commit()
     r = payroll_service.compute_payroll(db, e.id, 10, 2026)
     assert r.production_pay == 60 * 1.5
     assert r.gross_salary == round(r.basic_salary + r.hra + 90, 2)
+    assert shopfloor.above_target(db, e, WORKDAYS[0], WORKDAYS[-1]) == (90.0, 60.0)
+    db.get(AppSetting, incentives.SWITCH_KEY).value = "2026-10-01"
+    db.commit()
+    r = payroll_service.compute_payroll(db, e.id, 10, 2026)
+    assert not r.production_pay and any("Production Incentive run" in w for w in r.warnings)
     no_target = worker(db, "Asha")
     present(db, no_target)
     pieces(db, no_target, op(db, "CUT", rate=3), WORKDAYS[0], 500)      # no target: no incentive

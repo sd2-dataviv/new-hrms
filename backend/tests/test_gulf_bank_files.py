@@ -13,7 +13,7 @@ from fastapi import HTTPException
 import app.models.payout  # noqa: F401
 from app.models.compliance import EmployeeStatutory
 from app.models.payout import BankFileLayout
-from app.services import bank_files, gulf_bank_files
+from app.services import bank_files, gulf_bank_files, payouts
 from test_gulf_payroll import entity, month, november, pay, person  # noqa: F401  (helpers, fixture)
 from test_punches import db, make_employee  # noqa: F401  (fixtures)
 
@@ -137,10 +137,20 @@ def _ksa_month(db):
     return ent, good
 
 
-def test_ksa_settings_people_and_the_file(db):
+def pay_hr(db):
+    from app.services import mfa
+    from test_payouts import with_2step
+    maker, checker = make_employee(db, "Maker", role="admin"), make_employee(db, "Checker", role="admin")
+    secret = with_2step(db, checker)
+    return maker, checker, lambda b: payouts.approve(db, checker, b, mfa.totp(secret), "app")
+
+
+def test_ksa_settings_people_and_the_batch_file(db):
     ent, good = _ksa_month(db)
+    maker, checker, approve = pay_hr(db)
+    month_batch = {"source": "month", "year": 2026, "month": 10, "entity_id": ent.id}
     with pytest.raises(HTTPException):                                       # no layout picked yet
-        gulf_bank_files.build(db, ent, 2026, 10)
+        payouts.prepare(db, maker, month_batch)
     with pytest.raises(HTTPException) as e:
         gulf_bank_files.save_settings(db, ent, {"layout_id": layout(db, "hdfc").id})
     assert "Indian layout" in str(e.value.detail)
@@ -152,26 +162,31 @@ def test_ksa_settings_people_and_the_file(db):
     with pytest.raises(HTTPException):
         gulf_bank_files.save_settings(db, ent, {"bank_customer_id": "bad;id"})
     s = gulf_bank_files.save_settings(db, ent, {"layout_id": layout(db, "alrajhi").id, "debit_iban": SA_RAJHI.lower(),
-                                                "bank_customer_id": "C12345"})
+                                                "bank_customer_id": "C12345"}, maker)
     assert s["debit_iban"] == SA_RAJHI and s["country"] == "SA" and s["mol_id_used"] == "7001234567"
+    assert s["file_format"] == "layout" and (s["per_person_limit"], s["per_batch_limit"]) == (50_000.0, 2_000_000.0)
+    assert gulf_bank_files.settings_of(db, ent)["debit_iban"] == "••••7519"            # masked for no one in particular
     rows, left = gulf_bank_files.people(db, ent, 2026, 10)
     assert [r["name"] for r in rows] == ["Omar"]
     r = rows[0]
     assert r["bank_code"] == "RJHI" and r["national_id"] == "2123456789"            # the bank from the IBAN
     assert round(r["basic"] + r["housing"] + r["other_allowances"] - r["deductions"], 2) == r["amount"]
     assert {x["name"]: x["why"] for x in left} == {"Nobody": "No IBAN", "Abroad": "A AE IBAN for a SA payroll"}
-    name, data, media, left = gulf_bank_files.build(db, ent, 2026, 10, value_date=date(2026, 10, 28),
-                                                   now=datetime(2026, 10, 28, 9, 0))
-    assert name == "Salaries_alrajhi_SA_2026_10.txt" and media == "text/plain" and len(left) == 2
+    b = payouts.prepare(db, maker, {**month_batch, "pay_date": "2026-11-12"})
+    assert b.currency == "SAR" and [ln.name for ln in b.lines] == ["Omar"] and b.lines[0].bank_code == "RJHI"
+    assert {x["name"]: x["why"] for x in b.left_out} == {"Nobody": "No IBAN", "Abroad": "A AE IBAN for a SA payroll"}
+    approve(b)
+    data, name, sha = payouts.bank_file(db, maker, b)
+    assert name == "Salaries_alrajhi_SA_2026_10.txt" and b.file_sha256 == sha and b.file_rows == 1
     lines = data.decode().rstrip("\r\n").split("\r\n")
-    assert lines[0].split("\t")[:5] == ["RJHI", "C12345", SA_RAJHI, "SAR", "20261028"]
+    assert lines[0].split("\t")[:5] == ["RJHI", "C12345", SA_RAJHI, "SAR", "20261112"]      # the pay date
     assert lines[0].split("\t")[9] == "7001234567" and lines[1].split("\t")[1] == SA_RAJHI
     s = gulf_bank_files.save_settings(db, ent, {"mol_id": "8-123456"})
     assert s["mol_id_used"] == "8-123456"
 
 
-def test_uae_sif_from_the_company(db):
-    ent = entity(db, "uae", wps_employer_id="1234567890123")
+def test_uae_wps_sif_and_the_banks_layout_from_a_batch(db):
+    ent = entity(db, "uae", wps_employer_id="1234567890123", wps_bank_routing_code="302620122")
     emp = person(db)
     month(db, emp)
     db.add(EmployeeStatutory(employee_id=emp.id, wps_person_id="12345678901234", iban=AE_IBAN,
@@ -179,12 +194,36 @@ def test_uae_sif_from_the_company(db):
     db.commit()
     pay(db, emp).status = "final"
     db.commit()
-    gulf_bank_files.save_settings(db, ent, {"layout_id": layout(db, "enbd_sif").id})
-    name, data, _, left = gulf_bank_files.build(db, ent, 2026, 10, now=datetime(2026, 11, 2, 9, 30))
-    assert name == "1234567890123261102093000.SIF" and left == []
+    maker, checker, approve = pay_hr(db)
+    assert gulf_bank_files.settings_of(db, ent)["file_format"] == "sif"               # UAE: the WPS SIF
+    b = payouts.prepare(db, maker, {"source": "month", "year": 2026, "month": 10, "entity_id": ent.id})
+    approve(b)
+    data, name, _ = payouts.bank_file(db, maker, b)
+    assert name == "1234567890123261110120000.SIF"                                   # made at 12:00 Dubai, 10 Nov
+    lines = data.decode().strip().split("\n")
+    assert lines[0].startswith(f"EDR,12345678901234,987654321,{AE_IBAN},2026-10-01,2026-10-31,")
+    assert lines[-1].startswith("SCR,1234567890123,302620122,2026-11-10,1200,102026,1,") and ",AED," in lines[-1]
+    gulf_bank_files.save_settings(db, ent, {"layout_id": layout(db, "enbd_sif").id, "file_format": "layout"})
+    with pytest.raises(HTTPException):
+        gulf_bank_files.save_settings(db, ent, {"file_format": "list"})               # not a UAE format
+    payouts.cancel(db, maker, b)
+    b2 = payouts.prepare(db, maker, {"source": "month", "year": 2026, "month": 10, "entity_id": ent.id})
+    from app.services import mfa
+    from test_payouts import with_2step
+    third = make_employee(db, "Third", role="admin")                                # a 2-step code is used once
+    payouts.approve(db, third, b2, mfa.totp(with_2step(db, third)), "app")
+    data, name, _ = payouts.bank_file(db, maker, b2)
+    assert name == "1234567890123261110120000.SIF"
     lines = data.decode().rstrip("\r\n").split("\r\n")
     assert lines[0].startswith(f"EDR,12345678901234,987654321,{AE_IBAN},2026-10-01,2026-10-31,")
-    assert lines[-1].startswith("SCR,1234567890123,302620122,2026-11-02,0930,102026,1,") and ",AED," in lines[-1]
+    payouts.mark_sent(db, maker, b2)                                                # the bank's answer by WPS ID
+    assert payouts.response_spec_of(db, b2)["match"] == "national_id"
+    r = payouts.upload_response(db, maker, b2, "wps.csv",
+                                b"Reference,Status,UTR\n12345678901234,Paid,WPS1\n99999999999999,Paid,X\n")
+    assert (b2.lines[0].status, b2.lines[0].utr) == ("paid", "WPS1") and r.unmatched[0]["ref"] == "••••9999"
+    rec = payouts.reconciliation(db, 2026, 10)
+    aed = next(c for c in rec["currencies"] if c["currency"] == "AED")
+    assert aed["paid"]["count"] == 1 and rec["computed"]["count"] == 0 and b2.id in {x["id"] for x in rec["batches"]}
 
 
 def test_india_account_refuses_a_gulf_layout(db):

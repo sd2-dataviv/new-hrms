@@ -200,7 +200,7 @@ def test_paid_in_a_file_batch_and_recovered_in_payroll(db):
     with pytest.raises(HTTPException):                                        # in a live batch
         svc.reject(db, checker, a, "No longer")
     approve_batch(db, checker, secret, b)
-    data, _ = payouts.bank_file(db, maker, b)
+    data, _, _ = payouts.bank_file(db, maker, b)
     assert b"50100000001" in data
     payouts.mark_sent(db, maker, b)
     payouts.mark_paid(db, maker, b, None)

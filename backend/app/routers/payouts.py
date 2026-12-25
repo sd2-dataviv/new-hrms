@@ -11,11 +11,14 @@ RazorpayX's webhook (public; its signature is the check).
   GET  /payouts/accounts?entity_id=       PUT /payouts/accounts {entity_id, ...}, POST /payouts/accounts/test
   GET  /payouts/reconciliation?year&month&entity_id
   POST /payouts/razorpayx/webhook         (RazorpayX; X-Razorpay-Signature)
+Phase 7: PUT /payouts/batches/{id} {pay_date, note} (a draft, by who prepared it); the file's SHA-256 in
+X-File-SHA256; POST /payouts/batches/{id}/response (the bank's response file) | rejected {reason};
+GET /payouts/batches/{id}/responses.
 """
 from datetime import date
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -27,6 +30,7 @@ from app.models.payout import BankFileLayout, PayoutBatch, PayoutLine
 from app.services import bank_files, payouts as svc
 
 router = APIRouter(prefix="/payouts", tags=["Paying salaries"])
+MAX_RESPONSE = 2 * 1024 * 1024
 
 
 class BatchIn(BaseModel):
@@ -44,6 +48,16 @@ class BatchIn(BaseModel):
     trips: bool = True                                      # 28 N: travel advances too
     mode: str = Field("file", max_length=10)
     note: Optional[str] = Field(None, max_length=300)
+    pay_date: Optional[date] = None                         # Phase 7: the file's value date
+
+
+class BatchEdit(BaseModel):
+    pay_date: Optional[date] = None
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(..., max_length=300)
 
 
 class ApproveIn(BaseModel):
@@ -87,6 +101,7 @@ class LayoutIn(BaseModel):
     codes: Optional[dict[str, Any]] = None
     note: Optional[str] = Field(None, max_length=300)
     is_active: Optional[bool] = None
+    response: Optional[dict[str, Any]] = None               # Phase 7: the bank's response file columns
 
 
 def _batch(db: Session, bid: int) -> PayoutBatch:
@@ -124,6 +139,13 @@ def one(bid: int, db: Session = Depends(get_db), current_user: Employee = Depend
     return svc.batch_view(db, _batch(db, bid), current_user)
 
 
+@router.put("/batches/{bid}")
+def edit(bid: int, payload: BatchEdit, request: Request, db: Session = Depends(get_db),
+         current_user: Employee = Depends(require_pay_hr)):
+    b = svc.update_batch(db, current_user, _batch(db, bid), payload.model_dump(exclude_unset=True), request)
+    return svc.batch_view(db, b, current_user)
+
+
 @router.post("/batches/{bid}/send-code")
 def send_code(bid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
     _batch(db, bid)
@@ -144,10 +166,35 @@ def cancel(bid: int, request: Request, db: Session = Depends(get_db), current_us
 
 @router.get("/batches/{bid}/file")
 def file(bid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
-    data, name = svc.bank_file(db, current_user, _batch(db, bid), request)
+    data, name, sha = svc.bank_file(db, current_user, _batch(db, bid), request)
     media = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if name.endswith(".xlsx")
              else "text/csv" if name.endswith(".csv") else "text/plain")
-    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                     "X-File-SHA256": sha})
+
+
+@router.post("/batches/{bid}/response")
+async def response(bid: int, request: Request, file: UploadFile = File(...), db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_pay_hr)):
+    data = await file.read(MAX_RESPONSE + 1)
+    if not data:
+        raise HTTPException(400, "The file is empty")
+    if len(data) > MAX_RESPONSE:
+        raise HTTPException(413, "The file is larger than 2 MB")
+    b = _batch(db, bid)
+    r = svc.upload_response(db, current_user, b, file.filename or "", data, request)
+    return {"response": svc.response_view(db, r), "batch": svc.batch_view(db, b, current_user)}
+
+
+@router.get("/batches/{bid}/responses")
+def responses(bid: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+    return [svc.response_view(db, r) for r in _batch(db, bid).responses]
+
+
+@router.post("/batches/{bid}/rejected")
+def rejected(bid: int, payload: RejectIn, request: Request, db: Session = Depends(get_db),
+             current_user: Employee = Depends(require_pay_hr)):
+    return svc.batch_view(db, svc.reject(db, current_user, _batch(db, bid), payload.reason, request), current_user)
 
 
 @router.post("/batches/{bid}/sent")
@@ -188,7 +235,7 @@ def layouts(db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)
 @router.post("/layouts", status_code=201)
 def new_layout(payload: LayoutIn, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
     clean = bank_files.clean_layout(payload.model_dump())
-    layout = BankFileLayout(**clean, is_active=True)
+    layout = BankFileLayout(**clean, is_active=True, response=bank_files.clean_response(payload.response))
     db.add(layout)
     db.commit()
     return bank_files.layout_view(layout)
@@ -200,20 +247,23 @@ def edit_layout(lid: int, payload: LayoutIn, db: Session = Depends(get_db), _: E
     if layout is None:
         raise HTTPException(404, "Layout not found")
     data = payload.model_dump(exclude_unset=True)
-    if set(data) - {"is_active"}:
+    if set(data) - {"is_active", "response"}:
         if layout.preset:
             raise HTTPException(409, "A preset can't be changed: copy it (New layout) and change the copy")
         for k, v in bank_files.clean_layout({**bank_files.layout_view(layout), **data}).items():
             setattr(layout, k, v)
     if "is_active" in data:
         layout.is_active = bool(data["is_active"])
+    if "response" in data:                                   # a preset's response columns are the client's bank's
+        layout.response = bank_files.clean_response(data["response"])
     db.commit()
     return bank_files.layout_view(layout)
 
 
 @router.get("/accounts")
-def account(entity_id: Optional[int] = None, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    return svc.account_view(svc.account_for(db, entity_id), entity_id)
+def account(entity_id: Optional[int] = None, db: Session = Depends(get_db),
+            current_user: Employee = Depends(require_pay_hr)):
+    return svc.account_view(svc.account_for(db, entity_id), entity_id, db, current_user)
 
 
 @router.put("/accounts")
