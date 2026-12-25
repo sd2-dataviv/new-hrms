@@ -12,6 +12,8 @@ Phase 13: exits.
   end_access(db, case, by)             end of the last day: login off, tokens revoked, face removed,
                                        punches refused, alumni access for 12 months
   run_due(db)                          the scheduler: access off for exits whose last day has passed
+  release / end_access_now             69: a confidential exit told to the person; access off at once with
+                                       tasks for IT, Security and Finance (more in exit_playbooks)
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.models.app_setting import AppSetting
 from app.models.employee import Employee
-from app.models.exit import KINDS, OPEN, REASONS, SETTLEMENT_REASON, ExitCase
+from app.models.exit import CONFIDENTIAL_KINDS, KINDS, OPEN, REASONS, SETTLEMENT_REASON, ExitCase
 from app.services import org_scope
 
 log = logging.getLogger(__name__)
@@ -35,6 +37,10 @@ NOTICE_DEFAULTS = {"IN": 30, "AE": 30, "SA": 60, "QA": 30, "KW": 90, "OM": 30, "
 ALUMNI_DAYS = 365
 INTERVIEW_RATINGS = ("manager", "pay", "growth", "workload", "culture")
 EXIT_TEMPLATE_FLAG = "journey_exit_template_seeded"
+ABANDON_DAYS = 3                                    # 69: an alert after more than this many absent working days
+RETIREMENT_AGE = 60                                 # 69: a company may set its own (0: none)
+COVER_MONTHS = {"redundancy": 3, "retirement": 6}   # 69: health cover after the last day, by kind
+BEFORE_RELEASE = ("security", "it")                 # 69: a confidential exit's steps before the person is told
 
 
 def _err(field: str, msg: str):
@@ -50,7 +56,23 @@ def settings_of(db: Session) -> dict:
     except ValueError:
         saved = {}
     return {"notice_days": {**NOTICE_DEFAULTS, **(saved.get("notice_days") or {})},
-            "alumni_days": int(saved.get("alumni_days") or ALUMNI_DAYS)}
+            "alumni_days": int(saved.get("alumni_days") or ALUMNI_DAYS),
+            "abandon_days": int(saved.get("abandon_days", ABANDON_DAYS)),
+            "retirement_age": int(saved.get("retirement_age", RETIREMENT_AGE)),
+            "retirement_ages": {str(k): int(v) for k, v in (saved.get("retirement_ages") or {}).items()},
+            "cover_months": {**COVER_MONTHS, **(saved.get("cover_months") or {})}}
+
+
+def _age_ok(v) -> bool:
+    return not isinstance(v, bool) and isinstance(v, int) and (v == 0 or 45 <= v <= 80)
+
+
+def retirement_age_for(db: Session, emp: Employee) -> int:
+    """69: the company's retirement age, else the default; 0: none."""
+    s = settings_of(db)
+    ent = org_scope.entity_of(db, emp)
+    own = s["retirement_ages"].get(str(ent.id)) if ent else None
+    return s["retirement_age"] if own is None else own
 
 
 LAST_DAY_SLACK = 180          # a resignation's last day: at most this long after the notice ends
@@ -72,6 +94,36 @@ def save_settings(db: Session, changes: dict) -> dict:
             errs.append({"loc": ["body", "alumni_days"], "msg": "0 to 1095 days", "type": "value_error"})
         else:
             cur["alumni_days"] = v
+    if changes.get("abandon_days") is not None:              # 69
+        v = changes["abandon_days"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 30:
+            errs.append({"loc": ["body", "abandon_days"], "msg": "0 (off) to 30 working days", "type": "value_error"})
+        else:
+            cur["abandon_days"] = v
+    if changes.get("retirement_age") is not None:
+        if not _age_ok(changes["retirement_age"]):
+            errs.append({"loc": ["body", "retirement_age"], "msg": "0 (none) or 45 to 80", "type": "value_error"})
+        else:
+            cur["retirement_age"] = changes["retirement_age"]
+    if changes.get("retirement_ages") is not None:
+        from app.models.org import LegalEntity
+        known = {str(i) for (i,) in db.query(LegalEntity.id)}
+        for k, v in changes["retirement_ages"].items():
+            if str(k) not in known:
+                errs.append({"loc": ["body", "retirement_ages", k], "msg": "Not a known company", "type": "value_error"})
+            elif v is None:
+                cur["retirement_ages"].pop(str(k), None)
+            elif not _age_ok(v):
+                errs.append({"loc": ["body", "retirement_ages", k], "msg": "0 (none) or 45 to 80", "type": "value_error"})
+            else:
+                cur["retirement_ages"][str(k)] = v
+    for k, v in (changes.get("cover_months") or {}).items():
+        if k not in KINDS:
+            errs.append({"loc": ["body", "cover_months", k], "msg": "Not a kind of exit", "type": "value_error"})
+        elif isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 24:
+            errs.append({"loc": ["body", "cover_months", k], "msg": "0 to 24 months", "type": "value_error"})
+        else:
+            cur["cover_months"][k] = v
     if errs:                                                # refused, never changed in silence
         raise HTTPException(422, errs)
     row = db.get(AppSetting, SETTINGS_KEY)
@@ -118,11 +170,27 @@ def _hr(db: Session, emp: Employee | None = None) -> list[Employee]:
     return [h for h in rows if h.id in ids]
 
 
-def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None) -> None:
+def _tell(db: Session, ids, title: str, message: str, link: str, by: int | None = None,
+          event: str | None = "exit_update") -> None:
+    """69: pushed as a neutral "Exit update" (event None: as an approval waiting)."""
     from app.services.notification_service import notify
     for pid in {i for i in ids if i}:
-        notify(db, pid, title=title, message=message, category="approval", link=link, created_by=by, commit=False)
+        notify(db, pid, title=title, message=message, category="approval", link=link, created_by=by, commit=False,
+               event=event)
     db.commit()
+
+
+def hidden_journey_ids(db: Session) -> set[int]:
+    """69: the journeys of confidential exits not released yet."""
+    return {j for (j,) in db.query(ExitCase.journey_id).filter(
+        ExitCase.confidential == True, ExitCase.released_at.is_(None), ExitCase.journey_id.isnot(None),  # noqa: E712
+        ExitCase.status.in_(OPEN))}
+
+
+def shown(query):
+    """69: a query of exits without the confidential ones not released yet (for anyone but HR)."""
+    from sqlalchemy import or_
+    return query.filter(or_(ExitCase.confidential == False, ExitCase.released_at.isnot(None)))  # noqa: E712
 
 
 def _emit(db: Session, event: str, case: ExitCase, **extra) -> None:
@@ -168,7 +236,7 @@ def resign(db: Session, emp: Employee, reason_code: str | None, reason: str | No
     _emit(db, "resignation.submitted", case)
     who = [emp.reporting_manager_id] if emp.reporting_manager_id else []
     _tell(db, who + [h.id for h in _hr(db, emp)], "Resignation", f"{emp.name} resigned; wants {case.requested_last_day:%d %b %Y} "
-          f"as the last day (notice: {days} days, earliest {earliest:%d %b %Y}).", f"/exits/{case.id}", emp.id)
+          f"as the last day (notice: {days} days, earliest {earliest:%d %b %Y}).", f"/exits/{case.id}", emp.id, event=None)
     return case
 
 
@@ -275,21 +343,42 @@ def approve(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall
     case.status, case.hr_by, case.hr_at, case.hr_note = "approved", hr.id, datetime.utcnow(), (note or "").strip()[:500] or None
     _set_leaving(db, case, hr)
     db.commit()
-    _emit(db, "resignation.approved" if case.kind == "resignation" else "exit.started", case)
-    _tell(db, [case.employee_id, case.manager_id], "Exit approved",
-          f"Last working day: {last_day:%d %b %Y}." + (f" Notice short by {days} day(s): {case.shortfall}." if days else ""),
-          f"/exits/{case.id}", hr.id)
-    from app.services import messaging
-    messaging.notify_employee(db, case.employee, "hr_message",
-                              message=f"your last working day is {last_day:%d %b %Y}. HR will share the next steps.")
+    if case.hidden:                                    # 69: only HR knows until it is released
+        _tell(db, [h.id for h in _hr(db, case.employee) if h.id != hr.id], "Confidential exit",
+              f"{case.employee.name}: a confidential exit was recorded. Security and IT steps have started; "
+              "the person and their manager are told when HR releases it.", f"/exits/{case.id}", hr.id)
+        return case
+    _announce(db, case, hr)
+    if case.kind == "resignation":                     # 69: what to hand back, what they will get
+        from app.services import exit_playbooks
+        exit_playbooks.acknowledgement_letter(db, case, hr)
     return case
 
 
+def _announce(db: Session, case: ExitCase, by: Employee | None) -> None:
+    """The person and their manager are told, and the outside systems; never a person who has died."""
+    _emit(db, "resignation.approved" if case.kind == "resignation" else "exit.started", case)
+    emp, last_day, days = case.employee, case.last_day, case.shortfall_days
+    by_id = by.id if by else None
+    if case.kind == "death":
+        _tell(db, [case.manager_id] + [h.id for h in _hr(db, emp) if h.id != by_id], "Exit recorded",
+              f"{emp.name}: HR has recorded their death in service.", f"/exits/{case.id}", by_id)
+        return
+    _tell(db, [case.employee_id, case.manager_id], "Exit approved",
+          f"Last working day: {last_day:%d %b %Y}." + (f" Notice short by {days} day(s): {case.shortfall}." if days else ""),
+          f"/exits/{case.id}", by_id)
+    from app.services import messaging
+    messaging.notify_employee(db, emp, "hr_message",
+                              message=f"your last working day is {last_day:%d %b %Y}. HR will share the next steps.")
+
+
 def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
-    """The person is on notice; the exit journey (clearance) runs to the last day."""
+    """The person is on notice; the exit journey (clearance) runs to the last day. 69: a confidential exit
+    changes nothing on the profile and starts only the Security and IT steps until it is released."""
     emp = case.employee
-    emp.employment_status = "notice"
-    emp.last_working_day = case.last_day
+    if not case.hidden:
+        emp.employment_status = "notice"
+        emp.last_working_day = case.last_day
     from app.models.journey import Journey
     from app.services import journeys
     seed_exit_template(db)
@@ -300,33 +389,125 @@ def _set_leaving(db: Session, case: ExitCase, by: Employee | None) -> None:
     if db.query(Journey.id).filter(Journey.employee_id == emp.id, Journey.kind == "exit", Journey.status == "active").first():
         return
     try:
-        j = journeys.start(db, "exit", emp, case.last_day, created_by=by.id if by else None, commit=False)
+        j = journeys.start(db, "exit", emp, case.last_day, created_by=by.id if by else None, commit=False,
+                           exit_kind=case.kind, keep=(lambda s: s.owner in BEFORE_RELEASE) if case.hidden else None)
         db.flush()
         case.journey_id = j.id
     except HTTPException as e:                                 # no exit template fits: HR adds one
         log.warning("exit %s: no journey: %s", case.id, e.detail)
 
 
+def kin(raw) -> dict | None:
+    """69: next of kin as saved: name, relation, phone, email, address; None when it says nothing."""
+    if not isinstance(raw, dict):
+        return None
+    lim = {"name": 120, "relation": 60, "phone": 30, "email": 120, "address": 300}
+    out = {k: str(raw.get(k) or "").strip()[:n] for k, n in lim.items()}
+    out = {k: v for k, v in out.items() if v}
+    return out if (out.get("name") or out.get("phone")) else None
+
+
 def start_by_hr(db: Session, hr: Employee, emp: Employee, kind: str, reason: str | None, last_day: date,
-                note: str | None = None, reports_to_id: int | None = None) -> ExitCase:
+                note: str | None = None, reports_to_id: int | None = None, *, confidential: bool = False,
+                notice_pay_days: int = 0, next_of_kin: dict | None = None) -> ExitCase:
     if kind not in KINDS or kind == "resignation":
-        raise _err("kind", "Termination, end of contract, absconding, retirement, death, not confirmed or other")
+        raise _err("kind", "Termination, redundancy, end of contract, absconding, retirement, death, not confirmed or other")
+    if confidential and kind not in CONFIDENTIAL_KINDS:
+        raise _err("confidential", "Only a termination, a redundancy or not confirmed after probation stays confidential")
     if emp.id == hr.id:
         raise HTTPException(403, "Another HR person starts your own exit")
     if not emp.is_active:
         raise HTTPException(409, f"{emp.name} has already left")
     if open_case(db, emp.id):
         raise HTTPException(409, f"{emp.name} already has an exit in progress")
+    family = kin(next_of_kin) or (kin(emp.emergency_contact) if kind in ("death", "absconding") else None)
     case = ExitCase(employee_id=emp.id, kind=kind, started_by="hr", reason=(reason or "").strip()[:2000] or None,
                     status="requested", notice_days=notice_for(db, emp), manager_id=emp.reporting_manager_id,
-                    created_by=hr.id)
+                    created_by=hr.id, confidential=bool(confidential), notice_pay_days=int(notice_pay_days or 0),
+                    next_of_kin=family)
     db.add(case)
     try:
         db.flush()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, f"{emp.name} already has an exit in progress")
-    return approve(db, case, hr, last_day, "none", note, reports_to_id)
+    case = approve(db, case, hr, last_day, "none", note, reports_to_id)
+    if kind == "death":                                    # 69: a notice for HR to finish and publish
+        from app.services import exit_playbooks
+        exit_playbooks.death_notice(db, case, hr)
+    return case
+
+
+def release(db: Session, case: ExitCase, hr: Employee) -> ExitCase:
+    """69: a confidential exit told: the profile shows the notice, the rest of the steps start, leave after the
+    last day ends, the person and their manager are told."""
+    from app.core.errors import AppError
+    from app.services import journeys
+    if not case.confidential:
+        raise AppError(409, "This exit is not confidential", code="exit_not_confidential")
+    if case.released_at is not None:
+        raise AppError(409, "This exit was already released", code="exit_not_confidential")
+    if case.status != "approved":
+        raise HTTPException(409, f"This exit is {case.status}")
+    if case.employee_id == hr.id:
+        raise HTTPException(403, "Another HR person releases your own exit")
+    case.released_at, case.released_by = datetime.utcnow(), hr.id
+    _set_leaving(db, case, hr)
+    if case.journey is not None and case.journey.status == "active":
+        journeys.add_steps(db, case.journey, exit_kind=case.kind)
+    if case.last_day:
+        close_open_requests(db, case.employee, case.last_day, hr.id, "Cancelled at exit (after the last working day)")
+    db.commit()
+    _announce(db, case, hr)
+    if case.settlement_id and not (case.letters or {}).get("final"):     # an F&F approved while it was hidden
+        from app.models.compliance import FinalSettlement
+        from app.services import exit_playbooks
+        s = db.get(FinalSettlement, case.settlement_id)
+        if s is not None and s.status == "approved":
+            exit_playbooks.final_letter(db, s, hr)
+    return case
+
+
+URGENT_TASKS = (("it", "Urgent exit: check every account and device is switched off"),
+                ("security", "Urgent exit: block the badge and gate; collect the ID card"),
+                ("finance", "Urgent exit: stop pending payments, advances and company cards"))
+
+
+def end_access_now(db: Session, case: ExitCase, hr: Employee) -> ExitCase:
+    """69: End Access Now: login (alumni too), sessions and face off at once; IT, Security and Finance each get a
+    task today. A confidential exit is released first (the person will notice). A second press changes nothing."""
+    from app.models.journey import Journey, JourneyTask
+    from app.services import journeys
+    from app.services.notification_service import notify
+    if case.access_off_at:
+        return case
+    if case.status != "approved":
+        raise HTTPException(409, "Only an approved exit can end access")
+    emp = case.employee
+    today = today_for(db, emp)
+    if case.last_day is None or case.last_day > today:
+        case.last_day = today
+    if case.hidden:
+        release(db, case, hr)
+    j = case.journey if case.journey is not None and case.journey.status == "active" else None
+    if j is None:
+        j = Journey(kind="exit", template_id=None, template_name="Urgent exit", employee_id=emp.id,
+                    anchor_date=case.last_day, created_by=hr.id)
+        db.add(j)
+        db.flush()
+        case.journey_id = j.id
+    for owner, title in URGENT_TASKS:
+        who = journeys.resolve(db, owner, emp, j)
+        j.tasks.append(JourneyTask(step_id=None, sort=0, title=title, owner=owner, type="checklist", required=True,
+                                   help="End Access Now was pressed: do it today.", config={}, offset_days=0,
+                                   due_date=date.today(), assignee_id=who))
+        for pid in ([who] if who else [h.id for h in _hr(db, emp)]):
+            notify(db, pid, title="Urgent exit", message=f"{emp.name}: {title.split(': ', 1)[1]}", category="task",
+                   link="/journeys?tab=tasks", created_by=hr.id, commit=False, event="exit_update")
+    end_access(db, case, hr)
+    case.alumni_until = None                                   # no alumni sign-in after an urgent exit either
+    db.commit()
+    return case
 
 
 def change_last_day(db: Session, case: ExitCase, hr: Employee, last_day: date, shortfall: str | None) -> ExitCase:
@@ -356,6 +537,7 @@ def suggestions(db: Session) -> list[dict]:
 
 # ─────────────────────────────────────────────────────────────── clearance and charges
 
+PERSONAL_KINDS = [k for k in KINDS if k not in ("death", "absconding")]     # 69: steps that need the person
 EXIT_STEPS = [
     {"title": "Close system accounts, collect laptop / assets", "owner": "it", "offset_days": 0, "type": "checklist",
      "required": True, "help": "Record a charge if something is not returned.", "config": {}},
@@ -369,9 +551,10 @@ EXIT_STEPS = [
     {"title": "Loans and advances checked", "owner": "finance", "offset_days": -2, "type": "checklist", "required": True,
      "help": "Open loan balances are recovered in F&F automatically.", "config": {}},
     {"title": "Handover done", "owner": "manager", "offset_days": -1, "type": "checklist", "required": True,
-     "help": None, "config": {}},
+     "help": None, "config": {"exit_kinds": PERSONAL_KINDS}},
     {"title": "Exit interview offered", "owner": "hr", "offset_days": -3, "type": "checklist", "required": False,
-     "help": "The employee fills it in on their exit page (optional; may be anonymous).", "config": {}},
+     "help": "The employee fills it in on their exit page (optional; may be anonymous).",
+     "config": {"exit_kinds": PERSONAL_KINDS}},
 ]
 # 37 B4: also added to existing exit templates by migration d9f1b3c5e7a2
 EXIT_STEPS_37 = [
@@ -381,7 +564,29 @@ EXIT_STEPS_37 = [
     {"title": "Close open leave requests", "owner": "hr", "offset_days": -1, "type": "checklist", "required": False,
      "help": "Leave after the last day is cancelled automatically when access ends.", "config": {}},
 ]
-EXIT_STEPS += EXIT_STEPS_37
+# 69: steps for some kinds only (also added to existing exit templates by migration f3a5c7e9b1d4)
+EXIT_STEPS_69 = [
+    {"title": "Security: switch off the badge, gate and building access", "owner": "security", "offset_days": 0,
+     "type": "checklist", "required": True, "help": "Before the person is told, for a confidential exit.",
+     "config": {"exit_kinds": ["termination", "not_confirmed", "redundancy", "absconding"]}},
+    {"title": "Notice to the labour office", "owner": "hr", "offset_days": -7, "type": "checklist", "required": True,
+     "help": "Where the law asks for it (India: retrenchment notice to the government).",
+     "config": {"exit_kinds": ["redundancy"]}},
+    {"title": "Redundancy letter handed over", "owner": "hr", "offset_days": -7, "type": "checklist", "required": True,
+     "help": "Notice pay and redundancy pay are in the F&F.", "config": {"exit_kinds": ["redundancy"]}},
+    {"title": "Contact the next of kin", "owner": "hr", "offset_days": 0, "type": "checklist", "required": True,
+     "help": "Their details are on the exit page.", "config": {"exit_kinds": ["death"]}},
+    {"title": "Welfare and funeral support request", "owner": "hr", "offset_days": 0, "type": "checklist",
+     "required": False, "help": "The company's welfare or funeral help, if any.", "config": {"exit_kinds": ["death"]}},
+    {"title": "Documents and payments to the next of kin", "owner": "hr", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "The F&F is paid to the next of kin.", "config": {"exit_kinds": ["death"]}},
+    {"title": "Documents posted to the last known address", "owner": "hr", "offset_days": 0, "type": "checklist",
+     "required": True, "help": "Record the date and address on the exit page (Documents Posted).",
+     "config": {"exit_kinds": ["absconding"]}},
+    {"title": "Pension and insurer exit notice", "owner": "hr", "offset_days": -7, "type": "checklist",
+     "required": False, "help": "Tell the pension fund and the insurer.", "config": {"exit_kinds": ["retirement"]}},
+]
+EXIT_STEPS += EXIT_STEPS_37 + EXIT_STEPS_69
 
 
 # 48 B6: for office sites; a factory keeps the one above (PPE, locker, gate)
@@ -401,10 +606,11 @@ OFFICE_EXIT_STEPS = [
     {"title": "Loans, advances and expenses checked", "owner": "finance", "offset_days": -2, "type": "checklist",
      "required": True, "help": "Open loan balances are recovered in F&F automatically.", "config": {}},
     {"title": "Handover done (documents, repositories, passwords in the vault)", "owner": "manager", "offset_days": -1,
-     "type": "checklist", "required": True, "help": None, "config": {}},
+     "type": "checklist", "required": True, "help": None, "config": {"exit_kinds": PERSONAL_KINDS}},
     {"title": "Exit interview offered", "owner": "hr", "offset_days": -3, "type": "checklist", "required": False,
-     "help": "The employee fills it in on their exit page (optional; may be anonymous).", "config": {}},
-] + EXIT_STEPS_37
+     "help": "The employee fills it in on their exit page (optional; may be anonymous).",
+     "config": {"exit_kinds": PERSONAL_KINDS}},
+] + EXIT_STEPS_37 + EXIT_STEPS_69
 OFFICE_EXIT = "Exit clearance (office / IT)"
 OFFICE_EXIT_FLAG = "journeys.exit_office"
 
@@ -549,13 +755,15 @@ def make_settlement(db: Session, case: ExitCase, hr: Employee, override: str | N
     payload = SettlementIn(employee_id=emp.id, last_working_day=case.last_day,
                            reason=SETTLEMENT_REASON.get(case.kind, "other"),
                            notice_shortfall_days=case.shortfall_days if case.shortfall == "recovered" else 0,
+                           notice_pay_days=case.notice_pay_days or 0,
                            extra_items=[ExtraItem(label=f"Clearance: {x['label']}"[:120], amount=-abs(x["amount"]))
                                         for x in c["charges"] if x["amount"]],
                            notes=f"From exit #{case.id}" + (f" (clearance open: {override.strip()[:200]})" if c["open"] else ""))
     items, warnings, currency = _settlement(db, emp, payload)
     s = FinalSettlement(employee_id=emp.id, last_working_day=case.last_day, reason=payload.reason, items=items,
                         total=round(sum(float(i["amount"]) for i in items), 2), currency=currency, status="draft",
-                        notes=payload.notes, created_by=hr.id)
+                        notes=payload.notes, created_by=hr.id,
+                        payee=case.next_of_kin if case.kind == "death" else None)   # 69: paid to the next of kin
     db.add(s)
     db.flush()
     case.settlement_id = s.id
@@ -564,49 +772,61 @@ def make_settlement(db: Session, case: ExitCase, hr: Employee, override: str | N
     return {"settlement_id": s.id, "total": s.total, "currency": currency, "items": items, "warnings": warnings}
 
 
-def make_letters(db: Session, case: ExitCase, hr: Employee) -> dict:
-    """Relieving + experience letters, published to the person's documents."""
-    from app.core.config import settings
-    from app.models.document import Document
-    from app.routers.documents import DOCS_DIR
-    from app.services import document_service, org_scope, signature_service
-    if case.status not in ("approved", "completed") or not case.last_day:
-        raise HTTPException(409, "HR approves the exit (and its last day) first")
-    if case.kind in ("death",):
-        raise HTTPException(409, "No relieving or experience letter for this kind of exit")
+def letter_context(db: Session, case: ExitCase) -> dict:
+    """What an exit letter template reads: the company, the person, their manager, the dates."""
     emp = case.employee
     ent = org_scope.entity_of(db, emp)
     m = db.get(Employee, emp.reporting_manager_id) if emp.reporting_manager_id else None
-    ctx = {"company": org_scope.letterhead(ent),
-           "employee": {"id": emp.id, "name": emp.name, "department": emp.department, "designation": emp.designation,
-                        "join_date": emp.join_date.strftime("%d %B %Y") if emp.join_date else "", "email": emp.email,
-                        "phone": emp.phone or "", "employment_type": (emp.employment_type or "").replace("_", " ").title(),
-                        "monthly_salary": emp.monthly_salary or 0, "code": emp.employee_code},
-           "manager_name": m.name if m else "HR Manager", "manager_designation": m.designation if m else "HR Department",
-           "today": datetime.utcnow().strftime("%d %B %Y"), "last_working_day": case.last_day.strftime("%d %B %Y"),
-           "note": "", "ref_no": f"EXT/{datetime.utcnow():%Y}/{emp.id:05d}", "currency": ent.currency if ent else "INR",
-           "currency_label": "Rs." if not ent or ent.currency == "INR" else ent.currency, "leave_balance": {},
-           "message": "", "subject": "", "remarks": "", "position": emp.designation, "start_date": "",
-           "new_position": "", "effective_date": "", "revised_salary": ""}
+    return {"company": org_scope.letterhead(ent),
+            "employee": {"id": emp.id, "name": emp.name, "department": emp.department, "designation": emp.designation,
+                         "join_date": emp.join_date.strftime("%d %B %Y") if emp.join_date else "", "email": emp.email,
+                         "phone": emp.phone or "", "employment_type": (emp.employment_type or "").replace("_", " ").title(),
+                         "monthly_salary": emp.monthly_salary or 0, "code": emp.employee_code},
+            "manager_name": m.name if m else "HR Manager", "manager_designation": m.designation if m else "HR Department",
+            "today": datetime.utcnow().strftime("%d %B %Y"),
+            "last_working_day": case.last_day.strftime("%d %B %Y") if case.last_day else "",
+            "note": "", "ref_no": f"EXT/{datetime.utcnow():%Y}/{emp.id:05d}", "currency": ent.currency if ent else "INR",
+            "currency_label": "Rs." if not ent or ent.currency == "INR" else ent.currency, "leave_balance": {},
+            "message": "", "subject": "", "remarks": "", "position": emp.designation, "start_date": "",
+            "new_position": "", "effective_date": "", "revised_salary": ""}
+
+
+def publish_letter(db: Session, emp: Employee, kind: str, ctx: dict, by_id: int | None):
+    """A letter rendered to PDF and published to the person's documents (older versions archived). No commit."""
+    from app.models.document import Document
+    from app.routers.documents import DOCS_DIR
+    from app.services import document_service, filestore, signature_service
+    html = document_service.render_html(kind, ctx)
+    pdf = document_service.html_to_pdf(html)
+    version = 1 + max([d.version for d in db.query(Document).filter(Document.employee_id == emp.id,
+                                                                     Document.document_type == kind)] or [0])
+    for old in db.query(Document).filter(Document.employee_id == emp.id, Document.document_type == kind,
+                                         Document.status.in_(("draft", "published"))):
+        old.status = "archived"
+    name = f"{kind}_{emp.id}_v{version}_{datetime.utcnow():%Y%m%d_%H%M%S}.pdf"
+    path = os.path.join(DOCS_DIR, name)
+    filestore.write(path, pdf, scan=False)                       # 28 O: encrypted at rest
+    doc = Document(employee_id=emp.id, document_type=kind, filename=name, file_path=path, created_by=by_id,
+                   html_content=html, status="published", published_at=datetime.utcnow(), published_by=by_id,
+                   version=version, content_hash=signature_service.content_hash(pdf))
+    db.add(doc)
+    db.flush()
+    return doc
+
+
+def make_letters(db: Session, case: ExitCase, hr: Employee) -> dict:
+    """Relieving + experience letters, published to the person's documents."""
+    if case.status not in ("approved", "completed") or not case.last_day:
+        raise HTTPException(409, "HR approves the exit (and its last day) first")
+    from app.core.errors import AppError
+    if case.kind in ("death", "absconding"):                              # 69: not for absconding either
+        raise AppError(409, "No relieving or experience letter for this kind of exit", code="letters_refused")
+    if case.hidden:                                                       # 69: their documents would show it
+        raise AppError(409, "Release the exit before making its letters", code="exit_confidential")
+    ctx = letter_context(db, case)
     out = dict(case.letters or {})
     for kind in ("relieving_letter", "experience_letter"):
-        html = document_service.render_html(kind, ctx)
-        pdf = document_service.html_to_pdf(html)
-        version = 1 + max([d.version for d in db.query(Document).filter(Document.employee_id == emp.id,
-                                                                         Document.document_type == kind)] or [0])
-        for old in db.query(Document).filter(Document.employee_id == emp.id, Document.document_type == kind,
-                                             Document.status.in_(("draft", "published"))):
-            old.status = "archived"
-        name = f"{kind}_{emp.id}_v{version}_{datetime.utcnow():%Y%m%d_%H%M%S}.pdf"
-        path = os.path.join(DOCS_DIR, name)
-        from app.services import filestore            # 28 O: encrypted at rest
-        filestore.write(path, pdf, scan=False)
-        doc = Document(employee_id=emp.id, document_type=kind, filename=name, file_path=path, created_by=hr.id,
-                       html_content=html, status="published", published_at=datetime.utcnow(), published_by=hr.id,
-                       version=version, content_hash=signature_service.content_hash(pdf))
-        db.add(doc)
-        db.flush()
-        out[kind.replace("_letter", "")] = doc.id
+        out[kind.replace("_letter", "")] = publish_letter(db, case.employee, kind, ctx, hr.id).id
     case.letters = out
     db.commit()
     return out
@@ -620,6 +840,9 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     emp = case.employee
     if case.access_off_at:
         return case
+    never_told = case.hidden                                   # 69: the last day passed before HR released it
+    if never_told:
+        case.released_at, case.released_by = datetime.utcnow(), by.id if by else None
     emp.is_active = False
     emp.employment_status = "exited"
     emp.last_working_day = case.last_day or emp.last_working_day
@@ -641,7 +864,8 @@ def end_access(db: Session, case: ExitCase, by: Employee | None) -> ExitCase:
     from app.services import webhooks
     webhooks.emit(db, "employee.deactivated", webhooks.employee_data(emp))
     _tell(db, [h.id for h in _hr(db, emp)], "Access ended", f"{emp.name}'s login and access ended (last day "
-          f"{case.last_day:%d %b %Y}).", f"/exits/{case.id}", by.id if by else None)
+          f"{case.last_day:%d %b %Y})." + (" This confidential exit was never released: tell them yourself."
+                                          if never_told else ""), f"/exits/{case.id}", by.id if by else None)
     return case
 
 
@@ -730,7 +954,12 @@ def view(db: Session, case: ExitCase, viewer: Employee) -> dict:
            "letters": case.letters or {}, "access_off_at": case.access_off_at.isoformat() if case.access_off_at else None,
            "alumni_until": case.alumni_until.isoformat() if case.alumni_until else None,
            "interview": interview_view(case, viewer),
-           "created_at": case.created_at.isoformat() if case.created_at else None}
+           "created_at": case.created_at.isoformat() if case.created_at else None,
+           "meeting": case.meeting if (hr or viewer.id == e.id) else None}
+    if hr:                                                     # 69
+        out.update(confidential=bool(case.confidential), hidden=case.hidden,
+                   released_at=case.released_at.isoformat() if case.released_at else None,
+                   next_of_kin=case.next_of_kin, notice_pay_days=case.notice_pay_days or 0)
     if viewer.id == e.id and case.settlement_id:              # their F&F statement, once approved
         from app.models.compliance import FinalSettlement
         s = db.get(FinalSettlement, case.settlement_id)
@@ -786,9 +1015,11 @@ def cancel(db: Session, case: ExitCase, hr: Employee, reason: str | None) -> Exi
     if len(reason) < 3:
         raise _err("reason", "Write why the exit is cancelled")
     emp = case.employee
+    was_hidden = case.hidden
     case.status, case.closed_note = "cancelled", reason[:300]
-    emp.last_working_day = None
-    emp.employment_status = _status_back(emp, today_for(db, emp))
+    if not was_hidden:                                       # 69: a confidential exit never changed the profile
+        emp.last_working_day = None
+        emp.employment_status = _status_back(emp, today_for(db, emp))
     j = case.journey
     if j is not None and j.status == "active":
         now = datetime.utcnow()
@@ -797,6 +1028,10 @@ def cancel(db: Session, case: ExitCase, hr: Employee, reason: str | None) -> Exi
                 t.status, t.done_at, t.done_by, t.note = "skipped", now, hr.id, "The exit was cancelled"
         j.status = "cancelled"
     db.commit()
+    if was_hidden:                                           # 69: they were never told
+        _tell(db, [h.id for h in _hr(db, emp) if h.id != hr.id], "Exit cancelled",
+              f"{emp.name}'s confidential exit was cancelled. {reason[:200]}", f"/exits/{case.id}", hr.id)
+        return case
     _tell(db, [emp.id, case.manager_id] + [h.id for h in _hr(db, emp) if h.id != hr.id], "Exit cancelled",
           f"{emp.name}'s exit was cancelled: they stay. {reason[:200]}", f"/exits/{case.id}", hr.id)
     from app.services import webhooks

@@ -10031,6 +10031,62 @@ Plan and checks: `docs/plans/2026-12-24-phase1-quick-fixes.md`.
   no reminders to the learner while it waits; the learner's text is in 10 languages; the editor shows a hint.
 - Tests: `backend/tests/test_phase1_66.py` (14), `frontend/e2e/learning_link_66.spec.js` (2).
 
+## 68. §66 phase 2: CCTV Alerts for cash and vault areas, HRMS side: as built (2026-12-24)
+
+Plan, decisions and checks: `docs/plans/2026-12-24-p0-cctv-security-monitoring.md`; ADRs `docs/adr/0001`, `0002`;
+vendor contract `docs/integrations/cctv-event-api.md`; client checklist `docs/plans/2026-12-24-p0-discovery-checklist.md`.
+- **Module `cctv` ("CCTV Alerts"), opt-in:** off for every company, 5185 included, until the root switches it on
+  (`rules.modules_on`); `modules_off` does not apply to opt-in modules.
+- **Detection stays outside:** a vendor's detector posts signed events (`/api/cctv/events`, HMAC of time + body,
+  idempotent by event id) and camera heartbeats; the HRMS keeps up to 3 encrypted snapshots with their hash and a
+  link to the clip in the client's VMS. Rules per zone (confidence, hours, approved model versions, dedupe, rate
+  limit) decide alert or not, with the reason kept.
+- **People:** HR sets zones, cameras, rules, sources and staff on CCTV Setup (`/cctv/setup`, access area `cctv`).
+  Any employee given a CCTV role per site (Operator or Supervisor) works the queue on CCTV Alerts (`/cctv`):
+  acknowledge, assign, escalate, resolve, false alarm, notes; supervisors also reopen, legal hold and export.
+  CCTV staff can sign in when `PORTAL_MODE=hr_only` and reach only the CCTV screens.
+- **Evidence custody:** each view is hash-checked, watermarked with the viewer's name and logged; a changed or
+  missing file is refused (`evidence_changed`) and audited; export is a zip with a manifest of original hashes.
+  Retention per zone purges pictures (hash kept), never on hold or open alerts.
+- **Jobs and dashboard:** escalation after 5 minutes without acknowledgement, camera offline after 10 minutes
+  (outage rows, uptime), counts by type and zone, median times to acknowledge and close, false-alarm share.
+- **Simulator:** `POST /stub/cctv/emit` on the face stub sends a signed event with a drawn picture.
+- Tests: `backend/tests/test_cctv_68.py` (17), `frontend/e2e/cctv_68.spec.js` (4). Full unit suite: no new
+  failures against `main`. axe clean on 15 CCTV screens (phone, desktop, Arabic).
+- 5205, fresh stack: Playwright 884 + 35 passed, 10 failed; integration 506 passed, 11 failed. The same tests fail
+  on `main` on a fresh stack (they need the 5195 baseline's data), so none come from this phase.
+- Next: the 5195 deploy (5195 is not on this machine); detection model after the client's discovery answers.
+
+## 69. §66 phase 3: offboarding playbooks by kind of exit: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p3-offboarding-playbooks.md`; requirement
+`docs/requirements/offboarding-playbooks.md`. All 11 acceptance criteria in one phase (owner, 2026-12-25).
+- **Kinds and steps:** new kind Redundancy. Exit steps can be limited to some kinds (`config.exit_kinds`, "Only For
+  Exit Kinds" in the template editor); new default steps for termination, redundancy, death, absconding and
+  retirement are added to existing exit templates; handover and exit interview are skipped for death and absconding.
+  New journey owner Security per site (Journeys → Owners).
+- **Confidential exits (termination, redundancy, not confirmed):** HR only until any HR person releases it. Until
+  then: no notice, WhatsApp, webhook, profile change, Inbox item, manager or employee view, journey view, shared
+  report row, personal data export row or AI answer; only the Security and IT steps run; every HR view is audited.
+  Release starts the other steps, cancels leave after the last day and tells the person and their manager. If the
+  last day passes unreleased, access still ends and HR is told to inform the person.
+- **End Access Now:** any approved exit; login (alumni sign-in too), sessions and face off at once, the last day
+  becomes today, and IT, Security and Finance each get a task; a second press changes nothing.
+- **Death:** nothing is sent to the person; the manager and HR get "death in service recorded"; next of kin from the
+  emergency contact (editable); a hidden announcement for HR to publish; the F&F is paid to the next of kin and an
+  open loan waits for HR to recover or waive it. **Absconding:** no relieving or experience letter; Documents Posted
+  records the date and address.
+- **Alerts (daily):** absent more than 3 working days in a row with no leave → HR and the manager, with the emergency
+  contact; closes by itself when the person is present again. 90 days before the retirement age (60, per company,
+  0 = none) → HR; Start opens the exit.
+- **Settlement:** Notice Pay in Lieu (days on the exit); Redundancy Pay: India 15/26 × wages × years (part over
+  6 months counts), HR may change it with a reason; Gulf: EOSB as before.
+- **Cover after exit:** health plans end 3 months after the last day for redundancy and 6 for retirement (settings).
+- **Letters and meeting:** acknowledgement letter when a resignation is approved (items to return, open loans,
+  documents to come); final payments letter when the F&F is approved; exit meeting saved, in the calendar feed and
+  e-mailed as an .ics. Exit notices push a neutral "Exit update" (10 languages) that never names the kind.
+- Tests: `backend/tests/test_offboarding_69.py`; e2e `frontend/e2e/offboarding_69.spec.js`.
+
 ## 70. §66 phase 4: recruitment manager and panel steps: as built (2026-12-25)
 
 Plan, decisions and checks: `docs/plans/2026-12-25-p4-recruitment-manager-panel.md` (owner's OK and decisions

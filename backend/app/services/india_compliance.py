@@ -573,6 +573,16 @@ def gratuity(monthly_basic: float, join: date | None, last_day: date, reason: st
     return amount, f"15/26 × {monthly_basic:,.2f} × {years} year(s) (service {service})"
 
 
+def retrenchment(monthly_basic: float, join: date | None, last_day: date) -> tuple[float, str]:
+    """69: retrenchment compensation (Industrial Disputes Act s. 25F(b)): 15 days' pay (monthly / 26 x 15) for
+    each completed year; a part year of more than 6 months counts as a year. No minimum service, no cap."""
+    if join is None:
+        return 0.0, "No date of joining recorded (Employees page)"
+    y, m, d = service_years(join, last_day)
+    years = y + (1 if (m > 6 or (m == 6 and d > 0)) else 0)
+    return round(monthly_basic * 15 / 26 * years, 2), f"15/26 × {monthly_basic:,.2f} × {years} year(s) (service {y} y {m} m)"
+
+
 def full_days(x: float) -> float:
     """Half a day or more is one full day, less is dropped (Karnataka Shops Act, s. 15)."""
     return float(int(x + 0.5 + 1e-9))

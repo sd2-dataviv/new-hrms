@@ -28,7 +28,7 @@ import { useI18n } from '../i18n'
  *   People      journeys of the people I look after; HR starts one here
  *   My tasks    what is mine to do (HR: also the shared HR queue)
  *   Templates   HR: the steps, who does them and when; who each template fits
- *   Owners      HR: who does the IT / Admin / Stores / Finance steps, per site
+ *   Owners      HR: who does the IT / Admin / Stores / Finance / Security steps, per site
  * The server checks every rule again; these screens only help people get it right first time. */
 
 const STATUS_FILTERS = ['active', 'completed', 'cancelled', 'all']
@@ -507,10 +507,12 @@ function Owners({ meta }) {
   const people = usePeople(true)
   const sites = useQuery({ queryKey: ['locations'], queryFn: () => api.get('/api/locations').then((r) => r.data) })
   const failed = [owners, people, sites].find((x) => x.isError)
+  const names = meta.roleOwners.map((o) => meta.labels.owners[o] || o)
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">
-        Who does the IT, Admin, Stores and Finance steps. Set one person for everywhere, and a different one for a site if needed.
+        Who does the {who} steps. Set one person for everywhere, and a different one for a site if needed.
         No one set: the step goes to HR's shared queue. Open tasks move to the new person when you save.
       </p>
       {owners.isLoading || people.isLoading || sites.isLoading ? <LoadingSpinner /> : failed ? (

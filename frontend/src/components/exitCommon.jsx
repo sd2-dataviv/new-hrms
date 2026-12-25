@@ -12,6 +12,7 @@ export const DEFAULT_EXIT_LABELS = {
   kinds: {
     resignation: 'Resignation', termination: 'Termination', end_of_contract: 'End of contract', absconding: 'Absconding',
     retirement: 'Retirement', death: 'Death', not_confirmed: 'Not confirmed after probation', other: 'Other',
+    redundancy: 'Redundancy',
   },
   reasons: {
     better_pay: 'Better pay elsewhere', career_growth: 'Career growth', relocation: 'Moving city', family: 'Family reasons',
@@ -23,6 +24,23 @@ export const DEFAULT_EXIT_LABELS = {
 export const RATING_KEYS = ['manager', 'pay', 'growth', 'workload', 'culture']
 export const OPEN_STATUSES = ['requested', 'acknowledged', 'approved']
 export const NOTICE_COUNTRIES = [['IN', 'India'], ['AE', 'UAE'], ['SA', 'Saudi Arabia'], ['QA', 'Qatar'], ['KW', 'Kuwait'], ['OM', 'Oman'], ['BH', 'Bahrain']]
+export const CONFIDENTIAL_KINDS = ['termination', 'not_confirmed', 'redundancy']     // 69: HR only until released
+// 69: the letters an exit publishes: [key in exit.letters, document type, HR's label]
+export const EXIT_LETTERS = [
+  ['relieving', 'relieving_letter', 'Relieving letter'], ['experience', 'experience_letter', 'Experience letter'],
+  ['acknowledgement', 'exit_acknowledgement_letter', 'Acknowledgement of resignation'],
+  ['final', 'final_settlement_letter', 'Full and final settlement letter'],
+]
+
+// 69: the exit meeting is in the person's site time (no zone), shown as written
+export function meetingWhen(at, locale) {
+  const d = new Date(String(at || '').slice(0, 16))
+  if (Number.isNaN(d.getTime())) return String(at || '')
+  return d.toLocaleString(locale, {
+    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+    ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+  })
+}
 
 export function useExitMeta(enabled = true) {
   const q = useQuery({
@@ -55,8 +73,11 @@ export const EXIT_STATUS = {
 }
 export const exitStatusLabel = (s) => EXIT_STATUS[s]?.[0] || String(s || '').replace(/_/g, ' ')
 
-export function ExitStatusBadge({ status, testid }) {
-  const [label, tone] = EXIT_STATUS[status] || [status, 'bg-slate-100 text-slate-600']
+export function ExitStatusBadge({ status, exit, testid }) {
+  let [label, tone] = EXIT_STATUS[status] || [status, 'bg-slate-100 text-slate-600']
+  // a death is recorded, not "on notice"; a confidential exit has not put them on notice yet
+  if (status === 'approved' && exit?.kind === 'death') label = 'Recorded'
+  else if (status === 'approved' && exit?.hidden) label = 'Approved'
   return <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${tone}`} data-testid={testid}>{label}</span>
 }
 

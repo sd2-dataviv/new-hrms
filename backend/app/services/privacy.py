@@ -507,14 +507,23 @@ def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str,
             pass
     add("tax_declarations", "app.models.tax", "TaxDeclaration")
     add("loans", "app.models.compliance", "EmployeeLoan")
-    add("final_settlements", "app.models.compliance", "FinalSettlement")
+    from app.models.compliance import FinalSettlement           # 69: not the F&F of an exit still confidential
+    from app.models.exit import ExitCase as _Exit
+    held = [i for (i,) in db.query(_Exit.settlement_id).execution_options(skip_scope=True).filter(
+        _Exit.employee_id == uid, _Exit.confidential == True, _Exit.released_at.is_(None),  # noqa: E712
+        _Exit.settlement_id.isnot(None))]
+    extra["final_settlements"] = _rows(db, FinalSettlement, FinalSettlement.employee_id == uid,
+                                       FinalSettlement.id.notin_(held or [0]))
     add("expense_claims", "app.models.expense", "ExpenseClaim")
     add("travel_requests", "app.models.expense", "TravelRequest")
     add("profile_change_requests", "app.models.profile_change", "ProfileChangeRequest")
     add("help_tickets", "app.models.helpdesk", "HelpTicket")
     add("goals", "app.models.goal", "Goal")
     add("job_changes", "app.models.job", "JobChange")
-    add("exit_cases", "app.models.exit", "ExitCase")
+    from app.models.exit import ExitCase                     # 69: a confidential exit once it is released
+    from sqlalchemy import or_
+    extra["exit_cases"] = _rows(db, ExitCase, ExitCase.employee_id == uid,
+                                or_(ExitCase.confidential == False, ExitCase.released_at.isnot(None)))  # noqa: E712
     add("attendance_corrections", "app.models.timesheet", "AttendanceCorrection")
     add("notifications", "app.models.notification", "Notification")
     add("field_visits", "app.models.field", "FieldVisit")            # 34 I1

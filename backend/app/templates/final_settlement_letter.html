@@ -1,0 +1,23 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}FULL AND FINAL SETTLEMENT{% endblock %}
+{% block subtitle %}Ref: {{ ref_no }}{% endblock %}
+
+{% block content %}
+  {% if payee %}
+  <p>Dear <b>{{ payee.name or "Family" }}</b>{% if payee.relation %} ({{ payee.relation }}){% endif %},</p>
+  <p>This is the full and final settlement of the late <b>{{ employee.name }}</b>, {{ employee.designation }},
+     whose last day with {{ company.name }} was <b>{{ last_working_day }}</b>. It is paid to you as the next of kin.</p>
+  {% else %}
+  <p>Dear <b>{{ employee.name }}</b>,</p>
+  <p>This is your full and final settlement with {{ company.name }}. Your last working day was
+     <b>{{ last_working_day }}</b>.</p>
+  {% endif %}
+
+  <table class="info">
+    {% for i in items %}<tr><td class="k">{{ i.label }}</td><td>{{ currency_label }} {{ i.amount }}</td></tr>{% endfor %}
+    <tr><td class="k"><b>Net amount</b></td><td><b>{{ currency_label }} {{ total }}</b></td></tr>
+  </table>
+
+  <p>Payments are shown as positive amounts and recoveries as negative amounts.</p>
+{% endblock %}

@@ -38,7 +38,7 @@ def test_the_root_fills_the_checklist_and_the_menu_follows(db, env):  # noqa: F8
     c = env["c"]
     co = company(db, "Pune Plant Pvt Ltd", default=True)
     worker = person(db, "Ravi", site(db, co, "Pune"))
-    assert plan_of(env, worker)["company_off"] == []                    # not set up: everything, as before
+    assert plan_of(env, worker)["company_off"] == ["cctv"]              # not set up: everything but opt-in (68)
     cat = c.get("/api/system/profile-catalog").json()
     assert [p["key"] for p in cat["presets"]][0] == "small_office" and len(cat["questions"]) == len(cp.KEYS)
     assert {"code": "MH", "name": "Maharashtra"} in cat["states"] and len(cat["languages"]) == 10
@@ -63,7 +63,7 @@ def test_the_root_fills_the_checklist_and_the_menu_follows(db, env):  # noqa: F8
 
     # nothing is deleted: back to All Features shows everything again
     c.put(f"/api/system/companies/{co.id}/profile", json={"profile": {"preset": "all"}})
-    assert plan_of(env, worker)["company_off"] == [] and "languages" not in plan_of(env, worker)
+    assert plan_of(env, worker)["company_off"] == ["cctv"] and "languages" not in plan_of(env, worker)  # opt-in stays off
 
 
 def test_only_the_root_and_only_a_real_company(db, env):  # noqa: F811

@@ -118,6 +118,33 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   server (Check button).
 - **§61 Employee Home cards.** "For You" on the employee's (and manager's) Home: missing check-out with a drafted
   correction, leave about to lapse, comp-off expiring, an ID expiring, a new payslip (Explain It). Not Now hides one.
+- **§67 Phase 1 fixes (branch `fix/phase1-quick-fixes`).** An offer above the vacancy's band: the HR person who made
+  it cannot sign it (409 `band_needs_other_signatory`); the signatory sees "pay above band". An applicant with no
+  phone gets e-mail; the applicant page shows "not sent" when nothing could go. A course with an outside link and no
+  quiz is not passed by opening it: HR presses Mark Completed (Learning Admin -> People).
+- **§68 CCTV Alerts (branch `feat/cctv-alerts`), new module, off for every company until switched on.**
+  - Switch on: System Console -> Companies -> the company's setup -> People Features -> CCTV Alerts.
+  - HR: Settings -> CCTV Setup (`/cctv/setup`): zones (purpose required), detection sources (the secret is shown
+    once; Rotate gives a new one), cameras, rules, CCTV Staff (Operator or Supervisor per site; never oneself).
+  - Events: there is no detector yet. Send one with the face stub: `POST http://127.0.0.1:9061/stub/cctv/emit`
+    with `source_id`, `secret`, `camera` (the camera's source ref), `type` (a rule's event type), `confidence`,
+    optional `clip_url`. The answer says `alerted`, `merged` or `not_alerted` with the reason.
+  - Staff: CCTV Alerts (`/cctv`) on a phone and desktop: acknowledge, assign, escalate, resolve, false alarm, note;
+    supervisors also reopen, legal hold, export (zip). Pictures carry the viewer's name. With `PORTAL_MODE=hr_only`
+    a CCTV operator can sign in but reaches only the CCTV pages.
+  - Known on 5215 only: the stack keeps no files between builds, so after `tester_stack.sh update` older alerts show
+    "This picture does not match the one received" (correct for a missing file). Send new events.
+- **§69 Offboarding playbooks (branch `feat/offboarding-playbooks`).**
+  - Exits → Start: kind Redundancy; Keep Confidential (termination, redundancy, not confirmed); Notice Pay in Lieu.
+  - A confidential exit: the person and their manager see nothing (Exits, My Exit, Journeys, Inbox, reports, My
+    Data export, AI) until HR presses Release; only Security and IT steps run before that. Check each place.
+  - End Access Now (any approved exit): login off at once; IT, Security and Finance tasks (set owners under
+    Journeys → Owners, Security is new).
+  - Death: no message to the person; next of kin; hidden announcement in the Feed; F&F to the next of kin, loan
+    Recover / Waive before approval. Absconding: no relieving / experience letter; Documents Posted.
+  - Exits → Alerts: absent > 3 working days with no leave, retirement in 90 days (age 60 by default; Exit Settings).
+  - Letters: acknowledgement on approving a resignation, final payments letter on approving the F&F; Exit Meeting
+    with Send Invite (.ics e-mail; in the calendar feed).
 - **§70 Phase 4: hiring manager and panel steps (branch `feat/recruit-panel`).** Details: roadmap §70.
   - Requisitions: a "new" position needs a job description; HR has Return for Changes (note).
   - Hiring Settings: advert approval (off by default), the manager's shortlist days (2), booking notice (1 h),

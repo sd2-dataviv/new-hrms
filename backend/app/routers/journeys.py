@@ -42,7 +42,7 @@ LABELS = {
               "confirmation": "Confirmation", "exit": "Exit"},
     "owners": {"hr": "HR", "it": "IT", "admin": "Admin", "stores": "Stores", "finance": "Finance",
                "manager": "Their manager", "buddy": "Their buddy", "employee": "The employee",
-               "candidate": "The candidate"},
+               "candidate": "The candidate", "security": "Security"},
     "types": {"checklist": "Tick when done", "form": "Fill a form", "upload": "Upload a file",
               "acknowledge": "Read and accept", "issue_ppe": "Issue PPE", "issue_asset": "Issue an asset",
               "letter": "A letter", "webhook": "Tell the company's IT (webhook)",
@@ -66,6 +66,8 @@ class StepIn(BaseModel):
     @model_validator(mode="after")
     def by_type(self):
         c = self.config or {}
+        from app.models.exit import KINDS as EXIT_KINDS
+        kinds = [k for k in (c.get("exit_kinds") or []) if k in EXIT_KINDS]      # 69: an exit step for some kinds
         if self.type == "issue_ppe":
             items = [i for i in (c.get("items") or []) if isinstance(i, dict) and str(i.get("item") or "").strip()]
             if not items:
@@ -106,6 +108,8 @@ class StepIn(BaseModel):
             self.config = {"document_type": c["document_type"]}
         else:
             self.config = {}
+        if kinds:
+            self.config = {**self.config, "exit_kinds": list(dict.fromkeys(kinds))}
         return self
 
 
@@ -235,7 +239,12 @@ def _task(db: Session, task_id: int) -> JourneyTask:
 
 
 def _may_see(db: Session, user: Employee, j: Journey) -> bool:
-    if user.role == "admin" or j.employee_id == user.id:
+    if user.role == "admin":
+        return True
+    from app.services import exits
+    if j.id in exits.hidden_journey_ids(db):                   # 69: a confidential exit: its task owners only
+        return any(t.assignee_id == user.id for t in j.tasks)
+    if j.employee_id == user.id:
         return True
     if j.candidate is not None and j.candidate.reporting_manager_id == user.id:
         return True
@@ -540,6 +549,10 @@ def list_journeys(kind: Optional[str] = None, status: Optional[str] = "active", 
         from app.core.dependencies import team_member_ids
         query = query.filter(or_(Journey.employee_id.in_([current_user.id, *team_member_ids(current_user, db)]),
                                  Candidate.reporting_manager_id == current_user.id))
+        from app.services import exits
+        hidden = exits.hidden_journey_ids(db)                  # 69: a confidential exit stays out of their lists
+        if hidden:
+            query = query.filter(Journey.id.notin_(hidden))
     if kind:
         query = query.filter(Journey.kind == kind)
     if status and status != "all":

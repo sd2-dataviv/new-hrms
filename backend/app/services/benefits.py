@@ -400,8 +400,18 @@ def _end(e: BenefitEnrolment) -> date:
         ends.append(e.to_date)
     lwd = _d(getattr(e.employee, "last_working_day", None)) if e.employee is not None else None
     if lwd:
-        ends.append(lwd)
+        ends.append(_cover_to(e, lwd))
     return min(ends)
+
+
+def _cover_to(e: BenefitEnrolment, lwd: date) -> date:
+    """69: a health plan runs on after the last day for some kinds of exit (Exit settings)."""
+    from sqlalchemy.orm import object_session
+    db = object_session(e)
+    if db is None or (e.plan.kind or "") != "health" or e.employee is None:
+        return lwd
+    from app.services import exit_playbooks
+    return exit_playbooks.cover_end(db, e.employee, lwd)
 
 
 def _share(e: BenefitEnrolment, start: date, end: date, who: str = "employee") -> float:
@@ -613,8 +623,9 @@ def run_daily(db: Session, today: date | None = None) -> dict:
     ended = 0
     for e in db.query(BenefitEnrolment).filter(BenefitEnrolment.status == "active"):
         lwd = _d(getattr(e.employee, "last_working_day", None)) if e.employee is not None else None
-        if lwd and lwd < today and (e.to_date is None or e.to_date > lwd):
-            e.to_date = lwd
+        end = _cover_to(e, lwd) if lwd else None
+        if lwd and lwd < today and (e.to_date is None or e.to_date > end):
+            e.to_date = end
             ended += 1
         if (e.to_date and e.to_date < today) or e.plan.valid_to < today:
             e.status = "ended"

@@ -71,6 +71,8 @@ const Helpdesk = lazy(() => import('./pages/Helpdesk'))
 const MyAssets = lazy(() => import('./pages/MyAssets'))
 const Gate = lazy(() => import('./pages/Gate'))               // Roadmap 33
 const GateDesk = lazy(() => import('./pages/GateDesk'))
+const CctvAlerts = lazy(() => import('./pages/CctvAlerts'))     // 68
+const CctvSetup = lazy(() => import('./pages/CctvSetup'))
 const Assets = lazy(() => import('./pages/Assets'))
 const AssetDetail = lazy(() => import('./pages/AssetDetail'))
 const MyDocuments = lazy(() => import('./pages/MyDocuments'))
@@ -327,6 +329,9 @@ export default function App() {
           <Route path="my-assets" element={<MyAssets />} />
           <Route path="gate" element={<Gate />} />{/* Roadmap 33 */}
           <Route path="gate/desk" element={<GateDesk />} />
+          <Route path="cctv" element={later(<CctvAlerts />)} />
+          <Route path="cctv/alerts/:id" element={later(<CctvAlerts />)} />
+          <Route path="cctv/setup" element={<ProtectedRoute adminOnly>{later(<CctvSetup />)}</ProtectedRoute>} />
           <Route path="asset-register" element={<Assets />} />
           <Route path="asset-register/:id" element={<AssetDetail />} />
           {/* Phase 14 D: the document vault. Everyone: their documents, policies to accept, HR's letters (and, for a

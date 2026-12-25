@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, DoorOpen, Loader2, Send, Undo2, AlertTriangle, CheckCircle2, MessageSquare, FileText, Wallet, Pencil, ClipboardList, Package } from 'lucide-react'
+import { ArrowLeft, DoorOpen, Loader2, Send, Undo2, AlertTriangle, CheckCircle2, MessageSquare, FileText, Wallet, Pencil, ClipboardList, Package, CalendarClock } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import { errorText, fieldErrors } from '../services/errors'
-import { FieldError, errProps, fmtDay, fmtWhen, todayIso, daysBetween } from '../components/journeyCommon'
+import { FieldError, errProps, fmtDay, fmtWhen, todayIso, daysBetween, letterLabel } from '../components/journeyCommon'
 import { FormError } from '../components/expenseCommon'
 import { Modal } from '../components/salaryCommon'
 import { checkForm, focusFirstError } from '../services/validate'
 import {
-  useExitMeta, ExitStatusBadge, ExitTimeline, SettlementStatement, OPEN_STATUSES, RATING_KEYS, shortfallText,
+  useExitMeta, ExitStatusBadge, ExitTimeline, SettlementStatement, OPEN_STATUSES, RATING_KEYS, shortfallText, EXIT_LETTERS, meetingWhen,
 } from '../components/exitCommon'
 import { useI18n, fillParts } from '../i18n'
 
@@ -387,6 +387,56 @@ function InterviewForm({ x, labels, reasons }) {
   )
 }
 
+/* ─────────────────────────────────────────────────────────────── 69: the exit meeting, the letters */
+
+function MeetingCard({ m }) {
+  const { t, locale } = useI18n()
+  return (
+    <section className="card p-4 sm:p-5 space-y-3" data-testid="myexit-meeting" aria-labelledby="my-meeting-title">
+      <div>
+        <h2 id="my-meeting-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><CalendarClock size={18} className="text-brand-600" aria-hidden="true" /> {t('myexit.meeting_title')}</h2>
+        <p className="text-sm text-slate-500 mt-0.5">{t('myexit.meeting_intro')}</p>
+      </div>
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <div className="min-w-0">
+          <dt className="text-xs text-slate-500">{t('myexit.meeting_when')}</dt>
+          <dd className="text-slate-900 break-words" data-testid="myexit-meeting-when">{meetingWhen(m.at, locale)} · {t('myexit.meeting_mins', { n: m.minutes })}</dd>
+        </div>
+        {m.place && (
+          <div className="min-w-0">
+            <dt className="text-xs text-slate-500">{t('myexit.meeting_place')}</dt>
+            <dd className="text-slate-900 break-words" data-testid="myexit-meeting-place">{m.place}</dd>
+          </div>
+        )}
+      </dl>
+      {m.note && (
+        <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm" data-testid="myexit-meeting-note">
+          <p className="text-xs text-slate-500">{t('myexit.meeting_note')}</p>
+          <p className="text-slate-800 whitespace-pre-line break-words">{m.note}</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function LettersCard({ letters }) {
+  const { t } = useI18n()
+  const ready = EXIT_LETTERS.filter(([k]) => letters?.[k])
+  if (!ready.length) return null
+  const name = (type) => { const k = `doc.letter.${type}`; const v = t(k); return v === k ? letterLabel(type) : v }
+  return (
+    <section className="card p-4 space-y-2" data-testid="my-exit-letters" aria-label={t('nav.documents')}>
+      <p className="text-sm text-slate-700 flex items-center gap-2 min-w-0">
+        <FileText size={16} className="text-brand-600 shrink-0" aria-hidden="true" />
+        <span>{fillParts(t('myexit.letters'), { link: <Link to="/documents" className="font-medium text-brand-700 underline">{t('nav.documents')}</Link> })}</span>
+      </p>
+      <ul className="list-disc ps-10 text-sm text-slate-800 space-y-0.5">
+        {ready.map(([k, type]) => <li key={k} data-testid={`my-exit-letter-${k}`}>{name(type)}</li>)}
+      </ul>
+    </section>
+  )
+}
+
 /* ─────────────────────────────────────────────────────────────── the page */
 
 export default function MyExit() {
@@ -410,13 +460,9 @@ export default function MyExit() {
       ) : open ? (
         <>
           <StatusCard x={x} labels={labels} />
+          {x.meeting?.at && <MeetingCard m={x.meeting} />}
           <InterviewForm key={x.id} x={x} labels={labels} reasons={reasons} />
-          {(x.letters?.relieving || x.letters?.experience) && (
-            <p className="text-sm text-slate-700 card p-4 flex items-center gap-2 min-w-0" data-testid="my-exit-letters">
-              <FileText size={16} className="text-brand-600 shrink-0" aria-hidden="true" />
-              <span>{fillParts(t('myexit.letters'), { link: <Link to="/documents" className="font-medium text-brand-700 underline">{t('nav.documents')}</Link> })}</span>
-            </p>
-          )}
+          <LettersCard letters={x.letters} />
           {x.settlement && (
             <section className="card p-4 sm:p-5 space-y-2" aria-labelledby="my-fnf-title">
               <h2 id="my-fnf-title" className="text-base font-semibold text-slate-900 flex items-center gap-2"><Wallet size={18} className="text-brand-600" aria-hidden="true" /> {t('myexit.fnf')}</h2>

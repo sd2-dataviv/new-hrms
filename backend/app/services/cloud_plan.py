@@ -39,7 +39,8 @@ LABELS = {"payroll": "Payroll", "hiring": "Hiring", "learning": "Learning", "gat
           "field": "Field staff", "ai": "AI"}
 STATES = ("active", "trial", "past_due", "grace", "read_only", "suspended")
 ALWAYS = ("/api/auth", "/api/cloud", "/api/billing", "/api/plan", "/api/health", "/api/system")
-CAPTURE = ("/iclock", "/api/iclock", "/api/kiosk", "/api/attendance/detected", "/api/face/checkin")
+CAPTURE = ("/iclock", "/api/iclock", "/api/kiosk", "/api/attendance/detected", "/api/face/checkin",
+           "/api/cctv/events", "/api/cctv/heartbeat")     # 68: detection never stops over billing
 READS = ("GET", "HEAD", "OPTIONS")
 
 _lock = threading.Lock()

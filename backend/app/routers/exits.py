@@ -16,9 +16,15 @@ Phase 13: exits.
   POST /exits/{id}/interview          the employee: {main_reason, ratings{...}, would_return, comments, anonymous}
   POST /exits/{id}/settlement         HR: F&F prefilled as a draft ({override} if clearance is open)
   POST /exits/{id}/letters            HR: relieving + experience letters, published
-  POST /exits/{id}/end-access         HR: access off now (otherwise at the end of the last day)
+  POST /exits/{id}/end-access         HR: access off now (otherwise at the end of the last day); {urgent: true}:
+                                      69: any approved exit, with tasks for IT, Security and Finance
+  POST /exits/{id}/release            69 HR: a confidential exit told to the person and their manager
+  PUT  /exits/{id}/next-of-kin        69 HR: {name, relation, phone, email, address}
+  PUT  /exits/{id}/documents-posted   69 HR: {posted_on, address} (absconding)
+  PUT  /exits/{id}/meeting            69 HR: {at, minutes, place, note, send}
+  GET  /exits/alerts, POST /exits/alerts/{id}/close|start   69 HR: absent with no word, retirement due
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -37,7 +43,7 @@ router = APIRouter(prefix="/exits", tags=["Exits"])
 LABELS = {
     "kinds": {"resignation": "Resignation", "termination": "Termination", "end_of_contract": "End of contract",
               "absconding": "Absconding", "retirement": "Retirement", "death": "Death",
-              "not_confirmed": "Not confirmed after probation", "other": "Other"},
+              "not_confirmed": "Not confirmed after probation", "other": "Other", "redundancy": "Redundancy"},
     "reasons": {"better_pay": "Better pay elsewhere", "career_growth": "Career growth", "relocation": "Moving city",
                 "family": "Family reasons", "health": "Health", "studies": "Studies", "manager": "My manager",
                 "workload": "Workload / hours", "culture": "Work culture", "retirement": "Retirement", "other": "Other"},
@@ -52,6 +58,14 @@ class ResignIn(BaseModel):
     requested_last_day: Optional[date] = None
 
 
+class KinIn(BaseModel):
+    name: Optional[str] = Field(None, max_length=120)
+    relation: Optional[str] = Field(None, max_length=60)
+    phone: Optional[str] = Field(None, max_length=30)
+    email: Optional[str] = Field(None, max_length=120)
+    address: Optional[str] = Field(None, max_length=300)
+
+
 class StartIn(BaseModel):
     employee_id: int
     kind: Literal[KINDS]
@@ -59,6 +73,9 @@ class StartIn(BaseModel):
     last_day: date
     note: Optional[str] = Field(None, max_length=500)
     reports_to_id: Optional[int] = None
+    confidential: bool = False                       # 69: termination, redundancy, not confirmed
+    notice_pay_days: int = Field(0, ge=0, le=365)    # 69: paid in lieu of notice
+    next_of_kin: Optional[KinIn] = None              # 69: default from the emergency contact (death, absconding)
 
 
 class AckIn(BaseModel):
@@ -97,6 +114,35 @@ class SettlementIn(BaseModel):
 class SettingsIn(BaseModel):
     notice_days: Optional[dict[str, int]] = None
     alumni_days: Optional[int] = Field(None, ge=0, le=3 * 365)
+    abandon_days: Optional[int] = None               # 69: 0 = off
+    retirement_age: Optional[int] = None             # 69: 0 = none
+    retirement_ages: Optional[dict[str, Optional[int]]] = None   # 69: per company id; null = the default
+    cover_months: Optional[dict[str, int]] = None    # 69: health cover after the last day, by kind
+
+
+class PostedIn(BaseModel):
+    posted_on: date
+    address: str = Field(..., max_length=300)
+
+
+class MeetingIn(BaseModel):
+    at: datetime                                     # the person's site time
+    minutes: int = Field(30, ge=10, le=240)
+    place: Optional[str] = Field(None, max_length=120)
+    note: Optional[str] = Field(None, max_length=300)
+    send: bool = False
+
+
+class EndAccessIn(BaseModel):
+    urgent: bool = False
+
+
+class AlertCloseIn(BaseModel):
+    reason: str = Field(..., max_length=300)
+
+
+class AlertStartIn(BaseModel):
+    last_day: Optional[date] = None
 
 
 def _case(db: Session, cid: int, user: Employee) -> ExitCase:
@@ -107,6 +153,8 @@ def _case(db: Session, cid: int, user: Employee) -> ExitCase:
 
 
 def _may_see(db: Session, user: Employee, c: ExitCase) -> bool:
+    if c.hidden:                                     # 69: a confidential exit: HR only until released
+        return user.role == "admin"
     return user.role == "admin" or c.employee_id == user.id or c.manager_id == user.id \
         or is_manager_of(user, c.employee_id, db)
 
@@ -124,8 +172,8 @@ def list_exits(status: str = "open", kind: Optional[str] = None, q: Optional[str
     query = db.query(ExitCase).join(Employee, ExitCase.employee_id == Employee.id)
     if current_user.role != "admin":
         from app.core.dependencies import team_member_ids
-        query = query.filter(or_(ExitCase.employee_id == current_user.id, ExitCase.manager_id == current_user.id,
-                                 ExitCase.employee_id.in_(team_member_ids(current_user, db))))
+        query = svc.shown(query.filter(or_(ExitCase.employee_id == current_user.id, ExitCase.manager_id == current_user.id,
+                                           ExitCase.employee_id.in_(team_member_ids(current_user, db)))))
     if status == "open":
         query = query.filter(ExitCase.status.in_(OPEN))
     elif status != "all":
@@ -142,7 +190,7 @@ def list_exits(status: str = "open", kind: Optional[str] = None, q: Optional[str
 def my_exit(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
     days = svc.notice_for(db, current_user)
     today = svc.today_for(db, current_user)
-    c = (db.query(ExitCase).filter(ExitCase.employee_id == current_user.id)
+    c = (svc.shown(db.query(ExitCase).filter(ExitCase.employee_id == current_user.id))
          .order_by(ExitCase.id.desc()).first())
     return {"notice_days": days, "earliest_last_day": (today + timedelta(days=days)).isoformat(), "today": today.isoformat(),
             "exit": svc.view(db, c, current_user) if c else None}
@@ -164,9 +212,12 @@ def start(payload: StartIn, request: Request, db: Session = Depends(get_db),
     if emp is None:
         raise HTTPException(404, "Employee not found")
     c = svc.start_by_hr(db, current_user, emp, payload.kind, payload.reason, payload.last_day, payload.note,
-                        payload.reports_to_id)
+                        payload.reports_to_id, confidential=payload.confidential,
+                        notice_pay_days=payload.notice_pay_days,
+                        next_of_kin=payload.next_of_kin.model_dump() if payload.next_of_kin else None)
     log_action(db, "exit_started", current_user.id, {"employee": emp.name, "kind": c.kind,
-                                                     "last_day": c.last_day.isoformat()}, request=request,
+                                                     "last_day": c.last_day.isoformat(),
+                                                     "confidential": bool(c.confidential)}, request=request,
                resource_type="exit", resource_id=c.id)
     return svc.view(db, c, current_user)
 
@@ -189,6 +240,27 @@ def put_settings(payload: SettingsIn, request: Request, db: Session = Depends(ge
     return out
 
 
+@router.get("/alerts")
+def list_alerts(status: Literal["open", "closed", "started", "all"] = "open", db: Session = Depends(get_db),
+                _: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    return exit_playbooks.alerts(db, status)
+
+
+@router.post("/alerts/{aid}/close")
+def close_alert(aid: int, payload: AlertCloseIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    return exit_playbooks.close_alert(db, aid, current_user, payload.reason, request)
+
+
+@router.post("/alerts/{aid}/start", status_code=201)
+def start_from_alert(aid: int, payload: AlertStartIn, request: Request, db: Session = Depends(get_db),
+                     current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    return exit_playbooks.start_from_alert(db, aid, current_user, payload.last_day, request)
+
+
 @router.get("/interviews/summary")
 def interview_summary(start: Optional[date] = None, end: Optional[date] = None, db: Session = Depends(get_db),
                       _: Employee = Depends(require_admin)):
@@ -198,8 +270,47 @@ def interview_summary(start: Optional[date] = None, end: Optional[date] = None, 
 # ─────────────────────────────────────────────────────────────── one exit
 
 @router.get("/{cid}")
-def get_exit(cid: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
-    return svc.view(db, _case(db, cid, current_user), current_user)
+def get_exit(cid: int, request: Request, db: Session = Depends(get_db),
+             current_user: Employee = Depends(get_current_user)):
+    c = _case(db, cid, current_user)
+    if c.hidden:                                     # 69: every look at a confidential exit is on record
+        log_action(db, "exit_confidential_viewed", current_user.id, {"exit_id": c.id}, request=request,
+                   resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.post("/{cid}/release")
+def release(cid: int, request: Request, db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
+    c = svc.release(db, _case(db, cid, current_user), current_user)
+    log_action(db, "exit_released", current_user.id, {"exit_id": c.id, "kind": c.kind}, request=request,
+               resource_type="exit", resource_id=c.id)
+    return svc.view(db, c, current_user)
+
+
+@router.put("/{cid}/next-of-kin")
+def next_of_kin(cid: int, payload: KinIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    c = exit_playbooks.save_kin(db, _case(db, cid, current_user), current_user, payload.model_dump(), request)
+    return svc.view(db, c, current_user)
+
+
+@router.put("/{cid}/documents-posted")
+def documents_posted(cid: int, payload: PostedIn, request: Request, db: Session = Depends(get_db),
+                     current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    c = exit_playbooks.save_posted(db, _case(db, cid, current_user), current_user, payload.posted_on, payload.address,
+                                   request)
+    return svc.view(db, c, current_user)
+
+
+@router.put("/{cid}/meeting")
+def meeting(cid: int, payload: MeetingIn, request: Request, db: Session = Depends(get_db),
+            current_user: Employee = Depends(require_admin)):
+    from app.services import exit_playbooks
+    c = exit_playbooks.save_meeting(db, _case(db, cid, current_user), current_user, payload.at, payload.minutes,
+                                    payload.place, payload.note, payload.send, request)
+    return svc.view(db, c, current_user)
 
 
 @router.post("/{cid}/acknowledge")
@@ -330,13 +441,20 @@ def letters(cid: int, request: Request, db: Session = Depends(get_db), current_u
 
 
 @router.post("/{cid}/end-access")
-def end_access(cid: int, request: Request, db: Session = Depends(get_db),
+def end_access(cid: int, request: Request, payload: Optional[EndAccessIn] = None, db: Session = Depends(get_db),
                current_user: Employee = Depends(require_admin)):
     c = _case(db, cid, current_user)
-    if c.status != "approved":
-        raise HTTPException(409, "Only an approved exit can end access")
     if c.employee_id == current_user.id:
         raise HTTPException(403, "Another HR person ends your own access")
+    if c.access_off_at and payload is not None and payload.urgent:      # pressed twice: nothing new
+        return svc.view(db, c, current_user)
+    if c.status != "approved":
+        raise HTTPException(409, "Only an approved exit can end access")
+    if payload is not None and payload.urgent:                          # 69: End Access Now
+        svc.end_access_now(db, c, current_user)
+        log_action(db, "exit_access_ended_urgent", current_user.id, {"exit_id": c.id}, request=request,
+                   resource_type="exit", resource_id=c.id)
+        return svc.view(db, c, current_user)
     svc.end_access(db, c, current_user)
     log_action(db, "exit_access_ended", current_user.id, {"exit_id": c.id}, request=request,
                resource_type="exit", resource_id=c.id)

@@ -29,6 +29,12 @@ pytestmark = pytest.mark.unit
 OFFICE_OFF = ["factory", "cameras", "contract", "manpower"]
 IT_OFF = ["factory", "cameras", "contract", "manpower", "gate", "field"]
 FACTORY_OFF = ["timesheets", "goals", "interns"]
+OPT = list(company_kind.OPT_IN)                     # 68: opt-in modules, off until switched on
+
+
+def now_off(*lists):
+    """What is off now: the lists plus the opt-in modules nobody switched on."""
+    return company_kind.ordered(set(OPT).union(*lists))
 
 
 @pytest.fixture(autouse=True)
@@ -133,7 +139,7 @@ def test_presets_and_the_catalog(env):
         {"key": "all", "label": "All Features", "description": "Everything, as today"}]
     assert [m["key"] for m in out["modules"]][:12] == ["factory", "cameras", "contract", "manpower", "gate", "field",
                                                        "timesheets", "goals", "interns", "hiring", "learning", "ai"]
-    assert len(out["modules"]) == 28                                     # 53: 16 more, menu only
+    assert len(out["modules"]) == 29                                     # 53: 16 more, menu only; 68: cctv
     assert {m["key"]: m["label"] for m in out["modules"]}["cameras"] == "Face & CCTV Attendance"
     assert {k: out["presets"][k] for k in ("factory", "office", "it", "all")} == {
         "factory": FACTORY_OFF, "office": OFFICE_OFF, "it": IT_OFF, "all": []}
@@ -153,13 +159,13 @@ def test_the_catalog_is_for_the_root_only(env):
 
 def test_an_existing_company_is_all_features_with_nothing_off(db, env):  # noqa: F811
     old = company(db, "Old Co", default=True)
-    assert company_kind.kind_of(old) == "all" and company_kind.off_of(old) == []
+    assert company_kind.kind_of(old) == "all" and company_kind.off_of(old) == OPT
     view = org_router._entity_view(old)
-    assert view["kind"] == "all" and view["modules_off"] == []
-    assert company_kind.off_of(LegalEntity(rules={"kind": "office"})) == OFFICE_OFF     # a kind alone: its preset
-    assert company_kind.off_of(LegalEntity(rules={"kind": "nonsense"})) == []
-    assert plan_of(env, person(db, "Pat"))["company_off"] == []
-    assert company_kind.off_everywhere(db) == frozenset()
+    assert view["kind"] == "all" and view["modules_off"] == OPT
+    assert company_kind.off_of(LegalEntity(rules={"kind": "office"})) == now_off(OFFICE_OFF)     # a kind alone: its preset
+    assert company_kind.off_of(LegalEntity(rules={"kind": "nonsense"})) == OPT
+    assert plan_of(env, person(db, "Pat"))["company_off"] == OPT
+    assert company_kind.off_everywhere(db) == frozenset(OPT)
 
 
 # ─────────────────────────────────────────────────────────────── who sees what (GET /api/plan)
@@ -168,12 +174,12 @@ def test_an_employee_sees_their_own_companys_list(db, env):  # noqa: F811
     office = company(db, "Shreeji Trading", "office", default=True)
     plant = company(db, "Shreeji Plant", "factory")
     tech = company(db, "Nexora IT", "it")
-    assert plan_of(env, person(db, "Ravi", site(db, plant, "Pune Plant")))["company_off"] == FACTORY_OFF
-    assert plan_of(env, person(db, "Asha", site(db, tech, "Nexora Office")))["company_off"] == IT_OFF
+    assert plan_of(env, person(db, "Ravi", site(db, plant, "Pune Plant")))["company_off"] == now_off(FACTORY_OFF)
+    assert plan_of(env, person(db, "Asha", site(db, tech, "Nexora Office")))["company_off"] == now_off(IT_OFF)
     mgr = person(db, "Meena", site(db, tech, "Nexora Annex"), role="manager")
-    assert plan_of(env, mgr)["company_off"] == IT_OFF
+    assert plan_of(env, mgr)["company_off"] == now_off(IT_OFF)
     no_site = person(db, "Kiran")                         # no site: the default company's
-    assert plan_of(env, no_site)["company_off"] == OFFICE_OFF
+    assert plan_of(env, no_site)["company_off"] == now_off(OFFICE_OFF)
     assert office.is_default
 
 
@@ -183,10 +189,10 @@ def test_hr_over_a_factory_and_an_it_company_sees_both(db, env):  # noqa: F811
     tech = company(db, "Nexora IT", "it")
     office = company(db, "Shreeji Trading", "office")
     gone = company(db, "Closed Co", "office", off=["ai"], active=False)
-    assert plan_of(env, hr_for(db, "Hema", plant, tech))["company_off"] == []        # nothing is off in both
-    assert plan_of(env, hr_for(db, "Ishaan", tech))["company_off"] == IT_OFF
-    assert plan_of(env, hr_for(db, "Om", office, tech))["company_off"] == OFFICE_OFF
-    assert plan_of(env, hr_for(db, "Gita", tech, gone))["company_off"] == IT_OFF     # an inactive one doesn't count
+    assert plan_of(env, hr_for(db, "Hema", plant, tech))["company_off"] == OPT       # nothing else is off in both
+    assert plan_of(env, hr_for(db, "Ishaan", tech))["company_off"] == now_off(IT_OFF)
+    assert plan_of(env, hr_for(db, "Om", office, tech))["company_off"] == now_off(OFFICE_OFF)
+    assert plan_of(env, hr_for(db, "Gita", tech, gone))["company_off"] == now_off(IT_OFF)     # an inactive one doesn't count
 
 
 def test_group_hr_sees_what_is_off_in_every_active_company(db, env):  # noqa: F811
@@ -195,8 +201,8 @@ def test_group_hr_sees_what_is_off_in_every_active_company(db, env):  # noqa: F8
     company(db, "Old Plant", "factory", active=False)
     group = person(db, "Grace", role="admin")
     assert org_scope.is_group_hr(db, group)
-    assert plan_of(env, group)["company_off"] == OFFICE_OFF
-    assert company_kind.off_everywhere(db) == frozenset(OFFICE_OFF)
+    assert plan_of(env, group)["company_off"] == now_off(OFFICE_OFF)
+    assert company_kind.off_everywhere(db) == frozenset(now_off(OFFICE_OFF))
 
 
 def test_the_cloud_plans_modules_off_stays_apart(db, env):  # noqa: F811
@@ -204,9 +210,9 @@ def test_the_cloud_plans_modules_off_stays_apart(db, env):  # noqa: F811
     cloud_plan.set_plan(db, {"plan": "starter", "modules": {"payroll": False}})
     out = plan_of(env, person(db, "Asha"))
     assert out["cloud"] is True and out["modules_off"] == ["payroll"]
-    assert out["company_off"] == IT_OFF
+    assert out["company_off"] == now_off(IT_OFF)
     cloud_plan.set_plan(db, None)
-    assert plan_of(env, person(db, "Bina")) == {"cloud": False, "company_off": IT_OFF}
+    assert plan_of(env, person(db, "Bina")) == {"cloud": False, "company_off": now_off(IT_OFF)}
 
 
 # ─────────────────────────────────────────────────────────────── the system root sets it
@@ -215,7 +221,7 @@ def test_root_adds_a_company_with_a_kind(db, env):  # noqa: F811
     c = env["c"]
     r = c.post("/api/system/companies", json={"name": "Nexora IT", "country": "IN", "kind": "it"})
     assert r.status_code == 201, r.text
-    assert r.json()["kind"] == "it" and r.json()["modules_off"] == IT_OFF
+    assert r.json()["kind"] == "it" and r.json()["modules_off"] == now_off(IT_OFF)
     e = db.get(LegalEntity, r.json()["id"])
     assert e.rules["kind"] == "it" and e.rules["modules_off"] == IT_OFF and e.rules["go_live"]
     r = c.post("/api/system/companies", json={"name": "Shreeji Plant", "country": "IN", "kind": "factory",
@@ -223,12 +229,12 @@ def test_root_adds_a_company_with_a_kind(db, env):  # noqa: F811
     assert r.status_code == 201 and r.json()["kind"] == "factory" and r.json()["modules_off"] == ["goals", "ai"]
     assert r.json()["pay_mode"] == "attendance"
     r = c.post("/api/system/companies", json={"name": "Plain Co", "country": "AE"})
-    assert r.status_code == 201 and r.json()["kind"] == "all" and r.json()["modules_off"] == []
+    assert r.status_code == 201 and r.json()["kind"] == "all" and r.json()["modules_off"] == OPT
     assert db.get(LegalEntity, r.json()["id"]).rules["kind"] == "all"
     listed = {x["name"]: x for x in c.get("/api/system/companies").json()}
     assert listed["Nexora IT"]["kind"] == "it" and listed["Shreeji Plant"]["modules_off"] == ["goals", "ai"]
     log = db.query(AuditLog).filter_by(action="entity_created").order_by(AuditLog.id).first()
-    assert log.details["kind"] == "it" and log.details["modules_off"] == IT_OFF
+    assert log.details["kind"] == "it" and log.details["modules_off"] == now_off(IT_OFF)
     assert log.system_user_id == env["root"].id
 
 
@@ -249,7 +255,7 @@ def test_root_edits_the_kind_and_single_modules(db, env):  # noqa: F811
     db.commit()
     r = c.put(f"/api/system/companies/{e.id}", json={"kind": "office"})
     assert r.status_code == 200, r.text
-    assert r.json()["kind"] == "office" and r.json()["modules_off"] == OFFICE_OFF and r.json()["pay_mode"] == "fixed"
+    assert r.json()["kind"] == "office" and r.json()["modules_off"] == now_off(OFFICE_OFF) and r.json()["pay_mode"] == "fixed"
     r = c.put(f"/api/system/companies/{e.id}", json={"modules_off": ["cameras", "ai"]})
     assert r.json()["kind"] == "office" and r.json()["modules_off"] == ["cameras", "ai"]
     r = c.put(f"/api/system/companies/{e.id}", json={"kind": "it", "modules_off": []})
@@ -287,7 +293,7 @@ def test_hr_cannot_set_the_kind(db, env):  # noqa: F811
     assert r.status_code == 403                                     # only Group HR adds companies (as before)
     env["who"]["user"] = person(db, "Gopal", role="admin")
     r = c.post("/api/org/entities", json={"name": "Plain Co", "country": "IN"})
-    assert r.status_code == 201 and r.json()["kind"] == "all" and r.json()["modules_off"] == []
+    assert r.status_code == 201 and r.json()["kind"] == "all" and r.json()["modules_off"] == OPT
 
 
 def test_hr_sees_the_kind_and_rules_hide_its_keys(db, env):  # noqa: F811
@@ -296,7 +302,7 @@ def test_hr_sees_the_kind_and_rules_hide_its_keys(db, env):  # noqa: F811
     r = env["c"].get("/api/org/entities")
     assert r.status_code == 200, r.text
     view = next(x for x in r.json() if x["id"] == e.id)
-    assert view["kind"] == "it" and view["modules_off"] == IT_OFF
+    assert view["kind"] == "it" and view["modules_off"] == now_off(IT_OFF)
     assert "kind" not in view["rules"] and "modules_off" not in view["rules"] and "pay_mode" not in view["rules"]
     assert org_router.EntityUpdate(rules={"kind": "all", "modules_off": ["x"]}).rules == {}
 
@@ -317,7 +323,7 @@ def test_the_gate_refuses_a_module_off_in_every_company(db, env):  # noqa: F811
                                   "The system admin can switch it on in the System Console."}
     assert c.post("/api/okrs").status_code == 403                    # Goals & Check-ins
     assert c.get("/api/agencies").status_code == 200                 # Contract Labour is on
-    assert c.get("/api/plan").json()["company_off"] == FACTORY_OFF
+    assert c.get("/api/plan").json()["company_off"] == now_off(FACTORY_OFF)
     # one company switches it on: allowed at once (the root's change clears the cache)
     r = c.put(f"/api/system/companies/{plant.id}", json={"modules_off": ["goals", "interns"]})
     assert r.status_code == 200, r.text
@@ -348,16 +354,16 @@ def test_the_gate_never_refuses_capture_sign_in_or_the_console(db, env):  # noqa
 def test_the_off_everywhere_list_is_cached_and_cleared_on_a_change(db, env):  # noqa: F811
     a = company(db, "Nexora IT", "it", default=True)
     b = company(db, "Nexora Two", "it")
-    assert company_kind.off_everywhere(db) == frozenset(IT_OFF)
+    assert company_kind.off_everywhere(db) == frozenset(now_off(IT_OFF))
     b.rules = {"kind": "all", "modules_off": []}                     # behind the API's back: still cached
     db.commit()
-    assert company_kind.off_everywhere(db) == frozenset(IT_OFF)
+    assert company_kind.off_everywhere(db) == frozenset(now_off(IT_OFF))
     company_kind.forget()
-    assert company_kind.off_everywhere(db) == frozenset()
+    assert company_kind.off_everywhere(db) == frozenset(OPT)
     r = env["c"].put(f"/api/system/companies/{b.id}", json={"kind": "it"})
     assert r.status_code == 200
     assert company_kind._cache["at"] == 0.0                          # cleared by the root's change
-    assert company_kind.off_everywhere(db) == frozenset(IT_OFF)
+    assert company_kind.off_everywhere(db) == frozenset(now_off(IT_OFF))
     env["who"]["user"] = person(db, "Grace", role="admin")           # HR switching a company off clears it too
     assert env["c"].put(f"/api/org/entities/{a.id}", json={"is_active": False}).status_code == 400   # default
     assert env["c"].put(f"/api/org/entities/{b.id}", json={"is_active": False}).status_code == 200

@@ -9,6 +9,7 @@ import {
   DoorOpen, Receipt, Calculator, Landmark, LifeBuoy, Headset, Package, Boxes, FolderLock, FileCheck2, UserCog, Contact, GitFork,
   UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy,
   Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat, Gavel, ChevronDown,
+  Siren,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
@@ -43,6 +44,7 @@ export const navItems = [
   { to: '/face-attendance', area: 'attendance', icon: ScanFace, label: 'Face Attendance', permission: 'employee.write', manage: 'Time' },
   { to: '/gate', icon: DoorClosed, label: 'Gate Pass', me: 'Work' },                    // Roadmap 33: everyone
   { to: '/my-interviews', icon: CalendarClock, label: 'My Interviews', me: 'Work' },   // 29 E: interviewers
+  { to: '/cctv', icon: Siren, label: 'CCTV Alerts', permission: 'cctv.desk', me: 'Work', manage: 'Workplace' },   // 68: CCTV staff
 
   { to: '/payroll', icon: Wallet, label: 'Payroll', me: 'PayPapers', manage: 'Pay', manageNeeds: 'payroll.compute' },
   { to: '/expenses', icon: Receipt, label: 'Expenses', me: 'PayPapers', manage: 'Pay', manageNeeds: TEAM },   // Phase 14 A
@@ -105,6 +107,7 @@ export const navItems = [
   { to: '/setup-checklist', area: 'organisation', icon: ListChecks, label: 'Company Setup', permission: 'shift.manage', manage: 'Settings' },   // 53 S3
   { to: '/organisation', area: 'organisation', icon: Network, label: 'Organisation', permission: 'shift.manage', manage: 'Settings' },
   { to: '/devices', area: 'attendance', icon: Cctv, label: 'Devices', permission: 'shift.manage', manage: 'Settings' },
+  { to: '/cctv/setup', area: 'cctv', icon: Cctv, label: 'CCTV Setup', permission: 'shift.manage', manage: 'Settings' },   // 68
   { to: '/workflow', area: 'organisation', icon: Workflow, label: 'Workflow', permission: 'shift.manage', manage: 'Settings' },   // a manager: Stand-in, below
   { to: '/messaging', area: 'organisation', icon: MessageCircle, label: 'Messaging', permission: 'shift.manage', manage: 'Settings' },
   { to: '/integrations', area: 'organisation', icon: Plug, label: 'Integrations', permission: 'shift.manage', manage: 'Settings' },

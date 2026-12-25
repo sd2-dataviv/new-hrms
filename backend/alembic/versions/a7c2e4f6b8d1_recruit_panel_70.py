@@ -5,13 +5,13 @@ reasons and regret letters, the application form, reception and panel replies, t
 reserves. Additive only.
 
 Revision ID: a7c2e4f6b8d1
-Revises: d5f7a9c1e3b6
+Revises: f3a5c7e9b1d4
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "a7c2e4f6b8d1"
-down_revision = "d5f7a9c1e3b6"
+down_revision = "f3a5c7e9b1d4"
 branch_labels = None
 depends_on = None
 

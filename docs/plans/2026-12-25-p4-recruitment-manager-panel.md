@@ -416,14 +416,12 @@ Attend, Position Filled or Closed, Did Not Pass a Screening Question (automatic)
 Roadmap §70. Migration `a7c2e4f6b8d1_recruit_panel_70`. ADRs `docs/adr/0003-screening-never-shortlists.md`,
 `docs/adr/0004-hiring-manager-delegation.md` (the next numbers after Phase 2's 0001-0002; Phase 3 added none).
 
-Merging (checked with `git merge-tree` against `ff578a5`, the CCTV §68 + offboarding §69 line):
-- Migration: the main line's head is now `f3a5c7e9b1d4` (§69, after `e1a3c5e7b9d2` §68). After the merge, set
-  `down_revision = "f3a5c7e9b1d4"` (or the head then) in `a7c2e4f6b8d1_recruit_panel_70.py` and run
-  `backend/tests/test_migration_graph.py` (one head).
-- Text conflicts: `AGENTS.md` and `docs/ENTERPRISE_HRMS_ROADMAP.md` only (both sides added a section at the same
-  place): keep both, §68 and §69 before §70. `messaging.py` was made identical to the main line's `notify_email`
-  (both added `attachments`), so it merges cleanly; `app_notes.json`, `models/__init__.py`, `document_service.py`,
-  `org_scope.py` and `App.jsx` merge by themselves.
+Merged with `main` (`ff578a5`: CCTV §68 and offboarding §69) on 2026-12-25, before the push:
+- Migration: `a7c2e4f6b8d1` now follows `f3a5c7e9b1d4` (§69), so there is one head.
+- Text conflicts only in `AGENTS.md` and `docs/ENTERPRISE_HRMS_ROADMAP.md` (both sides added a section at the same
+  place): both kept, §67-§69 before §70. `messaging.py` had been made identical to main's `notify_email` (both added
+  `attachments`); `app_notes.json`, `models/__init__.py`, `document_service.py`, `org_scope.py` and `App.jsx`
+  merged by themselves.
 
 Differences from the plan:
 - The manager-shortlist report is its own route, `GET /recruit/shortlist/sla`, not a block inside

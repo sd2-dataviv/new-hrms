@@ -55,10 +55,13 @@ MODULES = {
     "insights": ("Analytics", ()),
     "esign": ("Agreements & E-sign", ()),
     "orgchart": ("Org Chart", ()),
+    "cctv": ("CCTV Alerts", ("/api/cctv",)),                  # 68: opt-in (OPT_IN)
 }
 # 53: only these refuse API calls when off everywhere; the others hide pages only
 GATED = ("factory", "cameras", "contract", "manpower", "gate", "field", "timesheets", "goals", "interns", "hiring",
-         "learning", "ai")
+         "learning", "ai", "cctv")
+# 68: off for every company until switched on (rules["modules_on"]), whatever its kind or saved list
+OPT_IN = ("cctv",)
 PREFIXES = {m: tuple(cloud_plan.MODULES.get(m, ())) + own for m, (_, own) in MODULES.items() if m in GATED}
 
 KINDS = {
@@ -121,7 +124,9 @@ def kind_of(e) -> str:
 def off_of(e) -> list[str]:
     rules = (e.rules or {}) if e is not None else {}
     v = rules.get("modules_off")
-    return ordered(v) if isinstance(v, list) else list(PRESETS[kind_of(e)])
+    off = (set(v) if isinstance(v, list) else set(PRESETS[kind_of(e)])) - set(OPT_IN)   # 68: opt-in: modules_on only
+    on = set(rules.get("modules_on") or ())
+    return ordered(off | {m for m in OPT_IN if m not in on})
 
 
 def settings_in(payload) -> dict:
@@ -132,6 +137,8 @@ def settings_in(payload) -> dict:
         return {}
     out = {"kind": kind} if kind is not None else {}
     out["modules_off"] = ordered(off) if off is not None else list(PRESETS[kind])
+    if off is not None:                                  # 68: an opt-in module left out of the list is on
+        out["modules_on"] = [m for m in OPT_IN if m not in off]
     return out
 
 

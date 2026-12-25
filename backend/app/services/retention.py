@@ -478,6 +478,11 @@ def run_daily(db: Session, today: date | None = None) -> dict:
         return q.delete(synchronize_session=False)
     out["audit_logs"] = step(trim) or 0
 
+    def cctv_pictures():                              # 68: CCTV snapshots after their zone's days
+        from app.services import cctv_alerts
+        return cctv_alerts.purge_evidence(db)
+    out["cctv_pictures"] = step(cctv_pictures) or 0
+
     if any(v for k, v in out.items() if k not in ("errors",)) or out["errors"]:
         log_action(db, "retention_run", None, {**out, "day": today.isoformat()}, resource_type="retention")
     return out

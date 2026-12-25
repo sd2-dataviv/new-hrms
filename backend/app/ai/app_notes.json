@@ -213,10 +213,12 @@
       ]
     },
     "/exits": {
-      "what": "People who are leaving: resignations, notice period, clearance and the exit steps.",
-      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation"],
+      "what": "People leaving: resignations, notice, clearance; redundancy, confidential, death cases; absence and retirement alerts.",
+      "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting"],
       "tasks": [
-        {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"}
+        {"do": "Start an exit for an employee", "how": "Open Exits, press 'Start an Exit', choose the person, fill the form and press 'Start Exit'. (HR only)", "needs": "employee.write"},
+        {"do": "Keep a termination confidential, then tell the person", "how": "Start the exit with 'Keep Confidential' ticked; only HR sees it and only Security and IT steps start. Open the exit and press 'Release' to tell the person and their manager. (HR only)", "needs": "employee.write"},
+        {"do": "See people absent with no word or near retirement", "how": "Open Exits, tab 'Alerts'; press Start to open the exit or Close with a reason. (HR only)", "needs": "employee.write"}
       ]
     },
     "/employment-relations": {
@@ -370,6 +372,14 @@
     "/gate/desk": {
       "what": "The security desk: check gate passes and sign visitors and material in and out.",
       "words": ["gate desk", "security desk", "security guard", "visitor entry", "visitor register", "gate register"]
+    },
+    "/cctv": {
+      "what": "CCTV staff's alerts for cash and vault areas: acknowledge, review the pictures, escalate, resolve or mark a false alarm.",
+      "words": ["cctv alerts", "camera alerts", "cash handling alert", "vault alert", "surveillance", "security alerts", "false alarm"]
+    },
+    "/cctv/setup": {
+      "what": "HR's CCTV setup: zones (cash counters, vaults), cameras, detection sources, rules and who is CCTV staff at each site.",
+      "words": ["cctv setup", "camera zones", "detection rules", "cctv staff", "security operator", "vault camera"]
     },
     "/helpdesk": {
       "what": "Tickets staff raised: the queue to answer; HR sets articles, categories and the committee.",

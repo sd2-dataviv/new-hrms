@@ -41,4 +41,5 @@ export default [
   'myexit',
   'timesheets',
   'mycards',
+  'cctv',
 ]
