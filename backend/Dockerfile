@@ -36,10 +36,12 @@ RUN mkdir -p stored_documents employee_documents && chown -R app:app stored_docu
 USER 10001
 EXPOSE 8020
 
-# Run migrations, seed (idempotent — skips if already seeded), then serve.
+# Run migrations, seed (idempotent — skips if already seeded), the database logins (§66 phase 6:
+# app.db_roles, as the owner), then serve as the runtime login hrms_runtime when RUNTIME_DB_PASSWORD is set
+# (it can't change audit rows; the owner's password is left out of uvicorn's environment).
 # WEB_CONCURRENCY = uvicorn worker processes (default 1; production sets 2+ with
 # RUN_SCHEDULER=false and a separate scheduler container: docker-compose.prod.yml).
 # exec: uvicorn gets docker's stop signal directly and shuts down cleanly.
 # The production `scheduler` container runs the same image with
-#   python -m app.scheduler_main
-CMD ["sh", "-c", "alembic upgrade head && python seed.py && exec uvicorn app.main:app --host 0.0.0.0 --port 8020 --workers ${WEB_CONCURRENCY:-1}"]
+#   python -m app.db_roles exec -- python -m app.scheduler_main
+CMD ["sh", "-c", "alembic upgrade head && python seed.py && python -m app.db_roles setup && exec python -m app.db_roles exec -- uvicorn app.main:app --host 0.0.0.0 --port 8020 --workers ${WEB_CONCURRENCY:-1}"]

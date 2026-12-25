@@ -635,6 +635,9 @@ function Preview({ query, chart, testid = 'rb-preview' }) {
       {data?.masked?.length > 0 && (
         <p className="text-xs text-slate-600 flex items-center gap-1"><Lock size={12} aria-hidden="true" /> Some values are masked (••••): your access doesn't include them.</p>
       )}
+      {data?.masked_ids?.length > 0 && (
+        <p className="text-xs text-slate-600 flex items-center gap-1" data-testid="rb-masked-ids"><Lock size={12} aria-hidden="true" /> ID numbers are masked on screen. The download has them in full when your access allows it (logged).</p>
+      )}
       {data && chart?.type && <ReportChart result={data} chart={chart} />}
       {data ? <ResultTable result={data} testid="rb-preview-table" caption="Preview of the report" /> : !error && <LoadingSpinner size="sm" />}
     </section>

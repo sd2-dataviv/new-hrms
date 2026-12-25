@@ -16,6 +16,14 @@ HR:
                                               (the blocked ones first)
 A refused sign-in (unknown email, inactive, domain not allowed, a bad token, a replayed state, ...)
 is audited as sso_login_failed with the reason.
+
+§66 phase 6, SAML 2.0 (a provider with protocol "saml"; start and callback as above):
+  GET  /sso/saml/{id}/metadata               the SP metadata for the identity provider (public)
+  POST /sso/saml/{id}/acs                    the identity provider posts the answer here (SAMLResponse,
+                                              RelayState); checked, then the browser goes to /sso/callback
+HR (full Group HR):
+  GET  /sso/admin/scim-groups                groups the identity provider pushed, with their HR role
+  PUT  /sso/admin/scim-groups/{id}/role      {hr_role | hr_access_role_id, scopes, priority}; DELETE: no role
 """
 import inspect
 import re
@@ -24,8 +32,9 @@ from typing import Optional
 
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -35,12 +44,12 @@ from app.core.errors import AppError
 from app.core.rate_limit import limiter
 from app.models.employee import Employee
 from app.models.integrations import ApiKey
-from app.models.sso import PROVIDER_KINDS, ScimLink, SsoProvider
+from app.models.sso import PROTOCOLS, PROVIDER_KINDS, ScimLink, SsoProvider
 from app.services import secretbox
 from app.services import sso as svc
 from app.services.audit_service import log_action, log_failure
 
-router = APIRouter(prefix="/sso", tags=["Single sign-on (OIDC)"])
+router = APIRouter(prefix="/sso", tags=["Single sign-on (OIDC, SAML)"])
 
 DOMAIN = re.compile(r"^(?=.{3,253}$)([a-z0-9](-*[a-z0-9])*\.)+[a-z]{2,63}$")
 SCIM_PATH = "/api/scim/v2"
@@ -67,7 +76,7 @@ def public_providers(db: Session = Depends(get_db)):
     except Exception:            # not migrated yet: no buttons, never a broken sign-in page
         db.rollback()
         return []
-    return [{"id": p.id, "name": p.name, "kind": p.kind} for p in rows]
+    return [{"id": p.id, "name": p.name, "kind": p.kind, "protocol": p.protocol or "oidc"} for p in rows]
 
 
 @router.get("/{provider_id}/start")
@@ -135,6 +144,45 @@ def callback(payload: CallbackIn, request: Request, db: Session = Depends(get_db
     return _callback(payload, request, db)
 
 
+def _request_base(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}"
+
+
+@router.get("/saml/{provider_id}/metadata")
+def saml_metadata(provider_id: int, request: Request, db: Session = Depends(get_db)):
+    from app.services import saml
+    p = db.get(SsoProvider, provider_id)
+    if p is None or p.protocol != "saml":
+        raise HTTPException(404, "No SAML sign-in here")
+    return Response(saml.sp_metadata(p, saml.base_of(None, _request_base(request))),
+                    media_type="application/samlmetadata+xml")
+
+
+@router.post("/saml/{provider_id}/acs")
+@limiter.limit(settings.LOGIN_RATE_LIMIT)
+def saml_acs(provider_id: int, request: Request, SAMLResponse: Optional[str] = Form(None, max_length=400_000),
+             RelayState: Optional[str] = Form(None, max_length=200), db: Session = Depends(get_db)):
+    """The identity provider posts here (a cross-site form post: no cookie, no sign-in yet). The answer is checked
+    and kept for the browser that started the sign-in, which picks it up on /sso/callback."""
+    from urllib.parse import urlencode
+
+    from app.services import saml
+    try:
+        url, _audit = saml.accept(db, provider_id, SAMLResponse, RelayState)
+        return RedirectResponse(url, status_code=303)
+    except svc.SsoError as e:
+        log_failure(db, "sso_login_failed", None, request=request, resource_type="session",
+                    details={"reason": e.reason, "step": "saml_acs", "provider_id": provider_id,
+                             **(getattr(e, "audit", None) or {})})
+        back = getattr(e, "redirect_uri", None)
+        if back:
+            return RedirectResponse(f"{back}?{urlencode({'error': f'sso_{e.reason}', 'error_description': e.message})}",
+                                    status_code=303)
+        raise _fail(e)
+
+
 @router.get("/callback")
 @limiter.limit(settings.LOGIN_RATE_LIMIT)
 def callback_get(request: Request, code: Optional[str] = Query(None, max_length=4000),
@@ -148,8 +196,15 @@ def callback_get(request: Request, code: Optional[str] = Query(None, max_length=
 class ProviderIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     kind: str = "generic"
-    issuer: str = Field(..., min_length=8, max_length=300)
-    client_id: str = Field(..., min_length=1, max_length=300)
+    protocol: str = "oidc"
+    issuer: Optional[str] = Field(None, max_length=300)              # OIDC
+    client_id: Optional[str] = Field(None, max_length=300)           # OIDC
+    # §66 phase 6, SAML: the metadata (XML or its address) fills the three below; else they are typed in
+    saml_metadata_xml: Optional[str] = Field(None, max_length=500_000)
+    saml_metadata_url: Optional[str] = Field(None, max_length=500)
+    saml_entity_id: Optional[str] = Field(None, max_length=300)
+    saml_sso_url: Optional[str] = Field(None, max_length=500)
+    saml_certs: Optional[list[str]] = Field(None, max_length=2)
     client_secret: Optional[str] = Field(None, max_length=1000)   # None / "" keeps the stored one
     clear_secret: bool = False
     scopes: str = Field(svc.DEFAULT_SCOPES, max_length=300)
@@ -164,9 +219,26 @@ class ProviderIn(BaseModel):
             raise ValueError(f"One of {', '.join(PROVIDER_KINDS)}")
         return v
 
+    @field_validator("protocol")
+    @classmethod
+    def _protocol(cls, v):
+        if v not in PROTOCOLS:
+            raise ValueError("oidc or saml")
+        return v
+
+    @model_validator(mode="after")
+    def _needs(self):
+        if self.protocol == "oidc":
+            for f in ("issuer", "client_id"):
+                if not (getattr(self, f) or "").strip():
+                    raise ValueError(f"{f}: required for OpenID Connect")
+        return self
+
     @field_validator("issuer")
     @classmethod
     def _issuer(cls, v):
+        if v is None or not v.strip():
+            return None
         v = v.strip().rstrip("/")
         if "/.well-known/" in v:
             v = v.split("/.well-known/")[0]
@@ -177,13 +249,26 @@ class ProviderIn(BaseModel):
             raise ValueError("Put your own tenant / organisation in the issuer address")
         return v
 
-    @field_validator("name", "client_id")
+    @field_validator("name")
     @classmethod
     def _strip(cls, v):
         v = v.strip()
         if not v:
             raise ValueError("Required")
         return v
+
+    @field_validator("client_id")
+    @classmethod
+    def _client(cls, v):
+        return (v or "").strip() or None
+
+    @field_validator("saml_metadata_url", "saml_sso_url")
+    @classmethod
+    def _https(cls, v):
+        v = (v or "").strip()
+        if v and not re.match(r"^https://|^http://(localhost|127\.0\.0\.1)(:\d+)?/", v):
+            raise ValueError("An https:// address")
+        return v or None
 
     @field_validator("scopes")
     @classmethod
@@ -209,8 +294,18 @@ class ProviderIn(BaseModel):
         return list(dict.fromkeys(out))
 
 
-def _view(p: SsoProvider) -> dict:
-    return {"id": p.id, "name": p.name, "kind": p.kind, "issuer": p.issuer, "client_id": p.client_id,
+def _view(p: SsoProvider, base: str | None = None) -> dict:
+    """`base`: the request's address; the SP addresses come from PUBLIC_APP_URL, else from it (the screen falls back
+    to the browser's own address, as the sign-in does)."""
+    from app.services import saml
+    sp_base = saml.base_of(None, base)
+    sp = saml.sp_urls(p, sp_base) if p.protocol == "saml" and sp_base else None
+    return {"id": p.id, "name": p.name, "kind": p.kind, "protocol": p.protocol or "oidc",
+            "issuer": p.issuer, "client_id": p.client_id,
+            "saml_entity_id": p.saml_entity_id, "saml_sso_url": p.saml_sso_url,
+            "saml_metadata_url": p.saml_metadata_url,
+            "saml_certs": [saml.cert_info(c) for c in (p.saml_certs or [])],
+            "sp_entity_id": sp[0] if sp else None, "sp_acs_url": sp[1] if sp else None,
             "client_secret": "set" if p.client_secret_enc else "not set", "scopes": p.scopes,
             "allowed_domains": p.allowed_domains or [], "password_off": bool(p.password_off),
             "is_active": bool(p.is_active), "created_at": _iso(p.created_at), "updated_at": _iso(p.updated_at),
@@ -220,15 +315,18 @@ def _view(p: SsoProvider) -> dict:
 
 def _audit_view(p: SsoProvider) -> dict:
     v = _view(p)
-    return {k: v[k] for k in ("name", "kind", "issuer", "client_id", "client_secret", "scopes", "allowed_domains",
-                              "password_off", "is_active")}
+    return {**{k: v[k] for k in ("name", "kind", "protocol", "issuer", "client_id", "client_secret", "scopes",
+                                 "allowed_domains", "password_off", "is_active", "saml_entity_id", "saml_sso_url",
+                                 "saml_metadata_url")},
+            "saml_certs": [c["fingerprint"] for c in v["saml_certs"]]}
 
 
 @router.get("/admin/providers")
-def list_providers(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+def list_providers(request: Request, db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
     rows = db.query(SsoProvider).order_by(SsoProvider.id).all()
     base = (getattr(settings, "PUBLIC_APP_URL", "") or "").strip().rstrip("/")
-    return {"providers": [_view(p) for p in rows], "kinds": list(PROVIDER_KINDS),
+    return {"providers": [_view(p, _request_base(request)) for p in rows], "kinds": list(PROVIDER_KINDS),
+            "protocols": list(PROTOCOLS),
             "redirect_uri": f"{base}/sso/callback" if base else None,
             "scim_base_url": f"{base}{SCIM_PATH}" if base else None, "scim_path": SCIM_PATH,
             "scim_keys": sum(1 for k in db.query(ApiKey).filter(ApiKey.revoked_at.is_(None))
@@ -236,7 +334,11 @@ def list_providers(db: Session = Depends(get_db), _: Employee = Depends(require_
 
 
 def _apply(p: SsoProvider, payload: ProviderIn) -> None:
-    p.name, p.kind, p.issuer, p.client_id = payload.name, payload.kind, payload.issuer, payload.client_id
+    p.name, p.kind, p.protocol = payload.name, payload.kind, payload.protocol
+    if payload.protocol == "saml":
+        _apply_saml(p, payload)
+    else:
+        p.issuer, p.client_id = payload.issuer, payload.client_id
     p.scopes, p.allowed_domains = payload.scopes, payload.allowed_domains
     p.password_off, p.is_active = payload.password_off, payload.is_active
     if payload.client_secret and payload.client_secret.strip():
@@ -245,13 +347,41 @@ def _apply(p: SsoProvider, payload: ProviderIn) -> None:
         p.client_secret_enc = None
 
 
+def _apply_saml(p: SsoProvider, payload: ProviderIn) -> None:
+    """The metadata (pasted, or read from its address) wins over typed-in values; certificates are checked."""
+    from app.services import saml
+    try:
+        meta = (saml.read_metadata(xml=payload.saml_metadata_xml) if payload.saml_metadata_xml
+                else saml.read_metadata(url=payload.saml_metadata_url)
+                if payload.saml_metadata_url and payload.saml_metadata_url != p.saml_metadata_url else None)
+    except svc.SsoError as e:
+        raise _err("saml_metadata_url" if payload.saml_metadata_url else "saml_metadata_xml", e.message)
+    p.saml_metadata_url = payload.saml_metadata_url
+    if meta:
+        p.saml_entity_id, p.saml_sso_url, p.saml_certs = meta["entity_id"], meta["sso_url"], meta["certs"]
+        return
+    if payload.saml_entity_id is not None:
+        p.saml_entity_id = payload.saml_entity_id.strip() or None
+    if payload.saml_sso_url is not None:
+        p.saml_sso_url = payload.saml_sso_url
+    if payload.saml_certs is not None:
+        try:
+            p.saml_certs = [saml.clean_cert(c) for c in payload.saml_certs if (c or "").strip()] or None
+        except Exception:  # noqa: BLE001
+            raise _err("saml_certs", "Paste the identity provider's signing certificate (PEM or base64)")
+    if not (p.saml_entity_id and p.saml_sso_url and p.saml_certs):
+        raise _err("saml_metadata_url", "Give the identity provider's metadata (address or XML), or its entity id, "
+                                        "sign-in address and signing certificate")
+
+
 def _check_unique(db: Session, payload: ProviderIn, not_id: int | None = None) -> None:
     for p in db.query(SsoProvider).all():
         if p.id == not_id:
             continue
         if p.name.strip().lower() == payload.name.lower():
             raise _err("name", "Another sign-in option has this name")
-        if svc.norm_issuer(p.issuer) == payload.issuer and p.client_id == payload.client_id:
+        if (payload.protocol == "oidc" and p.protocol != "saml" and svc.norm_issuer(p.issuer) == payload.issuer
+                and p.client_id == payload.client_id):
             raise _err("client_id", "This issuer and client id are already set up")
 
 
@@ -266,7 +396,7 @@ def create_provider(payload: ProviderIn, request: Request, db: Session = Depends
     db.refresh(p)
     log_action(db, "sso_provider_created", current_user.id, _audit_view(p), request=request,
                resource_type="sso_provider", resource_id=p.id)
-    return _view(p)
+    return _view(p, _request_base(request))
 
 
 @router.put("/admin/providers/{provider_id}")
@@ -280,7 +410,7 @@ def update_provider(provider_id: int, payload: ProviderIn, request: Request, db:
     old_secret = p.client_secret_enc
     _apply(p, payload)
     p.updated_at = datetime.utcnow()
-    if svc.norm_issuer(before["issuer"]) != p.issuer:
+    if svc.norm_issuer(before["issuer"]) != (p.issuer or "") or before["saml_entity_id"] != p.saml_entity_id:
         p.last_test_at = p.last_test_ok = p.last_test_message = None
     db.commit()
     db.refresh(p)
@@ -290,7 +420,7 @@ def update_provider(provider_id: int, payload: ProviderIn, request: Request, db:
         changed["client_secret"] = {"from": before["client_secret"], "to": "changed" if p.client_secret_enc else "not set"}
     log_action(db, "sso_provider_updated", current_user.id, {"name": p.name, "changed": changed}, request=request,
                resource_type="sso_provider", resource_id=p.id)
-    return _view(p)
+    return _view(p, _request_base(request))
 
 
 @router.delete("/admin/providers/{provider_id}", status_code=204)
@@ -320,7 +450,7 @@ def test_provider(provider_id: int, request: Request, db: Session = Depends(get_
     log_action(db, "sso_provider_tested", current_user.id, {"name": p.name, "ok": out["ok"],
                                                              "message": out["message"][:200]},
                request=request, resource_type="sso_provider", resource_id=p.id)
-    return {**out, "provider": _view(p)}
+    return {**out, "provider": _view(p, _request_base(request))}
 
 
 @router.get("/admin/scim")
@@ -331,3 +461,43 @@ def scim_people(db: Session = Depends(get_db), _: Employee = Depends(require_adm
     return [{"employee_id": e.id, "name": e.name, "email": e.email, "employee_code": e.employee_code,
              "external_id": link.external_id, "api_key": keys.get(link.api_key_id), "blocked_at": _iso(link.blocked_at),
              "is_active": bool(e.is_active), "updated_at": _iso(link.updated_at or link.created_at)} for link, e in rows]
+
+
+# ─────────────────────────────────────────────────────────────── §66 phase 6: SCIM groups -> HR roles
+
+class GroupRoleIn(BaseModel):
+    hr_role: Optional[str] = Field(None, max_length=12)
+    hr_access_role_id: Optional[int] = None
+    scopes: list[dict] = Field(default_factory=list, max_length=50)
+    priority: int = 100
+
+
+def _group(db: Session, group_id: int):
+    from app.models.sso import ScimGroup
+    g = db.get(ScimGroup, group_id)
+    if g is None:
+        raise HTTPException(404, "Group not found")
+    return g
+
+
+@router.get("/admin/scim-groups")
+def scim_groups(db: Session = Depends(get_db), _: Employee = Depends(require_admin)):
+    from app.models.sso import ScimGroup, ScimGroupRole
+    from app.services import org_scope, scim_groups as sg
+    names = org_scope.scope_names(db)
+    roles = {r.group_id: r for r in db.query(ScimGroupRole)}
+    return [sg.role_view(db, g, roles.get(g.id), names) for g in db.query(ScimGroup).order_by(ScimGroup.display_name)]
+
+
+@router.put("/admin/scim-groups/{group_id}/role")
+def save_group_role(group_id: int, payload: GroupRoleIn, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_hr_access_admin)):
+    from app.services import scim_groups as sg
+    return sg.save_role(db, current_user, _group(db, group_id), payload.model_dump(), request)
+
+
+@router.delete("/admin/scim-groups/{group_id}/role")
+def drop_group_role(group_id: int, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_hr_access_admin)):
+    from app.services import scim_groups as sg
+    return sg.drop_role(db, current_user, _group(db, group_id), request)

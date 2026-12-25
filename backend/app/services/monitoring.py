@@ -389,6 +389,55 @@ def backup_state(db, now: datetime | None = None) -> dict:
             "restore_check": keep(check, "at", "ok", "set", "seconds", "tables", "rows", "documents", "error")}
 
 
+KEY_BASE, KEY_DRILL = "monitor.backup.base", "monitor.backup.pitr_drill"
+WAL_STALE_AFTER = timedelta(minutes=30)
+BASE_STALE_AFTER = timedelta(days=8)
+DRILL_DUE_AFTER = timedelta(days=35)
+
+
+def pitr_state(db, now: datetime | None = None) -> dict:
+    """§66 phase 6: point-in-time recovery. The WAL archive from PostgreSQL itself (pg_stat_archiver: nothing is
+    written for it), the weekly base backup and the last restore drill from the backup container's records."""
+    from sqlalchemy import text
+    now = now or _now()
+    _, base = _load(db, KEY_BASE)
+    _, drill = _load(db, KEY_DRILL)
+    out = {"status": "na", "archive": None, "base": base or None, "drill": drill or None, "warnings": []}
+    if db.get_bind().dialect.name != "postgresql":
+        return out
+    try:
+        mode = db.execute(text("SELECT current_setting('archive_mode')")).scalar()
+        row = db.execute(text("SELECT last_archived_wal, last_archived_time, last_failed_wal, last_failed_time, "
+                              "archived_count, failed_count, pg_walfile_name(pg_current_wal_lsn()) "
+                              "FROM pg_stat_archiver")).first()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return {**out, "status": "unknown"}
+    last_wal, last_at, failed_wal, failed_at, archived, failed, current = row
+    last_at = last_at.replace(tzinfo=None) - (last_at.utcoffset() or timedelta()) if last_at else None
+    failed_at = failed_at.replace(tzinfo=None) - (failed_at.utcoffset() or timedelta()) if failed_at else None
+    def segno(name):                          # 16 MB segments: 256 to a log file
+        return int(name[8:16], 16) * 256 + int(name[16:24], 16)
+    behind = bool(last_wal and current and len(last_wal) == len(current) == 24
+                  and segno(current) - segno(last_wal) > 1)
+    out["archive"] = {"mode": mode, "last_archived_wal": last_wal, "last_archived_at": _iso(last_at),
+                      "last_failed_at": _iso(failed_at), "archived": archived, "failed": failed}
+    if mode not in ("on", "always"):
+        return {**out, "status": "off"}
+    failing = bool(failed_at and (last_at is None or failed_at > last_at))
+    stale = last_at is None or (now - last_at > WAL_STALE_AFTER and behind)
+    out["status"] = "failing" if failing or stale else "ok"
+    base_at = _parse((base or {}).get("at"))
+    if not base or (base or {}).get("ok") is False or base_at is None or now - base_at > BASE_STALE_AFTER:
+        out["warnings"].append("base_backup_old")
+    drill_at = _parse((drill or {}).get("at"))
+    if drill and drill.get("ok") is False:
+        out["warnings"].append("drill_failed")
+    elif drill_at is None or now - drill_at > DRILL_DUE_AFTER:
+        out["warnings"].append("drill_due")
+    return out
+
+
 def _backup_problem(b: dict) -> tuple[str, str] | None:
     run, last = b.get("last_run") or {}, b.get("last_success") or {}
     when = (last.get("at") or "never").replace("T", " ").rstrip("Z")
@@ -527,6 +576,16 @@ def health() -> dict:
             "time": _iso(_now())}
 
 
+def _audit_protection(db) -> dict:
+    from app.db_roles import audit_protection
+    return audit_protection(db)
+
+
+def _webhook_state(db) -> dict:
+    from app.services import webhooks
+    return {"dead_letters": webhooks.dead_count(db)}
+
+
 def _scan_state() -> dict:
     from app.services import malware_scan
     return malware_scan.status()
@@ -551,6 +610,9 @@ def details(db) -> dict:
             "server_errors": errs,
             "disk": disk(),
             "backup": backup_state(db),
+            "pitr": pitr_state(db),
+            "audit_log": _audit_protection(db),
+            "webhooks": _webhook_state(db),
             "encryption": _key_state(),
             "malware_scan": _scan_state(),
             "alerts": {"email": bool(central_settings.it_alert_email(db))},

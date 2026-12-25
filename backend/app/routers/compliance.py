@@ -5,6 +5,7 @@ a scoped HR Head sees only their people (org_scope).
   Minimum wages     GET/POST /compliance/minimum-wages, PUT/DELETE /compliance/minimum-wages/{id}
   PT and LWF        GET/POST /compliance/rates, PUT/DELETE /compliance/rates/{id}
   Staff details     GET/PUT  /compliance/employees/{id}/statutory   (UAN, ESIC IP, PAN, bank; the employee may read theirs)
+                    POST /compliance/employees/{id}/statutory/reveal {fields}   the full numbers, audited (§66 phase 6)
   Month files       GET /compliance/files?year&month                 what is ready, who is missing details
                     GET /compliance/pf-ecr.txt | esic.xlsx | bank-file.csv | cash-register.xlsx | registers.xlsx
   Factory limits    GET /compliance/factory-limits?year&month
@@ -513,6 +514,13 @@ IBAN_RE, ROUTING_RE, WPS_ID_RE = (re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$"),
 
 
 class StatutoryIn(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def keep_masked(cls, data):
+        # §66 phase 6: a masked number sent back from the screen ("••••1234") means "unchanged"
+        from app.services.field_security import looks_masked
+        return {k: v for k, v in data.items() if not looks_masked(v)} if isinstance(data, dict) else data
+
     uan: Optional[str] = None
     pf_number: Optional[str] = Field(None, max_length=30)
     esic_ip: Optional[str] = None
@@ -569,16 +577,45 @@ def _stat_view(s: EmployeeStatutory | None, employee_id: int, full: bool) -> dic
             "iban": s.iban if full else _mask(s.iban), "bank_routing_code": s.bank_routing_code}
 
 
+def _hr_stat_view(db: Session, viewer: Employee, s: EmployeeStatutory | None, employee_id: int) -> dict:
+    """HR's view: what the role may not see masked (17 C), the ID numbers masked for everyone (§66 phase 6),
+    and which of them this viewer may Show."""
+    from app.services import field_security as fs
+    view = _stat_view(s, employee_id, full=True)
+    if employee_id == viewer.id:
+        return view
+    full = dict(view)
+    view = fs.mask_ids(viewer, employee_id, fs.apply(db, viewer, employee_id, view))
+    view["can_reveal"] = sorted(f for f in fs.ID_FIELDS if full.get(f) and fs.may_reveal(db, viewer, f, employee_id))
+    return view
+
+
 @router.get("/employees/{employee_id}/statutory")
 def get_statutory(employee_id: int, request: Request, db: Session = Depends(get_db),
                   current_user: Employee = Depends(get_current_user)):
     ensure_self_or_admin(employee_id, current_user, db, request, "statutory_details")
     s = db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == employee_id).first()
-    view = _stat_view(s, employee_id, full=current_user.role == "admin")
-    if current_user.role == "admin" and employee_id != current_user.id:   # Phase 17 C: e.g. an HR assistant
-        from app.services import field_security
-        view = field_security.apply(db, current_user, employee_id, view)
-    return view
+    if current_user.role == "admin":
+        return _hr_stat_view(db, current_user, s, employee_id)
+    return _stat_view(s, employee_id, full=False)
+
+
+class RevealIn(BaseModel):
+    fields: list[str] = Field(..., min_length=1, max_length=12)
+
+
+@router.post("/employees/{employee_id}/statutory/reveal")
+def reveal_statutory(employee_id: int, payload: RevealIn, request: Request, db: Session = Depends(get_db),
+                     current_user: Employee = Depends(get_current_user)):
+    """§66 phase 6: the full ID numbers for one person, audited (who, whose, which fields)."""
+    from app.services import field_security as fs
+    ensure_self_or_admin(employee_id, current_user, db, request, "statutory_details")
+    s = db.query(EmployeeStatutory).filter(EmployeeStatutory.employee_id == employee_id).first()
+    view = _stat_view(s, employee_id, full=True)
+    wanted = {f: view.get(f) for f in dict.fromkeys(payload.fields) if f in fs.ID_FIELDS}
+    if not wanted:
+        raise HTTPException(422, "Nothing to show")
+    return fs.reveal(db, current_user, employee_id, wanted, request=request, screen="statutory")
 
 
 @router.put("/employees/{employee_id}/statutory")
@@ -616,7 +653,7 @@ def put_statutory(employee_id: int, payload: StatutoryIn, request: Request, db: 
                           for k in moved}
     log_action(db, "statutory_details_updated", current_user.id, detail, request=request,
                resource_type="employee", resource_id=employee_id)
-    return _stat_view(s, employee_id, full=True)
+    return _hr_stat_view(db, current_user, s, employee_id)
 
 
 # ─────────────────────────────────────────────────────────────── month files

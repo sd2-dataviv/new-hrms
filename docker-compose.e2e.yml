@@ -18,17 +18,25 @@ name: hrms-e2e
 services:
   db:
     image: postgres:16
+    # roadmap 66 phase 6: WAL archived (point-in-time recovery, as in production) into the walarchive volume, plain here
+    entrypoint: ["bash", "-c", "mkdir -p /wal && chown postgres:postgres /wal || true; exec docker-entrypoint.sh \"$$@\"", "--"]
     # 34 S: room for 2 API workers x (pool 10 + overflow 20) plus the HR-only API
-    command: ["postgres", "-c", "max_connections=200"]
+    command: ["postgres", "-c", "max_connections=200", "-c", "wal_level=replica", "-c", "archive_mode=on",
+              "-c", "archive_timeout=300", "-c", "archive_command=bash /opt/hrms-backup/archive-wal.sh %p %f",
+              "-c", "hba_file=/opt/hrms-db/pg_hba.conf"]
     environment:
       POSTGRES_USER: hr_user
       POSTGRES_PASSWORD: hr_password
       POSTGRES_DB: hr_manager
+      WAL_DIR: /wal
     ports:
       # this computer only (DBeaver / pgAdmin, the tests); not the LAN
       - "127.0.0.1:${E2E_DB_PORT:-5460}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./deploy/backup:/opt/hrms-backup:ro
+      - ./deploy/db:/opt/hrms-db:ro
+      - walarchive:/wal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hr_user -d hr_manager"]
       interval: 3s
@@ -49,6 +57,8 @@ services:
     image: hr-backend:${E2E_TAG:-e2e}
     environment:
       DATABASE_URL: postgresql://hr_user:hr_password@db:5432/hr_manager
+      # roadmap 66 phase 6: the app runs as hrms_runtime (can't change audit rows); hr_user runs the migrations
+      RUNTIME_DB_PASSWORD: ${E2E_RUNTIME_DB_PASSWORD:-e2e-runtime-not-a-secret}
       SECRET_KEY: e2e-only-secret-not-for-production
       OLLAMA_URL: ${OLLAMA_URL:-https://ollama.datavivservers.in}   # the AI; model chosen at runtime
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}   # light and fast for tests; production: unset (Auto)
@@ -84,9 +94,10 @@ services:
   # serves: `backend` above runs the migrations and the seed.
   backend-hr:
     image: hr-backend:${E2E_TAG:-e2e}
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8020"]
+    command: ["python", "-m", "app.db_roles", "exec", "--", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8020"]
     environment:
       DATABASE_URL: postgresql://hr_user:hr_password@db:5432/hr_manager
+      RUNTIME_DB_PASSWORD: ${E2E_RUNTIME_DB_PASSWORD:-e2e-runtime-not-a-secret}
       SECRET_KEY: e2e-only-secret-not-for-production
       OLLAMA_URL: ${OLLAMA_URL:-https://ollama.datavivservers.in}
       # A light, fast model for testing (2 s warm vs 30-90 s for the largest); production leaves it unset (Auto)
@@ -128,3 +139,4 @@ services:
 
 volumes:
   pgdata:
+  walarchive:

@@ -19,6 +19,9 @@ know refetches the JWKS once (a provider rotating its keys), at most once a minu
 
 Every refusal raises SsoError with a stable reason (unknown_email, inactive, domain_not_allowed,
 ...); the router audits it and the sign-in page shows the message.
+
+§66 phase 6: a provider with protocol "saml" starts and is checked in services/saml.py; finish() takes its
+checked answer (a one-time code) and then follows the same rules as OIDC from the email on.
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ import hmac
 import secrets
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote, urlencode, urlparse
 
@@ -189,6 +192,9 @@ def start(db: Session, provider: SsoProvider, redirect_uri: str, next_path: str 
           browser: str | None = None) -> str:
     """`browser`: the random value put in the starting browser's cookie (roadmap 22): the callback
     is accepted only from that browser, so nobody can sign someone in as themselves (login CSRF)."""
+    if getattr(provider, "protocol", "oidc") == "saml":                # §66 phase 6
+        from app.services import saml
+        return saml.start(db, provider, redirect_uri, next_path, browser)
     if not provider.is_active:
         raise SsoError("provider_inactive", "This sign-in option is turned off", 404)
     doc = discovery(provider.issuer)
@@ -335,18 +341,23 @@ def finish(db: Session, code: str, state: str, browser: str | None = None) -> tu
     provider = db.get(SsoProvider, st.provider_id)
     if provider is None or not provider.is_active:
         raise SsoError("provider_inactive", "This sign-in option is turned off.")
-    doc = discovery(provider.issuer)
-    tokens = _exchange(provider, doc, code, st)
-    claims = verify_id_token(provider, doc, tokens["id_token"], st.nonce, tokens.get("access_token"))
-    email = email_of(provider, claims)
-    audit = {"provider": provider.name, "provider_id": provider.id, "email": email}
+    if st.code_verifier == "saml":                  # §66 phase 6: checked by saml.accept, handed over once here
+        from app.services import saml
+        email, subject = saml.take_result(st, code)
+        audit = {"provider": provider.name, "provider_id": provider.id, "email": email, "protocol": "saml"}
+    else:
+        doc = discovery(provider.issuer)
+        tokens = _exchange(provider, doc, code, st)
+        claims = verify_id_token(provider, doc, tokens["id_token"], st.nonce, tokens.get("access_token"))
+        email = email_of(provider, claims)
+        subject = str(claims["sub"])[:255]
+        audit = {"provider": provider.name, "provider_id": provider.id, "email": email}
     if not domain_allowed(provider, email):
         raise _with(SsoError("domain_not_allowed", f"Sign-in with {provider.name} is not set up for "
                                                    f"@{email.rsplit('@', 1)[-1]} addresses. Ask HR.", 403), audit)
     # 2026-12-08 sweep: the provider's account (sub) is pinned to the employee it first signed in as; the
     # email finds the employee only the first time, and an employee already linked to another account
     # of this provider is refused (an email changed at the provider can't take over someone else)
-    subject = str(claims["sub"])[:255]
     ident = db.query(SsoIdentity).filter_by(provider_id=provider.id, subject=subject).first()
     emp = db.get(Employee, ident.employee_id) if ident is not None else find_employee(db, email)
     if emp is None:
@@ -386,9 +397,42 @@ def _with(err: SsoError, audit: dict, emp: Employee | None = None) -> SsoError:
 
 # ─────────────────────────────────────────────────────────────── "Test"
 
+def _test_saml(provider: SsoProvider) -> dict:
+    """§66 phase 6: the stored set-up, the certificates' end dates, and (with a metadata address) whether the
+    identity provider's metadata still says the same."""
+    from app.services import saml
+    out: dict[str, Any] = {"ok": False, "protocol": "saml"}
+    if not saml.ready(provider):
+        return {**out, "message": "Not set up: the entity id, sign-in address and a certificate are needed"}
+    certs = [saml.cert_info(c) for c in provider.saml_certs or []]
+    warn = []
+    soon = date.today() + timedelta(days=30)
+    for c in certs:
+        if c["valid_until"] and date.fromisoformat(c["valid_until"]) <= soon:
+            warn.append(f"A certificate ends on {c['valid_until']}")
+    if provider.saml_metadata_url:
+        try:
+            meta = saml.read_metadata(url=provider.saml_metadata_url)
+            if (meta["entity_id"] != provider.saml_entity_id or meta["sso_url"] != provider.saml_sso_url
+                    or set(meta["certs"]) != set(provider.saml_certs or [])):
+                warn.append("The identity provider's metadata changed: open the option and Save to use it")
+        except SsoError as e:
+            warn.append(e.message)
+    return {**out, "ok": True, "entity_id": provider.saml_entity_id, "sso_url": provider.saml_sso_url,
+            "certificates": certs, "warnings": warn,
+            "message": f"Set up: {len(certs)} signing certificate(s)" + (f". {'; '.join(warn)}" if warn else "")}
+
+
 def test_provider(db: Session, provider: SsoProvider) -> dict:
     """Fetch discovery + JWKS (fresh) and say what was found; stored on the provider."""
     out: dict[str, Any] = {"ok": False}
+    if getattr(provider, "protocol", "oidc") == "saml":
+        out = _test_saml(provider)
+        provider.last_test_at = datetime.utcnow()
+        provider.last_test_ok = out["ok"]
+        provider.last_test_message = out["message"][:300]
+        db.commit()
+        return out
     try:
         doc = discovery(provider.issuer, force=True)
         keys = _fresh_jwks(doc["jwks_uri"])

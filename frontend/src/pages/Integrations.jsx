@@ -13,6 +13,7 @@ import { AiAppsAdmin } from '../components/aiApps'   // AI-3
 import { money } from '../services/money'
 import { errorText } from '../services/errors'
 import { FieldError, errProps } from '../components/journeyCommon'
+import { ConfirmDialog } from '../components/hiringCommon'
 import { FormError, splitErrors } from '../components/expenseCommon'
 import { checkForm, focusFirstError } from '../services/validate'
 import EmptyState from '../components/EmptyState'
@@ -342,6 +343,105 @@ function ApiKeys() {
 }
 
 /* ─────────────────────────────────────── Webhooks: HRMS tells another system when something happens */
+// §66 phase 6: a delivery is kept until it arrives (tried again for about a day), then it is a dead letter
+function DeliveryState({ d }) {
+  if (d.state === 'delivered' || (d.ok && !d.state)) return <span className="font-medium text-green-700">Delivered</span>
+  if (d.state === 'queued' || d.state === 'sending') {
+    return <span className="font-medium text-amber-700">Retrying{d.next_try_at ? ` (next ${when(d.next_try_at)})` : ''}</span>
+  }
+  if (d.state === 'replayed') return <span className="font-medium text-slate-600">Failed, sent again</span>
+  if (d.state === 'discarded') return <span className="font-medium text-slate-600">{d.discard_reason === 'test' ? 'Test failed' : 'Failed, discarded'}</span>
+  return <span className="font-medium text-red-600">Failed{d.state === 'dead' ? ' (dead letter)' : ''}</span>
+}
+
+function DiscardDialog({ d, onClose }) {
+  const qc = useQueryClient()
+  const [reason, setReason] = useState('')
+  const [err, setErr] = useState('')
+  const discard = useMutation({
+    mutationFn: () => api.post(`/api/integrations/webhooks/deliveries/${d.id}/discard`, { reason: reason.trim() }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['int-dead-letters'] }); qc.invalidateQueries({ queryKey: ['int-webhooks'] }); toast.success('Discarded'); onClose() },
+    onError: (e) => setErr(errorText(e, 'Could not discard it')),
+  })
+  const submit = (e) => {
+    e?.preventDefault?.()
+    if (reason.trim().length < 3) { setErr('Say why (3 characters at least)'); return }
+    discard.mutate()
+  }
+  return (
+    <ConfirmDialog title="Discard This Delivery" confirmLabel={discard.isPending ? 'Discarding…' : 'Discard'} danger busy={discard.isPending}
+      onConfirm={submit} onClose={onClose} testid="dead-discard">
+      <p>The {d.event} message to {d.webhook} is not sent again. The reason is kept in the audit log.</p>
+      <form onSubmit={submit} noValidate>
+        <label className="label label-req" htmlFor="dl-reason">Reason</label>
+        <input id="dl-reason" className="input" maxLength={300} value={reason} autoFocus
+          onChange={(e) => { setReason(e.target.value); setErr('') }} {...errProps('dl-reason', err)} />
+        <FieldError id="dl-reason-error" text={err} />
+      </form>
+    </ConfirmDialog>
+  )
+}
+
+function DeadLetters() {
+  const qc = useQueryClient()
+  const [discarding, setDiscarding] = useState(null)
+  const [askAll, setAskAll] = useState(false)
+  const q = useQuery({ queryKey: ['int-dead-letters'], queryFn: () => api.get('/api/integrations/webhooks/dead-letters').then((r) => r.data) })
+  const done = () => { qc.invalidateQueries({ queryKey: ['int-dead-letters'] }); qc.invalidateQueries({ queryKey: ['int-webhooks'] }); qc.invalidateQueries({ queryKey: ['int-deliveries'] }) }
+  const replay = useMutation({
+    mutationFn: (id) => api.post(`/api/integrations/webhooks/deliveries/${id}/replay`).then((r) => r.data),
+    onSuccess: (d) => { done(); d.state === 'delivered' ? toast.success('Delivered') : toast('Sent again: it is retried if it fails') },
+    onError: (e) => toast.error(errorText(e, 'Could not send it again')),
+  })
+  const replayAll = useMutation({
+    mutationFn: () => api.post('/api/integrations/webhooks/dead-letters/replay-all').then((r) => r.data),
+    onSuccess: (r) => { done(); setAskAll(false); toast.success(`${plural(r.queued, 'delivery', 'deliveries')} queued: sent within a few minutes`) },
+    onError: (e) => toast.error(errorText(e, 'Could not send them again')),
+  })
+  if (q.isLoading || q.isError || !q.data?.total) return null
+  const rows = q.data.rows || []
+  return (
+    <div className="card p-4 space-y-3 border-red-200" data-testid="dead-letters">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="section-title flex items-center gap-2 me-auto"><AlertTriangle size={16} className="text-red-600" aria-hidden="true" /> Dead Letters
+          <span className="chip bg-red-50 text-red-700" data-testid="dead-letters-count">{q.data.total}</span></h3>
+        <button type="button" className="btn-secondary text-xs" onClick={() => setAskAll(true)} data-testid="dead-replay-all"><RotateCcw size={13} aria-hidden="true" /> Send All Again</button>
+      </div>
+      <p className="text-xs text-slate-600">These messages could not be delivered after a day of tries. Fix the receiving system, then send them again, or discard them with a reason.</p>
+      <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <table className="w-full text-xs min-w-[720px]">
+          <thead className="table-head"><tr>{['Failed', 'Webhook', 'Event', 'Tries', 'Last error', ''].map((h, i) => <th key={i} className="px-3 py-2 text-start font-medium">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((d) => (
+              <tr key={d.id} data-testid={`dead-${d.id}`}>
+                <td className="px-3 py-2 whitespace-nowrap">{when(d.dead_at || d.created_at)}</td>
+                <td className="px-3 py-2 [overflow-wrap:anywhere]">{d.webhook || '—'}</td>
+                <td className="px-3 py-2 font-mono" dir="ltr">{d.event}</td>
+                <td className="px-3 py-2">{d.attempts}</td>
+                <td className="px-3 py-2 text-red-600 [overflow-wrap:anywhere]">{d.error || (d.status_code ? `HTTP ${d.status_code}` : '')}</td>
+                <td className="px-3 py-2 text-end whitespace-nowrap">
+                  <button type="button" className="btn-secondary text-xs me-1" disabled={replay.isPending} onClick={() => replay.mutate(d.id)}
+                    aria-label={`Send ${d.event} to ${d.webhook} again`} data-testid={`dead-replay-${d.id}`}><Send size={13} aria-hidden="true" /> Send Again</button>
+                  <button type="button" className="btn-secondary text-xs" onClick={() => setDiscarding(d)}
+                    aria-label={`Discard ${d.event} to ${d.webhook}`} data-testid={`dead-discard-${d.id}`}><X size={13} aria-hidden="true" /> Discard</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {q.data.total > rows.length && <p className="text-xs text-slate-500">Showing the newest {rows.length} of {q.data.total}.</p>}
+      {discarding && <DiscardDialog d={discarding} onClose={() => setDiscarding(null)} />}
+      {askAll && (
+        <ConfirmDialog title="Send All Again" confirmLabel="Send All Again" busy={replayAll.isPending} testid="dead-replay-all-dialog"
+          onConfirm={() => replayAll.mutate()} onClose={() => setAskAll(false)}>
+          <p>{plural(q.data.total, 'message is', 'messages are')} queued again (up to 500) and sent within a few minutes. Each is retried for a day if it fails.</p>
+        </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
 function Deliveries({ hook }) {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ['int-deliveries', hook.id],
@@ -358,7 +458,7 @@ function Deliveries({ hook }) {
             <tr key={d.id}>
               <td className="px-3 py-2 whitespace-nowrap">{when(d.delivered_at || d.created_at)}</td>
               <td className="px-3 py-2 font-mono" dir="ltr">{d.event}</td>
-              <td className="px-3 py-2">{d.ok ? <span className="font-medium text-green-700">Delivered</span> : <span className="font-medium text-red-600">Failed</span>}</td>
+              <td className="px-3 py-2"><DeliveryState d={d} /></td>
               <td className="px-3 py-2">{d.status_code ?? '—'}</td>
               <td className="px-3 py-2">{d.attempts}</td>
               <td className="px-3 py-2 text-red-600 [overflow-wrap:anywhere]">{d.error || ''}</td>
@@ -422,6 +522,7 @@ function WebhookRow({ hook, eventLabel }) {
         Sends: {hook.events.map(eventLabel).join(', ') || '—'}
         {' · '}Last delivery: {hook.last_delivery_at ? `${when(hook.last_delivery_at)}${hook.last_status != null ? ` (${hook.last_status})` : ''}` : 'none yet'}
         {hook.failures > 0 && <span className="text-red-600"> · {hook.failures} failed in a row</span>}
+        {hook.dead_letters > 0 && <span className="text-red-600" data-testid={`webhook-dead-${hook.id}`}> · {plural(hook.dead_letters, 'dead letter', 'dead letters')}</span>}
       </p>
       {showDeliveries && <Deliveries hook={hook} />}
     </div>
@@ -458,7 +559,8 @@ function Webhooks() {
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">A webhook posts a short JSON message to another system's address the moment something happens in HRMS, so it does not have to keep asking. Failed deliveries are retried.</p>
+      <p className="text-sm text-slate-500">A webhook posts a short JSON message to another system's address the moment something happens in HRMS, so it does not have to keep asking. Failed deliveries are retried for about a day; then they wait under Dead Letters.</p>
+      <DeadLetters />
       <form className="card p-4 space-y-3" noValidate data-testid="webhook-form" onSubmit={submit}>
         <div className="grid gap-3 md:grid-cols-[1fr_2fr]">
           <div><label className="label label-req" htmlFor="wh-name">Name</label>

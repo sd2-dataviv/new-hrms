@@ -4,7 +4,8 @@ Phase 8 B: the client's other systems.
   ApiKey            a read-only key for the client's ERP (/api/v1/...): only its
                     SHA-256 is kept; the key is shown once
   Webhook           an address the HRMS POSTs events to, signed with its secret (sealed)
-  WebhookDelivery   each event sent: the payload, the answer, the attempts
+  WebhookDelivery   each event sent: the payload, the answer, the attempts; §66 phase 6: kept in the database
+                    until delivered (retried for about a day), then a dead letter HR can replay or discard
 """
 from datetime import datetime
 
@@ -61,6 +62,14 @@ class WebhookDelivery(Base):
     attempts     = Column(Integer, nullable=False, default=0)
     created_at   = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
     delivered_at = Column(DateTime, nullable=True)
+    # §66 phase 6: queued / sending (next_try_at = when a stuck send is picked again) / delivered / dead /
+    # discarded / replayed (a new delivery, replay_of = the first one, was made from it)
+    state          = Column(String(10), nullable=False, default="queued", index=True)
+    next_try_at    = Column(DateTime, nullable=True, index=True)
+    dead_at        = Column(DateTime, nullable=True)
+    discarded_by   = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    discard_reason = Column(String(300), nullable=True)
+    replay_of      = Column(Integer, ForeignKey("webhook_deliveries.id", ondelete="SET NULL"), nullable=True)
 
 
 class ChatChannel(Base):

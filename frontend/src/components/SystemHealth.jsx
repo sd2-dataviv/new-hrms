@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   Activity, CheckCircle2, AlertTriangle, XCircle, Database, HardDrive, Clock, ScanFace, Mail, RefreshCw, Loader2, Bug, Archive, KeyRound, ShieldCheck, MinusCircle,
+  History, Lock, Webhook,
 } from 'lucide-react'
 import api from '../services/api'
 import LoadingSpinner from './LoadingSpinner'
@@ -83,6 +84,45 @@ function BackupCard({ b }) {
         <BackupChip b={b} />
       </div>
       <BackupBody b={b} />
+    </div>
+  )
+}
+
+// §66 phase 6: point-in-time recovery (the WAL archive, the weekly base backup, the monthly restore drill)
+const PITR = {
+  ok: ['ok', 'WAL archived'], failing: ['down', 'WAL archiving failing'], off: ['off', 'Off'], unknown: ['unknown', 'Not known'],
+}
+const PITR_WARN = {
+  base_backup_old: 'The weekly base backup is missing or older than 8 days (basebackup.sh).',
+  drill_failed: 'The last restore drill failed.',
+  drill_due: 'No restore drill in the last 35 days (pitr-drill.sh).',
+}
+
+function PitrCard({ p }) {
+  if (!p || p.status === 'na') return null
+  const [status, label] = PITR[p.status] || PITR.unknown
+  const a = p.archive || {}
+  return (
+    <div className="card p-4 space-y-2" data-testid="health-pitr">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-1.5 flex-1"><History size={15} aria-hidden="true" /> Point-in-Time Recovery</h3>
+        <Chip status={status} label={label} />
+      </div>
+      {p.status === 'off' ? (
+        <p className="text-sm text-slate-500">WAL archiving is off on the database: a restore can only go back to the last nightly backup (RUNBOOK: Point-in-time recovery).</p>
+      ) : (
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-3 text-sm">
+          <div><p className="text-xs text-slate-500">Last WAL archived</p><p className="text-slate-900">{when(a.last_archived_at)}</p>
+            {a.last_failed_at && <p className="text-xs text-red-700">Last failure {when(a.last_failed_at)}</p>}</div>
+          <div><p className="text-xs text-slate-500">Base backup</p><p className="text-slate-900">{p.base?.ok ? when(p.base.at) : '—'}</p></div>
+          <div><p className="text-xs text-slate-500">Restore drill</p><p className="text-slate-900">
+            {p.drill ? `${when(p.drill.at)}${p.drill.ok ? ` · ${p.drill.minutes} min` : ' · failed'}` : '—'}</p></div>
+        </div>
+      )}
+      {(p.warnings || []).map((w) => (
+        <p key={w} className="text-xs text-amber-800 bg-amber-50 rounded-md px-2 py-1 flex items-start gap-1.5" data-testid={`health-pitr-${w}`}>
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> {PITR_WARN[w] || w}</p>
+      ))}
     </div>
   )
 }
@@ -172,10 +212,22 @@ export function SystemHealthView({ h, onRefresh, fetching = false }) {
           <Fact icon={Bug} label="Server errors, last 24 h">
             <Chip status={h.counts?.server_errors_24h ? 'degraded' : 'ok'} label={String(h.counts?.server_errors_24h ?? 0)} />
           </Fact>
+          {h.audit_log && h.audit_log.status !== 'na' && (
+            <Fact icon={Lock} label="Audit log">
+              <Chip status={h.audit_log.protected ? 'ok' : 'degraded'} label={h.audit_log.protected ? 'Append-only for the app' : 'Not protected by the database'} />
+              <p className="text-xs text-slate-500 mt-1" data-testid="health-audit-log">{h.audit_log.message}</p>
+            </Fact>
+          )}
+          {h.webhooks && (
+            <Fact icon={Webhook} label="Webhook dead letters">
+              <Chip status={h.webhooks.dead_letters ? 'degraded' : 'ok'} label={String(h.webhooks.dead_letters ?? 0)} />
+            </Fact>
+          )}
         </div>
       </div>
 
       <BackupCard b={h.backup} />
+      <PitrCard p={h.pitr} />
 
       <div className="card p-4">
         <h3 className="text-sm font-semibold text-slate-700 mb-2 flex items-center gap-1.5"><Clock size={15} aria-hidden="true" /> Jobs</h3>

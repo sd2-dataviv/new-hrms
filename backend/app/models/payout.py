@@ -14,6 +14,7 @@ from sqlalchemy import JSON, Boolean, Column, Date, DateTime, Float, ForeignKey,
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.core.fieldcrypt import SealedString
 
 SOURCES = ("month", "offcycle", "released", "bills", "advances", "claims")
 MODES = ("file", "payout")
@@ -27,7 +28,7 @@ class CompanyBankAccount(Base):
     id                  = Column(Integer, primary_key=True, index=True)
     entity_id           = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=True,
                                  unique=True)                         # null = the default company
-    account_number      = Column(String(35), nullable=True)
+    account_number      = Column(SealedString(200), nullable=True)                 # §66 phase 6: sealed
     ifsc                = Column(String(11), nullable=True)
     bank_name           = Column(String(100), nullable=True)
     layout_id           = Column(Integer, ForeignKey("bank_file_layouts.id", ondelete="SET NULL"), nullable=True)
@@ -36,7 +37,7 @@ class CompanyBankAccount(Base):
     rzp_key_id          = Column(String(60), nullable=True)
     rzp_key_secret      = Column(String(400), nullable=True)                      # sealed
     rzp_webhook_secret  = Column(String(400), nullable=True)                      # sealed
-    rzp_account_number  = Column(String(40), nullable=True)                       # the RazorpayX account to pay from
+    rzp_account_number  = Column(SealedString(200), nullable=True)                # the RazorpayX account to pay from
     per_person_limit    = Column(Float, nullable=False, default=500_000.0)
     per_batch_limit     = Column(Float, nullable=False, default=10_000_000.0)
     verify_accounts     = Column(Boolean, nullable=False, default=False)          # penny drop on a new account

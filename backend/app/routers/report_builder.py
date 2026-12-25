@@ -114,9 +114,10 @@ def templates(user: Employee = Depends(get_current_user)):
 def preview(body: RunIn, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     definition, report, as_saved = _what(db, user, body)
     res = svc.execute(db, user, definition, report=report, preview=True, today=_today())
+    ids = svc.mask_ids_on_screen(res, definition)          # §66 phase 6
     if as_saved:      # a saved report opened (by someone it is shared with, or its owner): a run
         svc.log_run(db, viewer_id=user.id, report=report, dataset=res.dataset, fmt="view", res=res)
-    return svc.result_view(res, preview=True)
+    return {**svc.result_view(res, preview=True), "masked_ids": ids}
 
 
 @router.post("/run")
@@ -124,6 +125,7 @@ def run(body: ExportIn, request: Request, db: Session = Depends(get_db), user: E
     definition, report, _ = _what(db, user, body)
     today = _today()
     res = svc.execute(db, user, definition, report=report, today=today)
+    hidden_ids = svc.mask_ids_on_screen(res, definition, db, user)
     name = (report.name if report else (body.name or "").strip()) or "Report"
     content, filename, media = svc.to_file(res, body.format, name, definition, today)
     r = svc.log_run(db, viewer_id=user.id, report=report, dataset=res.dataset, fmt=body.format, res=res,
@@ -131,6 +133,8 @@ def run(body: ExportIn, request: Request, db: Session = Depends(get_db), user: E
     log_action(db, "report_builder_export", user.id,
                {"report_id": report.id if report else None, "name": name, "dataset": res.dataset,
                 "format": body.format, "rows": res.total, "capped": res.capped, "masked": res.masked,
+                "id_columns": [res.columns[i].key for i, _ in svc.id_columns(res, definition)
+                               if res.columns[i].key not in res.masked and res.columns[i].key not in hidden_ids],
                 "team_only": not svc.can_run_any(user)},
                request=request, resource_type="report_builder_run", resource_id=r.id)
     return Response(content, media_type=media, headers={

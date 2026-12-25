@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, ArrowLeft, ArrowUp, ArrowDown, Download, Send, Check, X, RotateCcw, KeyRound, Trash2, AlertTriangle, Copy, PlugZap, Save, Ban } from 'lucide-react'
+import { Plus, Loader2, ArrowLeft, ArrowUp, ArrowDown, Download, Send, Check, X, RotateCcw, KeyRound, Trash2, AlertTriangle, Copy, PlugZap, Save, Ban, Eye } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import { money } from '../services/money'
@@ -927,7 +927,7 @@ function AccountForm({ entityId, initial }) {
       } : {}),
     })
     const acct = String(form.account_number || '').replace(/\s/g, '')
-    if (acct && !/^[A-Za-z0-9]{5,35}$/.test(acct)) f.account_number = '5 to 35 letters or digits'
+    if (acct && !acct.includes('•') && !/^[A-Za-z0-9]{5,35}$/.test(acct)) f.account_number = '5 to 35 letters or digits'
     for (const k of ['per_person_limit', 'per_batch_limit']) if (f[k] === '0.01 or more') f[k] = 'More than 0'
     return f
   }
@@ -941,9 +941,20 @@ function AccountForm({ entityId, initial }) {
       for (const k of ['rzp_key_secret', 'rzp_webhook_secret']) if (!body[k]) delete body[k]
       return api.put('/api/payouts/accounts', body).then((r) => r.data)
     },
-    onSuccess: (v) => { qc.setQueryData(['payout-account', entityId], v); setForm((f) => ({ ...f, rzp_key_secret: '', rzp_webhook_secret: '' })); toast.success('Saved') },
+    onSuccess: (v) => {
+      qc.setQueryData(['payout-account', entityId], { ...initial, ...v })
+      setForm((f) => ({ ...f, rzp_key_secret: '', rzp_webhook_secret: '', account_number: v.account_number || '', rzp_account_number: v.rzp_account_number || '' }))
+      toast.success('Saved')
+    },
     onError: (e) => { const s = splitErrors(e, ACCOUNT_FIELDS, 'Could not save the settings'); setErrs({ fields: s.fields, text: s.text }); focusFirstError() },
   })
+  // §66 phase 6: the account numbers come masked; Show fills them in (logged)
+  const reveal = useMutation({
+    mutationFn: () => api.post('/api/payouts/accounts/reveal', null, { params: entityId ? { entity_id: Number(entityId) } : {} }).then((r) => r.data),
+    onSuccess: (r) => setForm((f) => ({ ...f, ...Object.fromEntries(Object.entries(r).filter(([k]) => ['account_number', 'rzp_account_number'].includes(k))) })),
+    onError: (e) => toast.error(errorText(e, 'Could not show the account numbers')),
+  })
+  const anyMasked = [form.account_number, form.rzp_account_number].some((v) => String(v || '').includes('•'))
   const check = useMutation({
     mutationFn: () => api.post('/api/payouts/accounts/test', null, { params: entityId ? { entity_id: Number(entityId) } : {} }).then((r) => r.data),
     onSuccess: (r) => setTest(r.ok ? { ok: true, text: `Connected. Balance ${r.balance == null ? 'not shown' : inr(r.balance)}` } : { ok: false, text: r.error || 'Could not connect' }),
@@ -965,6 +976,16 @@ function AccountForm({ entityId, initial }) {
   )
   return (
     <form className="space-y-4" noValidate aria-label="Paying salaries settings" onSubmit={(e) => { e.preventDefault(); const f = validate(); setErrs({ fields: f, text: '' }); if (Object.keys(f).length) { focusFirstError(); return } save.mutate() }}>
+      {anyMasked && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid="payout-account-masked">
+          <span>Account numbers are masked: leave them to keep them, or type new ones.</span>
+          {initial.can_reveal && (
+            <button type="button" className="btn-secondary text-xs" onClick={() => reveal.mutate()} disabled={reveal.isPending} data-testid="payout-account-reveal">
+              {reveal.isPending ? <Loader2 size={13} className="animate-spin" aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />} Show Numbers
+            </button>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-3">
         {input('account_number', 'Our bank account number', { max: 40 })}
         {input('ifsc', 'IFSC', { placeholder: 'HDFC0001234', max: 11 })}

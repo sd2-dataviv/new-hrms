@@ -5,6 +5,9 @@ Roadmap 28 O: sensitive columns encrypted in the database, transparently (the co
                  still works with ==); for bank account numbers, IBANs, ID numbers
   SealedJSON     AES-GCM (random), a JSON document wrapped as {"_enc": "..."}; for pre-boarding's answers
 
+  lookup_hash    HMAC-SHA256 of a value ("is this the same bank account?") without keeping it; a plain hash of an
+                 account number can be reversed by trying every number of a bank (§66 phase 6)
+
 The key comes from the file key (services/filestore: FILES_KEY, else derived from SECRET_KEY), with its own
 derivation per use. A value written before (plain) is read as it is until the migration seals it.
 48 A2: a value from a key the server doesn't have is a 503 (SealedKeyError), and with the wrong key nothing new
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import secrets
 
@@ -79,6 +83,13 @@ def open_str(value: str | None) -> str | None:
         if kid(key) == key_id:
             return _siv(key).decrypt(base64.urlsafe_b64decode(body), [b"hrms-field"]).decode("utf-8")
     raise SealedKeyError()
+
+
+def lookup_hash(value: str | None, key: bytes | None = None) -> str | None:
+    if value is None or value == "":
+        return None
+    k = hashlib.sha256(b"field-lookup:" + (key or base_keys()[0])).digest()
+    return hmac.new(k, str(value).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def seal_json(value):

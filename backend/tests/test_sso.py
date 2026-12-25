@@ -150,7 +150,8 @@ def begin(client, p, next_path="/leaves"):
 def test_valid_id_token_signs_in(db, idp, client):
     p = provider(db)
     ravi = person(db, email="Ravi@Acme.test")                 # stored with capitals: matched case-insensitively
-    assert client.get("/api/sso/providers").json() == [{"id": p.id, "name": "Acme Entra", "kind": "entra"}]
+    assert client.get("/api/sso/providers").json() == [{"id": p.id, "name": "Acme Entra", "kind": "entra",
+                                                         "protocol": "oidc"}]
     state, nonce, q = begin(client, p)
     assert q["code_challenge_method"] == ["S256"] and q["client_id"] == [CLIENT] and q["redirect_uri"] == [REDIRECT]
     assert q["response_type"] == ["code"] and "openid" in q["scope"][0]

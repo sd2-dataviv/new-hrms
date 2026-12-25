@@ -1,6 +1,6 @@
 # Requirement: Platform hardening for the client's security and recovery targets
 
-- **Status:** Draft
+- **Status:** Built on branch `feat/platform-hardening` (2026-12-25, roadmap section 72); the open questions below are with the client
 - **Owner:** HRMS owner (to confirm targets with the client's IT and Security)
 - **Priority / target:** Phase 6 of `docs/plans/2026-12-24-sop-gap-analysis.md`
 

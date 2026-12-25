@@ -10,6 +10,7 @@ and staff ID documents with their expiry.
   PUT  /org/divisions/{id}     Group HR
   GET  /org/hr-access          Group HR        every HR Head and what they see
   PUT  /org/hr-access/{employee_id}  Group HR  set it: [] = Group HR (all), else entities / divisions
+                                             (§66 phase 6: + department and / or site per row)
   GET  /org/scope              any signed-in   what the caller sees (for the screens)
 
   GET    /org/employees/{id}/documents         HR (in scope), or the employee themselves
@@ -645,6 +646,8 @@ def update_division(division_id: int, payload: DivisionUpdate, request: Request,
 class ScopeItem(BaseModel):
     entity_id: int
     division_id: Optional[int] = None
+    department_id: Optional[int] = None        # §66 phase 6: narrow the company to a department
+    location_id: Optional[int] = None          # and / or a site
 
 
 class HRAccessIn(BaseModel):
@@ -653,11 +656,14 @@ class HRAccessIn(BaseModel):
 
 def _access_view(db: Session, emp: Employee) -> dict:
     rows = db.query(HRScope).filter(HRScope.employee_id == emp.id).all()
-    ents = {e.id: e.name for e in db.query(LegalEntity).all()}
-    divs = {d.id: d.name for d in db.query(Division).all()}
+    names = org_scope.scope_names(db)
     return {"employee_id": emp.id, "name": emp.name, "email": emp.email, "group_hr": not rows,
-            "scopes": [{"entity_id": r.entity_id, "entity": ents.get(r.entity_id), "division_id": r.division_id,
-                        "division": divs.get(r.division_id)} for r in rows]}
+            "role_source": getattr(emp, "role_source", "manual"),
+            "scopes": [{"entity_id": r.entity_id, "entity": names.get(("entity", r.entity_id)),
+                        "division_id": r.division_id, "division": names.get(("division", r.division_id)),
+                        "department_id": r.department_id, "department": names.get(("department", r.department_id)),
+                        "location_id": r.location_id, "location": names.get(("location", r.location_id)),
+                        "label": org_scope.row_label(r, names)} for r in rows]}
 
 
 @router.get("/hr-access")
@@ -678,21 +684,14 @@ def set_hr_access(employee_id: int, payload: HRAccessIn, request: Request, db: S
                        if e.id != emp.id and org_scope.is_group_hr(db, e)]
     if payload.scopes and not remaining_group:
         raise HTTPException(400, "At least one HR Head must stay Group HR")
-    for s in payload.scopes:
-        _entity_or_404(db, s.entity_id)
-        if s.division_id is not None:
-            d = db.get(Division, s.division_id)
-            if d is None or d.entity_id != s.entity_id:
-                raise HTTPException(400, "That division is not part of that entity")
-    have = {(r.entity_id, r.division_id) for r in db.query(HRScope).filter(HRScope.employee_id == emp.id)}
-    if have != {(s.entity_id, s.division_id) for s in payload.scopes}:     # 56: the same again adds no HR account
+    items = org_scope.clean_items(db, payload.scopes)
+    have = {(r.entity_id, r.division_id, r.department_id, r.location_id)
+            for r in db.query(HRScope).filter(HRScope.employee_id == emp.id)}
+    if have != set(items):                                                # 56: the same again adds no HR account
         db.query(HRScope).filter(HRScope.employee_id == emp.id).delete()
-        seen = set()
-        for s in payload.scopes:
-            if (s.entity_id, s.division_id) not in seen:
-                seen.add((s.entity_id, s.division_id))
-                db.add(HRScope(employee_id=emp.id, entity_id=s.entity_id, division_id=s.division_id,
-                               created_by=current_user.id))
+        for ent_id, div_id, dep_id, loc_id in items:
+            db.add(HRScope(employee_id=emp.id, entity_id=ent_id, division_id=div_id, department_id=dep_id,
+                           location_id=loc_id, created_by=current_user.id))
     db.commit()
     view = _access_view(db, emp)
     log_action(db, "hr_access_changed", current_user.id, {"employee": emp.email, "scopes": view["scopes"],
@@ -832,9 +831,10 @@ def _mask(number: str | None) -> str | None:
     return number if len(number) <= 4 else "•" * (len(number) - 4) + number[-4:]
 
 
-def _doc_view(d: EmployeeIdDocument, today: date, full: bool, hidden: bool = False) -> dict:
+def _doc_view(d: EmployeeIdDocument, today: date, full: bool, hidden: bool = False, can_reveal: bool = False) -> dict:
     return {"id": d.id, "employee_id": d.employee_id, "kind": d.kind, "label": ID_DOCUMENT_LABELS[d.kind],
             "number": None if hidden else d.number if full else _mask(d.number), "issuing_country": d.issuing_country,
+            "can_reveal": bool(d.number and not full and not hidden and can_reveal),
             "issue_date": d.issue_date.isoformat() if d.issue_date else None,
             "expiry_date": d.expiry_date.isoformat() if d.expiry_date else None,
             "days_left": (d.expiry_date - today).days if d.expiry_date else None,
@@ -848,9 +848,13 @@ def _doc_view(d: EmployeeIdDocument, today: date, full: bool, hidden: bool = Fal
                      if getattr(d, "file_stored", None) and not hidden else None)}
 
 
-def _full_number(db: Session, user: Employee, employee_id: int) -> bool:
-    from app.services import field_security
-    return field_security.can_see(db, user, "id_number", employee_id)
+def _number_view(db: Session, user: Employee, d: EmployeeIdDocument) -> dict:
+    """§66 phase 6: the number masked for all but the person; HR who may reveal it gets a Show button."""
+    from app.services import field_security, vault
+    own = d.employee_id == user.id
+    hidden = vault.blocked(user, d)                                # Phase 5: a restricted document, listed only
+    return _doc_view(d, date.today(), full=own, hidden=hidden,
+                     can_reveal=not own and not hidden and field_security.may_reveal(db, user, "id_number", d.employee_id))
 
 
 def _emp_or_404(db: Session, employee_id: int) -> Employee:
@@ -870,17 +874,16 @@ def list_documents(employee_id: int, db: Session = Depends(get_db),
     rows = (db.query(EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == employee_id,
                                                 EmployeeIdDocument.superseded == False)  # noqa: E712  (Phase 14 D)
             .order_by(EmployeeIdDocument.expiry_date.is_(None), EmployeeIdDocument.expiry_date).all())
-    from app.services import field_security      # the full number: as the vault shows it (HR role, or their own)
-    full = current_user.role == "admin" and field_security.can_see(db, current_user, "id_number", employee_id)
-    from app.services import vault
-    return [_doc_view(d, today, full=full or current_user.id == employee_id, hidden=vault.blocked(current_user, d))
-            for d in rows]
+    return [_number_view(db, current_user, d) for d in rows]
 
 
 @router.post("/employees/{employee_id}/documents", status_code=201)
 def add_document(employee_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_admin)):
     emp = _emp_or_404(db, employee_id)
+    from app.services.field_security import looks_masked
+    if looks_masked(payload.number):
+        raise HTTPException(422, [{"loc": ["body", "number"], "type": "value_error", "msg": "Type the full number"}])
     _same_number(db, payload, emp.id)
     d = EmployeeIdDocument(employee_id=emp.id, **payload.model_dump(), created_by=current_user.id)
     db.add(d)
@@ -898,7 +901,7 @@ def add_document(employee_id: int, payload: DocIn, request: Request, db: Session
     log_action(db, "id_document_added", current_user.id, {"employee": emp.email, "kind": d.kind,
                                                          "expiry": str(d.expiry_date)},
                request=request, resource_type="employee", resource_id=emp.id)
-    return _doc_view(d, date.today(), full=_full_number(db, current_user, d.employee_id))
+    return _number_view(db, current_user, d)
 
 
 def _doc_or_404(db: Session, doc_id: int, user: Employee | None = None,
@@ -916,14 +919,19 @@ def _doc_or_404(db: Session, doc_id: int, user: Employee | None = None,
 def update_document(doc_id: int, payload: DocIn, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(require_admin)):
     d = _doc_or_404(db, doc_id, current_user, request)
-    _same_number(db, payload, d.employee_id, d.id)
-    for k, v in payload.model_dump().items():
+    from app.services.field_security import looks_masked
+    data = payload.model_dump()
+    if looks_masked(data["number"]):                     # §66 phase 6: sent back masked = unchanged
+        data.pop("number")
+    else:
+        _same_number(db, payload, d.employee_id, d.id)
+    for k, v in data.items():
         setattr(d, k, v)
     db.commit()
     db.refresh(d)
     log_action(db, "id_document_updated", current_user.id, {"kind": d.kind, "expiry": str(d.expiry_date)},
                request=request, resource_type="employee", resource_id=d.employee_id)
-    return _doc_view(d, date.today(), full=_full_number(db, current_user, d.employee_id))
+    return _number_view(db, current_user, d)
 
 
 @router.delete("/documents/{doc_id}", status_code=204)

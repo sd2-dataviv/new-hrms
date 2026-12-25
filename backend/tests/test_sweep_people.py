@@ -238,8 +238,9 @@ def test_id_numbers_are_masked_without_the_personal_switch(db):  # noqa: F811
     ravi = make_employee(db, "Ravi")
     db.add(EmployeeIdDocument(employee_id=ravi.id, kind="passport", number="Z1234567", status="verified"))
     db.commit()
-    assert org_router.list_documents(ravi.id, db, hr)[0]["number"] == "Z1234567"
-    assert org_router.list_documents(ravi.id, db, helper)[0]["number"] != "Z1234567"
+    full, front = org_router.list_documents(ravi.id, db, hr)[0], org_router.list_documents(ravi.id, db, helper)[0]
+    assert full["number"] != "Z1234567" and full["can_reveal"]          # §66 phase 6: masked, full HR may Show it
+    assert front["number"] != "Z1234567" and not front["can_reveal"]
 
 
 def test_task_evidence_is_for_hr_the_assignee_and_owners(db):  # noqa: F811

@@ -15,6 +15,9 @@ x-clean: &clean
   MCP_PUBLIC_URL: "https://hrms-test.instavivai.com"
   # the app's own database user: owns the tables, not a superuser (hr_user stays the admin)
   DATABASE_URL: "postgresql://hrms_app:${APP_DB_PASSWORD_5185:?set APP_DB_PASSWORD_5185 in .env}@db:5432/hr_manager"
+  # roadmap 66 phase 6: the running app as hrms_runtime (can't change audit rows). Empty = as before. Before setting it,
+  # make the login once: bash deploy/db/runtime-role.sh hrms-e2e-db-1 (hrms_app can't create logins).
+  RUNTIME_DB_PASSWORD: "${RUNTIME_DB_PASSWORD_5185:-}"
   # The face model: set on the Face Attendance page (address + API key). Empty here, so the page's
   # value is used (a value here would win over the page; the test stack's fake model is not used).
   # 2026-11-23: the face model's address and API key (its .env API_KEY) from the .env NEXT TO THIS FILE
@@ -62,6 +65,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD_5185:?set POSTGRES_PASSWORD_5185 in .env}"
+      BACKUP_KEY: "${BACKUP_KEY_5185:-}"                 # roadmap 66 phase 6: the archived WAL encrypted like the backups
+    volumes:
+      # roadmap 66 phase 6: the WAL next to the backups (the RPO holds only while this PC is on)
+      - "${BACKUP_DIR_5185:-C:/Users/Abhishek/hrms-backups/5185}/wal:/wal"
   face-stub:
     restart: unless-stopped
   frontend:
@@ -104,6 +111,9 @@ services:
       BACKUP_KEEP_DAYS: "${BACKUP_KEEP_DAYS_5185:-30}"
       BACKUP_KEY: "${BACKUP_KEY_5185:-}"
       RESTORE_CHECK_DAYS: "30"
+      WAL_DIR: /backups/wal                                # roadmap 66 phase 6: weekly base backup, monthly drill
+      BASE_BACKUP_DAYS: "7"
+      PITR_DRILL_DAYS: "30"
       TZ: Asia/Kolkata
     volumes:
       - ./deploy/backup:/opt/hrms-backup:ro

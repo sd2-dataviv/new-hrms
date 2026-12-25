@@ -9,6 +9,7 @@ RazorpayX's webhook (public; its signature is the check).
   POST /payouts/lines/{id}/retry | paid-outside {note} | cancel
   GET  /payouts/layouts                   POST /payouts/layouts, PUT /payouts/layouts/{id}
   GET  /payouts/accounts?entity_id=       PUT /payouts/accounts {entity_id, ...}, POST /payouts/accounts/test
+  POST /payouts/accounts/reveal?entity_id= the account numbers in full (masked elsewhere), audited (§66 phase 6)
   GET  /payouts/reconciliation?year&month&entity_id
   POST /payouts/razorpayx/webhook         (RazorpayX; X-Razorpay-Signature)
 """
@@ -212,8 +213,28 @@ def edit_layout(lid: int, payload: LayoutIn, db: Session = Depends(get_db), _: E
 
 
 @router.get("/accounts")
-def account(entity_id: Optional[int] = None, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    return svc.account_view(svc.account_for(db, entity_id), entity_id)
+def account(entity_id: Optional[int] = None, db: Session = Depends(get_db),
+            current_user: Employee = Depends(require_pay_hr)):
+    from app.services import field_security
+    a = svc.account_for(db, entity_id)
+    return {**svc.account_view(a, entity_id),
+            "can_reveal": bool(a and (a.account_number or a.rzp_account_number)
+                               and field_security.may_reveal(db, current_user, "bank_account"))}
+
+
+@router.post("/accounts/reveal")
+def reveal_account(request: Request, entity_id: Optional[int] = None, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_pay_hr)):
+    """§66 phase 6: the company's account numbers in full, audited."""
+    from app.services import field_security
+    a = svc.account_for(db, entity_id)
+    values = {k: getattr(a, k) for k in ("account_number", "rzp_account_number") if a is not None and getattr(a, k)}
+    if not values:
+        raise HTTPException(404, "No account number saved")
+    if not field_security.may_reveal(db, current_user, "bank_account"):
+        values = {"bank_account": None}                   # refused and audited below
+    return field_security.reveal(db, current_user, None, values, request=request, screen="company_bank_account",
+                                 resource_type="company", resource_id=a.entity_id)
 
 
 @router.put("/accounts")

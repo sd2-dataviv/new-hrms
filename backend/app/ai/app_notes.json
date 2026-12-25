@@ -461,7 +461,8 @@
       "words": ["organisation", "organization", "company setup", "department", "add department", "entity", "legal entity", "division", "branch", "custom field", "vibhag", "business unit"],
       "tasks": [
         {"do": "Add a department", "how": "Open Organisation, go to the 'Departments' tab and press 'Add Department'. Fill 'Name' and 'Code' and press 'Save'. (HR only)"},
-        {"do": "Add a custom field to the employee record", "how": "Open Organisation, go to the 'Custom Fields' tab, fill the form and press 'Add Field'. (HR only)"}
+        {"do": "Add a custom field to the employee record", "how": "Open Organisation, go to the 'Custom Fields' tab, fill the form and press 'Add Field'. (HR only)"},
+        {"do": "Limit an HR Head to one site or department", "how": "Open Organisation, go to the 'HR access' tab and press 'Access' next to the person. Under 'Only a Site or a Department' choose the 'Company' and a 'Site' and / or 'Department', press 'Add Row', then 'Save'. (Group HR only)"}
       ]
     },
     "/devices": {
@@ -482,7 +483,10 @@
     },
     "/integrations": {
       "what": "Links to other systems: accounting, API keys, webhooks, Slack and Teams, AI apps, system health.",
-      "words": ["integration", "api key", "webhook", "tally", "accounting", "slack", "teams", "mcp", "system health"]
+      "words": ["integration", "api key", "webhook", "tally", "accounting", "slack", "teams", "mcp", "system health", "dead letter", "failed webhook"],
+      "tasks": [
+        {"do": "Send failed webhook messages again", "how": "Open Integrations, go to the 'Webhooks' tab. Under 'Dead Letters' press 'Send Again' (or 'Send All Again'), or 'Discard' with a reason. (Group HR only)"}
+      ]
     },
     "/pay-grades": {
       "what": "Pay grades and bands: the salary range of each grade.",
@@ -504,8 +508,8 @@
       ]
     },
     "/sso-settings": {
-      "what": "Sign in with Google, Microsoft or another identity provider (SSO).",
-      "words": ["sso", "single sign on", "google login", "microsoft login", "azure ad", "okta", "saml", "identity provider"]
+      "what": "Sign in with Google, Microsoft or another identity provider (OIDC or SAML), and HR roles from its groups.",
+      "words": ["sso", "single sign on", "google login", "microsoft login", "azure ad", "okta", "saml", "identity provider", "scim group", "group role"]
     },
     "/security/controls": {
       "what": "Security controls and their evidence for ISO 27001 and SOC 2, with the registers.",

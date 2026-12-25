@@ -77,15 +77,19 @@ def test_the_vault_lists_it_but_hides_the_file_and_audits_an_open(db):
     d = police(db, ravi)
     row = vault_router.employee_docs(ravi.id, db, asst)["documents"][0]
     assert row["restricted"] and row["hidden"] and row["file"] is None and row["number"] is None
-    assert row["notes"] is None
+    assert row["notes"] is None and not row["can_reveal"]
     with pytest.raises(HTTPException) as e:
         vault_router._doc(db, asst, d.id, req())
     assert e.value.status_code == 404
     audit = blocked_rows(db)
     assert len(audit) == 1 and audit[0].details["document_id"] == d.id and audit[0].status == "failure"
+    with pytest.raises(HTTPException) as e:                                      # nor its number through Show
+        vault_router.reveal_number(d.id, req(), db, asst)
+    assert e.value.status_code == 404 and len(blocked_rows(db)) == 2
     assert vault_router._doc(db, full, d.id, req()) is d                         # full HR opens it
     full_row = vault_router.employee_docs(ravi.id, db, full)["documents"][0]
-    assert full_row["file"] and full_row["number"] == "PCC-778899" and not full_row["hidden"]
+    assert full_row["file"] and not full_row["hidden"]                           # §66 phase 6: masked, audited Show
+    assert full_row["number"] == "\u2022" * 4 + "8899" and full_row["can_reveal"]
     assert vault_router._doc(db, ravi, d.id, req()) is d                         # the person: their own
     assert vault.doc_view(d, ravi)["file"] is not None
 
@@ -94,7 +98,7 @@ def test_the_profile_document_routes_follow_the_same_rule(db):
     full, asst, pay, boss, ravi = people(db)
     d = police(db, ravi)
     row = org_router.list_documents(ravi.id, db, asst)[0]
-    assert row["hidden"] and row["number"] is None and row["file"] is None
+    assert row["hidden"] and row["number"] is None and row["file"] is None and not row["can_reveal"]
     with pytest.raises(HTTPException) as e:
         org_router._doc_or_404(db, d.id, asst, req())
     assert e.value.status_code == 404 and len(blocked_rows(db)) == 1

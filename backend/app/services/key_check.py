@@ -71,6 +71,19 @@ def _kid_counts(db) -> dict[str, dict[str, int]]:
     return out
 
 
+def plain_counts(db) -> dict[str, int]:
+    """{table.column: values not sealed} for the sealed text columns (§66 phase 6: should be none)."""
+    out: dict[str, int] = {}
+    have = set(inspect(db.connection()).get_table_names())
+    for t, c in _sealed_columns(False):
+        if t.name in have:
+            n = db.execute(text(f'SELECT count(*) FROM "{t.name}" WHERE "{c.name}" IS NOT NULL AND "{c.name}" <> \'\' '
+                                f'AND "{c.name}" NOT LIKE :p'), {"p": fieldcrypt.PREFIX + "%"}).scalar()
+            if n:
+                out[f"{t.name}.{c.name}"] = int(n)
+    return out
+
+
 def _secretbox_readable(db) -> bool:
     """With no check value yet: can one of the saved passwords / keys be opened? (none saved: yes)"""
     from app.core.database import Base
@@ -176,11 +189,52 @@ def rotate(db) -> dict:
             pk = list(t.primary_key.columns)[0]
             for i, v in db.query(pk, c).filter(c.isnot(None)).all():      # opened by the column type
                 done += db.execute(t.update().where(pk == i).values({c.name: v})).rowcount
+    hashes = rehash_accounts(db)
     row, _ = _row(db)
     _keep(db, row)
     files = filestore.encrypt_existing(rotate=True)
     left = {k: by for k, by in _kid_counts(db).items() if k != current}
-    return {"values": done, "files": files, "left_on_an_old_key": left}
+    return {"values": done, "hashes": hashes, "files": files, "left_on_an_old_key": left}
+
+
+def rehash_accounts(db, old=None) -> int:
+    """The keyed account hashes again with the current key. `old`: functions giving a hash as it may have been
+    made before (default: every key the server has); a hash that matches none is an account changed since."""
+    from app.core.fieldcrypt import base_keys
+    from app.models.compliance import EmployeeStatutory
+    from app.models.payee import Payee
+    from app.models.payout import PayoutLine
+    from app.services.payouts import _hash, account_key
+    old = old or [lambda v, k=k: fieldcrypt.lookup_hash(v, k) for k in base_keys()]
+
+    def renewed(stored, account, ifsc):
+        v = account_key(account, ifsc)
+        if not stored or not v:
+            return stored
+        return _hash(account, ifsc) if any(f(v) == stored for f in old) else None
+
+    done = 0
+    banks = {}
+    for model in (EmployeeStatutory, Payee):
+        for o in db.query(model).execution_options(skip_scope=True).filter(model.bank_hash.isnot(None)):
+            new = renewed(o.bank_hash, o.bank_account, o.bank_ifsc)
+            if new != o.bank_hash:
+                o.bank_hash = new
+                if new is None:
+                    o.rzp_fund_account_id = None              # a new fund account at the next payout
+                done += 1
+    for s in db.query(EmployeeStatutory).execution_options(skip_scope=True):
+        banks[("e", s.employee_id)] = (s.bank_account, s.bank_ifsc)
+    for p in db.query(Payee).execution_options(skip_scope=True):
+        banks[("p", p.id)] = (p.bank_account, p.bank_ifsc)
+    for ln in db.query(PayoutLine).execution_options(skip_scope=True).filter(PayoutLine.account_hash.isnot(None)):
+        acct, ifsc = banks.get(("p", ln.payee_id) if ln.payee_id else ("e", ln.employee_id), (None, None))
+        new = renewed(ln.account_hash, acct, ifsc)
+        if new is not None and new != ln.account_hash:
+            ln.account_hash = new                           # unmatched lines keep theirs: the account changed
+            done += 1
+    db.commit()
+    return done
 
 
 def accept(db) -> dict:

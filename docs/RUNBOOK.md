@@ -144,6 +144,24 @@ After changing any of these: `./deploy/hrms.sh up -d`.
 - A backup by hand: `./deploy/hrms.sh exec backup bash /opt/hrms-backup/backup.sh`
 - Check them: `./deploy/hrms.sh logs backup`, and `cat $BACKUP_DIR/hrms-*/info.txt | tail`.
 
+### 8a. Point-in-time recovery (roadmap §66 phase 6)
+
+- **WAL archive:** the database archives every WAL file into `BACKUP_DIR/wal` (`deploy/backup/archive-wal.sh`,
+  compressed and encrypted with `BACKUP_KEY`). A file is closed at most 5 minutes after anything was written
+  (`archive_timeout=300`); an idle database writes none. If archiving fails, PostgreSQL keeps the WAL and tries again.
+- **Base backup, weekly:** after the nightly backup the backup container makes one when the last is
+  `BASE_BACKUP_DAYS` (7) old (`basebackup.sh`, into `BACKUP_DIR/base/`), keeps `BASE_BACKUP_KEEP` (2) and removes
+  the WAL older than the oldest one kept: a restore can go to any time of about the last 14 days.
+  By hand: `./deploy/hrms.sh exec backup bash /opt/hrms-backup/basebackup.sh`
+- **Restore drill, monthly:** every `PITR_DRILL_DAYS` (30) days `pitr-drill.sh` restores the newest base backup and
+  the WAL into a scratch server inside the backup container, to 10 minutes ago, checks the audit rows against the
+  live database and records the time it took. By hand:
+  `./deploy/hrms.sh exec backup bash /opt/hrms-backup/pitr-drill.sh` (or with a time: `"2026-12-25 10:20:00"`, UTC).
+  It prints a row for the drill table below; paste it there.
+- **Watched:** System health → Point-in-Time Recovery (the last WAL archived, the base backup, the drill) and two
+  Security Controls checks. `BACKUP_DIR/wal` must be on the backup disk, and copied off the server with the rest.
+- **The documents** are not in the WAL: a point-in-time restore brings back the database only (section 9).
+
 ## 9. Restore, and the test restore
 
 `./deploy/backup/restore.sh hrms-20261117-013000` (a folder name in `BACKUP_DIR`) asks you to type
@@ -159,6 +177,30 @@ sign in, check a few people and documents, and remove it with
 `HRMS_ENV_FILE=... HRMS_PROJECT=hrms-restore ./deploy/hrms.sh --profile tools down -v`.
 (Tested 2026-11-17: backup 7 s, restore into an empty stack 24 s, every table's row count and
 every document file identical.)
+
+### 9a. Point-in-time restore
+
+`./deploy/backup/restore-pitr.sh "2026-12-25 10:20:00"` (UTC) asks you to type `RESTORE`, stops the app and the
+database, keeps the current database files in `BACKUP_DIR` as `before-pitr-*.tar.gz.gpg`, puts the newest base
+backup before that time in their place, starts the database (it replays the WAL to the time and opens on a new
+timeline), clears the recovery settings and starts the app. The time it takes is the RTO of that restore.
+Use it to undo a mistake of the last two weeks (a wrong import, a deleted company); for an older point, restore a
+nightly set (section 9). Tested 2026-12-25 on a throwaway copy of this stack: the rows written after the time were
+gone, the ones before it were there.
+
+### 9b. Recovery targets
+
+| Target | Value | How it is met | Not covered |
+|---|---|---|---|
+| RPO (work that can be lost) | 15 minutes | WAL closed every 5 minutes while anything is written, archived at once; base backup weekly | a server whose disk and `BACKUP_DIR` are lost together (keep the WAL off the server); on 5185 only while the PC is on |
+| RTO (time to be back) | 4 hours | restore-pitr.sh; the time grows with the database and the WAL to replay: each drill (below) measures it on this stack | a new server: install it first (section 3), then restore |
+| Availability | one server, not 99.9 % | restarts by itself, health checks, alerts | a standby server and failover (out of scope until 99.9 % is a firm requirement) |
+
+Drills (paste the row pitr-drill.sh prints):
+
+| Date | Stack | Restored to | Took | Result |
+|---|---|---|---|---|
+| 2026-12-25 | throwaway copy of docker-compose.prod.yml (db + backup) | 2026-12-25 07:56:59 UTC | 1 min (14 s) | OK (12 audit rows match) |
 
 ## 10. Rollback (an update went wrong)
 
@@ -183,6 +225,22 @@ Edit `backend/.env`, then `./deploy/hrms.sh up -d` (recreates the containers tha
   edit `backend/.env`, `./deploy/hrms.sh up -d`.
 - **ATTENDANCE_WEBHOOK_SECRET / FACE_MODEL_API_KEY**: change it on the face model too, at the same time.
 - **SMTP password, OLLAMA_API_KEY**: just change and `up -d`.
+
+### 11a. The app's own database login and the audit log (roadmap §66 phase 6)
+
+- With `RUNTIME_DB_PASSWORD` in `backend/.env` (a random value: `openssl rand -hex 24`), the backend and the
+  scheduler run as `hrms_runtime`: it owns nothing and can add and read audit rows but not change or delete them
+  (the database refuses). `hr_user` stays the owner and runs the migrations. The backend's start makes the login and
+  its rights (`python -m app.db_roles setup`). System health → Audit log says which login the app uses; so does
+  `docker exec <backend container> python -m app.db_roles status` ("the app's login").
+- A stack whose owner login can't make logins (5185 and the cloud client stacks: `hrms_app`): once, on that
+  computer, `read -rs RUNTIME_DB_PASSWORD; export RUNTIME_DB_PASSWORD; bash deploy/db/runtime-role.sh <db container>`,
+  then the same value in the stack's `.env` (`RUNTIME_DB_PASSWORD_5185` for 5185) and restart the backend.
+- Audit rows older than the retention years (7 at least) are removed only through the database's
+  `hrms_audit_trim()`. A trigger stops a change by mistake even for the owner. Every night the day's audit seal is
+  e-mailed to `IT_ALERT_EMAIL` (keep those e-mails: they prove the rows were not changed later).
+- What it does not cover: someone who can run commands on the server or in the backend container can read the
+  owner's password from `backend/.env`; the nightly seal chain (Security Controls → Verify) shows such a change.
 
 ## 12. Devices and connected services
 
@@ -210,7 +268,9 @@ Edit `backend/.env`, then `./deploy/hrms.sh up -d` (recreates the containers tha
 | `ICLOCK_ALLOW` | the factory networks of the biometric machines | `all` lets anyone with a serial number push punches |
 | `FRAME_ANCESTORS` | `'self'` (standalone) | the app can't be shown inside another site (clickjacking); only if it must open inside WorkflowHub, that address, decided with the WorkflowHub gate |
 | `RATE_LIMIT_STORAGE_URI` | `redis://redis:6379/0` (the default in `docker-compose.prod.yml`) | sign-in limits shared by all workers |
-| `PUBLIC_APP_URL` | `https://<domain>` | links in emails (invitations, offers) |
+| `PUBLIC_APP_URL` | `https://<domain>` | links in emails (invitations, offers); the SAML addresses given to the identity provider |
+| `RUNTIME_DB_PASSWORD` | a random value (`openssl rand -hex 24`) | the app's login can't change the audit log (section 11a) |
+| `BACKUP_DIR` / `BACKUP_KEY` | a second disk or NAS / a key kept apart | nightly sets, the WAL archive and base backups (section 8a) |
 | `SMTP_*` | a working mailbox | invitations, codes, alerts; the root's sign-in code |
 | `SYSTEM_ROOT_EMAIL` | the root's email | the first root |
 | Messaging | Twilio / Meta keys entered on *Messaging*; DLT for India SMS; approved WhatsApp templates | real WhatsApp and SMS |

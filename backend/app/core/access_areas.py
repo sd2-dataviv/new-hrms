@@ -78,6 +78,7 @@ SWITCHES: dict[str, str] = {
     "sens_bank": "See bank details",
     "sens_tax": "See tax ids (PAN, UAN, ESIC, PF)",
     "sens_personal": "See personal details (date of birth, address, phone, ID numbers)",
+    "sens_full_ids": "See full ID numbers and accounts (Show; each Show is logged)",          # §66 phase 6
     "ai_insights": "See AI Insights (people's AI questions and answers)",
     "sens_restricted": "See restricted documents (e.g. medical, police record)",
 }
@@ -92,7 +93,7 @@ _APPROVE = re.compile(r"^/api/(payroll/finalise$|payroll/off-cycle/[^/]+/(finali
 # a POST that only reads (a preview, a search, a question)
 _READ_POST = re.compile(r"^/api/(report-builder/(preview|builtin/[^/]+/preview)"
                         r"|llm/query(/stream)?|recruit/pool/search|benchmarks/offer-check"
-                        r"|compliance/settlements/preview)$")
+                        r"|compliance/settlements/preview|[a-z0-9/_-]+/reveal)$")
 # a POST that reads and hands over a file (a report export)
 _FILE_POST = re.compile(r"^/api/(report-builder/(run|builtin/[^/]+/run)|compliance/draft-report)$")
 # a GET that hands over a file (the same rule the export log uses)
@@ -141,7 +142,7 @@ _SENS = ("sens_pay", "sens_bank", "sens_tax", "sens_personal")
 TEMPLATES: dict[str, dict] = {
     "full": {"areas": {k: "change" for k in _ALL},
              "switches": {"approve": True, "download": True, "ai_insights": True, "sens_restricted": True,
-                          **{k: True for k in _SENS}}},
+                          "sens_full_ids": True, **{k: True for k in _SENS}}},
     "assistant": {"areas": {**{k: "change" for k in _ALL if k not in ("payroll", "compliance", "privacy",
                                                                       "relations")},
                             "privacy": "view"},
@@ -149,7 +150,7 @@ TEMPLATES: dict[str, dict] = {
     "payroll": {"areas": {**{k: "change" for k in _ALL if k not in ("performance", "helpdesk", "privacy",
                                                                     "relations", "cctv")},
                           "privacy": "view"},
-                "switches": {"approve": True, "download": True, **{k: True for k in _SENS}}},
+                "switches": {"approve": True, "download": True, "sens_full_ids": True, **{k: True for k in _SENS}}},
     "auditor": {"areas": {k: "view" for k in _ALL if k != "relations"},
-                "switches": {"download": True, **{k: True for k in _SENS}}},
+                "switches": {"download": True, "sens_full_ids": True, **{k: True for k in _SENS}}},
 }

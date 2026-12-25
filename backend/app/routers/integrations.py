@@ -8,6 +8,10 @@ Phase 8 B: integrations (HR).
   GET     /integrations/webhook-events
   GET/POST /integrations/webhooks, PUT/DELETE /integrations/webhooks/{id}
   POST    /integrations/webhooks/{id}/test, GET /integrations/webhooks/{id}/deliveries
+  §66 phase 6, dead letters (deliveries that failed a day of tries):
+  GET     /integrations/webhooks/dead-letters             every webhook's, newest first
+  POST    /integrations/webhooks/deliveries/{id}/replay   POST .../dead-letters/replay-all?webhook_id=
+  POST    /integrations/webhooks/deliveries/{id}/discard  {reason}
 """
 import hashlib
 import secrets
@@ -272,10 +276,10 @@ class HookUpdate(BaseModel):
         return HookIn.safe(v) if v is not None else v
 
 
-def _hook_view(h: Webhook) -> dict:
+def _hook_view(h: Webhook, dead: int = 0) -> dict:
     return {"id": h.id, "name": h.name, "url": h.url, "events": h.events or [], "is_active": h.is_active,
             "created_at": _iso(h.created_at), "last_status": h.last_status,
-            "last_delivery_at": _iso(h.last_delivery_at), "failures": h.failures or 0}
+            "last_delivery_at": _iso(h.last_delivery_at), "failures": h.failures or 0, "dead_letters": dead}
 
 
 def _hook(db: Session, hook_id: int) -> Webhook:
@@ -292,7 +296,50 @@ def webhook_events(_: Employee = Depends(require_group_admin)):
 
 @router.get("/webhooks")
 def list_hooks(db: Session = Depends(get_db), _: Employee = Depends(require_group_admin)):
-    return [_hook_view(h) for h in db.query(Webhook).order_by(Webhook.created_at.desc())]
+    from sqlalchemy import func
+    dead = dict(db.query(WebhookDelivery.webhook_id, func.count(WebhookDelivery.id))
+                .filter(WebhookDelivery.state == "dead").group_by(WebhookDelivery.webhook_id).all())
+    return [_hook_view(h, dead.get(h.id, 0)) for h in db.query(Webhook).order_by(Webhook.created_at.desc())]
+
+
+class DiscardIn(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _delivery(db: Session, delivery_id: int) -> WebhookDelivery:
+    d = db.get(WebhookDelivery, delivery_id)
+    if d is None:
+        raise HTTPException(404, "Delivery not found")
+    return d
+
+
+@router.get("/webhooks/dead-letters")
+def dead_letters(db: Session = Depends(get_db), _: Employee = Depends(require_group_admin)):
+    names = {h.id: h.name for h in db.query(Webhook)}
+    rows = (db.query(WebhookDelivery).filter(WebhookDelivery.state == "dead")
+            .order_by(WebhookDelivery.dead_at.desc(), WebhookDelivery.id.desc()).limit(200).all())
+    return {"total": webhooks.dead_count(db), "rows": [webhooks.delivery_view(d, names.get(d.webhook_id)) for d in rows]}
+
+
+@router.post("/webhooks/deliveries/{delivery_id}/replay")
+def replay_delivery(delivery_id: int, request: Request, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_group_admin)):
+    return webhooks.delivery_view(webhooks.replay(db, _delivery(db, delivery_id), current_user, request))
+
+
+@router.post("/webhooks/dead-letters/replay-all")
+def replay_all(request: Request, webhook_id: Optional[int] = None, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_group_admin)):
+    if webhook_id is not None:
+        _hook(db, webhook_id)
+    return {"queued": webhooks.replay_all(db, current_user, webhook_id, request)}
+
+
+@router.post("/webhooks/deliveries/{delivery_id}/discard")
+def discard_delivery(delivery_id: int, payload: DiscardIn, request: Request, db: Session = Depends(get_db),
+                     current_user: Employee = Depends(require_group_admin)):
+    return webhooks.delivery_view(webhooks.discard(db, _delivery(db, delivery_id), current_user, payload.reason,
+                                                   request))
 
 
 @router.post("/webhooks", status_code=201)
@@ -454,6 +501,4 @@ def deliveries(hook_id: int, db: Session = Depends(get_db), _: Employee = Depend
     _hook(db, hook_id)
     rows = (db.query(WebhookDelivery).filter(WebhookDelivery.webhook_id == hook_id)
             .order_by(WebhookDelivery.id.desc()).limit(50).all())
-    return [{"id": d.id, "event": d.event, "ok": d.ok, "status_code": d.status_code, "error": d.error,
-             "attempts": d.attempts, "created_at": _iso(d.created_at), "delivered_at": _iso(d.delivered_at)}
-            for d in rows]
+    return [webhooks.delivery_view(d) for d in rows]

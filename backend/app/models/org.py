@@ -257,14 +257,19 @@ class Division(Base):
 
 
 class HRScope(Base):
-    """What one HR Head may see: an entity (division_id null) or one division of it."""
+    """What one HR Head may see: an entity, narrowed by a division, a department and / or a site (§66 phase 6);
+    all of one row's conditions apply together, several rows add up."""
     __tablename__ = "hr_scopes"
-    __table_args__ = (UniqueConstraint("employee_id", "entity_id", "division_id", name="uq_hr_scope"),)
+    __table_args__ = (UniqueConstraint("employee_id", "entity_id", "division_id", "department_id", "location_id",
+                                       name="uq_hr_scope"),)
 
-    id          = Column(Integer, primary_key=True, index=True)
-    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
-    entity_id   = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False)
-    division_id = Column(Integer, ForeignKey("divisions.id", ondelete="CASCADE"), nullable=True)
+    id            = Column(Integer, primary_key=True, index=True)
+    employee_id   = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    entity_id     = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False)
+    division_id   = Column(Integer, ForeignKey("divisions.id", ondelete="CASCADE"), nullable=True)
+    # RESTRICT: a row lost with its department or site would widen this HR user's access
+    department_id = Column(Integer, ForeignKey("departments.id", ondelete="RESTRICT"), nullable=True)
+    location_id   = Column(Integer, ForeignKey("locations.id", ondelete="RESTRICT"), nullable=True)
     created_by  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
 

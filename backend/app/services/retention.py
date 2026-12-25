@@ -39,7 +39,8 @@ SETTINGS_KEY = "retention"
 DEFAULTS = {"enabled": True, "rejected_candidate_months": 12, "unmatched_face_days": 30, "punch_photo_days": 90,
             "anonymise_after_years": 3, "pay_records_years": 8, "audit_log_years": 7}
 LIMITS = {"rejected_candidate_months": (1, 120), "unmatched_face_days": (1, 3650), "punch_photo_days": (1, 3650),
-          "anonymise_after_years": (1, 30), "pay_records_years": (1, 30), "audit_log_years": (1, 30)}
+          "anonymise_after_years": (1, 30), "pay_records_years": (1, 30),
+          "audit_log_years": (7, 30)}                     # §66 phase 6: the database refuses a shorter cut
 LABELS = {"rejected_candidate_months": "Rejected candidates (months)", "unmatched_face_days": "Unmatched face snapshots (days)",
           "punch_photo_days": "Punch photos (days)", "anonymise_after_years": "Anonymise people who left (years)",
           "pay_records_years": "Pay, PF / ESI and tax records (years)", "audit_log_years": "Audit log (years)"}
@@ -61,7 +62,7 @@ def settings_of(db: Session) -> dict:
             out[k] = bool(v)
         elif k in LIMITS:
             try:
-                out[k] = int(v)
+                out[k] = max(int(v), LIMITS[k][0]) if k == "audit_log_years" else int(v)
             except (TypeError, ValueError):
                 pass
     return out
@@ -471,17 +472,19 @@ def run_daily(db: Session, today: date | None = None) -> dict:
             out["payslips"] += counts["payslips"]
 
     def trim():
-        from app.models.audit_log import AuditLog
-        q = _q(db, AuditLog).filter(AuditLog.timestamp < _at(p["audit_cut"]))
-        if held:
-            q = q.filter(~((AuditLog.resource_type == "employee") & AuditLog.resource_id.in_([str(i) for i in held])))
-        return q.delete(synchronize_session=False)
+        from app.services.audit_service import trim_audit
+        return trim_audit(db, _at(p["audit_cut"]), [str(i) for i in held])
     out["audit_logs"] = step(trim) or 0
 
     def cctv_pictures():                              # 68: CCTV snapshots after their zone's days
         from app.services import cctv_alerts
         return cctv_alerts.purge_evidence(db)
     out["cctv_pictures"] = step(cctv_pictures) or 0
+
+    def webhook_rows():                               # §66 phase 6: dead letters stay until handled
+        from app.services import webhooks
+        return webhooks.trim_old(db)
+    out["webhook_deliveries"] = step(webhook_rows) or 0
 
     if any(v for k, v in out.items() if k not in ("errors",)) or out["errors"]:
         log_action(db, "retention_run", None, {**out, "day": today.isoformat()}, resource_type="retention")

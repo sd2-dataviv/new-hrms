@@ -117,7 +117,8 @@ def test_id_documents_expiry_and_masking(general):
     soon = O.add_document(general.omar.id, O.DocIn(kind="residence_id", number="784-1990-1234567-1",
                                                    expiry_date=today + timedelta(days=20)),
                           request=None, db=db, current_user=general.group)
-    assert soon["status"] == "30" and soon["number"] == "784-1990-1234567-1"
+    assert soon["status"] == "30" and soon["number"].endswith("67-1") and "\u2022" in soon["number"]   # 66.6: masked
+    assert soon["can_reveal"] is True
     O.add_document(general.omar.id, O.DocIn(kind="passport", number="Z1234567",
                                             expiry_date=today + timedelta(days=400)),
                    request=None, db=db, current_user=general.group)

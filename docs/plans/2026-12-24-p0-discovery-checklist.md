@@ -42,6 +42,9 @@
 ## 6. Systems and hosting
 1. Where should the system run (your servers or cloud), and are there data-residency rules?
 2. Which sign-in do your staff use (Microsoft, Google, other)? Should security staff sign in the same way?
+3. Does your identity provider use SAML or OpenID Connect, and which of its groups should give HR roles?
+4. Recovery: are 15 minutes of data loss at most (RPO), 4 hours to be back (RTO) and 99.9 % availability firm
+   requirements? Where should the backup copies go off the server?
 
 ## What happens next
 After your answers: a one-hour workshop, then a pilot plan (cameras, events, accuracy targets, dates) for your

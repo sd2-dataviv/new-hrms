@@ -13,6 +13,7 @@ from sqlalchemy import JSON, Boolean, Column, DateTime, Float, ForeignKey, Integ
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
+from app.core.fieldcrypt import SealedJSON
 
 # what can be declared (old regime only, except the previous employer's salary)
 ITEMS = ("80c_ppf", "80c_elss", "80c_lic", "80c_tuition", "80c_home_principal", "80c_nsc", "80c_other",
@@ -32,7 +33,7 @@ class TaxDeclaration(Base):
     items           = Column(JSON, nullable=False, default=dict)          # {"80c_ppf": 50000, ...}
     senior_self     = Column(Boolean, nullable=False, default=False)       # 80D: 60 or over
     senior_parents  = Column(Boolean, nullable=False, default=False)
-    rent            = Column(JSON, nullable=True)       # {monthly, months, metro, landlord_name, landlord_pan, address}
+    rent            = Column(SealedJSON, nullable=True)  # {monthly, months, metro, landlord_name, landlord_pan, address}
     prev_employer   = Column(JSON, nullable=True)       # {name, tan, income, tds, pf, pt}
     status          = Column(String(10), nullable=False, default="draft")  # draft / submitted
     submitted_at    = Column(DateTime, nullable=True)

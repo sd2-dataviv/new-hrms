@@ -21,6 +21,9 @@ _FOREIGN_ORIGINS = ("https://attacker.invalid", "http://evil.example.com:8080")
 
 class Settings(BaseSettings):
     DATABASE_URL: str
+    # §66 phase 6: the running app's own login (hrms_runtime: owns nothing, can't change audit rows); DATABASE_URL
+    # stays the owner (migrations, seed, app.db_roles). Empty = the app runs as DATABASE_URL (as before).
+    RUNTIME_DB_PASSWORD: str = ""
     SECRET_KEY: str
     # 28 O: the key stored files are encrypted with (32 bytes, base64); keep a copy apart from the server
     FILES_KEY: str = ""
@@ -279,6 +282,10 @@ class Settings(BaseSettings):
                 problems.append(f"the database password in DATABASE_URL is a default or shorter than "
                                 f"{MIN_DB_PASSWORD_LENGTH} characters: set a random POSTGRES_PASSWORD, "
                                 f"e.g. openssl rand -hex 24")
+        rt = self.RUNTIME_DB_PASSWORD or ""
+        if rt and (rt.lower() in WEAK_DB_PASSWORDS or len(rt) < MIN_DB_PASSWORD_LENGTH):
+            problems.append(f"RUNTIME_DB_PASSWORD is a default or shorter than {MIN_DB_PASSWORD_LENGTH} characters: "
+                            f"e.g. openssl rand -hex 24")
         regex = self.CORS_ORIGIN_REGEX or ""
         try:
             wildcard = regex.strip() in ("*", ".*", ".+") or any(re.fullmatch(regex, o) for o in _FOREIGN_ORIGINS)

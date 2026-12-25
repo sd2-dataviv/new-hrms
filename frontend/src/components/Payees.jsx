@@ -11,6 +11,7 @@ import LoadingSpinner from './LoadingSpinner'
 import { FieldError, errProps } from './journeyCommon'
 import { FormError, splitErrors } from './expenseCommon'
 import EmptyState from './EmptyState'
+import RevealField from './RevealField'
 import { checkForm, checkField, focusFirstError, confirmDiscard } from '../services/validate'
 import { dateText, downloadFile, taxYearText } from './taxCommon'
 import { AgreementsFor } from './esignCommon'   // 28 R
@@ -533,7 +534,10 @@ function PayeeList() {
                       <span className={`ms-1 text-[11px] font-semibold rounded-full px-1.5 py-0.5 ${p.kind === 'agency' ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-700'}`}>{p.kind === 'agency' ? 'Agency' : 'Freelancer'}</span>
                       {!p.is_active && <span className="block text-xs text-slate-400">Not active</span>}
                     </td>
-                    <td className={`${td} font-mono text-xs`} dir="ltr">{p.pan || <span className="font-sans text-amber-700">None</span>}</td>
+                    <td className={`${td} font-mono text-xs`} dir="ltr">{p.pan
+                      ? <RevealField value={p.pan} canReveal={!!p.can_reveal} label={`PAN of ${p.name}`} testid={`payee-pan-${p.id}`}
+                        onReveal={() => api.post(`/api/payees/${p.id}/reveal`).then((r) => r.data.pan)} />
+                      : <span className="font-sans text-amber-700">None</span>}</td>
                     <td className={td}>{PAYEE_TYPE[p.payee_type] || p.payee_type}</td>
                     <td className={`${td} text-xs`}>{CATEGORY[p.category] || p.category}</td>
                     <td className={`${td} text-xs text-slate-600 max-w-[14rem] [overflow-wrap:anywhere]`}>{[p.email, p.phone].filter(Boolean).join(' · ') || '—'}{p.gstin && <span className="block font-mono" dir="ltr">GSTIN {p.gstin}</span>}</td>
@@ -614,8 +618,9 @@ function PayeeForm({ payee, onClose }) {
   const qc = useQueryClient()
   const { data: entities = [] } = useQuery({ queryKey: ['entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data) })
   const companies = entities.filter((x) => x.is_active && (x.payroll_pack || 'india') === 'india')
+  const panMasked = String(payee?.pan || '').includes('•')          // §66 phase 6: blank keeps it
   const [start] = useState(() => ({
-    name: payee?.name || '', pan: payee?.pan || '', payee_type: payee?.payee_type || '', category: payee?.category || 'contractor',
+    name: payee?.name || '', pan: panMasked ? '' : payee?.pan || '', payee_type: payee?.payee_type || '', category: payee?.category || 'contractor',
     email: payee?.email || '', phone: payee?.phone || '', gstin: payee?.gstin || '', bank_name: payee?.bank_name || '',
     bank_account: '', bank_ifsc: payee?.bank_ifsc || '', entity_id: payee?.entity_id ? String(payee.entity_id) : '',
     is_active: payee ? !!payee.is_active : true, notes: payee?.notes || '',
@@ -627,12 +632,13 @@ function PayeeForm({ payee, onClose }) {
   const save = useMutation({
     mutationFn: () => {
       const body = {
-        name: f.name.trim(), pan: f.pan.replace(/\s/g, '').toUpperCase() || null, payee_type: f.payee_type || null, category: f.category,
+        name: f.name.trim(), payee_type: f.payee_type || null, category: f.category,
         email: f.email.trim() || null, phone: f.phone.trim() || null, gstin: f.gstin.trim().toUpperCase() || null,
         bank_name: f.bank_name.trim() || null, bank_ifsc: f.bank_ifsc.trim().toUpperCase() || null, notes: f.notes.trim() || null,
         entity_id: f.entity_id ? Number(f.entity_id) : null,
       }
       if (f.bank_account.trim() || !payee) body.bank_account = f.bank_account.replace(/\s/g, '') || null
+      if (f.pan.trim() || !panMasked) body.pan = f.pan.replace(/\s/g, '').toUpperCase() || null
       if (payee) body.is_active = f.is_active
       return (payee ? api.put(`/api/payees/${payee.id}`, body) : api.post('/api/payees', body)).then((r) => r.data)
     },
@@ -666,7 +672,7 @@ function PayeeForm({ payee, onClose }) {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <TextField id="pp-name" req label="Name" value={f.name} onChange={(v) => set('name', v)} error={fe.name} disabled={busy} maxLength={120} />
         <TextField id="pp-pan" label="PAN" value={f.pan} onChange={(v) => set('pan', v.toUpperCase())} error={fe.pan} disabled={busy} maxLength={12}
-          placeholder="ABCPS1234K" className="input font-mono" autoComplete="off" optional />
+          placeholder={panMasked ? `${payee.pan} (unchanged)` : 'ABCPS1234K'} className="input font-mono" autoComplete="off" optional />
         <div>
           <label className="label" htmlFor="pp-payee_type">Payee type</label>
           <select id="pp-payee_type" className="input" value={f.payee_type} onChange={(e) => set('payee_type', e.target.value)} disabled={busy} {...errProps('pp-payee_type', fe.payee_type)}>
