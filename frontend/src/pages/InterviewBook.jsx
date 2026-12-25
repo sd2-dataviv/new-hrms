@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck2, CheckCircle2, Clock, Loader2, MapPin } from 'lucide-react'
+import { CalendarCheck2, CheckCircle2, ClipboardList, Clock, Loader2, MapPin, UserCheck } from 'lucide-react'
 import api from '../services/api'
 import { fieldErrors } from '../services/errors'
 import LoadError from '../components/LoadError'
@@ -18,10 +18,11 @@ function linkProblem(t, e) {
   return statusOf(e) === 410 ? t('careers.linkExpired') : t('careers.linkBad')
 }
 
-function Booked({ iv, round, movesLeft, canChange, onChange, onCancel, cancelling, fresh }) {
+function Booked({ iv, round, movesLeft, canChange, onChange, onCancel, cancelling, fresh, onConfirm, confirming, formDone, onForm, opening }) {
   const { t } = useI18n()
   const [sure, setSure] = useState(false)
   const mode = iv.mode || round?.mode
+  const ask = iv.status === 'scheduled' && !iv.confirmed
   return (
     <section className="card p-5 space-y-4 border-emerald-200 bg-emerald-50/50" data-testid="book-confirmed" role={fresh ? 'status' : undefined}>
       <p className="flex items-center gap-2 text-xl font-semibold text-emerald-800">
@@ -35,6 +36,28 @@ function Booked({ iv, round, movesLeft, canChange, onChange, onCancel, cancellin
         </div>
         {(iv.place || mode === 'phone') && <div><dt className="text-sm text-slate-600">{t('careers.where')}</dt><dd><PlaceText place={iv.place} mode={mode} /></dd></div>}
       </dl>
+      {iv.confirmed ? (
+        <p className="flex items-start gap-2 rounded-lg bg-white border border-emerald-200 p-3 text-base text-emerald-900" data-testid="book-attend-confirmed">
+          <UserCheck size={20} className="mt-0.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 break-words">{t('careers.attendConfirmed')}</span>
+        </p>
+      ) : ask && !sure && (
+        <div className="space-y-2 rounded-lg bg-white border border-slate-200 p-3">
+          <p className="text-base text-slate-800">{t('careers.attendAsk')}</p>
+          <button type="button" className="btn-primary w-full min-h-12 text-base justify-center" disabled={confirming} onClick={onConfirm} data-testid="book-confirm-attend">
+            {confirming ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <UserCheck size={18} aria-hidden="true" />}
+            {confirming ? t('careers.confirming') : t('careers.confirmAttend')}
+          </button>
+        </div>
+      )}
+      {iv.status === 'scheduled' && !sure && (
+        <div className="space-y-2 rounded-lg bg-white border border-slate-200 p-3" data-testid="book-form">
+          {formDone && <p className="text-base text-slate-800" data-testid="book-form-done">{t('careers.formDone')}</p>}
+          <button type="button" className="btn-secondary w-full min-h-12 text-base justify-center" disabled={opening} onClick={onForm} data-testid="book-form-open">
+            {opening ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ClipboardList size={18} aria-hidden="true" />}
+            {t(formDone ? 'careers.formEdit' : 'careers.formOpen')}
+          </button>
+        </div>
+      )}
       {sure ? (
         <div className="space-y-2 rounded-lg bg-red-50 border border-red-200 p-3" data-testid="book-cancel-confirm">
           <p className="text-base text-red-800" role="alert">{t('careers.cancelSure')}</p>
@@ -49,7 +72,7 @@ function Booked({ iv, round, movesLeft, canChange, onChange, onCancel, cancellin
         <div className="space-y-2">
           {canChange ? (
             <>
-              <button type="button" className="btn-primary w-full min-h-12 text-base justify-center" onClick={onChange} data-testid="book-change">{t('careers.change')}</button>
+              <button type="button" className={`${ask ? 'btn-secondary' : 'btn-primary'} w-full min-h-12 text-base justify-center`} onClick={onChange} data-testid="book-change">{t('careers.change')}</button>
               <p className="text-sm text-slate-600">{t('careers.movesLeft', { n: movesLeft })}</p>
             </>
           ) : <p className="text-sm text-slate-700">{t('careers.noMoves')}</p>}
@@ -133,6 +156,26 @@ export default function InterviewBook() {
     },
     onSettled: () => setPickingId(null),
   })
+  // §70: the candidate confirms they will come
+  const confirm = useMutation({
+    mutationFn: () => api.post(`${base}/confirm`, {}, { ...PUBLIC, params: { lang } }).then((r) => r.data),
+    onSuccess: () => { setErr(''); refresh() },
+    onError: (e) => {
+      if (isGone(e)) { setGone(linkProblem(t, e)); return }
+      setErr(statusOf(e) === 429 ? sayError(e, t('careers.errConfirm')) : t('careers.errConfirm'))
+      refresh()
+    },
+  })
+  // §70: a fresh application-form link, then the form
+  const navigate = useNavigate()
+  const openForm = useMutation({
+    mutationFn: () => api.post(`${base}/form`, {}, { ...PUBLIC, params: { lang } }).then((r) => r.data),
+    onSuccess: (x) => navigate(x.path),
+    onError: (e) => {
+      if (isGone(e)) { setGone(linkProblem(t, e)); return }
+      setErr(sayError(e, t('careers.errAction')))
+    },
+  })
   const cancel = useMutation({
     mutationFn: () => api.post(`${base}/cancel`, {}, { ...PUBLIC, params: { lang } }).then((r) => r.data),
     onSuccess: () => { setCancelled(true); setFresh(false); setChanging(false); setErr(''); refresh() },
@@ -159,7 +202,9 @@ export default function InterviewBook() {
         {cancelled && <p className="card p-4 text-base border-amber-200 bg-amber-50/60" role="status" data-testid="book-cancelled">{t('careers.cancelled')}</p>}
         {cur && !changing && (
           <Booked iv={cur} round={r} movesLeft={d.moves_left} canChange={d.moves_left > 0} fresh={fresh}
-            onChange={() => { setChanging(true); setFresh(false); setErr('') }} onCancel={() => cancel.mutate()} cancelling={cancel.isPending} />
+            onChange={() => { setChanging(true); setFresh(false); setErr('') }} onCancel={() => cancel.mutate()} cancelling={cancel.isPending}
+            onConfirm={() => confirm.mutate()} confirming={confirm.isPending}
+            formDone={!!d.form_submitted} onForm={() => openForm.mutate()} opening={openForm.isPending} />
         )}
         {(!cur || changing) && (r ? (
           <section className="card p-5 space-y-4" aria-labelledby="book-title">

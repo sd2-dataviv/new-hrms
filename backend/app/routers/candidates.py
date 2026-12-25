@@ -210,7 +210,7 @@ class ReasonIn(BaseModel):
 
 class OfferIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
-    expires_in_days: int = Field(7, ge=1, le=60)
+    expires_in_days: Optional[int] = Field(None, ge=1, le=60)        # §70: working days; none: Hiring Settings
     signatory_id: Optional[int] = None                           # 48 A5: who signs for the company
 
 
@@ -445,20 +445,21 @@ def update_candidate(cid: int, payload: CandidateUpdate, request: Request,
 @router.post("/candidates/{cid}/drop")
 def drop_candidate(cid: int, payload: ReasonIn, request: Request, db: Session = Depends(get_db),
                    current_user: Employee = Depends(require_admin)):
-    c = _cand(db, cid)
-    if c.status in ("hired", "dropped"):
-        raise HTTPException(409, f"{c.name} is already {c.status}")
-    if not payload.reason.strip():
-        raise HTTPException(422, [{"loc": ["body", "reason"], "msg": "Say why", "type": "missing"}])
-    for o in c.offers:
-        if o.status in ("draft", "sent"):
-            o.status = "withdrawn"
-    svc._revoke_links(db, c, "offer")
-    c.status, c.drop_reason = "dropped", payload.reason.strip()
-    db.commit()
-    log_action(db, "candidate_dropped", current_user.id, {"name": c.name, "reason": c.drop_reason}, request=request,
-               resource_type="candidate", resource_id=c.id)
+    c = svc.drop(db, _cand(db, cid), payload.reason, current_user, request)
     return svc.view(c)
+
+
+class OfferNextIn(BaseModel):
+    joining_date: Optional[date] = None
+    phone: Optional[str] = Field(None, max_length=20)
+
+
+@router.post("/candidates/{cid}/offer-next")
+def offer_next(cid: int, payload: Optional[OfferNextIn] = None, db: Session = Depends(get_db),
+               current_user: Employee = Depends(require_admin)):
+    """§70: after a decline or a lapse, the vacancy's next ranked choice becomes the joiner (same terms)."""
+    p = payload or OfferNextIn()
+    return svc.offer_next(db, _cand(db, cid), current_user, p.joining_date, p.phone)
 
 
 # ─────────────────────────────────────────────────────────────── offers

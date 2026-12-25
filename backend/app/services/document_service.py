@@ -63,6 +63,7 @@ TEMPLATE_MAP = {
     "internship_offer":               "internship_offer.html",             # an intern joiner's letter (§11)
     "salary_revision_letter":         "salary_revision_letter.html",       # Phase 15 D: a pay change
     "award_certificate":              "award_certificate.html",            # Phase 16 B: an award winner
+    "regret_letter":                  "regret_letter.html",                # §70: an applicant not taken further
 }
 
 

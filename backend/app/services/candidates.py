@@ -7,6 +7,7 @@ Phase 11 B: candidates, offers and the links candidates open without a login.
   send_otp / verify_otp             a 6-digit code to the candidate's phone; a short session after it
   accept / decline                  typed full name + OTP session; the signed PDF has an audit page
   expire_offers(db)                 sent offers past their date become "expired"
+  drop / offer_next                 §70: a dropped joiner; after a decline or a lapse, the vacancy's next ranked choice
 """
 from __future__ import annotations
 
@@ -122,6 +123,11 @@ def view(c: Candidate, with_offers: bool = True) -> dict:
            "converting": is_conversion(c),
            "drop_reason": c.drop_reason, "notes": c.notes, "employee_id": c.employee_id,
            "created_at": c.created_at.isoformat() if c.created_at else None}
+    if c.status in ("declined", "expired"):                     # §70: Offer to the Next Candidate
+        from sqlalchemy.orm import object_session
+        s = object_session(c)
+        out["next_choice"] = next_choice(s, c) if s is not None else None
+        out["from_vacancy"] = s is not None and application_of(s, c) is not None
     if with_offers:
         out["offers"] = [offer_view(o) for o in c.offers if (o.kind or "offer") == "offer"]
         cur = current_offer(c)
@@ -361,14 +367,17 @@ def render_offer(db: Session, c: Candidate, t: dict, note: str | None, accept_by
 
 
 def offer_deadline(db: Session, c: Candidate, days: int):
-    """The last day to answer, and its end at the site (naive UTC). Never after the joining day."""
+    """The last day to answer (§70: in working days at the site) and its end there (naive UTC). Never after the
+    joining day."""
     from zoneinfo import ZoneInfo
+    from app.services import recruit_core
     from app.services.recruit_interviews import tz_of
     tz = ZoneInfo(tz_of(db, c.location_id))
     today = datetime.now(tz).date()
     if c.joining_date and c.joining_date < today:
         raise HTTPException(409, f"The joining day ({c.joining_date:%d %b %Y}) has passed: change it, then make the offer")
-    last = today + timedelta(days=days)
+    ent = entity_of(db, c)
+    last = recruit_core.working_days_after(db, ent.id if ent else None, c.location_id, today, days)
     if c.joining_date and last > c.joining_date:
         last = c.joining_date
     end = datetime.combine(last, datetime.max.time().replace(second=0, microsecond=0), tzinfo=tz)
@@ -384,20 +393,44 @@ def above_band_of(db: Session, c: Candidate, terms: dict) -> str | None:
     return recruit_interviews.above_band(app.vacancy, terms) if app is not None and app.vacancy is not None else None
 
 
-def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days: int,
+def application_of(db: Session, c: Candidate):
+    from app.models.recruit import Application
+    return (db.query(Application).filter(Application.candidate_id == c.id)
+            .execution_options(skip_scope=True).order_by(Application.id.desc()).first())
+
+
+def with_jd(db: Session, c: Candidate, html: str) -> str:
+    """§70: the approved job description (the requisition's, else the vacancy's) as the letter's last page."""
+    from app.services import recruit_core, recruit_panel
+    if not recruit_core.settings_of(db)["offer_attach_jd"]:
+        return html
+    app = application_of(db, c)
+    jd = recruit_panel.job_description(app) if app is not None and app.vacancy is not None else None
+    if not jd:
+        return html
+    page = ('<div style="page-break-before: always;"><h3>Annexure: Job Description</h3><p>'
+            + html_lib.escape(jd).replace("\n", "<br/>") + "</p></div>")
+    at = html.lower().rfind("</body>")
+    return html[:at] + page + html[at:] if at >= 0 else html + page
+
+
+def make_offer(db: Session, c: Candidate, user: Employee, note: str | None, days: int | None,
                signatory_id: int | None = None) -> Offer:
     if c.status not in ("selected", "offered", "declined", "expired"):
         raise HTTPException(409, f"{c.name} is {c.status}: an offer can't be made now")
     for o in c.offers:
         if o.status in ("draft", "sent") and (o.kind or "offer") == "offer":
             o.status = "withdrawn"
+    if days is None:
+        from app.services import recruit_core
+        days = recruit_core.settings_of(db)["offer_reply_days"]
     last, expires = offer_deadline(db, c, days)
     _revoke_links(db, c, "offer")
     t = {**terms_of(db, c), "ref_no": f"OFR/{datetime.utcnow():%Y}/{c.id:05d}"}
     above = above_band_of(db, c, t)
     if above:
         t["above_band"] = above
-    html = render_offer(db, c, t, note, accept_by=last.strftime("%d %B %Y"))
+    html = with_jd(db, c, render_offer(db, c, t, note, accept_by=last.strftime("%d %B %Y")))
     o = Offer(candidate=c, kind="offer", version=len([x for x in c.offers if (x.kind or "offer") == "offer"]) + 1,
               status="draft", terms=t, html=html, html_sha256=sha(html),
               note=note, expires_at=expires, created_by=user.id)
@@ -803,9 +836,11 @@ def decline(db: Session, l: CandidateLink, reason: str) -> Offer:
     db.commit()
     _emit(db, "offer.declined", c, o, reason=o.decline_reason)
     from app.services.notification_service import notify
+    nxt = next_choice(db, c)
     for hr in db.query(Employee).filter(Employee.role == "admin", Employee.is_active == True):  # noqa: E712
         notify(db, hr.id, title="Offer declined", message=f"{c.name} declined the {c.designation} offer"
-               + (f": {o.decline_reason}" if o.decline_reason else "."), category="approval",
+               + (f": {o.decline_reason}" if o.decline_reason else ".")
+               + (f" Offer to the next candidate: {nxt['name']}." if nxt else ""), category="approval",
                link=f"/joiners/{c.id}", commit=False)
     db.commit()
     return o
@@ -814,14 +849,124 @@ def decline(db: Session, l: CandidateLink, reason: str) -> Offer:
 def expire_offers(db: Session, now: datetime | None = None) -> int:
     now = now or datetime.utcnow()
     n = 0
+    lapsed = []
     for o in db.query(Offer).filter(Offer.status == "sent", Offer.expires_at < now):
         o.status = "expired"
         if o.candidate.status == "offered":
             o.candidate.status = "expired"
+            lapsed.append(o.candidate)
         n += 1
     if n:
         db.commit()
+    from app.services.notification_service import notify
+    for c in lapsed:                                       # §70: the next ranked choice, when there is one
+        nxt = next_choice(db, c)
+        app = application_of(db, c)
+        v = app.vacancy if app is not None else None
+        if nxt and v is not None:
+            for pid in {v.recruiter_id or v.created_by} - {None}:
+                notify(db, pid, title="Offer lapsed", message=f"{c.name} did not answer the {c.designation} offer. "
+                       f"Offer to the next candidate: {nxt['name']}.", category="approval", link=f"/joiners/{c.id}")
     return n
+
+
+def drop(db: Session, c: Candidate, reason: str, by: Employee, request=None) -> Candidate:
+    """The joiner is dropped: open offers withdrawn, their links closed."""
+    from app.services.audit_service import log_action
+    if c.status in ("hired", "dropped"):
+        raise HTTPException(409, f"{c.name} is already {c.status}")
+    if not (reason or "").strip():
+        raise HTTPException(422, [{"loc": ["body", "reason"], "msg": "Say why", "type": "missing"}])
+    for o in c.offers:
+        if o.status in ("draft", "sent"):
+            o.status = "withdrawn"
+    _revoke_links(db, c, "offer")
+    c.status, c.drop_reason = "dropped", reason.strip()[:300]
+    db.commit()
+    log_action(db, "candidate_dropped", by.id, {"name": c.name, "reason": c.drop_reason}, request=request,
+               resource_type="candidate", resource_id=c.id)
+    return c
+
+
+def reserves(db: Session, v) -> list:
+    """§70: the vacancy's ranked 2nd / 3rd choices still open, in rank order."""
+    from app.models.recruit import OPEN_STAGES, Applicant, Application
+    return (db.query(Application).join(Applicant, Applicant.id == Application.applicant_id)
+            .execution_options(skip_scope=True)
+            .filter(Application.vacancy_id == v.id, Application.reserve_rank.isnot(None),
+                    Application.stage.in_(OPEN_STAGES), Application.candidate_id.is_(None),
+                    Applicant.erased_at.is_(None)).order_by(Application.reserve_rank).all())
+
+
+def next_choice(db: Session, c: Candidate) -> dict | None:
+    app = application_of(db, c)
+    if app is None or app.vacancy is None or c.status not in ("declined", "expired"):
+        return None
+    rows = reserves(db, app.vacancy)
+    if not rows:
+        return None
+    a = rows[0].applicant
+    return {"application_id": rows[0].id, "name": a.name, "rank": rows[0].reserve_rank, "has_phone": bool(a.phone)}
+
+
+SELECT_TERMS = ("location_id", "department", "designation", "reporting_manager_id", "shift_id", "employment_type",
+                "pay_basis", "monthly_salary", "pay_rate", "salary_structure_id", "ctc_annual", "notes",
+                "internship_track", "internship_end", "mentor_id")
+
+
+def offer_next(db: Session, c: Candidate, user: Employee, joining_date=None, phone: str | None = None) -> dict:
+    """§70: the 1st choice declined or let the offer lapse: they are dropped, and the next ranked choice becomes a
+    joiner with the same terms. No ranked choice left: the vacancy goes back to shortlisting (paused if it was
+    filled)."""
+    from datetime import date as date_cls
+
+    from app.models.recruit import Requisition
+    from app.services import recruit_core as rc
+    from app.services import recruit_interviews as ri
+    from app.services.audit_service import log_action
+    if c.status not in ("declined", "expired"):
+        raise HTTPException(409, f"{c.name} has not declined the offer or let it lapse")
+    app1 = application_of(db, c)
+    if app1 is None or app1.vacancy is None:
+        raise HTTPException(409, "This joiner did not come from a vacancy")
+    v = app1.vacancy
+    rows = reserves(db, v)
+    nxt = rows[0] if rows else None
+    day = joining_date or c.joining_date
+    if nxt is not None:
+        if day is None or day < date_cls.today():
+            raise HTTPException(422, [{"loc": ["body", "joining_date"], "msg": "The joining day has passed: pick a new one",
+                                       "type": "value_error"}])
+        if not nxt.applicant.phone:
+            ph, _ = rc.check_contact(phone, None) if phone else (None, None)
+            if not ph:
+                raise HTTPException(422, [{"loc": ["body", "phone"], "msg": f"Add {nxt.applicant.name}'s phone number",
+                                           "type": "value_error"}])
+            nxt.applicant.phone = ph
+    why = "Declined the offer" if c.status == "declined" else "Offer lapsed"
+    drop(db, c, why, user)
+    rc.move(db, app1, "withdrawn", by=user.id, reason=why)
+    app1.reserve_rank = None
+    if v.status == "filled":
+        v.status = "paused"
+        req = db.get(Requisition, v.requisition_id) if v.requisition_id else None
+        if req is not None and req.status == "filled":
+            req.status = "approved"
+    db.commit()
+    if nxt is None:
+        log_action(db, "offer_next", user.id, {"from": c.id, "to": None, "vacancy": v.code},
+                   resource_type="candidate", resource_id=c.id)
+        db.commit()
+        return {"no_reserve": True, "vacancy_status": v.status}
+    data = {k: getattr(c, k) for k in SELECT_TERMS}
+    data.update(joining_date=day, tell=False)
+    nxt.reserve_rank = None
+    db.flush()
+    new_c, dup, filled, warning = ri.select(db, nxt, data, user)
+    log_action(db, "offer_next", user.id, {"from": c.id, "to": new_c.id, "vacancy": v.code},
+               resource_type="candidate", resource_id=c.id)
+    db.commit()
+    return {"candidate": view(new_c), "application_id": nxt.id, "band_warning": warning, "vacancy_status": v.status}
 
 
 __all__ = ["duplicates", "view", "make_offer", "send_offer", "link", "send_otp", "verify_otp", "check_session",

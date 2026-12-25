@@ -2,11 +2,13 @@
 
   GET/PUT /recruit/settings                                    (PUT: full HR)
   /recruit/templates[/{id}[/archive]]
-  /recruit/requisitions[/{id}[/submit|approve|reject|cancel|vacancy]]   managers raise their own
+  /recruit/requisitions[/{id}[/submit|approve|reject|return|cancel|vacancy]]   managers raise their own
   /recruit/vacancies[/{id}[/status|draft|band|pipeline]]               managers: where they are hiring manager
   /recruit/applicants[/check|/{id}[/files[/{fid}]|/parse|/checked|/erase]]
   /recruit/applications[/{id}[/answers|/move|/evaluate|/owner]]
   /recruit/pool/search, /recruit/pool/invite
+  §70: /recruit/vacancies/{id}/advert/ask|approve|changes, /recruit/vacancies/{id}/send-to-manager|regrets,
+       /recruit/shortlist[/{id}/decide|/{id}/files/{fid}], /recruit/applications/{id}/prescreen
 """
 from datetime import date
 from typing import Any, Literal, Optional
@@ -54,6 +56,15 @@ class SettingsIn(BaseModel):
     referral_wait_days: Optional[int] = Field(None, ge=0, le=730)
     low_confidence: Optional[float] = Field(None, ge=0, le=1)
     chat_per_hour: Optional[int] = Field(None, ge=1, le=10_000)
+    # §70
+    advert_approval: Optional[bool] = None
+    shortlist_sla_days: Optional[int] = Field(None, ge=1, le=10)
+    booking_notice_hours: Optional[int] = Field(None, ge=0, le=336)
+    offer_reply_days: Optional[int] = Field(None, ge=1, le=30)
+    offer_attach_jd: Optional[bool] = None
+    panel_sees_pay: Optional[bool] = None
+    rating_sheet: Optional[dict] = None
+    reason_codes: Optional[list] = Field(None, max_length=30)
 
 
 @router.get("/lookups")
@@ -74,22 +85,28 @@ def lookups(db: Session = Depends(get_db), user: Employee = Depends(hr_or_manage
             "departments": [{"id": d.id, "name": d.name} for d in db.query(Department).filter(Department.is_active.is_(True)).order_by(Department.name)],
             "shifts": [{"id": s.id, "name": s.name} for s in db.query(Shift).filter(Shift.is_active.is_(True)).order_by(Shift.name)],
             "people": [{"id": e.id, "name": e.name, "employee_code": e.employee_code, "designation": e.designation}
-                       for e in team_q.order_by(Employee.name).limit(2000)]}
+                       for e in team_q.order_by(Employee.name).limit(2000)],
+            "reason_codes": rc.reason_codes(db)}                                       # §70
 
 
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
-    return rc.settings_of(db)
+    return {**rc.settings_of(db), "rating_sheet": rc.rating_sheet(db), "reason_codes": rc.reason_codes(db)}
 
 
 @router.put("/settings")
 def put_settings(body: SettingsIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     if hr_role(user) != "full":
         raise HTTPException(403, "Only full HR changes the hiring settings")
-    out = rc.save_settings(db, {k: v for k, v in _dump(body).items() if v is not None})
+    values = {k: v for k, v in _dump(body).items() if v is not None}
+    if "rating_sheet" in values:                                                   # §70
+        values["rating_sheet"] = rc.clean_rating_sheet(values["rating_sheet"])
+    if "reason_codes" in values:
+        values["reason_codes"] = rc.clean_reason_codes(db, values["reason_codes"])
+    out = rc.save_settings(db, values)
     log_action(db, "recruit_settings", user.id, out, resource_type="settings")
     db.commit()
-    return out
+    return {**out, "rating_sheet": rc.rating_sheet(db), "reason_codes": rc.reason_codes(db)}
 
 
 # ─────────────────────────────────────────────── templates
@@ -156,6 +173,7 @@ class RequisitionIn(BaseModel):
     needed_by: Optional[date] = None
     template_id: Optional[int] = None
     approver_id: Optional[int] = None
+    job_description: Optional[str] = Field(None, max_length=20_000)     # §70
 
 
 class NoteIn(BaseModel):
@@ -277,7 +295,8 @@ def comment_requisition(rid: int, body: ReqCommentIn, db: Session = Depends(get_
 
 
 @router.post("/requisitions/{rid}/{action}")
-def act_requisition(rid: int, action: Literal["submit", "approve", "reject", "cancel"], body: Optional[NoteIn] = None,
+def act_requisition(rid: int, action: Literal["submit", "approve", "reject", "return", "cancel"],
+                    body: Optional[NoteIn] = None,
                     db: Session = Depends(get_db), user: Employee = Depends(hr_or_manager)):
     r = _req_for(db, user, rid)
     return vac_svc.requisition_view(db, vac_svc.requisition_act(db, user, r, action, body.note if body else None))
@@ -316,6 +335,8 @@ class VacancyIn(BaseModel):
     recruiter_id: Optional[int] = None
     posting_budget: Optional[dict] = None
     referral_bonus: Optional[float] = Field(None, ge=0, le=10_000_000)
+    instant_booking: Optional[bool] = None                               # §70: book right after screening
+    date_reason: Optional[str] = Field(None, max_length=300)             # §70: why the closing date moves later
 
 
 class StatusIn(BaseModel):
@@ -326,7 +347,7 @@ class StatusIn(BaseModel):
 
 def _vac_for(db: Session, user: Employee, vid: int) -> Vacancy:
     v = get_or_404(db, Vacancy, vid, "Vacancy")
-    apps_svc.ensure_can_see_vacancy(user, v)
+    apps_svc.ensure_can_see_vacancy(db, user, v)
     return v
 
 
@@ -344,7 +365,7 @@ def list_vacancies(status: Optional[str] = None, q: Optional[str] = None, locati
         like = f"%{q.strip()}%"
         query = query.filter(Vacancy.title.ilike(like) | Vacancy.designation.ilike(like) | Vacancy.code.ilike(like))
     if not is_hr(user):
-        query = query.filter(Vacancy.hiring_manager_id == user.id)
+        query = query.filter(Vacancy.hiring_manager_id.in_(apps_svc.acting_manager_ids(db, user)))
     rows = query.order_by(Vacancy.id.desc()).limit(500).all()
     counts = vac_svc.stage_counts(db, [v.id for v in rows])
     return [vac_svc.vacancy_view(db, v, counts.get(v.id), brief=True) for v in rows]
@@ -378,6 +399,28 @@ def update_vacancy(vid: int, body: VacancyIn, if_match: Optional[str] = Header(N
 def vacancy_status(vid: int, body: StatusIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     v = get_or_404(db, Vacancy, vid, "Vacancy")
     return vac_svc.vacancy_view(db, vac_svc.vacancy_status(db, user, v, body.status, body.reject_open, body.message))
+
+
+class AdvertNoteIn(BaseModel):
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/vacancies/{vid}/advert/ask")
+def advert_ask(vid: int, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    """§70: the hiring manager is asked to approve the advert."""
+    v = vac_svc.advert_ask(db, user, get_or_404(db, Vacancy, vid, "Vacancy"))
+    return vac_svc.vacancy_view(db, v)
+
+
+@router.post("/vacancies/{vid}/advert/{decision}")
+def advert_decide(vid: int, decision: Literal["approve", "changes"], body: Optional[AdvertNoteIn] = None,
+                  db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    """§70: the hiring manager (or the person standing in for them) approves or asks for changes."""
+    v = db.query(Vacancy).execution_options(skip_scope=True).filter(Vacancy.id == vid).first()
+    if v is None:
+        raise HTTPException(404, "Vacancy not found")
+    v = vac_svc.advert_decide(db, user, v, decision == "approve", body.note if body else None)
+    return {"id": v.id, "advert": vac_svc.advert_view(db, v, full=True)}
 
 
 @router.post("/vacancies/{vid}/draft")
@@ -553,6 +596,7 @@ class AnswersIn(BaseModel):
 class MoveIn(BaseModel):
     stage: Literal[STAGES]
     reason: Optional[str] = Field(None, max_length=300)
+    reason_code: Optional[str] = Field(None, max_length=30)      # §70: needed to reject
     tell: bool = False
 
 
@@ -563,7 +607,7 @@ class OwnerIn(BaseModel):
 def _app_for(db: Session, user: Employee, app_id: int) -> Application:
     app = get_or_404(db, Application, app_id, "Application")
     if not is_hr(user):
-        apps_svc.ensure_can_see_vacancy(user, app.vacancy)
+        apps_svc.ensure_can_see_vacancy(db, user, app.vacancy)
     return app
 
 
@@ -587,7 +631,7 @@ def put_answers(app_id: int, body: AnswersIn, db: Session = Depends(get_db), use
 @router.post("/applications/{app_id}/move")
 def move_application(app_id: int, body: MoveIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     app = get_or_404(db, Application, app_id, "Application")
-    result = apps_svc.move_and_tell(db, user, app, body.stage, body.reason, body.tell)
+    result = apps_svc.move_and_tell(db, user, app, body.stage, body.reason, body.tell, body.reason_code)
     return {**apps_svc.application_view(db, app), **result}
 
 
@@ -603,6 +647,76 @@ def evaluate_application(app_id: int, db: Session = Depends(get_db), user: Emplo
 def application_owner(app_id: int, body: OwnerIn, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
     app = get_or_404(db, Application, app_id, "Application")
     return apps_svc.application_view(db, apps_svc.set_owner(db, user, app, body.owner_id))
+
+
+# ─────────────────────────────────────────────── §70: pre-screen, the manager's shortlist, regret letters
+
+class PrescreenIn(BaseModel):
+    outcome: Literal["pass", "fail", "hold"]
+    notes: Optional[str] = Field(None, max_length=2000)
+
+
+class SendToManagerIn(BaseModel):
+    application_ids: list[int] = Field(..., min_length=1, max_length=200)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class DecideIn(BaseModel):
+    decision: Literal["shortlist", "reject"]
+    reason_code: Optional[str] = Field(None, max_length=30)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/applications/{app_id}/prescreen")
+def prescreen_application(app_id: int, body: PrescreenIn, db: Session = Depends(get_db),
+                          user: Employee = Depends(require_admin)):
+    from app.services import recruit_shortlist
+    app = get_or_404(db, Application, app_id, "Application")
+    return apps_svc.application_view(db, recruit_shortlist.prescreen(db, user, app, body.outcome, body.notes))
+
+
+@router.post("/vacancies/{vid}/send-to-manager")
+def send_to_manager(vid: int, body: SendToManagerIn, db: Session = Depends(get_db),
+                    user: Employee = Depends(require_admin)):
+    from app.services import recruit_shortlist
+    v = get_or_404(db, Vacancy, vid, "Vacancy")
+    return recruit_shortlist.send_to_manager(db, user, v, body.application_ids, body.note)
+
+
+@router.get("/shortlist")
+def shortlist_queue(vacancy_id: Optional[int] = Query(None, ge=1, le=2_147_483_647), db: Session = Depends(get_db),
+                    user: Employee = Depends(get_current_user)):
+    """The hiring manager's (or their delegate's) applicants to shortlist and adverts to approve; HR: all open."""
+    from app.services import recruit_shortlist
+    return {**recruit_shortlist.open_for(db, user, vacancy_id), "reason_codes": rc.reason_codes(db)}
+
+
+@router.get("/shortlist/sla")
+def shortlist_sla(db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    from app.services import recruit_shortlist
+    return {"managers": recruit_shortlist.sla_report(db), "sla_days": rc.settings_of(db)["shortlist_sla_days"]}
+
+
+@router.post("/shortlist/{rid}/decide")
+def shortlist_decide(rid: int, body: DecideIn, db: Session = Depends(get_db),
+                     user: Employee = Depends(get_current_user)):
+    from app.services import recruit_shortlist
+    r = recruit_shortlist.decide(db, user, rid, body.decision, body.reason_code, body.note)
+    return recruit_shortlist.request_view(db, r)
+
+
+@router.get("/shortlist/{rid}/files/{fid}")
+def shortlist_file(rid: int, fid: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import filestore, recruit_shortlist
+    f = recruit_shortlist.file_for(db, user, rid, fid)
+    return filestore.send(f.path, f.mime, f.filename, inline=(f.mime or "").startswith(("image/", "application/pdf")))
+
+
+@router.post("/vacancies/{vid}/regrets")
+def send_regrets(vid: int, db: Session = Depends(get_db), user: Employee = Depends(require_admin)):
+    """Queue one regret letter for every rejected applicant of this job not told yet (sent within minutes)."""
+    from app.services import recruit_regret
+    return recruit_regret.queue_vacancy(db, get_or_404(db, Vacancy, vid, "Vacancy"), user)
 
 
 # ─────────────────────────────────────────────── talent pool

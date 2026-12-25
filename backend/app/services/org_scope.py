@@ -196,7 +196,8 @@ def _scope_queries(state):
     from app.models import recruit as R
     options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
                 for m in (R.Requisition, R.Vacancy, R.Applicant, R.Application, R.RecruitMessage, R.MeeraSession,
-                          R.InterviewSlot, R.Interview, R.WalkInDrive, R.ChannelAccount, R.ChannelPost, R.Referral)]
+                          R.InterviewSlot, R.Interview, R.WalkInDrive, R.ChannelAccount, R.ChannelPost, R.Referral,
+                          R.ShortlistRequest, R.PanelSheet)]
     options.append(with_loader_criteria(R.JobTemplate, lambda cls: or_(cls.entity_id.is_(None), cls.entity_id.in_(ents)),
                                         include_aliases=True))
     # Phase 11 C: a journey is an employee's, or (before Day 1) a joiner's at one of the HR's sites

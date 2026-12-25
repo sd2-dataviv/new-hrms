@@ -119,6 +119,7 @@ test('a requisition beyond the plan is flagged "Over plan by 1"', async ({ page,
   await form.locator('#rq-headcount').fill('3')
   await expect(form.getByTestId('req-plan-hint')).toContainText('Over plan by 1')
   await form.locator('#rq-justification').fill(`${TAG} extra welders for a new order`)
+  await form.getByTestId('req-jd').fill(`${TAG} MIG welding on the chassis line.`)                      // §70: a new position
   await form.getByTestId('req-save-submit').click()
   await expect(form).toHaveCount(0)
   const mine = (await (await admin.get('/api/recruit/requisitions')).json())

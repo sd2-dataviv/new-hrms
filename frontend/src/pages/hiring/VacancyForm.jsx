@@ -8,17 +8,36 @@ import { errorText } from '../../services/errors'
 import { checkForm, focusFirstError } from '../../services/validate'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
-import { errProps } from '../../components/journeyCommon'
+import { errProps, fmtDay, fmtWhen } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
 import {
-  EMPLOYMENT, PAY_BASIS, DISCLOSURE, CHANNELS, PER, Field, I18nFields, i18nToApi, QuestionsEditor, SkillsEditor, RoundsEditor,
+  EMPLOYMENT, PAY_BASIS, DISCLOSURE, CHANNELS, PER, Field, I18nFields, i18nToApi, QuestionsEditor, SkillsEditor, RoundsEditor, Switch,
   questionsFromApi, questionsToApi, skillsFromApi, skillsToApi, roundsFromApi, roundsToApi, money, payPreview, numOrNull, idOrNull, editorErrors,
   useSites, useDepartments, useGrades, useShifts, useTemplates, usePeople, staffOnly, Badge,
 } from '../../components/hiringCommon'
 
 const FIELDS = ['location_id', 'department_id', 'designation', 'title', 'description', 'openings', 'employment_type', 'shift_id', 'grade_id',
   'pay_basis', 'pay_min', 'pay_target', 'pay_max', 'pay_disclosure', 'notice_max_days', 'experience_min', 'education', 'closes_on',
-  'is_public', 'hiring_manager_id', 'recruiter_id', 'referral_bonus', 'posting_budget', 'i18n']
+  'is_public', 'hiring_manager_id', 'recruiter_id', 'referral_bonus', 'posting_budget', 'i18n', 'instant_booking', 'date_reason']
+const DATE_FIELD = { closes_on: 'Closing date', opens_on: 'Opening date' }
+
+// §70: every date change of an open or paused job, with its reason
+function DateChanges({ rows }) {
+  if (!rows?.length) return null
+  return (
+    <details className="sm:col-span-3 rounded-lg border border-slate-200 p-3" data-testid="vacancy-date-changes">
+      <summary className="cursor-pointer text-sm font-medium text-slate-700">Date Changes ({rows.length})</summary>
+      <ol className="mt-2 space-y-1 text-sm text-slate-700">
+        {[...rows].reverse().map((c, i) => (
+          <li key={i} className="[overflow-wrap:anywhere]">
+            <b className="font-medium">{DATE_FIELD[c.field] || c.field}</b>: {c.from ? fmtDay(c.from) : 'none'} → {c.to ? fmtDay(c.to) : 'none'}
+            {c.reason ? <> · “{c.reason}”</> : null} <span className="text-xs text-slate-500">· {c.by_name || 'HR'}, {fmtWhen(c.at)}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
 const s = (x) => (x === null || x === undefined ? '' : String(x))
 let bk = 0
 // the server's limits (routers/recruit.py VacancyIn)
@@ -45,6 +64,7 @@ function initial(v, draft) {
     pay_disclosure: v?.pay_disclosure || 'none', notice_max_days: s(v?.notice_max_days), experience_min: s(v?.experience_min),
     education: v?.education || '', closes_on: v?.closes_on || '', is_public: v?.is_public ?? true, hiring_manager_id: s(v?.hiring_manager_id),
     recruiter_id: s(v?.recruiter_id), referral_bonus: s(v?.referral_bonus), i18n: v?.i18n || {},
+    instant_booking: !!v?.instant_booking, date_reason: '',
   }
   return {
     form: draft ? { ...base, description: draft.description ?? base.description } : base,
@@ -104,6 +124,10 @@ function Inner({ vacancy }) {
     setErrs((x) => ({ ...x, [k]: '' }))
     setFormErr('')
   }
+  // §70: a live (open or paused) job's closing date moving later, or taken away, needs a reason
+  const saved = vacancy?.closes_on || ''
+  const moveLater = !!id && ['open', 'paused'].includes(vacancy?.status) && !!saved && (v.closes_on === '' || v.closes_on > saved)
+  const askReason = moveLater || !!errs.date_reason || v.date_reason !== ''
   const applyBand = (g = grade) => g && setV((x) => ({ ...x, pay_min: s(g.min_pay), pay_target: s(g.mid_pay), pay_max: s(g.max_pay) }))
   const onGrade = (e) => {
     const g = (grades.data || []).find((x) => String(x.id) === e.target.value)
@@ -129,7 +153,8 @@ function Inner({ vacancy }) {
     pay_min: numOrNull(v.pay_min), pay_target: numOrNull(v.pay_target), pay_max: numOrNull(v.pay_max), pay_disclosure: v.pay_disclosure,
     notice_max_days: numOrNull(v.notice_max_days), experience_min: numOrNull(v.experience_min), education: v.education.trim() || null,
     closes_on: v.closes_on || null, is_public: v.is_public, hiring_manager_id: idOrNull(v.hiring_manager_id), recruiter_id: idOrNull(v.recruiter_id),
-    referral_bonus: numOrNull(v.referral_bonus), i18n: i18nToApi(v.i18n),
+    referral_bonus: numOrNull(v.referral_bonus), i18n: i18nToApi(v.i18n), instant_booking: v.instant_booking,
+    ...(askReason && v.date_reason.trim() ? { date_reason: v.date_reason.trim() } : {}),
     posting_budget: budget.filter((b) => b.channel && numOrNull(b.amount) !== null).length
       ? Object.fromEntries(budget.filter((b) => b.channel && numOrNull(b.amount) !== null).map((b) => [b.channel, Number(b.amount)])) : null,
     questions: questionsToApi(questions), skills: skillsToApi(skills), rounds: roundsToApi(rounds),
@@ -166,6 +191,7 @@ function Inner({ vacancy }) {
   })
   const local = () => {
     const out = { ...checkForm(v, RULES), ...editorErrors(questions, skills, rounds) }
+    if (askReason) Object.assign(out, checkForm(v, { date_reason: { required: true, requiredText: 'Say why the closing date moves', min: 3, max: 300 } }))
     if (budget.some((x) => x.channel && numOrNull(x.amount) !== null && Number(x.amount) < 0)) out.posting_budget = 'Amounts are 0 or more'
     const [a, b, c] = [numOrNull(v.pay_min), numOrNull(v.pay_target), numOrNull(v.pay_max)]
     const given = [a, b, c].filter((x) => x !== null)
@@ -237,6 +263,13 @@ function Inner({ vacancy }) {
           <Field id={f('closes_on')} label="Closes on" error={errs.closes_on}>
             <input {...inp('closes_on')} type="date" />
           </Field>
+          {askReason && (
+            <Field id={f('date_reason')} label="Why Does the Closing Date Move?" required error={errs.date_reason} className="sm:col-span-3">
+              <input {...inp('date_reason')} maxLength={300} placeholder="e.g. Too few applicants with a forklift licence" data-testid="vacancy-date-reason" />
+              <p className="text-xs text-slate-500 mt-1">Kept with the job's date history{saved ? ` (it closed on ${fmtDay(saved)})` : ''}.</p>
+            </Field>
+          )}
+          <DateChanges rows={vacancy?.date_changes} />
           <Field id={f('hiring_manager_id')} label="Hiring manager" hint="sees this vacancy" error={errs.hiring_manager_id}>
             <select {...inp('hiring_manager_id')}>
               <option value="">—</option>
@@ -350,6 +383,10 @@ function Inner({ vacancy }) {
 
       <section className="card p-4 space-y-4" aria-labelledby="vf-crit-h">
         <h3 id="vf-crit-h" className="sr-only">Criteria</h3>
+        <Switch id={f('instant_booking')} label="Candidates Book Right After Screening" checked={v.instant_booking} disabled={busy} testid="vacancy-instant-booking"
+          hint="Off: applicants who pass the screening wait as Screened until a person shortlists them."
+          onChange={(on) => { setV((x) => ({ ...x, instant_booking: on })); setFormErr('') }} />
+        <hr className="border-slate-100" />
         <QuestionsEditor value={questions} onChange={edited(setQuestions, 'questions')} errors={errs} idPrefix="vf-q" disabled={busy} />
         <hr className="border-slate-100" />
         <SkillsEditor value={skills} onChange={edited(setSkills, 'skills')} errors={errs} idPrefix="vf-sk" disabled={busy} />

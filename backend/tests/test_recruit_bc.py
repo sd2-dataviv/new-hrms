@@ -100,7 +100,8 @@ def docx_bytes(paragraphs: list[str]) -> bytes:
 
 def test_requisition_lifecycle_and_raiser_cannot_approve_own(db):
     ent, loc, hr, hr2, boss = setup(db)
-    r = vac_svc.requisition_save(db, boss, {"location_id": loc.id, "designation": "Welder", "headcount": 3})
+    r = vac_svc.requisition_save(db, boss, {"location_id": loc.id, "designation": "Welder", "headcount": 3,
+                                            "job_description": "Welds frames."})
     assert r.number == "RQ-0001" and r.entity_id == ent.id and r.status == "draft"
     with pytest.raises(HTTPException) as e:
         vac_svc.requisition_act(db, boss, r, "approve")                 # a manager can't approve
@@ -114,7 +115,8 @@ def test_requisition_lifecycle_and_raiser_cannot_approve_own(db):
     assert e.value.status_code == 422
     vac_svc.requisition_act(db, hr, r, "approve")
     assert r.status == "approved" and r.decided_by == hr.id
-    own = vac_svc.requisition_save(db, hr, {"location_id": loc.id, "designation": "Fitter"})
+    own = vac_svc.requisition_save(db, hr, {"location_id": loc.id, "designation": "Fitter",
+                                            "job_description": "Fits parts."})
     assert own.number == "RQ-0002"
     vac_svc.requisition_act(db, hr, own, "submit")
     with pytest.raises(HTTPException) as e:
@@ -137,13 +139,14 @@ def test_vacancy_from_requisition_copies_template_and_band_from_grade(db):
                                                       "knockout": {"op": "gte", "value": 2}}],
                                        "rounds": [{"name": "Trade test", "kind": "trade_test", "minutes": 45}]})
     r = vac_svc.requisition_save(db, boss, {"location_id": loc.id, "designation": "Welder", "headcount": 2,
+                                            "job_description": "Welds frames.",
                                             "template_id": t.id, "grade_id": g.id})
     with pytest.raises(HTTPException):
         vac_svc.vacancy_from_requisition(db, hr, r, {})                 # not approved yet
     vac_svc.requisition_act(db, boss, r, "submit")
     vac_svc.requisition_act(db, hr, r, "approve")
     v = vac_svc.vacancy_from_requisition(db, hr, r, {})
-    assert v.code == "V-0001" and v.openings == 2 and v.description == "Weld MIG"
+    assert v.code == "V-0001" and v.openings == 2 and v.description == "Welds frames."   # §70: the approved JD
     assert v.questions[0]["knockout"] == {"op": "gte", "value": 2.0} and v.questions[0]["required"]
     assert v.rounds[0]["kind"] == "trade_test" and v.skills[0]["name"] == "MIG"
     assert (v.pay_min, v.pay_target, v.pay_max) == (20000, 24000, 30000) and v.currency == "INR"
@@ -264,11 +267,11 @@ def test_move_tells_the_candidate_in_their_language(db, _quiet):
     a2 = apps_svc.create(db, hr, {"name": "Ravi Rao", "phone": "9844444444", "vacancy_id": v.id})
     app1 = db.get(Application, a1["application_id"])
     app2 = db.get(Application, a2["application_id"])
-    r = apps_svc.move_and_tell(db, hr, app1, "rejected", "no night shift", tell=True)
+    r = apps_svc.move_and_tell(db, hr, app1, "rejected", "no night shift", tell=True, reason_code="requirements")
     assert r["told"] and app1.told_at and "जानकारी हम रखेंगे" in _quiet[-1][1]["message"]     # rejected_pool, Hindi
     apps_svc.move_and_tell(db, hr, app2, "shortlisted", tell=True)
     assert _quiet[-1][1]["message"].startswith("Good news, Ravi") and "{link}" not in _quiet[-1][1]["message"]
-    apps_svc.move_and_tell(db, hr, app2, "rejected", tell=True)
+    apps_svc.move_and_tell(db, hr, app2, "rejected", tell=True, reason_code="not_shortlisted")
     assert "keep your details" not in _quiet[-1][1]["message"]
     assert db.query(RecruitMessage).filter(RecruitMessage.application_id == app2.id, RecruitMessage.author == "hr").count() == 2
     a = db.get(Applicant, a2["applicant"]["id"])
@@ -405,7 +408,8 @@ def test_manager_sees_only_own_vacancies_and_api_smoke(db, _quiet):
     assert c.post(f"/api/recruit/applications/{app_id}/owner", json={"owner_id": boss.id}).json()["owner_id"] == boss.id
     assert c.get(f"/api/recruit/vacancies/{vid}/pipeline").json()["counts"]["shortlisted"] == 1
     assert c.post("/api/recruit/pool/search", json={"q": "fitter"}).json()["items"][0]["id"] == aid
-    rq = c.post("/api/recruit/requisitions", json={"location_id": loc.id, "designation": "Packer"}).json()
+    rq = c.post("/api/recruit/requisitions", json={"location_id": loc.id, "designation": "Packer",
+                                                   "job_description": "Packs boxes."}).json()
     # the manager: own vacancies and requisitions only; no HR actions
     who["u"] = boss
     assert [v["id"] for v in c.get("/api/recruit/vacancies").json()] == [vid]
@@ -416,7 +420,8 @@ def test_manager_sees_only_own_vacancies_and_api_smoke(db, _quiet):
     assert c.post(f"/api/recruit/applications/{app_id}/move", json={"stage": "rejected"}).status_code == 403
     assert c.post("/api/recruit/vacancies", json={"location_id": loc.id, "designation": "X"}).status_code == 403
     assert c.get(f"/api/recruit/requisitions/{rq['id']}").status_code == 404
-    mr = c.post("/api/recruit/requisitions", json={"location_id": loc.id, "designation": "Helper"}).json()
+    mr = c.post("/api/recruit/requisitions", json={"location_id": loc.id, "designation": "Helper",
+                                                   "job_description": "Helps."}).json()
     assert c.post(f"/api/recruit/requisitions/{mr['id']}/submit").json()["status"] == "pending"
     assert c.post(f"/api/recruit/requisitions/{mr['id']}/approve").status_code == 403
     assert [r["id"] for r in c.get("/api/recruit/requisitions").json()] == [mr["id"]]

@@ -12,6 +12,8 @@ Roadmap 29: what every hiring part shares (vacancies, applicants, Meera, intervi
   add_message / tell        the conversation thread; a message to the candidate (WhatsApp / SMS)
   new_link / open_link      a link the candidate opens without a login
   set_retention / erase     when an applicant's data is deleted, and deleting it
+  reason_codes / check_reason   §70: the coded reasons a rejection needs
+  working_days_after(...)   §70: a due day in working days at a site (weekend days and holidays skipped)
 """
 from __future__ import annotations
 
@@ -29,8 +31,8 @@ from sqlalchemy.orm import Session
 from app.core.langs import LANGS
 from app.models.app_setting import AppSetting
 from app.models.employee import Employee
-from app.models.recruit import (OPEN_STAGES, STAGES, Applicant, ApplicantFile, Application, RecruitLink,
-                                RecruitMessage, Vacancy)
+from app.models.recruit import (OPEN_STAGES, REASON_DEFAULTS, STAGES, Applicant, ApplicantFile, Application,
+                                RecruitLink, RecruitMessage, Vacancy)
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,27 @@ DEFAULTS = {
     "referral_wait_days": 90,     # the referral bonus is due this long after joining
     "low_confidence": 0.5,        # a resume read below this goes to HR
     "chat_per_hour": 60,          # messages per web chat / phone an hour
+    # §70: the manager's and the panel's steps
+    "advert_approval": False,     # the hiring manager approves the advert before the job opens
+    "shortlist_sla_days": 2,      # working days for the hiring manager's shortlist
+    "booking_notice_hours": 1,    # a candidate books at least this long ahead
+    "offer_reply_days": 3,        # working days to answer an offer
+    "offer_attach_jd": True,      # the approved job description goes with the offer letter
+    "panel_sees_pay": False,      # the panel sees the expected pay in the candidate pack
+    "rating_sheet": None,         # {traits: [{key, label}], bands: [{label, min, max}]}; None: RATING_DEFAULT
+    "reason_codes": None,         # [{code, label}]; None: REASON_DEFAULTS
+}
+# §70: placeholder until the client's SOP list arrives (only "Exceptional 48-60" is from the SOP)
+RATING_DEFAULT = {
+    "traits": [{"key": k, "label": label} for k, label in (
+        ("presentation", "Presentation and Manner"), ("communication", "Communication"),
+        ("knowledge", "Job Knowledge"), ("experience", "Relevant Experience"), ("problem_solving", "Problem Solving"),
+        ("planning", "Planning and Organisation"), ("teamwork", "Teamwork"), ("initiative", "Initiative"),
+        ("integrity", "Integrity"), ("customer", "Customer Focus"), ("adaptability", "Adaptability"),
+        ("motivation", "Motivation for the Role"))],
+    "bands": [{"label": "Exceptional", "min": 48, "max": 60}, {"label": "Very Good", "min": 40, "max": 47},
+              {"label": "Good", "min": 32, "max": 39}, {"label": "Fair", "min": 24, "max": 31},
+              {"label": "Weak", "min": 12, "max": 23}],
 }
 
 
@@ -202,13 +225,139 @@ def apply(db: Session, a: Applicant, v: Vacancy, *, source: str | None = None, a
     return app, True
 
 
-def move(db: Session, app: Application, stage: str, *, by: int | None = None, reason: str | None = None) -> Application:
+def reason_codes(db: Session) -> list[dict]:
+    """§70: the company's coded reasons (labels HR may rename; the codes stay)."""
+    return settings_of(db)["reason_codes"] or [dict(r) for r in REASON_DEFAULTS]
+
+
+def rating_sheet(db: Session) -> dict:
+    """§70: the joint rating sheet's traits and bands."""
+    return settings_of(db)["rating_sheet"] or RATING_DEFAULT
+
+
+def _field_err(field: str, msg: str) -> HTTPException:
+    return HTTPException(422, [{"loc": ["body", *field.split(".")], "msg": msg, "type": "value_error"}])
+
+
+def _slug(text: str, used: set) -> str:
+    import re
+    base = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")[:24] or "item"
+    out, n = base, 2
+    while out in used:
+        out, n = f"{base}_{n}", n + 1
+    used.add(out)
+    return out
+
+
+def clean_rating_sheet(raw) -> dict:
+    """§70: 1-20 traits rated 1-5; bands cover every total from the lowest to the highest, no gap or overlap."""
+    if not isinstance(raw, dict):
+        raise _field_err("rating_sheet", "Traits and bands")
+    traits, used, labels = [], set(), set()
+    for i, t in enumerate(raw.get("traits") or []):
+        label = " ".join(str((t or {}).get("label") or "").split())[:80]
+        if len(label) < 2:
+            raise _field_err(f"rating_sheet.traits.{i}", "Name each trait")
+        if label.lower() in labels:
+            raise _field_err(f"rating_sheet.traits.{i}", "Each trait once")
+        labels.add(label.lower())
+        key = str((t or {}).get("key") or "").strip()[:24]
+        key = key if key and key not in used else _slug(label, used)
+        used.add(key)
+        traits.append({"key": key, "label": label})
+    if not 1 <= len(traits) <= 20:
+        raise _field_err("rating_sheet.traits", "1 to 20 traits")
+    lo, hi = len(traits), 5 * len(traits)
+    bands = []
+    for i, b in enumerate(raw.get("bands") or []):
+        try:
+            bmin, bmax = int((b or {}).get("min")), int((b or {}).get("max"))
+        except (TypeError, ValueError):
+            raise _field_err(f"rating_sheet.bands.{i}", "A lowest and a highest total") from None
+        label = " ".join(str((b or {}).get("label") or "").split())[:40]
+        if not label or bmin > bmax:
+            raise _field_err(f"rating_sheet.bands.{i}", "A name, and the lowest total not above the highest")
+        bands.append({"label": label, "min": bmin, "max": bmax})
+    if not 1 <= len(bands) <= 10:
+        raise _field_err("rating_sheet.bands", "1 to 10 bands")
+    cover = sorted(bands, key=lambda b: b["min"])
+    ok = cover[0]["min"] == lo and cover[-1]["max"] == hi and all(
+        x["max"] + 1 == y["min"] for x, y in zip(cover, cover[1:]))
+    if not ok:
+        raise _field_err("rating_sheet.bands", f"Bands from {lo} to {hi} with no gap or overlap")
+    return {"traits": traits, "bands": sorted(bands, key=lambda b: -b["min"])}
+
+
+def clean_reason_codes(db: Session, raw) -> list[dict]:
+    """§70: HR renames or adds reasons; a reason the system uses, or one already given, stays."""
+    from app.models.recruit import SYSTEM_REASONS, ShortlistRequest
+    if not isinstance(raw, list):
+        raise _field_err("reason_codes", "A list of reasons")
+    out, used = [], set()
+    for i, r in enumerate(raw):
+        label = " ".join(str((r or {}).get("label") or "").split())[:60]
+        if len(label) < 2:
+            raise _field_err(f"reason_codes.{i}", "Name each reason")
+        code = str((r or {}).get("code") or "").strip()[:30]
+        code = code if code and code not in used else _slug(label, used)
+        used.add(code)
+        out.append({"code": code, "label": label})
+    gone = {r["code"] for r in reason_codes(db)} - used
+    keep = gone & set(SYSTEM_REASONS)
+    in_use = {c for (c,) in db.query(Application.reason_code).filter(Application.reason_code.in_(gone or [""]))
+              .distinct()} | {c for (c,) in db.query(ShortlistRequest.reason_code)
+                              .filter(ShortlistRequest.reason_code.in_(gone or [""])).distinct()}
+    if keep | in_use:
+        raise _field_err("reason_codes", f"These reasons are in use and stay: {', '.join(sorted(keep | in_use))}")
+    return out
+
+
+def working_days_after(db: Session, entity_id: int | None, location_id: int | None, start: date, n: int) -> date:
+    """§70: the day n working days after `start` (the company's weekend days and the site's holidays skipped)."""
+    from app.services.attendance_status import is_off_day
+    d, left = start, max(0, int(n))
+    for _ in range(left + 60):
+        if left <= 0:
+            break
+        d += timedelta(days=1)
+        if not is_off_day(db, d, entity_id, location_id):
+            left -= 1
+    return d
+
+
+def check_reason(db: Session, code: str | None, reason: str | None = None) -> str:
+    """§70: a rejection needs a known code; "other" needs the words too."""
+    codes = {r["code"] for r in reason_codes(db)}
+    if not code or code not in codes:
+        raise HTTPException(422, [{"loc": ["body", "reason_code"], "msg": "Choose a reason", "type": "value_error"}])
+    if code == "other" and not (reason or "").strip():
+        raise HTTPException(422, [{"loc": ["body", "reason"], "msg": "Write why", "type": "value_error"}])
+    return code
+
+
+def close_requests(db: Session, app: Application, decision: str = "hr", by: int | None = None) -> int:
+    """§70: an open shortlist request ends when the application moves on without the manager's decision."""
+    from app.models.recruit import ShortlistRequest
+    rows = (db.query(ShortlistRequest).execution_options(skip_scope=True)
+            .filter(ShortlistRequest.application_id == app.id, ShortlistRequest.decision.is_(None)).all())
+    for r in rows:
+        r.decision, r.decided_by, r.decided_at = decision, by, datetime.utcnow()
+    return len(rows)
+
+
+def move(db: Session, app: Application, stage: str, *, by: int | None = None, reason: str | None = None,
+         reason_code: str | None = None) -> Application:
     if stage not in STAGES:
         raise HTTPException(422, f"Unknown stage: {stage}")
     if app.stage == stage:
         return app
     if app.stage in ("selected", "rejected", "withdrawn") and by is None:
         return app                                      # a closed application is reopened only by a person
+    if stage == "rejected":
+        app.reason_code = check_reason(db, reason_code, reason)
+    elif app.stage == "rejected":
+        app.reason_code = None
+    close_requests(db, app, "hr", by)
     old, app.stage, app.stage_at = app.stage, stage, datetime.utcnow()
     if stage in ("rejected", "withdrawn") and reason:
         app.outcome_reason = reason[:300]
@@ -216,7 +365,8 @@ def move(db: Session, app: Application, stage: str, *, by: int | None = None, re
     add_message(db, app.applicant, line, "system", application=app, hr_id=by)
     from app.services.audit_service import log_action
     log_action(db, "application_stage", performed_by=by, resource_type="application", resource_id=app.id,
-               details={"from": old, "to": stage, "reason": reason})
+               details={"from": old, "to": stage, "reason": reason, "reason_code": app.reason_code
+                        if stage == "rejected" else None})
     try:
         from app.services import webhooks
         if "application.stage" in getattr(webhooks, "EVENTS", ()):
@@ -363,7 +513,8 @@ def country_of(db: Session, entity_id: int) -> str | None:
 
 
 def tell(db: Session, a: Applicant, text: str, *, application: Application | None = None, hr_id: int | None = None,
-         author: str = "hr", channel: str | None = None) -> RecruitMessage:
+         author: str = "hr", channel: str | None = None, attachments: list | None = None,
+         subject: str | None = None) -> RecruitMessage:
     """A message to the candidate: WhatsApp / SMS (the HR message template), else e-mail (§66), kept in the thread
     with meta.delivery for an e-mail: test / sent / failed, or no_contact."""
     delivery = None
@@ -376,12 +527,16 @@ def tell(db: Session, a: Applicant, text: str, *, application: Application | Non
             from app.models.org import LegalEntity
             from app.services.recruit_texts import t
             ent = db.get(LegalEntity, a.entity_id) if a.entity_id else None
-            subject = t(a.language or "en", "email_subject", company=ent.name if ent else "HR")
-            delivery = messaging.notify_email(db, a.email, "hr_message", subject, text, lang=a.language or "en").status
+            subject = subject or t(a.language or "en", "email_subject", company=ent.name if ent else "HR")
+            delivery = messaging.notify_email(db, a.email, "hr_message", subject, text, lang=a.language or "en",
+                                              attachments=attachments).status
         else:
             delivery = "no_contact"
+    meta = {"delivery": delivery} if delivery else {}
+    if attachments and not a.phone and a.email:
+        meta["attachments"] = [x[0] for x in attachments]
     return add_message(db, a, text, author, channel=channel or ("whatsapp" if a.phone else "email"),
-                       application=application, hr_id=hr_id, meta={"delivery": delivery} if delivery else None)
+                       application=application, hr_id=hr_id, meta=meta or None)
 
 
 # ─────────────────────────────────────────────── links
@@ -489,8 +644,19 @@ def erase(db: Session, a: Applicant, *, by: int | None = None, why: str = "reten
         setattr(a, k, [])
     a.current_pay = a.expected_pay = a.experience_years = a.notice_days = None
     a.pool_consent, a.erased_at, a.delete_after = False, datetime.utcnow(), None
+    from app.models.recruit import Interview, PanelSheet, ShortlistRequest
     for app in a.applications:
         app.answers, app.summary = {}, None
+        app.form = app.prescreen = None                                      # §70
+        for r in db.query(ShortlistRequest).execution_options(skip_scope=True).filter(
+                ShortlistRequest.application_id == app.id):
+            r.note = r.decision_note = None
+            if r.decision is None:
+                r.decision, r.decided_by, r.decided_at = "closed", by, datetime.utcnow()
+        for sh in (db.query(PanelSheet).execution_options(skip_scope=True).join(Interview, Interview.id == PanelSheet.interview_id)
+                   .filter(Interview.application_id == app.id)):
+            sh.comments = None
+            sh.ratings = [{**x, "note": None} for x in sh.ratings or []]
         if app.stage in OPEN_STAGES:
             app.stage, app.outcome_reason = "withdrawn", "data deleted"
     from app.services.audit_service import log_action

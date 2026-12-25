@@ -154,21 +154,24 @@ const POST_RULES = {
 
 function EditPost({ post, onClose }) {
   const qc = useQueryClient()
-  const [start] = useState(() => ({ status: post.status, url: post.url || '', cost: post.cost ?? '', currency: post.currency || '', external_id: post.external_id || '' }))
+  const [start] = useState(() => ({ status: post.status, url: post.url || '', cost: post.cost ?? '', currency: post.currency || '', external_id: post.external_id || '',
+    runs_from: post.runs_from || '', runs_to: post.runs_to || '' }))
   const [f, setF] = useState(start)
   const [err, setErr] = useState({ fields: {}, text: '' })
   const dirty = Object.keys(start).some((k) => String(f[k]) !== String(start[k]))
   const close = () => confirmDiscard(dirty) && onClose()
   const save = useMutation({
-    mutationFn: () => api.put(`${BASE}/posts/${post.id}`, { status: f.status, url: f.url.trim(), cost: numOrNull(f.cost) ?? 0, currency: f.currency.trim() || null, external_id: f.external_id.trim() }).then((r) => r.data),
+    mutationFn: () => api.put(`${BASE}/posts/${post.id}`, { status: f.status, url: f.url.trim(), cost: numOrNull(f.cost) ?? 0, currency: f.currency.trim() || null, external_id: f.external_id.trim(),
+      runs_from: f.runs_from || null, runs_to: f.runs_to || null }).then((r) => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring', 'posts', post.vacancy_id] }); toast.success('Post saved'); onClose() },
-    onError: (e) => { setErr(splitErrors(e, ['status', 'url', 'cost', 'currency', 'external_id'], 'Could not save the post')); focusFirstError() },
+    onError: (e) => { setErr(splitErrors(e, ['status', 'url', 'cost', 'currency', 'external_id', 'runs_from', 'runs_to'], 'Could not save the post')); focusFirstError() },
   })
   const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setErr((x) => ({ fields: { ...x.fields, [k]: '' }, text: '' })) }
   const submit = (e) => {
     e.preventDefault()
     const errs = checkForm(f, POST_RULES)
     if (!errs.url && f.url.trim() && !/^https?:\/\//i.test(f.url.trim())) errs.url = "The post's full address, starting with https://"
+    if (f.runs_from && f.runs_to && f.runs_to < f.runs_from) errs.runs_to = 'The run ends on or after the day it starts'
     if (Object.keys(errs).length) { setErr({ fields: errs, text: '' }); focusFirstError(); return }
     save.mutate()
   }
@@ -204,6 +207,21 @@ function EditPost({ post, onClose }) {
           <input id="pe-ext" className="input" dir="ltr" maxLength={120} value={f.external_id} onChange={set('external_id')} {...errProps('pe-ext', err.fields.external_id)} />
           <FieldError id="pe-ext-error" text={err.fields.external_id} />
         </div>
+        <fieldset className="space-y-1">
+          <legend className="label">Run on this channel <span className="font-normal text-slate-500">(optional: the post closes after the last day, or on the job's closing date)</span></legend>
+          <div className="grid gap-3 grid-cols-2">
+            <div>
+              <label className="label" htmlFor="pe-from">From</label>
+              <input id="pe-from" type="date" className="input" value={f.runs_from} max={f.runs_to || undefined} onChange={set('runs_from')} {...errProps('pe-from', err.fields.runs_from)} data-testid="post-runs-from" />
+              <FieldError id="pe-from-error" text={err.fields.runs_from} />
+            </div>
+            <div>
+              <label className="label" htmlFor="pe-to">To</label>
+              <input id="pe-to" type="date" className="input" value={f.runs_to} min={f.runs_from || undefined} onChange={set('runs_to')} {...errProps('pe-to', err.fields.runs_to)} data-testid="post-runs-to" />
+              <FieldError id="pe-to-error" text={err.fields.runs_to} />
+            </div>
+          </div>
+        </fieldset>
         <FormError text={err.text} />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
@@ -332,6 +350,7 @@ export default function VacancyPosts({ vacancy }) {
                     <td className="px-4 py-2">
                       <span className="font-medium">{CHANNELS[p.channel] || cap(p.channel)}</span>
                       {p.posted_at && <span className="block text-xs text-slate-500">since {fmtDay(p.posted_at)}</span>}
+                      {(p.runs_from || p.runs_to) && <span className="block text-xs text-slate-600" data-testid="post-run">Runs {p.runs_from ? fmtDay(p.runs_from) : 'now'} to {p.runs_to ? fmtDay(p.runs_to) : 'the closing date'}</span>}
                       {p.external_id && <span className="block text-xs text-slate-500 font-mono max-w-[14rem] truncate" dir="ltr" title={p.external_id}>id {p.external_id}</span>}
                       {links.length > 0 && (
                         <ul className="mt-1 space-y-0.5 text-xs text-slate-600">

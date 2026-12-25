@@ -324,7 +324,7 @@ The client's architecture draft recommends choices new-hrms makes differently; n
    review and acceptance thresholds. In parallel, build the HRMS side: security alert and case queue, evidence
    custody, security-operator role, logged evidence views.
 3. Offboarding playbooks.
-4. Recruitment manager and panel steps.
+4. Recruitment manager and panel steps. Built: roadmap §70, plan `docs/plans/2026-12-25-p4-recruitment-manager-panel.md`.
 5. Onboarding hand-offs.
 6. Platform hardening.
 7. Incentive plans and bank controls (including the Gulf WPS file through approved batches).

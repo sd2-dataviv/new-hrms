@@ -143,7 +143,8 @@ def alice(client):
 def test_01_requisition_to_open_vacancy(client, hr, carol):
     r = ok(client.post("/api/recruit/requisitions", headers=carol, json={
         "location_id": PUNE, "designation": f"{TAG} Welder", "headcount": 1, "reason": "new",
-        "justification": "Second shift line", "budget_monthly": 26000}))
+        "justification": "Second shift line", "budget_monthly": 26000,
+        "job_description": "Welds frames on the second shift."}))
     rid = r["id"]
     assert r["status"] == "draft" and r["raised_by"] == CAROL_ID and r["entity_id"] == INDIA
     assert ok(client.post(f"/api/recruit/requisitions/{rid}/submit", headers=carol))["status"] == "pending"
@@ -586,7 +587,7 @@ def test_19_second_vacancy_with_slots(client, hr):
         "location_id": PUNE, "designation": f"{TAG} Fitter", "title": f"{TAG} CNC Fitter", "openings": 3,
         "description": f"{TAG}: CNC fitting.", "pay_basis": "monthly", "pay_min": 18000, "pay_target": 22000,
         "pay_max": 26000, "pay_disclosure": "up_to", "hiring_manager_id": CAROL_ID, "is_public": True,
-        "closes_on": (date.today() + timedelta(days=30)).isoformat(),
+        "closes_on": (date.today() + timedelta(days=30)).isoformat(), "instant_booking": True,   # §70: book at once
         "questions": [
             {"id": "night", "text": "Can you work night shifts?", "kind": "yes_no",
              "knockout": {"op": "eq", "value": "yes"}},
@@ -798,7 +799,7 @@ def test_27_retention_via_links(client, hr):
     a = ok(client.get(f"/api/recruit/applicants/{x['applicant_id']}", headers=hr))
     assert a["delete_after"] is None, "kept while the application is open"
     ok(client.post(f"/api/recruit/interviews/applications/{x['id']}/reject", headers=hr,
-                   json={"reason": "Not this time", "tell": True}))
+                   json={"reason": "Not this time", "reason_code": "interview", "tell": True}))
     a = ok(client.get(f"/api/recruit/applicants/{x['applicant_id']}", headers=hr))
     first = date.fromisoformat(a["delete_after"])
     assert date.today() + timedelta(days=150) < first < date.today() + timedelta(days=200), a["delete_after"]

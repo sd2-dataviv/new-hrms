@@ -1,18 +1,23 @@
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Trash2, RefreshCw, ArrowRightLeft, Plus, ShieldAlert, MessageSquare, Briefcase } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Trash2, RefreshCw, ArrowRightLeft, Plus, ShieldAlert, MessageSquare, Briefcase, PhoneCall, Hourglass, MailCheck, ClipboardCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
-import { confirmDiscard } from '../../services/validate'
+import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../../services/validate'
 import EmptyState from '../../components/EmptyState'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
+import { Modal } from '../../components/salaryCommon'
+import { splitErrors, FormError } from '../../components/expenseCommon'
 import { fmtDay, fmtWhen } from '../../components/journeyCommon'
-import { Badge, StatusBadge, ScreeningBadge, ConfirmDialog, HR_REASON, CHANNELS, money, useVacancyList, useScrollTo } from '../../components/hiringCommon'
+import {
+  Badge, StatusBadge, ScreeningBadge, ConfirmDialog, Field, HR_REASON, CHANNELS, PRESCREEN, RANK_LABEL, money, reasonLabel, useReasonCodes, useVacancyList, useScrollTo,
+} from '../../components/hiringCommon'
 import { MoveDialog } from './PipelineBoard'
+import { CLOSED_STAGES } from './interviewCommon'
 import ApplicantFiles from './ApplicantFiles'
 import ApplicantFields from './ApplicantFields'
 import ApplicationInterviews from './InterviewPanel'
@@ -21,9 +26,90 @@ import { ALL_LANGS } from '../../i18n/langs'
 const PAY = { ok: ['Within target', 'green'], discuss: ['Above target: discuss', 'amber'], above: ['Above the maximum', 'red'] }
 const answerText = (x) => (x === true ? 'Yes' : x === false ? 'No' : x === null || x === undefined ? '—' : String(x))
 
+/* §70 (REC-05): HR's phone call before sending the applicant to the hiring manager */
+function PrescreenDialog({ app, name, onClose }) {
+  const qc = useQueryClient()
+  const [outcome, setOutcome] = useState(app.prescreen?.outcome || '')
+  const [notes, setNotes] = useState(app.prescreen?.notes || '')
+  const [errs, setErrs] = useState({})
+  const [err, setErr] = useState('')
+  const dirty = outcome !== (app.prescreen?.outcome || '') || notes !== (app.prescreen?.notes || '')
+  const save = useMutation({
+    mutationFn: () => api.post(`/api/recruit/applications/${app.id}/prescreen`, { outcome, notes: notes.trim() || null }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`Pre-screen saved: ${PRESCREEN[outcome][0]}`); onClose() },
+    onError: (e) => { const x = splitErrors(e, ['outcome', 'notes'], 'Could not save the pre-screen'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const es = checkForm({ outcome, notes }, { outcome: { required: true, requiredText: 'Choose how the call went' }, notes: { max: 2000 } })
+    if (Object.keys(es).length) { setErrs(es); focusFirstError(); return }
+    save.mutate()
+  }
+  return (
+    <Modal title={`Phone Pre-screen: ${name}`} titleId="prescreen-title" onClose={() => confirmDiscard(dirty) && onClose()} testid="prescreen-dialog">
+      <form className="space-y-3" noValidate onSubmit={submit}>
+        <p className="text-sm text-slate-600">Your short call before the hiring manager sees them: is the person interested, available and as their answers say?</p>
+        <fieldset id="ps-outcome" tabIndex={-1} {...invalidProps('ps-outcome', errs.outcome)}>
+          <legend className="label label-req">Outcome</legend>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(PRESCREEN).map(([k, [l]]) => (
+              <label key={k} className={`flex items-center gap-2 rounded-md border px-3 min-h-11 sm:min-h-10 text-sm cursor-pointer ${outcome === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
+                <input type="radio" name="ps-outcome" value={k} checked={outcome === k} onChange={() => { setOutcome(k); setErrs((x) => ({ ...x, outcome: '' })) }} data-testid={`prescreen-${k}`} /> {l}
+              </label>
+            ))}
+          </div>
+          {errs.outcome && <p id="ps-outcome-error" className="field-error" role="alert">{errs.outcome}</p>}
+        </fieldset>
+        <Field id="ps-notes" label="Notes" hint="optional; HR and the hiring manager see them" error={errs.notes}>
+          <textarea id="ps-notes" className="input" rows={4} maxLength={2000} value={notes} onChange={(e) => { setNotes(e.target.value); setErrs((x) => ({ ...x, notes: '' })) }}
+            placeholder="e.g. Can join in 15 days; fine with night shifts; asked about transport" data-testid="prescreen-notes" {...invalidProps('ps-notes', errs.notes)} />
+        </Field>
+        <FormError text={err} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={() => confirmDiscard(dirty) && onClose()}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={save.isPending} data-testid="prescreen-save">{save.isPending && <Loader2 size={15} className="animate-spin" />} {save.isPending ? 'Saving…' : 'Save'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+const DECIDED = { shortlist: 'Shortlisted', reject: 'Not suitable', hr: 'Moved on by HR before the manager decided', closed: 'Closed' }
+
+// §70: the pre-screen, the hiring manager's decision, the coded reason, the regret letter and the application form
+function StepLines({ d, codes, hr }) {
+  const p = d.prescreen
+  const s = d.shortlist
+  const lines = []
+  if (p) {
+    lines.push(
+      <li key="ps" data-testid="application-prescreen"><PhoneCall size={13} className="inline me-1 text-slate-500" aria-hidden="true" />
+        Phone pre-screen: <Badge tone={PRESCREEN[p.outcome]?.[1]}>{PRESCREEN[p.outcome]?.[0] || p.outcome}</Badge> by {p.by_name || 'HR'}{p.at ? `, ${fmtWhen(p.at)}` : ''}
+        {p.notes && <span className="block whitespace-pre-wrap text-slate-600 ps-5 [overflow-wrap:anywhere]">{p.notes}</span>}</li>,
+    )
+  }
+  if (s) {
+    lines.push(
+      <li key="sl" data-testid="application-manager-decision"><Hourglass size={13} className="inline me-1 text-slate-500" aria-hidden="true" />
+        {s.open ? <>With {s.manager_name || 'the hiring manager'} to shortlist, due {fmtDay(s.due_on)}{s.overdue && <Badge tone="amber" className="ms-1">Overdue</Badge>}{!hr && <> · <Link to="/hiring/shortlist" className="text-brand-700 underline" data-testid="application-decide-link">Decide in To Shortlist</Link></>}</>
+          : <>{s.decision === 'shortlist' ? `Shortlisted by ${s.decided_by_name || s.manager_name || 'the manager'}`
+            : s.decision === 'reject' ? `Not suitable${s.reason_code ? ` (${reasonLabel(codes, s.reason_code)})` : ''}, said ${s.decided_by_name || s.manager_name || 'the manager'}`
+              : DECIDED[s.decision] || s.decision}{s.decided_at ? ` on ${fmtDay(s.decided_at)}` : ''}</>}</li>,
+    )
+  }
+  if (d.reason_code) lines.push(<li key="rc" data-testid="application-reason">Reason: <b className="font-medium">{reasonLabel(codes, d.reason_code)}</b>{d.outcome_reason ? ` · ${d.outcome_reason}` : ''}</li>)
+  if (d.regret_sent_at) lines.push(<li key="rg" data-testid="application-regret"><MailCheck size={13} className="inline me-1 text-slate-500" aria-hidden="true" />Regret letter sent {fmtDay(d.regret_sent_at)} <span className="text-slate-500">(in Resume and Files)</span></li>)
+  else if (d.regret_due_at) lines.push(<li key="rg" data-testid="application-regret-queued"><MailCheck size={13} className="inline me-1 text-slate-500" aria-hidden="true" />Regret letter queued: it goes within minutes</li>)
+  if (d.form_submitted_at) lines.push(<li key="fm" data-testid="application-form-filled"><ClipboardCheck size={13} className="inline me-1 text-slate-500" aria-hidden="true" />Application form filled {fmtDay(d.form_submitted_at)}</li>)
+  if (!lines.length) return null
+  return <ul className="space-y-1 text-sm text-slate-700 [overflow-wrap:anywhere]">{lines}</ul>
+}
+
 function ApplicationDetail({ appId, applicantName, hr }) {
   const qc = useQueryClient()
   const [moving, setMoving] = useState(false)
+  const [prescreening, setPrescreening] = useState(false)
+  const codes = useReasonCodes()
   const q = useQuery({ queryKey: ['hiring', 'application', appId], queryFn: () => api.get(`/api/recruit/applications/${appId}`).then((r) => r.data) })
   const rescore = useMutation({
     mutationFn: () => api.post(`/api/recruit/applications/${appId}/evaluate`).then((r) => r.data),
@@ -43,11 +129,14 @@ function ApplicationDetail({ appId, applicantName, hr }) {
         {d.knockout_failed && <Badge tone="red">Knock-out: {d.answers.find((x) => x.id === d.knockout_failed)?.question || d.knockout_failed}</Badge>}
         {d.owner_name && <span className="text-slate-600">Owner: {d.owner_name}</span>}
         {d.meera_active && <Badge tone="blue">Meera is talking</Badge>}
-        {d.outcome_reason && <span className="text-slate-600">Reason: {d.outcome_reason}</span>}
+        {d.outcome_reason && !d.reason_code && <span className="text-slate-600">Reason: {d.outcome_reason}</span>}
+        {RANK_LABEL[d.reserve_rank] && <Badge tone="brand" testid="application-rank">{RANK_LABEL[d.reserve_rank]}</Badge>}
         <span className="me-auto" />
         {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => rescore.mutate()} disabled={rescore.isPending}>{rescore.isPending ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Score Again</button>}
+        {hr && !CLOSED_STAGES.includes(d.stage) && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setPrescreening(true)} data-testid="application-prescreen-open"><PhoneCall size={13} /> Phone Pre-screen…</button>}
         {hr && <button type="button" className="btn-secondary text-xs py-1" onClick={() => setMoving(true)} data-testid="application-move"><ArrowRightLeft size={13} /> Move…</button>}
       </div>
+      <StepLines d={d} codes={codes.data} hr={hr} />
       {d.summary && <p className="text-sm text-slate-700">{d.summary}</p>}
       {(sd.skills || []).length > 0 && (
         <div>
@@ -87,6 +176,7 @@ function ApplicationDetail({ appId, applicantName, hr }) {
         </div>
       )}
       {moving && <MoveDialog app={{ id: d.id, name: applicantName, stage: d.stage }} onClose={() => setMoving(false)} />}
+      {prescreening && <PrescreenDialog app={d} name={applicantName} onClose={() => setPrescreening(false)} />}
     </div>
   )
 }
@@ -224,6 +314,9 @@ export default function ApplicantPage() {
                     <span className="text-xs tabular-nums text-slate-600" title="Match score">{x.score ?? '—'}</span>
                     <ScreeningBadge screening={x.screening} />
                     {x.hr_reason && <Badge tone="amber">{HR_REASON[x.hr_reason] || x.hr_reason}</Badge>}
+                    {x.shortlist?.open && <Badge tone={x.shortlist.overdue ? 'amber' : 'blue'}>With {x.shortlist.manager_name || 'the manager'}{x.shortlist.overdue ? ' · Overdue' : ''}</Badge>}
+                    {RANK_LABEL[x.reserve_rank] && <Badge tone="brand">{RANK_LABEL[x.reserve_rank]}</Badge>}
+                    {x.regret_sent_at && <Badge>Regret letter sent</Badge>}
                     <span className="text-xs text-slate-500">{fmtDay(x.applied_at)}</span>
                   </div>
                   {isOpen && <div id={`app-${x.id}-detail`}><ApplicationDetail appId={x.id} applicantName={a.name} hr={hr} /></div>}

@@ -1296,7 +1296,8 @@ def notify_phone(db: Session, phone: str | None, country: str | None, event: str
 
 
 def notify_email(db: Session, to: str, event: str, subject: str, text: str, *, lang: str = "en",
-                 candidate_id: int | None = None, employee_id: int | None = None, code: str | None = None) -> MessageLog:
+                 candidate_id: int | None = None, employee_id: int | None = None, code: str | None = None,
+                 attachments: list | None = None) -> MessageLog:
     """An e-mail through SMTP, logged like the phone messages; the "test" provider only logs it. A code in the text
     is masked in the log outside test. The caller reads log.status: test / sent / failed."""
     import html as html_lib
@@ -1310,7 +1311,7 @@ def notify_email(db: Session, to: str, event: str, subject: str, text: str, *, l
         log.status, log.sent_at = "test", datetime.utcnow()
     else:
         from app.services.alert_service import _send_email
-        ok = _send_email(to, subject, "<p>" + html_lib.escape(text).replace("\n", "<br/>") + "</p>")
+        ok = _send_email(to, subject, "<p>" + html_lib.escape(text).replace("\n", "<br/>") + "</p>", attachments)
         log.status, log.sent_at = ("sent", datetime.utcnow()) if ok else ("failed", None)
         if not ok:
             log.error = "SMTP not configured or the send failed"

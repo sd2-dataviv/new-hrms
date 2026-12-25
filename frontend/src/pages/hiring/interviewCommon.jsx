@@ -2,15 +2,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, MapPin, Phone, Video, CalendarPlus, UserCheck, ExternalLink } from 'lucide-react'
+import { Loader2, MapPin, Phone, Video, CalendarPlus, UserCheck, ExternalLink, Check, X, Clock } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { Modal } from '../../components/salaryCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
-import { usePeople, todayIso } from '../../components/journeyCommon'
+import { usePeople, todayIso, fmtWhen } from '../../components/journeyCommon'
 import { checkForm, focusFirstError, invalidProps, confirmDiscard, isoDaysFromToday } from '../../services/validate'
-import { Badge, Field, PeoplePicker, MODES, EMPLOYMENT, PER, money, useSites, useShifts, useLookups, numOrNull, idOrNull, cap } from '../../components/hiringCommon'
+import { Badge, Field, PeoplePicker, ReasonField, MODES, EMPLOYMENT, PER, money, useSites, useShifts, useLookups, useReasonCodes, numOrNull, idOrNull, cap } from '../../components/hiringCommon'
 import { plural } from '../../services/plural'
 
 export const IV_STATUS = { scheduled: ['Scheduled', 'blue'], done: ['Done', 'green'], no_show: ['No-show', 'amber'], cancelled: ['Cancelled', 'slate'] }
@@ -28,6 +28,28 @@ export function IvStatusBadge({ status, result, testid }) {
     </span>
   )
 }
+export const SCORE_TEXT = { 1: 'Poor', 2: 'Below the bar', 3: 'Meets the bar', 4: 'Good', 5: 'Excellent' }
+
+// A 1-5 mark as five radio buttons (arrow keys move, a ring shows the focus); the scorecard and the joint sheet
+export function ScoreRadios({ name, legend, value, onChange, disabled, testid, error }) {
+  return (
+    <fieldset disabled={disabled} data-testid={testid}>
+      <legend className="sr-only">{legend}</legend>
+      <div className="flex gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <label key={n} title={SCORE_TEXT[n]} className={`relative inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 rounded-md border text-sm font-medium cursor-pointer
+            has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:disabled]:cursor-default
+            ${value === n ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
+            <input type="radio" className="sr-only" name={name} value={n} checked={value === n} onChange={() => onChange(n)} aria-label={`${n}: ${SCORE_TEXT[n]}`} {...invalidProps(name, error)} />
+            {n}
+          </label>
+        ))}
+        {value && !disabled && <button type="button" className="text-xs text-slate-500 hover:text-slate-800 px-2 min-h-11 sm:min-h-0" onClick={() => onChange(null)} aria-label={`Clear ${legend}`}>Clear</button>}
+      </div>
+    </fieldset>
+  )
+}
+
 export function RecBadge({ value }) {
   if (!value) return <span className="text-xs text-slate-400">—</span>
   const [l, t] = RECS[value] || [cap(value), 'slate']
@@ -41,6 +63,40 @@ export function ModeText({ mode, place }) {
       <span className="truncate">{MODES[mode] || mode}{place ? ` · ${place}` : ''}</span>
     </span>
   )
+}
+
+/* §70: each panel member's reply, the candidate's confirmation and their application form */
+export function PanelStatus({ iv, testid = 'panel-status' }) {
+  const replies = iv.panel_replies || {}
+  const people = iv.interviewers || []
+  if (!people.length && !iv.confirmed_at && !iv.form_submitted) return null
+  return (
+    <ul className="flex flex-wrap gap-1.5 text-xs" data-testid={testid} aria-label="Who confirmed">
+      {people.map((p) => {
+        const r = replies[String(p.id)]
+        const name = p.name || `#${p.id}`
+        if (r?.reply === 'yes') return <li key={p.id}><Badge tone="green" testid="panel-reply-yes" title={r.at ? `Confirmed ${fmtWhen(r.at)}` : undefined}><Check size={11} aria-hidden="true" /> {name}: Confirmed</Badge></li>
+        if (r?.reply === 'no') {
+          return (
+            <li key={p.id} className="min-w-0 max-w-full">
+              <Badge tone="red" testid="panel-reply-no" className="whitespace-normal [overflow-wrap:anywhere]"><X size={11} aria-hidden="true" /> {name}: Can't Come{r.note ? ` (${r.note})` : ''}</Badge>
+            </li>
+          )
+        }
+        return <li key={p.id}><Badge testid="panel-reply-none"><Clock size={11} aria-hidden="true" /> {name}: No reply yet</Badge></li>
+      })}
+      {iv.confirmed_at && <li><Badge tone="green" testid="candidate-confirmed" title={`Confirmed ${fmtWhen(iv.confirmed_at)}`}><UserCheck size={11} aria-hidden="true" /> Candidate Confirmed</Badge></li>}
+      {iv.form_submitted && <li><Badge tone="blue" testid="candidate-form-filled">Form Filled</Badge></li>}
+    </ul>
+  )
+}
+
+// The joint rating sheet in one line: "47 of 60 · Exceptional · Signed by 2 of 3" (or Final)
+export function sheetText(s) {
+  if (!s) return ''
+  if (s.status === 'empty') return `Not filled yet · ${s.panel ? `Signed by 0 of ${s.panel}` : 'No panel yet'}`
+  const score = `${s.total ?? '—'} of ${s.max_total ?? '—'}`
+  return [score, s.band, s.status === 'final' ? 'Final' : `Signed by ${s.signed} of ${s.panel}`].filter(Boolean).join(' · ')
 }
 
 // The vacancy's rounds as the server reads them (recruit_interviews.rounds_of)
@@ -141,7 +197,18 @@ function DetailFields({ idp, v, set, errs, people }) {
   )
 }
 
-const FIELDS = ['round_no', 'slot_id', 'starts_at', 'minutes', 'mode', 'place', 'interviewer_ids']
+// §70: who meets the candidate at the gate (the site's gate keepers when left empty on a new interview)
+function ReceptionPicker({ idp, value, onChange, people, error, hint }) {
+  return (
+    <div data-testid="reception-picker">
+      <PeoplePicker id={`${idp}-reception`} label="Reception" value={value} people={people} onChange={(ids) => onChange(ids.slice(0, 10))} />
+      <p className="text-xs text-slate-500 mt-1">{hint}</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+const FIELDS = ['round_no', 'slot_id', 'starts_at', 'minutes', 'mode', 'place', 'interviewer_ids', 'reception_ids']
 // Same limits as ScheduleIn / RescheduleIn (routers/interviews.py)
 const SLOT_RULES = { slot_id: { required: true, requiredText: 'Pick an open time' } }
 const TIME_RULES = {
@@ -164,7 +231,7 @@ export function ScheduleDialog({ app, onClose }) {
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
   const ready = vac.data && ivs.data
-  const cur = v || (ready ? (() => { const r = rounds[firstFree - 1]; return { round_no: firstFree, way: 'slot', slot_id: null, starts_at: '', minutes: r.minutes, mode: r.mode, place: '', interviewer_ids: r.interviewer_ids, notify: true } })() : null)
+  const cur = v || (ready ? (() => { const r = rounds[firstFree - 1]; return { round_no: firstFree, way: 'slot', slot_id: null, starts_at: '', minutes: r.minutes, mode: r.mode, place: '', interviewer_ids: r.interviewer_ids, reception_ids: [], notify: true } })() : null)
   const set = (patch) => { setV({ ...cur, ...patch }); setErrs((x) => dropErrs(x, patch)); setErr('') }
   const pickRound = (n) => { const r = rounds[n - 1]; set({ round_no: n, slot_id: null, minutes: r.minutes, mode: r.mode, interviewer_ids: r.interviewer_ids }) }
   const close = () => confirmDiscard(v !== null) && onClose()
@@ -175,10 +242,13 @@ export function ScheduleDialog({ app, onClose }) {
     save.mutate()
   }
   const save = useMutation({
-    mutationFn: () => api.post('/api/recruit/interviews', cur.way === 'slot'
-      ? { application_id: app.id, slot_id: cur.slot_id, notify: cur.notify }
-      : { application_id: app.id, round_no: cur.round_no, starts_at: cur.starts_at, minutes: numOrNull(cur.minutes), mode: cur.mode,
-          place: cur.mode === 'phone' ? null : cur.place.trim() || null, interviewer_ids: cur.interviewer_ids, notify: cur.notify }).then((r) => r.data),
+    mutationFn: () => api.post('/api/recruit/interviews', {
+      ...(cur.way === 'slot'
+        ? { application_id: app.id, slot_id: cur.slot_id, notify: cur.notify }
+        : { application_id: app.id, round_no: cur.round_no, starts_at: cur.starts_at, minutes: numOrNull(cur.minutes), mode: cur.mode,
+            place: cur.mode === 'phone' ? null : cur.place.trim() || null, interviewer_ids: cur.interviewer_ids, notify: cur.notify }),
+      ...(cur.reception_ids.length ? { reception_ids: cur.reception_ids } : {}),
+    }).then((r) => r.data),
     onSuccess: (iv) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: ${iv.round_name} on ${iv.label}`); onClose() },
     onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not schedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
@@ -203,6 +273,8 @@ export function ScheduleDialog({ app, onClose }) {
               <DetailFields idp="sch" v={cur} set={set} errs={errs} people={people} />
             </>
           )}
+          <ReceptionPicker idp="sch" value={cur.reception_ids} people={people} onChange={(ids) => set({ reception_ids: ids })} error={errs.reception_ids}
+            hint="Optional, up to 10. Left empty: the site's gate keepers. They get the name and time, never the resume." />
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cur.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate (WhatsApp / SMS in their language)</label>
           <FormError text={err} />
           <div className="flex justify-end gap-2">
@@ -219,7 +291,7 @@ export function ScheduleDialog({ app, onClose }) {
 export function RescheduleDialog({ iv, onClose }) {
   const qc = useQueryClient()
   const people = useStaff(true)
-  const [v, setV] = useState({ way: 'slot', slot_id: null, starts_at: iv.local, minutes: iv.minutes, mode: iv.mode, place: iv.place || '', interviewer_ids: iv.interviewer_ids || [], notify: true })
+  const [v, setV] = useState({ way: 'slot', slot_id: null, starts_at: iv.local, minutes: iv.minutes, mode: iv.mode, place: iv.place || '', interviewer_ids: iv.interviewer_ids || [], reception_ids: iv.reception_ids || [], notify: true })
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -232,8 +304,9 @@ export function RescheduleDialog({ iv, onClose }) {
     save.mutate()
   }
   const save = useMutation({
-    mutationFn: () => api.put(`/api/recruit/interviews/${iv.id}`, v.way === 'slot' ? { slot_id: v.slot_id, notify: v.notify }
-      : { starts_at: v.starts_at, minutes: numOrNull(v.minutes), mode: v.mode, place: v.mode === 'phone' ? '' : v.place.trim(), interviewer_ids: v.interviewer_ids, notify: v.notify }).then((r) => r.data),
+    mutationFn: () => api.put(`/api/recruit/interviews/${iv.id}`, v.way === 'slot' ? { slot_id: v.slot_id, reception_ids: v.reception_ids, notify: v.notify }
+      : { starts_at: v.starts_at, minutes: numOrNull(v.minutes), mode: v.mode, place: v.mode === 'phone' ? '' : v.place.trim(), interviewer_ids: v.interviewer_ids,
+          reception_ids: v.reception_ids, notify: v.notify }).then((r) => r.data),
     onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`Now ${x.label}`); onClose() },
     onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not reschedule the interview'); setErrs(x.fields); setErr(x.text); if (x.text) toast.error(x.toast); focusFirstError() },
   })
@@ -252,6 +325,8 @@ export function RescheduleDialog({ iv, onClose }) {
             <DetailFields idp="rs" v={v} set={set} errs={errs} people={people} />
           </>
         )}
+        <ReceptionPicker idp="rs" value={v.reception_ids} people={people} onChange={(ids) => set({ reception_ids: ids })} error={errs.reception_ids}
+          hint="Optional, up to 10. They get the name and time, never the resume." />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={v.notify} onChange={(e) => set({ notify: e.target.checked })} /> Tell the candidate the new time</label>
         <FormError text={err} />
         <div className="flex justify-end gap-2">
@@ -498,32 +573,43 @@ export function SelectDialog({ app, onClose }) {
   )
 }
 
+// §70: a rejection's coded reason, with the words required for "other" (recruit_core.check_reason)
+export const rejectErrs = (code, reason) => ({
+  ...(code ? {} : { reason_code: 'Choose a reason' }),
+  ...checkForm({ reason }, { reason: { max: 300, required: code === 'other', requiredText: 'Write why' } }),
+})
+
 export function RejectDialog({ app, onClose }) {
   const qc = useQueryClient()
+  const codes = useReasonCodes()
+  const [code, setCode] = useState('')
   const [reason, setReason] = useState('')
   const [tell, setTell] = useState(true)
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
-  const close = () => confirmDiscard(!!reason.trim()) && onClose()
+  const close = () => confirmDiscard(!!reason.trim() || !!code) && onClose()
   const submit = (e) => {
     e.preventDefault()
-    const es = checkForm({ reason }, { reason: { max: 300 } })
+    const es = rejectErrs(code, reason)
     if (hasErrs(es)) { setErrs(es); focusFirstError(); return }
     save.mutate()
   }
   const save = useMutation({
-    mutationFn: () => api.post(`/api/recruit/interviews/applications/${app.id}/reject`, { reason: reason.trim(), tell }).then((r) => r.data),
-    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: rejected${x.told ? ', and told' : ''}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, ['reason'], 'Could not reject the applicant'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
+    mutationFn: () => api.post(`/api/recruit/interviews/applications/${app.id}/reject`, { reason: reason.trim(), reason_code: code, tell }).then((r) => r.data),
+    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${app.name}: rejected${x.told ? ', regret letter sent' : ''}`); onClose() },
+    onError: (e) => { const x = splitErrors(e, ['reason', 'reason_code'], 'Could not reject the applicant'); setErrs(x.fields); setErr(x.text); toast.error(x.toast); focusFirstError() },
   })
   return (
     <Modal title={`Reject ${app.name}?`} titleId="reject-title" onClose={close} testid="reject-dialog">
       <form className="space-y-3" noValidate onSubmit={submit}>
         <p className="text-sm text-slate-600">Interviews still scheduled are cancelled.</p>
-        <Field id="rej-reason" label="Reason" hint="kept in the record; not sent" error={errs.reason}>
-          <textarea id="rej-reason" className="input" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErrs({}) }} data-testid="reject-reason" {...invalidProps('rej-reason', errs.reason)} />
+        <ReasonField id="rej-code" value={code} codes={codes.data || []} error={errs.reason_code} testid="reject-code"
+          onChange={(c) => { setCode(c); setErrs((x) => dropErrs(x, { reason_code: 1, reason: 1 })) }} />
+        {codes.isError && <p className="text-xs text-red-700">Could not load the reasons: close and try again.</p>}
+        <Field id="rej-reason" label={code === 'other' ? req('Why') : 'Note'} hint={code === 'other' ? 'kept in the record; never sent' : 'optional; kept in the record, never sent'} error={errs.reason}>
+          <textarea id="rej-reason" className="input" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErrs((x) => dropErrs(x, { reason: 1 })) }} data-testid="reject-reason" {...invalidProps('rej-reason', errs.reason)} />
         </Field>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} data-testid="reject-tell" /> Tell the candidate politely (WhatsApp / SMS in their language)</label>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={tell} onChange={(e) => setTell(e.target.checked)} data-testid="reject-tell" /> <span>Send the Regret Letter <span className="text-slate-500">(e-mail with the letter, or a polite WhatsApp / SMS)</span></span></label>
         <FormError text={err} />
         <div className="flex justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>

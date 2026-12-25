@@ -138,6 +138,8 @@ def run_sla(db: Session, now: datetime | None = None) -> dict:
             db.add(ApprovalReminder(kind=kind, item_id=item_id, level=2, sent_at=now))
             sent["escalations"] += 1
     db.commit()
+    from app.services import recruit_shortlist                # §70: the hiring manager's shortlist (logged there)
+    recruit_shortlist.run_sla(db, now)
     return sent
 
 

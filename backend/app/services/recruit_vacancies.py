@@ -8,6 +8,7 @@ the AI draft of a vacancy, the band check and the pipeline board.
   band(db, v)                                               the grade's band, the market (benchmarks.offer_check)
   pipeline(db, v, user)                                     applications by stage
   inbox_items(db, user)                                     requisitions to approve; applications needing HR
+  advert_fields / advert_ask / advert_decide                §70: the hiring manager approves the advert
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from app.models.recruit import (MODES, PAY_DISCLOSURE, ROUND_KINDS, STAGES, VACA
                                 Application, ChannelPost, JobTemplate, RecruitMessage, Requisition, Vacancy)
 from app.services import org_scope
 from app.services import recruit_core as rc
+from app.core.errors import AppError
 from app.services.audit_service import log_action
 
 QUESTION_KINDS = ("yes_no", "number", "choice", "text")
@@ -33,6 +35,7 @@ KNOCKOUT_OPS = {"yes_no": ("eq",), "number": ("eq", "gte", "lte"), "choice": ("e
 REQ_REASONS = ("new", "replacement", "seasonal")
 EMPLOYMENT = ("full_time", "part_time", "contract", "intern", "seasonal")
 PAY_BASES = ("monthly", "daily", "ctc_year")
+QUESTION_CATEGORIES = ("hr", "situational", "job")         # §70: interview questions per round
 # words that point at a protected trait (never a criterion, never asked by the AI draft)
 PROTECTED_RE = re.compile(r"\b(religion|religious|caste|gender|sex|male|female|married|marital|pregnan\w*|"
                           r"children|date of birth|dob|photo|photograph|age)\b", re.I)
@@ -218,8 +221,21 @@ def validate_rounds(raw) -> list[dict]:
             raise err(["rounds", i, "minutes"], "Minutes: 5 to 480")
         ids = [int(x) for x in (r.get("interviewer_ids") or []) if str(x).isdecimal()]
         card = [str(c).strip()[:120] for c in (r.get("scorecard") or []) if str(c).strip()][:20]
+        qs = []                                               # §70: the panel's questions (HR, situational, job)
+        for j, q in enumerate(r.get("questions") or []):
+            if not isinstance(q, dict) or not str(q.get("text") or "").strip():
+                raise err(["rounds", i, "questions", j], "Write the question")
+            cat = q.get("category") or "job"
+            if cat not in QUESTION_CATEGORIES:
+                raise err(["rounds", i, "questions", j], "HR, situational or job")
+            qs.append({"category": cat, "text": str(q["text"]).strip()[:300]})
+        if len(qs) > 30:
+            raise err(["rounds", i, "questions"], "Up to 30 questions")
+        sheet = r.get("sheet") or "individual"
+        if sheet not in ("individual", "joint"):
+            raise err(["rounds", i, "sheet"], "An individual scorecard or one joint rating sheet")
         out.append({"name": str(r["name"]).strip()[:100], "kind": kind, "minutes": minutes, "mode": mode,
-                    "interviewer_ids": ids, "scorecard": card})
+                    "interviewer_ids": ids, "scorecard": card, "questions": qs, "sheet": sheet})
     return out
 
 
@@ -280,7 +296,8 @@ def template_save(db: Session, user: Employee, data: dict, t: JobTemplate | None
 # ─────────────────────────────────────────────── requisitions
 
 REQ_FIELDS = ("location_id", "department_id", "designation", "headcount", "grade_id", "employment_type",
-              "budget_monthly", "reason", "replacing_id", "justification", "needed_by", "template_id", "approver_id")
+              "budget_monthly", "reason", "replacing_id", "justification", "needed_by", "template_id", "approver_id",
+              "job_description")
 
 
 def requisition_view(db: Session, r: Requisition, names: dict | None = None) -> dict:
@@ -292,7 +309,8 @@ def requisition_view(db: Session, r: Requisition, names: dict | None = None) -> 
             "headcount": r.headcount, "grade_id": r.grade_id, "employment_type": r.employment_type,
             "budget_monthly": r.budget_monthly, "reason": r.reason, "replacing_id": r.replacing_id,
             "justification": r.justification, "needed_by": r.needed_by.isoformat() if r.needed_by else None,
-            "template_id": r.template_id, "status": r.status, "raised_by": r.raised_by,
+            "template_id": r.template_id, "job_description": r.job_description, "status": r.status,
+            "raised_by": r.raised_by,
             "raised_by_name": names.get(r.raised_by), "approver_id": r.approver_id,
             "approver_name": names.get(r.approver_id), "decided_by": r.decided_by,
             "decided_by_name": names.get(r.decided_by), "decided_at": iso(r.decided_at),
@@ -437,6 +455,8 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
             raise HTTPException(409, "Only a draft can be sent for approval")
         if not is_hr(user) and r.raised_by != user.id:
             raise HTTPException(403, "Only the person who raised it can send it")
+        if (r.reason or "new") == "new" and not (r.job_description or "").strip():      # §70 REC-01
+            raise err("job_description", "Add a job description for a new position.")
         r.status = "pending"
         from app.services import manpower                     # 34 B: against the approved headcount plan
         check = manpower.check_requisition(db, r)
@@ -471,6 +491,22 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
                 raise HTTPException(403, "Another HR person gives the final approval: you approved the earlier step")
         r.status = "approved" if action == "approve" else "rejected"
         r.decided_by, r.decided_at, r.decision_note = user.id, now, (note or "").strip()[:500] or r.decision_note
+    elif action == "return":                                  # §70: back to the person who raised it
+        if not is_hr(user):
+            raise HTTPException(403, "An HR person returns a requisition")
+        if r.status != "pending":
+            raise HTTPException(409, "This requisition is not waiting for approval")
+        if r.raised_by == user.id:
+            from app.core.dependencies import ensure_hr_not_deciding_own
+            ensure_hr_not_deciding_own(db, user, r.raised_by, "requisition")
+        text = " ".join((note or "").split())
+        if len(text) < 3:
+            raise err("note", "Say what to change")
+        from app.models.recruit import RequisitionComment
+        r.status = "draft"
+        r.first_approved_by = r.first_approved_at = r.head_approved_by = r.head_approved_at = None
+        db.add(RequisitionComment(requisition_id=r.id, person_id=user.id, person_name=user.name, kind="returned",
+                                  text=text[:500]))
     elif action == "cancel":
         if r.status not in ("draft", "pending", "approved"):
             raise HTTPException(409, "This requisition can't be cancelled now")
@@ -480,13 +516,18 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
         r.decision_note = (note or "").strip()[:500] or r.decision_note
     else:
         raise HTTPException(404, "Unknown action")
-    log_action(db, f"requisition_{action}", user.id, {"number": r.number, "note": note, "over_plan_by": r.over_plan_by},
+    log_action(db, "requisition_returned" if action == "return" else f"requisition_{action}", user.id,
+               {"number": r.number, "note": note, "over_plan_by": r.over_plan_by},
                resource_type="requisition", resource_id=r.id)
     db.commit()
     if action == "submit" and _head_next(db, r):
         from app.services import manpower
         manpower.notify_over_plan(db, r, user.id)
         db.commit()
+    if action == "return" and r.raised_by and r.raised_by != user.id:
+        from app.services import notification_service
+        notification_service.notify(db, r.raised_by, f"Requisition {r.number} returned for changes", note,
+                                    category="hiring", link=f"/hiring/requisitions?id={r.id}", created_by=user.id)
     if action in ("approve", "reject") and r.status in ("approved", "rejected") and r.raised_by and r.raised_by != user.id:
         from app.services import notification_service
         notification_service.notify(db, r.raised_by, "Requisition " + ("approved" if action == "approve" else "not approved"),
@@ -500,7 +541,7 @@ def requisition_act(db: Session, user: Employee, r: Requisition, action: str, no
 VAC_FIELDS = ("department_id", "designation", "title", "description", "openings", "employment_type", "shift_id",
               "grade_id", "pay_basis", "pay_min", "pay_target", "pay_max", "pay_disclosure", "notice_max_days",
               "experience_min", "education", "is_public", "opens_on", "closes_on", "hiring_manager_id",
-              "recruiter_id", "posting_budget", "referral_bonus")
+              "recruiter_id", "posting_budget", "referral_bonus", "instant_booking")
 
 
 def band_defaults(db: Session, v: Vacancy) -> None:
@@ -561,6 +602,9 @@ def vacancy_save(db: Session, user: Employee, data: dict, v: Vacancy | None = No
             raise err("location_id", "Choose a site")
         v = Vacancy(status="draft", questions=[], skills=[], rounds=[], created_by=user.id, openings=1,
                     pay_basis="monthly", pay_disclosure="none", employment_type="full_time", is_public=True)
+    locked = not made and v.status == "open" and rc.settings_of(db)["advert_approval"]
+    before = advert_hash(db, v) if locked else None
+    old_dates = None if made else {"opens_on": v.opens_on, "closes_on": v.closes_on}
     if "location_id" in data and (made or data["location_id"] != v.location_id):
         _, ent = entity_for_location(db, data["location_id"])
         if not made and ent.id != v.entity_id and db.query(Application.id).filter(Application.vacancy_id == v.id).first():
@@ -569,6 +613,8 @@ def vacancy_save(db: Session, user: Employee, data: dict, v: Vacancy | None = No
     for k in VAC_FIELDS:
         if k in data:
             setattr(v, k, data[k])
+    if old_dates is not None:
+        _date_changes(db, user, v, old_dates, data.get("date_reason"))
     if made and data.get("requisition_id"):
         r = get_or_404(db, Requisition, data["requisition_id"], "Requisition")
         v.requisition_id, v.requisition = r.id, r
@@ -578,6 +624,10 @@ def vacancy_save(db: Session, user: Employee, data: dict, v: Vacancy | None = No
     v.title = (v.title or v.designation or "").strip()
     band_defaults(db, v)
     _check_vacancy(v)
+    if locked:
+        if advert_hash(db, v) != before:                     # §70: an approved, live advert does not change
+            raise AppError(409, f"Pause the job to change its advert, then ask {_manager_name(db, v)} again.",
+                           code="advert_locked")
     if made:
         v.code = rc.next_number(db, Vacancy, "V", "code")
         db.add(v)
@@ -601,6 +651,8 @@ def vacancy_from_requisition(db: Session, user: Employee, r: Requisition, extra:
             else "full_time", "grade_id": r.grade_id,
             "hiring_manager_id": raiser.id if raiser is not None and raiser.role != "admin" else None,
             "closes_on": None}
+    if (r.job_description or "").strip():                    # §70: the approved JD is the job's description
+        data["description"] = r.job_description.strip()
     data.update({k: v for k, v in (extra or {}).items() if v is not None})
     return vacancy_save(db, user, data)
 
@@ -619,7 +671,10 @@ def vacancy_view(db: Session, v: Vacancy, counts: dict | None = None, brief: boo
            "opens_on": v.opens_on.isoformat() if v.opens_on else None,
            "closes_on": v.closes_on.isoformat() if v.closes_on else None,
            "hiring_manager_id": v.hiring_manager_id, "recruiter_id": v.recruiter_id,
-           "requisition_id": v.requisition_id, "counts": counts or {}}
+           "requisition_id": v.requisition_id, "counts": counts or {}, "instant_booking": bool(v.instant_booking),
+           "advert": advert_view(db, v)}
+    if not brief:
+        out["advert"] = advert_view(db, v, full=True)
     if brief:
         return out
     names = _names(db, [v.hiring_manager_id, v.recruiter_id, v.created_by])
@@ -631,7 +686,9 @@ def vacancy_view(db: Session, v: Vacancy, counts: dict | None = None, brief: boo
                 "questions": v.questions or [], "skills": v.skills or [], "rounds": v.rounds or [],
                 "posting_budget": v.posting_budget, "referral_bonus": v.referral_bonus,
                 "hiring_manager_name": names.get(v.hiring_manager_id), "recruiter_name": names.get(v.recruiter_id),
-                "created_by": v.created_by, "created_at": iso(v.created_at), "updated_at": iso(v.updated_at)})
+                "created_by": v.created_by, "created_at": iso(v.created_at), "updated_at": iso(v.updated_at),
+                "date_changes": v.date_changes or [],
+                "regrets_to_send": _regrets_to_send(db, v)})
     return out
 
 
@@ -661,6 +718,7 @@ def vacancy_status(db: Session, user: Employee, v: Vacancy, status: str, reject_
         _check_vacancy(v)
         if v.closes_on and v.closes_on < date.today():
             raise err("closes_on", "The closing date has passed: change it first")
+        _advert_gate(db, user, v)
         v.opens_on = v.opens_on or date.today()
     v.status = status
     if status in ("paused", "closed", "filled"):
@@ -699,9 +757,12 @@ def _reject_open(db: Session, user: Employee, v: Vacancy, status: str, reject_op
     reason = f"Vacancy {status}"
     for app in open_apps:
         if app.applicant is None or app.applicant.erased_at:
-            rc.move(db, app, "rejected", by=user.id, reason=reason)
+            rc.move(db, app, "rejected", by=user.id, reason=reason, reason_code="filled")
             continue
-        apps_svc.move_and_tell(db, user, app, "rejected", reason=reason, tell=not text)
+        apps_svc.move_and_tell(db, user, app, "rejected", reason=reason, tell=False, reason_code="filled")
+        if not text:                                          # §70: one regret letter each, sent by the 10-minute job
+            from app.services import recruit_regret
+            recruit_regret.queue(app)
         if text:
             rc.tell(db, app.applicant, text, application=app, hr_id=user.id, author="hr")
             app.told_at = datetime.utcnow()
@@ -722,6 +783,151 @@ def _close_posts(db: Session, v: Vacancy) -> None:
         pass
     for p in db.query(ChannelPost).filter(ChannelPost.vacancy_id == v.id, ChannelPost.status.in_(("live", "manual"))):
         p.status, p.closed_at = "closed", datetime.utcnow()
+
+
+# ─────────────────────────────────────────────── §70: advert approval, date history
+
+ADVERT_SKIP = ("closes_on", "openings", "apply_url")          # not the advert's words: changing them is no new approval
+
+
+def advert_fields(db: Session, v: Vacancy) -> dict:
+    """What the public sees of the job (the portals' job_of), less the dates and openings."""
+    from app.services import recruit_channels
+    return {k: x for k, x in recruit_channels.job_of(db, v).items() if k not in ADVERT_SKIP}
+
+
+def advert_hash(db: Session, v: Vacancy) -> str:
+    return rc.sha(json.dumps(advert_fields(db, v), sort_keys=True, ensure_ascii=False, default=str))
+
+
+def _manager_name(db: Session, v: Vacancy) -> str:
+    return _names(db, [v.hiring_manager_id]).get(v.hiring_manager_id) or "the hiring manager"
+
+
+def advert_view(db: Session, v: Vacancy, full: bool = False) -> dict:
+    out = {"status": v.advert_status or "none", "required": bool(rc.settings_of(db)["advert_approval"])}
+    if full:
+        out.update({"asked_at": iso(v.advert_asked_at), "decided_by": v.advert_decided_by,
+                    "decided_by_name": _names(db, [v.advert_decided_by]).get(v.advert_decided_by),
+                    "decided_at": iso(v.advert_decided_at), "note": v.advert_note,
+                    "changed": v.advert_status == "approved" and v.advert_sha256 != advert_hash(db, v),
+                    "manager_name": _manager_name(db, v) if v.hiring_manager_id else None})
+    return out
+
+
+def task_link(emp: Employee | None) -> str:
+    """Where a manager's hiring tasks are: the Hiring tab, or My Hiring Tasks for a delegate without Hiring."""
+    return "/hiring/shortlist" if emp is not None and emp.role in ("admin", "manager") else "/my-hiring"
+
+
+def tell_acting_managers(db: Session, manager_id: int | None, title: str, message: str, by: int | None = None) -> None:
+    """The hiring manager and whoever stands in for them today."""
+    from app.services import notification_service, workflow
+    if not manager_id:
+        return
+    for pid in {manager_id, *workflow.delegates_of(db, manager_id)} - {by}:
+        e = db.query(Employee).execution_options(skip_scope=True).filter(Employee.id == pid).first()
+        if e is not None and e.is_active:
+            notification_service.notify(db, pid, title, message, category="hiring", link=task_link(e), created_by=by,
+                                        commit=False)
+    db.commit()
+
+
+def advert_ask(db: Session, user: Employee, v: Vacancy) -> Vacancy:
+    if not v.hiring_manager_id:
+        raise AppError(409, "Choose the hiring manager first: they approve the advert", code="no_hiring_manager")
+    if v.advert_status == "approved" and v.advert_sha256 == advert_hash(db, v):
+        raise AppError(409, "This advert is already approved", code="advert_approved")
+    v.advert_status, v.advert_asked_at, v.advert_note = "waiting", datetime.utcnow(), None
+    v.advert_decided_by = v.advert_decided_at = None
+    log_action(db, "advert_asked", user.id, {"code": v.code, "manager": v.hiring_manager_id}, resource_type="vacancy",
+               resource_id=v.id)
+    db.commit()
+    tell_acting_managers(db, v.hiring_manager_id, f"Approve the advert: {v.title}",
+                         f"{user.name} asks you to approve the advert for {v.title} ({v.code}) before it is published.",
+                         by=user.id)
+    return v
+
+
+def advert_decide(db: Session, user: Employee, v: Vacancy, approve: bool, note: str | None = None) -> Vacancy:
+    from app.services import notification_service
+    from app.services.recruit_applicants import is_acting_manager
+    if not is_acting_manager(db, user, v):
+        raise HTTPException(404, "Vacancy not found")
+    if v.advert_status != "waiting":
+        raise HTTPException(409, "This advert is not waiting for your approval")
+    text = " ".join((note or "").split())[:500]
+    if not approve and len(text) < 3:
+        raise err("note", "Say what to change")
+    now = datetime.utcnow()
+    if approve:
+        v.advert_status, v.advert_sha256, v.advert_note = "approved", advert_hash(db, v), None
+    else:
+        v.advert_status, v.advert_note = "changes", text
+    v.advert_decided_by, v.advert_decided_at = user.id, now
+    log_action(db, "advert_approved" if approve else "advert_changes_asked", user.id,
+               {"code": v.code, "note": text or None, "for": v.hiring_manager_id if v.hiring_manager_id != user.id
+                else None}, resource_type="vacancy", resource_id=v.id)
+    db.commit()
+    who = v.recruiter_id or v.created_by
+    if who and who != user.id:
+        notification_service.notify(
+            db, who, f"Advert {'approved' if approve else 'needs changes'}: {v.title}",
+            f"{user.name} approved the advert for {v.code}." if approve else f"{user.name}: {text}", category="hiring",
+            link=f"/hiring/vacancies/{v.id}", created_by=user.id)
+    return v
+
+
+def _advert_gate(db: Session, user: Employee, v: Vacancy) -> None:
+    """Opening the job: with the company's switch on, only an approved, unchanged advert goes out. A refusal asks the
+    manager (once: a waiting advert is not asked again)."""
+    if not rc.settings_of(db)["advert_approval"]:
+        return
+    if v.advert_status == "approved" and v.advert_sha256 == advert_hash(db, v):
+        return
+    changed = v.advert_status == "approved"
+    if not v.hiring_manager_id:
+        raise AppError(409, "Choose the hiring manager first: they approve the advert", code="no_hiring_manager")
+    name = _manager_name(db, v)
+    if v.advert_status != "waiting" or changed:
+        advert_ask(db, user, v)
+    if changed:
+        raise AppError(409, f"The advert changed after {name} approved it. We asked them again.", code="advert_changed")
+    raise AppError(409, f"{name} has not approved this advert yet. We asked them again.", code="advert_not_approved")
+
+
+def _date_changes(db: Session, user: Employee, v: Vacancy, old: dict, reason: str | None) -> None:
+    """An open or paused job's dates: each change is kept; moving the closing date later needs a reason."""
+    changes = [(k, old[k], getattr(v, k)) for k in ("opens_on", "closes_on") if getattr(v, k) != old[k]]
+    if not changes or v.status not in ("open", "paused"):
+        return
+    later = any(k == "closes_on" and o is not None and (n is None or n > o) for k, o, n in changes)
+    text = " ".join((reason or "").split())[:300]
+    if later and len(text) < 3:
+        raise err("date_reason", "Say why the closing date moves")
+    now = datetime.utcnow()
+    hist = list(v.date_changes or [])
+    for k, o, n in changes:
+        hist.append({"field": k, "from": o.isoformat() if o else None, "to": n.isoformat() if n else None,
+                     "reason": text or None, "by": user.id, "by_name": user.name, "at": iso(now)})
+    v.date_changes = hist[-50:]
+    old_close = old["closes_on"]
+    if old_close and v.closes_on and old_close != v.closes_on:        # posts planned to the old day follow it
+        for p in db.query(ChannelPost).filter(ChannelPost.vacancy_id == v.id, ChannelPost.runs_to == old_close):
+            p.runs_to = v.closes_on
+    log_action(db, "vacancy_extended" if later else "vacancy_dates_changed", user.id,
+               {"code": v.code, "changes": [[k, str(o), str(n)] for k, o, n in changes], "reason": text or None},
+               resource_type="vacancy", resource_id=v.id)
+
+
+def _regrets_to_send(db: Session, v: Vacancy) -> int:
+    """Rejected since §70 (a coded reason), not told and no letter queued: what Send Regret Letters would send."""
+    from app.models.recruit import Applicant
+    return (db.query(func.count(Application.id)).join(Applicant, Applicant.id == Application.applicant_id)
+            .filter(Application.vacancy_id == v.id, Application.stage == "rejected", Application.reason_code.isnot(None),
+                    Application.reason_code != "knockout", Application.told_at.is_(None),
+                    Application.regret_due_at.is_(None), Application.regret_sent_at.is_(None),
+                    Applicant.erased_at.is_(None)).scalar() or 0)
 
 
 # ─────────────────────────────────────────────── AI draft and band
@@ -812,6 +1018,13 @@ def pipeline(db: Session, v: Vacancy, user: Employee) -> dict:
     last_ids = [i for (i,) in last_q.group_by(RecruitMessage.application_id)]
     last = {m.application_id: m for m in db.query(RecruitMessage).filter(RecruitMessage.id.in_(last_ids or [-1]))}
     owners = _names(db, [a.owner_id for a, _ in rows])
+    from app.models.recruit import ShortlistRequest                     # §70: with the manager / shortlisted by
+    reqs: dict[int, ShortlistRequest] = {}
+    for r in (db.query(ShortlistRequest).filter(ShortlistRequest.vacancy_id == v.id)
+              .order_by(ShortlistRequest.id)):
+        reqs[r.application_id] = r
+    who = _names(db, [i for r in reqs.values() for i in (r.manager_id, r.decided_by)])
+    today = date.today()
     stages = {s: [] for s in STAGES}
     for app, a in rows:
         m = last.get(app.id)
@@ -821,6 +1034,13 @@ def pipeline(db: Session, v: Vacancy, user: Employee) -> dict:
             "stage": app.stage, "stage_at": iso(app.stage_at), "applied_at": iso(app.applied_at),
             "owner_id": app.owner_id, "owner_name": owners.get(app.owner_id), "pool_consent": a.pool_consent,
             "knockout_failed": app.knockout_failed, "parse_status": a.parse_status,
+            "reason_code": app.reason_code, "regret_sent": app.regret_sent_at is not None,
+            "reserve_rank": app.reserve_rank,
+            "with_manager": ({"name": who.get(reqs[app.id].manager_id), "due_on": reqs[app.id].due_on.isoformat(),
+                              "overdue": today > reqs[app.id].due_on}
+                             if app.id in reqs and reqs[app.id].decision is None and app.stage == "hr_review" else None),
+            "shortlisted_by": (who.get(reqs[app.id].decided_by)
+                               if app.id in reqs and reqs[app.id].decision == "shortlist" else None),
             "last_message": {"body": m.body[:200], "author": m.author, "channel": m.channel,
                              "at": iso(m.created_at)} if m else None})
     return {"vacancy": vacancy_view(db, v, brief=True), "stages": stages,
@@ -871,6 +1091,8 @@ def inbox_items(db: Session, user: Employee) -> list[dict]:
                                     + (f" · {app.summary[:120]}" if app.summary else ""),
                         "employee": None, "created_at": _iso(app.updated_at), "overdue": _overdue(app.updated_at),
                         "link": f"/hiring/applications/{app.id}", "actions": []})
+    from app.services import recruit_shortlist                # §70: adverts to approve, shortlists to return
+    out.extend(recruit_shortlist.inbox_items(db, user))
     return out
 
 

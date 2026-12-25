@@ -9,7 +9,7 @@ import LoadError from '../../components/LoadError'
 import EmptyState from '../../components/EmptyState'
 import { todayIso, addDays, fmtDay } from '../../components/journeyCommon'
 import { Badge, useVacancyList } from '../../components/hiringCommon'
-import { IvStatusBadge, IV_STATUS, ModeText, RescheduleDialog, StatusDialog, nameList, dayOf } from './interviewCommon'
+import { IvStatusBadge, IV_STATUS, ModeText, PanelStatus, RescheduleDialog, StatusDialog, nameList, dayOf } from './interviewCommon'
 import { plural } from '../../services/plural'
 
 // Agenda / open times (HR) under the Interviews tab
@@ -29,9 +29,11 @@ const monday = (iso) => { const d = new Date(`${iso}T00:00:00`); return addDays(
 
 const small = 'inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 min-h-8 text-xs text-slate-700 hover:bg-slate-50'
 
-function Row({ iv, hr, onAct, my }) {
+function Row({ iv, hr, onAct, my, me }) {
   const open = iv.status === 'scheduled'
   const started = new Date(iv.starts_at) <= new Date()
+  // §70: a panel member who has not said whether they can come
+  const toConfirm = open && !started && (iv.interviewer_ids || []).map(Number).includes(me) && !(iv.panel_replies || {})[String(me)]
   return (
     <li className="px-4 py-3 flex flex-wrap items-start gap-x-4 gap-y-2" data-testid="interview-row">
       <div className="w-20 shrink-0">
@@ -46,12 +48,14 @@ function Row({ iv, hr, onAct, my }) {
         </p>
         <p className="text-xs text-slate-500">{my ? iv.vacancy.title : <Link to={`/hiring/vacancies/${iv.vacancy.id}`} className="hover:text-brand-700">{iv.vacancy.title}</Link>} <span className="font-mono" dir="ltr">{iv.vacancy.code}</span></p>
         <p className="text-xs flex flex-wrap gap-x-3"><ModeText mode={iv.mode} place={iv.place} />
-          <span className="text-slate-600">{iv.interviewers.length ? nameList(iv.interviewers) : 'No interviewer set'}</span></p>
+          {!open && <span className="text-slate-600">{iv.interviewers.length ? nameList(iv.interviewers) : 'No interviewer set'}</span>}</p>
+        {open && (iv.interviewers.length ? <PanelStatus iv={iv} testid="interview-panel-status" /> : <p className="text-xs text-slate-600">No interviewer set</p>)}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <IvStatusBadge status={iv.status} result={iv.result} testid="interview-status" />
         {iv.reschedules > 0 && <Badge title="Times moved">moved {iv.reschedules}×</Badge>}
         {iv.my_scorecard && <Badge tone={iv.my_scorecard === 'submitted' ? 'green' : 'amber'}>My scorecard: {iv.my_scorecard}</Badge>}
+        {toConfirm && <Badge tone="amber" testid="interview-confirm-needed">Confirm You Can Come</Badge>}
       </div>
       <div className="flex flex-wrap gap-1.5 w-full sm:w-auto sm:ms-auto">
         {(iv.may_score || !my) && <Link to={`${my ? '/my-interviews' : '/hiring/interviews'}/${iv.id}`} className={small} data-testid="interview-scorecard"><ClipboardCheck size={13} aria-hidden="true" /> Scorecard</Link>}
@@ -143,7 +147,7 @@ export default function Interviews({ my = false }) {
             <section key={d.key} className="card overflow-hidden" aria-labelledby={`ivd-${d.key}`}>
               <h3 id={`ivd-${d.key}`} className="px-4 py-2 bg-slate-50 border-b border-slate-100 text-sm font-semibold text-slate-700">{d.label} <span className="font-normal text-slate-500">({d.items.length})</span></h3>
               <ul className="divide-y divide-slate-100">
-                {d.items.map((iv) => <Row key={iv.id} iv={iv} hr={hr} my={my} onAct={(x, a) => setAct({ iv: x, a })} />)}
+                {d.items.map((iv) => <Row key={iv.id} iv={iv} hr={hr} my={my} me={user?.id} onAct={(x, a) => setAct({ iv: x, a })} />)}
               </ul>
             </section>
           ))}

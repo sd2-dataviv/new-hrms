@@ -937,7 +937,7 @@ function SentLink({ result, first, until }) {
 function MakeOffer({ c, again }) {
   const qc = useQueryClient()
   const [note, setNote] = useState('')
-  const [days, setDays] = useState('7')
+  const [days, setDays] = useState('')
   const [errors, setErrors] = useState({})
   const [err, setErr] = useState('')
   const make = useMutation({
@@ -958,14 +958,15 @@ function MakeOffer({ c, again }) {
   const submit = (e) => {
     e.preventDefault()
     const n = Number(days)
-    if (days.trim() === '' || !Number.isInteger(n) || n < 1 || n > 60) { setErrors({ days: 'Between 1 and 60 days.' }); document.getElementById('of-days')?.focus(); return }
+    // §70: working days; empty takes the default from Hiring Settings
+    if (days.trim() !== '' && (!Number.isInteger(n) || n < 1 || n > 60)) { setErrors({ days: 'Between 1 and 60 working days, or leave it empty.' }); document.getElementById('of-days')?.focus(); return }
     setErrors({})
     setErr('')
-    make.mutate({ note: note.trim() || null, expires_in_days: n })
+    make.mutate({ note: note.trim() || null, expires_in_days: days.trim() === '' ? null : n })
   }
   return (
     <form onSubmit={submit} className="space-y-3" data-testid="of-form" noValidate>
-      <div className="grid grid-cols-1 sm:grid-cols-[1fr_10rem] gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-3">
         <div>
           <label htmlFor="of-note" className="label">Note on the letter <span className="font-normal text-slate-400">(optional)</span></label>
           <input id="of-note" className="input min-h-11 sm:min-h-0" maxLength={500} placeholder="e.g. Bring your Aadhaar and two photos on the first day"
@@ -973,9 +974,11 @@ function MakeOffer({ c, again }) {
           <FieldError id="of-note-error" text={errors.note} />
         </div>
         <div>
-          <label htmlFor="of-days" className="label label-req">Valid for (days)</label>
-          <input id="of-days" type="number" inputMode="numeric" min={1} max={60} step={1} dir="ltr" className="input min-h-11 sm:min-h-0 text-start"
-            value={days} onChange={(e) => { setDays(e.target.value); setErrors((x) => ({ ...x, days: undefined })) }} {...errProps('of-days', errors.days)} />
+          <label htmlFor="of-days" className="label">Reply Within (Working Days)</label>
+          <input id="of-days" type="number" inputMode="numeric" min={1} max={60} step={1} dir="ltr" className="input min-h-11 sm:min-h-0 text-start" placeholder="Default"
+            value={days} onChange={(e) => { setDays(e.target.value); setErrors((x) => ({ ...x, days: undefined })) }} {...errProps('of-days', errors.days)}
+            aria-describedby={errors.days ? 'of-days-error of-days-hint' : 'of-days-hint'} />
+          <p id="of-days-hint" className="text-xs text-slate-500 mt-1">Empty: the default in Hiring Settings (3 unless changed).</p>
           <FieldError id="of-days-error" text={errors.days} />
         </div>
       </div>
@@ -986,6 +989,124 @@ function MakeOffer({ c, again }) {
       <p className="text-xs text-slate-500">The letter uses {c.name}'s job, site, pay and joining day as they are now. The answer is due by the joining day at the latest
         {c.joining_date ? ` (${fmtDay(c.joining_date)})` : ''}. Nothing is sent until you press Send.</p>
     </form>
+  )
+}
+
+/* §70 (REC-09): the 1st choice declined or let the offer lapse: the job's next ranked choice gets the same terms */
+// §70: the 1st choice declined or let the offer lapse and no ranked choice is left: back to shortlisting
+function BackToShortlist({ c, onNoReserve }) {
+  const qc = useQueryClient()
+  const [sure, setSure] = useState(false)
+  const [err, setErr] = useState('')
+  const go = useMutation({
+    mutationFn: () => api.post(`/api/candidates/${c.id}/offer-next`, {}).then((r) => r.data),
+    onSuccess: (r) => {
+      ['candidate', 'candidates', 'hiring'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+      setSure(false)
+      onNoReserve({ vacancy_status: r.vacancy_status })
+    },
+    onError: (e) => setErr(errorText(e, 'Could not send the job back to shortlisting')),
+  })
+  return (
+    <section className="card p-4 sm:p-5 space-y-3" aria-labelledby="bts-title" data-testid="back-to-shortlist">
+      <h2 id="bts-title" className="font-semibold text-slate-900">No Ranked Choice Left</h2>
+      <p className="text-sm text-slate-600">
+        {c.name} {c.status === 'declined' ? 'declined the offer' : 'let the offer lapse'}. Mark a 2nd or 3rd choice on
+        the job's interview panel, or send the job back to shortlisting: {c.name} is dropped and a filled job is paused.
+      </p>
+      {err && <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {err}</p>}
+      {sure ? (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0" disabled={go.isPending} onClick={() => go.mutate()} data-testid="back-to-shortlist-yes">
+            {go.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} Yes, Back to Shortlisting
+          </button>
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" disabled={go.isPending} onClick={() => setSure(false)}>Keep {c.name}</button>
+        </div>
+      ) : (
+        <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setSure(true)} data-testid="back-to-shortlist">Back to Shortlisting</button>
+      )}
+    </section>
+  )
+}
+
+function NextChoice({ c, onNoReserve }) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const n = c.next_choice
+  const [ask, setAsk] = useState(() => ({ joining_date: !c.joining_date || c.joining_date < todayISO(), phone: !n.has_phone }))
+  const [day, setDay] = useState('')
+  const [phone, setPhone] = useState('')
+  const [errors, setErrors] = useState({})
+  const [err, setErr] = useState('')
+  const go = useMutation({
+    mutationFn: () => api.post(`/api/candidates/${c.id}/offer-next`, {
+      ...(ask.joining_date && day ? { joining_date: day } : {}), ...(ask.phone && phone.trim() ? { phone: phone.trim() } : {}),
+    }).then((r) => r.data),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['candidate'] })
+      qc.invalidateQueries({ queryKey: ['candidates'] })
+      qc.invalidateQueries({ queryKey: ['hiring'] })
+      if (r.no_reserve) { onNoReserve(r); return }
+      toast.success(`${r.candidate.name} is the new joiner: make and send their offer`)
+      if (r.band_warning) toast(r.band_warning)
+      navigate(`/joiners/${r.candidate.id}`)
+    },
+    onError: (e) => {
+      const fe = fieldErrors(e)
+      if (fe.joining_date || fe.phone) {
+        setAsk((x) => ({ joining_date: x.joining_date || !!fe.joining_date, phone: x.phone || !!fe.phone }))
+        setErrors({ joining_date: fe.joining_date, phone: fe.phone }); setErr('')
+        document.getElementById(fe.joining_date ? 'nc-day' : 'nc-phone')?.focus()
+        return
+      }
+      setErr(errorText(e, 'Could not offer the job to the next candidate'))
+    },
+  })
+  const submit = (e) => {
+    e.preventDefault()
+    const es = {
+      joining_date: ask.joining_date ? checkField(day, { required: true, requiredText: 'Pick the new joining day', minDate: todayISO(), minDateText: 'Pick today or a later day' }) : '',
+      phone: ask.phone ? checkField(phone, { required: true, requiredText: `${n.name}'s mobile number`, pattern: 'phone' }) : '',
+    }
+    if (es.joining_date || es.phone) { setErrors(es); document.getElementById(es.joining_date ? 'nc-day' : 'nc-phone')?.focus(); return }
+    setErrors({}); setErr('')
+    go.mutate()
+  }
+  const rank = n.rank === 3 ? '3rd' : '2nd'
+  return (
+    <section className="card p-4 space-y-3 border-brand-200" aria-labelledby="next-choice-title" data-testid="next-choice">
+      <h2 id="next-choice-title" className="section-title mb-0 flex items-center gap-2"><UserPlus size={16} className="text-brand-600" aria-hidden="true" /> Offer to the Next Candidate</h2>
+      <p className="text-sm text-slate-700">{c.name} {c.status === 'declined' ? 'declined the offer' : 'let the offer lapse'}. <b className="font-medium">{n.name}</b> is the {rank} choice for this job.</p>
+      <p className="text-xs text-slate-500">{c.name} is dropped, and {n.name} becomes the joiner with the same job, site and pay. You then make and send their offer as usual.</p>
+      <form className="space-y-3" noValidate onSubmit={submit}>
+        {(ask.joining_date || ask.phone) && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ask.joining_date && (
+              <div>
+                <label htmlFor="nc-day" className="label label-req">New Joining Day</label>
+                <input id="nc-day" type="date" className="input min-h-11 sm:min-h-0" min={todayISO()} max={isoDaysFromToday(366)} value={day}
+                  onChange={(e) => { setDay(e.target.value); setErrors((x) => ({ ...x, joining_date: '' })) }} {...errProps('nc-day', errors.joining_date)} data-testid="offer-next-day" />
+                <FieldError id="nc-day-error" text={errors.joining_date} />
+                {!errors.joining_date && <p className="text-xs text-slate-500 mt-1">{c.joining_date ? `The old joining day (${fmtDay(c.joining_date)}) has passed.` : 'There was no joining day.'}</p>}
+              </div>
+            )}
+            {ask.phone && (
+              <div>
+                <label htmlFor="nc-phone" className="label label-req">{n.name}'s Mobile Number</label>
+                <input id="nc-phone" type="tel" inputMode="tel" autoComplete="off" dir="ltr" className="input min-h-11 sm:min-h-0 text-start" maxLength={20} value={phone}
+                  placeholder="+91 98765 43210" onChange={(e) => { setPhone(e.target.value); setErrors((x) => ({ ...x, phone: '' })) }} {...errProps('nc-phone', errors.phone)} data-testid="offer-next-phone" />
+                <FieldError id="nc-phone-error" text={errors.phone} />
+                {!errors.phone && <p className="text-xs text-slate-500 mt-1">A joiner needs a phone for the offer link.</p>}
+              </div>
+            )}
+          </div>
+        )}
+        {err && <p className="flex items-start gap-1.5 text-sm text-red-700" role="alert" data-testid="offer-next-error"><AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> {err}</p>}
+        <button type="submit" className="btn-primary min-h-11 sm:min-h-0 w-full sm:w-auto justify-center" disabled={go.isPending} data-testid="offer-next">
+          {go.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <UserPlus size={15} aria-hidden="true" />} {go.isPending ? 'Working…' : `Offer to the Next Candidate: ${n.name}`}
+        </button>
+      </form>
+    </section>
   )
 }
 
@@ -1288,6 +1409,7 @@ export function JoinerDetail() {
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [withdrawnNotice, setWithdrawnNotice] = useState(false)
+  const [noReserve, setNoReserve] = useState(null)           // §70: offer-next found no ranked choice left
   const sites = useSites()
   const q = useQuery({ queryKey: ['candidate', String(id)], queryFn: () => api.get(`/api/candidates/${id}`).then((r) => r.data) })
   const c = q.data
@@ -1295,7 +1417,7 @@ export function JoinerDetail() {
   const agencies = useLookup('agencies', '/api/agencies', !!c?.agency_id)
   const possibleRejoin = location.state?.possibleRejoin
   const clearRejoin = () => navigate(location.pathname, { replace: true, state: null })
-  useEffect(() => { setEditing(false); setWithdrawnNotice(false) }, [id])
+  useEffect(() => { setEditing(false); setWithdrawnNotice(false); setNoReserve(null) }, [id])
 
   const back = (
     <Link to="/joiners" className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 min-h-11">
@@ -1327,6 +1449,12 @@ export function JoinerDetail() {
         <Steps status={c.status} />
         {c.codes?.blocked && <AllowCodes c={c} />}
         {c.status === 'dropped' && c.drop_reason && <p className="text-sm text-slate-600 rounded-lg bg-slate-50 px-3 py-2" data-testid="joiner-drop-reason">Dropped: {c.drop_reason}</p>}
+        {noReserve && (
+          <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" role="status" data-testid="offer-next-none">
+            <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>No ranked choice left: shortlist again.{noReserve.vacancy_status === 'paused' ? ' The job is paused: open it again from Hiring when you are ready.' : ''}</span>
+          </p>
+        )}
         {c.status === 'hired' && c.employee_id && (
           <p className="text-sm"><Link to={`/employees/${c.employee_id}`} className="font-medium text-brand-700 underline">Open their employee record</Link></p>
         )}
@@ -1358,6 +1486,8 @@ export function JoinerDetail() {
         </section>
       )}
 
+      {c.next_choice && <NextChoice key={c.id} c={c} onNoReserve={setNoReserve} />}
+      {!c.next_choice && c.from_vacancy && !noReserve && <BackToShortlist c={c} onNoReserve={setNoReserve} />}
       <OfferCard c={c} />
 
       {/* Phase 11 C: after the offer is accepted (read only once they are hired) */}

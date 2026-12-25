@@ -63,12 +63,14 @@ const KIND_TONE = {
   review: 'bg-amber-50 text-amber-800', pip: 'bg-red-50 text-red-700',
   survey: 'bg-teal-50 text-teal-800', course: 'bg-sky-50 text-sky-800', feed_report: 'bg-amber-50 text-amber-800', award_nomination: 'bg-yellow-50 text-yellow-800', letter_sign: 'bg-brand-50 text-brand-700',
   okr_checkin: 'bg-brand-50 text-brand-700', feedback_request: 'bg-emerald-50 text-emerald-700', one_on_one: 'bg-sky-50 text-sky-800',
+  advert: 'bg-amber-50 text-amber-800', shortlist: 'bg-emerald-50 text-emerald-700',
 }
 const KIND_LABEL = {
   leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access Request', journey_task: 'Task',
   probation_review: 'Probation', probation_decision: 'Probation', internship_review: 'Internship', exit: 'Exit', expense: 'Expense', travel: 'Travel', help: 'Helpdesk', policy: 'Policy', document: 'Document', profile_change: 'Profile Change', job_change: 'Job Change', pay_revision: 'Pay Revision', review: 'Review', pip: 'PIP', survey: 'Survey', course: 'Course', feed_report: 'Reported Comment', award_nomination: 'Nominate', letter_sign: 'Letter to Sign', okr_checkin: 'OKR Check-In', feedback_request: 'Feedback Asked', one_on_one: '1:1',
   unmatched_faces: 'Faces', payroll_draft: 'Payroll', login_sheet: 'Login Sheets', incident: 'Incident', webhook_failing: 'Webhook',
   access_review: 'Access Review', access_review_hr: 'Access Review', access_review_due: 'Access Review',   // 34 K
+  advert: 'Advert', shortlist: 'Shortlist',   // §70: the hiring manager's tasks
 }
 // The chip in the reader's language (KIND_LABEL stays English: the server's titles start with it)
 const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review' }

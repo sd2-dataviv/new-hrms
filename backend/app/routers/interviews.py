@@ -14,6 +14,8 @@ Roadmap 29 E: interview slots, interviews, scorecards, walk-in drives, decision.
   GET/POST /slots, POST /slots/suggest, DELETE /slots/{id}
   GET/POST /drives, PUT /drives/{id}, POST /drives/{id}/tokens, POST /drives/{id}/checkin,
   GET  /drives/{id}/queue, PUT /drive-tokens/{id}
+  §70: POST /{id}/reply (a panel member: yes / no), GET /{id}/files/{fid} (the panel's pack),
+       GET/PUT /{id}/sheet, POST /{id}/sheet/sign (the joint rating sheet), POST /applications/{id}/reserve
 
   Public (/api/public/interview), no login; ?lang= (else the candidate's language, else Accept-Language) for
   labels and errors
@@ -60,6 +62,7 @@ class ScheduleIn(BaseModel):
     mode: Optional[Literal[MODES]] = None
     place: Optional[str] = Field(None, max_length=300)
     interviewer_ids: Optional[list[int]] = None
+    reception_ids: Optional[list[int]] = Field(None, max_length=10)      # §70
     notify: bool = True
 
 
@@ -70,6 +73,7 @@ class RescheduleIn(BaseModel):
     mode: Optional[Literal[MODES]] = None
     place: Optional[str] = Field(None, max_length=300)
     interviewer_ids: Optional[list[int]] = None
+    reception_ids: Optional[list[int]] = Field(None, max_length=10)      # §70
     notify: bool = True
 
 
@@ -92,6 +96,42 @@ class ScorecardIn(BaseModel):
     recommendation: Optional[Literal[svc.RECOMMENDATIONS]] = None
     note: Optional[str] = Field(None, max_length=4000)
     submit: bool = False
+
+
+class ReplyIn(BaseModel):
+    reply: Literal["yes", "no"]
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class SheetRatingIn(BaseModel):
+    trait: str = Field(..., max_length=40)
+    score: Optional[int] = Field(None, ge=1, le=5)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class SheetIn(BaseModel):
+    ratings: list[SheetRatingIn] = Field([], max_length=20)
+    comments: Optional[str] = Field(None, max_length=4000)
+    recommendation: Optional[Literal[svc.RECOMMENDATIONS]] = None
+    version: Optional[int] = None
+
+
+class VersionIn(BaseModel):
+    version: Optional[int] = None
+
+
+class ReserveIn(BaseModel):
+    rank: Optional[Literal[2, 3]] = None
+
+
+class FormIn(BaseModel):
+    city: Optional[str] = Field(None, max_length=100)
+    email: Optional[str] = Field(None, max_length=120)
+    education: list[dict] = Field([], max_length=10)
+    employers: list[dict] = Field([], max_length=15)
+    references: list[dict] = Field([], max_length=3)
+    declaration: bool = False
+    typed_name: str = Field("", max_length=120)
 
 
 class SelectIn(BaseModel):
@@ -117,6 +157,7 @@ class SelectIn(BaseModel):
 
 class RejectIn(BaseModel):
     reason: str = Field("", max_length=300)
+    reason_code: Optional[str] = Field(None, max_length=30)      # §70: required (422 "Choose a reason")
     tell: bool = True
 
 
@@ -228,8 +269,9 @@ def _drive(db: Session, did: int) -> WalkInDrive:
     return _one(db, WalkInDrive, did, "Drive")
 
 
-def _manages(user: Employee, v: Vacancy) -> bool:
-    return svc.is_hr(user) or v.hiring_manager_id == user.id
+def _manages(db: Session, user: Employee, v: Vacancy) -> bool:
+    from app.services.recruit_applicants import is_acting_manager
+    return svc.is_hr(user) or is_acting_manager(db, user, v)
 
 
 def _utc(db: Session, v: Vacancy, dt: datetime | None) -> datetime | None:
@@ -250,7 +292,10 @@ def _view(db: Session, iv: Interview, user: Employee | None = None, tzs: dict | 
            "local": local.isoformat(timespec="minutes"), "label": svc.label(local), "timezone": tz,
            "minutes": iv.minutes, "place": iv.place, "slot_id": iv.slot_id, "interviewer_ids": iv.interviewer_ids or [],
            "interviewers": [{"id": i, "name": names.get(i)} for i in iv.interviewer_ids or []], "status": iv.status,
-           "result": iv.result, "booked_by": iv.booked_by, "reschedules": iv.reschedules, "reminders": iv.reminders or {}}
+           "result": iv.result, "booked_by": iv.booked_by, "reschedules": iv.reschedules, "reminders": iv.reminders or {},
+           # §70
+           "reception_ids": iv.reception_ids or [], "panel_replies": iv.panel_replies or {},
+           "confirmed_at": svc.iso(iv.confirmed_at), "form_submitted": app.form_submitted_at is not None}
     if user is not None:
         mine = svc.my_card(db, iv, user)
         out["may_score"] = svc.may_score(user, iv)
@@ -263,7 +308,8 @@ def _public_interview(db: Session, iv: Interview, lang: str) -> dict:
     local = svc.to_local(iv.starts_at, tz)
     return {"id": iv.id, "round_no": iv.round_no, "round_name": iv.round_name, "starts_at": svc.iso(iv.starts_at),
             "local": local.isoformat(timespec="minutes"), "label": svc.label(local, lang), "timezone": tz,
-            "minutes": iv.minutes, "mode": iv.mode, "place": iv.place, "status": iv.status, "slot_id": iv.slot_id}
+            "minutes": iv.minutes, "mode": iv.mode, "place": iv.place, "status": iv.status, "slot_id": iv.slot_id,
+            "confirmed": iv.confirmed_at is not None}
 
 
 # ─────────────────────────────────────────────────────────────── interviews
@@ -289,11 +335,13 @@ def list_interviews(from_: Optional[date] = Query(None, alias="from"), to: Optio
     tzs, out = {}, []
     rows = q.order_by(Interview.starts_at).limit(1000).all()
     names = svc.names_of(db, {i for iv in rows for i in iv.interviewer_ids or []})
+    from app.services.recruit_applicants import acting_manager_ids
+    acting = acting_manager_ids(db, user)
     for iv in rows:
         on = user.id in [int(i) for i in iv.interviewer_ids or []]
         if mine and not on:
             continue
-        if not svc.is_hr(user) and not on and iv.application.vacancy.hiring_manager_id != user.id:
+        if not svc.is_hr(user) and not on and iv.application.vacancy.hiring_manager_id not in acting:
             continue
         row = _view(db, iv, user, tzs, names)
         if not application_id and not (from_ or date.min) <= date.fromisoformat(row["local"][:10]) <= (to or date.max):
@@ -315,7 +363,12 @@ def schedule_interview(payload: ScheduleIn, db: Session = Depends(get_db), user:
             raise svc.field_error("round_no", "Every round is done: pick the round")
         iv = svc.schedule(db, app, round_no=n, starts_at=_utc(db, app.vacancy, payload.starts_at),
                           minutes=payload.minutes, mode=payload.mode, place=payload.place,
-                          interviewer_ids=payload.interviewer_ids, hr_id=user.id, send=payload.notify)
+                          interviewer_ids=payload.interviewer_ids, hr_id=user.id, send=payload.notify,
+                          reception_ids=payload.reception_ids)
+    if payload.slot_id and payload.reception_ids is not None:
+        from app.services import recruit_panel
+        recruit_panel.set_reception(db, iv, payload.reception_ids)
+        db.commit()
     return _view(db, iv, user)
 
 
@@ -394,7 +447,7 @@ def delete_slot(sid: int, db: Session = Depends(get_db), user: Employee = Depend
 @router.get("/applications/{aid}/panel")
 def application_panel(aid: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     app = _application(db, aid)
-    if not _manages(user, app.vacancy):
+    if not _manages(db, user, app.vacancy):
         raise HTTPException(403, "Only HR or the job's hiring manager see the panel")
     return svc.panel(db, app)
 
@@ -415,8 +468,17 @@ def select_application(aid: int, payload: SelectIn, db: Session = Depends(get_db
 @router.post("/applications/{aid}/reject")
 def reject_application(aid: int, payload: RejectIn, db: Session = Depends(get_db),
                        user: Employee = Depends(require_admin)):
-    app = svc.reject(db, _application(db, aid), reason=payload.reason.strip(), tell=payload.tell, user=user)
+    app = svc.reject(db, _application(db, aid), reason=payload.reason.strip(), tell=payload.tell, user=user,
+                     reason_code=payload.reason_code)
     return {"id": app.id, "stage": app.stage, "told": bool(app.told_at and payload.tell)}
+
+
+@router.post("/applications/{aid}/reserve")
+def reserve_application(aid: int, payload: ReserveIn, db: Session = Depends(get_db),
+                        user: Employee = Depends(require_admin)):
+    """§70: mark the 2nd / 3rd choice (null: none)."""
+    app = svc.reserve(db, _application(db, aid), payload.rank, user)
+    return svc.panel(db, app)
 
 
 @router.post("/applications/{aid}/invite")
@@ -564,7 +626,8 @@ def reschedule_interview(iid: int, payload: RescheduleIn, db: Session = Depends(
     iv = _interview(db, iid)
     iv = svc.reschedule(db, iv, starts_at=_utc(db, iv.application.vacancy, payload.starts_at), slot_id=payload.slot_id,
                         minutes=payload.minutes, mode=payload.mode, place=payload.place,
-                        interviewer_ids=payload.interviewer_ids, hr_id=user.id, send=payload.notify)
+                        interviewer_ids=payload.interviewer_ids, hr_id=user.id, send=payload.notify,
+                        reception_ids=payload.reception_ids)
     return _view(db, iv, user)
 
 
@@ -599,14 +662,61 @@ def put_scorecard(iid: int, payload: ScorecardIn, db: Session = Depends(get_db),
 @router.get("/{iid}")
 def get_interview(iid: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
     iv = _interview(db, iid)
-    if not (svc.may_score(user, iv) or _manages(user, iv.application.vacancy)):
+    if not (svc.may_score(user, iv) or _manages(db, user, iv.application.vacancy)):
         raise HTTPException(403, "Not your interview")
     out = _view(db, iv, user)
     mine = svc.my_card(db, iv, user)
     out["scorecards"] = (svc.visible_cards(db, iv, user) if svc.may_read_cards(user, iv)
                          else [svc.card_view(mine)] if mine else [])
     out["criteria"] = svc.criteria_of(iv.application.vacancy, iv.round_no)
+    from app.services import recruit_panel                                  # §70: the candidate pack and the sheet
+    out["pack"] = recruit_panel.pack_of(db, iv, user) if recruit_panel.may_open_pack(db, iv, user) else None
+    out["sheet"] = recruit_panel.sheet_summary(db, iv)
+    out["reception"] = [{"id": i, "name": n} for i, n in svc.names_of(db, iv.reception_ids or []).items()]
     return out
+
+
+@router.post("/{iid}/reply")
+def panel_reply(iid: int, payload: ReplyIn, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    """§70: a panel member confirms the time or says they can't come."""
+    from app.services import recruit_panel
+    iv = recruit_panel.reply(db, user, _interview(db, iid), payload.reply, payload.note)
+    return _view(db, iv, user)
+
+
+@router.get("/{iid}/files/{fid}")
+def pack_file(iid: int, fid: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    """§70: the resume (or another file) of this interview's candidate, for its panel."""
+    from app.services import filestore, recruit_panel
+    f = recruit_panel.file_for(db, _interview(db, iid), user, fid)
+    return filestore.send(f.path, f.mime, f.filename, inline=(f.mime or "").startswith(("image/", "application/pdf")))
+
+
+@router.get("/{iid}/sheet")
+def get_sheet(iid: int, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import recruit_panel
+    iv = _interview(db, iid)
+    if not (svc.may_score(user, iv) or _manages(db, user, iv.application.vacancy)):
+        raise HTTPException(403, "Only the panel, HR or the hiring manager see the rating sheet")
+    return recruit_panel.sheet_view(db, iv, user)
+
+
+@router.put("/{iid}/sheet")
+def put_sheet(iid: int, payload: SheetIn, db: Session = Depends(get_db), user: Employee = Depends(get_current_user)):
+    from app.services import recruit_panel
+    iv = _interview(db, iid)
+    recruit_panel.save_sheet(db, iv, user, ratings=[r.model_dump() for r in payload.ratings], comments=payload.comments,
+                             recommendation=payload.recommendation, version=payload.version)
+    return recruit_panel.sheet_view(db, iv, user)
+
+
+@router.post("/{iid}/sheet/sign")
+def sign_sheet(iid: int, payload: Optional[VersionIn] = None, db: Session = Depends(get_db),
+               user: Employee = Depends(get_current_user)):
+    from app.services import recruit_panel
+    iv = _interview(db, iid)
+    recruit_panel.sign(db, iv, user, payload.version if payload else None)
+    return recruit_panel.sheet_view(db, iv, user)
 
 
 # ─────────────────────────────────────────────────────────────── public: the candidate's link
@@ -654,6 +764,7 @@ def public_booking(token: str, request: Request, lang: Optional[str] = None, db:
                        "minutes": r["minutes"]} if r else None),
             "current": _public_interview(db, cur, lang) if cur else None,
             "moves_left": max(0, svc.MAX_CANDIDATE_MOVES - (cur.reschedules if cur else 0)),
+            "form_submitted": app.form_submitted_at is not None,                     # §70
             "slots": [] if closed else svc.open_slots(db, app, lang=lang),
             "texts": {k: t(lang, k) for k in PAGE_TEXTS}}
 
@@ -678,6 +789,57 @@ def public_cancel(token: str, request: Request, payload: Optional[CancelIn] = No
         raise HTTPException(404, t(_cand_lang(request, app, lang), "e_no_interview"))
     svc.cancel(db, iv, by="candidate", reason=payload.reason if payload else None)
     return {"ok": True}
+
+
+@public.post("/book/{token}/form")
+@limiter.limit("10/minute")
+def public_form_link(token: str, request: Request, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    """§70: the application form, from the booking page (a fresh link)."""
+    from app.services import recruit_panel
+    app = _booking(db, token, _err_lang(request, lang))
+    return {"path": recruit_panel.form_link(db, app)}
+
+
+@public.post("/book/{token}/confirm")
+@limiter.limit("10/minute")
+def public_confirm(token: str, request: Request, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    """§70: the candidate confirms they will come."""
+    from app.services import recruit_panel
+    app = _booking(db, token, _err_lang(request, lang))
+    iv = recruit_panel.confirm(db, app)
+    return {"ok": True, "confirmed_at": svc.iso(iv.confirmed_at)}
+
+
+def _form_app(db: Session, token: str, lang: str) -> Application:
+    try:
+        link = rc.open_link(db, token, "form")
+    except HTTPException as e:
+        raise careers_svc.link_error(e, lang) from None
+    app = (db.query(Application).filter(Application.id == link.application_id).execution_options(skip_scope=True)
+           .first()) if link.application_id else None
+    if app is None or app.applicant.erased_at:
+        raise HTTPException(404, t(lang, "e_link_bad"), headers={"X-Reason": "invalid"})
+    return app
+
+
+@public.get("/form/{token}")
+@limiter.limit("60/minute")
+def public_form(token: str, request: Request, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    """§70: the application form before the interview (filled from the resume)."""
+    from app.services import recruit_panel
+    app = _form_app(db, token, _err_lang(request, lang))
+    lang = _cand_lang(request, app, lang)
+    return {**recruit_panel.form_view(app), "language": lang, "dir": direction(lang),
+            "closed": app.stage in svc.CLOSED}
+
+
+@public.post("/form/{token}")
+@limiter.limit("10/minute")
+def public_form_save(token: str, payload: FormIn, request: Request, lang: Optional[str] = None,
+                     db: Session = Depends(get_db)):
+    from app.services import recruit_panel
+    app = _form_app(db, token, _err_lang(request, lang))
+    return recruit_panel.save_form(db, app, payload.model_dump(), ip=request.client.host if request.client else None)
 
 
 def _token(db: Session, code: str, lang: str) -> DriveToken:

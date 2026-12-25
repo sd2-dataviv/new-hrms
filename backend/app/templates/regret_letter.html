@@ -1,0 +1,24 @@
+{% extends "_base_letter.html" %}
+
+{% block title %}YOUR APPLICATION{% endblock %}
+
+{% block content %}
+  <p>Dear {{ name }},</p>
+
+  <p>Thank you for applying for the position of <b>{{ job }}</b> ({{ code }}) at {{ company.name }}, and for the
+     time you gave us during the selection process.</p>
+
+  <p>We have reviewed your application carefully. We are sorry to tell you that we will not be taking it further
+     at this time.</p>
+
+  {% if pool %}<p>As you agreed, we will keep your details and contact you about suitable jobs in future.</p>{% endif %}
+
+  <p>We wish you every success in your career.</p>
+{% endblock %}
+
+{% block signature %}
+  <p style="margin-top:24pt;">Yours sincerely,</p>
+  <b>{{ signer_name }}</b><br>
+  Human Resources<br>
+  {{ company.name }}
+{% endblock %}

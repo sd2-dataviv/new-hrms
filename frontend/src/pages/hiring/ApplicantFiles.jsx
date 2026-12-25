@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, FileText, Loader2, RefreshCw, Upload } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import { errorText } from '../../services/errors'
-import { blobError } from '../../components/expenseCommon'
 import { fmtWhen } from '../../components/journeyCommon'
-import { cap } from '../../components/hiringCommon'
+import { cap, useBlobUrl, FILE_KINDS } from '../../components/hiringCommon'
 import EmptyState from '../../components/EmptyState'
 import { focusFirstError, invalidProps } from '../../services/validate'
 
@@ -14,29 +13,13 @@ const KINDS = { resume: 'Resume', certificate: 'Certificate', id: 'ID', other: '
 const MAX_FILE = 10 * 1024 * 1024
 const size = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`)
 
-// The file through the API (it needs the sign-in), as an object URL
-function useFileUrl(aid, file) {
-  const [state, setState] = useState({ url: null, error: '', loading: false })
-  useEffect(() => {
-    if (!file) { setState({ url: null, error: '', loading: false }); return undefined }
-    let url = null
-    let live = true
-    setState({ url: null, error: '', loading: true })
-    api.get(`/api/recruit/applicants/${aid}/files/${file.id}`, { responseType: 'blob' })
-      .then((r) => { url = URL.createObjectURL(r.data); if (live) setState({ url, error: '', loading: false }) })
-      .catch(async (e) => { if (live) setState({ url: null, error: await blobError(e, 'Could not open the file'), loading: false }) })
-    return () => { live = false; if (url) URL.revokeObjectURL(url) }
-  }, [aid, file?.id])
-  return state
-}
-
 /* The resume (preview + download), other files, upload and re-read. */
 export default function ApplicantFiles({ applicant, hr }) {
   const qc = useQueryClient()
   const files = applicant.files || []
-  const [chosen, setChosen] = useState(() => applicant.parsed?.file_id || files[0]?.id || null)
+  const [chosen, setChosen] = useState(() => applicant.parsed?.file_id || files.find((f) => f.kind === 'resume')?.id || files[0]?.id || null)
   const file = files.find((f) => f.id === chosen) || files[0] || null
-  const { url, error, loading } = useFileUrl(applicant.id, file)
+  const { url, error, loading } = useBlobUrl(file ? `/api/recruit/applicants/${applicant.id}/files/${file.id}` : null)
   const [upload, setUpload] = useState(null)
   const [kind, setKind] = useState('resume')
   const [upErr, setUpErr] = useState('')
@@ -84,7 +67,7 @@ export default function ApplicantFiles({ applicant, hr }) {
         <div>
           <label className="label" htmlFor="ap-file-pick">File</label>
           <select id="ap-file-pick" className="input" value={file?.id || ''} onChange={(e) => setChosen(Number(e.target.value))}>
-            {files.map((f) => <option key={f.id} value={f.id}>{KINDS[f.kind] || cap(f.kind)}: {f.filename} ({size(f.size)}, {fmtWhen(f.uploaded_at)})</option>)}
+            {files.map((f) => <option key={f.id} value={f.id}>{FILE_KINDS[f.kind] || cap(f.kind)}: {f.filename} ({size(f.size)}, {fmtWhen(f.uploaded_at)})</option>)}
           </select>
         </div>
       )}

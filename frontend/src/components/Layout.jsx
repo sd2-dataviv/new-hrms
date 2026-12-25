@@ -33,6 +33,7 @@ import AiPanel from './ai/AiPanel'
 const titleFor = (pathname) => {
   if (pathname === '/employees/import') return 'Bulk Import'
   if (pathname === '/my-exit') return 'Leaving the company'     // Phase 13: not in the menu
+  if (pathname === '/my-hiring') return 'My Hiring Tasks'        // §70: a hiring manager's stand-in, not in the menu
   if (pathname.startsWith('/employees/')) return 'Employee Profile'
   if (pathname.startsWith('/tax/')) return 'Income Tax'          // Phase 14 E: HR's pages, not "My tax"
   if (pathname.startsWith('/help/')) return 'Help'               // Phase 14 B: an article or a ticket

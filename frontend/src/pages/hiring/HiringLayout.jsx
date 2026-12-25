@@ -1,8 +1,9 @@
 import { Link, Outlet, useLocation } from 'react-router-dom'
-import { Briefcase, ClipboardList, FileStack, Users, Settings, UserSearch, CalendarClock, Ticket } from 'lucide-react'
+import { Briefcase, ClipboardList, FileStack, Users, Settings, UserSearch, CalendarClock, Ticket, ListChecks } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { MessagesSquare, Megaphone, Gift, BarChart3 } from 'lucide-react'
 import NeedsHrBadge from './NeedsHrBadge'
+import ShortlistBadge from './ShortlistBadge'
 import { isFillPage } from '../../components/Layout'
 
 /* Roadmap 29: the Hiring area. Each tab is a nested route under /hiring (App.jsx).
@@ -10,6 +11,7 @@ import { isFillPage } from '../../components/Layout'
  * order sorts the bar (settings is 100); also lists other path segments that light the tab. */
 export const TABS = [
   { to: 'vacancies', label: 'Vacancies', icon: Briefcase, roles: ['admin', 'manager'], order: 10, also: ['applicants', 'applications'] },
+  { to: 'shortlist', label: 'To Shortlist', icon: ListChecks, roles: ['admin', 'manager'], order: 15, Badge: ShortlistBadge },
   { to: 'requisitions', label: 'Requisitions', icon: ClipboardList, roles: ['admin', 'manager'], order: 20 },
   { to: 'conversations', label: 'Conversations', icon: MessagesSquare, roles: ['admin'], order: 50, Badge: NeedsHrBadge },
   { to: 'channels', label: 'Channels', icon: Megaphone, roles: ['admin'], order: 60 },

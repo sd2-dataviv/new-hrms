@@ -1,10 +1,11 @@
 /* Roadmap 29 B–C: shared bits of the Hiring area (labels, badges, lookups, the questions / skills / rounds editors). */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle, Inbox, Loader2 } from 'lucide-react'
+import { Plus, Trash2, ArrowUp, ArrowDown, X, AlertTriangle, Inbox, Loader2, Download, FileText, Eye } from 'lucide-react'
 import api from '../services/api'
 import { FieldError, errProps, errAt, usePeople } from './journeyCommon'
 import { Modal } from './salaryCommon'
+import { blobError } from './expenseCommon'
 import EmptyState from './EmptyState'
 import { dirOf } from '../i18n/langs'
 
@@ -42,6 +43,12 @@ export const HR_REASON = {
   out_of_band: 'Pay out of band', above_band: 'Pay above the band', notice: 'Notice too long', knockout_review: 'Knock-out to review',
   question: 'Has a question', asked_person: 'Asked for a person', low_confidence: 'Resume unclear', manual: 'Sent to HR',
 }
+// §70: the panel's interview questions per round, the 2nd / 3rd choice, HR's phone pre-screen
+export const QUESTION_CATEGORIES = { hr: 'HR', situational: 'Situational', job: 'Job' }
+export const RANK_LABEL = { 2: '2nd Choice', 3: '3rd Choice' }
+export const PRESCREEN = { pass: ['Pass', 'green'], fail: ['Fail', 'red'], hold: ['Hold', 'amber'] }
+// reasons the system uses (recruit SYSTEM_REASONS): never removed
+export const SYSTEM_REASONS = ['filled', 'knockout', 'other']
 const STATUS_TONE = {
   draft: 'slate', open: 'green', paused: 'amber', closed: 'slate', filled: 'blue', pending: 'amber', approved: 'green',
   rejected: 'red', cancelled: 'slate', applied: 'slate', screening: 'blue', hr_review: 'amber', shortlisted: 'green',
@@ -58,9 +65,17 @@ export const idOrNull = (v) => (v ? Number(v) : null)
 export const csv = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean)
 export const lines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean)
 
-export function Badge({ tone = 'slate', children, testid, title }) {
-  return <span className={`chip ${TONES[tone] || TONES.slate}`}
+export function Badge({ tone = 'slate', children, testid, title, className = '' }) {
+  return <span className={`chip ${TONES[tone] || TONES.slate} ${className}`}
     data-testid={testid} title={title}>{children}</span>
+}
+// A count on a tab (99+ at most); `what` is read out after the number
+export function CountBadge({ n, what, testid }) {
+  if (!n) return null
+  return (
+    <span className="relative rounded-full bg-amber-700 text-white text-[11px] font-semibold px-1.5 min-w-5 text-center tabular-nums"
+      data-testid={testid}><span aria-hidden="true">{n > 99 ? '99+' : n}</span><span className="sr-only">({n} {what})</span></span>
+  )
 }
 export function StatusBadge({ status, testid }) {
   return <Badge tone={STATUS_TONE[status]} testid={testid}>{STAGE_LABEL[status] || cap(status)}</Badge>
@@ -115,6 +130,22 @@ export function useVacancyList(params = {}, enabled = true) {
 export { usePeople }
 export const staffOnly = (rows) => (rows || []).filter((p) => p.role === 'admin' || p.role === 'manager')
 
+// §70: the coded reasons for a rejection [{code, label}] (HR renames them in Hiring Settings)
+export function useReasonCodes(enabled = true) { return part(useLookups(enabled), 'reason_codes') }
+export const reasonLabel = (codes, code) => (code ? (codes || []).find((r) => r.code === code)?.label || cap(code) : '')
+
+/* The required reason of a rejection; for "other" the words become required too (recruit_core.check_reason) */
+export function ReasonField({ id, value, onChange, codes = [], error, label = 'Reason', testid }) {
+  return (
+    <Field id={id} label={label} required error={error}>
+      <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)} data-testid={testid} {...errProps(id, error)}>
+        <option value="">Choose a reason…</option>
+        {codes.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
+      </select>
+    </Field>
+  )
+}
+
 /* ─────────────────────────────────────────────── small pieces */
 
 export function Field({ id, label, hint, error, children, className = '', required = false }) {
@@ -123,6 +154,25 @@ export function Field({ id, label, hint, error, children, className = '', requir
       <label htmlFor={id} className={required ? 'label label-req' : 'label'}>{label}{hint && <span className="font-normal text-slate-400"> ({hint})</span>}</label>
       {children}
       <FieldError id={`${id}-error`} text={error} />
+    </div>
+  )
+}
+
+// An on / off switch with its name and help (role="switch"); 44 px to tap on phones
+export function Switch({ id, label, hint, checked, onChange, disabled = false, testid }) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className="min-w-0 flex-1">
+        <p id={`${id}-label`} className="text-sm font-medium text-slate-900">{label}</p>
+        {hint && <p id={`${id}-hint`} className="text-xs text-slate-500">{hint}</p>}
+      </div>
+      <button id={id} type="button" role="switch" aria-checked={!!checked} aria-labelledby={`${id}-label`} aria-describedby={hint ? `${id}-hint` : undefined}
+        disabled={disabled} onClick={() => onChange(!checked)} data-testid={testid}
+        className="group inline-flex shrink-0 items-center justify-center min-h-11 sm:min-h-0 rounded-full focus-visible:outline-none disabled:opacity-60 disabled:cursor-not-allowed">
+        <span aria-hidden="true" className={`relative inline-flex h-7 w-12 items-center rounded-full ring-1 ring-inset transition motion-reduce:transition-none group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-brand-500 ${checked ? 'bg-brand-600 ring-brand-700/30' : 'bg-slate-400 ring-slate-500/50'}`}>
+          <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition motion-reduce:transition-none ${checked ? 'translate-x-6 rtl:-translate-x-6' : 'translate-x-1 rtl:-translate-x-1'}`} />
+        </span>
+      </button>
     </div>
   )
 }
@@ -444,10 +494,12 @@ export function SkillsEditor({ value, onChange, errors = {}, idPrefix = 'sk', di
 
 export function roundsFromApi(list) {
   return (list || []).map((r) => ({ _k: key(), name: r.name || '', kind: r.kind || 'hr', minutes: r.minutes || 30, mode: r.mode || 'in_person',
-    interviewer_ids: r.interviewer_ids || [], scorecardText: (r.scorecard || []).join('\n') }))
+    interviewer_ids: r.interviewer_ids || [], scorecardText: (r.scorecard || []).join('\n'), sheet: r.sheet === 'joint' ? 'joint' : 'individual',
+    questions: (r.questions || []).map((q) => ({ _k: key(), category: QUESTION_CATEGORIES[q.category] ? q.category : 'job', text: q.text || '' })) }))
 }
 export const roundsToApi = (rows) => (rows || []).map((r) => ({ name: r.name.trim(), kind: r.kind, minutes: Number(r.minutes) || 30, mode: r.mode,
-  interviewer_ids: r.interviewer_ids, scorecard: lines(r.scorecardText) }))
+  interviewer_ids: r.interviewer_ids, scorecard: lines(r.scorecardText), sheet: r.sheet || 'individual',
+  questions: (r.questions || []).map((q) => ({ category: q.category, text: q.text.trim() })) }))
 
 // Several people from HR's list (GET /api/employees); chips with a remove button
 export function PeoplePicker({ id, label, value = [], onChange, people = [], disabled }) {
@@ -475,12 +527,49 @@ export function PeoplePicker({ id, label, value = [], onChange, people = [], dis
   )
 }
 
+// §70: the panel's questions for one round (HR, situational, job), shown in the candidate pack
+function RoundQuestions({ idp, value, onChange, errors, round }) {
+  const set = (j, patch) => onChange(value.map((q, k) => (k === j ? { ...q, ...patch } : q)))
+  return (
+    <fieldset className="space-y-2" data-testid={`round-${round}-questions`}>
+      <legend className="label !mb-0">Interview Questions <span className="font-normal text-slate-400">(optional: the panel sees them before the interview)</span></legend>
+      <ListError errors={errors} prefix={`rounds.${round}.questions`} />
+      {value.map((q, j) => {
+        const err = errors[`rounds.${round}.questions.${j}`] || errAt(errors, `rounds.${round}.questions.${j}`)
+        return (
+          <div key={q._k} className="grid gap-2 grid-cols-[1fr_auto] sm:grid-cols-[9rem_1fr_auto] items-start" data-testid={`round-${round}-question-${j}`}>
+            <div className="col-span-1">
+              <label className="sr-only" htmlFor={`${idp}-q-${j}-cat`}>Question {j + 1} kind</label>
+              <select id={`${idp}-q-${j}-cat`} className="input" value={q.category} onChange={(e) => set(j, { category: e.target.value })}>
+                {Object.entries(QUESTION_CATEGORIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </div>
+            <div className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto min-w-0">
+              <label className="sr-only" htmlFor={`${idp}-q-${j}-text`}>Question {j + 1}</label>
+              <input id={`${idp}-q-${j}-text`} className="input" maxLength={300} placeholder="e.g. Tell us about a time a machine broke down on your shift" value={q.text}
+                onChange={(e) => set(j, { text: e.target.value })} {...errProps(`${idp}-q-${j}-text`, err)} />
+              <FieldError id={`${idp}-q-${j}-text-error`} text={err} />
+            </div>
+            <button type="button" className="btn-icon text-slate-500 hover:text-red-600 hover:bg-slate-100 col-start-2 row-start-1 sm:col-start-auto sm:row-start-auto" onClick={() => onChange(value.filter((_, k) => k !== j))}
+              aria-label={`Remove question ${j + 1} of round ${round + 1}`} title="Remove the question"><Trash2 size={14} /></button>
+          </div>
+        )
+      })}
+      {value.length < 30 && (
+        <button type="button" className="btn-secondary text-xs py-1" onClick={() => onChange([...value, { _k: key(), category: 'job', text: '' }])} data-testid={`round-${round}-question-add`}>
+          <Plus size={14} /> Add a Question
+        </button>
+      )}
+    </fieldset>
+  )
+}
+
 export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', disabled = false, people = [] }) {
   const { update, remove, move } = useList(value, onChange)
   return (
     <fieldset className="space-y-3" data-testid="rounds-editor" disabled={disabled}>
       <legend className="text-sm font-semibold text-slate-900">Interview Rounds</legend>
-      <p className="text-xs text-slate-500">In order. Each round's scorecard lists what the interviewers mark (one line each).</p>
+      <p className="text-xs text-slate-500">In order. Each round is rated with individual scorecards (what each interviewer marks, one line each) or one joint rating sheet the whole panel signs.</p>
       <ListError errors={errors} prefix="rounds" />
       {value.map((r, i) => {
         const id = (f) => `${idPrefix}-${i}-${f}`
@@ -517,10 +606,27 @@ export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', di
                   <PeoplePicker id={id('people')} label="Interviewers" value={r.interviewer_ids} people={people} disabled={disabled}
                     onChange={(ids) => update(i, { interviewer_ids: ids })} />
                 </div>
+                <fieldset className="sm:col-span-4" data-testid={`round-${i}-sheet`}>
+                  <legend className="label">Rating</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {[['individual', 'Individual Scorecards'], ['joint', 'One Joint Rating Sheet']].map(([k, l]) => (
+                      <label key={k} className={`flex items-center gap-2 rounded-md border px-3 min-h-11 sm:min-h-10 text-sm cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500/40 ${(r.sheet || 'individual') === k ? 'border-brand-500 bg-brand-50' : 'border-slate-200'}`}>
+                        <input type="radio" name={id('sheet')} value={k} checked={(r.sheet || 'individual') === k} onChange={() => update(i, { sheet: k })} data-testid={`round-${i}-sheet-${k}`} /> {l}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {r.sheet === 'joint' ? (
+                  <p className="sm:col-span-4 text-xs text-slate-500" data-testid={`round-${i}-joint-note`}>The panel fills one sheet together (the traits and bands in Hiring Settings) and every panel member signs it.</p>
+                ) : (
+                  <div className="sm:col-span-4">
+                    <label className="label" htmlFor={id('card')}>Scorecard <span className="font-normal text-slate-400">(one criterion a line)</span></label>
+                    <textarea id={id('card')} className="input" rows={2} placeholder={'Reads a drawing\nSafety habits'} value={r.scorecardText}
+                      onChange={(e) => update(i, { scorecardText: e.target.value })} />
+                  </div>
+                )}
                 <div className="sm:col-span-4">
-                  <label className="label" htmlFor={id('card')}>Scorecard <span className="font-normal text-slate-400">(one criterion a line)</span></label>
-                  <textarea id={id('card')} className="input" rows={2} placeholder={'Reads a drawing\nSafety habits'} value={r.scorecardText}
-                    onChange={(e) => update(i, { scorecardText: e.target.value })} />
+                  <RoundQuestions idp={id('iq')} round={i} value={r.questions || []} errors={errors} onChange={(qs) => update(i, { questions: qs })} />
                 </div>
               </div>
               <RowTools index={i} count={value.length} onMove={move} onRemove={remove} what="round" />
@@ -530,7 +636,7 @@ export function RoundsEditor({ value, onChange, errors = {}, idPrefix = 'rd', di
       })}
       {value.length < 10 && (
         <button type="button" className="btn-secondary text-sm" data-testid="round-add"
-          onClick={() => onChange([...value, { _k: key(), name: '', kind: 'hr', minutes: 30, mode: 'in_person', interviewer_ids: [], scorecardText: '' }])}>
+          onClick={() => onChange([...value, { _k: key(), name: '', kind: 'hr', minutes: 30, mode: 'in_person', interviewer_ids: [], scorecardText: '', sheet: 'individual', questions: [] }])}>
           <Plus size={15} /> Add a Round
         </button>
       )}
@@ -557,8 +663,68 @@ export function editorErrors(questions = [], skills = [], rounds = []) {
     if (!r.name.trim()) out[`rounds.${i}.name`] = 'A round needs a name'
     const m = Number(r.minutes)
     if (String(r.minutes).trim() !== '' && (!Number.isFinite(m) || m < 5 || m > 480)) out[`rounds.${i}.minutes`] = 'Minutes: 5 to 480'
+    ;(r.questions || []).forEach((q, j) => { if (!q.text.trim()) out[`rounds.${i}.questions.${j}`] = 'Write the question, or remove it' })
   })
   return out
+}
+
+/* ─────────────────────────────────────────────── an applicant's files through the API */
+
+// The file at an API path (it needs the sign-in), as an object URL; null path: nothing
+export function useBlobUrl(path) {
+  const [state, setState] = useState({ url: null, error: '', loading: false })
+  useEffect(() => {
+    if (!path) { setState({ url: null, error: '', loading: false }); return undefined }
+    let url = null
+    let live = true
+    setState({ url: null, error: '', loading: true })
+    api.get(path, { responseType: 'blob' })
+      .then((r) => { url = URL.createObjectURL(r.data); if (live) setState({ url, error: '', loading: false }) })
+      .catch(async (e) => { if (live) setState({ url: null, error: await blobError(e, 'Could not open the file'), loading: false }) })
+    return () => { live = false; if (url) URL.revokeObjectURL(url) }
+  }, [path])
+  return state
+}
+
+export const FILE_KINDS = { resume: 'Resume', certificate: 'Certificate', id: 'ID', other: 'Other', regret: 'Regret letter' }
+
+// The preview of one file (a PDF or a photo) with Download; others download only
+export function FileViewer({ path, file, onClose }) {
+  const { url, error, loading } = useBlobUrl(path)
+  const isPdf = (file.mime || '').includes('pdf')
+  const isImg = (file.mime || '').startsWith('image/')
+  return (
+    <Modal title={file.filename} subtitle={FILE_KINDS[file.kind] || cap(file.kind)} titleId="file-view-title" onClose={onClose} wide testid="file-viewer"
+      footer={url ? <div className="flex justify-end"><a href={url} download={file.filename} className="btn-secondary text-sm" data-testid="file-viewer-download"><Download size={15} aria-hidden="true" /> Download</a></div> : null}>
+      {loading ? <p className="p-6 text-sm text-slate-500 flex items-center gap-2" role="status"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Opening…</p>
+        : error ? <p className="p-4 text-sm text-red-700" role="alert">{error}</p>
+          : isPdf && url ? <iframe src={url} title={file.filename} className="w-full h-[65dvh] rounded-lg border border-slate-200 bg-white" />
+            : isImg && url ? <img src={url} alt={file.filename} className="max-h-[65dvh] mx-auto" />
+              : <p className="p-4 text-sm text-slate-600">No preview for this kind of file: download it.</p>}
+    </Modal>
+  )
+}
+
+// A list of files, each opened in the viewer; pathOf(file) is its API path
+export function FileList({ files = [], pathOf, testid }) {
+  const [open, setOpen] = useState(null)
+  if (!files.length) return <p className="text-sm text-slate-500">No resume or files.</p>
+  return (
+    <>
+      <ul className="flex flex-wrap gap-2" data-testid={testid}>
+        {files.map((f) => (
+          <li key={f.id} className="min-w-0 max-w-full">
+            <button type="button" className="btn-secondary text-xs py-1 min-h-11 sm:min-h-8 max-w-full" onClick={() => setOpen(f)} data-testid="file-open"
+              aria-label={`Open ${FILE_KINDS[f.kind] || f.kind}: ${f.filename}`}>
+              {f.kind === 'resume' ? <FileText size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+              <span className="truncate">{FILE_KINDS[f.kind] || cap(f.kind)}: {f.filename}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && <FileViewer path={pathOf(open)} file={open} onClose={() => setOpen(null)} />}
+    </>
+  )
 }
 
 /* ─────────────────────────────────────────────── misc hooks */

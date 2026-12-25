@@ -59,7 +59,8 @@ async def list_applicants_by_stage(ctx: Context, stage: str | None = None, vacan
 
     Args:
         stage: "applied", "screening", "hr_review", "shortlisted", "interview", "selected", "rejected",
-            "withdrawn" or "on_hold". Empty: every stage.
+            "withdrawn" or "on_hold". Empty: every stage. "Screened" applicants (passed the automatic screening,
+            waiting for a person to shortlist) are "hr_review" with screening "passed".
         vacancy_id: The vacancy's numeric id (from list_open_vacancies).
         q: Part of a name, phone or e-mail.
         source: Where they came from, e.g. "naukri", "referral", "agency", "careers", "email".

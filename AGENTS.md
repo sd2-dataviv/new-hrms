@@ -118,6 +118,26 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   server (Check button).
 - **§61 Employee Home cards.** "For You" on the employee's (and manager's) Home: missing check-out with a drafted
   correction, leave about to lapse, comp-off expiring, an ID expiring, a new payslip (Explain It). Not Now hides one.
+- **§70 Phase 4: hiring manager and panel steps (branch `feat/recruit-panel`).** Details: roadmap §70.
+  - Requisitions: a "new" position needs a job description; HR has Return for Changes (note).
+  - Hiring Settings: advert approval (off by default), the manager's shortlist days (2), booking notice (1 h),
+    offer reply days (3, working days), JD with offers, panel sees pay, the rating sheet (traits, bands), reasons.
+  - Advert approval on: Open is refused until the hiring manager approves (409 "... has not approved this advert
+    yet"); a live approved advert's text cannot change (pause first); closing date and openings still change.
+  - A passed screening is now "Screened" (HR review), not Shortlisted, and Meera offers no interview times
+    (expected, ADR 0003). Per vacancy "Candidates Book Right After Screening" brings the old behaviour back.
+  - HR: Phone Pre-screen; tick applicants -> Send to Manager. Manager: Hiring -> To Shortlist (a stand-in with an
+    employee login: `/my-hiring`); Shortlist / Not Suitable (reason). Reminder the next working morning at 09:00,
+    HR the working day after (the 30-minute approvals job).
+  - Every rejection needs a reason. Regret letter: one per application, ever; e-mail candidates get a PDF, phone
+    candidates the polite text; Send Regret Letters on the vacancy page; letters from closing a job go within 10 min.
+  - Interviews: the panel gets a notification and the Candidate Pack (resume through `/my-interviews/<id>`), and
+    confirms; reception (the site's gate keepers by default) gets the schedule only; the candidate gets a confirm
+    link and the application form (`/interview-form/<token>`).
+  - Rounds can use "One Joint Rating Sheet" (`/my-interviews/<id>/sheet`): 12 traits, total of 60, band; final when
+    every panel member signs; a change clears signatures. The trait list is a placeholder until the client's SOP.
+  - Panel: 2nd / 3rd choice. A declined or lapsed offer: the joiner page offers "Offer to the Next Candidate".
+  - Known: the rating-sheet traits and bands are placeholders; staff hiring screens are English only (as before).
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.
