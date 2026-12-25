@@ -185,6 +185,8 @@ def post_view(p: ChannelPost, db: Session | None = None) -> dict:
             "external_id": p.external_id, "url": p.url, "cost": p.cost, "currency": p.currency, "error": p.error,
             "posted_at": p.posted_at.isoformat() if p.posted_at else None,
             "closed_at": p.closed_at.isoformat() if p.closed_at else None, "meta": meta,
+            "runs_from": p.runs_from.isoformat() if p.runs_from else None,
+            "runs_to": p.runs_to.isoformat() if p.runs_to else None,
             "connected": connected(db, p.entity_id, p.channel) if db is not None else p.channel == "google"}
 
 
@@ -259,6 +261,11 @@ def update_post(p: ChannelPost, data: dict) -> ChannelPost:
         p.currency = str(data["currency"])[:3].upper()
     if data.get("external_id") is not None:
         p.external_id = str(data["external_id"]).strip()[:120] or None
+    for k in ("runs_from", "runs_to"):                     # §70: the planned run on this channel
+        if k in data:
+            setattr(p, k, data[k])
+    if p.runs_from and p.runs_to and p.runs_to < p.runs_from:
+        raise _err("runs_to", "The run ends on or after the day it starts")
     return p
 
 
@@ -281,6 +288,35 @@ def close_posts(db: Session, v: Vacancy) -> int:
         n += 1
     db.flush()
     return n
+
+
+def close_due_posts(db: Session, today: date | None = None) -> dict:
+    """§70: live posts whose run ended, or whose vacancy's closing date passed, close; the recruiter is told once."""
+    from app.services import notification_service
+    from app.services.audit_service import log_action
+    today = today or date.today()
+    rows = (db.query(ChannelPost, Vacancy).join(Vacancy, Vacancy.id == ChannelPost.vacancy_id)
+            .execution_options(skip_scope=True)
+            .filter(ChannelPost.status.in_(LIVE),
+                    ((ChannelPost.runs_to.isnot(None)) & (ChannelPost.runs_to < today))
+                    | ((Vacancy.closes_on.isnot(None)) & (Vacancy.closes_on < today))).all())
+    by_vacancy: dict[int, tuple[Vacancy, list[str]]] = {}
+    for p, v in rows:
+        close_post(db, p)
+        by_vacancy.setdefault(v.id, (v, []))[1].append(p.channel)
+    for v, channels in by_vacancy.values():
+        log_action(db, "post_closed_auto", resource_type="vacancy", resource_id=v.id,
+                   details={"code": v.code, "channels": channels})
+        who = v.recruiter_id or v.created_by
+        if who:
+            passed = v.closes_on is not None and v.closes_on < today
+            notification_service.notify(
+                db, who, f"{v.code}: {len(channels)} post{'s' if len(channels) != 1 else ''} closed",
+                (f"The closing date ({v.closes_on:%d %b}) has passed" if passed else "Their run has ended")
+                + f": {', '.join(channels)}. Extend the date or close the job.", category="hiring",
+                link=f"/hiring/vacancies/{v.id}", commit=False)
+    db.commit()
+    return {"posts_closed": len(rows), "vacancies": len(by_vacancy)}
 
 
 def close_vacancy_posts(db: Session, v: Vacancy) -> int:

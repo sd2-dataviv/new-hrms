@@ -1,6 +1,6 @@
 # Requirement: Recruitment: manager steps, interview panel and offer fallbacks
 
-- **Status:** Draft
+- **Status:** Built (roadmap §70, branch `feat/recruit-panel`, plan `docs/plans/2026-12-25-p4-recruitment-manager-panel.md`)
 - **Owner:** HRMS owner (to confirm with the client's HR)
 - **Priority / target:** Phase 4 of `docs/plans/2026-12-24-sop-gap-analysis.md`; the two candidate-message fixes
   are in Phase 1
@@ -38,7 +38,7 @@ declined offer stops the process, and candidates without a phone number receive 
 1. **Given** a requisition for a new position, **when** the manager submits it without a JD, **then** it is refused with "Add a job description for a new position."
 2. **Given** advert approval is on for the company, **when** HR tries to publish an advert the manager has not approved, **then** publishing is refused and the manager gets an approval task.
 3. **Given** HR sends screened applicants to the manager, **when** the shortlist SLA (default 2 working days) passes without a decision, **then** the manager is reminded and HR is told on the next day.
-4. **Given** a manager of another department, **when** they open or move an applicant of this vacancy, **then** they receive 403 and nothing changes.
+4. **Given** a manager of another department, **when** they open or move an applicant of this vacancy, **then** they are refused (404: the record is not shown; 403 in the interview routes) and nothing changes.
 5. **Given** a minimum notice of 2 days is set, **when** a candidate tries to book a slot sooner, **then** the slot is not offered.
 6. **Given** an interview is booked, **when** the panel and reception are saved on it, **then** each receives the schedule, the resume and the rating sheet, and the candidate receives the application form link and an attendance confirmation request.
 7. **Given** a joint rating sheet with 12 traits rated 1-5, **when** the panel saves it, **then** the total (out of 60) and band are shown and the sheet is final only after every panel member signs.

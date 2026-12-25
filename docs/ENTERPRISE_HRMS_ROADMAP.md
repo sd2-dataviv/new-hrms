@@ -10086,3 +10086,37 @@ Plan, decisions and checks: `docs/plans/2026-12-25-p3-offboarding-playbooks.md`;
   documents to come); final payments letter when the F&F is approved; exit meeting saved, in the calendar feed and
   e-mailed as an .ics. Exit notices push a neutral "Exit update" (10 languages) that never names the kind.
 - Tests: `backend/tests/test_offboarding_69.py`; e2e `frontend/e2e/offboarding_69.spec.js`.
+
+## 70. §66 phase 4: recruitment manager and panel steps: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p4-recruitment-manager-panel.md` (owner's OK and decisions
+Q1-Q4, 2026-12-25); ADRs `docs/adr/0003-screening-never-shortlists.md`, `docs/adr/0004-hiring-manager-delegation.md`.
+Requirement: `docs/requirements/recruitment-manager-and-panel.md`. Migration `a7c2e4f6b8d1_recruit_panel_70`
+(additive; two new tables `shortlist_requests`, `panel_sheets`).
+- **Requisition JD (REC-01):** a new position needs a job description to be sent; HR can Return for Changes (a
+  "returned" comment, the manager told); the approved JD becomes the vacancy's description.
+- **Advert approval (REC-02):** Hiring Settings switch (off by default). With it on, a job opens only with an
+  approved, unchanged advert (the public fields hashed); a refusal asks the hiring manager once; a live advert's text
+  is locked (dates and openings still move).
+- **Channels (REC-03):** run dates per post; posts close by themselves after their run or the job's closing date
+  (the recruiter told once); moving the closing date later needs a reason and is kept as history.
+- **Screened, not shortlisted (criterion 12):** a passed automatic screening is "Screened" (`hr_review` + `passed`);
+  Meera says the team will review. Per vacancy, "Candidates Book Right After Screening" keeps the old instant booking.
+- **The manager's shortlist (REC-05/06):** HR's phone pre-screen; HR sends screened applicants to the hiring manager
+  (due in 2 working days, Hiring Settings); the manager (or their delegate, ADR 0004) decides Shortlist / Not
+  Suitable with a reason on To Shortlist or My Hiring Tasks; reminder the next working morning, the recruiter and
+  this company's HR a working day later; Reports show each manager's on-time share.
+- **Interviews (REC-07):** booking notice from Hiring Settings (default 1 h); the panel gets the pack (resume through
+  their own interview, answers, pre-screen, form, JD, questions) and confirms; reception (default: the site's gate
+  keepers) gets the schedule only; the candidate gets a confirm request and the application form link.
+- **Joint rating sheet (REC-08):** per round, questions (HR / situational / job) and "One Joint Rating Sheet": 12
+  traits x 1-5 (placeholder list until the client's SOP list), total out of 60 and band, final when every panel member
+  signed the same content; a change clears the signatures; a panel change re-opens it.
+- **Offer fallbacks (REC-09):** 2nd / 3rd choice on the panel; after a decline or a lapse HR presses Offer to the
+  Next Candidate (same terms; no choice left: the job is paused for shortlisting); the approved JD is the offer
+  letter's last page; the reply deadline counts working days (default 3). A dropped joiner frees the opening.
+- **Regret letters (REC-10):** every rejection needs a coded reason (HR renames them); the letter (English PDF, kept
+  as an applicant file) goes once: attached for e-mail candidates, the polite text for phone candidates; bulk ones
+  (closing a job, Send Regret Letters) go from the 10-minute job.
+- Tests: `backend/tests/test_recruit_p4_manager.py`, `backend/tests/test_recruit_p4_panel.py`,
+  `frontend/e2e/hiring_p4.spec.js`.

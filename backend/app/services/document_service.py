@@ -65,6 +65,7 @@ TEMPLATE_MAP = {
     "exit_acknowledgement_letter":    "exit_acknowledgement_letter.html",  # 69: a resignation approved
     "final_settlement_letter":        "final_settlement_letter.html",      # 69: the F&F approved
     "award_certificate":              "award_certificate.html",            # Phase 16 B: an award winner
+    "regret_letter":                  "regret_letter.html",                # §70: an applicant not taken further
 }
 
 

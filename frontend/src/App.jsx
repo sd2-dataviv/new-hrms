@@ -119,6 +119,7 @@ const Careers = lazy(() => import('./pages/Careers'))
 const CareersJob = lazy(() => import('./pages/CareersJob'))
 const CareersStatus = lazy(() => import('./pages/CareersStatus'))
 const InterviewBook = lazy(() => import('./pages/InterviewBook'))
+const ApplicationForm = lazy(() => import('./pages/ApplicationForm'))   // §70: the candidate's form before the interview
 const DriveToken = lazy(() => import('./pages/DriveToken'))
 // Roadmap 29: Hiring (tabs in pages/hiring/HiringLayout.jsx TABS)
 const HiringLayout = lazy(() => import('./pages/hiring/HiringLayout'))
@@ -136,6 +137,9 @@ const HiringSlots = lazy(() => import('./pages/hiring/Slots'))
 const HiringScorecard = lazy(() => import('./pages/hiring/Scorecard'))
 const HiringDrives = lazy(() => import('./pages/hiring/Drives'))
 const HiringDrivePage = lazy(() => import('./pages/hiring/DrivePage'))
+// §70: the hiring manager's shortlist and advert tasks, the panel's joint rating sheet
+const HiringShortlist = lazy(() => import('./pages/hiring/ShortlistQueue'))
+const HiringRatingSheet = lazy(() => import('./pages/hiring/RatingSheet'))
 // Roadmap 29 D/F/G: conversations, channels, referrals, reports; the employee's Jobs & referrals; the agency link
 const HiringConversations = lazy(() => import('./pages/hiring/Conversations'))
 const HiringChannels = lazy(() => import('./pages/hiring/Channels'))
@@ -216,6 +220,7 @@ export default function App() {
         <Route path="/careers/:entityId/jobs/:code" element={later(<CareersJob />)} />
         <Route path="/interview/token/:code" element={later(<DriveToken />)} />
         <Route path="/interview/:token" element={later(<InterviewBook />)} />
+        <Route path="/interview-form/:token" element={later(<ApplicationForm />)} />
         {/* Roadmap 29 F: a recruitment agency submits candidates for one vacancy (no sign-in) */}
         <Route path="/hiring/agency/:token" element={later(<AgencyLink />)} />
         <Route path="/certificate/:number" element={later(<CertificateCheck />)} />{/* 34 J: the QR check */}
@@ -383,6 +388,9 @@ export default function App() {
           {/* Roadmap 29 E: any interviewer's own interviews and scorecards */}
           <Route path="my-interviews" element={later(<HiringInterviews my />)} />
           <Route path="my-interviews/:id" element={later(<HiringScorecard my />)} />
+          <Route path="my-interviews/:id/sheet" element={later(<HiringRatingSheet my />)} />
+          {/* §70: a hiring manager's stand-in with any role (the server checks who they stand in for) */}
+          <Route path="my-hiring" element={later(<HiringShortlist my />)} />
           {/* Roadmap 29: Hiring. HR, and managers (their requisitions, vacancies where they are hiring manager), checked server-side */}
           <Route path="hiring" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<HiringLayout />)}</ProtectedRoute>}>
             <Route index element={<Navigate to="vacancies" replace />} />
@@ -396,6 +404,8 @@ export default function App() {
             <Route path="interviews" element={later(<HiringInterviews />)} />
             <Route path="interviews/slots" element={<ProtectedRoute adminOnly>{later(<HiringSlots />)}</ProtectedRoute>} />
             <Route path="interviews/:id" element={later(<HiringScorecard />)} />
+            <Route path="interviews/:id/sheet" element={later(<HiringRatingSheet />)} />
+            <Route path="shortlist" element={later(<HiringShortlist />)} />
             <Route path="drives" element={<ProtectedRoute adminOnly>{later(<HiringDrives />)}</ProtectedRoute>} />
             <Route path="drives/:id" element={<ProtectedRoute adminOnly>{later(<HiringDrivePage />)}</ProtectedRoute>} />
             <Route path="templates" element={<ProtectedRoute adminOnly>{later(<HiringTemplates />)}</ProtectedRoute>} />

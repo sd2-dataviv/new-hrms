@@ -11,6 +11,7 @@ import { blobError } from '../../components/expenseCommon'
 import { FieldError } from '../../components/journeyCommon'
 import { invalidProps } from '../../services/validate'
 import { CHANNELS, cap, money, useVacancyList } from '../../components/hiringCommon'
+import { plural } from '../../services/plural'
 import { useEntities } from './channelsCommon'
 
 /* Roadmap 29 G: hiring reports. GET /api/recruit/reports/{funnel|time-to-hire|sources|cost|interviewers|offers}
@@ -125,6 +126,30 @@ function Funnel({ data }) {
         </div>
       </details>
     </div>
+  )
+}
+
+/* §70 (REC-06): did each hiring manager return the shortlist within the working days allowed (last 90 days) */
+function ShortlistSla() {
+  const q = useQuery({ queryKey: ['hiring', 'reports', 'shortlist-sla'], queryFn: () => api.get('/api/recruit/shortlist/sla').then((r) => r.data), staleTime: 60_000 })
+  return (
+    <section className="card p-4 space-y-3" aria-labelledby="rep-shortlist-sla" data-testid="report-shortlist-sla">
+      <div>
+        <h3 id="rep-shortlist-sla" className="font-semibold text-slate-900">Manager Shortlist On Time</h3>
+        <p className="text-xs text-slate-500">Applicants HR sent to each hiring manager in the last 90 days{q.data ? `, decided within ${plural(q.data.sla_days, 'working day')}` : ''}. All vacancies; the filters above do not apply.</p>
+      </div>
+      {q.isLoading ? <LoadingSpinner /> : q.isError ? <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} compact /> : !(q.data.managers || []).length ? (
+        <EmptyState compact icon={BarChart3} title="Nothing to Show" text="Nobody was sent to a hiring manager in the last 90 days." testid="report-shortlist-sla-empty" />
+      ) : (
+        <Table min={600} rows={q.data.managers} cols={[
+          { key: 'manager_name', label: 'Manager' },
+          { key: 'on_time', label: 'On Time', num: true }, { key: 'late', label: 'Late', num: true },
+          { key: 'waiting', label: 'Waiting', num: true },
+          { key: 'overdue', label: 'Overdue', num: true, render: (r) => (r.overdue ? <span className="font-semibold text-amber-800">{r.overdue}</span> : 0) },
+          { key: 'on_time_pct', label: 'On Time %', num: true, render: (r) => pct(r.on_time_pct) },
+        ]} />
+      )}
+    </section>
   )
 }
 
@@ -260,6 +285,8 @@ export default function Reports() {
           </div>
         )}
       </Section>
+
+      <ShortlistSla />
 
       <Section name="interviewers" title="Interviewer Load" note="Interviews per person and scorecards sent within a day of the interview." params={params} enabled={on}>
         {(d) => (

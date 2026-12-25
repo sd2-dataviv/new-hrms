@@ -209,7 +209,9 @@ def test_the_answer_day_never_runs_past_the_joining_day(db):
     db.commit()
     o = svc.make_offer(db, c, hr, None, 7)
     end = o.expires_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Asia/Kolkata"))
-    assert end.date() == today + timedelta(days=7)
+    from app.services import recruit_core
+    ent = svc.entity_of(db, c)                                                     # §70: working days at the site
+    assert end.date() == recruit_core.working_days_after(db, ent.id if ent else None, c.location_id, today, 7)
     c.joining_date = today - timedelta(days=1)
     db.commit()
     with pytest.raises(HTTPException) as e:

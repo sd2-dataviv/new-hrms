@@ -371,7 +371,8 @@ def test_reject_cancels_interviews_and_tells_politely(db, sent):
     s1 = slots(db, s)[0]
     ri.book(db, s.app, s1.id, now=NOW)
     c = client(db, {"u": s.hr})
-    r = c.post(f"/api/recruit/interviews/applications/{s.app.id}/reject", json={"reason": "failed trade test"})
+    r = c.post(f"/api/recruit/interviews/applications/{s.app.id}/reject", json={"reason": "failed trade test",
+                                                                                          "reason_code": "interview"})
     assert r.status_code == 200 and r.json()["stage"] == "rejected" and r.json()["told"]
     db.refresh(s1)
     assert s1.booked == 0 and db.query(Interview).one().status == "cancelled"

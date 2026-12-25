@@ -1,38 +1,20 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ClipboardCheck, Loader2, Lock, Save, Send } from 'lucide-react'
+import { ArrowLeft, ClipboardCheck, Loader2, Lock, Save, Send, Check, X, FolderOpen, Signature, CalendarCheck2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import { errorText } from '../../services/errors'
+import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import EmptyState from '../../components/EmptyState'
-import { checkForm, focusFirstError, invalidProps } from '../../services/validate'
-import { fmtWhen } from '../../components/journeyCommon'
+import { Modal } from '../../components/salaryCommon'
+import { checkForm, confirmDiscard, focusFirstError, invalidProps } from '../../services/validate'
+import { fmtDay, fmtWhen } from '../../components/journeyCommon'
 import { splitErrors, FormError } from '../../components/expenseCommon'
-import { Badge } from '../../components/hiringCommon'
-import { IvStatusBadge, ModeText, RECS, RecBadge, nameList } from './interviewCommon'
-
-const SCORE_TEXT = { 1: 'Poor', 2: 'Below the bar', 3: 'Meets the bar', 4: 'Good', 5: 'Excellent' }
-
-function ScoreRadios({ name, legend, value, onChange, disabled, testid, error }) {
-  return (
-    <fieldset disabled={disabled} data-testid={testid}>
-      <legend className="sr-only">{legend}</legend>
-      <div className="flex gap-1">
-        {[1, 2, 3, 4, 5].map((n) => (
-          <label key={n} title={SCORE_TEXT[n]} className={`relative inline-flex items-center justify-center min-h-10 min-w-10 rounded-md border text-sm font-medium cursor-pointer
-            has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:disabled]:cursor-default
-            ${value === n ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>
-            <input type="radio" className="sr-only" name={name} value={n} checked={value === n} onChange={() => onChange(n)} aria-label={`${n}: ${SCORE_TEXT[n]}`} {...invalidProps(name, error)} />
-            {n}
-          </label>
-        ))}
-        {value && !disabled && <button type="button" className="text-xs text-slate-500 hover:text-slate-800 px-2" onClick={() => onChange(null)} aria-label={`Clear ${legend}`}>Clear</button>}
-      </div>
-    </fieldset>
-  )
-}
+import { Badge, Field, FileList, QUESTION_CATEGORIES, PRESCREEN, money } from '../../components/hiringCommon'
+import { IvStatusBadge, ModeText, PanelStatus, RECS, RecBadge, ScoreRadios, nameList, sheetText } from './interviewCommon'
 
 function CardView({ card, title }) {
   return (
@@ -69,17 +51,183 @@ function Others({ cards }) {
   )
 }
 
-function Header({ iv, back }) {
+function Header({ iv, back, full }) {
   return (
     <div className="card p-4 flex flex-wrap items-start gap-3" data-testid="scorecard-header">
-      <Link to={back} className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10 inline-flex items-center justify-center" aria-label="Back to interviews"><ArrowLeft size={18} /></Link>
+      <Link to={back} className="p-2 rounded-md text-slate-500 hover:bg-slate-100 min-h-10 min-w-10 inline-flex items-center justify-center" aria-label="Back to interviews"><ArrowLeft size={18} className="rtl:rotate-180" /></Link>
       <div className="flex-1 min-w-0 space-y-0.5">
         <h2 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{iv.applicant.name} <span className="font-normal text-slate-500">· {iv.round_no}. {iv.round_name}</span></h2>
-        <p className="text-sm text-slate-600">{iv.vacancy.title} <span className="font-mono text-xs" dir="ltr">{iv.vacancy.code}</span> · {iv.label} <span className="text-slate-400">({iv.timezone})</span> · {iv.minutes} min</p>
-        <p className="text-sm flex flex-wrap gap-x-3"><ModeText mode={iv.mode} place={iv.place} /><span className="text-slate-600">{nameList(iv.interviewers) || 'No interviewer set'}</span></p>
+        <p className="text-sm text-slate-600">{iv.vacancy.title} <span className="font-mono text-xs" dir="ltr">{iv.vacancy.code}</span> · {iv.label} <span className="text-slate-500">({iv.timezone})</span> · {iv.minutes} min</p>
+        <p className="text-sm flex flex-wrap gap-x-3"><ModeText mode={iv.mode} place={iv.place} />{!(full && iv.status === 'scheduled') && <span className="text-slate-600">{nameList(iv.interviewers) || 'No interviewer set'}</span>}</p>
+        {full?.reception?.length > 0 && <p className="text-xs text-slate-500">Reception: {nameList(full.reception)}</p>}
+        {full && iv.status === 'scheduled' && <div className="pt-1"><PanelStatus iv={full} testid="scorecard-panel-status" /></div>}
       </div>
       <IvStatusBadge status={iv.status} result={iv.result} testid="scorecard-status" />
     </div>
+  )
+}
+
+/* §70 (REC-07): a panel member says they can come, or can't (HR is told) */
+function CantCome({ iv, onClose }) {
+  const qc = useQueryClient()
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  const send = useMutation({
+    mutationFn: () => api.post(`/api/recruit/interviews/${iv.id}/reply`, { reply: 'no', note: note.trim() || null }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success('HR is told you can’t come'); onClose() },
+    onError: (e) => { const x = splitErrors(e, ['note'], 'Could not send your answer'); setErr(x.fields.note || x.text); toast.error(x.toast) },
+  })
+  return (
+    <Modal title="I Can't Come" titleId="cant-come-title" onClose={() => confirmDiscard(!!note.trim()) && onClose()} testid="panel-cant-dialog">
+      <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); if (note.trim().length > 300) { setErr('Keep it to 300 characters'); return } send.mutate() }}>
+        <p className="text-sm text-slate-600">HR is told at once, so they can find someone else or move the time.</p>
+        <Field id="cant-note" label="Why, or a time that suits you" hint="optional" error={err}>
+          <textarea id="cant-note" className="input" rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); setErr('') }}
+            placeholder="e.g. On leave that day; after 3 pm works" data-testid="panel-cant-note" {...invalidProps('cant-note', err)} />
+        </Field>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={() => confirmDiscard(!!note.trim()) && onClose()}>Back</button>
+          <button type="submit" className="btn-primary" disabled={send.isPending} data-testid="panel-cant-send">{send.isPending && <Loader2 size={15} className="animate-spin" aria-hidden="true" />} {send.isPending ? 'Sending…' : 'Tell HR'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function PanelReply({ iv, me }) {
+  const qc = useQueryClient()
+  const [cant, setCant] = useState(false)
+  const mine = (iv.panel_replies || {})[String(me)]
+  const yes = useMutation({
+    mutationFn: () => api.post(`/api/recruit/interviews/${iv.id}/reply`, { reply: 'yes' }).then((r) => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success('Thank you: you confirmed you can come') },
+    onError: (e) => { qc.invalidateQueries({ queryKey: ['hiring', 'interview', iv.id] }); toast.error(errorText(e, 'Could not send your answer')) },
+  })
+  return (
+    <section className={`card p-4 space-y-3 ${mine?.reply === 'yes' ? 'border-emerald-200' : mine?.reply === 'no' ? 'border-red-200' : 'border-amber-200 bg-amber-50/40'}`} aria-labelledby="panel-reply-h" data-testid="panel-reply">
+      <h3 id="panel-reply-h" className="text-sm font-semibold text-slate-900 flex items-center gap-2"><CalendarCheck2 size={16} className="text-brand-600" aria-hidden="true" /> Can You Come?</h3>
+      <p className="text-sm text-slate-700" role="status" data-testid="panel-reply-now">
+        {mine?.reply === 'yes' ? `You confirmed you can come${mine.at ? ` (${fmtWhen(mine.at)})` : ''}.`
+          : mine?.reply === 'no' ? `You said you can't come${mine.note ? `: “${mine.note}”` : ''}. HR knows.`
+            : `You are on the panel for ${iv.label}. Please tell HR if you can come.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {mine?.reply !== 'yes' && (
+          <button type="button" className="btn-primary min-h-11 sm:min-h-0" onClick={() => yes.mutate()} disabled={yes.isPending} data-testid="panel-confirm">
+            {yes.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />} Confirm I Can Come
+          </button>
+        )}
+        {mine?.reply !== 'no' && (
+          <button type="button" className="btn-secondary min-h-11 sm:min-h-0" onClick={() => setCant(true)} disabled={yes.isPending} data-testid="panel-cant">
+            <X size={15} aria-hidden="true" /> I Can't Come
+          </button>
+        )}
+      </div>
+      {cant && <CantCome iv={iv} onClose={() => setCant(false)} />}
+    </section>
+  )
+}
+
+const answerText = (x) => (x === true || x === 'yes' ? 'Yes' : x === false || x === 'no' ? 'No' : x === null || x === undefined || x === '' ? '—' : String(x))
+
+function Sub({ title, children, open = false, testid }) {
+  return (
+    <details className="rounded-lg border border-slate-200 bg-white" open={open} data-testid={testid}>
+      <summary className="cursor-pointer px-3 min-h-11 sm:min-h-10 flex items-center text-sm font-medium text-slate-800">{title}</summary>
+      <div className="px-3 pb-3 text-sm text-slate-700 space-y-2 [overflow-wrap:anywhere]">{children}</div>
+    </details>
+  )
+}
+
+/* §70 (REC-07): what the panel reads before the interview; files open through this interview (logged) */
+function Pack({ iv }) {
+  const p = iv.pack
+  const a = p.applicant || {}
+  const facts = [a.city, a.experience_years !== null && a.experience_years !== undefined ? `${a.experience_years} years' experience` : null,
+    a.current_employer ? `now at ${a.current_employer}` : null, a.notice_days !== null && a.notice_days !== undefined ? `notice ${a.notice_days} days` : null].filter(Boolean)
+  const groups = Object.keys(QUESTION_CATEGORIES).map((k) => [k, (p.questions || []).filter((q) => (q.category || 'job') === k)]).filter(([, qs]) => qs.length)
+  return (
+    <section className="card p-4 space-y-3" aria-labelledby="pack-h" data-testid="candidate-pack">
+      <h3 id="pack-h" className="text-sm font-semibold text-slate-900 flex items-center gap-2"><FolderOpen size={16} className="text-brand-600" aria-hidden="true" /> Candidate Pack</h3>
+      <div className="space-y-1">
+        <p className="font-medium text-slate-900 [overflow-wrap:anywhere]">{a.name}</p>
+        {facts.length > 0 && <p className="text-sm text-slate-600">{facts.join(' · ')}</p>}
+        {(a.skills || []).length > 0 && <ul className="flex flex-wrap gap-1" aria-label="Skills">{a.skills.map((s) => <li key={s}><Badge>{s}</Badge></li>)}</ul>}
+      </div>
+      <div>
+        <p className="label">Resume and Files</p>
+        <FileList files={p.files || []} pathOf={(f) => `/api/recruit/interviews/${iv.id}/files/${f.id}`} testid="pack-files" />
+      </div>
+      {p.pay_visible && (p.summary || p.expected_pay) && (
+        <div className="rounded-lg bg-slate-50 p-3 text-sm space-y-1" data-testid="pack-pay">
+          {p.expected_pay ? <p><span className="text-slate-500">Expects:</span> {money(p.expected_pay, p.currency || 'INR')}</p> : null}
+          {p.summary && <p className="text-slate-700">{p.summary}</p>}
+        </div>
+      )}
+      {groups.length > 0 && (
+        <Sub title={`Interview Questions (${(p.questions || []).length})`} open testid="pack-questions">
+          {groups.map(([k, qs]) => (
+            <div key={k}>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{QUESTION_CATEGORIES[k]}</p>
+              <ol className="list-decimal ps-5 space-y-0.5">{qs.map((q, i) => <li key={i}>{q.text}</li>)}</ol>
+            </div>
+          ))}
+        </Sub>
+      )}
+      <Sub title={`Screening Answers (${(p.answers || []).length})`} testid="pack-answers">
+        {(p.answers || []).length === 0 ? <p className="text-slate-500">No answers.</p> : (
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[1fr_auto]">
+            {p.answers.map((x, i) => <div key={i} className="contents"><dt className="text-slate-600">{x.question}</dt><dd className="font-medium text-slate-900">{answerText(x.answer)}</dd></div>)}
+          </dl>
+        )}
+      </Sub>
+      {p.prescreen && (
+        <Sub title="HR's Phone Pre-screen" testid="pack-prescreen">
+          <p><Badge tone={PRESCREEN[p.prescreen.outcome]?.[1]}>{PRESCREEN[p.prescreen.outcome]?.[0] || p.prescreen.outcome}</Badge> {p.prescreen.by_name ? `by ${p.prescreen.by_name}` : ''}{p.prescreen.at ? `, ${fmtWhen(p.prescreen.at)}` : ''}</p>
+          {p.prescreen.notes && <p className="whitespace-pre-wrap">{p.prescreen.notes}</p>}
+        </Sub>
+      )}
+      <Sub title={p.form_submitted_at ? `Application Form (filled ${fmtDay(p.form_submitted_at)})` : 'Application Form (not filled yet)'} testid="pack-form">
+        {!p.form ? <p className="text-slate-500">The candidate has a link to fill it before the interview.</p> : (
+          <>
+            {(p.form.references || []).length > 0 ? (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">References</p>
+                <ul className="space-y-0.5">{p.form.references.map((r, i) => <li key={i}>{r.name}{r.relation ? ` (${r.relation})` : ''}{r.phone ? <> · <span dir="ltr">{r.phone}</span></> : ''}</li>)}</ul>
+              </div>
+            ) : <p className="text-slate-500">No references given.</p>}
+            {p.form.declaration_at && <p className="text-xs text-slate-500">Declared true and signed “{p.form.typed_name}” on {fmtWhen(p.form.declaration_at)}</p>}
+          </>
+        )}
+      </Sub>
+      {((a.education || []).length > 0 || (a.employers || []).length > 0) && (
+        <Sub title="Education and Past Employers" testid="pack-history">
+          {(a.education || []).length > 0 && (
+            <ul className="space-y-0.5">{a.education.map((e, i) => <li key={i}>{[e.degree, e.institute, e.year].filter(Boolean).join(' · ') || (typeof e === 'string' ? e : '—')}</li>)}</ul>
+          )}
+          {(a.employers || []).length > 0 && (
+            <ul className="space-y-0.5">{a.employers.map((e, i) => <li key={i}>{typeof e === 'string' ? e : [e.name, e.title, [e.from, e.to].filter(Boolean).join(' to ')].filter(Boolean).join(' · ')}</li>)}</ul>
+          )}
+        </Sub>
+      )}
+      <Sub title="Job Description" testid="pack-jd">
+        {p.job_description ? <p className="whitespace-pre-wrap" dir="auto">{p.job_description}</p> : <p className="text-slate-500">No job description.</p>}
+      </Sub>
+    </section>
+  )
+}
+
+// a joint round: the panel rates on one sheet instead of their own scorecards
+function SheetCard({ iv, my }) {
+  return (
+    <section className="card p-4 space-y-3" aria-labelledby="sheet-card-h" data-testid="scorecard-joint">
+      <h3 id="sheet-card-h" className="text-sm font-semibold text-slate-900 flex items-center gap-2"><Signature size={16} className="text-brand-600" aria-hidden="true" /> One Joint Rating Sheet</h3>
+      <p className="text-sm text-slate-700">This round is rated by the whole panel together on one sheet, and every panel member signs it.</p>
+      <p className="text-sm font-medium text-slate-900" data-testid="scorecard-joint-summary">{sheetText(iv.sheet)}</p>
+      <Link to={`${my ? '/my-interviews' : '/hiring/interviews'}/${iv.id}/sheet`} className="btn-primary w-full sm:w-auto justify-center" data-testid="open-rating-sheet">
+        <Signature size={15} aria-hidden="true" /> Open the Rating Sheet
+      </Link>
+    </section>
   )
 }
 
@@ -181,19 +329,35 @@ function Form({ data, readOnly }) {
 // my: opened from /my-interviews (any signed-in interviewer)
 export default function Scorecard({ my = false }) {
   const { id } = useParams()
+  const { user } = useAuth()
   const q = useQuery({ queryKey: ['hiring', 'scorecard', Number(id)], queryFn: () => api.get(`/api/recruit/interviews/${id}/scorecard`).then((r) => r.data), retry: false })
-  if (q.isLoading) return <LoadingSpinner />
+  // §70: the pack, the joint sheet's summary, reception and the panel's replies
+  const full = useQuery({ queryKey: ['hiring', 'interview', Number(id)], queryFn: () => api.get(`/api/recruit/interviews/${id}`).then((r) => r.data), retry: false })
+  if (q.isLoading || full.isLoading) return <LoadingSpinner />
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} testId="scorecard-error" />
   const d = q.data
+  const iv = full.data
+  const joint = !!iv?.sheet
   const others = (d.scorecards || []).filter((c) => c.id !== d.scorecard?.id)
+  const onPanel = !!iv && (iv.interviewer_ids || []).map(Number).includes(user?.id)
+  const canReply = onPanel && iv.status === 'scheduled' && new Date(iv.starts_at) > new Date()
   return (
     <div className="space-y-4" data-testid="scorecard-page">
-      <Header iv={d.interview} back={my ? '/my-interviews' : '/hiring/interviews'} />
-      {d.read_only ? (
-        <p className="card p-4 text-sm text-slate-600 flex items-center gap-2" role="status" data-testid="scorecard-readonly-note"><Lock size={15} aria-hidden="true" /> Read-only: only the interviewers on this interview (or HR) fill its scorecard.</p>
-      ) : <Form key={d.scorecard?.id ?? 'new'} data={d} readOnly={d.interview.status === 'cancelled' || !!d.scorecard?.submitted_at || notStarted(d.interview)} />}
-      <Others cards={others} />
-      {d.read_only && !others.length && <div className="card"><EmptyState icon={ClipboardCheck} testid="scorecard-none" title="No Scorecards Yet" text="No scorecard is submitted yet. They show here once the interviewers send them." /></div>}
+      <Header iv={d.interview} back={my ? '/my-interviews' : '/hiring/interviews'} full={iv} />
+      {canReply && <PanelReply iv={iv} me={user.id} />}
+      <div className={`grid gap-4 items-start ${iv?.pack ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]' : ''}`}>
+        <div className="space-y-4 min-w-0 lg:order-2">
+          {iv?.pack && <Pack iv={iv} />}
+          {full.isError && full.error?.response?.status !== 403 && <LoadError error={full.error} onRetry={full.refetch} retrying={full.isFetching} compact fallback="Could not load the candidate pack" />}
+        </div>
+        <div className="space-y-4 min-w-0 lg:order-1">
+          {joint ? <SheetCard iv={iv} my={my} /> : d.read_only ? (
+            <p className="card p-4 text-sm text-slate-600 flex items-center gap-2" role="status" data-testid="scorecard-readonly-note"><Lock size={15} aria-hidden="true" /> Read-only: only the interviewers on this interview (or HR) fill its scorecard.</p>
+          ) : <Form key={d.scorecard?.id ?? 'new'} data={d} readOnly={d.interview.status === 'cancelled' || !!d.scorecard?.submitted_at || notStarted(d.interview)} />}
+          {!joint && <Others cards={others} />}
+          {!joint && d.read_only && !others.length && <div className="card"><EmptyState icon={ClipboardCheck} testid="scorecard-none" title="No Scorecards Yet" text="No scorecard is submitted yet. They show here once the interviewers send them." /></div>}
+        </div>
+      </div>
     </div>
   )
 }

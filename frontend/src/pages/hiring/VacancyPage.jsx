@@ -1,19 +1,49 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Pencil, Play, Pause, XCircle, CheckCircle2, UserPlus, Loader2 } from 'lucide-react'
+import { ArrowLeft, Pencil, Play, Pause, XCircle, CheckCircle2, UserPlus, Loader2, MailCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
-import { errorText } from '../../services/errors'
+import { errorCode, errorText } from '../../services/errors'
 import { confirmDiscard } from '../../services/validate'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
 import LoadError from '../../components/LoadError'
 import { fmtDay } from '../../components/journeyCommon'
 import { EMPLOYMENT, StatusBadge, ConfirmDialog, Badge } from '../../components/hiringCommon'
+import { plural } from '../../services/plural'
 import PipelineBoard from './PipelineBoard'
 import AddApplicant from './AddApplicant'
 import VacancyPosts from './VacancyPosts'
+import { AdvertCard } from './AdvertApproval'
+
+// §70: opening refused until the hiring manager approves the advert (the server asks them)
+const ADVERT_CODES = ['advert_not_approved', 'advert_changed', 'no_hiring_manager']
+
+/* §70 (REC-10): one regret letter for each rejected applicant not told yet, sent within minutes */
+function RegretLetters({ v }) {
+  const qc = useQueryClient()
+  const send = useMutation({
+    mutationFn: () => api.post(`/api/recruit/vacancies/${v.id}/regrets`).then((r) => r.data),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['hiring'] })
+      toast.success(`${plural(r.queued, 'letter')} queued; they go within minutes${r.not_reachable ? `. ${plural(r.not_reachable, 'applicant')} without a phone or e-mail: the letter is kept on their record` : ''}`)
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not queue the regret letters')),
+  })
+  return (
+    <section className="card p-4 flex flex-wrap items-center gap-3" aria-label="Regret letters" data-testid="regret-letters">
+      <MailCheck size={18} className="text-brand-600 shrink-0" aria-hidden="true" />
+      <div className="flex-1 min-w-[12rem]">
+        <p className="text-sm font-medium text-slate-900" data-testid="regret-count">Regret Letters to Send: {v.regrets_to_send}</p>
+        <p className="text-xs text-slate-500">Rejected applicants who were not told yet. Each gets one polite letter (e-mail with the letter, or WhatsApp / SMS); the reason is never in it.</p>
+      </div>
+      <button type="button" className="btn-secondary text-sm" onClick={() => send.mutate()} disabled={send.isPending} data-testid="regret-send">
+        {send.isPending ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <MailCheck size={15} aria-hidden="true" />} {send.isPending ? 'Queueing…' : 'Send Regret Letters'}
+      </button>
+    </section>
+  )
+}
 
 const ACTIONS = {
   open: { label: 'Open', icon: Play, from: ['draft', 'paused', 'closed'], note: 'It goes live on the careers page and Meera can take applications (if public).' },
@@ -43,7 +73,10 @@ export default function VacancyPage() {
     onError: (e, s) => {
       const n = e?.response?.status === 409 ? e.response.data?.detail?.open_applications : null
       if (n && typeof s === 'string') setRejectAsk({ status: s, n })
-      else toast.error(errorText(e, 'Could not change the status'))
+      else {
+        toast.error(errorText(e, 'Could not change the status'), ADVERT_CODES.includes(errorCode(e)) ? { duration: 8000 } : undefined)
+        if (ADVERT_CODES.includes(errorCode(e))) qc.invalidateQueries({ queryKey: ['hiring', 'vacancy', Number(id)] })
+      }
       setAsk(null)
     },
   })
@@ -51,6 +84,8 @@ export default function VacancyPage() {
   if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} />
   const v = q.data
   const actions = Object.entries(ACTIONS).filter(([, a]) => a.from.includes(v.status))
+  // managers see only the vacancies they stand in for; HR when they are its hiring manager
+  const acting = !hr || v.hiring_manager_id === user?.id
   return (
     <div className="space-y-4" data-testid="vacancy-page">
       <div className="card p-4 space-y-3">
@@ -86,10 +121,13 @@ export default function VacancyPage() {
           {v.experience_min !== null && v.experience_min !== undefined && <div><dt className="text-xs text-slate-500">Experience</dt><dd>{v.experience_min}+ years</dd></div>}
           {v.education && <div><dt className="text-xs text-slate-500">Education</dt><dd>{v.education}</dd></div>}
           {v.requisition_id && <div><dt className="text-xs text-slate-500">From requisition</dt><dd><Link className="text-brand-700 underline" to={`/hiring/requisitions?id=${v.requisition_id}`}>View</Link></dd></div>}
+          <div><dt className="text-xs text-slate-500">After screening</dt><dd data-testid="vacancy-after-screening">{v.instant_booking ? 'Candidates book an interview right away' : 'Screened: a person shortlists'}</dd></div>
         </dl>
       </div>
+      <AdvertCard v={v} hr={hr} acting={acting} />
+      {hr && v.regrets_to_send > 0 && <RegretLetters v={v} />}
       {hr && <VacancyPosts vacancy={v} />}
-      <PipelineBoard vacancyId={v.id} hr={hr} />
+      <PipelineBoard vacancyId={v.id} hr={hr} managerName={v.hiring_manager_name} />
       {ask && (
         <ConfirmDialog title={`${ACTIONS[ask].label}: ${v.code}?`} confirmLabel={ACTIONS[ask].label} busy={status.isPending} danger={ask === 'closed'}
           onConfirm={() => status.mutate(ask)} onClose={() => setAsk(null)} testid="vacancy-status-confirm">
@@ -101,9 +139,9 @@ export default function VacancyPage() {
           confirmLabel={`${ACTIONS[rejectAsk.status].label} and Reject ${rejectAsk.n} Open Applicant${rejectAsk.n === 1 ? '' : 's'}`}
           onConfirm={() => status.mutate({ status: rejectAsk.status, reject_open: true, message: rejectMsg.trim() || null })}
           onClose={() => { if (!confirmDiscard(!!rejectMsg.trim())) return; setRejectAsk(null); setRejectMsg('') }} testid="vacancy-reject-open">
-          <p>{rejectAsk.n} application{rejectAsk.n === 1 ? ' is' : 's are'} still open. They are moved to rejected and each candidate is told.</p>
+          <p>{rejectAsk.n} application{rejectAsk.n === 1 ? ' is' : 's are'} still open. They are moved to rejected and each candidate gets one regret letter within minutes, or your message below instead.</p>
           <div>
-            <label className="label" htmlFor="vacancy-reject-msg">Message to the candidates <span className="font-normal text-slate-400">(optional: the standard rejection message otherwise)</span></label>
+            <label className="label" htmlFor="vacancy-reject-msg">Message to the candidates <span className="font-normal text-slate-500">(optional: sent instead of the regret letter)</span></label>
             <textarea id="vacancy-reject-msg" className="input" rows={3} maxLength={1000} value={rejectMsg}
               onChange={(e) => setRejectMsg(e.target.value)} data-testid="vacancy-reject-msg" />
           </div>

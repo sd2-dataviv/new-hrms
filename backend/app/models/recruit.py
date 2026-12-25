@@ -16,13 +16,15 @@ Roadmap 29 B–F: hiring before "selected" (requisitions, vacancies, applicants,
   ChannelAccount  a job portal's account (sealed settings); ChannelPost: a vacancy on one channel
   Referral        an employee's referral (bonus as a pay input once the person joins)
   InboundMail     a mail read by e-mail-in (portal alerts, forwarded CVs)
+  ShortlistRequest  §70 (phase 4): applicants HR sent to the hiring manager, one row per send, with its due day
+  PanelSheet      §70: one joint rating sheet per interview round, signed by every panel member
 
 No column here is named employee_id (org_scope would treat it as an employee's row).
 """
 from datetime import datetime
 
-from sqlalchemy import (JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text,
-                        UniqueConstraint)
+from sqlalchemy import (JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Index, Integer, SmallInteger,
+                        String, Text, UniqueConstraint, text)
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -42,6 +44,20 @@ INTERVIEW_STATUSES = ("scheduled", "done", "no_show", "cancelled")
 CHANNELS = ("careers", "google", "meera", "whatsapp", "qr", "referral", "agency", "email", "walk_in", "talent_pool",
             "naukri", "naukrigulf", "indeed", "linkedin", "bayt", "apna", "workindia", "other")
 CONNECTORS = ("naukri", "naukrigulf", "indeed", "linkedin", "bayt")
+ADVERT_STATUSES = ("none", "waiting", "approved", "changes")
+SHORTLIST_DECISIONS = ("shortlist", "reject", "hr", "closed")
+PRESCREEN_OUTCOMES = ("pass", "fail", "hold")
+# §70: the coded reasons for a rejection (HR renames them in Hiring Settings; the codes stay)
+REASON_DEFAULTS = [
+    {"code": "not_shortlisted", "label": "Not Shortlisted"},
+    {"code": "requirements", "label": "Does Not Meet the Requirements"},
+    {"code": "interview", "label": "Not Successful at Interview"},
+    {"code": "no_show", "label": "Did Not Attend"},
+    {"code": "filled", "label": "Position Filled or Closed"},
+    {"code": "knockout", "label": "Did Not Pass a Screening Question"},
+    {"code": "other", "label": "Other"},
+]
+SYSTEM_REASONS = ("filled", "knockout", "other")             # used by the system: never removed
 
 
 class JobTemplate(Base):
@@ -84,6 +100,7 @@ class Requisition(Base):
     justification = Column(Text, nullable=True)
     needed_by     = Column(Date, nullable=True)
     template_id   = Column(Integer, ForeignKey("job_templates.id", ondelete="SET NULL"), nullable=True)
+    job_description = Column(Text, nullable=True)                           # §70: needed for a new position
     status        = Column(String(12), nullable=False, default="draft", index=True)
     raised_by     = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     approver_id   = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
@@ -154,6 +171,15 @@ class Vacancy(Base):
     recruiter_id  = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     posting_budget = Column(JSON, nullable=True)                              # {channel: amount}
     referral_bonus = Column(Float, nullable=True)
+    # §70: the hiring manager approves the advert (when the company switches it on); the hash is of what was approved
+    advert_status = Column(String(10), nullable=False, default="none", server_default="none")
+    advert_sha256 = Column(String(64), nullable=True)
+    advert_asked_at = Column(DateTime, nullable=True)
+    advert_decided_by = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    advert_decided_at = Column(DateTime, nullable=True)
+    advert_note   = Column(String(500), nullable=True)
+    date_changes  = Column(JSON, nullable=True)                               # [{field, from, to, reason, by, at}]
+    instant_booking = Column(Boolean, nullable=False, default=False, server_default="false")  # book right after screening
     created_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -229,7 +255,10 @@ class ApplicantFile(Base):
 
 class Application(Base):
     __tablename__ = "applications"
-    __table_args__ = (UniqueConstraint("applicant_id", "vacancy_id", name="uq_application_person_vacancy"),)
+    __table_args__ = (UniqueConstraint("applicant_id", "vacancy_id", name="uq_application_person_vacancy"),
+                      Index("uq_application_reserve", "vacancy_id", "reserve_rank", unique=True,
+                            postgresql_where=text("reserve_rank IS NOT NULL"),
+                            sqlite_where=text("reserve_rank IS NOT NULL")))
 
     id            = Column(Integer, primary_key=True, index=True)
     applicant_id  = Column(Integer, ForeignKey("applicants.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -251,6 +280,14 @@ class Application(Base):
     candidate_id  = Column(Integer, ForeignKey("candidates.id", ondelete="SET NULL"), nullable=True)
     outcome_reason = Column(String(300), nullable=True)                       # rejected / withdrawn: why
     told_at       = Column(DateTime, nullable=True)                           # the candidate was told the outcome
+    # §70
+    reason_code   = Column(String(30), nullable=True)                         # rejected: the coded reason (internal)
+    prescreen     = Column(JSON, nullable=True)                               # HR's phone pre-screen {by, at, outcome, notes}
+    regret_due_at = Column(DateTime, nullable=True)                           # a regret letter waits to go
+    regret_sent_at = Column(DateTime, nullable=True)                          # it went (once)
+    form          = Column(JSON, nullable=True)                               # the application form's extra answers
+    form_submitted_at = Column(DateTime, nullable=True)
+    reserve_rank  = Column(SmallInteger, nullable=True)                       # 2 / 3: the next choice after a decline
     applied_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
     stage_at      = Column(DateTime, nullable=False, default=datetime.utcnow)
     last_message_at = Column(DateTime, nullable=True)
@@ -348,6 +385,10 @@ class Interview(Base):
     result        = Column(String(6), nullable=True)                          # pass / fail / hold
     reminders     = Column(JSON, nullable=False, default=dict)                # {"day": iso, "2h": iso}
     reschedules   = Column(Integer, nullable=False, default=0)
+    # §70: who meets the candidate at the door, the panel's replies, the candidate's confirmation
+    reception_ids = Column(JSON, nullable=True)
+    panel_replies = Column(JSON, nullable=True)                               # {"<id>": {reply, note, at}}
+    confirmed_at  = Column(DateTime, nullable=True)
     created_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -438,6 +479,8 @@ class ChannelPost(Base):
     posted_by     = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     posted_at     = Column(DateTime, nullable=True)
     closed_at     = Column(DateTime, nullable=True)
+    runs_from     = Column(Date, nullable=True)                               # §70: the planned run on this channel
+    runs_to       = Column(Date, nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
@@ -473,3 +516,47 @@ class InboundMail(Base):
     status        = Column(String(10), nullable=False, default="new")         # new / made / duplicate / skipped / failed
     error         = Column(String(500), nullable=True)
     received_at   = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class ShortlistRequest(Base):
+    """§70: HR sent this application to the hiring manager; one row per send (a second send is a new request)."""
+    __tablename__ = "shortlist_requests"
+
+    id            = Column(Integer, primary_key=True, index=True)
+    application_id = Column(Integer, ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    vacancy_id    = Column(Integer, ForeignKey("vacancies.id", ondelete="CASCADE"), nullable=False, index=True)
+    entity_id     = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False, index=True)
+    manager_id    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    sent_by       = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    sent_at       = Column(DateTime, nullable=False, default=datetime.utcnow)
+    note          = Column(String(500), nullable=True)
+    due_on        = Column(Date, nullable=False, index=True)
+    decision      = Column(String(10), nullable=True)                         # null: open; shortlist / reject / hr / closed
+    decided_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    decided_at    = Column(DateTime, nullable=True)
+    reason_code   = Column(String(30), nullable=True)
+    decision_note = Column(String(500), nullable=True)
+
+    application = relationship("Application")
+
+
+class PanelSheet(Base):
+    """§70: the panel's one rating sheet for an interview round; final when every panel member has signed it."""
+    __tablename__ = "panel_sheets"
+
+    id            = Column(Integer, primary_key=True, index=True)
+    interview_id  = Column(Integer, ForeignKey("interviews.id", ondelete="CASCADE"), nullable=False, unique=True)
+    entity_id     = Column(Integer, ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False, index=True)
+    traits        = Column(JSON, nullable=False, default=list)                # [{key, label}] as when it was started
+    ratings       = Column(JSON, nullable=False, default=list)                # [{trait, score 1-5, note}]
+    total         = Column(Integer, nullable=True)
+    max_total     = Column(Integer, nullable=True)
+    band          = Column(String(40), nullable=True)
+    comments      = Column(Text, nullable=True)
+    recommendation = Column(String(10), nullable=True)
+    signatures    = Column(JSON, nullable=False, default=list)                # [{id, name, at, sha256}]
+    status        = Column(String(8), nullable=False, default="draft")        # draft / final
+    version       = Column(Integer, nullable=False, default=1)
+    updated_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    updated_at    = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    finalised_at  = Column(DateTime, nullable=True)

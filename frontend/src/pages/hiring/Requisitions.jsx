@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Send, Check, X, Ban, Pencil, Briefcase, ChevronDown, ChevronRight, ClipboardList } from 'lucide-react'
+import { Plus, Loader2, Send, Check, X, Ban, Pencil, Briefcase, ChevronDown, ChevronRight, ClipboardList, Undo2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
-import { errorText } from '../../services/errors'
 import { checkForm, confirmDiscard, focusFirstError, isoDaysFromToday, todayISO } from '../../services/validate'
 import { useAuth } from '../../context/AuthContext'
 import LoadingSpinner from '../../components/LoadingSpinner'
@@ -18,7 +17,7 @@ import {
 } from '../../components/hiringCommon'
 
 const FIELDS = ['location_id', 'department_id', 'designation', 'headcount', 'grade_id', 'employment_type', 'budget_monthly', 'reason',
-  'replacing_id', 'justification', 'needed_by', 'template_id', 'approver_id']
+  'replacing_id', 'justification', 'needed_by', 'template_id', 'approver_id', 'job_description']
 const s = (x) => (x === null || x === undefined ? '' : String(x))
 // routers/recruit.py RequisitionIn; a site and a designation (recruit_vacancies.requisition_save)
 const RULES = {
@@ -27,7 +26,12 @@ const RULES = {
   headcount: { number: true, integer: true, minNum: 1, maxNum: 1000 },
   budget_monthly: { number: true, minNum: 0, maxNum: 100_000_000 },
   justification: { max: 4000 },
+  job_description: { max: 20000 },
 }
+// §70 REC-01: sending a new position needs its job description (recruit_vacancies.requisition_act)
+const JD_NEEDED = 'Add a job description for a new position.'
+// the latest comment says why HR sent a draft back
+const returnedNote = (r) => (r.status === 'draft' ? [...(r.comments || [])].reverse().find((c) => c.kind === 'returned') : null)
 
 function useSiteOptions() {
   return useSites().data || []
@@ -39,34 +43,41 @@ function ReqForm({ req, hr, sites, onClose }) {
     location_id: s(req?.location_id), department_id: s(req?.department_id), designation: req?.designation || '', headcount: s(req?.headcount ?? 1),
     grade_id: s(req?.grade_id), employment_type: req?.employment_type || 'full_time', budget_monthly: s(req?.budget_monthly),
     reason: req?.reason || 'new', replacing_id: s(req?.replacing_id), justification: req?.justification || '', needed_by: req?.needed_by || '',
-    template_id: s(req?.template_id), approver_id: s(req?.approver_id),
+    template_id: s(req?.template_id), approver_id: s(req?.approver_id), job_description: req?.job_description || '',
   }))
   const [v, setV] = useState(start)
   const [errs, setErrs] = useState({})
   const [formErr, setFormErr] = useState('')
+  const made = useRef(req?.id || null)                      // saved once: a retry after a failed send updates it, no second copy
   const depts = useDepartments()
   const grades = useGrades()
   const templates = useTemplates(true)
   const people = usePeople(hr)
   const set = (k) => (e) => { setV((x) => ({ ...x, [k]: e.target.value })); setErrs((x) => ({ ...x, [k]: '' })); setFormErr('') }
   const save = useMutation({
-    mutationFn: (andSubmit) => {
+    mutationFn: async (andSubmit) => {
       const body = {
         location_id: idOrNull(v.location_id), department_id: idOrNull(v.department_id), designation: v.designation.trim(),
         headcount: Number(v.headcount) || 1, grade_id: idOrNull(v.grade_id), employment_type: v.employment_type,
         budget_monthly: numOrNull(v.budget_monthly), reason: v.reason, replacing_id: v.reason === 'replacement' ? idOrNull(v.replacing_id) : null,
         justification: v.justification.trim() || null, needed_by: v.needed_by || null, template_id: idOrNull(v.template_id),
+        job_description: v.job_description.trim() || null,
         ...(hr ? { approver_id: idOrNull(v.approver_id) } : {}),
       }
-      return (req ? api.put(`/api/recruit/requisitions/${req.id}`, body) : api.post('/api/recruit/requisitions', body))
-        .then((r) => (andSubmit ? api.post(`/api/recruit/requisitions/${r.data.id}/submit`) : r)).then((r) => r.data)
+      const r = made.current ? await api.put(`/api/recruit/requisitions/${made.current}`, body) : await api.post('/api/recruit/requisitions', body)
+      made.current = r.data.id
+      return andSubmit ? (await api.post(`/api/recruit/requisitions/${r.data.id}/submit`)).data : r.data
     },
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${r.number} ${r.status === 'pending' ? 'sent for approval' : 'saved'}`); onClose() },
-    onError: (e) => { const x = splitErrors(e, FIELDS, 'Could not save the requisition'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError() },
+    onError: (e) => {
+      if (made.current && !req) qc.invalidateQueries({ queryKey: ['hiring', 'requisitions'] })      // saved as a draft before the send failed
+      const x = splitErrors(e, FIELDS, 'Could not save the requisition'); setErrs(x.fields); setFormErr(x.text); toast.error(x.toast); focusFirstError()
+    },
   })
   const go = (andSubmit) => (e) => {
     e?.preventDefault?.()
     const local = checkForm(v, { ...RULES, needed_by: { ...(v.needed_by !== start.needed_by ? { minDate: todayISO(), minDateText: 'Pick today or a later day' } : {}), maxDate: isoDaysFromToday(731), maxDateText: 'Pick a day within the next 2 years' } })
+    if (andSubmit && v.reason === 'new' && !v.job_description.trim() && !local.job_description) local.job_description = JD_NEEDED
     if (Object.keys(local).length) { setErrs(local); setFormErr(''); focusFirstError(); return }
     save.mutate(andSubmit)
   }
@@ -92,7 +103,9 @@ function ReqForm({ req, hr, sites, onClose }) {
           <Field id={f('template_id')} label="Job template" error={errs.template_id}>
             <select {...inp('template_id')} onChange={(e) => {
               const t = (templates.data || []).find((x) => String(x.id) === e.target.value)
-              setV((x) => ({ ...x, template_id: e.target.value, designation: x.designation || t?.designation || '', grade_id: x.grade_id || s(t?.grade_id) }))
+              setV((x) => ({ ...x, template_id: e.target.value, designation: x.designation || t?.designation || '', grade_id: x.grade_id || s(t?.grade_id),
+                job_description: x.job_description.trim() ? x.job_description : t?.description || x.job_description }))
+              if (t?.description) setErrs((x) => ({ ...x, job_description: '' }))
             }}>
               <option value="">—</option>{(templates.data || []).map((t) => <option key={t.id} value={t.id}>{t.name} · {t.designation}</option>)}
             </select>
@@ -125,6 +138,11 @@ function ReqForm({ req, hr, sites, onClose }) {
         <Field id={f('justification')} label="Justification" error={errs.justification}>
           <textarea {...inp('justification')} rows={3} maxLength={4000} placeholder="Why this headcount is needed now" />
         </Field>
+        <Field id={f('job_description')} label="Job Description" required={v.reason === 'new'} hint={v.reason === 'new' ? 'needed to send a new position' : 'optional for a replacement'} error={errs.job_description}>
+          <textarea {...inp('job_description')} rows={6} maxLength={20000} data-testid="req-jd"
+            placeholder="The work, the shift, what the person needs to know and do. A template fills this in; HR copies the approved text to the job advert." />
+          <p className="text-xs text-slate-500 mt-1">It can't be changed after you send it. HR can return it to you for changes.</p>
+        </Field>
         <FormError text={formErr} />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
@@ -155,7 +173,9 @@ function PlanHint({ v }) {
 const ACT = {
   submit: { label: 'Send for Approval', note: false },
   approve: { label: 'Approve', note: 'optional' },
-  reject: { label: 'Reject', note: 'required' },
+  reject: { label: 'Reject', note: 'required', needText: 'Say why it is not approved' },
+  return: { label: 'Return for Changes', note: 'required', needText: 'Say what to change', noteLabel: 'What should change?', min: 3,
+    help: 'It goes back to the person who raised it as a draft; they change it and send it again. Your note is kept in its history.' },
   cancel: { label: 'Cancel the Requisition', note: 'optional' },
 }
 
@@ -168,21 +188,26 @@ function ActDialog({ req, action, onClose }) {
   const close = () => confirmDiscard(!!note.trim()) && onClose()
   const act = useMutation({
     mutationFn: () => api.post(`/api/recruit/requisitions/${req.id}/${action}`, a.note ? { note: note.trim() || null } : undefined).then((r) => r.data),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(`${r.number}: ${r.status}`); onClose() },
-    onError: (e) => { const t = errorText(e, `Could not ${action === 'submit' ? 'send' : action} the requisition`); setErr(t); toast.error(t) },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['hiring'] }); toast.success(action === 'return' ? `${r.number} returned for changes` : `${r.number}: ${r.status}`); onClose() },
+    onError: (e) => {
+      const x = splitErrors(e, ['note'], `Could not ${action === 'submit' ? 'send' : action === 'return' ? 'return' : action} the requisition`)
+      const text = x.fields.job_description ? `${x.fields.job_description} Edit the requisition to add it.` : x.text
+      setNoteErr(x.fields.note || ''); setErr(text); toast.error(x.fields.job_description ? text : x.toast); if (x.fields.note) focusFirstError()
+    },
   })
   const submit = (e) => {
     e.preventDefault()
-    if (a.note === 'required' && !note.trim()) { setNoteErr('Say why it is not approved'); focusFirstError(); return }
+    if (a.note === 'required' && note.trim().length < (a.min || 1)) { setNoteErr(a.needText); focusFirstError(); return }
     act.mutate()
   }
   return (
     <Modal title={`${a.label}: ${req.number}`} titleId="req-act-title" onClose={close} testid={`req-${action}-dialog`}>
       <form onSubmit={submit} noValidate className="space-y-3">
         <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{req.headcount} × {req.designation}{req.location ? ` at ${req.location}` : ''}{req.raised_by_name ? `, raised by ${req.raised_by_name}` : ''}.</p>
+        {a.help && <p className="text-sm text-slate-600">{a.help}</p>}
         {a.note && (
           <div>
-            <label className={a.note === 'required' ? 'label label-req' : 'label'} htmlFor="req-act-note">Note {a.note === 'required' ? null : <span className="font-normal text-slate-400">(optional)</span>}</label>
+            <label className={a.note === 'required' ? 'label label-req' : 'label'} htmlFor="req-act-note">{a.noteLabel || 'Note'} {a.note === 'required' ? null : <span className="font-normal text-slate-400">(optional)</span>}</label>
             <textarea id="req-act-note" className="input" rows={2} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr(''); setNoteErr('') }}
               {...errProps('req-act-note', noteErr)} data-testid="req-act-note" />
             {noteErr && <p id="req-act-note-error" className="field-error" role="alert">{noteErr}</p>}
@@ -260,7 +285,7 @@ function MakeVacancy({ req, onClose }) {
 }
 
 /* 48 B1: the managers above can see it, comment and recommend; HR decides */
-const SAID = { comment: ['Comment', 'slate'], recommend: ['Recommended', 'green'], not_recommend: ['Not Recommended', 'red'] }
+const SAID = { comment: ['Comment', 'slate'], recommend: ['Recommended', 'green'], not_recommend: ['Not Recommended', 'red'], returned: ['Returned for Changes', 'amber'] }
 function Comments({ r, readOnly }) {
   const qc = useQueryClient()
   const id = `rqc-${r.id}`
@@ -359,7 +384,8 @@ export default function Requisitions() {
                     <td className="px-3 py-2 text-slate-600">{REQ_REASONS[r.reason] || r.reason || '—'}</td>
                     <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{r.needed_by ? fmtDay(r.needed_by) : '—'}</td>
                     <td className="px-3 py-2 text-slate-600">{r.raised_by_name || '—'}</td>
-                    <td className="px-3 py-2"><StatusBadge status={r.status} testid="req-status" />
+                    <td className="px-3 py-2 max-w-[18rem]"><StatusBadge status={r.status} testid="req-status" />
+                      {returnedNote(r) && <span className="block text-xs text-amber-800 mt-0.5 [overflow-wrap:anywhere]" data-testid="req-returned">Returned for changes: {returnedNote(r).text}</span>}
                       {r.over_plan_by > 0 && <span className="block mt-0.5"><Badge tone="red" testid="req-over-plan">Over plan by {r.over_plan_by}</Badge></span>}
                       {r.status === 'pending' && r.waiting_for && <span className="block text-xs text-slate-500 mt-0.5">waiting for {r.waiting_for}</span>}
                       {r.vacancy && <Link to={`/hiring/vacancies/${r.vacancy.id}`} className="block text-xs text-brand-700 underline mt-0.5">{r.vacancy.code}</Link>}</td>
@@ -369,6 +395,7 @@ export default function Requisitions() {
                         {r.status === 'draft' && canEdit && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'submit' })} data-testid="req-submit"><Send size={13} /> Send</button>}
                         {r.status === 'pending' && (r.can_decide ?? hr) && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'approve' })} data-testid="req-approve"><Check size={13} /> Approve</button>}
                         {r.status === 'pending' && (r.can_decide ?? hr) && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'reject' })} data-testid="req-reject"><X size={13} /> Reject</button>}
+                        {r.status === 'pending' && hr && <button type="button" className={btn} onClick={() => setActing({ req: r, action: 'return' })} data-testid="req-return"><Undo2 size={13} /> Return for Changes</button>}
                         {r.status === 'approved' && hr && !r.vacancy && <button type="button" className="btn-primary text-xs py-1" onClick={() => setMaking(r)} data-testid="req-make-vacancy-btn"><Briefcase size={13} /> Make Vacancy</button>}
                         {['draft', 'pending', 'approved'].includes(r.status) && canEdit && !r.vacancy && (
                           <button type="button" className={`${btn} text-red-700`} onClick={() => setActing({ req: r, action: 'cancel' })} aria-label={`Cancel ${r.number}`} data-testid="req-cancel"><Ban size={13} /></button>
@@ -384,6 +411,12 @@ export default function Requisitions() {
                           {r.budget_monthly ? <> · <span className="text-slate-500">Budget:</span> {r.budget_monthly.toLocaleString('en-IN')} a month</> : null}
                           {r.approver_name ? <> · <span className="text-slate-500">Approver:</span> {r.approver_name}</> : null}</p>
                         {r.justification && <p className="whitespace-pre-wrap"><span className="text-slate-500">Justification:</span> {r.justification}</p>}
+                        {r.job_description ? (
+                          <details className="max-w-3xl" open={r.status === 'pending' && hr} data-testid="req-jd-view">
+                            <summary className="cursor-pointer text-slate-500">Job description</summary>
+                            <p className="mt-1 whitespace-pre-wrap rounded-md bg-white border border-slate-200 p-2 text-slate-800 [overflow-wrap:anywhere]" dir="auto">{r.job_description}</p>
+                          </details>
+                        ) : r.reason === 'new' && <p className="text-slate-500">No job description yet.</p>}
                         {r.plan_check && <p data-testid="req-plan-check"><span className="text-slate-500">Headcount plan:</span> FY {r.plan_check.fy_label} v{r.plan_check.version}, {r.plan_check.month}: {r.plan_check.planned} planned, {r.plan_check.committed} already there or coming{r.over_plan_by > 0 ? `, over by ${r.over_plan_by}` : ', inside the plan'}</p>}
                         {!r.plan_check && r.reason === 'replacement' && r.status !== 'draft' && <p className="text-slate-500">A replacement: not counted against the headcount plan.</p>}
                         {r.first_approved_by_name && <p><span className="text-slate-500">HR approved:</span> {r.first_approved_by_name} {r.first_approved_at ? `on ${fmtDay(r.first_approved_at)}` : ''}</p>}
@@ -391,7 +424,7 @@ export default function Requisitions() {
                         {r.decided_by_name && <p><span className="text-slate-500">Decided by</span> {r.decided_by_name} {r.decided_at ? `on ${fmtDay(r.decided_at)}` : ''}</p>}
                         {r.decision_note && <p><span className="text-slate-500">Note:</span> {r.decision_note}</p>}
                         <p className="text-xs text-slate-400">Raised {fmtDay(r.created_at)}</p>
-                        {r.status !== 'draft' && <Comments r={r} readOnly={['cancelled', 'rejected'].includes(r.status)} />}
+                        {r.status !== 'draft' ? <Comments r={r} readOnly={['cancelled', 'rejected'].includes(r.status)} /> : r.comments?.length > 0 && <Comments r={r} readOnly />}
                       </td>
                     </tr>
                   ),

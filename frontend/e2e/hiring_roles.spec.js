@@ -33,6 +33,7 @@ test('a manager raises a requisition; HR approves it and makes the vacancy', asy
   await page.locator('#rq-designation').fill(designation)
   await page.locator('#rq-headcount').fill('2')
   await page.locator('#rq-justification').fill(`Second shift on the press line (${TAG})`)
+  await page.getByTestId('req-jd').fill(`Sets and runs the power press on the second shift (${TAG}).`)   // §70: a new position
   await page.getByTestId('req-save-submit').click()
   await expect(page.getByTestId('req-form')).toBeHidden()
   const mine = page.getByTestId('req-row').filter({ hasText: designation })

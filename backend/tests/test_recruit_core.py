@@ -78,7 +78,7 @@ def test_stage_moves_leave_a_line_and_retention_waits_for_open_applications(db):
     app, _ = rc.apply(db, a, v)
     rc.set_retention(db, a)
     assert a.delete_after is None                                    # open application: kept
-    rc.move(db, app, "rejected", by=None, reason="no night shift")
+    rc.move(db, app, "rejected", by=None, reason="no night shift", reason_code="requirements")
     assert app.outcome_reason == "no night shift"
     a.last_activity_at = datetime(2026, 1, 1)
     rc.set_retention(db, a)

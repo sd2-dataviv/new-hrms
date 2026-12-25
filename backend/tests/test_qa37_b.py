@@ -199,8 +199,9 @@ def test_closing_a_vacancy_with_open_applicants(db, monkeypatch):
     assert db.query(AuditLog).filter_by(action="vacancy_open_rejected").count() == 1
 
 
-def test_filling_a_vacancy_tells_with_the_standard_text(db, monkeypatch):
-    from app.services import messaging
+def test_filling_a_vacancy_tells_with_the_standard_text(db, monkeypatch, tmp_path):
+    from app.services import messaging, recruit_regret
+    monkeypatch.setattr(rc, "FILES_DIR", str(tmp_path))
     sent = []
     monkeypatch.setattr(messaging, "notify_phone", lambda db, phone, country, event, **kw: sent.append((phone, kw)))
     hr = make_employee(db, "Hr", role="admin")
@@ -212,7 +213,8 @@ def test_filling_a_vacancy_tells_with_the_standard_text(db, monkeypatch):
         vac_svc.vacancy_status(db, hr, v, "filled")
     assert e.value.detail["open_applications"] == 1 and "1 application is still open" in e.value.detail["message"]
     vac_svc.vacancy_status(db, hr, v, "filled", reject_open=True)
-    assert v.status == "filled" and db.get(Application, app.id).stage == "rejected" and len(sent) == 1
+    assert v.status == "filled" and db.get(Application, app.id).stage == "rejected" and len(sent) == 0
+    assert recruit_regret.send_due(db) == 1 and len(sent) == 1          # §70: the regret letter, from the queue
 
 
 # ─────────────────────────────────────────────────────────────── B7 hiring: the joining date

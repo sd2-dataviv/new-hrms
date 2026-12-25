@@ -764,11 +764,12 @@ def summary_of(app: Application, outcome: str) -> str:
 
 
 def screen(db: Session, app: Application) -> str:
-    """passed (shortlisted) / needs_hr (HR review) / failed (knock-out end) / asking (answers missing)."""
+    """passed (shortlisted: the job's instant booking) / screened (§70: HR review, screening passed) / needs_hr (HR
+    review) / failed (knock-out end) / asking (answers missing)."""
     r = rc.evaluate(db, app)
     if r["knockout"]:
         if rc.settings_of(db)["meera_knockout"]:
-            rc.move(db, app, "rejected", reason=f"Knock-out answer ({r['knockout']})")
+            rc.move(db, app, "rejected", reason=f"Knock-out answer ({r['knockout']})", reason_code="knockout")
             db.flush()
             rc.set_retention(db, app.applicant)          # closed now: the deletion date starts
             out = "failed"
@@ -782,10 +783,13 @@ def screen(db: Session, app: Application) -> str:
     elif app.screening == "needs_hr":
         rc.move(db, app, "hr_review")
         out = "needs_hr"
-    else:
+    elif app.vacancy.instant_booking:                    # §70: the job lets candidates book right after screening
         rc.move(db, app, "shortlisted")
         out = "passed"
-    app.summary = summary_of(app, out)
+    else:                                                # §70: "Screened"; a person decides the shortlist
+        rc.move(db, app, "hr_review")
+        out = "screened"
+    app.summary = summary_of(app, "passed" if out == "screened" else out)
     return out
 
 

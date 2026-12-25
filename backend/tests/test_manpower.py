@@ -85,7 +85,8 @@ def worker(db, w, name, dept=None, loc=None, desig="Welder", active=True, joined
 
 def req(db, w, by, heads=1, reason="new", desig="Welder", needed=REQ_NEED, **kw):
     r = vac_svc.requisition_save(db, by, {"location_id": w.ho.id, "department_id": w.prod.id, "designation": desig,
-                                          "headcount": heads, "reason": reason, "needed_by": needed, **kw})
+                                          "headcount": heads, "reason": reason, "needed_by": needed,
+                                          "job_description": "The work, the shift and what we look for.", **kw})
     vac_svc.requisition_act(db, by, r, "submit")
     return r
 
@@ -465,7 +466,8 @@ def test_the_managers_above_see_comment_and_recommend(db, w):
     assert [(c["by"], c["kind"]) for c in out] == [("Boss", "comment"), ("Cto", "recommend")] and r.status == "pending"
     assert err(say, lead, kind="recommend").status_code == 409                           # their own
     assert R.get_requisition(r.id, db, w.hr)["can_decide"] is True
-    draft = vac_svc.requisition_save(db, lead, {"location_id": w.ho.id, "designation": "Fitter"})
+    draft = vac_svc.requisition_save(db, lead, {"location_id": w.ho.id, "designation": "Fitter",
+                                                "job_description": "Fits parts."})
     assert draft.id not in seen(cto)                                                     # not sent yet
 
 

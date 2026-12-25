@@ -19,6 +19,7 @@
   POST /mail/{secret}                      a mail provider's inbound-parse webhook (raw MIME)
   GET  /{entity_id}/indeed.xml             the Indeed XML feed of public open jobs
 """
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -54,6 +55,8 @@ class PostUpdate(BaseModel):
     cost: Optional[float] = Field(None, ge=0, le=100_000_000)
     currency: Optional[str] = Field(None, max_length=3)
     external_id: Optional[str] = Field(None, max_length=120)
+    runs_from: Optional[date] = None                        # §70
+    runs_to: Optional[date] = None
 
 
 class AgencyLinkIn(BaseModel):
@@ -166,7 +169,7 @@ def update_post(post_id: int, payload: PostUpdate, db: Session = Depends(get_db)
     p = svc.update_post(_post(db, post_id), payload.model_dump(exclude_unset=True))
     from app.services.audit_service import log_action
     log_action(db, "channel_post_updated", performed_by=user.id, resource_type="channel_post", resource_id=p.id,
-               details=payload.model_dump(exclude_unset=True))
+               details=payload.model_dump(mode="json", exclude_unset=True))
     db.commit()
     return svc.post_view(p, db)
 

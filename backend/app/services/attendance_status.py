@@ -392,6 +392,16 @@ def is_holiday(db: Session, day: date, location_id: int | None) -> bool:
     return _holiday_on(_holidays(db, day, day), day, location_id) is not None
 
 
+def is_off_day(db: Session, day: date, entity_id: int | None, location_id: int | None) -> bool:
+    """The company's weekend day or a holiday at the site (hiring due days and offer deadlines count around it)."""
+    from app.models.org import LegalEntity
+    ent = (db.query(LegalEntity).filter(LegalEntity.id == entity_id).execution_options(skip_scope=True).first()
+           if entity_id else None)
+    if ent is not None and day.weekday() in [int(x) for x in ent.weekend_days or []]:
+        return True
+    return is_holiday(db, day, location_id)
+
+
 def _holiday_on(holidays: list[Holiday], day: date, location_id: int | None) -> str | None:
     for h in holidays:
         if h.date == day and (h.location_id is None or h.location_id == location_id):

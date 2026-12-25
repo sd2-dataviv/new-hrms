@@ -153,14 +153,15 @@ def test_qa10_a_selected_application_is_not_rejected_by_a_move(db):
     assert e.value.status_code == 409 and "drop the joiner" in e.value.detail
     db.get(Candidate, s.app.candidate_id).status = "dropped"
     db.commit()
-    assert apps_svc.move_and_tell(db, s.hr, s.app, "rejected")["stage"] == "rejected"
+    assert apps_svc.move_and_tell(db, s.hr, s.app, "rejected", reason_code="other",
+                                  reason="Joiner dropped")["stage"] == "rejected"
 
 
 def test_qa10_a_move_to_rejected_cancels_interviews_and_frees_the_seat(db):
     s = setup(db)
     sl = slots(db, s)[0]
     iv = ri.book(db, s.app, sl.id, now=NOW)
-    apps_svc.move_and_tell(db, s.hr, s.app, "rejected")
+    apps_svc.move_and_tell(db, s.hr, s.app, "rejected", reason_code="not_shortlisted")
     db.refresh(iv)
     db.refresh(sl)
     assert iv.status == "cancelled" and sl.booked == 0

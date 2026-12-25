@@ -134,6 +134,7 @@ test('HR: Done with a result, No-show, and Reject from the dialogs', async ({ pa
   await expect(detail.getByTestId('application-interview')).toContainText('No-show')
   await detail.getByTestId('application-reject').click()
   await expect(page.getByTestId('reject-dialog')).toBeVisible()
+  await page.getByTestId('reject-code').selectOption('no_show')                       // §70: a coded reason
   await page.getByTestId('reject-reason').fill(`Did not come (${TAG})`)
   await expect(page.getByTestId('reject-tell')).toBeChecked()
   await page.getByTestId('reject-save').click()

@@ -33,7 +33,7 @@ from app.services import recruit_texts
 from app.services.recruit_texts import t
 
 CLOSED = ("selected", "rejected", "withdrawn")
-LEAD = timedelta(hours=1)                 # a candidate books at least this long ahead
+LEAD = timedelta(hours=1)                 # the default notice; §70: Hiring Settings (recruit_panel.notice)
 MAX_CANDIDATE_MOVES = 3
 DAY, TWO_H = timedelta(hours=24), timedelta(hours=2)
 RECOMMENDATIONS = ("strong_yes", "yes", "no", "strong_no")
@@ -498,7 +498,7 @@ def open_slots(db: Session, application: Application, *, now: datetime | None = 
     tz = vacancy_tz(db, app.vacancy)
     mine = scheduled(db, app, n)
     rows = (db.query(InterviewSlot).filter(InterviewSlot.vacancy_id == app.vacancy_id, InterviewSlot.round_no == n,
-                                           InterviewSlot.starts_at > now + LEAD,
+                                           InterviewSlot.starts_at > now + _notice(db),
                                            InterviewSlot.booked < InterviewSlot.capacity)
             .execution_options(skip_scope=True).order_by(InterviewSlot.starts_at).limit(200).all())
     lang = lang or app.applicant.language
@@ -541,12 +541,8 @@ def _days(first: date, last: date):
 
 
 def _off_day(db: Session, v: Vacancy, day: date) -> bool:
-    from app.models.org import LegalEntity
     from app.services import attendance_status
-    ent = db.query(LegalEntity).filter(LegalEntity.id == v.entity_id).execution_options(skip_scope=True).first()
-    if ent is not None and day.weekday() in [int(x) for x in ent.weekend_days or []]:
-        return True
-    return attendance_status.is_holiday(db, day, v.location_id)
+    return attendance_status.is_off_day(db, day, v.entity_id, v.location_id)
 
 
 def _check_people(db: Session, ids: list[int]) -> list[Employee]:
@@ -797,7 +793,7 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
     slot = db.query(InterviewSlot).filter(InterviewSlot.id == slot_id).execution_options(skip_scope=True).first()
     if slot is None or slot.vacancy_id != app.vacancy_id:
         raise field_error("slot_id", t(lang, "slot_gone"), 404)
-    if slot.starts_at <= now + (LEAD if by != "hr" else timedelta()):
+    if slot.starts_at <= now + (_notice(db) if by != "hr" else timedelta()):
         raise field_error("slot_id", t(lang, "slot_gone"), 409)
     if by != "hr" and slot.round_no != next_round(db, app):
         raise field_error("slot_id", t(lang, "slot_gone"), 409)
@@ -816,13 +812,17 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
         raise
     if not _take(db, slot.id):
         raise field_error("slot_id", t(lang, "slot_full"), 409)
+    old_panel = list(iv.interviewer_ids or []) if iv is not None else None
     if iv is not None:
         _free(db, iv.slot_id)
         iv.reschedules = (iv.reschedules or 0) + 1
+        iv.confirmed_at = None
         key = "interview_moved"
     else:
+        from app.services import recruit_panel
         iv = Interview(application_id=app.id, entity_id=app.entity_id, round_no=slot.round_no, round_name=r["name"],
-                       kind=r["kind"], created_by=hr_id)
+                       kind=r["kind"], created_by=hr_id,
+                       reception_ids=recruit_panel.default_reception(db, app.vacancy.location_id))
         db.add(iv)
         key = "interview_booked"
     iv.slot_id, iv.starts_at, iv.minutes, iv.mode, iv.place = slot.id, slot.starts_at, slot.minutes, slot.mode, slot.place
@@ -834,7 +834,23 @@ def book(db: Session, application: Application, slot_id: int, by: str = "candida
     _after_booking(db, app, iv, key, hr_id)
     if send:
         notify(db, iv, key)
+    _after_panel(db, iv, old_panel, send, hr_id)
     return iv
+
+
+def _notice(db: Session) -> timedelta:
+    from app.services import recruit_panel
+    return recruit_panel.notice(db)
+
+
+def _after_panel(db: Session, iv: Interview, old_panel: list[int] | None, send: bool, hr_id: int | None) -> None:
+    """§70: the panel and reception hear of a new time; the candidate is asked to confirm and to fill the form."""
+    from app.services import recruit_panel
+    if old_panel is not None:
+        recruit_panel.on_panel_change(db, iv, old_panel, hr_id)
+    recruit_panel.send_pack(db, iv)
+    if send:
+        recruit_panel.ask_candidate(db, iv)
 
 
 def _after_booking(db: Session, app: Application, iv: Interview, key: str, hr_id: int | None) -> None:
@@ -849,7 +865,8 @@ def _after_booking(db: Session, app: Application, iv: Interview, key: str, hr_id
 
 def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetime, minutes: int | None = None,
              mode: str | None = None, place: str | None = None, interviewer_ids: list[int] | None = None,
-             hr_id: int | None = None, now: datetime | None = None, send: bool = True) -> Interview:
+             hr_id: int | None = None, now: datetime | None = None, send: bool = True,
+             reception_ids: list[int] | None = None) -> Interview:
     """HR puts an interview at a time of their choosing (no slot)."""
     _closed_check(app)
     now = now or utcnow()
@@ -865,19 +882,23 @@ def schedule(db: Session, app: Application, *, round_no: int, starts_at: datetim
                    place=place, interviewer_ids=sorted({int(i) for i in ids}), booked_by="hr", created_by=hr_id)
     if iv.mode not in MODES:
         raise field_error("mode", ", ".join(MODES))
+    from app.services import recruit_panel
+    recruit_panel.set_reception(db, iv, recruit_panel.default_reception(db, app.vacancy.location_id)
+                                if reception_ids is None else reception_ids)
     _skip_past_reminders(iv, now)
     db.add(iv)
     db.flush()
     _after_booking(db, app, iv, "interview_booked", hr_id)
     if send:
         notify(db, iv, "interview_booked")
+    _after_panel(db, iv, None, send, hr_id)
     return iv
 
 
 def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None, slot_id: int | None = None,
                minutes: int | None = None, mode: str | None = None, place: str | None = None,
                interviewer_ids: list[int] | None = None, hr_id: int | None = None, now: datetime | None = None,
-               send: bool = True) -> Interview:
+               send: bool = True, reception_ids: list[int] | None = None) -> Interview:
     """A new time (counted as a reschedule) and / or other details."""
     if iv.status != "scheduled":
         raise HTTPException(409, f"This interview is {iv.status}")
@@ -886,7 +907,12 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
         slot = db.query(InterviewSlot).filter(InterviewSlot.id == slot_id).execution_options(skip_scope=True).first()
         if slot is not None and slot.round_no != iv.round_no:
             raise field_error("slot_id", "That time is for another round")
-        return book(db, iv.application, slot_id, by="hr", hr_id=hr_id, now=now, send=send)
+        iv = book(db, iv.application, slot_id, by="hr", hr_id=hr_id, now=now, send=send)
+        if reception_ids is not None:                                   # §70: reception on an open time too
+            from app.services import recruit_panel
+            recruit_panel.set_reception(db, iv, reception_ids)
+            db.commit()
+        return iv
     moved = False
     new_at = starts_at if starts_at is not None and starts_at != iv.starts_at else None
     if new_at is not None:
@@ -895,10 +921,12 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
         check_clash(db, interviewer_ids if interviewer_ids is not None else iv.interviewer_ids, new_at or iv.starts_at,
                     minutes or iv.minutes, tz=vacancy_tz(db, iv.application.vacancy), except_id=iv.id,
                     slot_id=None if new_at is not None else iv.slot_id)
+    old_panel = list(iv.interviewer_ids or [])
     if new_at is not None:
         _free(db, iv.slot_id)
         iv.slot_id, iv.starts_at, moved = None, starts_at, True
         iv.reschedules = (iv.reschedules or 0) + 1
+        iv.confirmed_at = None
         _skip_past_reminders(iv, now)
     if minutes:
         iv.minutes = minutes
@@ -911,12 +939,20 @@ def reschedule(db: Session, iv: Interview, *, starts_at: datetime | None = None,
     if interviewer_ids is not None:
         _check_people(db, interviewer_ids)
         iv.interviewer_ids = sorted({int(i) for i in interviewer_ids})
+    from app.services import recruit_panel
+    if reception_ids is not None:
+        recruit_panel.set_reception(db, iv, reception_ids)
     from app.services.audit_service import log_action
     log_action(db, "interview_changed", performed_by=hr_id, resource_type="interview", resource_id=iv.id,
                details={"moved": moved, "at": iso(iv.starts_at)})
     db.commit()
     if moved and send:
         notify(db, iv, "interview_moved")
+    recruit_panel.on_panel_change(db, iv, old_panel, hr_id)          # §70: signatures and the pack follow the panel
+    if moved:
+        recruit_panel.send_pack(db, iv)
+        if send:
+            recruit_panel.ask_candidate(db, iv)
     return iv
 
 
@@ -934,6 +970,8 @@ def cancel(db: Session, iv: Interview, *, by: str = "hr", hr_id: int | None = No
     db.commit()
     if send:
         notify(db, iv, "interview_cancelled")
+    from app.services import recruit_panel
+    recruit_panel.on_cancel(db, iv)                                  # §70: the panel and reception
     return iv
 
 
@@ -1034,7 +1072,11 @@ def close_drives(db: Session, now: datetime | None = None) -> dict:
 
 
 def run(db: Session, now: datetime | None = None) -> dict:
-    return {"reminders": send_reminders(db, now), **close_drives(db, now)}
+    from app.services import recruit_channels, recruit_regret
+    out = {"reminders": send_reminders(db, now), **close_drives(db, now)}
+    out.update(recruit_channels.close_due_posts(db))                # §70: posts past their run or closing date
+    out["regrets"] = recruit_regret.send_due(db)                     # §70: queued regret letters
+    return out
 
 
 # ─────────────────────────────────────────────── scorecards
@@ -1057,7 +1099,10 @@ def card_view(sc: Scorecard | None, names: dict | None = None) -> dict | None:
 
 def may_read_cards(user: Employee, iv: Interview) -> bool:
     """HR and the job's hiring manager read the submitted scorecards (read-only for the manager)."""
-    return is_hr(user) or iv.application.vacancy.hiring_manager_id == user.id
+    from sqlalchemy.orm import object_session
+
+    from app.services.recruit_applicants import is_acting_manager
+    return is_hr(user) or is_acting_manager(object_session(iv), user, iv.application.vacancy)
 
 
 def visible_cards(db: Session, iv: Interview, user: Employee) -> list[dict]:
@@ -1140,7 +1185,9 @@ def panel(db: Session, app: Application) -> dict:
             if c.lower() not in {x.lower() for x in criteria}:
                 criteria.append(c)
         have = {s.interviewer_id for s in cards if s.submitted_at}
-        if i.status == "done":
+        from app.services import recruit_panel
+        rounds[-1]["sheet"] = recruit_panel.sheet_summary(db, i)            # §70: the joint rating sheet
+        if i.status == "done" and rounds[-1]["sheet"] is None:
             missing += [{"interview_id": i.id, "interviewer_id": x, "interviewer": names.get(x)}
                         for x in i.interviewer_ids or [] if x not in have]
         for s in cards:
@@ -1164,6 +1211,7 @@ def panel(db: Session, app: Application) -> dict:
                        "average": round(sum(row.values()) / len(row), 2) if row else None})
     a, v = app.applicant, app.vacancy
     return {"application": {"id": app.id, "stage": app.stage, "score": app.score, "candidate_id": app.candidate_id,
+                            "reserve_rank": app.reserve_rank, "has_phone": bool(app.applicant.phone),
                             "applicant": {"id": a.id, "name": a.name},
                             "vacancy": {"id": v.id, "code": v.code, "title": v.title}},
             "rounds": rounds, "columns": columns, "matrix": matrix,
@@ -1431,10 +1479,8 @@ def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
     rc.move(db, app, "selected", by=user.id)
     a.last_activity_at = datetime.utcnow()
     filled = False
-    taken = db.query(func.count(Application.id)).filter(Application.vacancy_id == v.id,
-                                                        Application.candidate_id.isnot(None)) \
-        .execution_options(skip_scope=True).scalar()
-    if taken >= (v.openings or 1) and v.status in ("draft", "open", "paused"):
+    db.flush()
+    if openings_taken(db, v) >= (v.openings or 1) and v.status in ("draft", "open", "paused"):   # §70: not the dropped
         v.status, filled = "filled", True
         if v.requisition is not None and v.requisition.status == "approved":
             v.requisition.status = "filled"
@@ -1456,7 +1502,26 @@ def select(db: Session, app: Application, data: dict, user: Employee) -> tuple:
     return c, dup, filled, warning
 
 
-def reject(db: Session, app: Application, *, reason: str, tell: bool, user: Employee) -> Application:
+def reserve(db: Session, app: Application, rank: int | None, user: Employee) -> Application:
+    """§70: the 2nd / 3rd choice for this vacancy, offered the job when the 1st declines (one per rank)."""
+    from app.services.audit_service import log_action
+    if rank not in (None, 2, 3):
+        raise field_error("rank", "2nd or 3rd choice")
+    if app.candidate_id or app.stage in CLOSED:
+        raise HTTPException(409, f"This application is {app.stage}: it can't be a ranked choice")
+    if rank is not None:
+        other = (db.query(Application).filter(Application.vacancy_id == app.vacancy_id, Application.reserve_rank == rank,
+                                              Application.id != app.id).first())
+        if other is not None:
+            raise HTTPException(409, f"{other.applicant.name} is already the {'2nd' if rank == 2 else '3rd'} choice")
+    app.reserve_rank = rank
+    log_action(db, "application_reserved", user.id, {"rank": rank}, resource_type="application", resource_id=app.id)
+    db.commit()
+    return app
+
+
+def reject(db: Session, app: Application, *, reason: str, tell: bool, user: Employee,
+           reason_code: str | None = None) -> Application:
     if app.stage == "rejected":
         raise HTTPException(409, "Already rejected")
     if app.candidate_id:
@@ -1465,14 +1530,11 @@ def reject(db: Session, app: Application, *, reason: str, tell: bool, user: Empl
         if iv.status == "scheduled":
             iv.status = "cancelled"
             _free(db, iv.slot_id)
-    rc.move(db, app, "rejected", by=user.id, reason=reason or None)
+    rc.move(db, app, "rejected", by=user.id, reason=reason or None, reason_code=reason_code)
     a, v = app.applicant, app.vacancy
     rc.set_retention(db, a)
     db.commit()
-    if tell:
-        lang = a.language or "en"
-        rc.tell(db, a, t(lang, "rejected_pool" if a.pool_consent else "rejected", name=(a.name or "").split(" ")[0],
-                         job=job_title(v, lang)), application=app, hr_id=user.id)
-        app.told_at = datetime.utcnow()
-        db.commit()
+    if tell:                                             # §70: the regret letter (once), with the polite text
+        from app.services import recruit_regret
+        recruit_regret.send(db, app, user)
     return app

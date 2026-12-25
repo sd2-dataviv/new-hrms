@@ -168,9 +168,11 @@ test('HR: the applicant shows in the pipeline with parsed fields and the resume;
   // the application's detail and the move
   const row = page.getByTestId('applicant-application').first()
   const detail = page.getByTestId(`application-detail-${s.applicationId}`)
-  if (!(await detail.isVisible())) await row.getByRole('button', { name: /Show the application/ }).click()
+  const toggle = row.getByRole('button', { name: /(Show|Hide) the application/ })     // its state is known at once;
+  await expect(toggle).toBeVisible()                                                     // the detail loads after it
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
   await expect(detail).toBeVisible()
-  await expect(row).toContainText('Shortlisted')                        // a passed screening is shortlisted at once
+  await expect(row).toContainText('HR review')                          // §70: a passed screening is Screened (HR review)
   const told = async () => (await (await admin.get('/api/messaging/log?event=hr_message')).json())
     .filter((m) => String(m.to).endsWith(PHONE.slice(-4))).length
   const move = async (stage, tell) => {

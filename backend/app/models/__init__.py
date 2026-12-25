@@ -30,7 +30,7 @@ from app.models.benefits import (BenefitCard, BenefitChange, BenefitEndorsement,
 from app.models.company_seal import CompanySeal   # Roadmap 28 O
 from app.models.calendar_feed import CalendarFeed   # Roadmap 28 P
 from app.models.benchmark import MarketMap, MarketRate, MarketSource, RegionMap   # Roadmap 28 Q
-from app.models.recruit import (JobTemplate, Requisition, RequisitionComment, Vacancy, Applicant, ApplicantFile, Application, RecruitMessage, MeeraSession, RecruitLink, InterviewSlot, Interview, Scorecard, WalkInDrive, DriveToken, ChannelAccount, ChannelPost, Referral, InboundMail)  # Roadmap 29 B-F
+from app.models.recruit import (JobTemplate, Requisition, RequisitionComment, Vacancy, Applicant, ApplicantFile, Application, RecruitMessage, MeeraSession, RecruitLink, InterviewSlot, Interview, Scorecard, WalkInDrive, DriveToken, ChannelAccount, ChannelPost, Referral, InboundMail, ShortlistRequest, PanelSheet)  # Roadmap 29 B-F, §70
 from app.models.esign import SignEvent, SignLink, SignRequest, SignSigner, SignTemplate   # Roadmap 28 R
 from app.models.survey import Survey, SurveyAnswer, SurveyInvite, SurveyQuestion, SurveyResponse  # Phase 16 A
 from app.models.feed import Award, AwardNomination, FeedComment, FeedPost, FeedReaction, PostRead   # Phase 16 B

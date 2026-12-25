@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import String, cast, func, or_
@@ -31,7 +31,7 @@ MAX_FILE = 10 * 1024 * 1024
 ALLOWED = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
            "doc": "application/msword", "txt": "text/plain", "jpg": "image/jpeg", "jpeg": "image/jpeg",
            "png": "image/png", "webp": "image/webp"}
-FILE_KINDS = ("resume", "certificate", "id", "other")
+FILE_KINDS = ("resume", "certificate", "id", "other", "regret")          # §70: regret, the letter that went
 EDITABLE = ("name", "phone", "email", "language", "city", "experience_years", "current_employer", "current_pay",
             "expected_pay", "notice_days", "skills", "education", "employers", "certifications", "languages",
             "tags", "notes", "source", "source_detail", "agency_id", "referrer_id")
@@ -82,12 +82,24 @@ recruit_texts.add({
 
 # ─────────────────────────────────────────────── access
 
+def acting_manager_ids(db: Session, user: Employee) -> set[int]:
+    """§70: this person, and the managers they stand in for today (approval delegation)."""
+    from app.services import workflow
+    return {user.id, *workflow.delegators_for(db, user)}
+
+
+def is_acting_manager(db: Session, user: Employee, v: Vacancy) -> bool:
+    return v.hiring_manager_id is not None and v.hiring_manager_id in acting_manager_ids(db, user)
+
+
 def manager_vacancy_ids(db: Session, user: Employee) -> list[int]:
-    return [i for (i,) in db.query(Vacancy.id).filter(Vacancy.hiring_manager_id == user.id)]
+    ids = acting_manager_ids(db, user)
+    return [i for (i,) in db.query(Vacancy.id).execution_options(skip_scope=True)
+            .filter(Vacancy.hiring_manager_id.in_(ids))]
 
 
-def ensure_can_see_vacancy(user: Employee, v: Vacancy) -> None:
-    if not is_hr(user) and v.hiring_manager_id != user.id:
+def ensure_can_see_vacancy(db: Session, user: Employee, v: Vacancy) -> None:
+    if not is_hr(user) and not is_acting_manager(db, user, v):
         raise HTTPException(404, "Vacancy not found")
 
 
@@ -133,9 +145,26 @@ def applicant_view(db: Session, a: Applicant, full: bool = True, hr: bool = True
                 "files": [file_view(f) for f in sorted(a.files, key=lambda f: f.id, reverse=True)],
                 "applications": [{"id": app.id, "vacancy_id": v.id, "vacancy_code": v.code, "vacancy_title": v.title,
                                   "stage": app.stage, "score": app.score, "screening": app.screening,
-                                  "hr_reason": app.hr_reason, "applied_at": iso(app.applied_at)}
+                                  "hr_reason": app.hr_reason, "applied_at": iso(app.applied_at), **p4_fields(db, app)}
                                  for app, v in apps]})
     return out
+
+
+def p4_fields(db: Session, app: Application) -> dict:
+    """§70: the pre-screen, the manager's shortlist, the coded reason, the regret letter, the form, the rank."""
+    from app.models.recruit import ShortlistRequest
+    r = (db.query(ShortlistRequest).execution_options(skip_scope=True).filter(ShortlistRequest.application_id == app.id)
+         .order_by(ShortlistRequest.id.desc()).first())
+    names = _names(db, [r.manager_id, r.decided_by]) if r is not None else {}
+    return {"prescreen": app.prescreen, "reason_code": app.reason_code, "regret_sent_at": iso(app.regret_sent_at),
+            "regret_due_at": iso(app.regret_due_at), "form_submitted_at": iso(app.form_submitted_at),
+            "reserve_rank": app.reserve_rank,
+            "shortlist": ({"id": r.id, "manager_name": names.get(r.manager_id), "due_on": r.due_on.isoformat(),
+                           "decision": r.decision, "decided_by_name": names.get(r.decided_by),
+                           "decided_at": iso(r.decided_at), "reason_code": r.reason_code,
+                           "open": r.decision is None and app.stage == "hr_review",
+                           "overdue": r.decision is None and app.stage == "hr_review" and date.today() > r.due_on}
+                          if r is not None else None)}
 
 
 def list_applicants(db: Session, user: Employee, q: str | None = None, stage: str | None = None,
@@ -349,7 +378,7 @@ def application_view(db: Session, app: Application, hr: bool = True) -> dict:
             "candidate_id": app.candidate_id, "outcome_reason": app.outcome_reason, "told_at": iso(app.told_at),
             "applied_at": iso(app.applied_at), "stage_at": iso(app.stage_at), "answers": answers,
             "raw_answers": app.answers or {},
-            "applicant": applicant_view(db, a, full=False),
+            "applicant": applicant_view(db, a, full=False), **p4_fields(db, app),
             "vacancy": {"id": v.id, "code": v.code, "title": v.title, "status": v.status, "questions": v.questions or [],
                         "currency": v.currency, "pay_min": v.pay_min, "pay_target": v.pay_target,
                         "pay_max": v.pay_max},
@@ -461,7 +490,7 @@ def _joiner_live(db: Session, candidate_id: int) -> bool:
 
 
 def move_and_tell(db: Session, user: Employee, app: Application, stage: str, reason: str | None = None,
-                  tell: bool = False) -> dict:
+                  tell: bool = False, reason_code: str | None = None) -> dict:
     a = app.applicant
     if a.erased_at:
         raise HTTPException(409, "This applicant's data was deleted")
@@ -475,11 +504,15 @@ def move_and_tell(db: Session, user: Employee, app: Application, stage: str, rea
             if iv.status == "scheduled":
                 iv.status = "cancelled"
                 ri._free(db, iv.slot_id)
-    rc.move(db, app, stage, by=user.id, reason=reason)
+    rc.move(db, app, stage, by=user.id, reason=reason, reason_code=reason_code)
     if stage not in ("rejected", "withdrawn"):
         app.outcome_reason = None if stage in OPEN_STAGES else app.outcome_reason
     told = False
-    if tell and not a.erased_at:
+    if tell and not a.erased_at and stage == "rejected":           # §70: the regret letter (once)
+        from app.services import recruit_regret
+        db.flush()
+        told = recruit_regret.send(db, app, user) in ("sent", "already")
+    elif tell and not a.erased_at:
         text = tell_text(db, app, stage)
         if text:
             rc.tell(db, a, text, application=app, hr_id=user.id, author="hr")

@@ -95,9 +95,11 @@
     },
     "/my-interviews": {
       "what": "Interviews you take as an interviewer, with the scorecard to fill after each.",
-      "words": ["interview", "interviewer", "scorecard", "interview feedback", "candidate rating", "interview schedule"],
+      "words": ["interview", "interviewer", "scorecard", "interview feedback", "candidate rating", "interview schedule", "rating sheet", "panel", "candidate pack"],
       "tasks": [
-        {"do": "Fill the scorecard after an interview", "how": "Open My Interviews, press 'Scorecard' on the interview, give your ratings and press 'Submit'."}
+        {"do": "Fill the scorecard after an interview", "how": "Open My Interviews, press 'Scorecard' on the interview, give your ratings and press 'Submit'."},
+        {"do": "Fill and sign the panel's joint rating sheet", "how": "Open My Interviews, open the interview and press 'Open the Rating Sheet'. Rate the 12 traits, press 'Save', then 'Sign'. It is final when every panel member has signed."},
+        {"do": "See the candidate's resume before the interview", "how": "Open My Interviews and open the interview: the Candidate Pack has the resume, answers and the questions to ask."}
       ]
     },
     "/payroll": {
@@ -234,12 +236,12 @@
       ]
     },
     "/hiring": {
-      "what": "Recruitment: vacancies and applicants, requisitions, interviews, walk-in drives, referrals, reports.",
-      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool"],
+      "what": "Recruitment: vacancies, applicants, requisitions, the manager's shortlist, interviews, regret letters, reports.",
+      "words": ["hiring", "recruitment", "vacancy", "job opening", "applicant", "candidate", "resume", "cv", "requisition", "walk-in", "shortlist", "job post", "bharti", "talent pool", "regret letter", "advert approval"],
       "tasks": [
         {"do": "Open a new vacancy", "how": "Open Hiring, go to 'Vacancies' and press 'New Vacancy'. Fill at least 'Site' and 'Designation' and press 'Save'. (HR only)", "needs": "employee.write"},
-        {"do": "Add an applicant to a vacancy", "how": "Open Hiring, open the vacancy, press 'Add Applicant', fill their details and press 'Add'."},
-        {"do": "Ask for a new hire (requisition)", "how": "Open Hiring, go to 'Requisitions', press 'New Requisition', fill it and press 'Save and Send for Approval'."}
+        {"do": "Ask for a new hire (requisition)", "how": "Open Hiring, go to 'Requisitions', press 'New Requisition', fill it (a new position needs its job description) and press 'Save and Send for Approval'."},
+        {"do": "Shortlist applicants as the hiring manager", "how": "HR ticks the screened applicants on the vacancy and presses 'Send to Manager'. The manager opens Hiring, 'To Shortlist' (a stand-in: 'My Hiring Tasks' from the Inbox), and presses 'Shortlist' or 'Not Suitable' with a reason."}
       ]
     },
     "/manpower": {

@@ -47,7 +47,8 @@ def world(db, tmp_path, monkeypatch):
 
     def vac(title, **kw):
         base = dict(code=rc.next_number(db, Vacancy, "V", "code"), entity_id=ent.id, location_id=pune.id,
-                    designation=title, title=title, description=f"{title} for our plant.", status="open")
+                    designation=title, title=title, description=f"{title} for our plant.", status="open",
+                    instant_booking=True)          # §70: these tests book right after screening (the default: Screened)
         base.update(kw)
         v = Vacancy(**base)
         db.add(v)
