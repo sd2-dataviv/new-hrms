@@ -312,7 +312,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             _deny("access_pending", status.HTTP_403_FORBIDDEN, portal_access_error(emp))
         if not emp.is_active and not alumni:
             _deny("account_disabled", status.HTTP_403_FORBIDDEN, "Account is disabled")
-        if settings.hr_only and emp.role != "admin" and not is_agent:
+        if settings.hr_only and emp.role != "admin" and not is_agent and portal_access_error(emp):   # 68: CCTV staff pass
             _deny("portal_hr_only", status.HTTP_403_FORBIDDEN, portal_access_error(emp))
 
     # 1) An existing HR account signs in with its own HR password, and only that.

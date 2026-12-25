@@ -10030,3 +10030,29 @@ Plan and checks: `docs/plans/2026-12-24-phase1-quick-fixes.md`.
   Completed on Learning Admin → People (note required, audited `course_marked_completed`, never one's own course);
   no reminders to the learner while it waits; the learner's text is in 10 languages; the editor shows a hint.
 - Tests: `backend/tests/test_phase1_66.py` (14), `frontend/e2e/learning_link_66.spec.js` (2).
+
+## 68. §66 phase 2: CCTV Alerts for cash and vault areas, HRMS side: as built (2026-12-24)
+
+Plan, decisions and checks: `docs/plans/2026-12-24-p0-cctv-security-monitoring.md`; ADRs `docs/adr/0001`, `0002`;
+vendor contract `docs/integrations/cctv-event-api.md`; client checklist `docs/plans/2026-12-24-p0-discovery-checklist.md`.
+- **Module `cctv` ("CCTV Alerts"), opt-in:** off for every company, 5185 included, until the root switches it on
+  (`rules.modules_on`); `modules_off` does not apply to opt-in modules.
+- **Detection stays outside:** a vendor's detector posts signed events (`/api/cctv/events`, HMAC of time + body,
+  idempotent by event id) and camera heartbeats; the HRMS keeps up to 3 encrypted snapshots with their hash and a
+  link to the clip in the client's VMS. Rules per zone (confidence, hours, approved model versions, dedupe, rate
+  limit) decide alert or not, with the reason kept.
+- **People:** HR sets zones, cameras, rules, sources and staff on CCTV Setup (`/cctv/setup`, access area `cctv`).
+  Any employee given a CCTV role per site (Operator or Supervisor) works the queue on CCTV Alerts (`/cctv`):
+  acknowledge, assign, escalate, resolve, false alarm, notes; supervisors also reopen, legal hold and export.
+  CCTV staff can sign in when `PORTAL_MODE=hr_only` and reach only the CCTV screens.
+- **Evidence custody:** each view is hash-checked, watermarked with the viewer's name and logged; a changed or
+  missing file is refused (`evidence_changed`) and audited; export is a zip with a manifest of original hashes.
+  Retention per zone purges pictures (hash kept), never on hold or open alerts.
+- **Jobs and dashboard:** escalation after 5 minutes without acknowledgement, camera offline after 10 minutes
+  (outage rows, uptime), counts by type and zone, median times to acknowledge and close, false-alarm share.
+- **Simulator:** `POST /stub/cctv/emit` on the face stub sends a signed event with a drawn picture.
+- Tests: `backend/tests/test_cctv_68.py` (17), `frontend/e2e/cctv_68.spec.js` (4). Full unit suite: no new
+  failures against `main`. axe clean on 15 CCTV screens (phone, desktop, Arabic).
+- 5205, fresh stack: Playwright 884 + 35 passed, 10 failed; integration 506 passed, 11 failed. The same tests fail
+  on `main` on a fresh stack (they need the 5195 baseline's data), so none come from this phase.
+- Next: the 5195 deploy (5195 is not on this machine); detection model after the client's discovery answers.

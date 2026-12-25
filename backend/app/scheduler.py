@@ -142,6 +142,20 @@ def _payroll_auto_job():
         db.close()
 
 
+def _cctv_job():
+    """Every minute: CCTV alerts nobody acknowledged, cameras gone silent (roadmap 68)."""
+    from app.core.database import SessionLocal
+    from app.models.cctv import CctvSource
+    from app.services import cctv_alerts
+
+    db = SessionLocal()
+    try:
+        if db.query(CctvSource.id).first() is not None:
+            cctv_alerts.run_minutely(db)
+    finally:
+        db.close()
+
+
 def _devices_job():
     """Every minute: cameras and machines online / offline (Phase 7 A)."""
     from app.core.database import SessionLocal
@@ -845,6 +859,7 @@ def _add_jobs() -> None:
     _add(_approval_sla_job, "approval_sla", trigger="interval", minutes=30,
          max_instances=1, coalesce=True)                                                                # Phase 10 C
     _add(_devices_job, "device_health", trigger="interval", minutes=1, max_instances=1, coalesce=True)
+    _add(_cctv_job, "cctv_minutely", trigger="interval", minutes=1, max_instances=1, coalesce=True)    # 68
     if settings.MODEL_LINK_ENABLED:
         _add(_model_link_job, "model_link", trigger="interval", seconds=15, max_instances=1,
              coalesce=True)                                                                            # 2026-11-24

@@ -183,6 +183,8 @@ app.include_router(recruit_channels.public, prefix="/api")
 app.include_router(recruit_reports.router, prefix="/api")
 from app.routers import gate as gate_router  # noqa: E402  Roadmap 33
 app.include_router(gate_router.router, prefix="/api")
+from app.routers import cctv as cctv_router  # noqa: E402  Roadmap 68
+app.include_router(cctv_router.router, prefix="/api")
 from app.routers import manpower as manpower_router  # noqa: E402  34 B
 app.include_router(manpower_router.router, prefix="/api")
 from app.routers import letters as letters_router  # noqa: E402  48 A5

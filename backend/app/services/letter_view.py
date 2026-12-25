@@ -124,6 +124,10 @@ def draw_text(d, xy, text: str, size: int, fill) -> None:
         x += f.getlength(part)
 
 
+def text_width(text: str, size: int) -> float:
+    return sum(_font(size, sc).getlength(part) for part, sc in _runs(text))
+
+
 def watermark(img: Image.Image, mark: str) -> Image.Image:
     """`mark` repeated diagonally across the page (light) and once along the bottom (clear)."""
     base = img.convert("RGBA")
@@ -140,8 +144,11 @@ def watermark(img: Image.Image, mark: str) -> Image.Image:
     out = Image.alpha_composite(base, layer)
     d2 = ImageDraw.Draw(out)
     fs = max(14, w // 60)
+    line = f"Confidential: for {mark}. Not for sharing."
+    while fs > 9 and text_width(line, fs) > w - 24:   # 68: the whole line on a narrow picture
+        fs -= 1
     d2.rectangle((0, h - fs * 2 - 8, w, h), fill=(255, 255, 255, 230))
-    draw_text(d2, (12, h - fs * 2), f"Confidential: for {mark}. Not for sharing.", fs, (150, 20, 20, 255))
+    draw_text(d2, (12, h - fs * 2), line, fs, (150, 20, 20, 255))
     return out.convert("RGB")
 
 

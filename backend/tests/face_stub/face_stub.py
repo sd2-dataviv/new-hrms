@@ -573,3 +573,52 @@ def rzp_balances(request: Request):
 @app.get("/mock/razorpayx/sent")
 def rzp_sent():
     return list(_rzp["payouts"].values())
+
+
+# ── Roadmap 68: a CCTV detection source, for demos and the browser specs ──
+import hashlib as _hl  # noqa: E402
+import hmac as _hmac  # noqa: E402
+import io as _io  # noqa: E402
+import json as _json  # noqa: E402
+import time as _time  # noqa: E402
+
+import httpx as _httpx  # noqa: E402
+
+
+class CctvEmitIn(BaseModel):
+    source_id: int
+    secret: str
+    camera: str
+    type: str = "cash_unattended"
+    confidence: float = 0.92
+    backend: str = "http://backend:8020"
+    clip_url: str | None = None
+
+
+def _cctv_jpeg(text: str) -> bytes:
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (480, 270), (40, 44, 52))
+    d = ImageDraw.Draw(im)
+    d.rectangle([150, 90, 330, 200], outline=(250, 200, 60), width=4)
+    d.text((20, 20), text, fill=(255, 255, 255))
+    buf = _io.BytesIO()
+    im.save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+@app.post("/stub/cctv/emit")
+def cctv_emit(body: CctvEmitIn):
+    """One signed event to the HRMS, as a detection source sends it (X-Cctv-Source, X-Timestamp, X-Signature)."""
+    now = _dt.now(_tz.utc).replace(microsecond=0)
+    event = {"v": 1, "event_id": f"stub-{_uuid.uuid4().hex}", "camera": body.camera, "type": body.type,
+             "confidence": body.confidence, "occurred_at": now.isoformat(), "model": {"name": "stub", "version": "1.0"},
+             "snapshots": [_b64.b64encode(_cctv_jpeg(f"{body.camera} {now:%H:%M:%S} UTC")).decode()],
+             "clip_url": body.clip_url}
+    raw = _json.dumps(event).encode()
+    ts = str(int(_time.time()))
+    sig = "sha256=" + _hmac.new(body.secret.encode(), f"{ts}.".encode() + raw, _hl.sha256).hexdigest()
+    r = _httpx.post(f"{body.backend.rstrip('/')}/api/cctv/events", content=raw, timeout=20,
+                    headers={"Content-Type": "application/json", "X-Cctv-Source": str(body.source_id),
+                             "X-Timestamp": ts, "X-Signature": sig})
+    is_json = r.headers.get("content-type", "").startswith(("application/json", "application/problem+json"))
+    return {"status": r.status_code, "answer": r.json() if is_json else r.text}

@@ -23,6 +23,9 @@ _TEAM_OR_SELF = MANAGER_PERMISSIONS                    # 28 K: a manager's and e
 AGENT_ONLY_PATHS = frozenset({"/api/attendance/log"})
 
 HR_ONLY_DETAIL = "This portal is for the HR team. Ask an HR Head if you need access."
+# 68: in HR-only mode, CCTV staff (a CCTV role at a site, the module on) reach these and nothing else
+CCTV_ONLY_PATHS = ("/api/cctv/", "/api/auth/", "/api/security/me", "/api/security/mfa/", "/api/security/sessions",
+                   "/api/notifications/me", "/api/push/", "/api/plan")
 # Phase 8 A: with a temporary password, only these work until it is changed
 PASSWORD_CHANGE_PATHS = frozenset({"/api/auth/me", "/api/auth/change-password", "/api/auth/logout",
                                    "/api/auth/refresh"})
@@ -51,8 +54,25 @@ def portal_access_error(employee: Employee) -> str | None:
     if employee.access_requested_at is not None and not employee.is_active:
         return "Your access request is waiting for approval by an HR Head."
     if settings.hr_only and employee.role != "admin":
-        return HR_ONLY_DETAIL
+        db = object_session(employee)
+        if db is None or not is_cctv_staff(db, employee):
+            return HR_ONLY_DETAIL
     return None
+
+
+def cctv_levels(db: Session, employee: Employee) -> dict[int, str]:
+    """68: {site id: operator / supervisor} where this person has a CCTV role, with the module on for them."""
+    from app.models.cctv import CctvStaff
+    rows = (db.query(CctvStaff.location_id, CctvStaff.level).execution_options(skip_scope=True)
+            .filter(CctvStaff.employee_id == employee.id).all())
+    if not rows:
+        return {}
+    from app.services import company_kind
+    return {} if "cctv" in company_kind.off_for(db, employee) else dict(rows)
+
+
+def is_cctv_staff(db: Session, employee: Employee) -> bool:
+    return bool(cctv_levels(db, employee))
 
 
 def another_hr(db: Session, actor: Employee) -> bool:
@@ -150,7 +170,9 @@ def get_current_user(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ALUMNI_DETAIL)
     # HR-only portal: enforced here, on every request, not just at sign-in —
     # so a session minted before the switch, or an agent token, can't browse.
-    if settings.hr_only and employee.role != "admin" and request.url.path not in AGENT_ONLY_PATHS:
+    if settings.hr_only and employee.role != "admin" and request.url.path not in AGENT_ONLY_PATHS \
+            and not (request.url.path.startswith(CCTV_ONLY_PATHS) and not request.url.path.startswith("/api/cctv/setup")
+                     and is_cctv_staff(db, employee)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=HR_ONLY_DETAIL)
     # Phase 8 A: a temporary password (bulk import) must be changed before anything else
     if employee.must_change_password and request.url.path not in PASSWORD_CHANGE_PATHS:
@@ -401,9 +423,16 @@ def require_permission(permission: str):
     return _check
 
 
-def current_permissions(current_user: Employee = Depends(get_current_user)) -> list[str]:
+def current_permissions(current_user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)) -> list[str]:
     # Phase 17 C: narrowed by the HR sub-role, with a marker "hr.full" / "hr.assistant" / ...
-    return sorted(permissions_for_user(current_user))
+    perms = set(permissions_for_user(current_user))
+    levels = cctv_levels(db, current_user)                  # 68: CCTV staff at a site
+    if levels:
+        perms.add("cctv.desk")
+        if "supervisor" in levels.values():
+            perms.add("cctv.supervise")
+    return sorted(perms)
 
 
 def is_manager_of(manager: Employee, employee_id: int, db: Session, stand_in: bool = True) -> bool:

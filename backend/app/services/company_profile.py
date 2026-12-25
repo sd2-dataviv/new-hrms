@@ -24,7 +24,7 @@ SIZES = ("xs", "s", "m", "l")
 WORKFORCE = ("permanent", "contract", "interns", "daily", "field", "remote")
 ATTENDANCE = ("cctv", "biometric", "mobile", "kiosk", "web")
 PEOPLE = ("hiring", "journeys", "probation", "learning", "surveys", "helpdesk", "assets", "gate", "esign", "cases",
-          "feed", "benefits")
+          "feed", "benefits", "cctv")
 SIGNIN = ("password", "otp", "sso")
 
 
@@ -65,7 +65,8 @@ QUESTIONS = [
         ("surveys", "Surveys", ""), ("helpdesk", "Helpdesk", "Questions to HR"), ("assets", "Assets", ""),
         ("gate", "Gate and Visitors", ""), ("esign", "Agreements and E-sign", ""),
         ("cases", "Employee Relations", "Disciplinary cases"), ("feed", "Company Feed", ""),
-        ("benefits", "Benefits", "Insurance and other plans")]),
+        ("benefits", "Benefits", "Insurance and other plans"),
+        ("cctv", "CCTV Alerts", "AI alerts for cash and vault areas, for security staff")]),
     _q("performance", "Performance", "", "one",
        [("none", "Not Now", ""), ("review", "Yearly Review", ""), ("okr", "Goals, OKRs and 1:1s", "")]),
     _q("approvals", "Approvals", "Who approves leave and requests.", "one",
@@ -84,7 +85,7 @@ _ONE = {q["key"]: {o["value"] for o in q["options"]} for q in QUESTIONS if q["ty
 
 _BASE = {"kind": "all", "size": "m", "sites": "many", "states": [], "workforce": ["permanent"],
          "attendance": ["mobile", "web"], "shifts": "fixed", "overtime": True, "pay": "fixed", "expenses": True,
-         "people": list(PEOPLE), "performance": "review", "approvals": "one", "languages": list(LANGS),
+         "people": [x for x in PEOPLE if x not in company_kind.OPT_IN], "performance": "review", "approvals": "one", "languages": list(LANGS),
          "language": "en", "signin": ["password", "otp"], "ai": "everyone"}
 
 PRESETS = {
@@ -206,6 +207,12 @@ def final_off(profile: dict, country: str, on=(), off=()) -> list[str]:
     return company_kind.ordered(out)
 
 
+def opt_in_on(profile: dict, on=(), off=()) -> list[str]:
+    """68: the opt-in modules (company_kind.OPT_IN) this profile or the root's own `on` switches on."""
+    chosen = set((profile or {}).get("people") or ()) | set(on or ())
+    return [m for m in company_kind.OPT_IN if m in chosen and m not in set(off or ())]
+
+
 def view(e) -> dict:
     rules = (e.rules or {}) if e is not None else {}
     prof = rules.get("profile")
@@ -229,7 +236,7 @@ def apply(e, profile: dict, on=(), off=()) -> dict:
     if p.get("pay") in PAY_MODE and p["pay"] != old_pay:     # a new pay answer sets the salary mode once
         rules["pay_mode"] = PAY_MODE[p["pay"]]
     rules.update(profile=p, kind=_kind(p), modules_off=final_off(p, e.country, on_, off_), profile_on=on_,
-                 profile_off=off_, setup_done=datetime.utcnow().replace(microsecond=0).isoformat())
+                 modules_on=opt_in_on(p, on_, off_), profile_off=off_, setup_done=datetime.utcnow().replace(microsecond=0).isoformat())
     e.rules = rules
     company_kind.forget()
     return {"before": before, "after": view(e)}
@@ -248,7 +255,9 @@ def _perms(role: str) -> set[str]:
 
 def preview(profile: dict, country: str, on=(), off=()) -> dict:
     from app.services import app_map
-    modules_off = final_off(profile, country, on, off)
+    chosen = opt_in_on(profile, on, off)
+    modules_off = company_kind.ordered(set(final_off(profile, country, on, off))
+                                       | {m for m in company_kind.OPT_IN if m not in chosen})
     plan = {"cloud": False, "company_off": modules_off}
     names = {p["path"]: p["label"] for p in app_map._data()["menu"]["pages"]}
     groups = {**dict(app_map._data()["menu"]["groups"]["me"]), **dict(app_map._data()["menu"]["groups"]["manage"])}

@@ -187,6 +187,10 @@ def _scope_queries(state):
     from app.models.gate import MaterialPass, Visitor     # 33: by site
     options += [with_loader_criteria(m, lambda cls: cls.location_id.in_(locs), include_aliases=True)
                 for m in (Visitor, MaterialPass)]
+    from app.models import cctv as V                      # 68: CCTV setup and alerts by site, sources by company
+    options += [with_loader_criteria(m, lambda cls: cls.location_id.in_(locs), include_aliases=True)
+                for m in (V.CctvZone, V.CctvCamera, V.CctvCameraOutage, V.CctvRule, V.CctvAlert, V.CctvEvent)]
+    options.append(with_loader_criteria(V.CctvSource, lambda cls: cls.entity_id.in_(ents), include_aliases=True))
     from app.models.asset import Asset                    # sweep: assets by site (no site: the default site's)
     if scope.default_in:
         options.append(with_loader_criteria(Asset, lambda cls: or_(cls.location_id.in_(locs), cls.location_id.is_(None)),

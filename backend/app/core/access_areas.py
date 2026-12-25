@@ -67,6 +67,8 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
                  "evidence pack, sign-in security",
                  ("/api/audit", "/api/security-controls", "/api/access-reviews", "/api/evidence-pack",
                   "/api/security", "/api/hr-access-roles")),
+    "cctv": ("CCTV Alerts setup", "Zones, cameras, rules, detection sources and CCTV staff (68); the alerts "
+             "themselves are for CCTV staff only", ("/api/cctv/setup",)),
 }
 
 SWITCHES: dict[str, str] = {
@@ -142,7 +144,7 @@ TEMPLATES: dict[str, dict] = {
                             "privacy": "view"},
                   "switches": {"download": True, "sens_personal": True}},
     "payroll": {"areas": {**{k: "change" for k in _ALL if k not in ("performance", "helpdesk", "privacy",
-                                                                    "relations")},
+                                                                    "relations", "cctv")},
                           "privacy": "view"},
                 "switches": {"approve": True, "download": True, **{k: True for k in _SENS}}},
     "auditor": {"areas": {k: "view" for k in _ALL if k != "relations"},

@@ -369,6 +369,14 @@
       "what": "The security desk: check gate passes and sign visitors and material in and out.",
       "words": ["gate desk", "security desk", "security guard", "visitor entry", "visitor register", "gate register"]
     },
+    "/cctv": {
+      "what": "CCTV staff's alerts for cash and vault areas: acknowledge, review the pictures, escalate, resolve or mark a false alarm.",
+      "words": ["cctv alerts", "camera alerts", "cash handling alert", "vault alert", "surveillance", "security alerts", "false alarm"]
+    },
+    "/cctv/setup": {
+      "what": "HR's CCTV setup: zones (cash counters, vaults), cameras, detection sources, rules and who is CCTV staff at each site.",
+      "words": ["cctv setup", "camera zones", "detection rules", "cctv staff", "security operator", "vault camera"]
+    },
     "/helpdesk": {
       "what": "Tickets staff raised: the queue to answer; HR sets articles, categories and the committee.",
       "words": ["helpdesk", "ticket queue", "ticket", "support queue", "answer ticket", "grievance committee", "sla", "help articles", "ticket categories"],
