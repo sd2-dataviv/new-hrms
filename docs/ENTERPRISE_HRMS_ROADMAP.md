@@ -10120,6 +10120,32 @@ Requirement: `docs/requirements/recruitment-manager-and-panel.md`. Migration `a7
   (closing a job, Send Regret Letters) go from the 10-minute job.
 - Tests: `backend/tests/test_recruit_p4_manager.py`, `backend/tests/test_recruit_p4_panel.py`,
   `frontend/e2e/hiring_p4.spec.js`.
+## 71. §66 phase 5: onboarding hand-offs: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p5-onboarding-handoffs.md`; requirement
+`docs/requirements/onboarding-handoffs.md`. Migration `b8d0f2a4c6e8_onboarding_handoffs_p5` (after §70's `a7c2e4f6b8d1`
+since the merge into main; tables `payroll_checks`, `joiner_documents`, `task_links`; `restricted` on candidate files,
+ID documents and sign requests).
+- **Payroll checks new hires (ONB-06):** off until a company is listed under "Check New Hires For" (it needs two pay
+  HR people). Hire, Add Employee and import open a check; pay is computed but held (bank, cash and WPS files,
+  payouts, off-cycle, claims, advances) until another pay HR person approves; whoever verified the bank or IDs, hired
+  or added the person cannot. Return with a reason; Send to Payroll Again (Payroll → New Hires).
+- **Restricted documents (ONB-04):** HR without "See restricted documents" see "Restricted" with no number, file,
+  edit or delete; opening one by its address answers 404 and is audited (`restricted_document_blocked`).
+- **Documents a joiner owes (ONB-02):** an onboarding template's document set (due days from joining, restricted, a
+  form to sign, grades); the join link lists them; an overdue required one stops Ready to Join until sent or waived;
+  reminders every 3 days; after Day 1 they come from My Documents.
+- **Forms the joiner fills in (ONB-03):** Agreements templates Filled by the Signer, signed from the join link and
+  filed in the vault at hire.
+- **Steps by grade, new owners (ONB-05, ONB-08):** the joiner's grade (from the vacancy) decides steps with Only For
+  Grades; owners Facilities, Payroll and Outside vendor (an e-mailed `/task/<token>` link).
+- **HelpDesk ticket for joiners (ONB-07):** an IT ticket opens within the hour; solving it ticks the step; a moved
+  joining day adds a note; a dropped joiner closes it.
+- **Orientation meetings (ONB-09) and the welcome notice:** time, place and host; Attended / Not Attended / Move; in
+  both calendar feeds. Send Welcome Notice goes once (feed and e-mail).
+- Tests: `backend/tests/test_payroll_checks_p5.py`, `test_restricted_docs_p5.py`, `test_joiner_documents_p5.py`,
+  `test_signer_forms_p5.py`, `test_welcome_notice_p5.py`, `test_journey_handoffs_p5.py`; e2e
+  `frontend/e2e/onboarding_handoffs_p5.spec.js`.
 ## 72. §66 phase 6: platform hardening: as built (2026-12-25)
 
 Plan, decisions and checks: `docs/plans/2026-12-25-p6-platform-hardening.md`; requirement
@@ -10197,7 +10223,24 @@ criteria in one phase (owner, 2026-12-25); the Gulf WPS file moved here from pha
   words for paid and failed). Upload marks lines paid with the UTR or failed with the reason, matched on reference,
   employee code or WPS ID plus the amount; unmatched rows are listed masked. Rejected by Bank fails the whole batch and
   its lines can be batched again.
-- **Reconciliation** per currency, with off-cycle and Gulf batches. **Masking:** account numbers and IBANs are masked
-  without the bank field switch; a masked save keeps the old value.
+- **Reconciliation** per currency, with off-cycle and Gulf batches. **Masking:** the company's India account is
+  masked for everyone with an audited Show (§72's rule, kept at the merge); the Gulf paying IBAN without the bank
+  field switch; a masked save keeps the old value.
 - Tests: `backend/tests/test_incentives_p7.py`, `test_payroll_controls_p7.py`, `test_bank_controls_p7.py`,
   `test_gulf_bank_files.py`; e2e `frontend/e2e/incentives_bank_p7.spec.js`, `gulf_bank_files.spec.js`.
+
+### Merge of §70-§73 into main (2026-12-25)
+
+The four branches were merged in order (§70, §71, §72, §73) on `merge/phases-4-7`, conflicts resolved by hand.
+- **One alembic line:** `f3a5c7e9b1d4` → `a7c2e4f6b8d1` (§70) → `b8d0f2a4c6e8` (§71) → `d6f8b0c2e4a7` (§73, built as
+  `c4e6a8b0d2f4`, the id §72 also used) → `c4e6a8b0d2f4` (§72, head). §73 runs first, so §72's sealing also covers
+  the Gulf IBANs that §73's migration moves into `company_bank_accounts`.
+- **Rules across phases:** a restricted document (§71) shows HR who may not open it no number and no Show, and its
+  reveal answers 404 on the record; full HR see its number masked with Show (§72). The company's India account keeps
+  §72's rule (masked for everyone, audited Show). The new-hire hold (§71) covers every payment batch line (month,
+  off-cycle, Gulf WPS) now that §73 makes every salary file from a batch. Dropping a joiner (§70's service) closes
+  their HelpDesk tickets (§71); Offer to the Next Candidate copies the joiner's grade too.
+- **Left for later:** Gulf Bank File Settings shows the paying IBAN in full to HR with the bank switch, without §72's
+  audited Show; the old plain `debit_iban` copy stays in the `gulf_bank_files` setting; Gulf payment-line
+  fingerprints are plain SHA-256 (§72 keyed India's; re-keying them needs `key_check.rehash_accounts` to know Gulf
+  lines).

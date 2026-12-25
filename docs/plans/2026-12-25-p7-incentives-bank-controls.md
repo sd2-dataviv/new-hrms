@@ -423,7 +423,8 @@ None: the work stays inside payroll, payouts and the Gulf files, with their exis
 ## As built (2026-12-25)
 - Routes as planned, except the payslip explanation: `GET /payroll/record/{id}/incentives` (the payroll router's
   existing single-record path), not `/records/`.
-- Migration `c4e6a8b0d2f4` (down `f3a5c7e9b1d4`): incentive tables, `payout_responses`, the new columns; data steps
+- Migration `d6f8b0c2e4a7` (built as `c4e6a8b0d2f4`, renamed at the merge into main because §72 had the same id;
+  since then down `b8d0f2a4c6e8`, and §72's migration follows it): incentive tables, `payout_responses`, the new columns; data steps
   copy the Gulf paying IBAN and layout into `CompanyBankAccount` with the Gulf limits, and make a "Production
   Incentive" plan for each company whose piece rates pay an above-target incentive (code `PRODUCTION`, or
   `PRODUCTION-<company id>`). The production switch is the app

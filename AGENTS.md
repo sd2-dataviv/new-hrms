@@ -223,7 +223,8 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
   - The 8 old salary file downloads (Gulf SIF / bank file, India bank file, off-cycle bank file, released holds file)
     answer 410: pay by Payments → Payment Batches. Check: pay date (past refused), Register Check, the file's SHA-256
     (the same on the second download), Upload Bank Response (paid with UTR, failed with reason, unmatched), Rejected
-    by Bank, reconciliation per currency, account numbers masked without the bank field switch.
+    by Bank, reconciliation per currency; the company's India account masked for everyone with an audited Show
+    (§72's rule, kept at the merge); the Gulf paying IBAN masked without the bank field switch.
   - Known on 5215 only: stored bank files vanish between builds, so an older batch's file answers 409 `file_missing`
     (correct). Make a new batch.
 

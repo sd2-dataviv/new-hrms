@@ -3,15 +3,13 @@ with due dates, the onboarding template's document set, forms the signer fills i
 owners and their task links, HelpDesk tickets for a joiner
 
 Revision ID: b8d0f2a4c6e8
-Revises: f3a5c7e9b1d4
-
-The branch merged later re-points down_revision at the head it lands on (Phase 3 and Phase 4 add migrations too).
+Revises: a7c2e4f6b8d1
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "b8d0f2a4c6e8"
-down_revision = "f3a5c7e9b1d4"            # after Phase 3 (§69)
+down_revision = "a7c2e4f6b8d1"            # after §70 (merge into main)
 branch_labels = None
 depends_on = None
 

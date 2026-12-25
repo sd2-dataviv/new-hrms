@@ -3,7 +3,7 @@ log append-only, webhook dead letters, SAML and SCIM groups, HR scope by departm
 (2026-12-25)
 
 Revision ID: c4e6a8b0d2f4
-Revises: f3a5c7e9b1d4
+Revises: d6f8b0c2e4a7
 """
 import hashlib
 import json
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = 'c4e6a8b0d2f4'
-down_revision: Union[str, None] = 'f3a5c7e9b1d4'
+down_revision: Union[str, None] = 'd6f8b0c2e4a7'   # after §73 (merge into main)
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

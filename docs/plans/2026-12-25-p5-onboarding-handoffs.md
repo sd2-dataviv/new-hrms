@@ -463,7 +463,7 @@ architecture review (claude-framework `architecture-reviewer`, 2026-12-25) appro
   Chrome look and Playwright run with the whole phase (task 11).
 - **Journey work (owner: "start the journey work", 2026-12-25).** With the owner's OK the uncommitted part 1 was
   stashed, the branch fast-forwarded to Phase 3's `ff578a5` and the work restored; one conflict
-  (`backend/app/scheduler.py`: both daily jobs kept). The migration now follows Phase 3's `f3a5c7e9b1d4`.
+  (`backend/app/scheduler.py`: both daily jobs kept). The migration now follows Phase 3's `f3a5c7e9b1d4` (§70's `a7c2e4f6b8d1` since the merge into main).
   - Built as planned: A1 (`fits_step` grew out of Phase 3's `fits_exit`; `refit` = `add_steps` plus skips; the
     joiner's grade from the vacancy, editable on the joiner, copied at hire; a `grade_change` job change refits),
     A2 (Facilities, Payroll, Outside vendor; `task_links` with a sealed token so the due-day reminder resends the
@@ -480,7 +480,7 @@ architecture review (claude-framework `architecture-reviewer`, 2026-12-25) appro
     the employee's meetings in 10 languages), the joiner's Grade, the ticket's For Joiner box, the vendor's page
     `/task/:token` (10 languages, `vendortask.js`) and the join link's Your First Days; the crawler knows the route.
   - Docs: tester notes in `AGENTS.md`, AI app notes, the requirement's status and new client questions. The roadmap
-    section is written at merge (number given then).
+    section is written at merge (§71).
 - **Whole-phase checks (owner: "browser check and Playwright run", 2026-12-25).**
   - Stack: 5205 (`hrms-runs`) with images built from this branch (`hr-backend:p5`, `hr-frontend:p5`), a fresh demo
     company and messaging in test mode; one API worker, at most two stacks running (5215 belonged to another session

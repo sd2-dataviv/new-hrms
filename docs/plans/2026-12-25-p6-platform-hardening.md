@@ -344,7 +344,7 @@ for append-only, PITR freshness, the drill and plain IDs.
 - SAML with python3-saml (a new native dependency).
 
 ## As built (2026-12-25)
-Code on branch `feat/platform-hardening` (from `ff578a5`, Phase 3); migration `c4e6a8b0d2f4` after `f3a5c7e9b1d4`;
+Code on branch `feat/platform-hardening` (from `ff578a5`, Phase 3); migration `c4e6a8b0d2f4` after `f3a5c7e9b1d4` (after §73's `d6f8b0c2e4a7` since the merge into main);
 roadmap §72; ADRs 0005, 0006, 0007 (0003 and 0004 are Phase 4's).
 - **Backend:** `app/db_roles.py` (runtime login: setup, exec, audit protection), `app/services/saml.py`,
   `app/services/scim_groups.py`; sealed columns and keyed hashes (`core/fieldcrypt.py` `lookup_hash`,

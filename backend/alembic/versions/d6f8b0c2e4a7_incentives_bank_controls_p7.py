@@ -2,8 +2,11 @@
 the file made once with its hash, the bank's response, Gulf batches); who computed and sent a payslip
 (2026-12-25)
 
-Revision ID: c4e6a8b0d2f4
-Revises: f3a5c7e9b1d4
+Revision ID: d6f8b0c2e4a7
+Revises: b8d0f2a4c6e8
+
+Built as c4e6a8b0d2f4, renamed at the merge into main (§72 had the same id). It runs before §72's
+migration, whose sealing then also covers the Gulf IBANs moved into company_bank_accounts here.
 """
 import json
 from datetime import date, datetime
@@ -12,8 +15,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = 'c4e6a8b0d2f4'
-down_revision: Union[str, None] = 'f3a5c7e9b1d4'
+revision: str = 'd6f8b0c2e4a7'
+down_revision: Union[str, None] = 'b8d0f2a4c6e8'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
