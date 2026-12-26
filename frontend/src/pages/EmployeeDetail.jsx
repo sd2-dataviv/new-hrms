@@ -20,6 +20,7 @@ import LoadError from '../components/LoadError'
 import ProbationCard from '../components/ProbationCard'
 import PastRatings from '../components/PastRatings'      // Phase 15 B
 import JobHistory from '../components/JobHistory'        // Phase 15 D
+import EmploymentHistory from '../components/EmploymentHistory'   // §74
 import SalaryCard from '../components/SalaryCard'
 import EmployeeSecurityCard from '../components/EmployeeSecurityCard'   // Phase 17 A
 import InternshipCard from '../components/InternshipCard'
@@ -507,6 +508,7 @@ export default function EmployeeDetail() {
       {(isAdmin || user?.role === 'manager') && <ProbationCard employeeId={parseInt(id)} />}
       {(isAdmin || user?.role === 'manager') && <PastRatings employeeId={parseInt(id)} />}
       {(isAdmin || user?.role === 'manager') && <JobHistory employeeId={parseInt(id)} />}
+      {isAdmin && (!can('hr.custom') || can('area.joining.view')) && <EmploymentHistory employeeId={parseInt(id)} canCorrect={!can('hr.auditor') && (!can('hr.custom') || can('area.joining.change'))} />}
       {can('payroll.compute') && <SalaryCard employeeId={parseInt(id)} />}
       {user?.role === 'admin' && <EmployeeSecurityCard employeeId={parseInt(id)} />}
       {can('document.manage') && <AgreementsFor party="employee" id={parseInt(id)} newLabel="Send a Document to Sign" testid="emp-agreements" />}

@@ -235,6 +235,8 @@ def anonymise(db: Session, e: Employee) -> dict:
         counts["files"] += _remove(c.file_path)
         db.delete(c)
         counts["documents"] += 1
+    from app.services import succession                         # §74: their places on succession slates go
+    counts["requests"] += succession.on_anonymised(db, e.id)
     from app.models.org import EmployeeIdDocument
     from app.services import vault
     for d in _q(db, EmployeeIdDocument).filter(EmployeeIdDocument.employee_id == e.id).all():

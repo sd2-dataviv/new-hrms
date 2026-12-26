@@ -212,6 +212,15 @@
         {"do": "Propose a transfer or promotion", "how": "Open Job Changes, press 'Propose a Change', fill it and press 'Send to HR'."}
       ]
     },
+    "/succession": {
+      "what": "Succession plans (restricted): critical roles, their successors and readiness, gaps and talent reviews.",
+      "words": ["succession", "succession planning", "successor", "critical role", "key position", "readiness", "talent review", "9-box", "bench strength", "uttaradhikari"],
+      "tasks": [
+        {"do": "Mark a critical role and name its successors", "how": "Open Succession, press 'Add Role', fill it and press 'Add Role'; on the role press 'Add Successor', choose the person and their readiness. (HR leadership)"},
+        {"do": "Propose a successor for a role I lead", "how": "Open Succession, open the role, press 'Propose Successor', choose the person, their readiness and why, and press 'Send to HR'."},
+        {"do": "Hold a talent review", "how": "Open Succession, tab 'Talent Reviews', press 'New Review'; decide readiness per person (the 9-box is only input) and press 'Close Review'. (HR leadership)"}
+      ]
+    },
     "/exits": {
       "what": "People leaving: resignations, notice, clearance; redundancy, confidential, death cases; absence and retirement alerts.",
       "words": ["exit", "resignation", "resigned", "notice period", "clearance", "last working day", "offboarding", "termination", "relieving", "separation", "redundancy", "retrenchment", "absconding", "abandonment", "retirement", "confidential", "next of kin", "exit meeting"],
@@ -434,6 +443,14 @@
     "/attrition": {
       "what": "Who may leave: each person's attrition risk and the reasons behind it.",
       "words": ["attrition", "attrition risk", "resignation risk", "turnover", "retention", "flight risk"]
+    },
+    "/workforce-reports": {
+      "what": "Staff movement (opening, joiners, transfers, leavers, closing) and headcount on any past date.",
+      "words": ["staff movement", "headcount on a date", "as of date", "joiners and leavers", "manpower movement", "opening closing headcount", "transfers in out"],
+      "tasks": [
+        {"do": "See staff movement for a month", "how": "Open Workforce Reports, choose the period and 'Rows' (Department, Site or Company); press a number to see the people. (HR)"},
+        {"do": "See headcount on a past date", "how": "Open Workforce Reports, tab 'Headcount On a Date', choose the date and 'Group By'; 'People on That Date' lists them. (HR)"}
+      ]
     },
     "/salary-benchmarks": {
       "what": "Pay against the market: by role, market data, pay equity and attrition by pay.",

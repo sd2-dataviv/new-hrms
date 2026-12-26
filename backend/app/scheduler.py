@@ -633,6 +633,17 @@ def _held_files_job():
         print(f"[SCHEDULER] Held files: {r}")
 
 
+def _employment_history_job():
+    """§74: daily, each employee row against the employment history (a write that bypassed the ORM)."""
+    from app.core.database import SessionLocal
+    from app.services import employment_history
+    db = SessionLocal()
+    try:
+        employment_history.reconcile(db)
+    finally:
+        db.close()
+
+
 def _photo_retention_job():
     """Daily: delete face pictures older than the days HR set (and, Phase 10 A,
     idempotency records older than a day)."""
@@ -877,6 +888,10 @@ def _add_jobs() -> None:
         _add(_model_link_job, "model_link", trigger="interval", seconds=15, max_instances=1,
              coalesce=True)                                                                            # 2026-11-24
     _add(_photo_retention_job, "photo_retention", trigger=CronTrigger(hour=3, minute=15, timezone="Asia/Kolkata"))
+    _add(_employment_history_job, "employment_history_check",
+         trigger=CronTrigger(hour=2, minute=30, timezone="Asia/Kolkata"), max_instances=1, coalesce=True)  # §74
+    _add(_employment_history_job, "employment_history_on_start", name="employment_history_check", trigger="date",
+         run_date=datetime.now(timezone.utc) + timedelta(minutes=1))                    # §74: seed.py, scripts
     _add(_ai_traces_job, "ai_traces", trigger=CronTrigger(hour=7, minute=30, timezone="Asia/Kolkata"))  # AI-4
     _add(_advances_job, "travel_advances",
          trigger=CronTrigger(hour=6, minute=30, timezone="Asia/Kolkata"))                              # Phase 14 A

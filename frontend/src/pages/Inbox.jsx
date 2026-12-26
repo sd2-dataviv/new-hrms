@@ -60,6 +60,7 @@ const KIND_TONE = {
   policy: 'bg-yellow-50 text-yellow-800', document: 'bg-stone-100 text-stone-700',
   profile_change: 'bg-blue-50 text-blue-800',
   job_change: 'bg-violet-50 text-violet-700', pay_revision: 'bg-emerald-50 text-emerald-700',
+  successor_proposed: 'bg-brand-50 text-brand-700',   // §74
   review: 'bg-amber-50 text-amber-800', pip: 'bg-red-50 text-red-700',
   survey: 'bg-teal-50 text-teal-800', course: 'bg-sky-50 text-sky-800', feed_report: 'bg-amber-50 text-amber-800', award_nomination: 'bg-yellow-50 text-yellow-800', letter_sign: 'bg-brand-50 text-brand-700',
   okr_checkin: 'bg-brand-50 text-brand-700', feedback_request: 'bg-emerald-50 text-emerald-700', one_on_one: 'bg-sky-50 text-sky-800',
@@ -68,6 +69,7 @@ const KIND_TONE = {
 const KIND_LABEL = {
   leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access Request', journey_task: 'Task',
   probation_review: 'Probation', probation_decision: 'Probation', internship_review: 'Internship', exit: 'Exit', expense: 'Expense', travel: 'Travel', help: 'Helpdesk', policy: 'Policy', document: 'Document', profile_change: 'Profile Change', job_change: 'Job Change', pay_revision: 'Pay Revision', review: 'Review', pip: 'PIP', survey: 'Survey', course: 'Course', feed_report: 'Reported Comment', award_nomination: 'Nominate', letter_sign: 'Letter to Sign', okr_checkin: 'OKR Check-In', feedback_request: 'Feedback Asked', one_on_one: '1:1',
+  successor_proposed: 'Successor',   // §74
   unmatched_faces: 'Faces', payroll_draft: 'Payroll', login_sheet: 'Login Sheets', incident: 'Incident', webhook_failing: 'Webhook',
   access_review: 'Access Review', access_review_hr: 'Access Review', access_review_due: 'Access Review',   // 34 K
   advert: 'Advert', shortlist: 'Shortlist',   // §70: the hiring manager's tasks

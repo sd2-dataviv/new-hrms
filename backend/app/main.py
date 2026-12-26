@@ -216,6 +216,8 @@ from app.routers import team_efficiency as team_efficiency_router  # noqa: E402 
 app.include_router(team_efficiency_router.router, prefix="/api")
 from app.routers import discipline as discipline_router  # noqa: E402  43 B
 app.include_router(discipline_router.router, prefix="/api")
+from app.routers import succession as succession_router  # noqa: E402  §74
+app.include_router(succession_router.router, prefix="/api")
 from app.routers import contract_wages as contract_wages_router  # noqa: E402  36 C
 app.include_router(contract_wages_router.router, prefix="/api")
 from app.routers import contract_registers as contract_registers_router  # noqa: E402  36 D
@@ -238,6 +240,8 @@ app.include_router(notifications.router, prefix="/api")
 app.include_router(team.router,          prefix="/api")
 app.include_router(goals.router,         prefix="/api")
 app.include_router(analytics_org.router, prefix="/api")
+from app.routers import analytics_workforce  # noqa: E402  §74
+app.include_router(analytics_workforce.router, prefix="/api")
 app.include_router(departments.router,   prefix="/api")
 app.include_router(access_requests.router, prefix="/api")
 app.include_router(face.router,           prefix="/api")
@@ -281,6 +285,8 @@ app.include_router(vault.router,          prefix="/api")       # Phase 14 D
 app.include_router(profile.router,        prefix="/api")       # Phase 14 F
 app.include_router(performance.router,    prefix="/api")       # Phase 15 B
 app.include_router(okr.router,            prefix="/api")       # Phase 15 C
+from app.routers import employment_history as _employment_history_router  # noqa: E402  §74
+app.include_router(_employment_history_router.router, prefix="/api")
 app.include_router(job_changes.router,    prefix="/api")       # Phase 15 D
 app.include_router(salary.router,         prefix="/api")       # Roadmap 26 D
 app.include_router(surveys.router,        prefix="/api")       # Phase 16 A
@@ -310,6 +316,9 @@ app.include_router(setup_checklist.router, prefix="/api")
 _cloud_plan.install_limit()
 from app.services import company_limits as _company_limits  # noqa: E402  56 C2
 _company_limits.install()
+from app.services import employment_history as _employment_history, recruit_stage_history as _stage_history  # noqa: E402  §74
+_employment_history.install()
+_stage_history.install()
 # ZKTeco / eSSL machines call /iclock/... on the server root (and /api/iclock behind the frontend)
 app.include_router(adms.router)
 app.include_router(adms.router,           prefix="/api")

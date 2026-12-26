@@ -125,6 +125,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(performance.inbox_items(db, user))
     from app.services import job_changes                     # Phase 15 D: job changes to approve, pay revisions
     out.extend(job_changes.inbox_items(db, user))
+    from app.services import succession                      # §74: successors managers proposed
+    out.extend(succession.inbox_items(db, user))
     from app.services import surveys                         # Phase 16 A: surveys to answer
     out.extend(surveys.inbox_items(db, user))
     from app.services import feed                            # Phase 16 B: reported comments (HR), award nominations (managers)
@@ -168,6 +170,7 @@ _KIND_AREA = {"leave": "leave", "overtime": "attendance", "correction": "attenda
               "contract_labour": "compliance", "discipline": "relations", "payroll_check": "payroll",
               "payroll_check_returned": "employees", "incentive_run": "payroll",
               "incentive_line": "payroll", "incentive_returned": "payroll", "payroll_sent": "payroll"}
+_KIND_AREA["successor_proposed"] = "succession"                     # §74
 
 
 def _for_custom_role(db: Session, user: Employee, items: list[dict]) -> list[dict]:
