@@ -15,12 +15,15 @@ import { splitErrors, FormError } from '../components/expenseCommon'
 import { checkForm, focusFirstError, invalidProps, todayISO } from '../services/validate'
 import Tabs from '../components/Tabs'
 import { Modal } from '../components/salaryCommon'
+import { RemindersTab, viaLabel } from '../components/LearningNudges'
+import { LmsTab } from '../components/LearningLms'
 
 /* Roadmap 34 J: Learning admin (/learning/admin, HR, English): courses, rules (who must take what, when), people
  * (assign, status, cancel, one more attempt), classroom sessions (schedule, attendance sheet, mark), the compliance
  * report with an Excel export, and the settings (the induction-before-work rule per company, off by default). */
 
 const TABS = [['courses', 'Courses'], ['rules', 'Rules'], ['people', 'People'], ['sessions', 'Sessions'], ['report', 'Report'], ['settings', 'Settings']]
+TABS.splice(4, 0, ['reminders', 'Reminders'], ['lms', 'Outside LMS'])   // §75
 const WT = { staff: 'Staff', worker: 'Shop floor', contractor: 'Contractor', intern: 'Intern' }
 const STATUS_TONE = { passed: 'text-emerald-700', overdue: 'text-red-700', failed: 'text-amber-700', expired: 'text-stone-500', cancelled: 'text-stone-500' }
 
@@ -29,7 +32,7 @@ const useLists = () => ({
   sites: useQuery({ queryKey: ['locations'], queryFn: () => api.get('/api/locations').then((r) => r.data) }),
   depts: useQuery({ queryKey: ['departments'], queryFn: () => api.get('/api/departments').then((r) => r.data) }),
 })
-const asArr = (d) => (Array.isArray(d) ? d : d?.items || d?.entities || [])
+const asArr = (d) => (Array.isArray(d) ? d : d?.items || d?.entities || d?.departments || [])
 
 function PeoplePicker({ value, onChange, label = 'People', error, required = false }) {
   const [q, setQ] = useState('')
@@ -382,7 +385,7 @@ function People() {
                 <tr key={a.id} data-testid={`lrn-asg-${a.id}`}>
                   <td className="p-2">{a.name}{a.employee_code ? <span className="text-xs text-slate-400"> {a.employee_code}</span> : null}</td>
                   <td className="p-2">{a.title}</td>
-                  <td className={`p-2 ${STATUS_TONE[a.state] || ''}`}>{a.state === 'overdue' ? 'Overdue' : a.status_label}{a.hr_marks && a.all_seen && a.status === 'in_progress' && <span className="block text-xs text-slate-500">All steps opened: waiting for HR</span>}</td>
+                  <td className={`p-2 ${STATUS_TONE[a.state] || ''}`}>{a.state === 'overdue' ? 'Overdue' : a.status_label}{a.hr_marks && a.all_seen && a.status === 'in_progress' && <span className="block text-xs text-slate-500">{a.lms ? 'All steps opened: waiting for the LMS' : 'All steps opened: waiting for HR'}</span>}{a.completed_via && <span className="block text-xs text-slate-500">{viaLabel(a.completed_via)}</span>}</td>
                   <td className="p-2 text-center">{a.due_on || ''}</td>
                   <td className="p-2 text-center">{a.score ?? ''}</td>
                   <td className="p-2 text-center">{a.valid_until || ''}</td>
@@ -649,7 +652,7 @@ function Settings() {
         </fieldset>
       )}
       <p className="text-xs text-slate-400">Off by default. Give the induction course to joiners with a rule (Rules) or a journey step (Assign a course).</p>
-      <p className="text-xs text-slate-400">Reminders: 3 days before the due date, on the day, then weekly while overdue; renewals 30 days before a certificate expires. In the app, and on WhatsApp for people who said yes (Messaging, event "Training to finish").</p>
+      <p className="text-xs text-slate-400">Reminders follow the rules under Reminders (the built-in Standard: 3 days before the due date, on the day, then weekly while overdue, in the app and on WhatsApp for people who said yes). Renewals go 30 days before a certificate expires.</p>
     </div>
   )
 }
@@ -670,6 +673,8 @@ export default function LearningAdmin() {
       {tab === 'people' && <People />}
       {tab === 'sessions' && <Sessions />}
       {tab === 'report' && <Report />}
+      {tab === 'reminders' && <RemindersTab />}
+      {tab === 'lms' && <LmsTab />}
       {tab === 'settings' && <Settings />}
     </div>
   )

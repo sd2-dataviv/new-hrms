@@ -6,12 +6,14 @@ import FaceServersCard from './FaceServersCard'
 import MessagingCard from './MessagingCard'
 import { AlertsCard, BackupsCard, EmailCard, ScannerCard } from './ServerCards'
 import { jumpTo } from './SettingsParts'
+import LmsCard, { LMS_ICON } from './LmsCard'
 
 /* 57 (E): Central Settings, set once for the whole install by the root. Each card loads and saves on its own, so a
  * slow AI or face server never holds the others. Keys and passwords are never sent back. HR sees the state only. */
 export const SETTINGS_CARDS = [
   ['ai', 'AI Server', Bot], ['face', 'Face Models', ScanFace], ['messaging', 'WhatsApp & SMS', MessageCircle], ['email', 'Email (SMTP)', Mail],
   ['alerts', 'Alerts to IT', BellRing], ['scanner', 'Virus Scan', ShieldCheck], ['backup', 'Backups', Archive],
+  ['lms', 'Outside LMS', LMS_ICON],                                                                    // §75
 ]
 
 export default function Settings() {
@@ -57,6 +59,7 @@ export default function Settings() {
           <ScannerCard />
         </div>
       </div>
+      <LmsCard />
       <BackupsCard />
     </section>
   )

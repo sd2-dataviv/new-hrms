@@ -197,6 +197,9 @@ app.include_router(letters_router.router, prefix="/api")
 from app.routers import learning as learning_router  # noqa: E402  34 J
 app.include_router(learning_router.router, prefix="/api")
 app.include_router(learning_router.public, prefix="/api")
+from app.routers import learning_nudges as learning_nudges_router, system_lms  # noqa: E402  §75
+app.include_router(learning_nudges_router.router, prefix="/api")
+app.include_router(system_lms.router, prefix="/api")
 from app.routers import push as push_router  # noqa: E402  Roadmap 34 E1
 app.include_router(push_router.router, prefix="/api")
 from app.routers import field as field_router  # noqa: E402  34 I1

@@ -47,5 +47,9 @@ every item is opened, so a link to an outside course counts as done on click (ga
 - SCORM/xAPI hosting inside the HRMS.
 
 ## Open questions
-- [ ] What API, SSO or export does SV University offer? (client learning owner / IT)
+- [ ] What API, SSO or export does SV University offer? (client learning owner / IT). Built meanwhile (roadmap
+  section 75): a general REST connector whose paths and field names the system admin sets, and a CSV / Excel import.
 - [ ] Is the in-house LMS used at all by the client, or only the outside one? (client)
+- [ ] Does SV University need people enrolled before they can open a course (an enrolment call from the HRMS)?
+  (client IT)
+- [ ] How does SV University identify people (e-mail or employee code) and courses (an id we can map)? (client IT)

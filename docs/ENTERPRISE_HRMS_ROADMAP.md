@@ -10120,6 +10120,7 @@ Requirement: `docs/requirements/recruitment-manager-and-panel.md`. Migration `a7
   (closing a job, Send Regret Letters) go from the 10-minute job.
 - Tests: `backend/tests/test_recruit_p4_manager.py`, `backend/tests/test_recruit_p4_panel.py`,
   `frontend/e2e/hiring_p4.spec.js`.
+
 ## 71. §66 phase 5: onboarding hand-offs: as built (2026-12-25)
 
 Plan, decisions and checks: `docs/plans/2026-12-25-p5-onboarding-handoffs.md`; requirement
@@ -10146,6 +10147,7 @@ ID documents and sign requests).
 - Tests: `backend/tests/test_payroll_checks_p5.py`, `test_restricted_docs_p5.py`, `test_joiner_documents_p5.py`,
   `test_signer_forms_p5.py`, `test_welcome_notice_p5.py`, `test_journey_handoffs_p5.py`; e2e
   `frontend/e2e/onboarding_handoffs_p5.spec.js`.
+
 ## 72. §66 phase 6: platform hardening: as built (2026-12-25)
 
 Plan, decisions and checks: `docs/plans/2026-12-25-p6-platform-hardening.md`; requirement
@@ -10179,6 +10181,7 @@ and 71 are phases 4 and 5, built in their own branches.)
   Access → Only a Site or a Department); every list, report, export and AI answer follows.
 - Tests: `backend/tests/test_platform_hardening_66_6.py`, `backend/tests/test_pg_hardening_66_6.py` (PostgreSQL);
   e2e `frontend/e2e/platform_hardening_66_6.spec.js`.
+
 ## 73. §66 phase 7: incentive plans and payroll-to-bank controls: as built (2026-12-25)
 
 Plan, decisions and checks: `docs/plans/2026-12-25-p7-incentives-bank-controls.md`; requirements
@@ -10294,3 +10297,57 @@ ADR 0008 (employment history as dated events caught at flush time), ADR 0009 (su
 - Known: the HR screens and the two new menu labels are English in every language (the Inbox chip is in 10); the
   Report Builder's person columns stay today's values (owner's decision 6); rehires done through Hiring before go-live
   keep only their last stint; a fresh demo install's history starts when the app first sees each person.
+
+## 75. §66 phase 9: learning nudges and the outside LMS: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p9-learning-nudges.md`; requirement
+`docs/requirements/learning-nudges.md` (L1-L6); ADRs 0010 (the outside LMS connector) and 0011 (one reminder engine).
+All six criteria in one phase (owner, 2026-12-25); migration `85226480d5d7` (down `c4e6a8b0d2f4`).
+- **Reminder rules (Learning Admin → Reminders):** days before (up to 4), on the day, overdue the day after and then
+  every N days (at most M), channels App / WhatsApp / E-mail, up to 3 escalations (after N overdue reminders: one
+  interval after the Nth, to the manager, the HR who cover the person or a named person, by app and e-mail, one message
+  per recipient listing everyone due), a note added to the message, the send hour in the person's site time, one default
+  rule. Rules are install-wide: only HR for all companies edits them (`group_hr_only`). A course picks a rule, else the
+  default, else the built-in Standard (the old reminders: 3 days before, on the day, overdue every 7 days, app +
+  WhatsApp, the manager with the first overdue reminder; the weekly days move to due + 8, + 15).
+- **One engine** (`services/learning_nudges.py`) replaces the fixed loop in `learning.run_daily`: the latest learner step
+  whose day has come goes once (a step counts as sent once any channel went; a step whose day was before the course was
+  given is skipped), each escalation once per assignment. Claim, then send: the step's rows are committed as `sending`
+  first (unique per assignment, step, recipient, channel), so the scheduler and Send Now never send twice; a row left
+  `sending` an hour becomes failed and is never re-sent. A channel that cannot reach the person is `skipped` with the
+  reason (`messaging.why_not`, e-mail not set up, no address); with every channel skipped the app notification goes. The
+  migration copied the old "course" once-guard rows of open assignments as `legacy` rows; the engine never reads
+  `ApprovalReminder`. Send Now runs in the background for the asking HR's people (one run at a time, `learning_leases`).
+- **Delivery report:** per course and channel, reminders and escalations apart: sent, delivered (the app; WhatsApp /
+  SMS when the provider says so; e-mail "not known"), failed, skipped, opened (the person opened the course from that
+  message's link, a token per message; no pixel), WhatsApp read. Meta's status webhook now keeps `delivered` and `read`
+  (ranked, never going back), for every WhatsApp message. People behind a count, Excel. Scoped HR see their people.
+- **Mandatory and opt-out:** a Mandatory switch per course (the migration set it for safety, induction, compliance,
+  POSH, conduct, privacy, security and "before work" courses; "before work" is always mandatory). An employee stops or
+  restarts an optional course's reminders (escalations and renewal notices too), per person and course; a mandatory
+  course answers 409 `mandatory_course`.
+- **Recommendations (My Learning, 10 languages):** up to 5 active non-mandatory courses with their reasons: the course's
+  Recommend For has the person's designation or department, one of their open development / training goals (or a goal
+  of a PIP they can see) shares a keyword, or 3+ people in the same role passed it in 12 months. Never review ratings
+  (owner). Start only on a recommended course (source `self`, no due date, no reminders; a later HR / rule / manager /
+  journey assignment turns it into the real one); Not Interested hides it.
+- **Outside LMS:** the root's connector (System Console → Settings → Outside LMS): off, file import only, or REST with
+  paths and field names, checked before saving, the key sealed and never sent to another host. The sync (15-minute job,
+  every N hours; retries 15 min / 30 min / 1 h / 2 h / 6 h; Sync Now) reads the catalogue (new, changed, gone; a link
+  change on the same host follows, others wait for HR) and the completions since the cursor (updated-since minus 1 h,
+  else 48 h plus a daily 30-day re-read; dedupe by key; 200 pages a run with saved progress; next links only on the same
+  host). A completion passes the open assignment (or a new one, source "Outside LMS") with `completed_via = lms` and
+  its source `api` / `file`; an older completion never passes a renewal; completions older than 7 days send no
+  "passed". Unmatched ones wait (no person / course not linked) until linked or group HR picks the person with a note.
+  File import (completions or catalogue): Check, then Import with a note (the file's SHA-256 audited). Group HR only for
+  sync, mapping and import. Anonymising a leaver blanks the e-mail / code the LMS sent.
+- **L1:** every pass records how it came (`completed_via`: quiz, items, hr, session, lms; empty before §75; report field
+  "Completed by"); an LMS-linked course is never passed by opening its link and keeps its reminders after the link was
+  opened (§67's pause stays for courses HR marks by hand).
+- Merge notes: new files for the models, services, routers and screens; new lines only in `models/__init__.py`,
+  `main.py`, `scheduler.py` (`lms_sync`), `report_datasets.py`, `retention.py`, `ai/app_notes.json`, `i18n/areas.js`,
+  `system/Settings.jsx`; new function `messaging.why_not`; `wa_selfservice.statuses` extended; `learning.py` edited
+  (`message_parts` shared by `_tell`, `pass_assignment(via=, tell=)`, `_make_real`, `run_daily`). Also fixed: the
+  Departments list of Learning Admin's Rules tab was always empty (the API answers `{departments: [...]}`).
+- Tests: `backend/tests/test_learning_nudges_p9.py` (24), `test_lms_p9.py` (14), `test_learning_recommend_p9.py` (5);
+  `test_learning.py` and `test_phase1_66.py` unchanged and passing; e2e `frontend/e2e/learning_nudges_p9.spec.js` (4).

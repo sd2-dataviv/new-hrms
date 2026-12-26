@@ -54,6 +54,9 @@ class CourseIn(BaseModel):
     is_active: Optional[bool] = None
     tr: Optional[dict] = None
     items: Optional[list[dict]] = None
+    mandatory: Optional[bool] = None             # §75
+    nudge_rule_id: Optional[int] = None
+    recommend: Optional[dict] = None
 
 
 class RuleIn(BaseModel):

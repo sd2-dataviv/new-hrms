@@ -2687,13 +2687,21 @@ def log_test(db: Session, phone: str, replies: list[dict], emp_id: int | None, l
         _log_out(db, emp_id, phone, lang, as_text(r, lang), "test", "test")
 
 
+STATUS_RANK = {"queued": 0, "sent": 1, "delivered": 2, "read": 3}      # §75: Meta's statuses come out of order
+
+
 def statuses(db: Session, stats: list[dict]) -> None:
-    """Meta's delivery statuses: a failed message is marked failed (with its reason)."""
+    """Meta's delivery statuses: a failed message is marked failed (with its reason); §75: delivered and read are kept
+    too, never going back, and a message already delivered is not marked failed."""
     for st in stats:
         if st.get("status") == "failed" and st.get("id"):
             m = db.query(MessageLog).filter(MessageLog.provider_id == st["id"], MessageLog.direction == "out").first()
-            if m is not None:
+            if m is not None and m.status not in ("delivered", "read"):
                 m.status, m.error = "failed", (st.get("error") or "failed")[:300]
+        elif st.get("status") in ("delivered", "read") and st.get("id"):
+            m = db.query(MessageLog).filter(MessageLog.provider_id == st["id"], MessageLog.direction == "out").first()
+            if m is not None and STATUS_RANK.get(st["status"], 0) > STATUS_RANK.get(m.status, 9):
+                m.status = st["status"]
     db.commit()
 
 

@@ -25,6 +25,7 @@ export default [
   'leaves',
   'app',
   'learning',
+  'learnnudge',
   'access',
   'field',
   'leaderboard',

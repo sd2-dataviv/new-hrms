@@ -29,7 +29,9 @@ ITEM_KINDS = ("text", "pdf", "image", "video", "link", "question")
 QUESTION_KINDS = ("single", "multi")
 WORKER_TYPES = ("staff", "worker", "contractor", "intern")
 RULE_WHO = ("new_joiners", "everyone", "hr_access")
-SOURCES = ("rule", "hr", "manager", "journey", "session", "renewal")
+SOURCES = ("rule", "hr", "manager", "journey", "session", "renewal", "self", "lms")   # §75: self, lms
+MANDATORY_CATEGORIES = ("safety", "induction", "compliance", "posh", "conduct", "privacy", "security")   # §75
+VIA = ("quiz", "items", "hr", "session", "lms")                                     # §75: how a pass came
 STATUSES = ("assigned", "in_progress", "passed", "failed", "expired", "cancelled")
 OPEN = ("assigned", "in_progress", "failed")
 SESSION_STATUSES = ("planned", "done", "cancelled")
@@ -51,6 +53,9 @@ class Course(Base):
     required_before_work = Column(Boolean, nullable=False, default=False)       # the safety induction
     tr                   = Column(JSON, nullable=False, default=dict)           # {lang: {title, description}}
     is_active            = Column(Boolean, nullable=False, default=True)
+    mandatory            = Column(Boolean, nullable=False, default=True)       # §75: its reminders can't be turned off
+    nudge_rule_id        = Column(Integer, ForeignKey("learning_nudge_rules.id", ondelete="SET NULL"), nullable=True)
+    recommend            = Column(JSON, nullable=False, default=dict)          # §75: {designations, department_ids, keywords}
     created_by           = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at           = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at           = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -125,6 +130,7 @@ class CourseAssignment(Base):
     session_id     = Column(Integer, ForeignKey("training_sessions.id", ondelete="SET NULL"), nullable=True)
     renewal_of_id  = Column(Integer, ForeignKey("course_assignments.id", ondelete="SET NULL"), nullable=True)
     note           = Column(String(300), nullable=True)
+    completed_via  = Column(String(10), nullable=True)                 # §75: VIA; empty = before §75
     created_at     = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at     = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 

@@ -278,6 +278,9 @@ def anonymise(db: Session, e: Employee) -> dict:
         counts["aliases"] += _q(db, FaceAlias).filter(FaceAlias.employee_id == e.id).delete(synchronize_session=False)
     except ImportError:
         pass
+    from app.models.lms import LmsCompletion                    # §75: the e-mail / code the outside LMS sent
+    _q(db, LmsCompletion).filter(LmsCompletion.employee_id == e.id).update({"external_user": None},
+                                                                          synchronize_session=False)
     from app.models.attendance import AttendancePunch
     for p in _q(db, AttendancePunch).filter(AttendancePunch.employee_id == e.id, AttendancePunch.photo_path.isnot(None)):
         counts["files"] += _remove(p.photo_path)
