@@ -117,7 +117,7 @@ export default function Payroll() {
       {!canCompute && <MyPayslips />}
       {!canCompute && <MySalaryAdvance />}
       {canCompute && (
-        <Tabs label="Payroll" value={tab} onChange={(k) => setParams(k === 'run' ? {} : { tab: k })}
+        <Tabs label="Payroll" dense value={tab} onChange={(k) => setParams(k === 'run' ? {} : { tab: k })}
           tabs={[['run', 'Run Payroll'], ['one', 'One Employee'], ['inputs', 'Monthly Inputs'], ['holds', 'Holds'], ['new-hires', 'New Hires'], ['advances', 'Advances'], ['benefits', 'Benefits'], ['offcycle', 'Off-cycle'], ['incentives', 'Incentives'], ['payouts', 'Payouts'], ['payees', 'Contractors']]
             .map(([id, label]) => ({ id, label, testid: `payroll-tab-${id}` }))} />
       )}

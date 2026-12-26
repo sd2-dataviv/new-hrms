@@ -2,7 +2,7 @@
 // and CCTV staff; the face stub's simulator sends a signed event; the operator acknowledges it on a phone, sees the
 // watermarked picture and marks a false alarm; the supervisor holds and exports it; the page in Arabic (RTL).
 // Own people and setup; the module is switched off again after.
-import { test, expect, apiAs, apiLogin, rootApi, rootOff, canBeRoot, FACE_STUB_URL } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, rootApi, rootOff, canBeRoot, waitForModuleCache, FACE_STUB_URL } from './fixtures.js'
 import cctv from '../src/i18n/messages/cctv.js'
 
 const TAG = `E2E68 ${Math.random().toString(36).slice(2, 7)}`
@@ -38,6 +38,7 @@ test.beforeAll(async () => {
   offBefore = company.modules_off
   const on = await root.put(`/api/system/companies/${company.id}`, { data: { modules_off: offBefore.filter((m) => m !== 'cctv') } })
   expect(on.status(), await on.text()).toBe(200)
+  await waitForModuleCache()
   admin = await apiAs('admin')
   const setup = await (await admin.get('/api/cctv/setup')).json()
   const site = setup.sites.find((s) => s.entity_id === company.id) || setup.sites[0]

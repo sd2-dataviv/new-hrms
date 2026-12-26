@@ -21,7 +21,7 @@ test('HR adds a freelancer and enters a bill with the live TDS', async ({ page, 
   await box.getByRole('tab', { name: 'Bills' }).click()
   await box.getByTestId('payee-bill-new').click()
   const bill = box.getByTestId('payee-bill-form')
-  await bill.getByLabel(/^Payee( \*)?$/).selectOption({ label: `${NAME} (ABCPS1234K)` })
+  await bill.getByLabel(/^Payee( \*)?$/).selectOption({ label: `${NAME} (••••234K)` })      // §72: the PAN is masked on screens
   await bill.getByLabel('Bill / invoice number').fill(NUMBER)
   await bill.getByLabel('Amount before GST (₹)').fill('40000')
   const d = new Date()

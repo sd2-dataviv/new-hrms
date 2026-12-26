@@ -4,7 +4,7 @@
 // storekeeper receives it and issues the back-order; a count above the limit waits for the buyer; Arabic and axe.
 // Own people, store and item; the module is switched off again after.
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, apiAs, apiLogin, rootApi, rootOff, canBeRoot, ensureDepartment } from './fixtures.js'
+import { test, expect, apiAs, apiLogin, rootApi, rootOff, canBeRoot, ensureDepartment, waitForModuleCache } from './fixtures.js'
 import supplies from '../src/i18n/messages/supplies.js'
 
 const TAG = `E2E76 ${Math.random().toString(36).slice(2, 7)}`
@@ -46,6 +46,7 @@ test.beforeAll(async () => {
   offBefore = company.modules_off
   const on = await root.put(`/api/system/companies/${company.id}`, { data: { modules_off: offBefore.filter((m) => m !== 'supplies') } })
   expect(on.status(), await on.text()).toBe(200)
+  await waitForModuleCache()
   admin = await apiAs('admin')
   await ensureDepartment(admin, `${TAG} Admin`)
   const setup = await (await admin.get('/api/supplies/setup')).json()
