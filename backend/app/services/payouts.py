@@ -91,12 +91,14 @@ def mask(account: str | None) -> str | None:
     return f"••••{account.strip()[-4:]}" if account else None
 
 
-def _ghash(iban: str | None, code: str | None, person_id: str | None) -> str | None:
-    """A Gulf line's account fingerprint: the IBAN, the bank code and the WPS person ID."""
-    if not iban:
-        return None
-    return hashlib.sha256(f"{iban.strip().upper()}|{(code or '').strip().upper()}|{(person_id or '').strip()}"
-                          .encode()).hexdigest()
+def gulf_account_key(iban: str | None, code: str | None, person_id: str | None) -> str | None:
+    return f"{iban.strip().upper()}|{(code or '').strip().upper()}|{(person_id or '').strip()}" if iban else None
+
+
+def _ghash(iban: str | None, code: str | None, person_id: str | None, key: bytes | None = None) -> str | None:
+    """A Gulf line's account fingerprint: the IBAN, the bank code and the WPS person ID (keyed, as India's)."""
+    from app.core.fieldcrypt import lookup_hash
+    return lookup_hash(gulf_account_key(iban, code, person_id), key)
 
 
 def default_limits(currency: str | None) -> tuple[float, float]:

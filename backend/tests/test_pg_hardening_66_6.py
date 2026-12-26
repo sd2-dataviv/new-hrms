@@ -1,6 +1,7 @@
 """§66 phase 6 on a real PostgreSQL 16 (skipped without PG_TEST_URL): the migration seals old plain IDs and opens
 them again on downgrade, keyed account hashes, no model differences, the runtime login can't change audit rows,
-the trigger, the trim function's 7-year floor, the audit protection check.
+the trigger, the trim function's 7-year floor, the audit protection check. After it, 752eb7d96f80 (the Gulf IBAN
+follow-ups): the plain debit_iban copy gone from the setting, the Gulf line fingerprints keyed.
 
     PG_TEST_URL=postgresql://hr_user:<pw>@127.0.0.1:55432/hr_manager pytest tests/test_pg_hardening_66_6.py -v
 
@@ -24,6 +25,10 @@ pytestmark = [pytest.mark.unit, pytest.mark.skipif(not PG.startswith("postgresql
 BACKEND = Path(__file__).resolve().parent.parent
 RUNTIME_PW = "runtime-test-password-123"
 PREV = "d6f8b0c2e4a7"                  # the migration before §72's (§73's, since the merge into main)
+HARDENING = "c4e6a8b0d2f4"             # §72's; the Gulf IBAN follow-ups come after it
+GULF_IBAN, GULF_WPS = "SA0380000000608010167519", "LC123"          # Asha's WPS ID as §72 normalised it
+GULF_PLAIN = hashlib.sha256(f"{GULF_IBAN}|RJHI|{GULF_WPS}".encode()).hexdigest()
+GULF_OLD = hashlib.sha256(f"SA0000000000000000000000|RJHI|{GULF_WPS}".encode()).hexdigest()
 
 
 def _alembic(*args):
@@ -81,21 +86,61 @@ def migrated():
                        "CAST(:r AS JSON), 'draft')"), {"e": ids[0], "r": json.dumps({"landlord_pan": "ZZZZZ9999Z"})})
         c.execute(text("INSERT INTO audit_logs (action, details, timestamp, status) VALUES "
                        "('old', '{}', now() - interval '8 years', 'success'), ('new', '{}', now(), 'success')"))
+    _alembic("upgrade", HARDENING)
+    with _engine().connect() as c:
+        _gulf_as_before_the_follow_ups(c, ids)
     _alembic("upgrade", "head")
     yield ids
+
+
+def _gulf_as_before_the_follow_ups(c, ids):
+    """Two Gulf companies as main kept them before 752eb7d96f80: the plain debit_iban copy in the setting (B's
+    account has no IBAN), a batch line with a plain SHA-256 fingerprint and one whose account changed since."""
+    from app.core.fieldcrypt import seal_str
+    ents = [_insert(c, "legal_entities", name=n, country="SA", currency="SAR", payroll_pack="ksa")
+            for n in ("Gulf A", "Gulf B")]
+    for ent, iban in zip(ents, (seal_str(GULF_IBAN), None)):
+        _insert(c, "company_bank_accounts", entity_id=ent, account_number=iban, provider="none", rzp_mode="test",
+                per_person_limit=1, per_batch_limit=1, verify_accounts=False)
+    c.execute(text("INSERT INTO app_settings (key, value, updated_at) VALUES ('gulf_bank_files', :v, now())"),
+              {"v": json.dumps({str(ents[0]): {"debit_iban": GULF_IBAN, "mol_id": "7-1"},
+                                str(ents[1]): {"debit_iban": "sa44 2000 0001 2345 6789 1234"}})})
+    c.execute(text("UPDATE employee_statutory SET iban = :i WHERE employee_id = :e"),
+              {"i": seal_str(GULF_IBAN), "e": ids[0]})
+    b = _insert(c, "payout_batches", source="month", mode="file", status="approved", currency="SAR",
+                entity_id=ents[0], created_by=ids[0])
+    for name, h in (("Asha", GULF_PLAIN), ("Asha moved", GULF_OLD)):
+        _insert(c, "payout_lines", batch_id=b, employee_id=ids[0], name=name, amount=10, status="ready",
+                bank_code="RJHI", account_hash=h)
 
 
 def test_old_values_are_sealed_and_hashes_keyed(migrated):
     for col in ("uan", "pf_number", "esic_ip", "pan", "wps_person_id"):
         assert _one(f"SELECT {col} FROM employee_statutory").startswith("enc1:"), col
     assert _one("SELECT pan FROM payees").startswith("enc1:")
-    assert _one("SELECT account_number FROM company_bank_accounts").startswith("enc1:")
+    assert _one("SELECT account_number FROM company_bank_accounts WHERE entity_id IS NULL").startswith("enc1:")
     assert "_enc" in json.dumps(_one("SELECT rent FROM tax_declarations"))
     from app.core.fieldcrypt import lookup_hash, open_str
     assert open_str(_one("SELECT wps_person_id FROM employee_statutory")) == "LC123"  # spaces out, upper case
     assert open_str(_one("SELECT pan FROM employee_statutory")) == "ABCDE1234F"        # upper case
-    assert open_str(_one("SELECT account_number FROM company_bank_accounts")) == "50200012345678"
+    india = "SELECT account_number FROM company_bank_accounts WHERE entity_id IS NULL"
+    assert open_str(_one(india)) == "50200012345678"
     assert _one("SELECT bank_hash FROM employee_statutory") == lookup_hash("123456789012|HDFC0001234")
+
+
+def test_gulf_follow_ups_drop_the_plain_iban_and_key_the_gulf_lines(migrated):
+    from app.core.fieldcrypt import lookup_hash, open_str
+    from app.services.payouts import _ghash
+    saved = json.loads(_one("SELECT value FROM app_settings WHERE key = 'gulf_bank_files'"))
+    assert sorted(saved.values(), key=len) == [{}, {"mol_id": "7-1"}]                  # no plain IBAN left
+    acct = ("SELECT a.account_number FROM company_bank_accounts a JOIN legal_entities e ON e.id = a.entity_id "
+            "WHERE e.name = :n")
+    assert open_str(_one(acct, n="Gulf A")) == GULF_IBAN
+    assert _one(acct, n="Gulf B").startswith("enc1:")                                 # B had none: the copy, sealed
+    assert open_str(_one(acct, n="Gulf B")) == "SA4420000001234567891234"
+    keyed = _one("SELECT account_hash FROM payout_lines WHERE name = 'Asha'")
+    assert keyed == lookup_hash(f"{GULF_IBAN}|RJHI|{GULF_WPS}") == _ghash(GULF_IBAN, "RJHI", GULF_WPS) != GULF_PLAIN
+    assert _one("SELECT account_hash FROM payout_lines WHERE name = 'Asha moved'") == GULF_OLD   # changed: kept
 
 
 def test_no_model_differences(migrated):
@@ -170,10 +215,13 @@ def test_trim_through_the_app_and_pitr_state(migrated):
 
 
 def test_down_and_up_again(migrated):
+    _alembic("downgrade", HARDENING)
+    assert _one("SELECT account_hash FROM payout_lines WHERE name = 'Asha'") == GULF_PLAIN
+    assert _one("SELECT account_hash FROM payout_lines WHERE name = 'Asha moved'") == GULF_OLD
     _alembic("downgrade", PREV)
     from app.core.fieldcrypt import open_str  # noqa: F401
     assert _one("SELECT pan FROM employee_statutory") == "ABCDE1234F"
-    assert _one("SELECT account_number FROM company_bank_accounts") == "50200012345678"
+    assert _one("SELECT account_number FROM company_bank_accounts WHERE entity_id IS NULL") == "50200012345678"
     assert _one("SELECT bank_hash FROM employee_statutory") == hashlib.sha256(b"123456789012|HDFC0001234").hexdigest()
     assert _one("SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_logs_append_only'") == 0
     _alembic("upgrade", "head")

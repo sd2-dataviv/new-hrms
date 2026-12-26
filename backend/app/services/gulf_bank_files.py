@@ -73,10 +73,10 @@ def settings_of(db: Session, ent: LegalEntity, viewer=None) -> dict:
     s = _all(db).get(str(ent.id)) or {}
     acct = payouts.account_for(db, ent.id)
     person, batch = payouts.limits_of(acct, ent.currency)
-    iban = (acct.account_number if acct is not None else None) or ""
-    if iban and not field_security.can_see(db, viewer, "bank_account"):
-        iban = field_security.mask("bank_account", iban)
-    return {"entity_id": ent.id, "layout_id": acct.layout_id if acct is not None else None, "debit_iban": iban,
+    iban = acct.account_number if acct is not None else None       # §66 phase 6: masked for everyone, as India's
+    return {"entity_id": ent.id, "layout_id": acct.layout_id if acct is not None else None,
+            "debit_iban": payouts.mask(iban) or "",
+            "can_reveal": bool(iban and field_security.may_reveal(db, viewer, "bank_account")),
             "bank_customer_id": s.get("bank_customer_id") or "", "mol_id": s.get("mol_id") or "",
             "mol_id_used": mol_id(ent, s), "country": COUNTRY_OF_PACK.get(ent.payroll_pack),
             "currency": ent.currency, "file_format": file_format(db, ent, s),
@@ -89,6 +89,7 @@ def save_settings(db: Session, ent: LegalEntity, data: dict, hr=None) -> dict:
     from app.services import field_security, payouts
     country = COUNTRY_OF_PACK.get(ent.payroll_pack)
     s = dict(_all(db).get(str(ent.id)) or {})
+    s.pop("debit_iban", None)                          # Phase 7 moved it to company_bank_accounts: no plain copy
     acct = payouts.account_for(db, ent.id)
     if acct is None:
         person, batch = payouts.default_limits(ent.currency)
@@ -106,7 +107,7 @@ def save_settings(db: Session, ent: LegalEntity, data: dict, hr=None) -> dict:
             if lc and lc != country:
                 raise _err("layout_id", f"A layout for {lc}, this company pays in {country}")
         acct.layout_id = lid
-    if "debit_iban" in data and not field_security.is_masked(data["debit_iban"]):     # a masked value keeps the IBAN
+    if "debit_iban" in data and not field_security.looks_masked(data["debit_iban"]):  # a masked value keeps the IBAN
         v = re.sub(r"\s", "", str(data["debit_iban"] or "")).upper()
         if v:
             why = bank_files.iban_problem(v, country)

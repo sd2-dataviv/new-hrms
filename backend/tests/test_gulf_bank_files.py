@@ -163,7 +163,8 @@ def test_ksa_settings_people_and_the_batch_file(db):
         gulf_bank_files.save_settings(db, ent, {"bank_customer_id": "bad;id"})
     s = gulf_bank_files.save_settings(db, ent, {"layout_id": layout(db, "alrajhi").id, "debit_iban": SA_RAJHI.lower(),
                                                 "bank_customer_id": "C12345"}, maker)
-    assert s["debit_iban"] == SA_RAJHI and s["country"] == "SA" and s["mol_id_used"] == "7001234567"
+    assert s["debit_iban"] == "••••7519" and s["country"] == "SA" and s["mol_id_used"] == "7001234567"
+    assert payouts.account_for(db, ent.id).account_number == SA_RAJHI and s["can_reveal"] is True
     assert s["file_format"] == "layout" and (s["per_person_limit"], s["per_batch_limit"]) == (50_000.0, 2_000_000.0)
     assert gulf_bank_files.settings_of(db, ent)["debit_iban"] == "••••7519"            # masked for no one in particular
     rows, left = gulf_bank_files.people(db, ent, 2026, 10)
@@ -183,6 +184,40 @@ def test_ksa_settings_people_and_the_batch_file(db):
     assert lines[0].split("\t")[9] == "7001234567" and lines[1].split("\t")[1] == SA_RAJHI
     s = gulf_bank_files.save_settings(db, ent, {"mol_id": "8-123456"})
     assert s["mol_id_used"] == "8-123456"
+
+
+def test_gulf_iban_is_masked_for_everyone_show_is_audited_and_a_masked_save_keeps_it(db):
+    """§66 phase 6 as India's account: masked even for HR with the bank switch, Show through the company account's
+    reveal (audited), a masked value kept, the old plain copy in the setting never written back."""
+    import json
+    from app.models.app_setting import AppSetting
+    from app.routers import gulf, payouts as payout_routes
+    from test_platform_hardening_66_6 import audits, client, hr
+    ent = entity(db, "ksa")
+    db.add(AppSetting(key=gulf_bank_files.KEY, value=json.dumps({str(ent.id): {"debit_iban": SA_RAJHI, "mol_id": "7-1"}})))
+    db.commit()
+    full, bank_switch = hr(db), hr(db, "Cara", custom={"sens_bank": True})
+    who = {"u": full}
+    api = client(db, who, gulf.router, payout_routes.router)
+    r = api.put("/api/gulf/bank-file-settings", json={"entity_id": ent.id, "debit_iban": SA_RAJHI})
+    assert r.status_code == 200, r.text
+    assert r.json()["debit_iban"] == "••••7519" and r.json()["can_reveal"] is True
+    assert json.loads(db.get(AppSetting, gulf_bank_files.KEY).value)[str(ent.id)] == {"mol_id": "7-1"}
+    r = api.put("/api/gulf/bank-file-settings", json={"entity_id": ent.id, "debit_iban": "••••7519",
+                                                       "bank_customer_id": "C1"})
+    assert r.status_code == 200, r.text
+    db.expire_all()
+    assert payouts.account_for(db, ent.id).account_number == SA_RAJHI                   # the masked value kept it
+    who["u"] = bank_switch
+    v = api.get("/api/gulf/bank-file-settings", params={"entity_id": ent.id}).json()
+    assert v["debit_iban"] == "••••7519" and v["can_reveal"] is False                   # the bank switch alone
+    assert api.post("/api/payouts/accounts/reveal", params={"entity_id": ent.id}).status_code == 403
+    who["u"] = full
+    assert api.post("/api/payouts/accounts/reveal", params={"entity_id": ent.id}).json() == {"account_number": SA_RAJHI}
+    a = audits(db, "sensitive_field_viewed")
+    assert [(x.performed_by, x.status, x.resource_id) for x in a] == [(bank_switch.id, "failure", str(ent.id)),
+                                                                      (full.id, "success", str(ent.id))]
+    assert {x.details["screen"] for x in a} == {"company_bank_account"} and SA_RAJHI not in json.dumps([x.details for x in a])
 
 
 def test_uae_wps_sif_and_the_banks_layout_from_a_batch(db):

@@ -127,6 +127,36 @@ def test_account_hashes_are_keyed_and_follow_a_new_key(db, monkeypatch):
     assert st2.bank_hash is None and st2.rzp_fund_account_id is None     # the account changed since: a new fund account
 
 
+def test_gulf_line_hashes_are_keyed_and_follow_a_new_key(db, monkeypatch):
+    from app.models.payout import PayoutBatch
+    iban, code, wps = "AE070331234567890123456", "987654321", "12345678901234"
+    plain = hashlib.sha256(f"{iban}|{code}|{wps}".encode()).hexdigest()
+    h = payouts._ghash(iban, code, wps)
+    assert h and h != plain and h == payouts._ghash(iban.lower() + " ", code, wps)    # keyed, as India's
+    emp, moved = make_employee(db, "Omar"), make_employee(db, "Sara")
+    db.add_all([EmployeeStatutory(employee_id=emp.id, iban=iban, bank_routing_code=code, wps_person_id=wps),
+                EmployeeStatutory(employee_id=moved.id, iban="AE460260001015333439101", bank_routing_code=code,
+                                  wps_person_id="99")])
+    b = PayoutBatch(source="month", mode="file", status="approved", created_by=emp.id, currency="AED")
+    db.add(b)
+    db.flush()
+    ln = PayoutLine(batch_id=b.id, employee_id=emp.id, name="Omar", amount=10, account_hash=h, bank_code=code)
+    gone = PayoutLine(batch_id=b.id, employee_id=moved.id, name="Sara", amount=10, account_hash=h, bank_code=code)
+    db.add_all([ln, gone])
+    db.commit()
+    assert not payouts._account_changed(db, ln) and payouts._account_changed(db, gone)
+    old_key = fieldcrypt.base_keys()[0]
+    new_key = secrets.token_bytes(32)
+    monkeypatch.setattr(fieldcrypt, "base_keys", lambda: [new_key, old_key])
+    assert payouts._account_changed(db, ln)                              # the new key's fingerprint differs
+    assert key_check.rehash_accounts(db) == 1
+    db.refresh(ln)
+    db.refresh(gone)
+    assert ln.account_hash == fieldcrypt.lookup_hash(f"{iban}|{code}|{wps}", new_key)
+    assert not payouts._account_changed(db, ln)
+    assert gone.account_hash == h and payouts._account_changed(db, gone)   # changed since: kept, still refused
+
+
 # ─────────────────────────────────────────────────────────────── B. masked by default, audited Show
 
 def test_statutory_ids_are_masked_and_show_is_audited(db):

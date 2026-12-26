@@ -126,6 +126,11 @@ test('HR sets up Al Rajhi for a Saudi company and prepares the payment batch', a
   await expect(page.locator(`${p}-person`)).toHaveValue('50000')                      // the Gulf limits in SAR
   await card.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Bank file settings saved')).toBeVisible()
+  // §66 phase 6, as India's account: the IBAN comes back masked; Show IBAN fills it in (logged)
+  await expect(page.locator(`${p}-iban`)).toHaveValue(`••••${DEBIT.slice(-4)}`)
+  await expect(page.getByTestId(`gbf-${entity.id}-iban-masked`)).toContainText('The IBAN is masked')
+  await page.getByTestId(`gbf-${entity.id}-iban-show`).click()
+  await expect(page.locator(`${p}-iban`)).toHaveValue(DEBIT)
 
   await page.getByTestId(`gulf-pay-batch-${entity.id}`).click()
   const form = page.getByTestId('payout-form')
