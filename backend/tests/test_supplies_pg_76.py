@@ -25,7 +25,7 @@ PG = os.environ.get("PG_TEST_URL", "")
 pytestmark = [pytest.mark.unit, pytest.mark.skipif(not PG.startswith("postgresql"), reason="PG_TEST_URL not set")]
 BACKEND = Path(__file__).resolve().parent.parent
 RUNTIME_PW = "runtime-test-password-123"
-DOWN = "c4e6a8b0d2f4"                  # the migration before §76's
+DOWN = "85226480d5d7"                  # the migration before §76's (§75's, since the merge into main)
 
 
 def _alembic(*args):

@@ -2,13 +2,13 @@
 order counters, budgets, staff and the append-only stock ledger (a PostgreSQL trigger refuses UPDATE / DELETE)
 
 Revision ID: e4d9a8d35f23
-Revises: c4e6a8b0d2f4
+Revises: 85226480d5d7
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "e4d9a8d35f23"
-down_revision = "c4e6a8b0d2f4"
+down_revision = "85226480d5d7"            # after §75 (merge into main)
 branch_labels = None
 depends_on = None
 

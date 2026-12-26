@@ -429,7 +429,8 @@ reminders per run (sent, skipped, failed). The scheduler's job monitor names the
 - Routes as planned. Opt-out is `PUT /learning/courses/{course_id}/reminders` (per person and course, as the review
   asked), not per assignment. The root's routes are in `backend/app/routers/system_lms.py` with the setting row
   `lms.connector` (not `central_settings.KEYS`).
-- Migration `85226480d5d7` (down `c4e6a8b0d2f4`; `main` at `cfd80bc` has no newer migration): the new tables, the course
+- Migration `85226480d5d7` (down `c4e6a8b0d2f4`; `main` at `cfd80bc` has no newer migration; since the merge into
+  main down `9f6c59c97811`, §74's): the new tables, the course
   and assignment columns, Mandatory by category, and the old "course" once-guard rows of open assignments copied as
   `legacy` steps (level 1 → `before:3`, 2 → `due`, 10 + w → `overdue:w+1`, level 10 also `esc:0` to the manager).
   Checked on a throwaway Postgres 16 with seeded rows: up, down, up twice; `compare_metadata` shows nothing for this

@@ -7,7 +7,7 @@ Data steps: Mandatory on for the safety, induction, compliance, POSH, conduct, p
 engine sends no step (and no manager note) twice.
 
 Revision ID: 85226480d5d7
-Revises: c4e6a8b0d2f4
+Revises: 9f6c59c97811
 """
 from datetime import datetime
 
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "85226480d5d7"
-down_revision = "c4e6a8b0d2f4"
+down_revision = "9f6c59c97811"            # after §74 (merge into main)
 branch_labels = None
 depends_on = None
 

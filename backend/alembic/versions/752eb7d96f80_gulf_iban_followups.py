@@ -2,7 +2,7 @@
 payment-line fingerprints keyed as India's (§66 phase 6) (2026-12-25)
 
 Revision ID: 752eb7d96f80
-Revises: c4e6a8b0d2f4
+Revises: e4d9a8d35f23
 """
 import hashlib
 import json
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = '752eb7d96f80'
-down_revision: Union[str, None] = 'c4e6a8b0d2f4'
+down_revision: Union[str, None] = 'e4d9a8d35f23'   # after §76 (merge into main)
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

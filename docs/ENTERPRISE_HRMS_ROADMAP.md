@@ -10310,7 +10310,7 @@ ADR 0008 (employment history as dated events caught at flush time), ADR 0009 (su
 
 Plan, decisions and checks: `docs/plans/2026-12-25-p9-learning-nudges.md`; requirement
 `docs/requirements/learning-nudges.md` (L1-L6); ADRs 0010 (the outside LMS connector) and 0011 (one reminder engine).
-All six criteria in one phase (owner, 2026-12-25); migration `85226480d5d7` (down `c4e6a8b0d2f4`).
+All six criteria in one phase (owner, 2026-12-25); migration `85226480d5d7` (down `9f6c59c97811`, §74's, since the merge into main).
 - **Reminder rules (Learning Admin → Reminders):** days before (up to 4), on the day, overdue the day after and then
   every N days (at most M), channels App / WhatsApp / E-mail, up to 3 escalations (after N overdue reminders: one
   interval after the Nth, to the manager, the HR who cover the person or a named person, by app and e-mail, one message
@@ -10403,3 +10403,16 @@ Plan, decisions and checks: `docs/plans/2026-12-25-p10-supplies.md`; requirement
   CCTV Setup's form dialog moved to `frontend/src/components/FormModal.jsx` (shared; CCTV Setup uses it unchanged).
 - Tests: `backend/tests/test_supplies_76.py` (23), `backend/tests/test_supplies_pg_76.py` (7, PostgreSQL); e2e
   `frontend/e2e/supplies_76.spec.js` (7).
+
+### Merge of §74-§76 and the Gulf follow-ups into main (2026-12-26)
+
+The three phases (built side by side from `fbe9ebc`, each on `cfd80bc` at handover) and `fix/gulf-iban-followups`
+were merged in that order on `merge/phases-8-10`; the numbers reserved for each phase held (no clash).
+- **One alembic line:** `c4e6a8b0d2f4` → `9f6c59c97811` (§74) → `85226480d5d7` (§75) → `e4d9a8d35f23` (§76) →
+  `752eb7d96f80` (Gulf follow-ups, head). §76's PostgreSQL test now steps down to §75's revision.
+- **Conflicts:** the roadmap and `AGENTS.md` (each phase's section kept), the Sidebar's icon import (both), the HR
+  roles test (§74 and §76 each add an access area: 22 now).
+- **Checks:** unit suite 3074 passed (its 18 PostgreSQL tests run on PostgreSQL below); the PostgreSQL tests of §72 (with the Gulf follow-ups), §74 and §76 on the merged chain
+  (18 passed); 5215 migrated in this order; the three phases' and the Gulf specs with related older ones (desktop 68
+  passed; the one failure, a report on last month's attendance, has no November rows on 5215; phone 1 passed);
+  `vite build`, `check-i18n`, `check-contrast` and `build-app-map --check` (94 pages) pass.
