@@ -153,6 +153,24 @@ function ShortlistSla() {
   )
 }
 
+// §74: days per hiring stage (left in the period), those still in it, then the steps after selection
+function StageTimes({ data }) {
+  const days = (n) => (n === null || n === undefined ? '—' : `${n} d`)
+  const rows = [...data.summary.stages, ...data.summary.steps.map((s) => ({ ...s, stage: s.step, still_in: null }))]
+  return (
+    <div className="space-y-2">
+      <Table min={560} rows={rows} empty="No application left a stage in this period." cols={[
+        { key: 'label', label: 'Stage' }, { key: 'count', label: 'Left', num: true },
+        { key: 'average', label: 'Average', num: true, render: (r) => days(r.average) }, { key: 'median', label: 'Median', num: true, render: (r) => days(r.median) },
+        { key: 'longest', label: 'Longest', num: true, render: (r) => days(r.longest) },
+        { key: 'still_in', label: 'Still In (Days So Far)', num: true, render: (r) => (r.still_in == null ? '' : r.still_in ? `${r.still_in} (${days(r.still_average)})` : '0') }]} />
+      {data.summary.left_out > 0 && (
+        <p className="text-xs text-slate-500" data-testid="stage-times-left-out">{plural(data.summary.left_out, 'application')} from before the stage history began left out.</p>
+      )}
+    </div>
+  )
+}
+
 function Stat({ label, s }) {
   return (
     <div className="rounded-lg border border-slate-200 p-3">
@@ -204,6 +222,11 @@ export default function Reports() {
 
       <Section name="funnel" title="Funnel" note="How far applications got, and how many dropped at each step." params={params} enabled={on} testid="report-funnel">
         {(d) => (d.summary.applications ? <Funnel data={d} /> : <EmptyState compact icon={BarChart3} title="No Applications in This Period" text="Try a wider date range or another vacancy." />)}
+      </Section>
+
+      <Section name="stage-times" title="Time per Stage" params={params} enabled={on} testid="report-stage-times"
+        note="Days in each stage, for applications that left it between these dates; then offer and joining (§74).">
+        {(d) => <StageTimes data={d} />}
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">

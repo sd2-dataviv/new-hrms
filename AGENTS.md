@@ -227,6 +227,28 @@ Your §49 to §52 round passed. New: commit `6eafa2b` plus two small follow-ups 
     (§72's rule, kept at the merge); the Gulf paying IBAN masked without the bank field switch.
   - Known on 5215 only: stored bank files vanish between builds, so an older batch's file answers 409 `file_missing`
     (correct). Make a new batch.
+- **§74 Succession planning and workforce reports (branch `feat/succession-reports`; roadmap §74).**
+  - Workforce Reports (`/workforce-reports`, Insights): Staff Movement for a period by department, site or company;
+    the "Balances" tick must always show (opening + joiners + transfers in − leavers − transfers out = closing); press
+    a number for its people; Download. A leaver counts in the period of their last working day (out of that period's
+    closing), but Headcount On a Date still counts them on that day (expected). Headcount On a Date: a past date,
+    Group By, People on That Date, Download; a future date is refused.
+  - The history behind it: change a person's type, status, department or site on the profile, then check Headcount On
+    a Date for yesterday (old value) and today (new value). Employee page → Employment History → Show: each dated
+    entry; Correct (a past date only, reason required; the old entry stays marked replaced; changing today's value is
+    refused: change the profile). A job change dated in the past counts from its date. Data written outside the app
+    shows within a minute of a restart or at 02:30 (the daily check).
+  - Succession (`/succession`, People): full HR, or a custom role with the new Succession area (View reads, Change
+    manages). Add Role, Add Successor with readiness, Readiness, Move Up / Down, Remove (reason), Retire; gaps per role;
+    Summary. A department head (Organisation → Departments → head) or the holder's line manager sees only their roles
+    and Propose Successor (a reason); HR gets an Inbox item and accepts or declines. Another manager, an employee, the
+    HR assistant, payroll officer and auditor get 403 on `/api/succession/...`; the holder or someone on the slate never
+    sees that role. Talent Reviews: the 9-box beside each person is input only; decisions change the slate; Close
+    Review makes read-only minutes. Every view is in the audit log as `succession_viewed` (ids only, no names).
+  - Hiring → Reports → Time per Stage: days per stage for applications that left a stage between the dates; still in
+    a stage (days so far); then offer and joining. Applications from before the history are left out and counted.
+  - Known: these HR screens are English in every language (the Inbox chip "Successor" is in 10); a fresh demo company's
+    history starts on the day of the install (older dates show nobody).
 
 Not applied yet (stored in the setup only, do not file): look and format. Known and not to report again: the translations of new texts have no native review; flaky
 `contractors_reports` (download wait). The System Console stays English-only.

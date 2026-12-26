@@ -197,6 +197,7 @@ def get_current_user(
     # on every query of this request (services/org_scope.py).
     from app.services import org_scope
     org_scope.apply(db, employee)
+    db.info["actor_id"] = employee.id                  # §74: who wrote a change (the employment history)
     return employee
 
 
@@ -427,6 +428,9 @@ def current_permissions(current_user: Employee = Depends(get_current_user),
                         db: Session = Depends(get_db)) -> list[str]:
     # Phase 17 C: narrowed by the HR sub-role, with a marker "hr.full" / "hr.assistant" / ...
     perms = set(permissions_for_user(current_user))
+    from app.services import succession                     # §74: the Succession menu (leadership, managers of a role)
+    if succession.can_open(db, current_user)["open"]:
+        perms.add("succession.open")
     levels = cctv_levels(db, current_user)                  # 68: CCTV staff at a site
     if levels:
         perms.add("cctv.desk")

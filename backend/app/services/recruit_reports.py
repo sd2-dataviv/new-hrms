@@ -322,6 +322,8 @@ def offers(db: Session, vacancy_id=None, entity_id=None, frm=None, to=None) -> d
 
 REPORTS = {"funnel": funnel, "time-to-hire": time_to_hire, "sources": sources, "cost": cost,
            "interviewers": interviewers, "offers": offers}
+from app.services.recruit_stage_history import stage_times  # noqa: E402  §74: days per stage
+REPORTS["stage-times"] = stage_times
 
 
 _V = ["vacancy_id", "code", "title"]
@@ -337,6 +339,9 @@ COLUMNS = {   # the header of an empty report
     "offers": _V + ["selected", "offered", "accepted", "declined", "expired", "waiting", "joined", "dropped",
                     "acceptance_rate"],
 }
+COLUMNS["stage-times"] = ["application_id", *_V, "stage", "partial",                       # §74
+                          *(f"days_{s}" for s in ("applied", "screening", "hr_review", "shortlisted", "interview",
+                                                  "on_hold")), "selected_on", "offer_sent_on", "accepted_on", "joined_on"]
 
 
 def csv_of(rows: list[dict], name: str | None = None) -> str:

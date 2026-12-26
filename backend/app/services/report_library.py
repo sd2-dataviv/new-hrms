@@ -140,6 +140,10 @@ LIBRARY: list[dict] = [
     L("attrition_dashboard", "Attrition dashboard", "Attrition rates and risk on the attrition screen.", "people",
       "/attrition"),
     L("people_analytics", "People analytics", "The headcount, joiners and leavers charts.", "people", "/analytics"),
+    L("staff_movement", "Staff movement", "Opening, joiners, transfers, leavers and closing per department, site "
+      "or company for any period (§74).", "people", "/workforce-reports"),
+    L("headcount_on_a_date", "Headcount on a date", "Who was on the rolls on a past date, with their department, "
+      "type and status that day (§74).", "people", "/workforce-reports?tab=headcount"),
 
     # ───────────────────────────── attendance
     T("absent_today", "Absent today", "People marked absent today (a day with no check-in).", "attendance",
@@ -505,6 +509,8 @@ LIBRARY: list[dict] = [
       aggregates=_sum("headcount") + [COUNT], sort=_asc("for_site", "job")),
     L("hiring_reports", "Hiring reports", "Time to hire, source quality and the funnel on the hiring screen.",
       "hiring", "/hiring/reports"),
+    L("time_per_stage", "Time per hiring stage", "Average days in each hiring stage, then offer and joining (§74).",
+      "hiring", "/hiring/reports#stage-times"),
 
     # ───────────────────────────── exit
     T("exits_open", "Exits in progress", "Resignations and exits not completed yet.", "exit", "exits",

@@ -10,6 +10,7 @@ import {
   UserCheck, Target, MessageSquare, Handshake, Award, Briefcase, Layers, TrendingUp, ClipboardList, ListChecks, Newspaper, Trophy,
   Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat, Gavel, ChevronDown,
   Siren,
+  Crown, CalendarSearch,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
@@ -63,6 +64,7 @@ export const navItems = [
   { to: '/org-chart', icon: GitFork, label: 'Org Chart', me: 'Company', manage: 'People', manageNeeds: TEAM },
   { to: '/profile-changes', area: 'employees', icon: UserCheck, label: 'Profile Changes', permission: 'employee.write', manage: 'People' },
   { to: '/job-changes', area: 'joining', icon: Briefcase, label: 'Job Changes', permission: APPROVER, manage: 'People' },   // Phase 15 D
+  { to: '/succession', icon: Crown, label: 'Succession', permission: 'succession.open', manage: 'People' },   // §74: leadership, managers of a role
   { to: '/exits', area: 'joining', icon: DoorOpen, label: 'Exits', permission: APPROVER, manage: 'People' },   // Phase 13
   { to: '/employment-relations', area: 'relations', icon: Gavel, label: 'Employment Relations', permission: APPROVER, manage: 'People' },   // 43 B
   { to: '/documents/check', area: 'documents', icon: FileCheck2, label: 'Check Documents', permission: 'employee.write', manage: 'People' },
@@ -99,6 +101,7 @@ export const navItems = [
   { to: '/report-builder', area: 'reports', icon: Table2, label: 'Report Builder', permission: TEAM, manage: 'Insights' },   // Phase 17 D
   { to: '/team-efficiency', area: 'reports', icon: Gauge, label: 'Team Efficiency', permission: TEAM, manage: 'Insights' },   // 43 D
   { to: '/attrition', area: 'reports', icon: TrendingDown, label: 'Attrition', permission: 'analytics.org.read', manage: 'Insights' },
+  { to: '/workforce-reports', area: 'reports', icon: CalendarSearch, label: 'Workforce Reports', permission: 'analytics.org.read', manage: 'Insights' },   // §74
   { to: '/salary-benchmarks', area: 'payroll', icon: BarChart3, label: 'Salary Benchmarks', permission: 'payroll.compute', manage: 'Insights' },
   { to: '/ai-insights', area: 'reports', icon: Sparkles, label: 'AI Insights', permission: 'ai.insights', manage: 'Insights' },   // AI-4; 60 A
   { to: '/agents', area: 'reports', icon: Bot, label: 'AI Agents', permission: 'audit.read', manage: 'Insights' },   // 47 B

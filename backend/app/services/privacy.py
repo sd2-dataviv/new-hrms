@@ -520,6 +520,7 @@ def my_data_sections(db: Session, user: Employee) -> tuple[dict, list[tuple[str,
     add("help_tickets", "app.models.helpdesk", "HelpTicket")
     add("goals", "app.models.goal", "Goal")
     add("job_changes", "app.models.job", "JobChange")
+    add("employment_history", "app.models.workforce", "EmploymentEvent")       # §74 (succession data: never)
     from app.models.exit import ExitCase                     # 69: a confidential exit once it is released
     from sqlalchemy import or_
     extra["exit_cases"] = _rows(db, ExitCase, ExitCase.employee_id == uid,

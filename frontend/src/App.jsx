@@ -25,6 +25,7 @@ const Documents = lazy(() => import('./pages/Documents'))
 const Analytics = lazy(() => import('./pages/Analytics'))
 const AuditLogs = lazy(() => import('./pages/AuditLogs'))
 const Attrition = lazy(() => import('./pages/Attrition'))
+const WorkforceReports = lazy(() => import('./pages/WorkforceReports'))   // §74
 const Leaves = lazy(() => import('./pages/Leaves'))
 const HRPolicies = lazy(() => import('./pages/HRPolicies'))
 const Reviews = lazy(() => import('./pages/Reviews'))
@@ -88,6 +89,7 @@ const ReviewCycle = lazy(() => import('./pages/ReviewCycle'))
 const ReviewForm = lazy(() => import('./pages/ReviewForm'))
 const PipPage = lazy(() => import('./pages/PipPage'))
 const JobChanges = lazy(() => import('./pages/JobChanges'))               // Phase 15 D
+const Succession = lazy(() => import('./pages/Succession'))               // §74
 const PayGrades = lazy(() => import('./pages/PayGrades'))
 const SalaryStructures = lazy(() => import('./pages/SalaryStructures'))
 const PayRevisions = lazy(() => import('./pages/PayRevisions'))
@@ -261,6 +263,7 @@ export default function App() {
           <Route path="ai-insights" element={<ProtectedRoute adminOnly><AiInsights /></ProtectedRoute>} />
           <Route path="agents" element={<ProtectedRoute adminOnly><AgentInbox /></ProtectedRoute>} />
           <Route path="attrition" element={<ProtectedRoute adminOnly><Attrition /></ProtectedRoute>} />
+          <Route path="workforce-reports" element={<ProtectedRoute adminOnly>{later(<WorkforceReports />)}</ProtectedRoute>} />
           <Route path="audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
           <Route path="billing" element={<ProtectedRoute adminOnly>{later(<Billing />)}</ProtectedRoute>} />{/* 34 D */}
           <Route path="reviews" element={<ProtectedRoute adminOnly><Reviews /></ProtectedRoute>} />
@@ -359,6 +362,9 @@ export default function App() {
           <Route path="performance/forms/:id" element={<ReviewForm />} />
           <Route path="performance/pips/:id" element={<PipPage />} />
           <Route path="job-changes" element={<ProtectedRoute roles={['admin', 'manager']}><JobChanges /></ProtectedRoute>} />
+          <Route path="succession" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Succession />)}</ProtectedRoute>} />
+          <Route path="succession/roles/:roleId" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Succession />)}</ProtectedRoute>} />
+          <Route path="succession/reviews/:reviewId" element={<ProtectedRoute roles={['admin', 'manager']}>{later(<Succession />)}</ProtectedRoute>} />
           <Route path="pay-grades" element={<ProtectedRoute adminOnly><PayGrades /></ProtectedRoute>} />
           <Route path="salary-structures" element={<ProtectedRoute adminOnly><SalaryStructures /></ProtectedRoute>} />
           <Route path="pay-revisions" element={<ProtectedRoute roles={['admin', 'manager']}><PayRevisions /></ProtectedRoute>} />

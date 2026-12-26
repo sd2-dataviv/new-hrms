@@ -10252,3 +10252,45 @@ The four branches were merged in order (§70, §71, §72, §73) on `merge/phases
   pass, except two that need 5195's data (a careers logo on company 3, an agency to pick). Phase 5's spec now puts
   the new-hire check setting back (it sent list positions, kept the check on and held later specs' pay). `vite
   build`, `check-i18n`, `check-contrast` and `build-app-map --check` pass.
+
+## 74. §66 phase 8: succession planning and workforce reports: as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p8-succession-workforce-reports.md`; requirement
+`docs/requirements/succession-and-workforce-reports.md` (S1-S6). All six criteria in one phase (owner, 2026-12-25);
+ADR 0008 (employment history as dated events caught at flush time), ADR 0009 (succession data access).
+- **Employment history:** every change to a person's company, site, division, department, designation, grade,
+  manager, employment type, status or being on the rolls is kept as a dated `employment_events` row, whoever writes
+  it (one `before_flush` listener; no writer edited except `job_changes.apply`, which passes its effective date). On
+  the rolls = active and not exited. Dates: leaving the day after the last day (last working day, else the end of an
+  ended internship, else today); hire and rejoining the joining day; confirmation its day; anything written within
+  24 hours of a new joiner's hire, their joining day; else the day written. Back-dated job changes win from their
+  date on (events fold in written order). HR corrects an entry with a reason (Employee → Employment History →
+  Correct; the old entry stays, audited `employment_history_corrected`); a correction that would change today's
+  values is refused (`changes_today`). A daily check (02:30, and one minute after start) records anything written
+  outside the app (seed, scripts, raw SQL) as a `reconcile` entry. The migration rebuilt the history from job
+  changes, confirmations, exits and internships; people it could not date are listed under Workforce Reports.
+- **Workforce Reports (`/workforce-reports`, HR, Reports area):** Staff Movement per department, site or company for
+  any period (opening, joiners, transfers in, leavers, transfers out, closing, promotions beside; balances by
+  construction, a tick says so; a number opens its people; xlsx). A leaver counts in the period of their last working
+  day; the closing leaves them out; Headcount On a Date counts them that day. Headcount On a Date groups by
+  department, site, company, division, designation, grade, type, status or manager, with People on That Date (xlsx).
+  A scoped HR counts people while their values that day were in the scope.
+- **Succession (`/succession`, restricted):** critical roles (company + title + department + site, holder or vacant,
+  why, impact and risk of loss with a reason for high), successor slates with readiness Ready Now / 1-2 Years / 3+
+  Years, development needs and order; gaps (vacant, holder leaving, successor left or on notice, no successor, none
+  ready now, the same person on more than 3 slates, not reviewed for a year); summary with coverage; talent reviews
+  with the 9-box of a released cycle beside each person as input only, decisions recorded and applied to the slates,
+  read-only minutes after closing (xlsx). HR leadership = full HR or a custom role with the new Succession area;
+  department heads and line managers (direct reports) see and propose for the roles they lead, everyone else 403
+  `not_your_role`; nobody sees or decides their own place (`own_place`). Proposals reach leadership's Inbox. Every view
+  is audited (`succession_viewed`), changes with ids only; not in My Data; removed when a person is anonymised.
+- **Time per Stage (Hiring → Reports):** every stage change is kept in `application_stage_events` (rebuilt from the
+  `application_stage` audit lines); average, median and longest days per stage for applications that left it in the
+  dates, those still in it, then Selected → Offer Sent → Accepted → Joined; applications whose early moves predate
+  the history are left out and counted.
+- Tests: `backend/tests/test_workforce_history.py`, `test_workforce_reports.py`, `test_succession.py`,
+  `test_pg_workforce_p8.py` (PostgreSQL 16: rebuild, model match, down and up); e2e
+  `frontend/e2e/succession_workforce_p8.spec.js`.
+- Known: the HR screens and the two new menu labels are English in every language (the Inbox chip is in 10); the
+  Report Builder's person columns stay today's values (owner's decision 6); rehires done through Hiring before go-live
+  keep only their last stint; a fresh demo install's history starts when the app first sees each person.

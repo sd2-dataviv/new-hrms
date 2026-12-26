@@ -19,6 +19,8 @@ from app.models.asset import Asset, AssetCategory, AssetMovement
 from app.models.profile_change import ProfileChangeRequest
 from app.models.performance import CalibrationChange, PeerRequest, Pip, ReviewCycle, ReviewForm, ReviewTemplate  # Phase 15 B
 from app.models.job import JobChange, PayGrade, PayRevision, PayRevisionLine   # Phase 15 D
+from app.models.workforce import ApplicationStageEvent, EmploymentEvent       # §74 (§66 phase 8)
+from app.models.succession import CriticalRole, Successor, TalentReview, TalentReviewDecision   # §74
 from app.models.salary import EmployeeStructure, SalaryStructure                # Roadmap 26 D
 from app.models.pay_inputs import PayDayAdjustment, PayInput, SalaryHold        # Roadmap 26 G, F
 from app.models.payroll_check import PayrollCheck   # Phase 5 (ONB-06)

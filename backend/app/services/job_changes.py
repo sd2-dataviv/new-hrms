@@ -426,6 +426,8 @@ def apply(db: Session, jc: JobChange, by_id: int | None, request=None) -> JobCha
     emp = jc.employee
     cur = snapshot(emp)
     before = {k: cur.get(k) for k in (jc.after or {})}
+    from app.services import employment_history                 # §74: the history takes the change's own date
+    employment_history.dated(db, emp.id, jc.effective_date, "job_change", "job_change", jc.id, by_id)
     _write(db, emp, jc.after or {})
     jc.before = before
     jc.status, jc.applied_at = "applied", datetime.utcnow()
