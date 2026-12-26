@@ -385,7 +385,7 @@ def test_cctv_is_opt_in_and_sign_in_security_is_untouched(db):  # noqa: F811
     assert "cctv" in company_kind.off_of(LegalEntity(rules={})) and "cctv" in company_kind.off_of(LegalEntity(rules={"kind": "all"}))
     assert "cctv" not in company_kind.off_of(LegalEntity(rules={"modules_on": ["cctv"]}))
     assert "cctv" not in company_kind.off_of(LegalEntity(rules={"modules_off": ["cctv", "ai"], "modules_on": ["cctv"]}))
-    assert company_kind.off_of(LegalEntity(rules={"modules_off": ["ai"], "modules_on": []})) == ["ai", "cctv"]
+    assert company_kind.off_of(LegalEntity(rules={"modules_off": ["ai"], "modules_on": []})) == ["ai", "cctv", "supplies"]
     assert company_kind.module_of("/api/cctv/alerts") == "cctv"
     assert company_kind.module_of("/api/cctv/events") is None and company_kind.module_of("/api/cctv/heartbeat") is None
     assert company_kind.module_of("/api/security/me") is None

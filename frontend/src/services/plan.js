@@ -33,6 +33,7 @@ export const MODULE_PATHS = {
   esign: ['/agreements'],
   orgchart: ['/org-chart'],
   cctv: ['/cctv'],                       // 68: opt-in, off until the root switches it on
+  supplies: ['/supplies'],               // 76: opt-in too
 }
 
 // 50 E: the only copy of these names here (HR can't read /api/system)
@@ -45,6 +46,7 @@ export const MODULE_LABELS = {
   relations: 'Employee Relations', shifts: 'Shifts', feed: 'Company Feed', journeys: 'Onboarding Journeys',
   probation: 'Probation', benefits: 'Benefits', tax_in: 'India Income Tax', insights: 'Analytics',
   esign: 'Agreements & E-sign', orgchart: 'Org Chart', cctv: 'CCTV Alerts',
+  supplies: 'Supplies',
 }
 
 // {cloud: false} when standalone; company_off: the modules off in the person's company

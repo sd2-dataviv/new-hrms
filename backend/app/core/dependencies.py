@@ -432,6 +432,8 @@ def current_permissions(current_user: Employee = Depends(get_current_user),
         perms.add("cctv.desk")
         if "supervisor" in levels.values():
             perms.add("cctv.supervise")
+    from app.services import supplies_access                 # §76: storekeepers, buyers, HR
+    perms |= supplies_access.perms(db, current_user)
     return sorted(perms)
 
 

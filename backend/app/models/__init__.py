@@ -194,6 +194,9 @@ from app.models.oauth        import OAuthClient, OAuthRequest, OAuthGrant, OAuth
 from app.models.ai_trace     import AiTrace, AiEvalCase                      # AI-4
 from app.models.ai_chat      import AiAttachment, AiConversation, AiMessage  # 51
 from app.models.gate         import GatePass, MaterialItem, MaterialPass, Visitor   # roadmap 33
+from app.models.supplies     import (SupplyAdjustment, SupplyBudget, SupplyCategory, SupplyItem,  # §76 (§66 phase 10)
+                                     SupplyLedger, SupplyOrder, SupplyOrderCounter, SupplyOrderLine, SupplyRequest,
+                                     SupplyRequestLine, SupplyStaff, SupplyStockLevel, SupplyStore, SupplySupplier)
 from app.models.manpower     import HeadcountPlan, HeadcountPlanLine         # 34 B
 from app.models.learning     import (Course, CourseAssignment, CourseItem, CourseRule, QuizAttempt,  # roadmap 34 J
                                      SessionAttendee, TrainingSession)

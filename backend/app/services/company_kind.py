@@ -56,12 +56,15 @@ MODULES = {
     "esign": ("Agreements & E-sign", ()),
     "orgchart": ("Org Chart", ()),
     "cctv": ("CCTV Alerts", ("/api/cctv",)),                  # 68: opt-in (OPT_IN)
+    "supplies": ("Supplies", ("/api/supplies",)),             # §76: opt-in (OPT_IN)
 }
 # 53: only these refuse API calls when off everywhere; the others hide pages only
 GATED = ("factory", "cameras", "contract", "manpower", "gate", "field", "timesheets", "goals", "interns", "hiring",
          "learning", "ai", "cctv")
 # 68: off for every company until switched on (rules["modules_on"]), whatever its kind or saved list
 OPT_IN = ("cctv",)
+GATED = GATED + ("supplies",)                                 # §76: refused when off, and opt-in
+OPT_IN = OPT_IN + ("supplies",)
 PREFIXES = {m: tuple(cloud_plan.MODULES.get(m, ())) + own for m, (_, own) in MODULES.items() if m in GATED}
 
 KINDS = {

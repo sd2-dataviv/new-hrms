@@ -139,6 +139,8 @@ def items_for(db: Session, user: Employee) -> list[dict]:
     out.extend(signatories.inbox_items(db, user))
     from app.services import gate                            # 33: gate passes, material passes, visitors for me
     out.extend(gate.inbox_items(db, user))
+    from app.services import supplies                        # §76: requests, issues, orders, adjustments
+    out.extend(supplies.inbox_items(db, user))
     from app.services import learning                        # 34 J: courses due
     out.extend(learning.inbox_items(db, user))
     from app.services import access_review                   # 34 K: people to confirm

@@ -10252,3 +10252,47 @@ The four branches were merged in order (§70, §71, §72, §73) on `merge/phases
   pass, except two that need 5195's data (a careers logo on company 3, an agency to pick). Phase 5's spec now puts
   the new-hire check setting back (it sent list positions, kept the check on and held later specs' pay). `vite
   build`, `check-i18n`, `check-contrast` and `build-app-map --check` pass.
+
+## 76. §66 phase 10: supplies (stock, requests, reorder, forecast, order approval): as built (2026-12-25)
+
+Plan, decisions and checks: `docs/plans/2026-12-25-p10-supplies.md`; requirement `docs/requirements/supplies-forecasting.md`
+(S1-S6, E1-E2, N1); ADRs 0012 (supplies in the HRMS, roles given to employees), 0013 (append-only stock ledger), 0014
+(forecast and reorder). All criteria in one block (owner, 2026-12-25, recommended answer each time).
+- **Opt-in module "Supplies"** (ADR 0002): off for every company until the root picks People Features → Supplies in the
+  company's setup; its API answers "switched off" where it is off. Pages: `/supplies` (everyone, 10 languages),
+  `/supplies/desk` (storekeepers, buyers, HR), `/supplies/setup` (HR, English).
+- **Roles:** HR gives a Storekeeper role per store and a Buyer role (Procurement / Finance) per company; one person is
+  never both in one company (`role_conflict`), HR never gives itself one. Storekeepers move stock and raise orders and
+  adjustments; buyers approve orders and adjustments above the limit, set budgets and keep the catalogue; managers
+  (and stand-ins) approve their team's requests; a request from someone with no manager goes straight to the store.
+- **Catalogue per company** (items with unit, pack size, price, supplier, lead time, "employees may request", most per
+  request; suppliers; categories shared); copy items between companies. Stores belong to sites, one default per site,
+  each with the department its orders are charged to. An item or store with open work is not switched off.
+- **Append-only ledger** (`supply_ledger`, ADR 0013): opening, receipt, issue, return, transfer out / in, adjustment;
+  on hand, value and moving average cost are sums; no stock below zero; one writer locks stock-level rows in (store,
+  item) order; a PostgreSQL trigger and the runtime login refuse UPDATE / DELETE / TRUNCATE; history blocks deletes
+  (409). Receipts at the order price, issues and losses at the average, returns at the issue's cost, a find at the
+  highest known price.
+- **Requests (S2, E2):** employees never see quantities or prices ("In Stock" / "Will Be Back-Ordered"); the store
+  issues all or part (never more than on hand), the rest stays back-ordered, the requester is told; returns and
+  cancelled lines with a reason. Every issue row names the request, line, requester, department, store and storekeeper.
+- **Counts and adjustments (S3):** blind counts against the ledger at the time counted; a difference needs a reason;
+  the day's value of a store-item's adjustments above the company limit (5,000 INR, 250 AED / SAR / QAR, 25 KWD /
+  BHD / OMR by default) waits for a buyer, never the raiser (`maker_cannot_approve`).
+- **Reorder (S1) and forecast (S4, E1, ADR 0014):** position = on hand + on order − back-ordered; below the reorder
+  point a line is added to the store's suggested order for the item's supplier (storekeepers and buyers told); checked
+  after movements, request and order decisions and daily (07:00 India time). Forecast = 6 full months' average use ×
+  a people factor (headcount plan change, else joiners and leavers; 0.5-2); safety stock from lead time; suggested =
+  forecast − position + safety, rounded up to the pack; no history: the reorder point.
+- **Orders and budgets (S5):** nothing is ordered before a buyer of the company (not the raiser) approves within the
+  department's budget for the month (`no_budget`, `over_budget` with the figures); the order keeps the budget and
+  committed amounts; numbers `PO-<year>-<0001>` from a locked counter; PO PDF; receive in part, close short, cancel
+  (releases the budget); lines move to another supplier's order.
+- **Reports (S6):** stock-outs, overstock, fulfilment time (median, 90th percentile), spend by department against
+  budget, stock value, the ledger; each with Excel. **Inbox:** supplies requests (Approve / Reject), issues, orders and
+  adjustments waiting; a daily reminder for requests waiting 2 days.
+- Shared files touched with new lines only (merge notes in the plan); the opt-in list grows in `test_cctv_68.py`,
+  module and area counts in `test_company_kind_50e.py`, `test_company_profile_53.py`, `test_hr_access_roles.py`.
+  CCTV Setup's form dialog moved to `frontend/src/components/FormModal.jsx` (shared; CCTV Setup uses it unchanged).
+- Tests: `backend/tests/test_supplies_76.py` (23), `backend/tests/test_supplies_pg_76.py` (7, PostgreSQL); e2e
+  `frontend/e2e/supplies_76.spec.js` (7).

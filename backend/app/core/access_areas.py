@@ -54,6 +54,7 @@ AREAS: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "relations": ("Employment Relations", "Disciplinary cases: notices, inquiries, penalties, appeals",
                   ("/api/discipline",)),
     "gate_assets": ("Gate and assets", "Gate desk, visitors, material passes, assets", ("/api/gate", "/api/assets")),
+    "supplies": ("Supplies", "Catalogue, stores, stock, requests, orders, budgets and reports (§76)", ("/api/supplies",)),
     "reports": ("Reports and AI", "Dashboards, analytics, report builder, scheduled reports, alerts, AI assistant",
                 ("/api/analytics", "/api/reports", "/api/report-builder", "/api/alerts", "/api/ai", "/api/llm",
                  "/api/team-efficiency")),

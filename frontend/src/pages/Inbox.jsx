@@ -20,6 +20,7 @@ import { useI18n } from '../i18n'
  * "approve" means nothing for a task, and each one is a single tap anyway. */
 
 const ACTIONABLE = ['leave', 'overtime', 'correction', 'access_request', 'probation_decision', 'expense', 'travel', 'document', 'profile_change', 'review', 'pip', 'job_change']   // probation_decision: Phase 12; expense, travel: Phase 14 A; document: 14 D
+ACTIONABLE.push('supplies_request')   // 76: a manager approves or rejects a supplies request
 // [filter, message key] (inbox.js)
 const FILTERS = [
   ['all', 'f.all'], ['leave', 'k.leave'], ['overtime', 'k.overtime'], ['correction', 'f.correction'],
@@ -43,6 +44,7 @@ const KIND_KEYS = {
   survey: [['surveys-me'], ['survey-count'], ['survey']],   // 16 A
   course: [['learning-me'], ['learning-summary']],   // 34 J
   okr_checkin: [['okrs'], ['okr'], ['okr-tree']], feedback_request: [['feedback-requests']], one_on_one: [['one-on-ones'], ['one-on-one']],   // 15 C
+  supplies_request: [['supplies-team'], ['supplies-mine']],   // 76
 }
 const isProbation = (kind) => kind === 'probation_review' || kind === 'probation_decision' || kind === 'internship_review'
 // Phase 14 B: a helpdesk ticket (to answer, or the person's reply is needed). No actions: it opens the ticket.
@@ -64,6 +66,7 @@ const KIND_TONE = {
   survey: 'bg-teal-50 text-teal-800', course: 'bg-sky-50 text-sky-800', feed_report: 'bg-amber-50 text-amber-800', award_nomination: 'bg-yellow-50 text-yellow-800', letter_sign: 'bg-brand-50 text-brand-700',
   okr_checkin: 'bg-brand-50 text-brand-700', feedback_request: 'bg-emerald-50 text-emerald-700', one_on_one: 'bg-sky-50 text-sky-800',
   advert: 'bg-amber-50 text-amber-800', shortlist: 'bg-emerald-50 text-emerald-700',
+  supplies_request: 'bg-lime-50 text-lime-800', supplies_issue: 'bg-lime-50 text-lime-800', supplies_order: 'bg-lime-50 text-lime-800', supplies_adjustment: 'bg-lime-50 text-lime-800',   // 76
 }
 const KIND_LABEL = {
   leave: 'Leave', overtime: 'Overtime', correction: 'Correction', access_request: 'Access Request', journey_task: 'Task',
@@ -73,10 +76,12 @@ const KIND_LABEL = {
   advert: 'Advert', shortlist: 'Shortlist',   // §70: the hiring manager's tasks
   payroll_check: 'Payroll', payroll_check_returned: 'Payroll',   // Phase 5: a new hire's pay, bank and IDs
   incentive_run: 'Incentive', incentive_line: 'Incentive', incentive_returned: 'Incentive', payroll_sent: 'Payroll',   // Phase 7
+  supplies_request: 'Supplies', supplies_issue: 'Supplies', supplies_order: 'Supplies', supplies_adjustment: 'Supplies',   // 76
 }
 // The chip in the reader's language (KIND_LABEL stays English: the server's titles start with it)
 const KIND_ALIAS = { probation_decision: 'probation_review', access_review_hr: 'access_review', access_review_due: 'access_review',
   payroll_check: 'payroll_draft', payroll_check_returned: 'payroll_draft',
+  supplies_request: 'supplies', supplies_issue: 'supplies', supplies_order: 'supplies', supplies_adjustment: 'supplies',
   incentive_run: 'incentive', incentive_line: 'incentive', incentive_returned: 'incentive', payroll_sent: 'payroll_draft' }
 const kindLabel = (t, kind) => (KIND_LABEL[kind] ? t(`inbox.k.${KIND_ALIAS[kind] || kind}`) : kind)
 

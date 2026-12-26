@@ -390,6 +390,31 @@
       "what": "HR's CCTV setup: zones (cash counters, vaults), cameras, detection sources, rules and who is CCTV staff at each site.",
       "words": ["cctv setup", "camera zones", "detection rules", "cctv staff", "security operator", "vault camera"]
     },
+    "/supplies": {
+      "what": "Ask the store for stationery, pantry and other supplies; see when they are issued; managers approve team requests.",
+      "words": ["supplies", "stationery", "office supplies", "pantry", "request supplies", "store request", "indent", "saman mangna", "stationery chahiye"],
+      "tasks": [
+        {"do": "Ask the store for supplies", "how": "Open Supplies, pick the items on the 'Request' tab, then press 'Send Request'."},
+        {"do": "See whether your supplies were issued", "how": "Open Supplies and go to 'My Requests'."},
+        {"do": "Approve a supplies request from your team", "how": "Open Supplies, go to 'Team Requests', then press 'Approve' or 'Reject'.", "needs": "team.read"}
+      ]
+    },
+    "/supplies/desk": {
+      "what": "Storekeepers issue, receive, move and count stock; buyers approve orders within budgets; forecast and reports.",
+      "words": ["supplies desk", "store", "stock", "inventory", "reorder", "purchase order", "stock count", "stock forecast", "supplies budget", "stock ledger", "godown"],
+      "tasks": [
+        {"do": "Issue approved supplies", "how": "Open Supplies Desk, go to 'Issue', type the quantities and press 'Issue'."},
+        {"do": "Approve a suggested order", "how": "Open Supplies Desk, go to 'Orders', open the order and press 'Approve Order'."},
+        {"do": "Count the stock", "how": "Open Supplies Desk, go to 'Counts', type what you count and press 'Save Count'."}
+      ]
+    },
+    "/supplies/setup": {
+      "what": "HR's supplies setup: stores at sites, storekeepers and buyers, each company's adjustment limit and lead time.",
+      "words": ["supplies setup", "store setup", "storekeeper", "buyer", "procurement", "adjustment limit"],
+      "tasks": [
+        {"do": "Make someone a storekeeper or buyer", "how": "Open Supplies Setup, go to 'Roles' and press 'Give a Role'.", "needs": "employee.write"}
+      ]
+    },
     "/helpdesk": {
       "what": "Tickets staff raised: the queue to answer; HR sets articles, categories and the committee.",
       "words": ["helpdesk", "ticket queue", "ticket", "support queue", "answer ticket", "grievance committee", "sla", "help articles", "ticket categories"],
