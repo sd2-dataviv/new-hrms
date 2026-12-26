@@ -197,6 +197,9 @@ from app.models.gate         import GatePass, MaterialItem, MaterialPass, Visito
 from app.models.manpower     import HeadcountPlan, HeadcountPlanLine         # 34 B
 from app.models.learning     import (Course, CourseAssignment, CourseItem, CourseRule, QuizAttempt,  # roadmap 34 J
                                      SessionAttendee, TrainingSession)
+from app.models.learning_nudges import (LearningLease, LearningNudge, LearningNudgeRule,  # §75
+                                        LearningOptout, LearningRecHide)
+from app.models.lms          import LmsCompletion, LmsCourse, LmsSyncRun   # §75
 from app.models.push         import PushSubscription                       # roadmap 34 E1
 from app.models.field        import FieldPlace, FieldStaff, FieldVisit, LocationPoint   # roadmap 34 I1
 from app.models.access_review import AccessReview, AccessReviewItem             # roadmap 34 K

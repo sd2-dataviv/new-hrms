@@ -545,6 +545,7 @@ def _learning():
         Field("attempts", "Attempts", "number", lambda c: A.attempts, g, groupable=True, decimals=0),
         Field("assigned_on", "Assigned on", "date", lambda c: c.day(A.created_at), g),
         Field("completed_on", "Completed on", "date", lambda c: c.day(A.completed_at), g),
+        Field("completed_via", "Completed by", "text", lambda c: A.completed_via, g, options=learn_m.VIA),  # §75
         Field("valid_until", "Valid until", "date", lambda c: A.valid_until, g),
         Field("lapsed", "Pass lapsed", "bool", lambda c: _b(and_(A.valid_until.isnot(None), A.valid_until < c.today)),
               g),

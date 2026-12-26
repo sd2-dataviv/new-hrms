@@ -238,3 +238,25 @@ Still not done: `/system` behind Cloudflare Access (the owner's step), refresh t
 - Unit: `cd backend && .venv/Scripts/python -m pytest -m unit -q -p no:cacheprovider`
 - Everything with one gate: `scripts/test_all.sh` (it runs on 5205, so only when the developer isn't using it).
 - Never pipe a test run: `cmd | tail` hides the exit code. Read the logs in `test-results/`.
+
+## §75 Learning Nudges And The Outside LMS (branch `feat/learning-nudges`)
+
+Details: roadmap §75. Run `bash scripts/tester_stack.sh status` first; 5215 should be `CURRENT`.
+- Learning Admin → Reminders: rules (days before, on the day, overdue every N days, at most M, channels App /
+  WhatsApp / E-mail, escalation to the manager / HR / a person after N overdue reminders, a note, the send hour, one
+  default). Only HR for all companies changes rules; a company-scoped HR gets 403 `group_hr_only` (expected). The
+  built-in Standard is the old cadence; its weekly overdue days are now due + 8, + 15 (was + 7, + 14, expected).
+  Courses pick a rule in the course editor (Reminders and Suggestions), with Mandatory and Recommend For.
+- Each step goes once per person and channel, from 09:00 in the person's site time (was: just after midnight). A step
+  whose day was before the course was given is skipped (expected: "New training" went that day). Send Now sends what is
+  due for your own people; then the Delivery Report: sent, delivered, failed, skipped, opened per course and channel.
+  E-mail delivered "Not known" is expected; opened = opened from that message's link; WhatsApp read only with Meta.
+- Employees (10 languages), My Learning: Recommended for You (up to 5, each with its reason); Start / Not Interested;
+  the bell on an optional course stops its reminders; a mandatory course says they can't be turned off (409
+  `mandatory_course`). Review results are never used for suggestions (expected).
+- Outside LMS: System Console → Settings → Outside LMS (root): Off / File Import Only / Connected by API (checked
+  before saving; the key never shown). Learning Admin → Outside LMS: catalogue (Create Course, Link, Unlink, Apply
+  Change), waiting completions (Try Again, Pick a Person with a note), Import a File (Check, then Import with a note).
+  A linked course passes only from the LMS (or a quiz, a trainer, HR's note); opening its link does not pass it.
+- There is no fake LMS server on the stacks: test the LMS by File Import Only (the API connector has unit tests).
+- Browser spec: `frontend/e2e/learning_nudges_p9.spec.js` (it turns the LMS to file mode as the suites' root and back).

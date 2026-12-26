@@ -16,6 +16,7 @@ import EmptyState from '../components/EmptyState'
 import { FieldError } from '../components/journeyCommon'
 import { focusFirstError, invalidProps, todayISO } from '../services/validate'
 import Tabs from '../components/Tabs'
+import { Recommended, RemindersSwitch } from '../components/LearningRecommend'
 
 /* Roadmap 34 J: /learning. My courses (overdue first), my team's (managers: status, assign, one more attempt),
  * and the classroom sessions I train (mark who came: present = passed). In the person's language. */
@@ -40,6 +41,7 @@ function CourseRow({ a }) {
           {done && <span>{a.valid_until ? t('learning.valid_until', { day: day(a.valid_until) }) : t('learning.no_expiry')}</span>}
         </p>
       </Link>
+      {!done && <RemindersSwitch a={a} compact />}
       {done && a.certificate_no ? (
         <button type="button" className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={async () => { const e = await downloadCertificate(a); if (e) toast.error(e) }}
           aria-label={t('learning.download')} data-testid={`lrn-cert-${a.id}`}>
@@ -60,6 +62,7 @@ function Mine({ data }) {
         {data.due.length ? <ul className="space-y-2">{data.due.map((a) => <CourseRow key={a.id} a={a} />)}</ul>
           : <div className="card"><EmptyState compact icon={CheckCircle2} title={t('learning.none_due')} testid="lrn-none-due" /></div>}
       </section>
+      <Recommended />
       <section aria-labelledby="lrn-done" className="space-y-2">
         <h2 id="lrn-done" className="section-title">{t('learning.done')}</h2>
         {data.done.length ? <ul className="space-y-2">{data.done.map((a) => <CourseRow key={a.id} a={a} />)}</ul>

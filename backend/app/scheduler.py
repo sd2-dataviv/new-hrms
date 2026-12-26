@@ -522,6 +522,20 @@ def _journeys_job():
         db.close()
 
 
+def _lms_job():
+    """Every 15 minutes: the outside LMS's sync when it is due or a retry is due (§75)."""
+    from app.core.database import SessionLocal
+    from app.services import lms
+
+    db = SessionLocal()
+    try:
+        run = lms.tick(db)
+        if run is not None:
+            print(f"[SCHEDULER] LMS sync: {'ok' if run.ok else run.error} {run.counts}")
+    finally:
+        db.close()
+
+
 def _day1_job():
     """Every 5 minutes: hire the ready joiners whose day has come (00:05 site time, Phase 11 D)."""
     from app.core.database import SessionLocal
@@ -858,6 +872,7 @@ def _add_jobs() -> None:
     _add(_payouts_job, "payouts_poll", trigger="interval", minutes=10, max_instances=1, coalesce=True)  # 26 A
     _add(_dues_job, "statutory_dues", trigger=CronTrigger(hour=7, minute=15, timezone="Asia/Kolkata"))  # 26 B
     _add(_journeys_job, "journeys", trigger="interval", minutes=60, max_instances=1, coalesce=True)    # Phase 11 A
+    _add(_lms_job, "lms_sync", trigger="interval", minutes=15, max_instances=1, coalesce=True)         # §75
     # Phase 12: plans soon after a start. Timezone-aware: a naive now() is read in the scheduler's
     # zone (IST), so on a UTC server it was 5.5 h in the past and the run was skipped as missed.
     _add(_journeys_job, "journeys_on_start", name="journeys", trigger="date",

@@ -11,6 +11,7 @@ import { useI18n } from '../i18n'
 import { StateBadge, downloadCertificate, dueText, useDay, useItemFile } from '../components/learningCommon'
 import { FormError } from '../components/expenseCommon'
 import EmptyState from '../components/EmptyState'
+import { LmsNote, RemindersSwitch, useOpenedToken } from '../components/LearningRecommend'
 
 /* Roadmap 34 J: the course player (/learning/:id, the id of my assignment). The items in order, then the quiz;
  * the server scores it (the right answers only come back after a pass or the last attempt). Phone first. */
@@ -137,6 +138,7 @@ function Quiz({ c, onDone }) {
 export default function LearningPlayer() {
   const { id } = useParams()
   const { t, lang } = useI18n()
+  useOpenedToken()
   const day = useDay()
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['learning-course', id, lang], queryFn: () => api.get(`/api/learning/assignments/${id}`, { params: { lang } }).then((r) => r.data) })
@@ -180,7 +182,9 @@ export default function LearningPlayer() {
         </p>
         {c.description && <p className="text-sm text-slate-600 whitespace-pre-wrap" dir="auto">{c.description}</p>}
         {c.languages?.length > 1 && <p className="text-xs text-slate-400">{t('learning.lang_note')}</p>}
+        {!done && c.status !== 'cancelled' && <RemindersSwitch a={c} />}
       </div>
+      {!done && c.status !== 'cancelled' && <LmsNote lms={c.lms} />}
       {c.status === 'cancelled' ? <div className="card"><EmptyState icon={XCircle} title={t('learning.removed')} /></div> : (
         <>
           {done && c.certificate_no && (
@@ -212,7 +216,7 @@ export default function LearningPlayer() {
               </div>
             </div>
           )}
-          {!c.has_quiz && !done && <p className="text-xs text-slate-500" data-testid={c.hr_marks ? 'learning-hr-marks' : undefined}>{t(c.hr_marks ? 'learning.hr_marks' : 'learning.no_quiz_done')}</p>}
+          {!c.has_quiz && !done && !c.lms && <p className="text-xs text-slate-500" data-testid={c.hr_marks ? 'learning-hr-marks' : undefined}>{t(c.hr_marks ? 'learning.hr_marks' : 'learning.no_quiz_done')}</p>}
         </>
       )}
     </div>

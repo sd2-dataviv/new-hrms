@@ -38,6 +38,7 @@ from app.models.employee import Employee
 from app.models.learning import (CATEGORIES, CATEGORY_LABELS, ITEM_KINDS, OPEN, QUESTION_KINDS, RULE_WHO, WORKER_TYPES,
                                  Course, CourseAssignment, CourseItem, CourseRule, QuizAttempt, SessionAttendee,
                                  TrainingSession)
+from app.models.learning import MANDATORY_CATEGORIES   # §75
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ STATUS_LABEL = {"assigned": "Assigned", "in_progress": "In progress", "passed": 
                 "expired": "Expired", "cancelled": "Cancelled"}
 SOURCE_LABEL = {"rule": "Rule", "hr": "HR", "manager": "Manager", "journey": "Journey", "session": "Classroom",
                 "renewal": "Renewal"}
+SOURCE_LABEL.update(self="Started by the person", lms="Outside LMS")   # §75
 WORKER_LABEL = {"staff": "Staff", "worker": "Shop floor", "contractor": "Contractor", "intern": "Intern"}
 LANG_RE = re.compile(r"^[a-z]{2}$")
 
@@ -506,6 +508,7 @@ def save_course(db: Session, hr: Employee, c: Course | None, d: dict, request=No
     c.est_minutes = mins
     c.description = (str(d.get("description", c.description) or "").strip()[:5000]) or None
     c.required_before_work = bool(d.get("required_before_work", c.required_before_work or False))
+    _nudge_fields(db, c, d, new)
     if "tr" in d:
         c.tr = _clean_tr(d["tr"], ("title", "description"))
     if "is_active" in d:
@@ -520,6 +523,22 @@ def save_course(db: Session, hr: Employee, c: Course | None, d: dict, request=No
     db.commit()
     _audit(db, "course_created" if new else "course_updated", hr.id, {"title": c.title}, request=request, rid=c.id)
     return c
+
+
+def _nudge_fields(db: Session, c: Course, d: dict, new: bool) -> None:
+    """§75: Mandatory (new courses: by category; "before work" always), the reminder rule, Recommend For."""
+    from app.services import learning_nudges, learning_recommend
+    if "mandatory" in d and d["mandatory"] is not None:
+        c.mandatory = bool(d["mandatory"])
+    elif new:
+        c.mandatory = c.category in MANDATORY_CATEGORIES
+    c.mandatory = bool(c.mandatory or c.required_before_work)
+    if "nudge_rule_id" in d:
+        c.nudge_rule_id = learning_nudges.check_rule_id(db, d["nudge_rule_id"])
+    if "recommend" in d:
+        c.recommend = learning_recommend.clean(d["recommend"])
+    elif c.recommend is None:
+        c.recommend = {}
 
 
 def _clean_item(raw: dict, i: int) -> dict:
@@ -720,6 +739,7 @@ def course_row(db: Session, c: Course, counts: dict | None = None) -> dict:
             "est_minutes": c.est_minutes, "pass_mark": c.pass_mark, "max_attempts": c.max_attempts,
             "validity_months": c.validity_months, "skill_id": c.skill_id, "skill": c.skill.name if c.skill else None,
             "skill_level": c.skill_level, "required_before_work": c.required_before_work, "is_active": c.is_active,
+            "mandatory": bool(c.mandatory), "nudge_rule_id": c.nudge_rule_id, "recommend": c.recommend or {},
             "languages": ["en"] + sorted(k for k in (c.tr or {}) if k != "en"),
             "questions": sum(1 for it in c.items if it.kind == "question"),
             "items": sum(1 for it in c.items if it.kind != "question"),
@@ -728,7 +748,8 @@ def course_row(db: Session, c: Course, counts: dict | None = None) -> dict:
 
 
 def course_admin_view(db: Session, c: Course) -> dict:
-    return {**course_row(db, c), "description": c.description, "tr": c.tr or {},
+    from app.services import lms
+    return {**course_row(db, c), "description": c.description, "tr": c.tr or {}, "lms": lms.course_link(db, c.id),
             "items": [item_view(it, True) for it in c.items],
             "rules": [rule_view(db, r) for r in db.query(CourseRule).filter(CourseRule.course_id == c.id)
                       .order_by(CourseRule.id)]}
@@ -889,10 +910,17 @@ def apply_rules(db: Session, today: date | None = None, rule: CourseRule | None 
     for r in rules:
         have = {i for (i,) in db.query(CourseAssignment.employee_id).filter(
             CourseAssignment.course_id == r.course_id, CourseAssignment.status != "expired")}
+        selfs = {a.employee_id: a for a in db.query(CourseAssignment).filter(
+            CourseAssignment.course_id == r.course_id, CourseAssignment.source == "self",
+            CourseAssignment.status.in_(OPEN))}
+        have -= set(selfs)
         for e in people:
             if e.id in have or not rule_matches(db, r, e, cache, today):
                 continue
-            a = _new_assignment(db, r.course, e, rule_due(r, e, today), "rule", rule_id=r.id)
+            if e.id in selfs:
+                a = _make_real(selfs.pop(e.id), "rule", rule_due(r, e, today), rule_id=r.id)
+            else:
+                a = _new_assignment(db, r.course, e, rule_due(r, e, today), "rule", rule_id=r.id)
             have.add(e.id)
             made += 1
             if tell:
@@ -902,6 +930,17 @@ def apply_rules(db: Session, today: date | None = None, rule: CourseRule | None 
 
 
 # ─────────────────────────────────────────────────────────────── assigning
+
+def _make_real(a: CourseAssignment, source: str, due: date | None, by: int | None = None,
+               rule_id: int | None = None) -> CourseAssignment:
+    """§75: a course the person started from a recommendation, now given by HR, a rule, a manager or a journey."""
+    a.source, a.due_on, a.assigned_by, a.rule_id = source, due, by, rule_id
+    return a
+
+
+def _self_started(a: CourseAssignment | None) -> bool:
+    return a is not None and a.source == "self" and a.status in OPEN
+
 
 def _new_assignment(db: Session, c: Course, e: Employee, due: date | None, source: str, rule_id: int | None = None,
                     by: int | None = None, renewal_of: CourseAssignment | None = None,
@@ -941,6 +980,9 @@ def assign(db: Session, actor: Employee, c: Course, employee_ids: list, due_on=N
     made, skipped = [], 0
     for e in db.query(Employee).filter(Employee.id.in_(ids), Employee.is_active == True):  # noqa: E712
         cur = _current(db, e.id, c.id)
+        if _self_started(cur):
+            made.append(_make_real(cur, src, due, actor.id))
+            continue
         if cur is not None and cur.status != "cancelled":
             skipped += 1
             continue
@@ -961,6 +1003,11 @@ def assign_from_journey(db: Session, e: Employee, course_id: int, due_days: int 
     if c is None or not c.is_active or e is None:
         return None
     cur = _current(db, e.id, c.id)
+    if _self_started(cur):
+        a = _make_real(cur, "journey", date.today() + timedelta(days=max(0, int(due_days or 0))))
+        _tell(db, a, "assigned")
+        db.flush()
+        return a
     if cur is not None and cur.status != "cancelled":
         return cur
     a = _new_assignment(db, c, e, date.today() + timedelta(days=max(0, int(due_days or 0))), "journey")
@@ -996,13 +1043,12 @@ def allow_retry(db: Session, actor: Employee, a: CourseAssignment, request=None)
 
 # ─────────────────────────────────────────────────────────────── telling people
 
-def _tell(db: Session, a: CourseAssignment, what: str, today: date | None = None) -> None:
-    """In the app always; on WhatsApp if they said yes (messaging checks the opt-in and the event switch)."""
-    from app.services.notification_service import notify
+def message_parts(db: Session, a: CourseAssignment, what: str) -> tuple[str, str, str, str] | None:
+    """(lang, course title, body, due day) of a learner message in their language; §75's reminders use it too."""
     e = a.employee or db.get(Employee, a.employee_id)
     c = a.course or db.get(Course, a.course_id)
-    if e is None or c is None or not e.is_active:
-        return
+    if e is None or c is None:
+        return None
     lang = lang_of(e)
     title = _tr(c, "title", lang) or c.title
     from app.services.messaging import local_months
@@ -1014,6 +1060,17 @@ def _tell(db: Session, a: CourseAssignment, what: str, today: date | None = None
         body = _msg(lang, "renew_body", day=local_months(_day(prev.valid_until if prev else a.due_on), lang))
     else:
         body = _msg(lang, f"{what}_body", day=day)
+    return lang, title, body, day
+
+
+def _tell(db: Session, a: CourseAssignment, what: str, today: date | None = None) -> None:
+    """In the app always; on WhatsApp if they said yes (messaging checks the opt-in and the event switch)."""
+    from app.services.notification_service import notify
+    e = a.employee or db.get(Employee, a.employee_id)
+    got = message_parts(db, a, what)
+    if e is None or got is None or not e.is_active:
+        return
+    lang, title, body, day = got
     notify(db, e.id, title=_msg(lang, what, title=title)[:200], message=body, category="task",
            link=f"/learning/{a.id}", commit=False, event=None if what == "passed" else "training_due")
     if what != "passed" and a.due_on:
@@ -1047,7 +1104,8 @@ def assignment_row(a: CourseAssignment, lang: str = "en", today: date | None = N
             "status": a.status, "state": _state(a, today), "score": a.score, "attempts": a.attempts,
             "attempts_left": attempts_left(c, a) if c else 0, "completed_at": _iso(a.completed_at),
             "valid_until": _iso(a.valid_until), "certificate_no": a.certificate_no, "source": a.source,
-            "hr_marks": hr_marks(c), "all_seen": bool(c) and _all_seen(c, a)}
+            "hr_marks": hr_marks(c), "all_seen": bool(c) and _all_seen(c, a),
+            "completed_via": a.completed_via, "mandatory": bool(c and c.mandatory)}
 
 
 def _sort_key(a: CourseAssignment, today: date):
@@ -1066,8 +1124,10 @@ def my_page(db: Session, user: Employee) -> dict:
     sessions = (db.query(TrainingSession).filter(TrainingSession.trainer_id == user.id,
                                                  TrainingSession.status != "cancelled")
                 .order_by(TrainingSession.starts_at.desc()).limit(30).all())
-    return {"due": [assignment_row(a, lang, today) for a in due], "done": [assignment_row(a, lang, today) for a in done],
-            "trainer_sessions": [session_view(db, s) for s in sessions]}
+    from app.services import learning_nudges
+    return learning_nudges.decorate_page(db, user, {
+        "due": [assignment_row(a, lang, today) for a in due], "done": [assignment_row(a, lang, today) for a in done],
+        "trainer_sessions": [session_view(db, s) for s in sessions]})
 
 
 def my_summary(db: Session, user: Employee) -> dict:
@@ -1108,7 +1168,15 @@ def player(db: Session, user: Employee, a: CourseAssignment, lang: str | None = 
             "lang": lang, "languages": ["en"] + sorted(k for k in (c.tr or {}) if k != "en"),
             "items": items, "seen": a.seen or [], "has_quiz": any(it.kind == "question" for it in c.items),
             "last_answers": (last.answers if last and show else None),
-            "check_url": cert_url(a.certificate_no) if a.certificate_no else None}
+            "check_url": cert_url(a.certificate_no) if a.certificate_no else None,
+            **_player_extra(db, user, a)}
+
+
+def _player_extra(db: Session, user: Employee, a: CourseAssignment) -> dict:
+    """§75: whether the person gets reminders, and the outside LMS's name and link for an LMS course."""
+    from app.services import learning_nudges, lms
+    return {"reminders_on": not learning_nudges.opted_out(db, user.id, a.course_id),
+            "lms": lms.course_link(db, a.course_id)}
 
 
 def _start(a: CourseAssignment) -> None:
@@ -1130,8 +1198,8 @@ def mark_seen(db: Session, user: Employee, a: CourseAssignment, item_id: int) ->
     a.seen = seen
     passed = False
     if a.status in ("assigned", "in_progress") and not any(it.kind == "question" for it in c.items) \
-            and _all_seen(c, a) and not hr_marks(c):
-        pass_assignment(db, a, None)                   # no quiz: going through it all is a pass
+            and _all_seen(c, a) and not hr_marks(c) and not _lms_course(db, c):
+        pass_assignment(db, a, None, via="items")      # no quiz: going through it all is a pass
         passed = True
     db.commit()
     return {"seen": a.seen, "status": a.status, "passed": passed}
@@ -1140,6 +1208,12 @@ def mark_seen(db: Session, user: Employee, a: CourseAssignment, item_id: int) ->
 def hr_marks(c: Course | None) -> bool:
     """§66 phase 1: a course with an outside link and no quiz is not passed by opening it; HR marks it complete."""
     return bool(c) and any(it.kind == "link" for it in c.items) and not any(it.kind == "question" for it in c.items)
+
+
+def _lms_course(db: Session, c: Course | None) -> bool:
+    """§75: a course mapped to the outside LMS passes only on the LMS's completion (or a quiz, a trainer, HR's note)."""
+    from app.services import lms
+    return bool(c) and lms.is_lms_course(db, c.id)
 
 
 def _all_seen(c: Course, a: CourseAssignment) -> bool:
@@ -1155,7 +1229,7 @@ def mark_completed(db: Session, hr: Employee, a: CourseAssignment, note: str, re
     if not hr_marks(a.course):
         raise HTTPException(409, "Only a course with an outside link and no quiz is marked complete by HR")
     _start(a)
-    pass_assignment(db, a, None, by=hr)
+    pass_assignment(db, a, None, by=hr, via="hr")
     db.commit()
     _audit(db, "course_marked_completed", hr.id, {"employee_id": a.employee_id, "course_id": a.course_id,
                                                   "note": note}, request=request, rid=a.course_id)
@@ -1204,7 +1278,7 @@ def submit_quiz(db: Session, user: Employee, a: CourseAssignment, answers: dict)
     a.score = max(a.score or 0, score)
     left = attempts_left(c, a)
     if passed:
-        pass_assignment(db, a, score)
+        pass_assignment(db, a, score, via="quiz")
     elif left == 0:
         a.status = "failed"
     db.commit()
@@ -1217,11 +1291,13 @@ def submit_quiz(db: Session, user: Employee, a: CourseAssignment, answers: dict)
 
 
 def pass_assignment(db: Session, a: CourseAssignment, score: int | None, by: Employee | None = None,
-                    when: datetime | None = None) -> CourseAssignment:
-    """A pass: the certificate number and its validity, the skill in the matrix, the induction journey step done."""
+                    when: datetime | None = None, via: str | None = None, tell: bool = True) -> CourseAssignment:
+    """A pass: the certificate number and its validity, the skill in the matrix, the induction journey step done.
+    §75: `via` records how it came (quiz / items / hr / session / lms); `tell=False` sends no "passed" message."""
     c = a.course or db.get(Course, a.course_id)
     when = when or datetime.utcnow()
     a.status, a.completed_at = "passed", when
+    a.completed_via = via
     if score is not None:
         a.score = max(a.score or 0, int(score))
     a.valid_until = add_months(when.date(), c.validity_months) if c.validity_months else None
@@ -1231,7 +1307,8 @@ def pass_assignment(db: Session, a: CourseAssignment, score: int | None, by: Emp
     if c.required_before_work:
         _finish_induction_step(db, a.employee_id)
     db.flush()
-    _tell(db, a, "passed")
+    if tell:
+        _tell(db, a, "passed")
     return a
 
 
@@ -1562,7 +1639,7 @@ def mark_session(db: Session, actor: Employee, s: TrainingSession, marks: list, 
             a = _new_assignment(db, c, e, s.starts_at.date(), "session", by=actor.id, session_id=s.id)
         a.session_id = s.id
         _start(a)
-        pass_assignment(db, a, sc, by=actor, when=when)
+        pass_assignment(db, a, sc, by=actor, when=when, via="session")
         x.assignment_id = a.id
         passed += 1
     s.status, s.marked_by, s.marked_at = "done", actor.id, when
@@ -1678,9 +1755,12 @@ def assignments_list(db: Session, course_id: int | None = None, status: str | No
     elif status:
         qry = qry.filter(CourseAssignment.status == status)
     out = []
+    from app.services import lms
+    lms_ids = lms.mapped_course_ids(db)
     for a in qry.order_by(CourseAssignment.due_on.is_(None), CourseAssignment.due_on, CourseAssignment.id).limit(limit):
         e = a.employee
-        out.append({**assignment_row(a, "en", today), "employee_id": a.employee_id, "name": e.name if e else None,
+        out.append({**assignment_row(a, "en", today), "lms": a.course_id in lms_ids,
+                    "employee_id": a.employee_id, "name": e.name if e else None,
                     "employee_code": e.employee_code if e else None,
                     "location": e.location.name if e and e.location else None,
                     "source_label": SOURCE_LABEL.get(a.source, a.source),
@@ -1773,27 +1853,14 @@ def reminder_level(due: date | None, today: date) -> tuple[int, str] | None:
 
 
 def run_daily(db: Session, today: date | None = None) -> dict:
-    from app.services.notification_service import notify
+    """Rules, §75's reminder engine (from the scheduler: each person's step at the rule's hour in their site's time;
+    with a date: that day, at once), renewals, expiry."""
+    from app.services import learning_nudges
+    given = today
     today = today or date.today()
     out = {"assigned": 0, "reminders": 0, "renewals": 0, "expired": 0}
     out["assigned"] = apply_rules(db, today)
-    for a in (db.query(CourseAssignment).filter(CourseAssignment.status.in_(OPEN), CourseAssignment.due_on.isnot(None),
-                                                CourseAssignment.due_on <= today + timedelta(days=SOON_DAYS)).all()):
-        if a.status == "failed" and attempts_left(a.course, a) == 0:
-            continue                                    # waiting for a manager / HR to allow another go
-        if hr_marks(a.course) and _all_seen(a.course, a):
-            continue                                    # finished on the outside site: waiting for HR to mark it
-        got = reminder_level(a.due_on, today)
-        if got is None or a.employee is None or not a.employee.is_active:
-            continue
-        lvl, what = got
-        if _once(db, "course", a.id, lvl):
-            _tell(db, a, what, today)
-            out["reminders"] += 1
-            if lvl == 10 and a.employee.reporting_manager_id:
-                notify(db, a.employee.reporting_manager_id, title=f"Training overdue: {a.employee.name}"[:200],
-                       message=f"{a.course.title} was due on {_day(a.due_on)}.", category="task", link="/learning?tab=team",
-                       commit=False)
+    out["reminders"] = learning_nudges.run(db, given)["reminders"]
     for a in (db.query(CourseAssignment).filter(CourseAssignment.status == "passed", CourseAssignment.valid_until.isnot(None),
                                                 CourseAssignment.valid_until <= today + timedelta(days=RENEW_DAYS)).all()):
         e, c = a.employee, a.course
@@ -1814,7 +1881,8 @@ def run_daily(db: Session, today: date | None = None) -> dict:
         if newer:
             continue
         r = _new_assignment(db, c, e, max(a.valid_until, today), "renewal", rule_id=a.rule_id, renewal_of=a)
-        _tell(db, r, "renew", today)
+        if not learning_nudges.opted_out(db, e.id, c.id):
+            _tell(db, r, "renew", today)
         out["renewals"] += 1
     db.commit()
     return out

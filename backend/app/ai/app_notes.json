@@ -325,10 +325,19 @@
     },
     "/learning": {
       "what": "Your courses and trainings: take a course and see your team's learning.",
+      "tasks": [
+        {"do": "Stop reminders for a course", "how": "Open Learning and press the bell on an optional course (or Stop Reminders on its page). Mandatory courses keep their reminders."},
+        {"do": "Start a suggested course", "how": "Open Learning: under 'Recommended for You' each course says why it is suggested. Press Start, or Not Interested."}
+      ],
       "words": ["course", "training", "learning", "e-learning", "lms", "prashikshan", "induction training", "mandatory training", "quiz"]
     },
     "/learning/admin": {
       "what": "HR's training desk: courses, who must take what (rules), sessions and the report.",
+      "tasks": [
+        {"do": "Set when training reminders go", "how": "Open Learning Admin, tab Reminders: a rule sets days before, overdue reminders, channels (app, WhatsApp, e-mail) and escalation. Courses pick a rule in the course editor. (HR for all companies)"},
+        {"do": "See if reminders reached people", "how": "Open Learning Admin, tab Reminders, Delivery Report: sent, delivered, failed, skipped and opened per course and channel. (HR only)"},
+        {"do": "Bring in the outside LMS's courses", "how": "Open Learning Admin, tab Outside LMS: Sync Now, link each LMS course to a course (or Create Course), or import the LMS's file. (HR for all companies)"}
+      ],
       "words": ["make a course", "assign training", "training calendar", "classroom session", "training report", "course rules", "training admin"]
     },
     "/surveys": {

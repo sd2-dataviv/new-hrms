@@ -10,6 +10,7 @@ import { errorText } from '../services/errors'
 import { FieldError } from './journeyCommon'
 import { splitErrors, FormError } from './expenseCommon'
 import { checkForm, checkField, focusFirstError, invalidProps } from '../services/validate'
+import { CourseNudgeFields, nudgeBody, nudgeForm } from './LearningNudges'
 
 /* Roadmap 34 J: HR's course editor (/learning/admin/courses/:id): the course, its items in order (text, PDF, images,
  * video upload up to 25 MB or a link, quiz questions with the right answers ticked), Hindi / Arabic versions, and
@@ -30,6 +31,7 @@ const toForm = (c) => ({
   pass_mark: c?.pass_mark ?? 70, max_attempts: c?.max_attempts ?? 3, validity_months: c?.validity_months ?? '',
   skill_id: c?.skill_id ?? '', skill_level: c?.skill_level ?? '', required_before_work: !!c?.required_before_work,
   is_active: c ? c.is_active : true, tr: c?.tr || {}, items: (c?.items || []).map(toItem),
+  ...nudgeForm(c),
 })
 const num = (v) => (v === '' || v == null ? null : Number(v))
 
@@ -64,7 +66,7 @@ function body(f) {
     title: f.title.trim(), category: f.category, description: f.description.trim() || null, est_minutes: num(f.est_minutes),
     pass_mark: Number(f.pass_mark), max_attempts: Number(f.max_attempts), validity_months: num(f.validity_months),
     skill_id: num(f.skill_id), skill_level: f.skill_id ? num(f.skill_level) : null, required_before_work: f.required_before_work,
-    is_active: f.is_active, tr: f.tr,
+    is_active: f.is_active, tr: f.tr, ...nudgeBody(f),
     items: f.items.map((it) => ({
       ...(it.id ? { id: it.id } : {}), kind: it.kind, title: it.title.trim() || null, body: it.body.trim() || null, url: it.url.trim() || null,
       ...(it.kind === 'question' ? { q_kind: it.q_kind, options: it.options.map((o) => o.trim()), answer: it.answer } : {}),
@@ -343,10 +345,13 @@ export default function LearningCourseEditor() {
           </div>
         </section>
 
+        <CourseNudgeFields f={f} set={set} />
+
         <section className="space-y-3">
           <h2 className="section-title">Content and Quiz</h2>
+          {f.lms && <p className="text-xs text-brand-900 bg-brand-50 rounded-md p-2" role="note" data-testid="course-lms">Linked to {f.lms.name} (course {f.lms.external_id}): it passes when {f.lms.name} reports a completion, a quiz, a trainer's mark, or HR's note. Opening the link does not pass it.</p>}
           <p className="text-xs text-slate-500">Learners go through the items in this order, then the quiz. A course without questions is passed by going through every item.</p>
-          {f.items.some((x) => x.kind === 'link') && !f.items.some((x) => x.kind === 'question') && (
+          {!f.lms && f.items.some((x) => x.kind === 'link') && !f.items.some((x) => x.kind === 'question') && (
             <p className="text-xs text-amber-800 bg-amber-50 rounded-md p-2" role="note" data-testid="course-hr-marks">This course has an outside link and no question: opening it does not pass it. HR marks each person complete under Assignments, or add a question.</p>
           )}
           <ol className="space-y-3">

@@ -1294,6 +1294,24 @@ def notify_employee(db: Session, employee: Employee | None, event: str, backgrou
         return None
 
 
+def why_not(db: Session, employee: Employee | None, event: str) -> str | None:
+    """§75: why notify_employee would send nothing for this event (None: it would send)."""
+    cfg = settings_of(db)
+    if employee is None:
+        return "No such person"
+    if _channel_for(db, cfg, None, event) is None:
+        return "WhatsApp / SMS is off"
+    if event != "test" and not cfg["events"].get(event):
+        return "This message is switched off (Messaging)"
+    if event != "test" and not employee.whatsapp_opt_in:
+        return "Did not say yes to WhatsApp / SMS"
+    from app.services import org_scope
+    ent = org_scope.entity_of(db, employee)
+    if not e164(employee.phone, ent.country if ent else None):
+        return "No mobile number"
+    return None
+
+
 def notify_phone(db: Session, phone: str | None, country: str | None, event: str, *, lang: str = "en",
                  candidate_id: int | None = None, background: bool = True, client=None,
                  channel: str | None = None, **params) -> MessageLog | None:
