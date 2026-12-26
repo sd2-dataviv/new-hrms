@@ -346,6 +346,9 @@ export async function rootApi() {
   return request.newContext({ baseURL: API_URL, extraHTTPHeaders: { Authorization: `Bearer ${rootToken()}` } })
 }
 
+// 50 E: each API worker keeps the switched-off modules for 10 s (cloud_plan.CACHE_SECONDS): wait after a switch
+export const waitForModuleCache = () => new Promise((resolve) => setTimeout(resolve, 10_500))
+
 // 57: messaging in test mode (nothing leaves the stack), set by the root; HR may not change the provider. The provider it had.
 export async function useTestMessaging(provider = 'test') {
   if (!canBeRoot()) return null

@@ -10416,3 +10416,11 @@ were merged in that order on `merge/phases-8-10`; the numbers reserved for each 
   (18 passed); 5215 migrated in this order; the three phases' and the Gulf specs with related older ones (desktop 68
   passed; the one failure, a report on last month's attendance, has no November rows on 5215; phone 1 passed);
   `vite build`, `check-i18n`, `check-contrast` and `build-app-map --check` (94 pages) pass.
+- **Full e2e on a fresh 5205 stack** (`test_all.sh e2e` on `1960da5`): 932 passed, 12 failed, 23 skipped (phone 36
+  of 36). Fixed on `fix/e2e-after-merge`, the three new since 2026-12-24: Payroll had 11 tabs once §71's New Hires
+  met §73's Incentives, 37 px too wide at 1440 px (`Tabs dense`: less padding on Payroll's row); `payees` looked for
+  the full PAN that §72 masks; `cctv_68` (and `supplies_76`, the same pattern) used its module within the 10 s each
+  API worker caches the switched-off modules (`waitForModuleCache` in `e2e/fixtures.js`). Also `report_library_35a`
+  now asks for the "Month" field exactly (its second test then needs last month's attendance). The other 8 failures
+  need 5195's data (one site, one contractor, no UAE employee, company 3, an agency, minimum wages, last month's
+  attendance, the Production and Quality departments), as on 2026-12-24.

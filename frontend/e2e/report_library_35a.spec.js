@@ -32,7 +32,7 @@ test('the library finds reports and keeps favourites', async ({ page, loginAs })
   await expect(page.getByTestId('rb-library').locator('li')).toHaveCount(1)
   await card.getByRole('link').click()
   await expect(page.getByTestId('rc-title')).toContainText('Salary change')
-  await page.getByLabel('Month').fill('2026-11')
+  await page.getByLabel('Month', { exact: true }).fill('2026-11')         // not the table "Salary change from last month"
   await page.getByTestId('rc-run').click()
   // a fresh company may have no payroll that month: the page then says so instead of rows
   await expect(page.getByTestId('rc-count')).toBeVisible({ timeout: 30_000 })
