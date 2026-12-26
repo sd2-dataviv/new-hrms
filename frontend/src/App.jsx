@@ -74,6 +74,9 @@ const Gate = lazy(() => import('./pages/Gate'))               // Roadmap 33
 const GateDesk = lazy(() => import('./pages/GateDesk'))
 const CctvAlerts = lazy(() => import('./pages/CctvAlerts'))     // 68
 const CctvSetup = lazy(() => import('./pages/CctvSetup'))
+const Supplies = lazy(() => import('./pages/Supplies'))         // §76
+const SuppliesDesk = lazy(() => import('./pages/SuppliesDesk'))
+const SuppliesSetup = lazy(() => import('./pages/SuppliesSetup'))
 const Assets = lazy(() => import('./pages/Assets'))
 const AssetDetail = lazy(() => import('./pages/AssetDetail'))
 const MyDocuments = lazy(() => import('./pages/MyDocuments'))
@@ -338,6 +341,9 @@ export default function App() {
           <Route path="cctv" element={later(<CctvAlerts />)} />
           <Route path="cctv/alerts/:id" element={later(<CctvAlerts />)} />
           <Route path="cctv/setup" element={<ProtectedRoute adminOnly>{later(<CctvSetup />)}</ProtectedRoute>} />
+          <Route path="supplies" element={later(<Supplies />)} />{/* §76: everyone; the desk for storekeepers, buyers, HR */}
+          <Route path="supplies/desk" element={later(<SuppliesDesk />)} />
+          <Route path="supplies/setup" element={<ProtectedRoute adminOnly>{later(<SuppliesSetup />)}</ProtectedRoute>} />
           <Route path="asset-register" element={<Assets />} />
           <Route path="asset-register/:id" element={<AssetDetail />} />
           {/* Phase 14 D: the document vault. Everyone: their documents, policies to accept, HR's letters (and, for a

@@ -95,6 +95,8 @@ def setup(owner_url: str | None = None, password: str | None = None) -> dict:
             steps.append(f"REVOKE UPDATE, DELETE, TRUNCATE ON {', '.join(audit)} FROM {ROLE}")
         if "alembic_version" in have:
             steps.append(f"REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM {ROLE}")
+        if "supply_ledger" in have:                       # §76: the stock ledger is append-only too
+            steps.append(f"REVOKE UPDATE, DELETE, TRUNCATE ON supply_ledger FROM {ROLE}")
         if c.execute(text("SELECT to_regprocedure(:f)"), {"f": TRIM_FUNCTION}).scalar():
             steps.append(f"GRANT EXECUTE ON FUNCTION {TRIM_FUNCTION} TO {ROLE}")
         for sql in steps:

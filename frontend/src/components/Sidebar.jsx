@@ -11,6 +11,7 @@ import {
   Table2, HeartPulse, FileSignature, UserSearch, DoorClosed, ShieldHalf, UsersRound, MapPinned, CreditCard, HardHat, Gavel, ChevronDown,
   Siren,
   Crown, CalendarSearch,
+  ShoppingBasket, Warehouse, PackageOpen,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
@@ -46,6 +47,8 @@ export const navItems = [
   { to: '/gate', icon: DoorClosed, label: 'Gate Pass', me: 'Work' },                    // Roadmap 33: everyone
   { to: '/my-interviews', icon: CalendarClock, label: 'My Interviews', me: 'Work' },   // 29 E: interviewers
   { to: '/cctv', icon: Siren, label: 'CCTV Alerts', permission: 'cctv.desk', me: 'Work', manage: 'Workplace' },   // 68: CCTV staff
+  { to: '/supplies', icon: ShoppingBasket, label: 'Supplies', me: 'Work' },   // 76: everyone, when the module is on
+  { to: '/supplies/desk', icon: Warehouse, label: 'Supplies Desk', permission: 'supplies.desk', me: 'Work', manage: 'Workplace' },   // storekeepers, buyers, HR
 
   { to: '/payroll', icon: Wallet, label: 'Payroll', me: 'PayPapers', manage: 'Pay', manageNeeds: 'payroll.compute' },
   { to: '/expenses', icon: Receipt, label: 'Expenses', me: 'PayPapers', manage: 'Pay', manageNeeds: TEAM },   // Phase 14 A
@@ -111,6 +114,7 @@ export const navItems = [
   { to: '/organisation', area: 'organisation', icon: Network, label: 'Organisation', permission: 'shift.manage', manage: 'Settings' },
   { to: '/devices', area: 'attendance', icon: Cctv, label: 'Devices', permission: 'shift.manage', manage: 'Settings' },
   { to: '/cctv/setup', area: 'cctv', icon: Cctv, label: 'CCTV Setup', permission: 'shift.manage', manage: 'Settings' },   // 68
+  { to: '/supplies/setup', area: 'supplies', icon: PackageOpen, label: 'Supplies Setup', permission: 'shift.manage', manage: 'Settings' },   // 76
   { to: '/workflow', area: 'organisation', icon: Workflow, label: 'Workflow', permission: 'shift.manage', manage: 'Settings' },   // a manager: Stand-in, below
   { to: '/messaging', area: 'organisation', icon: MessageCircle, label: 'Messaging', permission: 'shift.manage', manage: 'Settings' },
   { to: '/integrations', area: 'organisation', icon: Plug, label: 'Integrations', permission: 'shift.manage', manage: 'Settings' },

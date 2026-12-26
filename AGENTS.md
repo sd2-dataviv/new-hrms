@@ -282,3 +282,33 @@ Details: roadmap §75. Run `bash scripts/tester_stack.sh status` first; 5215 sho
   A linked course passes only from the LMS (or a quiz, a trainer, HR's note); opening its link does not pass it.
 - There is no fake LMS server on the stacks: test the LMS by File Import Only (the API connector has unit tests).
 - Browser spec: `frontend/e2e/learning_nudges_p9.spec.js` (it turns the LMS to file mode as the suites' root and back).
+
+## §76 Supplies (branch `feat/supplies`; roadmap §76)
+
+A new module, off for every company until switched on: System Console -> the company's setup -> People Features ->
+Supplies. Then:
+- **HR:** Settings -> Supplies Setup (`/supplies/setup`): add a store at a site (Orders Charged To: a department; "The
+  site's store for requests"); Roles: a Storekeeper per store, a Buyer (Procurement / Finance) per company. One person
+  is never both in one company (409 "... one person is not both", expected); HR cannot give itself a role (another HR
+  does). Settings: the adjustment limit (5,000 INR / 250 AED by default), overstock months, lead time.
+- **Catalogue** (Supplies Desk -> Catalogue, buyers and HR): items (code, unit, pack size, price, supplier, "Employees
+  may request", Most in One Request), suppliers, categories (HR: Add Default Categories); Copy from Another Company.
+- **Employee** (`/supplies`, phone first, 10 languages): Request shows "In Stock" or "Will Be Back-Ordered" only, never
+  quantities or prices; Send Request -> the manager (Team Requests, or the Inbox Approve / Reject with a reason). No
+  manager: straight to the store. Cancel while nothing is issued.
+- **Storekeeper** (`/supplies/desk`): Issue (all or part, never more than on hand: the rest shows Back-Ordered),
+  Return / Cancel a line with a reason, Receive an approved order, Transfers to another store of the company, Counts
+  (blind: the book quantity is not shown; a difference asks for a reason; above the limit it waits for a buyer),
+  Damaged / Expired / Lost / Found, Opening Stock (sheet: Code, Quantity, Unit Cost; only items with no movement yet),
+  Raise an Order.
+- **Buyer:** Orders: a suggested order appears when an item's position goes below its reorder point (set under Stock
+  -> the pencil); change quantities, price, supplier, department, Move Lines; Approve needs a budget for that
+  department this month (Budgets tab; "No budget for ..." / "Over the budget ... short by ..." are expected refusals);
+  Purchase Order PDF; Cancel / Close Short. Adjustments waiting: Approve / Reject. Forecast (Suggest Orders), Reports
+  (stock-outs, overstock, fulfilment time, spend by department, stock value; Excel), Ledger (Excel).
+- Expected, not bugs: an approved request already lowers the stock position, so the suggested order can appear at
+  approval, before the issue; the ledger is never edited (a mistake is put right by a count or an adjustment); a
+  storekeeper or buyer who is not HR cannot sign in on an `hr_only` install; a person with stock history can only be
+  deactivated, not deleted; the Desk and Setup screens are English only.
+- Browser spec: `frontend/e2e/supplies_76.spec.js` (opening count, phone request, Inbox approve, partial issue,
+  budget, PO, receive, back-order, Arabic, axe).

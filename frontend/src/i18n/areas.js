@@ -43,5 +43,6 @@ export default [
   'timesheets',
   'mycards',
   'cctv',
+  'supplies',
   'vendortask',
 ]

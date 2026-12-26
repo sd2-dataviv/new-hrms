@@ -66,6 +66,7 @@ QUESTIONS = [
         ("gate", "Gate and Visitors", ""), ("esign", "Agreements and E-sign", ""),
         ("cases", "Employee Relations", "Disciplinary cases"), ("feed", "Company Feed", ""),
         ("benefits", "Benefits", "Insurance and other plans"),
+        ("supplies", "Supplies", "Stationery and pantry stock, requests, reorders and purchase orders"),
         ("cctv", "CCTV Alerts", "AI alerts for cash and vault areas, for security staff")]),
     _q("performance", "Performance", "", "one",
        [("none", "Not Now", ""), ("review", "Yearly Review", ""), ("okr", "Goals, OKRs and 1:1s", "")]),

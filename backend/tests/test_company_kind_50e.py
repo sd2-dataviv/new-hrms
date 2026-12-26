@@ -139,7 +139,7 @@ def test_presets_and_the_catalog(env):
         {"key": "all", "label": "All Features", "description": "Everything, as today"}]
     assert [m["key"] for m in out["modules"]][:12] == ["factory", "cameras", "contract", "manpower", "gate", "field",
                                                        "timesheets", "goals", "interns", "hiring", "learning", "ai"]
-    assert len(out["modules"]) == 29                                     # 53: 16 more, menu only; 68: cctv
+    assert len(out["modules"]) == 30                                     # 53: 16 more, menu only; 68: cctv
     assert {m["key"]: m["label"] for m in out["modules"]}["cameras"] == "Face & CCTV Attendance"
     assert {k: out["presets"][k] for k in ("factory", "office", "it", "all")} == {
         "factory": FACTORY_OFF, "office": OFFICE_OFF, "it": IT_OFF, "all": []}

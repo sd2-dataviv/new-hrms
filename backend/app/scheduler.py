@@ -156,6 +156,20 @@ def _cctv_job():
         db.close()
 
 
+def _supplies_job():
+    """Daily: reorder points checked again, supplies reminders (§76); only when a store exists."""
+    from app.core.database import SessionLocal
+    from app.models.supplies import SupplyStore
+    from app.services import supplies
+
+    db = SessionLocal()
+    try:
+        if db.query(SupplyStore.id).execution_options(skip_scope=True).first() is not None:
+            print(f"[SCHEDULER] Supplies: {supplies.run_daily(db)}")
+    finally:
+        db.close()
+
+
 def _devices_job():
     """Every minute: cameras and machines online / offline (Phase 7 A)."""
     from app.core.database import SessionLocal
@@ -882,6 +896,7 @@ def _add_jobs() -> None:
     _add(_exits_job, "exits", trigger="interval", minutes=15, max_instances=1, coalesce=True)          # Phase 13
     _add(_payouts_job, "payouts_poll", trigger="interval", minutes=10, max_instances=1, coalesce=True)  # 26 A
     _add(_dues_job, "statutory_dues", trigger=CronTrigger(hour=7, minute=15, timezone="Asia/Kolkata"))  # 26 B
+    _add(_supplies_job, "supplies_daily", trigger=CronTrigger(hour=7, minute=0, timezone="Asia/Kolkata"))  # §76
     _add(_journeys_job, "journeys", trigger="interval", minutes=60, max_instances=1, coalesce=True)    # Phase 11 A
     _add(_lms_job, "lms_sync", trigger="interval", minutes=15, max_instances=1, coalesce=True)         # §75
     # Phase 12: plans soon after a start. Timezone-aware: a naive now() is read in the scheduler's

@@ -309,6 +309,14 @@ def _scope_queries(state):
                                             include_aliases=True))
     else:
         options.append(with_loader_criteria(Asset, lambda cls: cls.location_id.in_(locs), include_aliases=True))
+    from app.models import supplies as SP                 # §76: stores and their rows by site; the rest by company
+    SupplyStore = SP.SupplyStore
+    options.append(with_loader_criteria(SupplyStore, lambda cls: cls.location_id.in_(locs), include_aliases=True))
+    options += [with_loader_criteria(m, lambda cls: cls.store_id.in_(
+        _select(SupplyStore.id).where(SupplyStore.location_id.in_(locs))), include_aliases=True)
+        for m in (SP.SupplyStockLevel, SP.SupplyLedger, SP.SupplyRequest, SP.SupplyAdjustment)]
+    options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
+                for m in (SP.SupplySupplier, SP.SupplyItem, SP.SupplyOrder, SP.SupplyBudget, SP.SupplyOrderCounter)]
     from app.models import recruit as R
     options += [with_loader_criteria(m, lambda cls: cls.entity_id.in_(ents), include_aliases=True)
                 for m in (R.Requisition, R.Vacancy, R.Applicant, R.Application, R.RecruitMessage, R.MeeraSession,

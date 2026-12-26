@@ -1,6 +1,6 @@
 # Requirement: Supplies: stock, requests, reorder and forecasting
 
-- **Status:** Draft
+- **Status:** Built (2026-12-25), roadmap §76
 - **Owner:** HRMS owner (to confirm with the client's Facilities, Procurement and Finance)
 - **Priority / target:** Phase 10 of `docs/plans/2026-12-24-sop-gap-analysis.md`
 
@@ -45,5 +45,18 @@ new-hrms has no inventory code at all; assets are one row per serial-numbered it
 
 ## Open questions
 - [ ] Which item categories and locations are in scope? (client Facilities)
-- [ ] Is there a purchasing system already? (client Procurement)
-- [ ] Should this live in the HRMS at all, or in an existing ERP? (owner / client)
+- [ ] Is there a purchasing system already? (client Procurement) Built for now: orders as PDF documents (ADR 0012); a
+      connector can replace that step later.
+- [x] Should this live in the HRMS at all, or in an existing ERP? Owner, 2026-12-25: build it in the HRMS as an opt-in
+      module (ADR 0012).
+- [ ] The real adjustment limit per company (default 5,000 INR / 250 AED / 25 KWD) and who approves above it (built:
+      a buyer of the company). (client Finance)
+- [ ] Budget amounts per department and month, and who sets them (built: buyers). (client Finance)
+- [ ] Lead times per supplier, and whether pantry items need a manager's approval at all (built: every request goes
+      to the manager; no manager: straight to the store). (client Facilities)
+
+## As built (2026-12-25)
+Roadmap §76 and `docs/plans/2026-12-25-p10-supplies.md`. Notes on the criteria: S1 uses the stock position (on hand +
+on order − back-ordered), so with nothing on order or waiting it is the stock on hand; an approved request already
+lowers the position, so the suggestion can come at approval. S4's "stock" is that position; the safety stock comes
+from the lead time unless set per store.
