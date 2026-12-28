@@ -20,7 +20,8 @@ handling it.
 ## Decision
 Option 2. `case_restrictions` holds, per case (discipline, grievance, exit), the named HR people and the reason.
 `services/case_access.py` is the single check used by the case's own access rule, its lists, exports, files,
-Inbox, calendar, notifications, approvers, the person's case history, the audit views and the evidence pack. A
+Inbox, calendar, notifications, approvers, the person's case history, the audit views and the evidence pack; an
+exit's letters and F&F follow their exit (`exit_extras.hidden_letters` / `hidden_settlements`). A
 restriction only removes HR people: the parties by role (subject, inquiry officer, appeal authority, raiser, the
 person leaving) keep their access. The list must name the person restricting and at least one HR Head; only a named
 person changes it; every change is audited. When no named person is active any more, HR Heads covering the person

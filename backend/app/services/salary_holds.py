@@ -35,10 +35,11 @@ class SkippedMonth(ValueError):
 class SettledMonth(SkippedMonth):
     """The month's salary is in a full & final settlement: no regular payslip (it would be paid twice)."""
 
-    def __init__(self, settlement):
+    def __init__(self, settlement, restricted: bool = False):
         self.hold, self.settlement = None, settlement
-        ValueError.__init__(self, f"Paid in the full & final #{settlement.id} ({settlement.status}): "
-                                  f"last day {settlement.last_working_day:%d %b %Y}")
+        ValueError.__init__(self, "Paid separately: no payslip for this month" if restricted else
+                            f"Paid in the full & final #{settlement.id} ({settlement.status}): "
+                            f"last day {settlement.last_working_day:%d %b %Y}")
 
 
 def settlement_for(db: Session, employee_id: int, year: int, month: int):

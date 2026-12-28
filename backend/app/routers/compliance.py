@@ -52,7 +52,9 @@ from app.models.compliance import (
 from app.models.employee import Employee
 from app.models.org import SKILL_GRADES, MinimumWage
 from app.models.payroll import PayrollRecord
-from app.services import excel, india_compliance, location_service, org_scope, payroll_service, statutory_files
+from app.services import (
+    excel, exit_extras, india_compliance, location_service, org_scope, payroll_service, statutory_files,
+)
 from app.services.audit_service import log_action
 from app.services import filestore                    # 28 O: files decrypted when sent
 
@@ -1370,16 +1372,26 @@ def _settlement_view(s: FinalSettlement, warnings: list | None = None) -> dict:
             "approved_at": s.approved_at.isoformat() if s.approved_at else None, "warnings": warnings or []}
 
 
-def _emp_or_404(db: Session, employee_id: int) -> Employee:
+def _leaver(db: Session, employee_id: int, user: Employee) -> Employee:
     emp = db.get(Employee, employee_id)
     if emp is None:
         raise HTTPException(404, "Employee not found")
+    if exit_extras.latest_exit_hidden(db, user, emp.id):        # §78 C: only the HR named on the exit make its F&F
+        raise HTTPException(403, "You can't make this person's full & final. Another HR person has to make it.")
     return emp
 
 
+def _settlement_or_404(db: Session, settlement_id: int, user: Employee) -> FinalSettlement:
+    s = db.get(FinalSettlement, settlement_id)
+    if s is None or s.id in exit_extras.hidden_settlements(db, user):      # §78 C: of an exit restricted to other HR
+        raise HTTPException(404, "Settlement not found")
+    return s
+
+
 @router.post("/settlements/preview")
-def preview_settlement(payload: SettlementIn, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    emp = _emp_or_404(db, payload.employee_id)
+def preview_settlement(payload: SettlementIn, db: Session = Depends(get_db),
+                       current_user: Employee = Depends(require_pay_hr)):
+    emp = _leaver(db, payload.employee_id, current_user)
     items, warnings, currency = _settlement(db, emp, payload)
     return {"employee_id": emp.id, "employee_name": emp.name, "items": items, "warnings": warnings,
             "currency": currency, "total": _total(items)}
@@ -1388,14 +1400,15 @@ def preview_settlement(payload: SettlementIn, db: Session = Depends(get_db), _: 
 @router.post("/settlements", status_code=201)
 def save_settlement(payload: SettlementIn, request: Request, db: Session = Depends(get_db),
                     current_user: Employee = Depends(require_pay_hr)):
-    emp = _emp_or_404(db, payload.employee_id)
-    if db.query(FinalSettlement).filter(FinalSettlement.employee_id == emp.id,
-                                        FinalSettlement.status == "approved").first():
+    emp = _leaver(db, payload.employee_id, current_user)
+    theirs = db.query(FinalSettlement).filter(
+        FinalSettlement.employee_id == emp.id,
+        FinalSettlement.id.notin_(exit_extras.hidden_settlements(db, current_user)))     # an older, restricted exit's
+    if theirs.filter(FinalSettlement.status == "approved").first():
         raise HTTPException(409, f"{emp.name}'s full & final is already approved")
     items, warnings, currency = _settlement(db, emp, payload)
     total = _total(items)
-    s = db.query(FinalSettlement).filter(FinalSettlement.employee_id == emp.id,
-                                         FinalSettlement.status == "draft").first()
+    s = theirs.filter(FinalSettlement.status == "draft").first()
     if s is None:
         s = FinalSettlement(employee_id=emp.id, created_by=current_user.id, status="draft")
         db.add(s)
@@ -1454,9 +1467,7 @@ class LeaveDecisionIn(BaseModel):
 def decide_leave(settlement_id: int, payload: LeaveDecisionIn, request: Request, db: Session = Depends(get_db),
                  current_user: Employee = Depends(require_pay_hr)):
     """48 A4: what to do with leave taken beyond what was earned."""
-    s = db.get(FinalSettlement, settlement_id)
-    if s is None:
-        raise HTTPException(404, "Settlement not found")
+    s = _settlement_or_404(db, settlement_id, current_user)
     if s.status != "draft":
         raise HTTPException(409, f"This settlement is already {s.status}")
     if s.employee_id == current_user.id:
@@ -1496,9 +1507,7 @@ class LoanDecisionIn(BaseModel):
 def decide_loan(settlement_id: int, payload: LoanDecisionIn, request: Request, db: Session = Depends(get_db),
                 current_user: Employee = Depends(require_pay_hr)):
     """69: after a death an open loan is recovered from the F&F or waived, as HR decides."""
-    s = db.get(FinalSettlement, settlement_id)
-    if s is None:
-        raise HTTPException(404, "Settlement not found")
+    s = _settlement_or_404(db, settlement_id, current_user)
     if s.status != "draft":
         raise HTTPException(409, f"This settlement is already {s.status}")
     code = f"loan:{payload.loan_id}"
@@ -1524,8 +1533,9 @@ def decide_loan(settlement_id: int, payload: LoanDecisionIn, request: Request, d
 
 
 @router.get("/settlements")
-def list_settlements(db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+def list_settlements(db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
     rows = (db.query(FinalSettlement).options(joinedload(FinalSettlement.employee))
+            .filter(FinalSettlement.id.notin_(exit_extras.hidden_settlements(db, current_user)))      # §78 C
             .order_by(FinalSettlement.created_at.desc()).limit(200).all())
     return [_settlement_view(s) for s in rows]
 
@@ -1533,9 +1543,7 @@ def list_settlements(db: Session = Depends(get_db), _: Employee = Depends(requir
 @router.post("/settlements/{settlement_id}/approve")
 def approve_settlement(settlement_id: int, request: Request, db: Session = Depends(get_db),
                        current_user: Employee = Depends(require_pay_hr)):
-    s = db.get(FinalSettlement, settlement_id)
-    if s is None:
-        raise HTTPException(404, "Settlement not found")
+    s = _settlement_or_404(db, settlement_id, current_user)
     if s.status != "draft":
         raise HTTPException(400, f"This settlement is already {s.status}")
     if s.employee_id == current_user.id:
@@ -1591,10 +1599,9 @@ def approve_settlement(settlement_id: int, request: Request, db: Session = Depen
 
 
 @router.get("/settlements/{settlement_id}.xlsx")
-def settlement_xlsx(settlement_id: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
-    s = db.get(FinalSettlement, settlement_id)
-    if s is None:
-        raise HTTPException(404, "Settlement not found")
+def settlement_xlsx(settlement_id: int, db: Session = Depends(get_db),
+                    current_user: Employee = Depends(require_pay_hr)):
+    s = _settlement_or_404(db, settlement_id, current_user)
     book = excel.Book()
     name = s.employee.name if s.employee else f"Employee {s.employee_id}"
     rows = [[i["label"], i.get("detail") or "", i["amount"]] for i in s.items or []]

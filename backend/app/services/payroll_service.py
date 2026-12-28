@@ -710,7 +710,8 @@ def compute_payroll(
                                        PayrollRecord.month == month, PayrollRecord.run_kind == "regular",
                                        PayrollRecord.status == "draft").delete(synchronize_session=False)
         db.commit()                                               # an earlier draft goes (the run rolls back after)
-        raise salary_holds.SettledMonth(settled)
+        from app.services import exit_extras                      # §78 C: the run's text is read by every payroll HR
+        raise salary_holds.SettledMonth(settled, settled.id in exit_extras.hidden_settlements(db, None))
     fields, warnings = calculate(db, employee, month, year, bonus, deductions)
     recoveries = fields.get("_loan_recoveries") or []
     claim_ids = fields.get("_expense_claims") or []

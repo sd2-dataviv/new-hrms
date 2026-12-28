@@ -10503,7 +10503,13 @@ Nothing changes for a company until HR uses it; the audit chain and the "sent" r
   has one). Other HR get 404 and lose it from lists, exports, files, Inbox, the hearings calendar, the person's case
   history and the exits report; parties by role keep access; notifications and approvers come only from the named
   people; audit views and the evidence pack hide the rows' details from others; only a named person changes or lifts
-  it (audited); with no named person still active, the HR Heads among its handlers see it again.
+  it (audited); with no named person still active, the HR Heads among its handlers see it again. A restricted exit's
+  letters also leave the person's Documents for other HR, who can't make new ones there either (403, no reason given);
+  the letters' audit rows are masked too, by document and by file name. Its F&F is the named people's as well: other
+  pay HR don't get it in Compliance → F&F (404 by id, 403 to preview or save one) or in "Full and final settlements
+  pending", its audit rows are masked, and payroll says only "Paid separately" for that month. A letter or an F&F is of
+  the exit that keeps its id, else of the last exit started when it was made, so a later exit open to all HR keeps its
+  own. A restricted discipline case's letters have their audit rows masked the same way.
 - **Performance:** a template can have up to 3 approval stages after the manager's review (Skip-Level Manager,
   Department Head, HR, named people; Performance → Cycles → Review Templates → Approval Stages); status "In
   approval"; Approve or Send Back with a comment (the stages start again); HR may step in; one reminder per stage

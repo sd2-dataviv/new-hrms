@@ -1252,6 +1252,15 @@ def can_read_letter(db: Session, user: Employee, doc) -> bool:
     return ev is not None and role_of(db, user, ev.case) in STAFF
 
 
+def hidden_letters(db: Session, user: Employee | None) -> list:
+    """§78 C: the letters of cases restricted to other HR: (id, filename)."""
+    from app.models.document import Document
+    from app.services import case_access
+    return (db.query(Document.id, Document.filename).execution_options(skip_scope=True)
+            .join(DisciplineEvent, DisciplineEvent.document_id == Document.id)
+            .filter(DisciplineEvent.case_id.in_(case_access.hidden_ids(db, "discipline", user))).all())
+
+
 def increment_stopped(db: Session, today: date | None = None) -> set[int]:
     today = today or date.today()
     return {i for (i,) in db.query(DisciplinePenalty.employee_id).execution_options(skip_scope=True).filter(

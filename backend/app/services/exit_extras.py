@@ -12,6 +12,7 @@ import os
 from datetime import datetime
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -28,6 +29,11 @@ LETTER_KINDS = {                     # kind: (document type, exit kinds, pay dat
     "retirement":    ("retirement_statement", ("retirement",), True),
     "leaving_tax":   ("leaving_tax_statement", None, True),
 }
+# every letter an exit puts among the person's documents: {its key in exit.letters: document type}
+EXIT_LETTERS = {"relieving": "relieving_letter", "experience": "experience_letter",
+                "acknowledgement": "exit_acknowledgement_letter", "final": "final_settlement_letter",
+                **{k: t for k, (t, _kinds, _pay) in LETTER_KINDS.items()}}
+LETTER_TYPES = frozenset(EXIT_LETTERS.values())
 LETTER_OPEN = ("requested", "acknowledged")
 
 
@@ -82,6 +88,56 @@ def resignation_letter_path(case: ExitCase, user: Employee) -> tuple[str, dict]:
 def resignation_letter_view(case: ExitCase) -> dict | None:
     f = case.resignation_file or {}
     return {k: f.get(k) for k in ("name", "type", "size", "at")} if f.get("stored") else None
+
+
+# ─────────────────────────────────────────────────────────────── a restricted exit's letters and F&F (§78 C)
+
+def _restricted_exits(db: Session, user: Employee | None) -> tuple[set[int], dict[int, list]]:
+    """The exits restricted to other HR, and every exit of those people, oldest first."""
+    from app.services import case_access
+    hidden, people = case_access.hidden_ids(db, "exit", user), {}
+    if hidden:
+        theirs = select(ExitCase.employee_id).where(ExitCase.id.in_(hidden))
+        for c in (db.query(ExitCase.id, ExitCase.employee_id, ExitCase.created_at, ExitCase.letters,
+                           ExitCase.settlement_id)
+                  .execution_options(skip_scope=True).filter(ExitCase.employee_id.in_(theirs)).order_by(ExitCase.id)):
+            people.setdefault(c.employee_id, []).append(c)
+    return hidden, people
+
+
+def _of_restricted(db: Session, user: Employee | None, M, ids_in, *where, also=()) -> list:
+    """Rows of M (id, employee_id, created_at, `also`) of an exit restricted to other HR: the exit that keeps the
+    row's id (`ids_in`), else the last one started when the row was made (made before any: the first)."""
+    hidden, people = _restricted_exits(db, user)
+    if not people:
+        return []
+    kept = {i: c.id for cases in people.values() for c in cases for i in ids_in(c)}
+
+    def exit_of(r) -> int:
+        cases = people[r.employee_id]
+        started = [c.id for c in cases if r.created_at and c.created_at <= r.created_at]
+        return kept.get(r.id) or (started[-1] if started else cases[0].id)
+    rows = db.query(M.id, M.employee_id, M.created_at, *also).execution_options(skip_scope=True)
+    return [r for r in rows.filter(M.employee_id.in_(list(people)), *where) if exit_of(r) in hidden]
+
+
+def hidden_letters(db: Session, user: Employee | None) -> list:
+    """The letters of exits restricted to other HR: (id, employee_id, filename)."""
+    from app.models.document import Document
+    return _of_restricted(db, user, Document, lambda c: [(c.letters or {}).get(k) for k in EXIT_LETTERS],
+                          Document.document_type.in_(LETTER_TYPES), also=(Document.filename,))
+
+
+def hidden_settlements(db: Session, user: Employee | None) -> set[int]:
+    """The F&Fs of exits restricted to other HR."""
+    from app.models.compliance import FinalSettlement
+    return {s.id for s in _of_restricted(db, user, FinalSettlement, lambda c: [c.settlement_id])}
+
+
+def latest_exit_hidden(db: Session, user: Employee, employee_id: int) -> bool:
+    """What is made now is of the person's latest exit: is that one restricted to other HR?"""
+    hidden, people = _restricted_exits(db, user)
+    return employee_id in people and people[employee_id][-1].id in hidden
 
 
 # ─────────────────────────────────────────────────────────────── more letters

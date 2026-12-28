@@ -7,7 +7,8 @@ appeal authority, who raised it, the person leaving) keep their access: each mod
     allowed(db, kind, id, hs)        of those, who still may: the named people; when none of them is active any
                                      more, the HR Heads among them (all of them when none is a Head): never orphaned
     may_see(db, kind, id, user)      False only when a restriction leaves this user out
-    is_restricted / hidden_ids / hidden_refs    for lists, the audit views and the evidence pack
+    is_restricted / hidden_ids       for lists
+    hidden_refs / about_hidden       for the audit views and the evidence pack
     view / save                      the Restrict Access card and its one change (set, change or lift, with a
                                      reason, audited); only someone the restriction allows changes it
 """
@@ -142,8 +143,21 @@ def hidden_ids(db: Session, kind: str, user: Employee | None) -> set[int]:
 
 
 def hidden_refs(db: Session, user: Employee | None) -> set[tuple[str, str]]:
-    """The same, as audit rows name them: (resource type, id)."""
-    return {(RESOURCE[k], str(i)) for k in KINDS for i in hidden_ids(db, k, user)}
+    """The same, as audit rows name them: (resource type, id); with the letters of those cases and an exit's F&F,
+    also by the file in an export's path."""
+    from app.services import discipline, exit_extras
+    refs = {(RESOURCE[k], str(i)) for k in KINDS for i in hidden_ids(db, k, user)}
+    for d in (*discipline.hidden_letters(db, user), *exit_extras.hidden_letters(db, user)):
+        refs |= {("document", str(d.id)), ("file", d.filename)}
+    for i in exit_extras.hidden_settlements(db, user):
+        refs |= {("final_settlement", str(i)), ("file", f"/api/compliance/settlements/{i}.xlsx")}
+    return refs
+
+
+def about_hidden(row, refs) -> bool:
+    """Is this audit row about one of hidden_refs: its resource, or the file its path ends in."""
+    path = str(row.details.get("path") or "") if isinstance(row.details, dict) else ""
+    return bool(refs & {(row.resource_type, row.resource_id), ("file", path), ("file", path.rsplit("/", 1)[-1])})
 
 
 # ─────────────────────────────────────────────────────────────── the card

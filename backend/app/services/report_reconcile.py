@@ -428,7 +428,10 @@ def headcount_vs_payslips(db, viewer, aud, params, today, preview):
 def pending_fnf(db, viewer, aud, params, today, preview):
     from app.models.compliance import FinalSettlement
     from app.models.exit import ExitCase
-    q = _scoped(db.query(ExitCase).filter(ExitCase.status.in_(("approved", "completed"))), aud, ExitCase.employee_id)
+    from app.services import case_access
+    q = _scoped(db.query(ExitCase).filter(ExitCase.status.in_(("approved", "completed")),
+                                          ExitCase.id.notin_(case_access.hidden_ids(db, "exit", viewer))),     # §78 C
+                aud, ExitCase.employee_id)
     cases = q.all()
     settlements = {s.id: s for s in db.query(FinalSettlement).filter(
         FinalSettlement.id.in_([c.settlement_id for c in cases if c.settlement_id] or [-1]))}

@@ -16,7 +16,7 @@ def masked_details(db: Session, viewer: Employee, log: AuditLog, hidden: set | N
     """37 A4: an employee edit's sensitive old / new values, hidden from HR who may not see them. §78 C: a restricted
     case's rows only for the HR named on it (`hidden`: case_access.hidden_refs, when the caller has it)."""
     from app.services import case_access
-    if (log.resource_type, log.resource_id) in (case_access.hidden_refs(db, viewer) if hidden is None else hidden):
+    if case_access.about_hidden(log, case_access.hidden_refs(db, viewer) if hidden is None else hidden):
         return case_access.MASKED
     d = log.details
     if log.action != "employee_updated" or not isinstance(d, dict) or not isinstance(d.get("changes"), dict):
