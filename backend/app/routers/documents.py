@@ -15,7 +15,7 @@ from app.models.document import DOCUMENT_STATUSES, EMPLOYEE_DOWNLOADABLE, Docume
 from app.models.employee import Employee
 from app.models.leave import LeaveBalance
 from app.models.payroll import PayrollRecord
-from app.services import document_service, org_scope, signature_service
+from app.services import document_service, exit_extras, org_scope, signature_service
 from app.services.audit_service import (
     AUTHZ_DENIED,
     DOCUMENT_DOWNLOADED,
@@ -123,6 +123,10 @@ def generate_document(
     employee = db.query(Employee).filter(Employee.id == payload.employee_id).first()
     if not employee:
         raise HTTPException(status_code=404, detail="Employee not found")
+    if payload.document_type in exit_extras.LETTER_TYPES and exit_extras.latest_exit_hidden(
+            db, current_user, employee.id):                 # §78 C
+        raise HTTPException(status_code=403, detail="You can't make this letter for this person. Another HR person "
+                                                    "has to make it.")
     if payload.document_type in PAY_DOC_TYPES:             # Stage 3: the pay area
         ensure_hr_area(current_user, "pay", db, request, subject_id=employee.id)
 
@@ -351,6 +355,20 @@ def generate_document(
     )
 
 
+def _shown(db: Session, user: Employee):
+    """§78 C: for HR, every document but the letters of an exit restricted to other HR (their own stay)."""
+    hidden = exit_extras.hidden_letters(db, user) if user.role == "admin" else []
+    return Document.id.notin_([d.id for d in hidden if d.employee_id != user.id])
+
+
+def _managed_document(document_id: int, user: Employee, db: Session) -> Document:
+    """A document HR acts on by its id; 404 when it is not there for them."""
+    doc = db.query(Document).filter(Document.id == document_id, _shown(db, user)).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return doc
+
+
 def _authorised_document(filename: str, current_user: Employee, db: Session, request: Request) -> Document:
     """Resolve a filename to a document the caller is allowed to read.
 
@@ -363,7 +381,7 @@ def _authorised_document(filename: str, current_user: Employee, db: Session, req
     letter is not theirs to read yet, or any more.
     """
     safe_name = os.path.basename(filename)
-    doc = db.query(Document).filter(Document.filename == safe_name).first()
+    doc = db.query(Document).filter(Document.filename == safe_name, _shown(db, current_user)).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
@@ -485,7 +503,7 @@ def list_documents(
     if not is_admin and current_user.id != employee_id:
         ensure_self_or_admin(employee_id, current_user, db, request, "document_list")
 
-    q = db.query(Document).filter(Document.employee_id == employee_id)
+    q = db.query(Document).filter(Document.employee_id == employee_id, _shown(db, current_user))
     if not is_admin:
         # An employee must not learn that a draft or revoked letter exists.
         q = q.filter(Document.status.in_(EMPLOYEE_DOWNLOADABLE))
@@ -563,7 +581,8 @@ def list_all_documents(
     """Organisation-wide document register, for the admin document console (newest first, a page at a time)."""
     from sqlalchemy import func as sa_func
     from sqlalchemy.orm import joinedload
-    q = db.query(Document)
+    shown = _shown(db, current_user)
+    q = db.query(Document).filter(shown)
     if status:
         if status not in DOCUMENT_STATUSES:
             raise HTTPException(status_code=400, detail=f"status must be one of {', '.join(DOCUMENT_STATUSES)}")
@@ -582,7 +601,7 @@ def list_all_documents(
     docs = (q.options(joinedload(Document.employee), joinedload(Document.creator), joinedload(Document.publisher),
                       joinedload(Document.signer))
             .order_by(Document.created_at.desc(), Document.id.desc()).offset(offset).limit(limit).all())
-    counts = dict(db.query(Document.status, sa_func.count(Document.id)).group_by(Document.status).all())
+    counts = dict(db.query(Document.status, sa_func.count(Document.id)).filter(shown).group_by(Document.status).all())
     return {
         "counts": {s: counts.get(s, 0) for s in DOCUMENT_STATUSES},
         "expired": expired,
@@ -601,9 +620,7 @@ def publish_document(
     current_user: Employee = Depends(require_permission(DOCUMENT_MANAGE)),
 ):
     """Release a document to the employee. Until this happens they cannot see it."""
-    doc = db.query(Document).filter(Document.id == document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _managed_document(document_id, current_user, db)
     if doc.status == "revoked":
         raise HTTPException(status_code=400, detail="A revoked document cannot be republished — generate a new one")
     if doc.status != "draft":                               # archived = a newer version replaced it
@@ -646,9 +663,7 @@ def revoke_document(
     that was genuinely issued would defeat the audit trail. It simply stops
     being downloadable.
     """
-    doc = db.query(Document).filter(Document.id == document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _managed_document(document_id, current_user, db)
     if doc.status == "revoked":
         raise HTTPException(status_code=409, detail="This document is already withdrawn")
     _pay_doc_guard(doc, current_user, db, request)
@@ -676,9 +691,7 @@ def archive_document(
     db: Session = Depends(get_db),
     current_user: Employee = Depends(require_permission(DOCUMENT_MANAGE)),
 ):
-    doc = db.query(Document).filter(Document.id == document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _managed_document(document_id, current_user, db)
 
     doc.status = "archived"
     db.commit()
@@ -704,9 +717,7 @@ def sign_document(
     guarantee. Signing a revoked document is refused: it would assert the
     document is current when it has been withdrawn.
     """
-    doc = db.query(Document).filter(Document.id == document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _managed_document(document_id, current_user, db)
     if doc.status == "revoked":
         raise HTTPException(status_code=400, detail="A revoked document cannot be signed")
     _pay_doc_guard(doc, current_user, db, request)
@@ -741,9 +752,7 @@ def verify_document(
     Detects a PDF edited on disk after issue — the case a database record alone
     cannot catch.
     """
-    doc = db.query(Document).filter(Document.id == document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _managed_document(document_id, current_user, db)
 
     report = signature_service.verify(doc)
     return {
@@ -762,15 +771,14 @@ def document_versions(
     current_user: Employee = Depends(require_permission(DOCUMENT_MANAGE)),
 ):
     """Full version chain for a document, newest first."""
-    doc = db.query(Document).filter(Document.id == document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    doc = _managed_document(document_id, current_user, db)
 
     chain = (
         db.query(Document)
         .filter(
             Document.employee_id == doc.employee_id,
             Document.document_type == doc.document_type,
+            _shown(db, current_user),
         )
         .order_by(Document.version.desc())
         .all()

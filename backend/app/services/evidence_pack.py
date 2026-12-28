@@ -169,14 +169,14 @@ def access_reviews(db: Session) -> tuple[bytes, dict[str, bytes]]:
 
 
 def _audit_rows(db: Session, start: datetime, end: datetime, failures_only: bool, hidden=frozenset()):
-    """`hidden`: (resource type, id) of restricted cases the pack's maker is not named on: details masked (§78 C)."""
-    from app.services.case_access import MASKED
+    """`hidden`: case_access.hidden_refs of the pack's maker: details masked (§78 C)."""
+    from app.services.case_access import MASKED, about_hidden
     q = _q(db, AuditLog).filter(AuditLog.timestamp >= start, AuditLog.timestamp < end)
     if failures_only:
         q = q.filter(AuditLog.status == "failure")
     names = {e.id: e.name for e in _q(db, Employee).with_entities(Employee.id, Employee.name)}
     for a in q.order_by(AuditLog.timestamp, AuditLog.id).limit(MAX_ROWS).yield_per(2000):
-        details = MASKED if (a.resource_type, a.resource_id) in hidden else scrub(a.details or {})
+        details = MASKED if about_hidden(a, hidden) else scrub(a.details or {})
         yield [a.id, _iso(a.timestamp), a.action, a.status, names.get(a.performed_by, "" if a.performed_by is None
                                                                        else a.performed_by),
                a.system_user_id or "", a.resource_type or "", a.resource_id or "", a.ip_address or "",
