@@ -2,6 +2,7 @@
 Phase 5 (ONB-06): Payroll's check of a new employee's pay, bank and IDs. Registered before routers/payroll.py.
 
   GET  /payroll/new-hires?status=pending&employee_id=   the checks (pay and bank masked by the viewer's access)
+  POST /payroll/new-hires/{id}/reveal                   {fields}  the full ID and account numbers, logged
   GET  /payroll/new-hires/of/{employee_id}              a person's latest check, for their profile (no details)
   GET  /payroll/new-hires/settings                      the companies where it is on
   PUT  /payroll/new-hires/settings                      {entity_ids} (full HR; two pay HR people per company)
@@ -35,6 +36,10 @@ class ReasonIn(BaseModel):
 
 class ManyIn(BaseModel):
     ids: list[int] = Field(..., min_length=1, max_length=500)
+
+
+class RevealIn(BaseModel):
+    fields: list[str] = Field(..., min_length=1, max_length=4)
 
 
 class SettingsIn(BaseModel):
@@ -97,3 +102,10 @@ def return_(cid: int, payload: ReasonIn, request: Request, db: Session = Depends
 def resubmit(cid: int, request: Request, db: Session = Depends(get_db),
              current_user: Employee = Depends(require_admin)):
     return svc.view(db, svc.resubmit(db, current_user, _check(db, cid), request), current_user)
+
+
+@router.post("/{cid}/reveal")
+def reveal(cid: int, payload: RevealIn, request: Request, db: Session = Depends(get_db),
+           current_user: Employee = Depends(require_pay_hr)):
+    """The full PAN, UAN, account or IBAN of one new hire (masked in the list, as everywhere); each Show is logged."""
+    return svc.reveal(db, current_user, _check(db, cid), payload.fields, request=request)
