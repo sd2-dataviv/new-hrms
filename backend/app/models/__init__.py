@@ -7,6 +7,7 @@ from app.models.integrations import ApiKey, ChatChannel, Connector, ConnectorRun
 from app.core.idempotency import IdempotencyRecord
 from app.models.custom_field import CustomField
 from app.models.workflow import ApprovalDelegation, ApprovalReminder, AutomationRule, AutomationRun
+from app.models.approval_route import ApprovalFlow, ApprovalRoute   # §78 A
 from app.models.journey import Journey, JourneyOwner, JourneyStep, JourneyTask, JourneyTemplate, TaskLink
 from app.models.candidate import Candidate, CandidateLink, Offer
 from app.models.preboarding import CandidateFile, JoinerDocument, Preboarding
@@ -25,6 +26,7 @@ from app.models.salary import EmployeeStructure, SalaryStructure                
 from app.models.pay_inputs import PayDayAdjustment, PayInput, SalaryHold        # Roadmap 26 G, F
 from app.models.payroll_check import PayrollCheck   # Phase 5 (ONB-06)
 from app.models.payout import BankFileLayout, CompanyBankAccount, PayoutBatch, PayoutLine, PayoutResponse   # Roadmap 26 A, Phase 7
+from app.models.bank_statement import BankStatement, BankStatementEntry   # §78 B
 from app.models.incentive import (IncentiveLine, IncentiveMeasure, IncentivePlan,   # Phase 7 (§66)
                                   IncentivePlanVersion, IncentiveRun)
 from app.models.dues import StatutoryChallan, StatutoryDue, TdsCertificate       # Roadmap 26 B, C
@@ -36,6 +38,7 @@ from app.models.company_seal import CompanySeal   # Roadmap 28 O
 from app.models.calendar_feed import CalendarFeed   # Roadmap 28 P
 from app.models.benchmark import MarketMap, MarketRate, MarketSource, RegionMap   # Roadmap 28 Q
 from app.models.recruit import (JobTemplate, Requisition, RequisitionComment, Vacancy, Applicant, ApplicantFile, Application, RecruitMessage, MeeraSession, RecruitLink, InterviewSlot, Interview, Scorecard, WalkInDrive, DriveToken, ChannelAccount, ChannelPost, Referral, InboundMail, ShortlistRequest, PanelSheet)  # Roadmap 29 B-F, §70
+from app.models.recruit_campaign import RecruitCampaign, RecruitCampaignVacancy   # §78 K
 from app.models.esign import SignEvent, SignLink, SignRequest, SignSigner, SignTemplate   # Roadmap 28 R
 from app.models.survey import Survey, SurveyAnswer, SurveyInvite, SurveyQuestion, SurveyResponse  # Phase 16 A
 from app.models.feed import Award, AwardNomination, FeedComment, FeedPost, FeedReaction, PostRead   # Phase 16 B
@@ -54,6 +57,7 @@ from app.models.shopfloor  import (CanteenMeal, EmployeeSkill, PieceRate, PPEIss
 from app.models.device     import BiometricDevice, Camera, DeviceOutage, FaceAlias, FaceServer, UnmatchedFace
 from app.models.document   import Document
 from app.models.audit_log  import AuditLog
+from app.models.audit_log  import AuditChainAnchor                          # §78 H
 from app.models.leave      import CompOffCredit, LeaveBalance, LeaveRequest, LeaveType
 from app.models.hr_policy  import HRPolicy, PolicyAck
 from app.models.refresh_token import RefreshToken
@@ -215,6 +219,7 @@ from app.models.contract_labour import (ContractAlert, ContractStatutoryFile, Co
                                         ContractWorker, ContractWorkOrder)
 from app.models.leaderboard import GoalUpdate, Leaderboard, LeaderboardSnapshot, TeamMetricSnapshot  # roadmap 43 C+D
 from app.models.discipline import DisciplineCase, DisciplineEvent, DisciplinePenalty   # roadmap 43 B
+from app.models.case_access import CaseRestriction                          # §78 C
 from app.models.cctv import (CctvAction, CctvAlert, CctvCamera, CctvCameraOutage, CctvEvent,  # roadmap 68
                              CctvEvidence, CctvEvidenceAccess, CctvRule, CctvSource, CctvStaff, CctvZone)
 from app.models.recruit import JobTemplateProposal, JobTemplateVersion           # §77 (§66 phase 11)

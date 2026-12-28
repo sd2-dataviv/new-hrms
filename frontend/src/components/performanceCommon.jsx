@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Star, CheckCircle2, Clock, Hourglass, Send, Lock, XCircle, CalendarClock, Target, Factory, HardHat, Wrench,
-  TrendingUp, AlertTriangle,
+  TrendingUp, AlertTriangle, Stamp,
 } from 'lucide-react'
 import api from '../services/api'
 import { fmtDay } from './journeyCommon'
@@ -28,6 +28,7 @@ export const firstName = (name) => String(name || '').split(' ')[0] || 'them'
 // After anything changed: every list and page that shows a review or a plan refreshed
 export const PERF_KEYS = [['perf-me'], ['perf-form'], ['perf-cycles'], ['perf-cycle'], ['perf-calibration'], ['perf-pip'],
   ['perf-ratings'], ['inbox'], ['inbox-count']]
+PERF_KEYS.push(['perf-versions'], ['perf-templates'])   // §78
 export function usePerfRefresh() {
   const qc = useQueryClient()
   return () => { for (const key of PERF_KEYS) qc.invalidateQueries({ queryKey: key }) }
@@ -68,6 +69,7 @@ export function BackLink({ to, children }) {
 const FORM_STATUS = {
   self: ['Self review', 'bg-sky-50 text-sky-800', Clock],
   manager: ['Manager review', 'bg-violet-50 text-violet-800', Hourglass],
+  approval: ['In approval', 'bg-brand-50 text-brand-800', Stamp],   // §78: the template's approval stages
   ready: ['Ready for calibration', 'bg-amber-50 text-amber-800', Send],
   released: ['Released', 'bg-emerald-50 text-emerald-800', CheckCircle2],
   acknowledged: ['Acknowledged', 'bg-emerald-100 text-emerald-900', CheckCircle2],

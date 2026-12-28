@@ -3,6 +3,7 @@
 Who sees a case: its handlers (HR with Employment Relations whose companies cover the person), the inquiry officer
 and the appeal authority; each of their views is audited. The one who raised it (a manager, or the grievance
 committee) sees the status only. The person sees their letters, replies, hearings, outcome and appeal (My Cases).
+§78 C: a restricted case's handlers are only the HR named on it (services/case_access.py).
 
 Steps: review -> show-cause (a letter, a reply date) -> the reply -> accept / a minor penalty / an inquiry
 (officer, hearings, minutes, findings) -> a penalty (letter, appeal window) -> an appeal -> closed.
@@ -180,11 +181,19 @@ def is_handler(db: Session, user: Employee, emp: Employee) -> bool:
     return user.role == "admin" and user.id != emp.id and user.id in handler_ids(db, emp)
 
 
+def case_handlers(db: Session, case: DisciplineCase, emp: Employee | None = None) -> set[int]:
+    """The case's handlers; §78 C: a restricted case's are only the HR named on it."""
+    from app.services import case_access
+    emp = emp if emp is not None else db.get(Employee, case.employee_id)
+    return case_access.allowed(db, "discipline", case.id, handler_ids(db, emp)) if emp is not None else set()
+
+
 def role_of(db: Session, user: Employee, case: DisciplineCase) -> str | None:
+    from app.services import case_access
     if user.id == case.employee_id:
         return "subject"
     emp = db.get(Employee, case.employee_id)
-    if emp is not None and is_handler(db, user, emp):
+    if emp is not None and is_handler(db, user, emp) and case_access.may_see(db, "discipline", case.id, user):
         return "handler"
     if user.id == case.inquiry_officer_id and case.stage != "review":
         return "officer"
@@ -210,10 +219,11 @@ def _hr_head(db: Session, hr: Employee, case: DisciplineCase, proposer_id: int |
     """An HR Head (full HR, a handler) approves pay effects; another one than who proposed it, when there is one."""
     from app.core.permissions import hr_role_of
     emp = db.get(Employee, case.employee_id)
-    if hr_role_of(hr) != "full" or not is_handler(db, hr, emp):
+    hs = case_handlers(db, case, emp)                                    # §78 C: the named HR on a restricted case
+    if hr_role_of(hr) != "full" or not is_handler(db, hr, emp) or hr.id not in hs:
         raise HTTPException(403, "An HR Head approves pay effects")
     if proposer_id == hr.id:
-        others = [i for i in handler_ids(db, emp) if i != hr.id]
+        others = [i for i in hs if i != hr.id]
         heads = [e for e in db.query(Employee).filter(Employee.id.in_(others or [-1]))
                  if hr_role_of(e) == "full"]
         if heads:
@@ -364,8 +374,8 @@ def case_view(db: Session, case: DisciplineCase, role: str, viewer: Employee | N
                           and may_approve(db, viewer, case, p.proposed_by)} for p in case.penalties],
            "penalty_kinds": [{"key": k, "label": PENALTY_KINDS[k], "minor": k in MINOR}
                              for k in penalty_kinds(case.country)],
-           "history": history(db, case.employee_id, exclude=case.id),
-           "can": _can(db, case, role, viewer)}
+           "history": history(db, case.employee_id, exclude=case.id, viewer=viewer),
+           "can": _can(db, case, role, viewer), "restricted": role == "handler" and _restricted(db, case)}
     if case.stage in ("penalty", "appeal") or case.suspended_from:
         s = settings(db)
         out["limits"] = {"suspension_days": s["suspension_days"].get(case.country, s["suspension_days"]["IN"]),
@@ -399,13 +409,23 @@ def _can(db: Session, case: DisciplineCase, role: str, viewer: Employee | None) 
             "settings": h}
 
 
-def history(db: Session, employee_id: int, exclude: int | None = None) -> list[dict]:
-    """The person's other cases and their penalties: a warning past its expiry is shown, not counted."""
+def _restricted(db: Session, case: DisciplineCase) -> bool:
+    from app.services import case_access
+    return case_access.is_restricted(db, "discipline", case.id)
+
+
+def history(db: Session, employee_id: int, exclude: int | None = None, viewer: Employee | None = None) -> list[dict]:
+    """The person's other cases and their penalties: a warning past its expiry is shown, not counted. §78 C: a
+    restricted case only for whom it allows (or who works on it by role)."""
+    from app.services import case_access
     today = date.today()
+    hidden = case_access.hidden_ids(db, "discipline", viewer)
     out = []
     for c in (db.query(DisciplineCase).execution_options(skip_scope=True)
               .filter(DisciplineCase.employee_id == employee_id, DisciplineCase.id != (exclude or -1))
               .order_by(DisciplineCase.created_at.desc())):
+        if c.id in hidden and (viewer is None or role_of(db, viewer, c) not in STAFF):
+            continue
         out.append({"id": c.id, "number": c.number, "category_label": CATEGORIES.get(c.category, c.category),
                     "stage_label": STAGES.get(c.stage), "outcome_label": OUTCOMES.get(c.outcome or "", None),
                     "opened": _utc(c.created_at),
@@ -491,14 +511,15 @@ def register(db: Session, viewer: Employee, *, stage: str | None = None, categor
         query = query.filter(DisciplineCase.category == category)
     rows = []
     for c in query.order_by(DisciplineCase.created_at.desc()).limit(2000):
-        if role_of(db, viewer, c) not in STAFF:
+        role = role_of(db, viewer, c)
+        if role not in STAFF:
             continue
         emp = db.get(Employee, c.employee_id)
         if q and emp is not None and q.lower() not in f"{emp.name} {emp.employee_code or ''} {c.number}".lower():
             continue
         if location_id and (emp is None or emp.location_id != location_id):
             continue
-        rows.append(summary(db, c))
+        rows.append({**summary(db, c), "restricted": role == "handler" and _restricted(db, c)})   # §78 C
     return rows
 
 
@@ -638,7 +659,7 @@ def create(db: Session, user: Employee, data: dict, files: list[tuple[str, bytes
     db.commit()
     log_action(db, "discipline_case_raised", user.id, {"case": case.number, "employee_id": emp.id, "as": raised_as},
                request=request, resource_type="discipline_case", resource_id=case.id)
-    _tell(db, handler_ids(db, emp), f"New disciplinary case: {emp.name}",
+    _tell(db, case_handlers(db, case, emp), f"New disciplinary case: {emp.name}",
           f"{case.number} · {CATEGORIES[category]} · raised by {user.name}", _hr_link(case), user)
     db.commit()
     return case
@@ -726,7 +747,7 @@ def reply(db: Session, emp: Employee, case: DisciplineCase, data: dict, files=No
     text = _text(data, "text", 0 if stored else 3, 5000, "Write your reply")
     _event(db, case, "reply", emp, text, files=stored)
     case.stage = "decision"
-    _tell(db, handler_ids(db, emp), f"Reply received: {emp.name}", f"Case {case.number}", _hr_link(case), emp)
+    _tell(db, case_handlers(db, case, emp), f"Reply received: {emp.name}", f"Case {case.number}", _hr_link(case), emp)
     db.commit()
     log_action(db, "discipline_reply", emp.id, {"case": case.number, "files": len(stored)}, request=request,
                resource_type="discipline_case", resource_id=case.id)
@@ -798,7 +819,7 @@ def hearing(db: Session, user: Employee, case: DisciplineCase, data: dict, reque
     _event(db, case, "hearing", user, _text(data, "text", 0, 1000), {"where": where}, hearing_at=at)
     _tell_person(db, case, f"Hearing on {at:%d %b %Y, %H:%M}", f"Case {case.number}. Open My Cases for the details.",
                  user, "discipline_hearing", {"when": f"{at:%d %b %Y, %H:%M}"})
-    _tell(db, [case.inquiry_officer_id, *handler_ids(db, db.get(Employee, case.employee_id))],
+    _tell(db, [case.inquiry_officer_id, *case_handlers(db, case)],
           f"Hearing on {at:%d %b %Y, %H:%M}", f"Case {case.number}", _hr_link(case), user)
     db.commit()
     return case
@@ -817,7 +838,7 @@ def minutes(db: Session, user: Employee, case: DisciplineCase, data: dict, files
         extra["proved"] = data["proved"]
     _event(db, case, kind, user, text, extra, stored)
     if kind == "findings":
-        _tell(db, handler_ids(db, db.get(Employee, case.employee_id)), f"Findings in: {case.number}",
+        _tell(db, case_handlers(db, case), f"Findings in: {case.number}",
               {"proved": "Proved", "partly": "Partly proved", "not_proved": "Not proved"}[extra["proved"]],
               _hr_link(case), user)
     db.commit()
@@ -847,7 +868,7 @@ def suspend(db: Session, hr: Employee, case: DisciplineCase, data: dict, request
     _tell_person(db, case, "A letter from HR", f"Case {case.number}: suspension from {start:%d %b %Y}.", hr,
                  "discipline_letter")
     if case.country == "IN":
-        _tell(db, handler_ids(db, db.get(Employee, case.employee_id)), f"Subsistence allowance to approve: {case.number}",
+        _tell(db, case_handlers(db, case), f"Subsistence allowance to approve: {case.number}",
               "An HR Head approves it; then it reaches payroll each month.", _hr_link(case), hr)
     db.commit()
     log_action(db, "discipline_suspended", hr.id, {"case": case.number, "from": start.isoformat()}, request=request,
@@ -1080,7 +1101,7 @@ def give_penalty(db: Session, hr: Employee, case: DisciplineCase, data: dict, re
     _tell_person(db, case, "A letter from HR", f"Case {case.number}: the decision. You may appeal until "
                  f"{case.appeal_due:%d %b %Y}.", hr, "discipline_letter")
     if p.status == "proposed":
-        _tell(db, handler_ids(db, db.get(Employee, case.employee_id)), f"Fine to approve: {case.number}",
+        _tell(db, case_handlers(db, case), f"Fine to approve: {case.number}",
               f"{p.amount:,.2f} · an HR Head approves it before payroll", _hr_link(case), hr)
     if authority:
         _tell(db, [authority.id], f"You hear any appeal: {case.number}",
@@ -1146,7 +1167,7 @@ def appeal(db: Session, emp: Employee, case: DisciplineCase, data: dict, files=N
     _event(db, case, "appeal", emp, _text(data, "text", 10, 5000, "Your appeal (at least 10 characters)"),
            files=stored)
     case.stage = "appeal"
-    _tell(db, [case.appeal_authority_id, *handler_ids(db, emp)], f"Appeal: {emp.name}", f"Case {case.number}",
+    _tell(db, [case.appeal_authority_id, *case_handlers(db, case, emp)], f"Appeal: {emp.name}", f"Case {case.number}",
           _hr_link(case), emp)
     db.commit()
     log_action(db, "discipline_appeal", emp.id, {"case": case.number}, request=request,
@@ -1174,7 +1195,7 @@ def decide_appeal(db: Session, user: Employee, case: DisciplineCase, data: dict,
         db.flush()
         x["penalty"] = letters.penalty_text(lang, p.kind, **px)
         if p.status == "proposed":
-            _tell(db, handler_ids(db, db.get(Employee, case.employee_id)), f"Fine to approve: {case.number}",
+            _tell(db, case_handlers(db, case), f"Fine to approve: {case.number}",
                   f"{p.amount:,.2f}", _hr_link(case), user)
     doc, lang = _letter(db, case, "appeal", user, lang, x)
     _event(db, case, "appeal_outcome", user, text, {"result": result, "left": left}, document_id=doc.id, lang=lang)
@@ -1310,7 +1331,7 @@ def daily(db: Session, today: date | None = None) -> dict:
     out = {"alerts": 0, "closed": 0, "subsistence": 0}
     for c in db.query(DisciplineCase).execution_options(skip_scope=True).filter(DisciplineCase.stage != "closed").all():
         emp = db.get(Employee, c.employee_id)
-        hs = handler_ids(db, emp) if emp else set()
+        hs = case_handlers(db, c, emp) if emp else set()                 # §78 C: named HR on a restricted case
         if c.stage == "show_cause" and c.reply_due and c.reply_due + timedelta(days=1) == today \
                 and not any(e.kind == "reply" for e in c.events):
             _tell(db, hs, f"No reply by the date: {c.number}", f"{emp.name}: decide on the record, or record their "

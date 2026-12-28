@@ -21,6 +21,7 @@ import StatutoryRates from '../components/StatutoryRates'
 import EmployeePick from '../components/EmployeePick'
 import Tabs from '../components/Tabs'
 import { plural } from '../services/plural'
+import { RouteSteps, useFlows } from '../components/approvalSteps'
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i).toLocaleString('en', { month: 'long' }))
@@ -238,8 +239,9 @@ function Overtime({ isHR }) {
   const [ym, setYm] = useState(lastMonth)
   const [errs, setErrs] = useState({})
   const { data: rows = [], isLoading, error: rowsError, refetch, isFetching } = useQuery({ queryKey: ['ot-team', status], queryFn: () => api.get(`/api/overtime?scope=team&status=${status}`).then((r) => r.data) })
+  const flows = useFlows('overtime', rows.filter((r) => r.status === 'pending').map((r) => r.id))     // §78 A: routed requests
   const limits = useQuery({ queryKey: ['factory-limits', ym], enabled: isHR, queryFn: () => api.get(`/api/compliance/factory-limits?year=${ym.year}&month=${ym.month}`).then((r) => r.data) })
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['ot-team'] }); qc.invalidateQueries({ queryKey: ['factory-limits'] }) }
+  const refresh = () => { qc.invalidateQueries({ queryKey: ['ot-team'] }); qc.invalidateQueries({ queryKey: ['factory-limits'] }); qc.invalidateQueries({ queryKey: ['approval-flows'] }) }
   const add = useMutation({
     mutationFn: (b) => api.post('/api/overtime', b).then((r) => r.data),
     onSuccess: (r) => { refresh(); toast.success(`${r.hours} h overtime approved for ${r.employee_name}`); setForm({ ...form, reason: '' }) },
@@ -260,7 +262,7 @@ function Overtime({ isHR }) {
   const setOt = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setErrs(drop(k)) }
   const decide = useMutation({
     mutationFn: ({ id, ok }) => api.post(`/api/overtime/${id}/${ok ? 'approve' : 'reject'}`, {}).then((r) => r.data),
-    onSuccess: (r) => { refresh(); toast.success(`Overtime ${r.status}: ${r.employee_name}`) },
+    onSuccess: (r) => { refresh(); toast.success(r.status === 'pending' ? `Approved: ${r.employee_name}'s overtime goes to the next step` : `Overtime ${r.status}: ${r.employee_name}`) },
     onError: (e) => toast.error(errorText(e, 'Could not decide')),
   })
   return (
@@ -289,10 +291,12 @@ function Overtime({ isHR }) {
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="px-4 py-3 font-medium max-w-[14rem] truncate" title={r.employee_name}>{r.employee_name}</td><td className="px-4 py-3 whitespace-nowrap">{r.date}</td><td className="px-4 py-3">{r.hours} h</td>
-                  <td className="px-4 py-3 text-slate-600">{r.reason || '—'}{r.approved_after && <span className="ms-1 text-xs text-amber-700">(approved after the day)</span>}</td>
+                  <td className="px-4 py-3 text-slate-600">{r.reason || '—'}{r.approved_after && <span className="ms-1 text-xs text-amber-700">(approved after the day)</span>}
+                    <RouteSteps flow={flows[r.id]} testid={`ot-route-${r.id}`} /></td>
                   <td className="px-4 py-3"><Badge s={r.status} /></td>
                   <td className="px-4 py-3 text-end whitespace-nowrap">
-                    {r.status === 'pending' && (<>
+                    {r.status === 'pending' && flows[r.id] && !flows[r.id].can_decide && <span className="text-xs text-slate-500">Another step decides it now</span>}
+                    {r.status === 'pending' && !(flows[r.id] && !flows[r.id].can_decide) && (<>
                       <button className="btn-secondary text-xs me-1" aria-label={`Approve overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: true })}><Check size={13} /> Approve</button>
                       <button className="btn-secondary text-xs" aria-label={`Reject overtime of ${r.employee_name} on ${r.date}`} onClick={() => decide.mutate({ id: r.id, ok: false })}><X size={13} /> Reject</button>
                     </>)}

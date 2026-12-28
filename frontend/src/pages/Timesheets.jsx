@@ -16,6 +16,7 @@ import { useConfirm } from '../components/hiringCommon'
 import Tabs from '../components/Tabs'
 import { plural } from '../services/plural'
 import { useI18n } from '../i18n'
+import { RouteSteps, useFlows } from '../components/approvalSteps'
 
 const local = (d) => d.toLocaleDateString('en-CA')
 const prettyDay = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
@@ -36,14 +37,15 @@ function Badge({ tone, children, ...rest }) {
 
 // ── Corrections ─────────────────────────────────────────────────────────────
 
-function CorrectionCard({ c }) {
+function CorrectionCard({ c, flow }) {
   const qc = useQueryClient()
   const { t, locale } = useI18n()
   const [note, setNote] = useState('')
   const decide = useMutation({
     mutationFn: (action) => api.post(`/api/attendance/corrections/${c.id}/${action}`, { note: note || null }).then((r) => r.data),
     onSuccess: (d) => {
-      const ok = d.status === 'approved' ? `Approved: ${d.employee_name}'s ${prettyDay(d.date)} is updated` : 'Request rejected'
+      const ok = d.status === 'approved' ? `Approved: ${d.employee_name}'s ${prettyDay(d.date)} is updated`
+        : d.status === 'pending' ? 'Approved: it goes to the next step' : 'Request rejected'
       const a = d.arrears                                   // 59 B: the day's month was already paid
       if (a) {
         const [py, pm] = String(d.date).split('-').map(Number)
@@ -53,9 +55,11 @@ function CorrectionCard({ c }) {
       qc.invalidateQueries({ queryKey: ['corrections'] })
       qc.invalidateQueries({ queryKey: ['timesheets'] })
       qc.invalidateQueries({ queryKey: ['daily-punches'] })
+      qc.invalidateQueries({ queryKey: ['approval-flows'] })
     },
     onError: (e) => toast.error(errorText(e, 'Could not save the decision')),
   })
+  const waits = !!flow && !flow.can_decide                 // §78 A: another step of its route decides it now
   return (
     <div className="card p-4 space-y-2" data-testid={`correction-${c.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -67,7 +71,10 @@ function CorrectionCard({ c }) {
         <div><span className="text-slate-500">Asked for: </span><span className="tabular-nums font-medium text-slate-900">{times(c)}</span></div>
       </div>
       <p className="text-sm text-slate-700 [overflow-wrap:anywhere]">“{c.reason}”</p>
-      {c.status === 'pending' ? (
+      <RouteSteps flow={flow} testid={`correction-route-${c.id}`} />
+      {c.status === 'pending' && waits ? (
+        <p className="text-xs text-slate-500">Another step of its route decides it now.</p>
+      ) : c.status === 'pending' ? (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to the employee (optional)" maxLength={1000}
             className="input flex-1 min-w-0 sm:min-w-[12rem]" aria-label={`Note for ${c.employee_name}`} />
@@ -93,6 +100,7 @@ function Corrections() {
     queryKey: ['corrections', 'team', status],
     queryFn: () => api.get(`/api/attendance/corrections?scope=team&status=${status}`).then((r) => r.data),
   })
+  const flows = useFlows('correction', data.filter((c) => c.status === 'pending').map((c) => c.id))
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -107,7 +115,7 @@ function Corrections() {
       ) : data.length === 0 ? (
         <div className="card"><EmptyState icon={ClipboardCheck} title={status === 'pending' ? 'No Correction Requests Waiting' : 'No Correction Requests Yet'}
           text="When someone asks to change the times of a day, the request shows here for a decision." /></div>
-      ) : data.map((c) => <CorrectionCard key={c.id} c={c} />)}
+      ) : data.map((c) => <CorrectionCard key={c.id} c={c} flow={flows[c.id]} />)}
     </div>
   )
 }

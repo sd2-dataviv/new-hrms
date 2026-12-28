@@ -101,6 +101,9 @@ def trim_audit(db: Session, before, keep_resource_ids: list[str]) -> int:
     """Audit rows older than `before` removed, except those about these people (legal hold). §66 phase 6: on
     PostgreSQL only through hrms_audit_trim() (the app's login can't delete audit rows; 7-year floor)."""
     from sqlalchemy import text
+
+    from app.services import audit_chain
+    audit_chain.record_trim(db, before, keep_resource_ids)      # §78 H: the anchor, in the same transaction
     if db.get_bind().dialect.name == "postgresql":
         n = db.execute(text("SELECT hrms_audit_trim(:b, CAST(:k AS text[]))"),
                        {"b": before, "k": list(keep_resource_ids)}).scalar()

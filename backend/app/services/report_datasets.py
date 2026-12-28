@@ -524,7 +524,14 @@ def _exits():
                    ["employee_name", "kind", "status", "asked_on", "last_day", "ff_status"],
                    [{"field": "asked_on", "dir": "desc"}],
                    joins=lambda c, stmt: stmt.outerjoin(S, S.id == X.settlement_id)       # 69: not a confidential one
-                   .where(or_(X.confidential == false(), X.released_at.isnot(None))))
+                   .where(or_(X.confidential == false(), X.released_at.isnot(None)))
+                   .where(X.id.notin_(_restricted_exits(c) or {0})))
+
+
+def _restricted_exits(c) -> set[int]:
+    """§78 C: exits restricted to named HR people that this report's viewer is left out of."""
+    from app.services import case_access
+    return case_access.hidden_ids(c.db, "exit", getattr(c, "viewer", None))
 
 
 def _learning():
@@ -959,9 +966,72 @@ def _people_dates():
                    [{"field": "employee_name", "dir": "asc"}])
 
 
+MOVEMENTS = ("joiner", "rejoiner", "leaver", "promotion", "transfer", "other")
+
+
+def _day_before(c, col):
+    if c.dialect == "sqlite":
+        return func.date(col, "-1 day", type_=Date)
+    return cast(col - literal(1), Date)
+
+
+def _movements():
+    """§78: one row per live employment-history entry (§74), with its job change when it came from one."""
+    from app.models.job import KINDS as JOB_KINDS, JobChange
+    from app.models.org import LegalEntity
+    from app.models.workforce import EVENT_KINDS, EVENT_SOURCES, EmploymentEvent
+    Ev, J = EmploymentEvent, JobChange
+    g = "Movement"
+    site_from, site_to = aliased(Location, name="rbx_site_from"), aliased(Location, name="rbx_site_to")
+    co_from, co_to = aliased(LegalEntity, name="rbx_company_from"), aliased(LegalEntity, name="rbx_company_to")
+    after = lambda k: _jtext(Ev.after, _k(k))  # noqa: E731
+    before = lambda k: _jtext(Ev.before, _k(k))  # noqa: E731
+    moved = or_(*[func.coalesce(after(k), before(k)).isnot(None) for k in ("department_id", "location_id", "entity_id")])
+    leaving = or_(Ev.kind == "leave", cast(after("employed"), String).in_(("false", "0")))
+    movement = case((Ev.kind == "hire", "joiner"), (Ev.kind == "rehire", "rejoiner"), (leaving, "leaver"),
+                    (J.kind == "promotion", "promotion"), (or_(J.kind == "transfer", moved), "transfer"),
+                    else_="other")
+    fields = _person_fields() + [
+        Field("date", "Date", "date", lambda c: case((leaving, _day_before(c, Ev.effective_date)),
+                                                     else_=Ev.effective_date), g),
+        Field("movement", "Movement", "text", lambda c: movement, g, options=MOVEMENTS),
+        Field("effective_date", "Effective date", "date", lambda c: Ev.effective_date, g),
+        Field("event", "History entry", "text", lambda c: Ev.kind, g, options=EVENT_KINDS),
+        Field("from_department", "From department", "text", lambda c: before("department"), g),
+        Field("to_department", "To department", "text", lambda c: after("department"), g),
+        Field("from_site", "From site", "text", _name(site_from), g),
+        Field("to_site", "To site", "text", _name(site_to), g),
+        Field("from_company", "From company", "text", _name(co_from), g),
+        Field("to_company", "To company", "text", _name(co_to), g),
+        Field("from_designation", "From designation", "text", lambda c: before("designation"), g),
+        Field("to_designation", "To designation", "text", lambda c: after("designation"), g),
+        Field("job_change", "Job change", "text", lambda c: J.kind, g, options=JOB_KINDS),
+        Field("reason", "Reason", "text", lambda c: J.reason, g, groupable=False),
+        Field("source", "Source", "text", lambda c: Ev.source, g, options=EVENT_SOURCES),
+        Field("recorded_on", "Recorded on", "date", lambda c: c.day(Ev.recorded_at), g),
+    ]
+
+    def joins(c, stmt):
+        ids = lambda side, k: cast(_jtext(side, _k(k)), Integer)  # noqa: E731
+        return (stmt.outerjoin(J, and_(Ev.ref_type == "job_change", J.id == Ev.ref_id))
+                .outerjoin(site_from, site_from.id == ids(Ev.before, "location_id"))
+                .outerjoin(site_to, site_to.id == ids(Ev.after, "location_id"))
+                .outerjoin(co_from, co_from.id == ids(Ev.before, "entity_id"))
+                .outerjoin(co_to, co_to.id == ids(Ev.after, "entity_id")))
+
+    return Dataset("movements", "Staff movements", "One row per joining, rejoining, leaving, promotion, transfer or "
+                   "other job change in the employment history (§74).", Ev, lambda c: Ev.employee_id, fields,
+                   ["date", "movement", "employee_name", "from_department", "to_department", "from_site", "to_site"],
+                   [{"field": "date", "dir": "desc"}, {"field": "employee_name", "dir": "asc"}], joins=joins,
+                   where=lambda c: Ev.replaced_by_id.is_(None),
+                   note="A leaver counts on their last working day (the day before the leaving is dated). From / to "
+                        "are the values the entry changed; the person columns are today's.")
+
+
 def extra_datasets() -> list:
     global Field, Dataset, _person_fields, _b, _f
     from app.services.report_builder import Dataset, Field, _b, _f, _person_fields   # noqa: F811
     return [_overtime(), _timesheets(), _corrections(), _field_visits(), _field_days(), _field_alerts(), _hiring(), _candidates(), _requisitions(),
             _exits(), _leave_balances(), _team_metrics(), _learning(), _gate(), _visitors(), _material(), _loans(), _advances(), _salary_lines(),
-            _statutory(), _onboarding_tasks(), _documents(), _shifts(), _people_dates()]
+            _statutory(), _onboarding_tasks(), _documents(), _shifts(), _people_dates(),
+            _movements()]                                    # §78

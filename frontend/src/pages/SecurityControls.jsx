@@ -60,6 +60,66 @@ function ChainBox({ name, chain, testid }) {
   )
 }
 
+const at = (v) => (v ? new Date(v).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–')
+
+// §78 H: each audit row stores the previous row's hash and its own; Verify Now checks the rows since the last check
+function RowChain() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['audit-row-chain'], queryFn: () => api.get('/api/security-controls/audit-chain').then((r) => r.data) })
+  const verify = useMutation({
+    mutationFn: (full) => api.get('/api/security-controls/audit-chain/verify', { params: full ? { full: true } : {} }).then((r) => r.data),
+    onSuccess: (d) => {
+      qc.setQueryData(['audit-row-chain'], d)
+      const c = d.last_check
+      if (c?.ok) toast.success(`Chain intact: ${c.checked} row${c.checked === 1 ? '' : 's'} checked`)
+      else toast.error(c?.bad ? `Row ${c.bad.id}: ${c.bad.text}` : 'The chain is not intact')
+    },
+    onError: (e) => toast.error(errorText(e, 'Could not verify the chain')),
+  })
+  if (q.isLoading) return <div className="card p-3.5 h-24 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+  if (q.isError) return <LoadError error={q.error} onRetry={q.refetch} compact fallback="Could not load the audit row chain" />
+  const d = q.data
+  const c = d.last_check
+  const ok = !c || c.ok
+  return (
+    <section className={`card p-3.5 space-y-2 ${ok ? '' : 'ring-2 ring-red-300'}`} aria-labelledby="row-chain-title" data-testid="chain-rows">
+      <div className="flex flex-wrap items-start gap-3">
+        {ok ? <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" aria-hidden="true" /> : <ShieldAlert className="w-5 h-5 text-red-600 shrink-0" aria-hidden="true" />}
+        <div className="min-w-0 flex-1">
+          <h2 id="row-chain-title" className="font-medium text-slate-900">Audit Row Chain: {!c ? 'Not Checked Yet' : c.ok ? 'Intact' : 'Not Intact'}</h2>
+          <p className="text-xs text-slate-500" data-testid="chain-rows-status">
+            {!c ? 'Each new audit row is chained to the one before it. The nightly job checks it; or check it now.'
+              : c.ok ? `Last checked ${at(c.checked_at)}: ${c.checked} row${c.checked === 1 ? '' : 's'}${c.full ? ' (every row)' : ' since the check before'}.`
+                : `Row ${c.bad?.id} (${c.bad?.action}, ${at(c.bad?.at)}): ${c.bad?.text}. Found ${at(c.checked_at)}.`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary inline-flex items-center gap-1.5" disabled={verify.isPending} onClick={() => verify.mutate(false)} data-testid="chain-rows-verify">
+            <RefreshCw className={`w-4 h-4 ${verify.isPending && !verify.variables ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />Verify Now</button>
+          <button type="button" className="btn-secondary" disabled={verify.isPending} onClick={() => verify.mutate(true)} data-testid="chain-rows-verify-all">
+            {verify.isPending && verify.variables ? 'Checking Every Row…' : 'Verify Every Row'}</button>
+        </div>
+      </div>
+      <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
+        <dt className="text-slate-500">Newest row</dt>
+        <dd className="min-w-0 text-slate-700" data-testid="chain-rows-head">
+          {d.head ? <>#{d.head.id}, {at(d.head.at)} · <code className="font-mono break-all" title={d.head.hash}>{d.head.hash.slice(0, 16)}…</code></> : 'No chained row yet'}
+        </dd>
+        <dt className="text-slate-500">Chain began</dt>
+        <dd className="text-slate-700">{d.started ? `#${d.started.id}, ${at(d.started.at)}` : d.trim_count ? 'Its first rows were trimmed after 7 years' : '–'}</dd>
+        {d.trim_count > 0 && <>
+          <dt className="text-slate-500">Trims</dt>
+          <dd className="text-slate-700">{d.trim_count} recorded; latest: {d.trims[0].rows} rows before {at(d.trims[0].before)}</dd>
+        </>}
+        {c?.unchained?.length > 0 && <>
+          <dt className="text-slate-500">Not chained</dt>
+          <dd className="text-amber-800" data-testid="chain-rows-unchained">Row{c.unchained.length === 1 ? '' : 's'} {c.unchained.map((i) => `#${i}`).join(', ')}: written while the chain was busy (reported)</dd>
+        </>}
+      </dl>
+    </section>
+  )
+}
+
 function AttestForm({ check, text, onDone }) {
   const [note, setNote] = useState('')
   const [err, setErr] = useState('')
@@ -213,6 +273,8 @@ export default function SecurityControls() {
         <ChainBox name="Audit log" chain={d.audit_chain} testid="chain-audit" />
         <ChainBox name="Daily controls record" chain={d.snapshot_chain} testid="chain-snapshots" />
       </div>
+
+      <RowChain />
 
       <StarterPack canEdit={d.can_edit} onDone={refresh} />
 

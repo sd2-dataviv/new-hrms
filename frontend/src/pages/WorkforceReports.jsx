@@ -1,20 +1,22 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarSearch, CheckCircle2, AlertTriangle, ArrowRightLeft, Users } from 'lucide-react'
+import { CalendarSearch, CheckCircle2, AlertTriangle, ArrowRightLeft, Users, TrendingUp } from 'lucide-react'
 import api from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import LoadingSpinner from '../components/LoadingSpinner'
 import LoadError from '../components/LoadError'
 import EmptyState from '../components/EmptyState'
 import Tabs from '../components/Tabs'
+import ReportChart from '../components/ReportChart'
 import { Modal } from '../components/salaryCommon'
-import { FieldError, fmtDay, todayIso } from '../components/journeyCommon'
+import { FieldError, fmtDay, isoDay, todayIso } from '../components/journeyCommon'
 import { invalidProps } from '../services/validate'
 import { PERIODS, periodOf, FileButton } from '../components/workforceCommon'
 
 /* §74: staff movement (opening, joiners, transfers, leavers, closing per department / site / company) and the
- * headcount on a past date, both from the employment history. GET /api/analytics/workforce/... */
+ * headcount on a past date, both from the employment history; §78: the headcount trend per month.
+ * GET /api/analytics/workforce/... */
 
 const BASE = '/api/analytics/workforce'
 const COLS = [['opening', 'Opening'], ['joiners', 'Joiners'], ['transfers_in', 'Transfers In'], ['leavers', 'Leavers'],
@@ -23,7 +25,16 @@ const BYS = [['department', 'Department'], ['site', 'Site'], ['company', 'Compan
 const GROUPS = [['department', 'Department'], ['site', 'Site'], ['company', 'Company'], ['division', 'Division'],
   ['designation', 'Designation'], ['grade', 'Pay Grade'], ['employment_type', 'Employment Type'],
   ['employment_status', 'Status'], ['manager', 'Manager']]
-const TABS = [['movement', 'Staff Movement'], ['headcount', 'Headcount On a Date']]
+const TABS = [['movement', 'Staff Movement'], ['headcount', 'Headcount On a Date'], ['trend', 'Headcount Trend']]
+const TREND_COLS = [['opening', 'Opening'], ['joiners', 'Joiners'], ['transfers_in', 'Transfers In'], ['leavers', 'Leavers'],
+  ['transfers_out', 'Transfers Out'], ['closing', 'Closing']]
+const TREND_PERIODS = [['last_12_months', 'Last 12 Months'], ['this_year', 'This Year'], ['last_year', 'Last Year'], ['custom', 'Choose Dates']]
+
+function trendRange(name) {
+  if (name !== 'last_12_months') return periodOf(name)
+  const now = new Date()
+  return [isoDay(new Date(now.getFullYear(), now.getMonth() - 11, 1)), isoDay(now)]
+}
 
 function useEntities(enabled) {
   return useQuery({ queryKey: ['wf-entities'], queryFn: () => api.get('/api/org/entities').then((r) => r.data),
@@ -259,6 +270,106 @@ function Headcount() {
   )
 }
 
+function Trend() {
+  const [period, setPeriod] = useState('last_12_months')
+  const [custom, setCustom] = useState({ from: '', to: '' })
+  const [entity, setEntity] = useState('')
+  const range = period === 'custom' ? [custom.from, custom.to] : trendRange(period)
+  const bad = period === 'custom' && custom.from && custom.to && custom.from > custom.to ? 'From is after To' : ''
+  const ready = !!(range[0] && range[1]) && !bad
+  const params = { from: range[0], to: range[1], ...(entity ? { entity_id: entity } : {}) }
+  const q = useQuery({
+    queryKey: ['wf-trend', params],
+    queryFn: () => api.get(`${BASE}/trend`, { params }).then((r) => r.data),
+    enabled: ready,
+  })
+  const d = q.data
+  const cols = TREND_COLS.filter(([k]) => !k.startsWith('transfers') || (d?.total?.[k] || 0) > 0)
+  const result = d && {
+    columns: [{ key: 'month', label: 'Month', type: 'text' }, { key: 'closing', label: 'Headcount', type: 'number' },
+      { key: 'joiners', label: 'Joiners', type: 'number' }, { key: 'leavers', label: 'Leavers', type: 'number' }],
+    rows: d.rows.map((r) => [r.label, r.closing, r.joiners, r.leavers]),
+  }
+  const net = d ? d.total.closing - d.total.opening : 0
+  return (
+    <div className="space-y-4">
+      <div className="card p-4 flex flex-wrap items-end gap-3">
+        <div>
+          <label className="label" htmlFor="wf-trend-period">Period</label>
+          <select id="wf-trend-period" className="input min-h-11 sm:min-h-0" value={period} onChange={(e) => setPeriod(e.target.value)} data-testid="wf-trend-period">
+            {TREND_PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </div>
+        {period === 'custom' && (
+          <>
+            <div>
+              <label className="label" htmlFor="wf-trend-from">From</label>
+              <input id="wf-trend-from" type="date" className="input min-h-11 sm:min-h-0" max={todayIso()} value={custom.from}
+                onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} data-testid="wf-trend-from" {...invalidProps('wf-trend-from', bad)} />
+            </div>
+            <div>
+              <label className="label" htmlFor="wf-trend-to">To</label>
+              <input id="wf-trend-to" type="date" className="input min-h-11 sm:min-h-0" max={todayIso()} value={custom.to}
+                onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} data-testid="wf-trend-to" />
+            </div>
+          </>
+        )}
+        <CompanyPicker id="wf-trend-entity" value={entity} onChange={setEntity} />
+        <div className="ms-auto">
+          {ready && <FileButton url={`${BASE}/trend.xlsx`} params={params} name="headcount-trend.xlsx" testid="wf-trend-file" />}
+        </div>
+        <div className="w-full"><FieldError id="wf-trend-from-error" text={bad} /></div>
+      </div>
+      {!ready ? (
+        <div className="card"><EmptyState compact icon={CalendarSearch} title="Choose the Dates" text="Pick a From and a To date (up to today)." testid="wf-trend-pick" /></div>
+      ) : q.isLoading ? <LoadingSpinner /> : q.isError ? (
+        <LoadError error={q.error} onRetry={q.refetch} retrying={q.isFetching} fallback="Could not load the headcount trend" testId="wf-trend-error" />
+      ) : (
+        <section className="card overflow-hidden" aria-labelledby="wf-trend-title" data-testid="wf-trend">
+          <div className="px-4 pt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h2 id="wf-trend-title" className="section-title me-auto">{fmtDay(d.from)} to {fmtDay(d.to)}</h2>
+            <p className="text-sm text-slate-600" data-testid="wf-trend-summary">
+              Opening <strong className="text-slate-900 tabular-nums">{d.total.opening}</strong> · Closing <strong className="text-slate-900 tabular-nums">{d.total.closing}</strong>
+              <span className={`ms-2 tabular-nums ${net < 0 ? 'text-red-700' : net > 0 ? 'text-emerald-700' : ''}`}>({net > 0 ? `+${net}` : net})</span>
+            </p>
+          </div>
+          <div className="grid gap-4 p-4 lg:grid-cols-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800 mb-1">Headcount at Month End</h3>
+              <ReportChart result={result} chart={{ type: 'line', x: 'month', y: ['closing'] }} height={220} testid="wf-trend-chart" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800 mb-1">Joiners and Leavers</h3>
+              <ReportChart result={result} chart={{ type: 'bar', x: 'month', y: ['joiners', 'leavers'] }} height={220} testid="wf-trend-moves" />
+            </div>
+          </div>
+          <div className="overflow-x-auto border-t border-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40" tabIndex={0} role="region" aria-label="Headcount trend table">
+            <table className="w-full text-sm" style={{ minWidth: 560 }} data-testid="wf-trend-table">
+              <thead className="table-head"><tr>
+                <th scope="col" className="px-4 py-2 text-start font-medium">Month</th>
+                {cols.map(([k, l]) => <th key={k} scope="col" className="px-3 py-2 text-end font-medium">{l}</th>)}
+              </tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {d.rows.map((r) => (
+                  <tr key={r.month} data-testid={`wf-trend-row-${r.month}`}>
+                    <th scope="row" className="px-4 py-2 text-start font-medium text-slate-800">{r.label}</th>
+                    {cols.map(([k]) => <td key={k} className={`px-3 py-2 text-end tabular-nums ${r[k] ? '' : 'text-slate-500'}`}>{r[k]}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t-2 border-slate-200 font-semibold"><tr data-testid="wf-trend-total">
+                <th scope="row" className="px-4 py-2 text-start">Whole Period</th>
+                {cols.map(([k]) => <td key={k} className="px-3 py-2 text-end tabular-nums">{d.total[k]}</td>)}
+              </tr></tfoot>
+            </table>
+          </div>
+          <p className="px-4 py-3 text-xs text-slate-500 flex items-start gap-1.5"><TrendingUp size={13} className="mt-0.5 shrink-0" aria-hidden="true" />{d.note}</p>
+        </section>
+      )}
+    </div>
+  )
+}
+
 function NeedsDate() {
   const { can } = useAuth()
   const allowed = !can('hr.custom') || can('area.joining.view')
@@ -295,7 +406,7 @@ export default function WorkforceReports() {
       </div>
       <Tabs label="Workforce reports" value={tab} tabs={tabs}
         onChange={(k) => setParams(k === 'movement' ? {} : { tab: k }, { replace: true })} />
-      {tab === 'movement' ? <Movement /> : <Headcount />}
+      {tab === 'movement' ? <Movement /> : tab === 'trend' ? <Trend /> : <Headcount />}
       <NeedsDate />
     </div>
   )

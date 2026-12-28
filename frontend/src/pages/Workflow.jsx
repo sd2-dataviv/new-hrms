@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Workflow as WorkflowIcon, UserCheck, BellRing, Zap, Plus, Pencil, Trash2, Loader2, X, Play, History,
-  AlertTriangle, Sparkles, CalendarRange,
+  AlertTriangle, Sparkles, CalendarRange, Route,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
@@ -16,11 +16,14 @@ import { confirmDiscard, focusFirstError } from '../services/validate'
 import EmptyState from '../components/EmptyState'
 import Tabs from '../components/Tabs'
 import { plural } from '../services/plural'
+import ApprovalRoutes from '../components/ApprovalRoutes'
+import { useApprovers } from '../components/approvalSteps'
 
 /* Phase 10 C: Workflow.
  *   Stand-in            a manager (or HR for them) names who approves for the team while away
  *   Approval reminders  HR: hours before the approver is reminded, then the skip-level manager and HR are told
  *   Automations         HR: "when this happens (and these match), notify / make a task" rules
+ *   Approval routes     HR (§78 A): who approves leave, overtime, corrections and expense claims, step by step
  * The server checks every rule again; this page only helps people get it right first time. */
 
 function FieldError({ id, text }) {
@@ -56,15 +59,6 @@ function standInStatus(d, today) {
   if (d.revoked) return 'revoked'
   if (d.active) return 'active'
   return d.start_date > today ? 'upcoming' : 'ended'
-}
-
-// Managers and HR who are still here: the people who can stand in
-function useApprovers() {
-  return useQuery({
-    queryKey: ['workflow-approvers'],
-    queryFn: () => api.get('/api/workflow/approvers').then((r) => r.data),
-    staleTime: 60_000,
-  })
 }
 
 const personLine = (p) => [p.name, p.designation, p.department].filter(Boolean).join(' · ')
@@ -966,7 +960,7 @@ export default function Workflow() {
   const isHR = user?.role === 'admin'
   const [params, setParams] = useSearchParams()
   const tabs = [['stand-in', 'Stand-in', UserCheck],
-    ...(isHR ? [['reminders', 'Approval Reminders', BellRing], ['automations', 'Automations', Zap]] : [])]
+    ...(isHR ? [['reminders', 'Approval Reminders', BellRing], ['automations', 'Automations', Zap], ['routes', 'Approval Routes', Route]] : [])]
   const asked = params.get('tab')
   const tab = tabs.some(([k]) => k === asked) ? asked : 'stand-in'
   const setTab = (key) => setParams({ tab: key })
@@ -975,7 +969,7 @@ export default function Workflow() {
       <div>
         <h1 className="page-title flex items-center gap-2"><WorkflowIcon size={22} className="text-brand-600" /> Workflow</h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          {isHR ? 'Stand-ins, reminders for requests that wait too long, and automatic follow-ups.' : 'Choose who approves for your team while you are away.'}
+          {isHR ? 'Stand-ins, reminders for requests that wait too long, automatic follow-ups and who approves what.' : 'Choose who approves for your team while you are away.'}
         </p>
       </div>
       <Tabs label="Workflow" value={tab} onChange={(key) => setTab(key)}
@@ -983,6 +977,7 @@ export default function Workflow() {
       {tab === 'stand-in' && <StandIn user={user} isHR={isHR} />}
       {tab === 'reminders' && isHR && <Reminders />}
       {tab === 'automations' && isHR && <Automations />}
+      {tab === 'routes' && isHR && <ApprovalRoutes />}
     </div>
   )
 }

@@ -305,6 +305,7 @@ class Application(Base):
     stage         = Column(String(12), nullable=False, default="applied", index=True)
     source        = Column(String(20), nullable=False, default="careers")
     channel_post_id = Column(Integer, ForeignKey("channel_posts.id", ondelete="SET NULL"), nullable=True)
+    campaign_id   = Column(Integer, ForeignKey("recruit_campaigns.id", ondelete="SET NULL"), nullable=True, index=True)  # §78 K
     answers       = Column(JSON, nullable=False, default=dict)                # {question id: answer}
     score         = Column(Integer, nullable=True)                            # 0-100 match
     score_detail  = Column(JSON, nullable=True)

@@ -159,6 +159,7 @@ class Ctx:
 
     def __init__(self, db: Session, today: date):
         self.db, self.today = db, today
+        self.viewer = None                      # §78 C: who runs it (restricted cases stay out)
         self.dialect = db.get_bind().dialect.name
         self.L = aliased(Location, name="rb_site")
         self.Ent = aliased(LegalEntity, name="rb_entity")
@@ -825,6 +826,7 @@ def can_open(user, report: SavedReport) -> bool:
 _ROLE_AREA = {"employees": "employees", "attendance": "attendance", "leave": "leave", "leave_balances": "leave", "team_metrics": "reports",
               "payroll": "payroll",
               "expenses": "expenses", "assets": "gate_assets", "reviews": "performance", "helpdesk": "helpdesk"}
+_ROLE_AREA["movements"] = "joining"                 # §78: joiners, leavers and job changes
 
 
 def dataset_allowed(user, ds: Dataset, team: bool) -> str | None:
@@ -1109,6 +1111,7 @@ def execute_sql(db: Session, viewer: Employee, definition, *, report: SavedRepor
     if why:
         raise HTTPException(403, why)
     ctx = Ctx(db, today or location_service.now_in(location_service.FALLBACK_TIMEZONE).date())
+    ctx.viewer = viewer
     seer = _Seer(db, viewer)
 
     # 1. a sensitive field the answer depends on: the viewer must see it for everyone the report covers

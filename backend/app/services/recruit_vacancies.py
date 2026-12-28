@@ -904,21 +904,29 @@ def _advert_gate(db: Session, user: Employee, v: Vacancy) -> None:
     raise AppError(409, f"{name} has not approved this advert yet. We asked them again.", code="advert_not_approved")
 
 
+def keep_date_changes(obj, user: Employee, changes: list[tuple], last_day: str, reason: str | None,
+                      ask: str) -> tuple[bool, str]:
+    """§70 / §78 K: each date change kept on obj.date_changes (the last 50); moving last_day later needs a reason.
+    Returns (moved later, the reason)."""
+    later = any(k == last_day and o is not None and (n is None or n > o) for k, o, n in changes)
+    text = " ".join((reason or "").split())[:300]
+    if later and len(text) < 3:
+        raise err("date_reason", ask)
+    now = datetime.utcnow()
+    hist = list(obj.date_changes or [])
+    for k, o, n in changes:
+        hist.append({"field": k, "from": o.isoformat() if o else None, "to": n.isoformat() if n else None,
+                     "reason": text or None, "by": user.id, "by_name": user.name, "at": iso(now)})
+    obj.date_changes = hist[-50:]
+    return later, text
+
+
 def _date_changes(db: Session, user: Employee, v: Vacancy, old: dict, reason: str | None) -> None:
     """An open or paused job's dates: each change is kept; moving the closing date later needs a reason."""
     changes = [(k, old[k], getattr(v, k)) for k in ("opens_on", "closes_on") if getattr(v, k) != old[k]]
     if not changes or v.status not in ("open", "paused"):
         return
-    later = any(k == "closes_on" and o is not None and (n is None or n > o) for k, o, n in changes)
-    text = " ".join((reason or "").split())[:300]
-    if later and len(text) < 3:
-        raise err("date_reason", "Say why the closing date moves")
-    now = datetime.utcnow()
-    hist = list(v.date_changes or [])
-    for k, o, n in changes:
-        hist.append({"field": k, "from": o.isoformat() if o else None, "to": n.isoformat() if n else None,
-                     "reason": text or None, "by": user.id, "by_name": user.name, "at": iso(now)})
-    v.date_changes = hist[-50:]
+    later, text = keep_date_changes(v, user, changes, "closes_on", reason, "Say why the closing date moves")
     old_close = old["closes_on"]
     if old_close and v.closes_on and old_close != v.closes_on:        # posts planned to the old day follow it
         for p in db.query(ChannelPost).filter(ChannelPost.vacancy_id == v.id, ChannelPost.runs_to == old_close):

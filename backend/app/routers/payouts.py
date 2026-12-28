@@ -15,11 +15,18 @@ RazorpayX's webhook (public; its signature is the check).
 Phase 7: PUT /payouts/batches/{id} {pay_date, note} (a draft, by who prepared it); the file's SHA-256 in
 X-File-SHA256; POST /payouts/batches/{id}/response (the bank's response file) | rejected {reason};
 GET /payouts/batches/{id}/responses.
+§78 B, the bank statements of the paying account:
+  GET  /payouts/statements?entity_id=     POST /payouts/statements (multipart: file, entity_id)
+  GET  /payouts/statements/{id}           GET /payouts/statements/entries?entity_id&statement_id&state&direction&q
+  GET  /payouts/statements/entries/{id}/candidates?q=
+  POST /payouts/statements/entries/{id}/match {line_id | batch_id, note} | unmatch {note} | ignore {note} | return {note}
+  POST /payouts/statements/rematch {entity_id}     GET / PUT /payouts/statements/columns {entity_id, columns}
 """
 from datetime import date
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import Form, Query                                       # §78 B
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -303,6 +310,131 @@ def test_account(payload: NoteIn | None = None, entity_id: Optional[int] = None,
 def reconciliation(year: Year, month: Month, entity_id: Optional[int] = None, db: Session = Depends(get_db),
                    _: Employee = Depends(require_pay_hr)):
     return svc.reconciliation(db, year, month, entity_id)
+
+
+# ─────────────────────────────────────────────────────────────── §78 B: bank statements
+
+class EntryMatchIn(BaseModel):
+    line_id: Optional[int] = None
+    batch_id: Optional[int] = None
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class ColumnsIn(BaseModel):
+    entity_id: Optional[int] = None
+    columns: dict[str, Optional[str]] = Field(default_factory=dict, max_length=12)
+
+
+class CompanyIn(BaseModel):
+    entity_id: Optional[int] = None
+
+
+def _company_of(db: Session, entity_id: Optional[int]) -> Optional[int]:
+    from app.services import org_scope
+    return org_scope.ensure_entity(db, entity_id)
+
+
+def _entry(db: Session, eid: int):
+    from app.services import bank_statements
+    return bank_statements.entry_for(db, eid)
+
+
+@router.get("/statements")
+def statements(entity_id: Optional[int] = None, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    return bank_statements.listing(db, _company_of(db, entity_id))
+
+
+@router.post("/statements", status_code=201)
+async def upload_statement(request: Request, file: UploadFile = File(...), entity_id: Optional[int] = Form(None),
+                           db: Session = Depends(get_db), current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    data = await file.read(bank_statements.MAX_FILE + 1)
+    if not data:
+        raise HTTPException(400, "The file is empty")
+    if len(data) > bank_statements.MAX_FILE:
+        raise HTTPException(413, "The file is larger than 10 MB")
+    s, counts = bank_statements.upload(db, current_user, _company_of(db, entity_id), file.filename or "", data, request)
+    return {"statement": bank_statements.statement_view(db, s), "counts": counts}
+
+
+@router.get("/statements/entries")
+def statement_entries(entity_id: Optional[int] = None, statement_id: Optional[int] = None,
+                      state: Optional[str] = Query(None, max_length=10), direction: Optional[str] = Query(None, max_length=6),
+                      q: Optional[str] = Query(None, max_length=60), db: Session = Depends(get_db),
+                      _: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    return bank_statements.entries(db, None if statement_id else _company_of(db, entity_id), statement_id, state,
+                                   direction, q)
+
+
+@router.get("/statements/columns")
+def statement_columns(entity_id: Optional[int] = None, db: Session = Depends(get_db),
+                      _: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statement_parsers, bank_statements
+    ent_id, _ent = bank_statements.company(db, _company_of(db, entity_id))
+    return {"entity_id": ent_id, "columns": bank_statements.columns_of(db, ent_id),
+            "fields": list(bank_statement_parsers.FIELDS)}
+
+
+@router.put("/statements/columns")
+def save_statement_columns(payload: ColumnsIn, request: Request, db: Session = Depends(get_db),
+                           current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    return bank_statements.save_columns(db, current_user, _company_of(db, payload.entity_id), payload.columns, request)
+
+
+@router.post("/statements/rematch")
+def rematch_statements(payload: CompanyIn, request: Request, db: Session = Depends(get_db),
+                       current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    return bank_statements.rematch(db, current_user, _company_of(db, payload.entity_id), request)
+
+
+@router.get("/statements/{sid}")
+def statement(sid: int, db: Session = Depends(get_db), _: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    return bank_statements.statement_view(db, bank_statements.statement_for(db, sid))
+
+
+@router.get("/statements/entries/{eid}/candidates")
+def entry_candidates(eid: int, q: Optional[str] = Query(None, max_length=60), db: Session = Depends(get_db),
+                     _: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    return bank_statements.candidates(db, _entry(db, eid), q)
+
+
+@router.post("/statements/entries/{eid}/match")
+def match_entry(eid: int, payload: EntryMatchIn, request: Request, db: Session = Depends(get_db),
+                current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    e = bank_statements.match(db, current_user, _entry(db, eid), payload.line_id, payload.batch_id, payload.note,
+                              request)
+    return bank_statements.entry_views(db, [e])[0]
+
+
+@router.post("/statements/entries/{eid}/unmatch")
+def unmatch_entry(eid: int, payload: NoteIn, request: Request, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    e = bank_statements.unmatch(db, current_user, _entry(db, eid), payload.note, request)
+    return bank_statements.entry_views(db, [e])[0]
+
+
+@router.post("/statements/entries/{eid}/ignore")
+def ignore_entry(eid: int, payload: NoteIn, request: Request, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    e = bank_statements.ignore(db, current_user, _entry(db, eid), payload.note, request)
+    return bank_statements.entry_views(db, [e])[0]
+
+
+@router.post("/statements/entries/{eid}/return")
+def confirm_return(eid: int, payload: NoteIn, request: Request, db: Session = Depends(get_db),
+                   current_user: Employee = Depends(require_pay_hr)):
+    from app.services import bank_statements
+    e = bank_statements.confirm_return(db, current_user, _entry(db, eid), payload.note, request)
+    return bank_statements.entry_views(db, [e])[0]
 
 
 @router.post("/razorpayx/webhook")

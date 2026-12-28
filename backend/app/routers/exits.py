@@ -156,6 +156,9 @@ def _case(db: Session, cid: int, user: Employee) -> ExitCase:
 
 
 def _may_see(db: Session, user: Employee, c: ExitCase) -> bool:
+    from app.services import case_access
+    if user.role == "admin" and c.employee_id != user.id and not case_access.may_see(db, "exit", c.id, user):
+        return False                                 # §78 C: restricted to the HR named on it
     if c.hidden:                                     # 69: a confidential exit: HR only until released
         return user.role == "admin"
     return user.role == "admin" or c.employee_id == user.id or c.manager_id == user.id \
@@ -177,6 +180,11 @@ def list_exits(status: str = "open", kind: Optional[str] = None, q: Optional[str
         from app.core.dependencies import team_member_ids
         query = svc.shown(query.filter(or_(ExitCase.employee_id == current_user.id, ExitCase.manager_id == current_user.id,
                                            ExitCase.employee_id.in_(team_member_ids(current_user, db)))))
+    else:
+        from app.services import case_access
+        hidden = case_access.hidden_ids(db, "exit", current_user)      # §78 C: restricted to other HR
+        if hidden:
+            query = query.filter(ExitCase.id.notin_(hidden))
     if status == "open":
         query = query.filter(ExitCase.status.in_(OPEN))
     elif status != "all":

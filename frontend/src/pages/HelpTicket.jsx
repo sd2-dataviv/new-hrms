@@ -16,6 +16,7 @@ import { errorText } from '../services/errors'
 import { FieldError, errProps, todayIso } from '../components/journeyCommon'
 import { splitErrors, FormError, blobError, ReceiptViewer } from '../components/expenseCommon'
 import { ConfirmDialog } from '../components/hiringCommon'
+import { CaseAccessCard, RestrictedChip } from '../components/CaseAccess'
 import {
   useHelpRefresh, CategoryIcon, TicketStatusBadge, BreachBadges, dueLine, breached, isActive, personLine, FilePicker, fetchHelpFile, sizeText,
   RATING_LABELS, PRIORITIES, useHelpText,
@@ -507,6 +508,7 @@ export default function HelpTicket() {
   const { user } = useAuth()
   const [view, setView] = useState(null)
   const [teamReopen, setTeamReopen] = useState(false)
+  const helpRefresh = useHelpRefresh()
   const q = useQuery({ queryKey: ['help-ticket', String(id)], queryFn: () => api.get(`/api/help/tickets/${id}`).then((r) => r.data) })
   const t = q.data
   const me = user?.id
@@ -535,6 +537,7 @@ export default function HelpTicket() {
           <TicketStatusBadge t={t} team={team} testid="ticket-status" />
           <BreachBadges t={t} team={team} testid="ticket-breach" />
           {t.reopened > 0 && <span className="text-[11px] rounded-full bg-slate-100 text-slate-600 px-2 py-0.5">{tr('help.reopened_n', { n: t.reopened })}</span>}
+          {team && t.restricted && <RestrictedChip testid="ticket-restricted" />}
         </div>
         <h1 id="tk-title" className="page-title break-words">{t.subject}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
@@ -596,6 +599,7 @@ export default function HelpTicket() {
       {mine && can.rate && <RateBox t={t} />}
       {(can.reply || (team && can.note)) && <ReplyBox t={t} team={team} />}
       {team && (can.assign || can.status || can.solve || can.priority) && <TeamActions key={`${t.assignee?.id || 'none'}-${t.priority}`} t={t} me={me} />}
+      {team && t.category?.confidential && <CaseAccessCard kind="grievance" caseId={t.id} onChanged={helpRefresh} />}
       {team && can.reopen && (
         <section className="card p-4 space-y-2" aria-label="Reopen">
           {teamReopen ? <ReopenBox t={t} mine={false} onClose={() => setTeamReopen(false)} /> : (

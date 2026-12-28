@@ -13,8 +13,9 @@ import { invalidProps } from '../../services/validate'
 import { CHANNELS, cap, money, useVacancyList } from '../../components/hiringCommon'
 import { plural } from '../../services/plural'
 import { useEntities } from './channelsCommon'
+import { fmtDay } from '../../components/journeyCommon'
 
-/* Roadmap 29 G: hiring reports. GET /api/recruit/reports/{funnel|time-to-hire|sources|cost|interviewers|offers}
+/* Roadmap 29 G: hiring reports. GET /api/recruit/reports/{funnel|time-to-hire|sources|cost|interviewers|offers|campaigns}
  *   ?vacancy_id&entity_id&from&to&format=json|csv */
 
 const BASE = '/api/recruit/reports'
@@ -306,6 +307,22 @@ export default function Reports() {
               { key: 'cost_per_hire', label: 'Per Hire', num: true, render: (r) => (r.cost_per_hire === null ? '—' : money(r.cost_per_hire, r.currency || 'INR')) },
             ]} />
           </div>
+        )}
+      </Section>
+
+      <Section name="campaigns" title="By Campaign" params={params} enabled={on} testid="report-campaigns"
+        note="Campaigns whose dates touch the period (the vacancy filter: campaigns with it). Spend: posts started in its dates and agency fees of its joiners.">
+        {(d) => (
+          <Table min={860} rows={d.rows} empty="No campaign in this period." cols={[
+            { key: 'name', label: 'Campaign', render: (r) => <Link className="hover:text-brand-700 [overflow-wrap:anywhere]" to={`/hiring/campaigns/${r.campaign_id}`}>{r.name}</Link> },
+            { key: 'dates', label: 'Dates', render: (r) => <span className="whitespace-nowrap">{fmtDay(r.starts_on)} – {fmtDay(r.ends_on)}</span> },
+            { key: 'status', label: 'Status', render: (r) => cap(r.status) },
+            { key: 'budget', label: 'Budget', num: true, render: (r) => (r.budget == null ? '—' : money(r.budget, r.currency)) },
+            { key: 'spend', label: 'Spend', num: true, render: (r) => money(r.spend, r.currency) },
+            { key: 'applications', label: 'Applications', num: true }, { key: 'shortlisted', label: 'Shortlisted', num: true },
+            { key: 'hired', label: 'Hired', num: true },
+            { key: 'cost_per_hire', label: 'Per Hire', num: true, render: (r) => (r.cost_per_hire == null ? '—' : money(r.cost_per_hire, r.currency)) },
+          ]} />
         )}
       </Section>
 

@@ -14,6 +14,8 @@ Phase 7 (§66): Gulf companies (the WPS / bank file, in the company's currency),
 the batch checked against the payroll register before approval, the file made once and stored encrypted with its
 SHA-256 (downloads give the same bytes), the bank's response file, a whole file rejected by the bank, reconciliation
 of month, off-cycle and Gulf pay per currency.
+§78 B: how a batch was sent (by hand once its file is made, the bank's response, the bank statement); a statement's
+debit marks a line paid, a confirmed return reverses it (services/bank_statements.py).
 """
 from __future__ import annotations
 
@@ -670,8 +672,11 @@ def batch_view(db: Session, b: PayoutBatch, viewer: Employee | None = None, full
                      "generated_by": names.get(b.file_generated_by)} if b.file_sha256 else None),
            "rejected_at": b.rejected_at.isoformat() if b.rejected_at else None, "rejected_reason": b.rejected_reason,
            "responses": len(b.responses)}
+    out["sent_how"] = b.sent_how                             # §78 B: manual / response / statement
     if not full:
         return out
+    from app.services import bank_statements
+    out["statement"] = bank_statements.debited(db, [b.id]).get(b.id)       # §78 B: what the statements show
     ent = _company(db, b.entity_id)
     out["region"] = "gulf" if _is_gulf(ent) else "india"
     if out["region"] == "gulf":
@@ -968,15 +973,23 @@ def _period(db: Session, b: PayoutBatch, rows: list) -> tuple[int, int]:
     return max((r.record.year, r.record.month) for r in rows)
 
 
-def mark_sent(db: Session, hr: Employee, b: PayoutBatch, request=None) -> PayoutBatch:
-    if b.mode != "file" or b.status != "approved":
-        raise HTTPException(409, "Only an approved bank-file batch is marked sent to the bank")
-    b.status, b.sent_at = "sent", datetime.utcnow()
+def _sent(b: PayoutBatch, how: str) -> None:
+    """The bank has the file: its ready lines are processing. §78 B: how that is known (manual / response / statement)."""
+    b.status, b.sent_at, b.sent_how = "sent", datetime.utcnow(), how
     for ln in b.lines:
         if ln.status == "ready":
             ln.status = "processing"
+
+
+def mark_sent(db: Session, hr: Employee, b: PayoutBatch, request=None) -> PayoutBatch:
+    if b.mode != "file" or b.status != "approved":
+        raise HTTPException(409, "Only an approved bank-file batch is marked sent to the bank")
+    if not b.file_sha256:                                    # §78 B: the bank got the file made here
+        raise AppError(409, "Download the bank file first: the batch is sent with the file made here",
+                       code="file_not_made")
+    _sent(b, "manual")
     db.commit()
-    _log(db, hr, "payout_batch_sent", b, request=request)
+    _log(db, hr, "payout_batch_sent", b, {"how": "manual"}, request=request)
     return b
 
 
@@ -1035,8 +1048,11 @@ def upload_response(db: Session, hr: Employee, b: PayoutBatch, file_name: str, d
     its UTR, or failed with the reason; rows not matched are listed (an ID number masked); lines already settled are
     counted and left as they are. The file is stored encrypted with its hash."""
     from app.services import bulk_import, field_security, filestore
-    if b.mode != "file" or b.status not in ("sent", "failures", "done"):
+    if b.mode != "file" or b.status not in ("approved", "sent", "failures", "done"):
         raise HTTPException(409, "Mark the batch sent to the bank first")
+    if b.status == "approved" and not b.file_sha256:          # §78 B: the bank answers the file made here
+        raise AppError(409, "Download the bank file first: the bank's response is for the file made here",
+                       code="file_not_made")
     spec = response_spec_of(db, b)
     cols = spec["columns"]
     columns = [{"key": k, "label": cols[k], "required": k in ("match", "status"), "help": ""} for k in cols]
@@ -1048,6 +1064,9 @@ def upload_response(db: Session, hr: Employee, b: PayoutBatch, file_name: str, d
     by = _keys(db, b, spec["match"])
     paid_words, failed_words = set(spec["paid"]), set(spec["failed"])
     before, failed_before = b.status, _failed(b)
+    sent_now = b.status == "approved"
+    if sent_now:                                              # §78 B: the bank's answer shows it had the file
+        _sent(b, "response")
     now = datetime.utcnow()
     paid = failed = settled = 0
     unmatched = []
@@ -1093,6 +1112,8 @@ def upload_response(db: Session, hr: Employee, b: PayoutBatch, file_name: str, d
     db.add(resp)
     _settle(b)
     db.commit()
+    if sent_now:
+        _log(db, hr, "payout_batch_sent", b, {"how": "response", "response_id": resp.id}, request)
     _log(db, hr, "payout_response_uploaded", b, {"response_id": resp.id, "rows": len(rows), "paid": paid,
                                                  "failed": failed, "settled": settled, "unmatched": len(unmatched),
                                                  "sha256": sha}, request)
@@ -1335,16 +1356,20 @@ def _apply(db: Session, ln: PayoutLine, payout: dict) -> None:
     elif st in ("failed", "reversed"):
         was_paid = ln.status == "paid"
         ln.status, ln.failure_reason, ln.utr = st, reason or st, utr or ln.utr
-        if was_paid and ln.record_id:                               # reversed after it was paid
-            rec = db.get(PayrollRecord, ln.record_id)
-            if rec is not None:
-                rec.paid_at = rec.payment_ref = None
-        if was_paid:
-            _bill_paid(db, ln, None, None)
-            _advance_paid(db, ln, None, None)
-            _claim_paid(db, ln, None, None)
+        if was_paid:                                                # reversed after it was paid
+            _unpay(db, ln)
     else:
         ln.status, ln.failure_reason = "processing", None
+
+
+def _unpay(db: Session, ln: PayoutLine) -> None:
+    """A line paid before is not any more: its payslip, bill, advance or claim is unpaid again."""
+    rec = db.get(PayrollRecord, ln.record_id) if ln.record_id else None
+    if rec is not None:
+        rec.paid_at = rec.payment_ref = None
+    _bill_paid(db, ln, None, None)
+    _advance_paid(db, ln, None, None)
+    _claim_paid(db, ln, None, None)
 
 
 def webhook(db: Session, raw: bytes, signature: str | None) -> dict:
@@ -1457,6 +1482,50 @@ def cancel_line(db: Session, hr: Employee, ln: PayoutLine, request=None) -> Payo
     return ln.batch
 
 
+# ─────────────────────────────────────────────────────────────── §78 B: what the bank statement shows
+
+def statement_debit(db: Session, b: PayoutBatch, ln: PayoutLine | None, ref: str | None, day: date) -> list[str]:
+    """A bank statement shows this batch's (or one line's) debit: a batch still approved is sent ("statement"); a
+    processing line is paid on the statement's day with its reference. No commit; returns what changed."""
+    changed = []
+    if b.mode == "file" and b.status == "approved" and b.file_sha256:
+        _sent(b, "statement")
+        changed.append("sent")
+    if ln is not None and ln.status == "processing":
+        _paid(db, ln, None if ln.utr else ((ref or "").strip()[:40] or None), datetime.combine(day, datetime.min.time()))
+        _settle(b)
+        changed.append("paid")
+    return changed
+
+
+def statement_unpaid(db: Session, ln: PayoutLine, ref: str | None, day: date) -> bool:
+    """A statement match undone: the line it marked paid waits again (only while it is still that payment)."""
+    if ln.status != "paid" or ln.paid_at != datetime.combine(day, datetime.min.time()):
+        return False
+    ln.status, ln.paid_at = "processing", None
+    if ref and ln.utr == ref.strip()[:40]:
+        ln.utr = None
+    _unpay(db, ln)
+    _settle(ln.batch)
+    return True
+
+
+def statement_return(db: Session, hr: Employee, ln: PayoutLine, reason: str, request=None) -> PayoutBatch:
+    """A person confirmed a statement credit as this paid line's money coming back: the line is reversed, so what it
+    paid (payslip, bill, advance or claim) is paid again in a new batch."""
+    b = ln.batch
+    if b.mode != "file" or ln.status != "paid":
+        raise HTTPException(409, "Only a paid bank-file line can come back")
+    before, failed_before = b.status, _failed(b)
+    ln.status, ln.failure_reason = "reversed", reason[:300]
+    _unpay(db, ln)
+    _settle(b)
+    db.commit()
+    _log(db, hr, "payout_line_returned", b, {"line_id": ln.id, "reason": reason[:300]}, request)
+    batch_hooks(db, b, before, failed_before)
+    return b
+
+
 # ─────────────────────────────────────────────────────────────── reconciliation and the reopen guard
 
 def reconciliation(db: Session, year: int, month: int, entity_id: int | None = None) -> dict:
@@ -1507,6 +1576,12 @@ def reconciliation(db: Session, year: int, month: int, entity_id: int | None = N
                 "count": b.count, "total": b.total, "file_sha256": b.file_sha256, "responses": len(b.responses),
                 "unmatched": sum(len(x.unmatched or []) for x in b.responses)}
                for b in q.order_by(PayoutBatch.id)]
+    from app.services import bank_statements                  # §78 B: each file's total against the statements
+    debited = bank_statements.debited(db, [x["id"] for x in batches])
+    for x in batches:
+        b = db.get(PayoutBatch, x["id"])
+        x.update({"file_total": b.file_total, "sent_how": b.sent_how, "debited": (debited.get(b.id) or {}).get("amount"),
+                  "debited_entries": (debited.get(b.id) or {}).get("entries", 0)})
     return {"year": year, "month": month, **shape.get("INR", empty),
             "currencies": [{"currency": cur, **vals} for cur, vals in sorted(shape.items())], "batches": batches}
 
@@ -1523,6 +1598,11 @@ def purge_files(db: Session, before: datetime) -> int:
     for r in db.query(PayoutResponse).filter(PayoutResponse.file_path.isnot(None), PayoutResponse.uploaded_at < before):
         retention._remove(r.file_path)
         r.file_path = None
+        n += 1
+    from app.models.bank_statement import BankStatement      # §78 B: the statements read, the same way
+    for s in db.query(BankStatement).filter(BankStatement.file_path.isnot(None), BankStatement.uploaded_at < before):
+        retention._remove(s.file_path)
+        s.file_path = None
         n += 1
     return n
 

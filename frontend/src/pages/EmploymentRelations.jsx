@@ -11,6 +11,7 @@ import EmployeePick from '../components/EmployeePick'
 import { Modal } from '../components/salaryCommon'
 import { downloadFile } from '../components/taxCommon'
 import { splitErrors, FormError } from '../components/expenseCommon'
+import { CaseAccessCard, RestrictedChip } from '../components/CaseAccess'
 
 /* Roadmap 43 B: disciplinary cases. HR (Employment Relations) keeps the register and runs each case: the
  * show-cause notice, the reply, an inquiry when the penalty is major, the penalty and the appeal. A manager
@@ -146,7 +147,7 @@ function Register({ setup, onOpen }) {
                     <button type="button" className="w-full text-start py-3 space-y-1" onClick={() => onOpen(r.id)} data-testid={`er-card-${r.id}`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-slate-900">{r.number}</span>
-                        <StageChip stage={r.stage} label={r.stage_label} />
+                        <span className="inline-flex items-center gap-1.5">{r.restricted && <RestrictedChip testid={`er-restricted-${r.id}`} />}<StageChip stage={r.stage} label={r.stage_label} /></span>
                       </div>
                       <p className="text-sm text-slate-700" dir="auto">{personText(r.employee)}</p>
                       <p className="text-xs text-slate-500">{r.category_label}{r.next_label ? ` · ${r.next_label} ${day(r.next_date)}` : ''}{r.suspended ? ' · Suspended' : ''}</p>
@@ -171,6 +172,7 @@ function Register({ setup, onOpen }) {
                       <tr key={r.id} className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer" onClick={() => onOpen(r.id)} data-testid={`er-row-${r.id}`}>
                         <td className="py-2 pe-3">
                           <button type="button" className="font-medium text-brand-700 hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(r.id) }}>{r.number}</button>
+                          {r.restricted && <span className="block mt-0.5"><RestrictedChip testid={`er-restricted-${r.id}`} /></span>}
                         </td>
                         <td className="py-2 pe-3" dir="auto">{personText(r.employee)}<span className="block text-xs text-slate-500">{r.employee?.department || ''}</span></td>
                         <td className="py-2 pe-3">{r.category_label}</td>
@@ -380,6 +382,7 @@ function actionsFor(c) {
 function CaseDialog({ id, setup, onClose }) {
   const q = useQuery({ queryKey: ['discipline-case', String(id)], queryFn: () => api.get(`/api/discipline/cases/${id}`).then((r) => r.data), retry: false })
   const [act, setAct] = useState(null)
+  const refresh = useRefresh()
   const c = q.data
   return (
     <Modal title={c ? `Case ${c.number}` : 'Case'} titleId="er-case-title" onClose={onClose} wide testid="er-case">
@@ -394,6 +397,7 @@ function CaseDialog({ id, setup, onClose }) {
                 <Timeline c={c} />
               </div>
               <div className="space-y-5 lg:col-span-2">
+                {c.role === 'handler' && <CaseAccessCard kind="discipline" caseId={c.id} onChanged={refresh} className="rounded-lg border border-slate-200 p-3" />}
                 <Penalties c={c} />
                 <History c={c} />
               </div>
@@ -425,6 +429,7 @@ function CaseHead({ c }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-base font-semibold text-slate-900" dir="auto">{personText(c.employee)}</span>
         <StageChip stage={c.stage} label={c.stage_label} testid="er-case-stage" />
+        {c.restricted && <RestrictedChip testid="er-case-restricted" />}
         {c.outcome_label && <span className="text-sm text-slate-600" data-testid="er-case-outcome">{c.outcome_label}</span>}
         <span className="ms-auto text-xs text-slate-500">You: {ROLE_NAMES[c.role] || c.role}</span>
       </div>

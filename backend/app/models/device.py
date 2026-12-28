@@ -42,6 +42,8 @@ class FaceServer(Base):
     camera_url_enc  = Column(Text, nullable=True)           # a typed live-view camera (from before the camera list)
     live_camera_id  = Column(Integer, nullable=True)        # the live view's camera (Devices -> Cameras); none = CAMERA_URL
     aie_project_id  = Column(String(100), nullable=True)    # the watchdog restarts this AI Ecosystem project
+    gateway_url     = Column(String(300), nullable=True)    # §78 L: the site's WHEP video gateway (e.g. MediaMTX)
+    gateway_secret_enc = Column(Text, nullable=True)        # its sign-in ("user:password" or a token), sealed
     created_at      = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
@@ -55,6 +57,7 @@ class Camera(Base):
     direction       = Column(String(6), nullable=False, default="both")
     url_enc         = Column(Text, nullable=True)           # the RTSP address (with its password)
     model_camera_id = Column(String(100), nullable=True, index=True)   # its id on the face-model server
+    live_path       = Column(String(120), nullable=True)    # §78 L: its stream name on the video gateway
     is_active       = Column(Boolean, nullable=False, default=True)
     state           = Column(String(14), nullable=True)     # running / connecting / reconnecting / error / stopped / missing
     last_frame_at   = Column(DateTime, nullable=True)       # UTC

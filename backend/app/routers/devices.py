@@ -45,6 +45,7 @@ from app.schemas.employee import check_person_name
 from app.services import (
     central_settings,
     device_service,
+    face_live,
     face_model,
     location_service,
     org_scope,
@@ -108,6 +109,9 @@ class ServerUpdate(_Named):
     camera_url: Optional[str] = Field(None, max_length=500)   # "" clears it; the masked one sent back: kept
     live_camera_id: Optional[int] = None                      # None = the model's own CAMERA_URL
     aie_project_id: Optional[str] = Field(None, max_length=100)
+    gateway_url: Optional[str] = Field(None, max_length=300)       # §78 L: the site's video gateway; "" removes it
+    gateway_secret: Optional[str] = Field(None, max_length=300)    # its sign-in; empty keeps it (never sent back)
+    gateway_secret_clear: Optional[bool] = None                    # True removes the sign-in
 
 
 SERVER_FIELDS = ("name", "url", "api_key", "location_ids", "is_active", "is_default", "aie_project_id")
@@ -122,6 +126,7 @@ def _server_view(s: FaceServer, secret: str | None = None, root: bool = False) -
            "is_default": bool(s.is_default), "default": bool(s.is_default),
            "camera_url": secretbox.hide_password(secretbox.open_(s.camera_url_enc) or ""),
            "live_camera_id": s.live_camera_id, "aie_project_id": s.aie_project_id or ""}
+    out.update(face_live.server_view(s))     # §78 L: the gateway's address; its sign-in only as set / not set
     if not root:                             # roadmap 57: the address and key stay with the root
         for k in ("url", "api_key_hint", "aie_project_id"):
             out.pop(k)
@@ -132,16 +137,16 @@ def _server_view(s: FaceServer, secret: str | None = None, root: bool = False) -
     return out
 
 
-def _check_url(url: str) -> str:
+def _check_url(url: str, name: str = "url") -> str:
     """Plants run the model on their LAN, so private addresses are fine; cloud metadata and link-local are not."""
     import ipaddress
     from urllib.parse import urlparse
     url = url.strip().rstrip("/")
     u = urlparse(url)
     if u.scheme not in ("http", "https") or not u.hostname:
-        raise _field("url", "The address starts with http:// or https://")
+        raise _field(name, "The address starts with http:// or https://")
     if u.username or u.password:
-        raise _field("url", "Don't put a user name or password in the address")
+        raise _field(name, "Don't put a user name or password in the address")
     host = u.hostname.lower()
     try:
         ip = ipaddress.ip_address(host)
@@ -149,8 +154,31 @@ def _check_url(url: str) -> str:
     except ValueError:
         bad = host in ("metadata.google.internal", "metadata")
     if bad:
-        raise _field("url", "That address is not allowed (a link-local or cloud metadata address)")
+        raise _field(name, "That address is not allowed (a link-local or cloud metadata address)")
     return url
+
+
+def _gateway(s: FaceServer, data: dict, actor: Actor) -> None:
+    """§78 L: the site's video gateway. An empty sign-in keeps the saved one; a new or removed address drops it, so
+    it is never sent to another address."""
+    if "gateway_url" in data:
+        raw = (data["gateway_url"] or "").strip()
+        url = _check_url(raw, "gateway_url") if raw else None
+        if url and ("?" in url or "#" in url or url.lower().endswith("/whep")):
+            raise _field("gateway_url", "Only the gateway's address, e.g. http://192.168.1.10:8889 (no stream name)")
+        if not face_model.same_url(url, s.gateway_url):
+            s.gateway_secret_enc = None
+        s.gateway_url = url
+    if data.get("gateway_secret"):
+        try:
+            secret = face_live.check_secret(data["gateway_secret"])
+        except ValueError as err:
+            raise _field("gateway_secret", str(err)) from None
+        if secret:
+            actor.not_own({"gateway sign-in": secret, "gateway password": secret.partition(":")[2]})
+            s.gateway_secret_enc = secretbox.seal(secret)
+    elif data.get("gateway_secret_clear"):
+        s.gateway_secret_enc = None
 
 
 def _field(name: str, msg: str) -> HTTPException:
@@ -282,6 +310,7 @@ def update(db: Session, server_id: int, payload: ServerUpdate, actor: Actor, req
             s.camera_url_enc = None           # a picked camera replaces a typed address
     if "aie_project_id" in data:
         s.aie_project_id = (data["aie_project_id"] or "").strip() or None
+    _gateway(s, data, actor)
     if data.get("location_ids") is not None:
         s.location_ids = data["location_ids"]
     if data.get("is_active") is not None:
@@ -294,8 +323,9 @@ def update(db: Session, server_id: int, payload: ServerUpdate, actor: Actor, req
         _health(db, s)
     db.commit()
     actor.audit(db, "face_server_updated",
-                {k: v for k, v in data.items() if k not in ("api_key", "camera_url")} |
-                {"api_key_changed": "api_key" in data, "camera_changed": "camera_url" in data},
+                {k: v for k, v in data.items() if k not in ("api_key", "camera_url", "gateway_secret")} |
+                {"api_key_changed": "api_key" in data, "camera_changed": "camera_url" in data} |
+                ({"gateway_secret_changed": True} if data.get("gateway_secret") else {}),
                 request=request, resource_type="face_server", resource_id=s.id)
     return _server_view(s, root=actor.root)
 
@@ -346,6 +376,7 @@ class CameraIn(_Named):
     server_id: Optional[int] = None                 # None: the default model
     location_id: int
     direction: Direction = "both"
+    live_path: Optional[str] = Field(None, max_length=120)    # §78 L: its stream name on the video gateway
     url: str = Field(..., min_length=8, max_length=500)   # rtsp://user:password@host:554/...
     min_score: Optional[float] = Field(None, ge=0.3, le=0.9)   # §77: this camera's face match; None = the setting
 
@@ -354,6 +385,7 @@ class CameraUpdate(_Named):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
     location_id: Optional[int] = None
     direction: Optional[Direction] = None
+    live_path: Optional[str] = Field(None, max_length=120)    # §78 L: "" removes it
     url: Optional[str] = Field(None, min_length=8, max_length=500)
     is_active: Optional[bool] = None
     min_score: Optional[float] = Field(None, ge=0.3, le=0.9)   # §77: null clears it (the setting applies)
@@ -366,6 +398,7 @@ def _camera_view(db: Session, c: Camera, today_counts: dict | None = None, same_
             "location_id": c.location_id, "location": c.location.name if c.location else None,
             "direction": c.direction, "direction_label": DIRECTION_LABELS.get(c.direction, c.direction),
             "url": secretbox.hide_password(secretbox.open_(c.url_enc)), "model_camera_id": c.model_camera_id,
+            "live_path": c.live_path or "",                                           # §78 L
             "is_active": c.is_active, "state": c.state, "last_frame_at": _iso(c.last_frame_at),
             "people_now": c.people_now or [], "last_error": c.last_error,
             "offline_since": _iso(c.offline_since), "online": c.offline_since is None and c.state == "running",
@@ -433,6 +466,14 @@ def _rtsp(url: str) -> str:
     return url
 
 
+def _live_path(value: str | None) -> str | None:
+    """§78 L: the camera's stream name on the site's video gateway (empty: none)."""
+    try:
+        return face_live.clean_path(value)
+    except ValueError as err:
+        raise _field("live_path", str(err)) from None
+
+
 @router.get("/cameras")
 def list_cameras(db: Session = Depends(get_db), current_user: Employee = Depends(require_admin)):
     from sqlalchemy import func
@@ -454,6 +495,7 @@ def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db
     server = _server_for_new(db, payload.server_id)
     _site(db, payload.location_id)
     url = _rtsp(payload.url)
+    live_path = _live_path(payload.live_path)            # §78 L: checked before the model is asked
     adopted = False
     try:
         made = face_model.add_camera(db, payload.name.strip(), url, server=server)
@@ -466,6 +508,7 @@ def add_camera(payload: CameraIn, request: Request, db: Session = Depends(get_db
                direction=payload.direction, url_enc=secretbox.seal(url), model_camera_id=str(made.get("id") or ""),
                state=made.get("state"), min_score=payload.min_score)
     db.add(c)
+    c.live_path = live_path
     db.flush()
     if adopted:                           # punches the model sent under its own name for it
         device_service.link_earlier_punches(db, c, made.get("name"))
@@ -493,6 +536,8 @@ def update_camera(camera_id: int, payload: CameraUpdate, request: Request, db: S
         c.direction = data["direction"]
     if data.get("name"):
         c.name = data["name"].strip()
+    if "live_path" in data:
+        c.live_path = _live_path(data["live_path"])          # §78 L
     if data.get("url"):                           # a new address: the server reads it from now on
         url = _rtsp(data["url"])
         server = _server(db, c.server_id)

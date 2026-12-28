@@ -252,6 +252,22 @@ def _example(kind: str) -> list:
     return [ex.get(c["key"], "") for c in KINDS[kind]["columns"]]
 
 
+def sheet_rows(file_name: str, data: bytes, delimiter: str = ",") -> list[tuple[int, list]]:
+    """[(row number, [cells])] of an uploaded .csv or .xlsx (its first sheet), as written (§78 B: statements too)."""
+    name = (file_name or "").lower()
+    if name.endswith(".csv"):
+        text = data.decode("utf-8-sig", errors="replace")
+        return [(i + 1, r) for i, r in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter))]
+    if name.endswith((".xlsx", ".xlsm")):
+        try:
+            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except Exception:
+            raise ImportError_("This is not an Excel file we can read: save it as .xlsx (or .csv)")
+        ws = wb.worksheets[0]
+        return [(i + 1, list(r)) for i, r in enumerate(ws.iter_rows(values_only=True))]
+    raise ImportError_("Upload the template as .xlsx or .csv")
+
+
 def read_rows(kind: str, file_name: str, data: bytes, extra: list[dict] | None = None,
               columns: list[dict] | None = None) -> list[tuple[int, dict]]:
     """[(row number in the sheet, {key: value})]; blank rows and the example row skipped.
@@ -266,19 +282,7 @@ def read_rows(kind: str, file_name: str, data: bytes, extra: list[dict] | None =
     for c in cols:
         by_name[_norm(c["key"])] = c["key"]
         by_name[_norm(c["label"])] = c["key"]
-    name = (file_name or "").lower()
-    if name.endswith(".csv"):
-        text = data.decode("utf-8-sig", errors="replace")
-        raw = [(i + 1, r) for i, r in enumerate(csv.reader(io.StringIO(text)))]
-    elif name.endswith((".xlsx", ".xlsm")):
-        try:
-            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        except Exception:
-            raise ImportError_("This is not an Excel file we can read: save it as .xlsx (or .csv)")
-        ws = wb.worksheets[0]
-        raw = [(i + 1, list(r)) for i, r in enumerate(ws.iter_rows(values_only=True))]
-    else:
-        raise ImportError_("Upload the template as .xlsx or .csv")
+    raw = sheet_rows(file_name, data)
     header_at, mapping = None, {}
     # the header row is found by its key column: the employee code (the assets file: the category)
     anchor = next((c for c in cols if c["key"] == "employee_code"), None) or next(c for c in cols if c["required"])

@@ -167,9 +167,9 @@ def test_the_first_file_after_the_pay_date_is_refused(db, clock):
 def test_the_banks_response_marks_lines_paid_or_failed_and_lists_the_rest(db):
     maker, checker, secret, people, b = ready(db)
     approve(db, checker, secret, b)
-    svc.bank_file(db, maker, b)
     with pytest.raises(HTTPException):
-        svc.upload_response(db, maker, b, "r.csv", b"Reference,Status\nW0,Success\n")   # not sent yet
+        svc.upload_response(db, maker, b, "r.csv", b"Reference,Status\nW0,Success\n")   # §78 B: no file made yet
+    svc.bank_file(db, maker, b)
     svc.mark_sent(db, maker, b)
     assert svc.response_spec_of(db, b)["match"] == "code"                  # SBI echoes the employee code
     body = (f"Reference,Status,UTR,Reason,Amount\nW0,Success,UTR123,,{b.lines[0].amount}\n"

@@ -145,6 +145,7 @@ def test_mark_paid_with_a_bad_line_id_is_a_field_error(db):
     maker, checker, secret, people = team(db, (20_000.0,))
     batch = payouts.prepare(db, maker, {"source": "month", "year": 2026, "month": 10})
     approve(db, checker, secret, batch)
+    payouts.bank_file(db, maker, batch)                                  # §78 B: sent with the file made here
     payouts.mark_sent(db, checker, batch)
     for failed in ([{}], [{"line_id": "a"}], ["x"]):
         with pytest.raises(HTTPException) as e:

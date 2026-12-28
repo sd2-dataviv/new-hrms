@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom'
 import { Loader2, Plug, Video, VideoOff, UserPlus, Trash2, CheckCircle2, AlertTriangle, ImagePlus, Cctv, ScanFace } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import CameraSnapshot from '../components/CameraSnapshot'
+import CameraSnapshot, { CameraPicture } from '../components/CameraSnapshot'
+import LivePlayer, { useLiveMode } from '../components/LivePlayer'
 import { API_BASE } from '../services/config'
 import { errorText, fieldErrors } from '../services/errors'
 import EmployeePick from '../components/EmployeePick'
@@ -334,7 +335,7 @@ function LiveCamera() {
       try { data = JSON.parse(m.data) } catch { return }
       if (data.error) {
         modelDown = data.error_kind === 'model'
-        setKind(modelDown ? 'model' : 'camera')
+        setKind(modelDown ? 'model' : data.error_kind === 'mode' ? '' : 'camera')     // §78 L: the live video mode changed
         setMessage(data.error)
         return
       }
@@ -391,6 +392,45 @@ function LiveCamera() {
   )
 }
 
+/* §78 L: the live camera by the Live Video mode: relayed through the HRMS, from the site's video gateway, or none */
+function LiveSection() {
+  const { data: live } = useLiveMode()
+  if (!live) return null
+  if (live.mode === 'relay') return <LiveCamera />
+  return <GatewayLive live={live} />
+}
+
+function GatewayLive({ live }) {
+  const [on, setOn] = useState(false)
+  const cam = live.live_camera
+  if (live.mode === 'off') {
+    return (
+      <Section title="Live Camera" hint="Live video is turned off (Devices → Face Models → Live Video). Attendance from the cameras goes on as usual.">
+        <EmptyState icon={VideoOff} title="Live Video Is Off" compact testid="live-off"
+          text="One picture can still be taken from a camera to register a face (below)." />
+      </Section>
+    )
+  }
+  const ready = !!cam?.live_path
+  return (
+    <Section title="Live Camera" hint="The default model's live view camera, straight from the site's video gateway. Names are not drawn on this video; punches show on Attendance."
+      right={ready && (on
+        ? <button type="button" className="btn-secondary" onClick={() => setOn(false)}><VideoOff size={15} aria-hidden="true" /> Stop</button>
+        : <button type="button" className="btn-primary" onClick={() => setOn(true)}><Video size={15} aria-hidden="true" /> Start</button>)}>
+      {!ready ? (
+        <EmptyState icon={Cctv} title="No Camera for the Gateway Yet" compact testid="live-gateway-none"
+          text={cam ? `${cam.name} has no stream name on the video gateway yet: add it with Edit on Devices → Cameras.`
+            : 'Pick the default face model\'s live view camera on Devices → Face Models.'} />
+      ) : on ? (
+        <div className="max-w-3xl"><LivePlayer camera={cam} /></div>
+      ) : (
+        <div className="max-w-3xl aspect-video rounded-lg bg-slate-900 flex items-center justify-center p-4 text-center text-sm text-slate-200">
+          Press Start to watch {cam.name}.</div>
+      )}
+    </Section>
+  )
+}
+
 /* -------------------------------------------------------- register + list */
 function People() {
   const qc = useQueryClient()
@@ -428,6 +468,7 @@ function People() {
     retry: false,
   })
   const cameraList = (cams.data || []).filter((c) => c.is_active && c.model_camera_id)
+  const liveMode = useLiveMode().data?.mode              // §78 L: with the gateway or none, one picture when asked
 
   const capture = useMutation({
     mutationFn: () => api.post(`/api/face/employees/${empId}/camera`, { camera_id: Number(camId), replace }).then((r) => r.data),
@@ -497,7 +538,7 @@ function People() {
                   The employee stands close to the camera, faces it and turns their head slightly left and right
                   while it captures. Only they should be in view.
                 </p>
-                <CameraSnapshot id={camId} />
+                {liveMode === 'relay' ? <CameraSnapshot id={camId} /> : <CameraPicture id={camId} />}
               </>
             )}
           </div>
@@ -566,7 +607,7 @@ export default function FaceAttendance() {
       <Liveness />
       <SelfiePhotos />
       <FaceOptions />
-      <LiveCamera />
+      <LiveSection />
       <People />
     </div>
   )

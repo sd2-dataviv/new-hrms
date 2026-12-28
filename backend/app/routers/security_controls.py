@@ -53,6 +53,27 @@ def verify(request: Request, full: bool = False, db: Session = Depends(get_db),
     return {"audit_chain": a, "snapshot_chain": s}
 
 
+@router.get("/audit-chain")
+def audit_chain_status(db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    """§78 H: the audit row hash chain: its head, where it began, the last check, the trims."""
+    from app.services import audit_chain
+    controls.ensure_view(db, current_user)
+    return audit_chain.status(db)
+
+
+@router.get("/audit-chain/verify")
+def audit_chain_verify(request: Request, full: bool = False, db: Session = Depends(get_db),
+                       current_user: Employee = Depends(get_current_user)):
+    """§78 H: Verify Now (since the last check; `full`: every row). A GET, so the auditor may run it too."""
+    from app.services import audit_chain
+    controls.ensure_view(db, current_user)
+    r = audit_chain.check(db, full)
+    log_action(db, "audit_chain_verified", current_user.id,
+               {"ok": r["ok"], "full": r["full"], "checked": r["checked"], "bad": (r["bad"] or {}).get("id")},
+               request=request, resource_type="control_snapshot")
+    return audit_chain.status(db)
+
+
 @router.post("/attest/{key}")
 def attest(key: str, body: AttestIn, request: Request, db: Session = Depends(get_db),
            current_user: Employee = Depends(get_current_user)):

@@ -357,3 +357,27 @@ The smaller SOP items after phases 1-10. Run `bash scripts/tester_stack.sh statu
   Applicant"; View File opens a viewer in the person's language (My Exit in Arabic, for example).
 - Browser spec: `frontend/e2e/sop_leftovers_p11.spec.js` (it sets the two-step level, the face threshold, a welfare
   amount and a category interval, and puts each back).
+
+## §78 Phase 12 Leftovers (branch `feat/sop-leftovers-p12`; roadmap §78)
+
+- **Approval routes:** Workflow → Approval Routes (HR): New Route, choose the request (Leave, Overtime, Correction,
+  Expense), add When conditions and Steps, Save Route; Try a Request shows who would approve. A routed request waits
+  for the current step's people: others (and the requester) are refused; HR covering the person can step in (the
+  steps say "stepped in"). The employee sees "Step N of M" on their own leave and claim. With no route the old steps
+  apply: switch your test routes off afterwards.
+- **Restrict access:** on a confidential exit, a discipline case or a confidential grievance, Restrict Access (who may
+  see it, a reason). Another HR user then gets "not found" and does not see it in lists or reports (expected).
+- **Performance:** Performance → Cycles → Review Templates → Approval Stages. The manager's send goes to the first
+  stage; Approve / Send Back (a comment is needed); Version History on a review.
+- **Audit chain:** Security Controls → Audit Row Chain → Verify Now.
+- **Bank statements:** Payroll → Payouts → Bank Statements: Upload Statement (a bank CSV or Excel, MT940, camt.053);
+  entries match payment lines or whole batches; Match to … by hand, Unmatch, Not Payroll. Mark Sent and Upload Bank
+  Response say "Download the bank file first" until the file is made (expected).
+- **Reports:** Report Builder dataset "Staff movements"; Workforce Reports → Headcount Trend.
+- **Campaigns:** Hiring → Campaigns → New Campaign; its page shows spend against budget, sources and hires; Hiring →
+  Reports → By Campaign.
+- **Live video:** Devices → Face Models → Live Video (Group HR): Through the HRMS / From the Site Gateway / Off. The
+  gateway needs a real one at the site (`deploy/mediamtx/`); on 5215 the player cannot connect (expected). Put it
+  back to Through the HRMS after testing.
+- Browser specs: `frontend/e2e/p12_approval_routes.spec.js`, `p12_case_access.spec.js`, `p12_performance_reports.spec.js`,
+  `p12_bank_campaigns.spec.js`, `p12_live_video.spec.js` (each puts back what it changes).

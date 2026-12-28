@@ -14,6 +14,9 @@ Everyone:
   POST /performance/forms/{id}/ai-draft          a first draft of the manager's comment
   POST /performance/forms/{id}/acknowledge       {comment, disagree}: "I disagree" opens a helpdesk ticket
   POST /performance/forms/{id}/calibrate         {rating, potential, reason}: HR / the department head
+  POST /performance/forms/{id}/approve|return    §78 {note}: the current stage's approver (HR may step in)
+  GET  /performance/forms/{id}/versions          §78: the saved versions (HR: both parts; each author theirs)
+  GET  /performance/forms/{id}/versions/compare  ?part&a&b: two versions side by side
   GET  /performance/employees/{id}/ratings       past final ratings (the person, their managers, HR)
   GET  /performance/people                       active colleagues to choose as peers
 PIPs:
@@ -36,7 +39,7 @@ HR:
 from datetime import date
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -44,8 +47,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_review_hr
 from app.models.employee import Employee
-from app.models.performance import (DEFAULT_GUIDELINE, MAX_PEERS, PIP_LENGTHS, PIP_OUTCOMES, PIP_PROGRESS, POTENTIALS,
-                                    SCALE_5, WORKER_TYPES, ReviewCycle, ReviewTemplate)
+from app.models.performance import (DEFAULT_GUIDELINE, MAX_PEERS, MAX_STAGES, PIP_LENGTHS, PIP_OUTCOMES, PIP_PROGRESS,
+                                    POTENTIALS, SCALE_5, WORKER_TYPES, ReviewCycle, ReviewTemplate)
 from app.services import performance as svc
 
 router = APIRouter(prefix="/performance", tags=["Performance"])
@@ -61,6 +64,7 @@ class TemplateIn(BaseModel):
     self_review: bool = True
     peer_feedback: Optional[bool] = None
     is_active: Optional[bool] = None
+    stages: Optional[list[Any]] = None                # §78: [{name, who, people}]; left out: kept
 
 
 class CycleIn(BaseModel):
@@ -168,6 +172,7 @@ def meta(db: Session = Depends(get_db), current_user: Employee = Depends(get_cur
     return {"scale": SCALE_5, "potentials": list(POTENTIALS), "status_labels": svc.STATUS_LABEL,
             "pip_lengths": list(PIP_LENGTHS), "pip_outcomes": svc.OUTCOME_LABEL, "pip_progress": list(PIP_PROGRESS),
             "worker_types": list(WORKER_TYPES), "guideline": DEFAULT_GUIDELINE, "max_peers": MAX_PEERS,
+            "stage_who": svc.STAGE_WHO_LABEL, "max_stages": MAX_STAGES,
             "is_hr": svc.is_hr(current_user), "heads_departments": bool(svc.headed_departments(db, current_user))}
 
 
@@ -192,9 +197,10 @@ def form(fid: int, db: Session = Depends(get_db), current_user: Employee = Depen
 
 
 @router.put("/forms/{fid}/self")
-def save_self(fid: int, body: SelfIn, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+def save_self(fid: int, body: SelfIn, request: Request, db: Session = Depends(get_db),
+              current_user: Employee = Depends(get_current_user)):
     f, _ = svc.get_form(db, current_user, fid)
-    svc.save_self(db, current_user, f, body.model_dump(), body.submit)
+    svc.save_self(db, current_user, f, body.model_dump(), body.submit, request=request)
     return _form_out(db, f, current_user)
 
 
@@ -258,6 +264,35 @@ def calibrate(fid: int, body: CalibrateIn, request: Request, db: Session = Depen
     f, _ = svc.get_form(db, current_user, fid)
     svc.calibrate(db, current_user, f, body.rating, body.potential, body.reason, request=request)
     return _form_out(db, f, current_user)
+
+
+@router.post("/forms/{fid}/approve")
+def approve_stage(fid: int, request: Request, body: Optional[NoteIn] = None, db: Session = Depends(get_db),
+                  current_user: Employee = Depends(get_current_user)):
+    f, _ = svc.get_form(db, current_user, fid)
+    svc.decide_stage(db, current_user, f, True, body.note if body else None, request=request)
+    return _form_out(db, f, current_user)
+
+
+@router.post("/forms/{fid}/return")
+def return_stage(fid: int, request: Request, body: Optional[NoteIn] = None, db: Session = Depends(get_db),
+                 current_user: Employee = Depends(get_current_user)):
+    f, _ = svc.get_form(db, current_user, fid)
+    svc.decide_stage(db, current_user, f, False, body.note if body else None, request=request)
+    return _form_out(db, f, current_user)
+
+
+@router.get("/forms/{fid}/versions")
+def form_versions(fid: int, db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    f, _ = svc.get_form(db, current_user, fid)
+    return svc.versions(db, current_user, f)
+
+
+@router.get("/forms/{fid}/versions/compare")
+def compare_versions(fid: int, part: str = Query(...), a: int = Query(...), b: int = Query(...),
+                     db: Session = Depends(get_db), current_user: Employee = Depends(get_current_user)):
+    f, _ = svc.get_form(db, current_user, fid)
+    return svc.compare_versions(db, current_user, f, part, a, b)
 
 
 @router.get("/employees/{emp_id}/ratings")

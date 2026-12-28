@@ -460,3 +460,26 @@ The client's architecture draft recommends choices new-hrms makes differently; n
 - All file paths in this report and the requirement files were checked to exist on 2026-12-24 (branch
   `docs/sop-gap-analysis`, base commit `54329fa`).
 - The hand-checked claims are listed under Method.
+
+## Status after phase 12 (2026-12-28)
+
+Phase 12 (§78, `feat/sop-leftovers-p12`, plan `docs/plans/2026-12-28-p12-sop-leftovers.md`, requirement
+`docs/requirements/sop-leftovers-p12.md`) built the items left open by "Status after phases 1–10" and phase 11 that
+need no client answer:
+- **Platform:** a general approval-route designer for leave, overtime, attendance corrections and expense claims
+  (ADR 0017); per-case HR access for discipline cases, grievances and confidential exits (ADR 0018); the audit rows'
+  hash chain (ADR 0019).
+- **Performance:** configurable approval stages after the manager's review (skip-level, department head, HR, named
+  people); versions of draft ratings and self answers.
+- **Payroll to bank:** bank statement import (bank CSV / Excel, MT940, camt.053) and matching to lines and batches; a
+  batch is marked sent by the statement or the bank's response file, and Mark Sent by hand needs the file. The
+  off-cycle and Gulf parts of the reconciliation row were already built by §73.
+- **Reports:** a movements dataset, months without rows shown as 0, a headcount trend by month.
+- **Recruitment:** a campaign record (dates, budget per channel, vacancies, spend, sources, hires). Run dates per
+  channel, closing posts at the end and the extension history were already built by §70.
+- **Face attendance cameras:** live video can come from a WebRTC gateway at the site, so it no longer passes through
+  the HRMS (ADR 0020); the relay stays the default until a site has a gateway.
+
+Still open, waiting for the client or a vendor: the CCTV detection model (P0) with tamper checks and regions; ISO
+20022 / host-to-host bank links; 99.9 % availability; the connectors; LMS enrolment and sign-in. Configuration only:
+the virus scanner (`CLAMAV_HOST`).

@@ -9,8 +9,11 @@ Phase 15 B: performance review cycles.
                      status: draft -> open -> calibration -> released -> closed
   ReviewForm         one per person per cycle: the self answers, the manager's ratings and comments, the scores
                      (goals, competencies, overall), the proposed / calibrated / final rating, the potential (9-box),
-                     the acknowledgement. status: self -> manager -> ready -> released -> acknowledged (cancelled:
-                     left out at release)
+                     the acknowledgement. status: self -> manager -> [approval] -> ready -> released -> acknowledged
+                     (cancelled: left out at release). §78: a template's approval stages (up to 3) come between the
+                     manager's review and ready; a return sends it back to the manager
+  ReviewFormVersion  §78: every save and submit of the self answers or the manager's review (a draft by the same
+                     person within 10 minutes replaces their last draft)
   PeerRequest        a peer the person nominated (up to 5), approved by the manager, then their answer
   CalibrationChange  a rating moved in calibration: from -> to, why, who, when
   Pip                a performance improvement plan: started by the manager, approved by HR; goals, support,
@@ -29,7 +32,11 @@ SCALE_5 = [{"value": 1, "label": "Needs improvement"}, {"value": 2, "label": "Be
 TEMPLATE_KINDS = ("staff", "worker")
 WORKER_TYPES = ("all", "worker", "staff")
 CYCLE_STATUSES = ("draft", "open", "calibration", "released", "closed")
-FORM_STATUSES = ("self", "manager", "ready", "released", "acknowledged", "cancelled")
+FORM_STATUSES = ("self", "manager", "approval", "ready", "released", "acknowledged", "cancelled")
+STAGE_WHO = ("skip_manager", "department_head", "hr", "people")    # §78: who approves a stage
+MAX_STAGES = 3
+VERSION_PARTS = ("self", "manager")
+VERSION_ACTIONS = ("draft", "submitted", "returned")
 PEER_STATUSES = ("nominated", "approved", "answered", "declined", "rejected")
 POTENTIALS = ("low", "medium", "high")
 PIP_STATUSES = ("pending_hr", "active", "outcome_pending", "closed", "rejected")
@@ -54,6 +61,7 @@ class ReviewTemplate(Base):
     self_review   = Column(Boolean, nullable=False, default=True)
     peer_feedback = Column(Boolean, nullable=False, default=False)
     is_active     = Column(Boolean, nullable=False, default=True)
+    stages        = Column(JSON, nullable=True)                                   # §78: [{key, name, who, people}]
     created_by    = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
     created_at    = Column(DateTime, nullable=False, default=datetime.utcnow)
 
@@ -122,6 +130,9 @@ class ReviewForm(Base):
     ack_comment          = Column(Text, nullable=True)
     disagreed            = Column(Boolean, nullable=False, default=False)
     ticket_id            = Column(Integer, ForeignKey("help_tickets.id", ondelete="SET NULL"), nullable=True)
+    # §78: the stage now (1-based, while in approval); [{round, action, stages | step, stage, by, by_name, as, note, at}]
+    approval_step        = Column(Integer, nullable=True)
+    approval_history     = Column(JSON, nullable=True)
     created_at           = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at           = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -129,6 +140,20 @@ class ReviewForm(Base):
     template = relationship("ReviewTemplate", foreign_keys=[template_id])
     employee = relationship("Employee", foreign_keys=[employee_id])
     manager  = relationship("Employee", foreign_keys=[manager_id])
+
+
+class ReviewFormVersion(Base):
+    __tablename__ = "review_form_versions"
+    __table_args__ = (UniqueConstraint("form_id", "part", "number", name="uq_review_form_version"),)
+
+    id      = Column(Integer, primary_key=True, index=True)
+    form_id = Column(Integer, ForeignKey("review_forms.id", ondelete="CASCADE"), nullable=False)
+    part    = Column(String(8), nullable=False)                    # self / manager
+    number  = Column(Integer, nullable=False)                      # 1, 2, ... per form and part
+    data    = Column(JSON, nullable=False)
+    action  = Column(String(10), nullable=False, default="draft")  # draft / submitted / returned
+    by_id   = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
+    at      = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class PeerRequest(Base):

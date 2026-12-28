@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
-import CameraSnapshot, { CameraViewer } from '../components/CameraSnapshot'
+import { CameraViewer } from '../components/CameraSnapshot'
 import useBlobUrl from '../services/useBlobUrl'
 import LoadingSpinner from '../components/LoadingSpinner'
 import { errorText } from '../services/errors'
@@ -21,6 +21,8 @@ import Tabs from '../components/Tabs'
 import EmployeePick from '../components/EmployeePick'
 import { plural } from '../services/plural'
 import SetByRoot from '../components/SetByRoot'
+import LivePlayer, { LivePicture, useLiveMode } from '../components/LivePlayer'
+import LiveVideoSettings, { GatewayForm, streamProblem } from '../components/LiveVideoSettings'
 
 const DIRECTIONS = [['entry', 'Entry (check-in)'], ['exit', 'Exit (check-out)'], ['both', 'Both (by time of day)'], ['watch', 'Watch only (no attendance)']]
 const ago = (iso) => {
@@ -55,9 +57,11 @@ function CameraModal({ camera, onClose }) {
   const [initial] = useState(() => camera ? { name: camera.name, location_id: String(camera.location_id || ''), direction: camera.direction, url: '', server_id: camera.server_id ?? '', min_score: score(camera.min_score) }
     : { name: '', location_id: '', direction: 'entry', url: '', server_id: '', min_score: '' })
   const [form, setForm] = useState(initial)
+  const [livePath, setLivePath] = useState(camera?.live_path || '')     // §78 L: its stream name on the video gateway
+  const streamShown = servers.some((s) => s.gateway_url) || !!camera?.live_path
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial)
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial) || livePath !== (camera?.live_path || '')
   const close = () => { if (confirmDiscard(dirty)) onClose() }
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setErrors((er) => ({ ...er, [k]: undefined })) }
   const save = useMutation({
@@ -76,11 +80,13 @@ function CameraModal({ camera, onClose }) {
       url: { required: !camera, label: 'Camera address', min: 8, max: 500 },
       min_score: { number: true, minNum: 0.3, maxNum: 0.9 },
     })
+    if (streamProblem(livePath)) errs.live_path = streamProblem(livePath)
     if (!errs.url && form.url.trim() && !CAM_URL.test(form.url.trim())) errs.url = 'The camera address starts with rtsp:// (or http:// for an MJPEG camera)'
     if (errs.min_score) errs.min_score = 'Between 0.30 and 0.90, or empty for the company setting'
     setError('')
     if (Object.keys(errs).length) { setErrors(errs); focusFirstError(); return }
     const body = { name: form.name.trim(), location_id: Number(form.location_id), direction: form.direction }
+    if (livePath.trim() !== (camera?.live_path || '')) body.live_path = livePath.trim()
     if (form.url.trim()) body.url = form.url.trim()
     if (!camera) body.server_id = form.server_id === '' ? null : Number(form.server_id)
     // CameraUpdate: null clears it, so the company setting applies again
@@ -108,6 +114,13 @@ function CameraModal({ camera, onClose }) {
             <select id="cam-server" className="input" value={form.server_id} onChange={(e) => set('server_id', e.target.value)} {...invalidProps('cam-server', errors.server_id)}>
               {servers.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.is_default ? '' : s.id}>{s.name}{s.is_default ? ' (default)' : ''}</option>)}</select>
             <Msg id="cam-server" text={errors.server_id} /></div>
+        )}
+        {streamShown && (
+          <div><label className="label" htmlFor="cam-live-path">Stream Name <span className="font-normal text-slate-500">(on the video gateway, for Live Video)</span></label>
+            <input id="cam-live-path" className="input font-mono text-xs" maxLength={120} placeholder="gate-1" value={livePath}
+              onChange={(e) => { setLivePath(e.target.value); setErrors((er) => ({ ...er, live_path: undefined })) }} {...invalidProps('cam-live-path', errors.live_path)} />
+            <Msg id="cam-live-path" text={errors.live_path} />
+            <p className="text-xs text-slate-500 mt-1">The name this camera has in the gateway's settings (MediaMTX: its path). Empty: no live video from the gateway.</p></div>
         )}
         <div><label className={`label ${camera ? '' : 'label-req'}`} htmlFor="cam-url">Camera address {camera && <span className="font-normal text-slate-400 [overflow-wrap:anywhere]">(leave empty to keep {camera.url || 'the current one'})</span>}</label>
           <input id="cam-url" className="input font-mono text-xs" maxLength={500} placeholder="rtsp://user:password@192.168.1.20:554/Streaming/Channels/101" value={form.url} onChange={(e) => set('url', e.target.value)} {...invalidProps('cam-url', errors.url)} />
@@ -140,6 +153,7 @@ function Cameras() {
   const { data: cams = [], isLoading } = useQuery({ queryKey: ['cameras'], queryFn: () => api.get('/api/devices/cameras').then((r) => r.data), refetchInterval: 15000 })
   const { data: sites = [] } = useSites()
   const { data: servers = [] } = useServers()
+  const mode = useLiveMode().data?.mode                  // §78 L: relay / gateway / off
   const [imp, setImp] = useState({ server_id: '', location_id: '', picked: [] })
   const [impErr, setImpErr] = useState('')
   const [offer, setOffer] = useState(null)              // the model's cameras not added here yet
@@ -180,7 +194,7 @@ function Cameras() {
       {askDialog}
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-slate-500 flex-1 min-w-0 basis-full sm:basis-0">IP cameras are the main source of attendance. An <b>entry</b> camera checks people in, an <b>exit</b> camera checks them out; <b>both</b> goes by the time of day. A camera silent for 10 minutes alerts HR.</p>
-        {active.length > 1 && (shown.length < active.length
+        {active.length > 1 && mode !== 'off' && (shown.length < active.length
           ? <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setShown(active.map((c) => c.id))}><ImageIcon size={14} /> Show All Pictures</button>
           : <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => setShown([])}><ImageIcon size={14} /> Hide All Pictures</button>)}
         <button className="btn-secondary text-xs min-h-11 sm:min-h-0" onClick={() => check.mutate()} disabled={check.isPending}><RefreshCw size={14} /> Check Now</button>
@@ -221,10 +235,10 @@ function Cameras() {
                 canRetry={!!c.model_camera_id && !['server_down', 'missing'].includes(c.status?.code)}
                 onRetry={() => retry.mutate(c.id)} retrying={retry.isPending && retry.variables === c.id} sameAs={c.same_as} />
             )}
-            {shown.includes(c.id) && <CameraSnapshot id={c.id} every={1000} onOpen={() => setBig(c)} />}
+            {shown.includes(c.id) && <LivePicture camera={c} mode={mode} onOpen={() => setBig(c)} />}
             <div className="flex flex-wrap gap-1">
-              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-pressed={shown.includes(c.id)} onClick={() => toggle(c.id)}><ImageIcon size={13} /> {shown.includes(c.id) ? 'Hide' : 'Live Picture'}</button>
-              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Big view of ${c.name}`} onClick={() => setBig(c)}><Maximize2 size={13} /> Big View</button>
+              <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-pressed={shown.includes(c.id)} onClick={() => toggle(c.id)}><ImageIcon size={13} /> {shown.includes(c.id) ? 'Hide' : mode === 'off' ? 'Picture' : 'Live Picture'}</button>
+              {mode !== 'off' && <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Big view of ${c.name}`} onClick={() => setBig(c)}><Maximize2 size={13} /> Big View</button>}
               <button className="btn-secondary text-xs min-h-11 sm:min-h-0" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}><Pencil size={13} /> Edit</button>
               <span className="flex-1" />
               <button type="button" className="btn-icon text-slate-400 hover:bg-red-50 hover:text-red-600" title="Remove" aria-label={`Remove ${c.name}`}
@@ -262,7 +276,7 @@ function Cameras() {
         </form>
       )}
       {editing && <CameraModal camera={editing.id ? editing : null} onClose={() => setEditing(null)} />}
-      {big && <CameraViewer camera={big} onClose={() => setBig(null)} />}
+      {big && <CameraViewer camera={big} onClose={() => setBig(null)} live={mode === 'gateway' ? <LivePlayer key={big.id} camera={big} fill /> : undefined} />}
     </div>
   )
 }
@@ -335,6 +349,7 @@ function Servers() {
           <RefreshCw size={14} className={check.isPending ? 'animate-spin' : ''} aria-hidden="true" /> Check Now</button>
       </div>
       <SetByRoot testid="face-managed" className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700" />
+      <LiveVideoSettings models={models} />
       {models.length === 0 ? (
         <div className="card"><EmptyState icon={Server} title="No Face Model Yet" text="Your system admin adds the face-attendance models (System Console → Settings). The first one is the default." testid="face-models-empty" /></div>
       ) : (
@@ -351,6 +366,7 @@ function Servers() {
                 {s.online === false ? <Pill>Offline</Pill> : s.online ? <Pill ok>Online</Pill> : <Pill warn>Not checked</Pill>}
               </div>
               <LiveCamera model={s} cams={cams} />
+              <GatewayForm key={`${s.id}-${s.gateway_url}`} model={s} />
             </li>
           ))}
         </ul>

@@ -215,6 +215,8 @@ def apply(db: Session, a: Applicant, v: Vacancy, *, source: str | None = None, a
     app = Application(applicant_id=a.id, vacancy_id=v.id, entity_id=v.entity_id, source=source or a.source,
                       answers=answers or {}, channel_post_id=channel_post_id,
                       expected_pay=expected_pay or a.expected_pay, owner_id=v.recruiter_id)
+    from app.services import recruit_campaigns                     # §78 K: the running campaign it counts for
+    app.campaign_id = recruit_campaigns.campaign_of(db, v)
     db.add(app)
     db.flush()
     add_message(db, a, f"Applied for {v.title} ({v.code})", "system", application=app)

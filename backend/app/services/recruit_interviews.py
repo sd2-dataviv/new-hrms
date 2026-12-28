@@ -1075,6 +1075,8 @@ def run(db: Session, now: datetime | None = None) -> dict:
     from app.services import recruit_channels, recruit_regret
     out = {"reminders": send_reminders(db, now), **close_drives(db, now)}
     out.update(recruit_channels.close_due_posts(db))                # §70: posts past their run or closing date
+    from app.services import recruit_campaigns                       # §78 K: campaigns start and end by date
+    out.update(recruit_campaigns.run_due(db))
     out["regrets"] = recruit_regret.send_due(db)                     # §70: queued regret letters
     return out
 

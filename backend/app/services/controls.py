@@ -1,7 +1,8 @@
 """Roadmap 35 B: security controls for ISO 27001 / SOC 2 (Dataviv's certification, and each company's own).
 
   run_checks(db)        about 40 live checks: pass / fail / warn / manual (a person confirms) / na
-  nightly(db)           the day's audit-log digest, the controls snapshot, the 13-month trim, both chains verified
+  nightly(db)           the day's audit-log digest, the controls snapshot, the 13-month trim, both chains verified,
+                        §78 H: the audit row hash chain since the last check (services/audit_chain.py)
   verify_audit(db)      the audit-log digest chain: an old row changed or deleted breaks it
   cached_audit(db)      its last result (Verify / nightly), for the page
   verify_snapshots(db)  the snapshot chain
@@ -800,23 +801,43 @@ def done_today(db: Session) -> bool:
     return _q(db, ControlSnapshot).filter(ControlSnapshot.day == _now().date()).first() is not None
 
 
-def _mail_seals(db: Session, sealed: int) -> None:
-    """§66 phase 6: the new day seals to IT_ALERT_EMAIL, so a copy lives outside the database."""
+def _mail_seals(db: Session, sealed: int, chain: dict | None = None) -> None:
+    """§66 phase 6: the new day seals to IT_ALERT_EMAIL, so a copy lives outside the database. §78 H: with the
+    row chain's head."""
     from app.services import monitoring
     rows = _q(db, AuditDigest).order_by(AuditDigest.day.desc()).limit(min(sealed, 7)).all()
     if not rows:
         return
     lines = "".join(f"<li>{d.day.isoformat()}: {d.rows} rows, seal <code>{d.digest}</code></li>" for d in reversed(rows))
+    h = (chain or {}).get("head")
+    head = (f"<p>Audit row chain head: row {h['id']} ({h['at']}), hash <code>{h['hash']}</code>. Check since the last "
+            f"one: {'intact' if chain.get('ok') else 'NOT intact, see Security Controls'}.</p>") if h else ""
     monitoring._email(f"[HRMS] Audit log seal for {rows[0].day.isoformat()}",
                       f"<p>The audit log's daily seals (keep this e-mail: it proves the rows were not changed "
-                      f"later).</p><ul>{lines}</ul>")
+                      f"later).</p><ul>{lines}</ul>{head}")
+
+
+def _chain_check(db: Session) -> dict | None:
+    """§78 H: the row hash chain since the last check; an alert when it is not intact."""
+    from app.services import audit_chain, monitoring
+    try:
+        chain = audit_chain.check(db)
+    except Exception:  # noqa: BLE001  (a failed check must not stop the nightly record)
+        db.rollback()
+        return None
+    if not chain["ok"] and chain["bad"]:
+        b = chain["bad"]
+        monitoring.alert(db, "Audit hash chain broken" if b["reason"] != "unchained" else "Audit row not chained",
+                         f"Audit row {b['id']} ({b['action']}, {b['at']}): {b['text']}. See Security Controls.")
+    return chain
 
 
 def nightly(db: Session) -> dict:
     sealed = digest_days(db)
+    chain = _chain_check(db)
     if sealed:
         try:
-            _mail_seals(db, sealed)
+            _mail_seals(db, sealed, chain)
         except Exception:  # noqa: BLE001  (e-mail must not stop the nightly record)
             pass
     snap = snapshot(db)
@@ -834,7 +855,7 @@ def nightly(db: Session) -> dict:
     except Exception:  # noqa: BLE001
         pass
     return {"sealed_days": sealed, "snapshot": snap.day.isoformat(), "trimmed": trimmed, "audit_intact": a["intact"],
-            "snapshots_intact": s["intact"]}
+            "snapshots_intact": s["intact"], "chain_intact": chain["ok"] if chain else None}
 
 
 # ─────────────────────────────────────────────────────────────── the page

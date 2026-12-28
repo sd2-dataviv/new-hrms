@@ -29,6 +29,7 @@ import RehireForm from '../components/RehireForm'      // roadmap 21
 import EmployeePick from '../components/EmployeePick'
 import { Modal } from '../components/salaryCommon'
 import { ConfirmDialog, Field } from '../components/hiringCommon'
+import { CaseAccessCard, RestrictedChip } from '../components/CaseAccess'
 import Tabs from '../components/Tabs'
 import { useEntities } from './hiring/channelsCommon'
 
@@ -629,6 +630,7 @@ function ExitCard({ x, labels }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <p className="font-medium text-slate-900 me-auto min-w-0 break-words">{x.employee?.name}</p>
           <HiddenChip x={x} />
+          {x.restricted && <RestrictedChip testid={`exit-restricted-${x.id}`} />}
           <ExitStatusBadge status={x.status} exit={x} testid={`exit-status-${x.id}`} />
         </div>
         <p className="text-xs text-slate-500 mt-0.5 break-words">
@@ -669,7 +671,7 @@ function ExitTable({ rows, labels, showClearance }) {
                 </p>
               </td>
               <td className="px-4 py-2.5"><ExitKindBadge kind={x.kind} labels={labels} /></td>
-              <td className="px-4 py-2.5"><span className="inline-flex flex-wrap items-center gap-1.5"><ExitStatusBadge status={x.status} exit={x} testid={`exit-status-${x.id}`} /><HiddenChip x={x} /></span></td>
+              <td className="px-4 py-2.5"><span className="inline-flex flex-wrap items-center gap-1.5"><ExitStatusBadge status={x.status} exit={x} testid={`exit-status-${x.id}`} /><HiddenChip x={x} />{x.restricted && <RestrictedChip testid={`exit-restricted-${x.id}`} />}</span></td>
               <td className="px-4 py-2.5 text-slate-700 whitespace-nowrap" data-testid={`exit-day-${x.id}`}>{lastDayText(x)}</td>
               {showClearance && <td className="px-4 py-2.5"><ClearanceText c={x.clearance} testid={`exit-clearance-${x.id}`} /></td>}
             </tr>
@@ -2056,6 +2058,7 @@ export function ExitDetail() {
   const { user } = useAuth()
   const isHR = user?.role === 'admin'
   const { labels } = useExitMeta()
+  const apply = useApply(id)
   const q = useQuery({ queryKey: ['exit', String(id)], queryFn: () => api.get(`/api/exits/${id}`).then((r) => r.data) })
   const x = q.data
   const back = (isHR || user?.role === 'manager') ? (
@@ -2083,6 +2086,7 @@ export function ExitDetail() {
           <h1 className="page-title break-words min-w-0" data-testid="ex-name">{x.employee?.name}</h1>
           <ExitKindBadge kind={x.kind} labels={labels} testid="ex-kind-badge" />
           <ExitStatusBadge status={s} exit={x} testid="ex-status" />
+          {isHR && x.restricted && <RestrictedChip testid="ex-restricted" />}
         </div>
         <p className="text-sm text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>{[x.employee?.designation, x.employee?.department].filter(Boolean).join(' · ')}</span>
@@ -2150,6 +2154,7 @@ export function ExitDetail() {
         </div>
 
         <div className="space-y-4 min-w-0">
+          {isHR && x.confidential && <CaseAccessCard kind="exit" caseId={x.id} onChanged={() => apply()} />}
           {isHR && <Settlement x={x} />}
           {isHR && <Letters x={x} />}
           {isHR && x.kind !== 'death' && <ExitMeeting x={x} />}

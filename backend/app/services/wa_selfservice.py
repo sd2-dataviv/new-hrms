@@ -1791,8 +1791,10 @@ def _pending_for(db: Session, emp: Employee) -> list:
     if not reports:
         return []
     from app.services import leave_policy
+    from app.services.approval_routes import unrouted       # §78 A: a routed leave is decided in the app
     return (db.query(LeaveRequest).filter(LeaveRequest.employee_id.in_(reports), LeaveRequest.status == "pending",
                                           leave_policy.not_lapsed(db, emp))
+            .filter(unrouted("leave", LeaveRequest.id))
             .order_by(LeaveRequest.start_date).limit(10).all())
 
 

@@ -250,7 +250,9 @@ def remind_approver(db, item, actor) -> str:
     c = db.get(AttendanceCorrection, (item.params or {}).get("correction_id"))
     if c is None or c.status != "pending":
         raise rt.ActionSkipped("Already decided: no reminder sent")
-    who = corrections._approvers(db, c.employee)
+    from app.services import approval_routes                 # §78 A: a routed request's current step
+    who = (approval_routes.approvers_of(db, approval_routes.open_flow(db, "correction", c.id))
+           or corrections._approvers(db, c.employee))
     if not who:
         raise rt.ActionSkipped("Nobody to remind: no manager or HR Head for them")
     for a in who:

@@ -147,6 +147,7 @@ export default {
     "exp.b.title": "Sent Back",
     "exp.b.title_by": "Sent Back by {name}",
     "exp.b.edit": "Edit and Send Again",
+    "exp.step": "Step {n} of {m}: {name}",
   },
   hi: {
     "exp.back": "खर्च",
@@ -295,6 +296,7 @@ export default {
     "exp.b.title": "वापस भेजा गया",
     "exp.b.title_by": "{name} ने वापस भेजा",
     "exp.b.edit": "बदलें और फिर भेजें",
+    "exp.step": "चरण {n} / {m}: {name}",
   },
   ar: {
     "exp.back": "المصروفات",
@@ -443,6 +445,7 @@ export default {
     "exp.b.title": "أُعيدت",
     "exp.b.title_by": "أعادها {name}",
     "exp.b.edit": "تعديل وإرسال مرة أخرى",
+    "exp.step": "الخطوة {n} من {m}: {name}",
   },
   mr: {
     "exp.back": "खर्च",
@@ -591,6 +594,7 @@ export default {
     "exp.b.title": "परत पाठवला",
     "exp.b.title_by": "{name} यांनी परत पाठवला",
     "exp.b.edit": "बदला आणि पुन्हा पाठवा",
+    "exp.step": "टप्पा {n} / {m}: {name}",
   },
   ta: {
     "exp.back": "செலவுகள்",
@@ -739,6 +743,7 @@ export default {
     "exp.b.title": "திருப்பி அனுப்பப்பட்டது",
     "exp.b.title_by": "{name} திருப்பி அனுப்பினார்",
     "exp.b.edit": "மாற்றி மீண்டும் அனுப்பு",
+    "exp.step": "படி {n} / {m}: {name}",
   },
   te: {
     "exp.back": "ఖర్చులు",
@@ -887,6 +892,7 @@ export default {
     "exp.b.title": "తిరిగి పంపబడింది",
     "exp.b.title_by": "{name} తిరిగి పంపారు",
     "exp.b.edit": "మార్చి మళ్లీ పంపండి",
+    "exp.step": "దశ {n} / {m}: {name}",
   },
   kn: {
     "exp.back": "ಖರ್ಚುಗಳು",
@@ -1035,6 +1041,7 @@ export default {
     "exp.b.title": "ಹಿಂದಿರುಗಿಸಲಾಗಿದೆ",
     "exp.b.title_by": "{name} ಹಿಂದಿರುಗಿಸಿದರು",
     "exp.b.edit": "ಬದಲಾಯಿಸಿ ಮತ್ತೆ ಕಳುಹಿಸಿ",
+    "exp.step": "ಹಂತ {n} / {m}: {name}",
   },
   bn: {
     "exp.back": "খরচ",
@@ -1183,6 +1190,7 @@ export default {
     "exp.b.title": "ফেরত পাঠানো হয়েছে",
     "exp.b.title_by": "{name} ফেরত পাঠিয়েছেন",
     "exp.b.edit": "বদলে আবার পাঠান",
+    "exp.step": "ধাপ {n} / {m}: {name}",
   },
   ml: {
     "exp.back": "ചെലവുകൾ",
@@ -1331,6 +1339,7 @@ export default {
     "exp.b.title": "തിരിച്ചയച്ചു",
     "exp.b.title_by": "{name} തിരിച്ചയച്ചു",
     "exp.b.edit": "മാറ്റി വീണ്ടും അയയ്ക്കുക",
+    "exp.step": "ഘട്ടം {n} / {m}: {name}",
   },
   ur: {
     "exp.back": "اخراجات",
@@ -1479,5 +1488,6 @@ export default {
     "exp.b.title": "واپس بھیجا گیا",
     "exp.b.title_by": "{name} نے واپس بھیجا",
     "exp.b.edit": "بدلیں اور دوبارہ بھیجیں",
+    "exp.step": "مرحلہ {n} / {m}: {name}",
   },
 }

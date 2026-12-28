@@ -22,6 +22,7 @@ import {
 } from '../components/expenseCommon'
 import { Modal } from '../components/salaryCommon'
 import { ConfirmDialog } from '../components/hiringCommon'
+import { RouteSteps, stepText } from '../components/approvalSteps'
 import { useI18n } from '../i18n'
 
 /* Phase 14 A: one expense claim, /expenses/claims/:id.
@@ -502,8 +503,9 @@ function History({ c }) {
     ...(c.hr_by ? [{ k: 'hr', when: c.hr_at, note: c.hr_note, text: t(sentBack ? 'exp.h.hr_back' : 'exp.h.hr_ok', { name: c.hr_by.name }) }] : []),
     ...(c.status === 'paid' ? [{ k: 'paid', when: c.paid_at, text: payText(c) }] : []),
   ]
-  const waiting = c.status === 'submitted' ? t('exp.h.wait', { name: c.manager?.name || t('exp.h.the_mgr') })
-    : c.status === 'pending_hr' ? t('exp.h.wait_hr') : c.status === 'approved' ? payText(c) : ''
+  const waiting = stepText(t, 'exp.step', c.route)                   // §78 A: "Step 2 of 3: Finance" on a route
+    || (c.status === 'submitted' ? t('exp.h.wait', { name: c.manager?.name || t('exp.h.the_mgr') })
+      : c.status === 'pending_hr' ? t('exp.h.wait_hr') : c.status === 'approved' ? payText(c) : '')
   return (
     <section className="card p-4" aria-labelledby="claim-history-title" data-testid="claim-history">
       <h2 id="claim-history-title" className="section-title">{t('exp.h.title')}</h2>
@@ -684,7 +686,8 @@ function Decision({ c, cuts, setCutErrors }) {
     mutationFn: (body) => api.post(`/api/expenses/claims/${c.id}/${step}/approve`, body).then((r) => r.data),
     onSuccess: (data) => {
       apply(data); setCutErrors({})
-      toast.success(hr ? `Approved: ${money(data?.approved_total ?? approvedTotal, c.currency)}` : 'Approved. HR / Finance check it next.')
+      toast.success(data?.route?.status === 'open' ? 'Approved. It goes to the next step.'
+        : ['approved', 'paid'].includes(data?.status) ? `Approved: ${money(data?.approved_total ?? approvedTotal, c.currency)}` : 'Approved. HR / Finance check it next.')
     },
     onError: onErr('Could not approve the claim'),
   })
@@ -719,13 +722,17 @@ function Decision({ c, cuts, setCutErrors }) {
     reject.mutate({ note: note.trim() })
   }
   const less = approvedTotal < c.total - 0.004
+  const route = c.route?.status === 'open' ? c.route : null          // §78 A: this claim's own steps
+  const routeLine = route ? `Step ${route.step} of ${route.steps_count}: ${route.current_name}${route.as === 'stepped_in' ? ' (you step in as HR)' : ''}. ` : ''
   return (
     <section className="card p-4 space-y-3 border-brand-200" data-testid="claim-decision" aria-labelledby="cd-title">
       <div>
         <h2 id="cd-title" className="section-title mb-0">{hr ? 'Approve and Pay (HR / Finance)' : 'Your Decision'}</h2>
         <p className="text-xs text-slate-500 mt-0.5">
+          {routeLine}
           {hr ? 'Check the receipts and flags. To pay less for a line, type the amount you approve and why, on the line above.'
-            : `${c.employee?.name || 'They'} reports to you. After you approve it, HR / Finance check it and pay it with the salary.`}
+            : route ? 'After you approve it, it goes on to the next step of its route.'
+              : `${c.employee?.name || 'They'} reports to you. After you approve it, HR / Finance check it and pay it with the salary.`}
         </p>
       </div>
       {hr && (
@@ -867,6 +874,12 @@ export default function ExpenseClaim() {
           )}
         </p>
         <Totals c={c} />
+        {!mine && c.route && (
+          <div data-testid="claim-route">
+            <p className="text-xs text-slate-500">Approval route: {c.route.route_name}</p>
+            <RouteSteps flow={c.route} testid="claim-route-steps" />
+          </div>
+        )}
         {isHR && c.status === 'approved' && Number(c.payable) > 0 && <PayWhen c={c} />}
       </div>
 
